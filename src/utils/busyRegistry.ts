@@ -15,6 +15,7 @@ import { useEffect } from 'react';
 export const BUSY_REASONS = [
   'code',
   'publish',
+  'database',
   'security',
   'function',
   'sql',

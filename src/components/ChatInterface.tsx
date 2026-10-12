@@ -361,6 +361,20 @@ export function ChatInterface({
             for (const l of next) if (l.status === 'pending') l.status = 'done';
             next.push({ text: tNow('chat.progress.checking'), status: 'pending', kind: 'phase' });
             break;
+          // La base se crea en paralelo al build (2026-10-12): una línea propia
+          // que al terminar cambia a "lista" o al fallo.
+          case 'database':
+            next.push({ text: tNow('chat.progress.database'), status: 'pending', kind: 'phase' });
+            break;
+          case 'database-ready':
+          case 'database-failed': {
+            const line = next.find(l => l.text === tNow('chat.progress.database'));
+            if (line) {
+              line.text = tNow(phase === 'database-ready' ? 'chat.progress.databaseReady' : 'chat.progress.databaseFailed');
+              line.status = phase === 'database-ready' ? 'done' : 'error';
+            }
+            break;
+          }
         }
         return next;
       });

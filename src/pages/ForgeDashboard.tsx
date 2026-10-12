@@ -17,7 +17,9 @@ import { useForgeLang } from "@/i18n/forge/useForgeLang";
 import { t as tNow } from "@/i18n/forge/lang";
 import { formatRelativeDate } from "@/i18n/forge/format";
 import { useIsPhone } from "@/hooks/useIsPhone";
-import { wyrdConfirm } from '@/components/ui/wyrdDialog';
+import { wyrdConfirm, wyrdPrompt } from '@/components/ui/wyrdDialog';
+import { projectDBService } from '@/services/ProjectDBService';
+import { wyrdToast as toast } from '@/utils/wyrdToast';
 
 interface ForgeProject {
   id: string;
@@ -27,6 +29,7 @@ interface ForgeProject {
   updated_at: string;
   deployment_url: string | null;
   preview_html: string | null;
+  supabase_project_ref?: string | null;
 }
 
 const ForgeDashboard = () => {
@@ -57,7 +60,7 @@ const ForgeDashboard = () => {
     try {
       const { data, error: fetchError } = await supabase
         .from("forge_projects")
-        .select("id, name, description, created_at, updated_at, deployment_url, preview_html")
+        .select("id, name, description, created_at, updated_at, deployment_url, preview_html, supabase_project_ref")
         .eq("user_id", user.id)
         .order("updated_at", { ascending: false });
       if (fetchError) throw fetchError;
@@ -108,15 +111,32 @@ const ForgeDashboard = () => {
     navigate(`/projects/${project.id}/hub`);
   };
 
+  // 2026-10-12: el borrado pasa por el servidor, que borra también la base de
+  // Supabase del proyecto (antes quedaba viva y cobrando). Con base de datos,
+  // hay que escribir el nombre del proyecto para confirmar.
   const deleteProject = async (e: React.MouseEvent, projectId: string) => {
     e.stopPropagation();
-    if (!(await wyrdConfirm({ message: t('dashboard.deleteConfirm'), confirmLabel: t('dialog.delete'), danger: true }))) return;
-    const { error } = await supabase
-      .from("forge_projects")
-      .delete()
-      .eq("id", projectId);
-    if (!error) {
+    const project = projects.find((p) => p.id === projectId);
+    if (project?.supabase_project_ref) {
+      const typed = await wyrdPrompt({
+        title: t('dashboard.deleteWithDbTitle'),
+        message: t('dashboard.deleteWithDb', { name: project.name }),
+        placeholder: project.name,
+        confirmLabel: t('dialog.delete'),
+      });
+      if (typed === null) return;
+      if (typed.trim() !== project.name.trim()) {
+        toast.error(t('dashboard.deleteNameMismatch'));
+        return;
+      }
+    } else if (!(await wyrdConfirm({ message: t('dashboard.deleteConfirm'), confirmLabel: t('dialog.delete'), danger: true }))) {
+      return;
+    }
+    const result = await projectDBService.deleteProject(projectId);
+    if (result.ok) {
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    } else {
+      toast.error(t('dashboard.deleteFailed'));
     }
   };
 

@@ -25,6 +25,7 @@ import {
   buildPlanRepairNote,
 } from '../utils/planGuard.js';
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
+import { planNeedsDatabase } from '../utils/planDatabase.js';
 import {
   findMissingModules,
   stepForMissing,
@@ -111,7 +112,8 @@ interface LLMResponse {
 }
 
 /** Etapas que ve la tarjeta de progreso (2026-10-08, P2). */
-export type ForgePhase = 'reading' | 'understanding' | 'headline' | 'answering' | 'planning' | 'checking';
+export type ForgePhase = 'reading' | 'understanding' | 'headline' | 'answering' | 'planning' | 'checking'
+  | 'database' | 'database-ready' | 'database-failed';
 export type PhaseCallback = (phase: ForgePhase, detail?: string) => void;
 /** Lo que contesta el usuario al plan: construir, rechazar o su versión editada (Revisar). */
 export type PlanDecision = 'approved' | 'rejected' | { kind: 'edited'; text: string };
@@ -939,6 +941,27 @@ export class AIOrchestrator {
    * en el chat y qué marca escribir en forge_intent_log — este helper sólo
    * intenta el despliegue y reporta qué pasó.
    */
+  /**
+   * Crea la base del proyecto si falta (2026-10-12) y avisa en la tarjeta de
+   * progreso. Si ya existe no dice nada. Nunca lanza.
+   */
+  private static async ensureProjectDatabase(
+    projectId: string
+  ): Promise<{ ok: true; created: boolean } | { ok: false; reason: string }> {
+    try {
+      const creds = await projectDBService.getCredentials(projectId);
+      if (creds.projectUrl) return { ok: true, created: false };
+    } catch {
+      // Sin respuesta: lo intenta ensureDatabase, que vuelve a mirar.
+    }
+    this.emitPhase('database');
+    console.log('[AIOrchestrator] creando la base de datos del proyecto', projectId);
+    const result = await projectDBService.ensureDatabase(projectId);
+    this.emitPhase(result.ok ? 'database-ready' : 'database-failed');
+    console.log('[AIOrchestrator] base de datos:', result.ok ? 'lista' : `falló (${result.reason})`);
+    return result;
+  }
+
   private static async deployGeneratedFunctions(
     persistedPaths: Iterable<string>,
     contentOf: (path: string) => string | undefined,
@@ -1788,6 +1811,14 @@ export class AIOrchestrator {
       // 'approved' → el pipeline sigue de largo, idéntico al de siempre.
     }
 
+    // BASE DE DATOS (2026-10-12): si el plan escribe migraciones o funciones y
+    // el proyecto no tiene base, se crea EN PARALELO al build (1–3 min, tapado
+    // por los ~6 min de construcción). Se espera antes de desplegar funciones.
+    // Nunca lanza: un fallo se dice en el chat y deja el proyecto sin base.
+    const databaseJob = projectId && planNeedsDatabase(steps)
+      ? this.ensureProjectDatabase(projectId)
+      : Promise.resolve(null);
+
     // ------------------------------------------------------------------
     // LAYER 4 — Implementer: execute each step
     // ------------------------------------------------------------------
@@ -2371,6 +2402,10 @@ export class AIOrchestrator {
       // más abajo (~2137-2141): leer con la clave de ORIGEN, reportar con la
       // de DESTINO.
       // ----------------------------------------------------------------
+      const databaseResult = await databaseJob;
+      const databaseWarning = databaseResult && !databaseResult.ok
+        ? tr('orch.db.failed', { reason: databaseResult.reason })
+        : undefined;
       const { failed: functionDeployFailures } = await this.deployGeneratedFunctions(
         persistedPaths,
         (p) => finalFiles.get(p) ?? files.get(p),
@@ -2670,6 +2705,7 @@ export class AIOrchestrator {
       }
       // PIEZA 4 del deploy — "se escribió" y "se desplegó" son dos verdades
       // independientes, y un deploy fallido no revierte los archivos escritos.
+      if (databaseWarning) warnings.push(databaseWarning);
       if (functionDeployWarning) {
         warnings.push(functionDeployWarning);
       }

@@ -32,6 +32,32 @@ class ProjectDBService {
     return response.json();
   }
 
+  /**
+   * Crea la base si falta y espera a que esté lista (1–3 min). Nunca lanza:
+   * `ok: false` con el motivo. El servidor no crea dos a la vez por proyecto.
+   */
+  async ensureDatabase(projectId: string): Promise<{ ok: true; created: boolean } | { ok: false; reason: string }> {
+    try {
+      const before = await this.getCredentials(projectId);
+      if (before.projectUrl) return { ok: true, created: false };
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/db/provision/${projectId}`, { method: 'POST', headers });
+      const body = await response.json().catch(() => ({}));
+      if (response.ok && body?.provisioned) return { ok: true, created: true };
+      return { ok: false, reason: String(body?.error ?? `HTTP ${response.status}`) };
+    } catch (e) {
+      return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  /** Borra el proyecto y, si tiene, su base de Supabase (primero la base). */
+  async deleteProject(projectId: string): Promise<{ ok: boolean; error?: string }> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}`, { method: 'DELETE', headers });
+    const body = await response.json().catch(() => ({}));
+    return response.ok ? { ok: true } : { ok: false, error: String(body?.error ?? response.status) };
+  }
+
   /** Get the project's Supabase URL and anon key for client-side use. */
   async getCredentials(projectId: string): Promise<DBCredentials> {
     const headers = await this.getHeaders();

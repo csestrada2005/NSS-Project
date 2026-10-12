@@ -12,6 +12,7 @@ import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations } from 
 import { computeCreditsFromTokens } from './server/credits.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
 import { bootstrapProject } from './server/bootstrapProject.js';
+import { deleteProjectWithDatabase, refFromSupabaseUrl } from './server/projectDelete.js';
 import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } from './server/edgeFunctionDeploy.js';
 import { applyProductionSupabaseClient, withProductionSupabaseEnv } from './src/utils/deploySupabaseClient.js';
 import { withPreviewTailwindBuild } from './src/utils/deployTailwind.js';
@@ -1827,11 +1828,27 @@ function generateRandomPassword(length = 24) {
   return crypto.randomBytes(length).toString('base64').slice(0, length);
 }
 
+// Una sola creación por proyecto a la vez (2026-10-12): la base se crea sola
+// durante el build y también desde Ajustes; dos peticiones simultáneas
+// creaban dos proyectos de Supabase cobrando. La segunda espera a la primera.
+const provisionInFlight = new Map();
+
 app.post('/api/db/provision/:projectId', async (req, res) => {
   const { projectId } = req.params;
   if (!(await requireProjectOwnership(req, res, projectId))) return;
-  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
-  if (!SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Database provisioning not configured' });
+  let job = provisionInFlight.get(projectId);
+  if (!job) {
+    job = provisionProjectDatabase(projectId).finally(() => provisionInFlight.delete(projectId));
+    provisionInFlight.set(projectId, job);
+  }
+  const { status, body } = await job;
+  res.status(status).json(body);
+});
+
+async function provisionProjectDatabase(projectId) {
+  const reply = (status, body) => ({ status, body });
+  if (!supabaseAdmin) return reply(503, { error: 'Database not configured' });
+  if (!SUPABASE_MANAGEMENT_TOKEN) return reply(503, { error: 'Database provisioning not configured' });
 
   // Check if already provisioned
   const { data: project } = await supabaseAdmin
@@ -1841,7 +1858,7 @@ app.post('/api/db/provision/:projectId', async (req, res) => {
     .single();
 
   if (project?.supabase_project_ref) {
-    return res.json({
+    return reply(200, {
       projectUrl: project.supabase_project_url,
       anonKey: project.supabase_anon_key,
       provisioned: true,
@@ -1869,7 +1886,7 @@ app.post('/api/db/provision/:projectId', async (req, res) => {
 
     if (!createResponse.ok) {
       const err = await createResponse.json();
-      return res.status(502).json({ error: err.message || 'Failed to provision database' });
+      return reply(502, { error: err.message || 'Failed to provision database' });
     }
 
     const projectData = await createResponse.json();
@@ -1887,7 +1904,7 @@ app.post('/api/db/provision/:projectId', async (req, res) => {
     }
 
     if (status !== 'ACTIVE_HEALTHY') {
-      return res.status(504).json({ error: 'Database provisioning timed out' });
+      return reply(504, { error: 'Database provisioning timed out' });
     }
 
     // Get API keys
@@ -1922,7 +1939,7 @@ app.post('/api/db/provision/:projectId', async (req, res) => {
     } catch (bootErr) {
       // Mensaje COMPLETO de la Management API solo en el log server-side.
       console.error(`[DB Provision] [BOOTSTRAP_FAILED:${ref}]`, bootErr.message);
-      return res.status(502).json({
+      return reply(502, {
         // Sanitizado: el cliente recibe el ref para poder reintentar, nunca el
         // detalle crudo de la Management API.
         error: 'Database provisioned but bootstrap failed',
@@ -1931,11 +1948,35 @@ app.post('/api/db/provision/:projectId', async (req, res) => {
       });
     }
 
-    res.json({ projectUrl, anonKey, provisioned: true });
+    return reply(200, { projectUrl, anonKey, provisioned: true });
   } catch (err) {
     console.error('[DB Provision] Error:', err);
-    res.status(500).json({ error: 'Provisioning failed' });
+    return reply(500, { error: 'Provisioning failed' });
   }
+}
+
+// Borrar un proyecto borra también su base de Supabase (2026-10-12). Primero la
+// base y después la fila: si Supabase falla, el proyecto sigue visible y se
+// puede reintentar, en vez de dejar una base huérfana cobrando.
+app.delete('/api/projects/:projectId', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const { data: project } = await supabaseAdmin
+    .from('forge_projects')
+    .select('supabase_project_ref')
+    .eq('id', projectId)
+    .single();
+  const ref = project?.supabase_project_ref ?? null;
+  const { status, body } = await deleteProjectWithDatabase({
+    ref,
+    mainRef: refFromSupabaseUrl(SUPABASE_URL),
+    token: SUPABASE_MANAGEMENT_TOKEN,
+    fetchImpl: fetch,
+    deleteRow: () => supabaseAdmin.from('forge_projects').delete().eq('id', projectId),
+  });
+  console.log(`[projects/delete] ${projectId} ref=${ref ?? 'none'} → ${status}`);
+  res.status(status).json(body);
 });
 
 app.get('/api/db/:projectId/credentials', async (req, res) => {

@@ -4,6 +4,9 @@ import { SupabaseService } from '@/services/SupabaseService';
 import { projectDBService, type ProjectDBOverview } from '@/services/ProjectDBService';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { Button } from '@/components/ui/button';
+import { useBusy } from '@/utils/busyRegistry';
+import { wyrdToast as toast } from '@/utils/wyrdToast';
 
 interface DatabaseOverviewProps {
   projectId: string | null;
@@ -22,6 +25,19 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
   const [overview, setOverview] = useState<ProjectDBOverview | null>(null);
   const [snapshotCount, setSnapshotCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // "Crear base de datos" (2026-10-12): respaldo para proyectos sin base.
+  const [creating, setCreating] = useState(false);
+  const [reload, setReload] = useState(0);
+  useBusy('database', creating);
+
+  const createDatabase = async () => {
+    if (!projectId || creating) return;
+    setCreating(true);
+    const result = await projectDBService.ensureDatabase(projectId);
+    setCreating(false);
+    if (result.ok) setReload((n) => n + 1);
+    else toast.error(t('dbOverview.createFailed'));
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -52,13 +68,21 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
 
     run();
     return () => { cancelled = true; };
-  }, [projectId]);
+  }, [projectId, reload]);
 
   if (!isLoading && overview && !overview.provisioned) {
     return (
       <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 flex items-center gap-2">
-        <Database size={16} className="text-muted-foreground" />
-        <p className="text-sm text-muted-foreground">{t('dbOverview.noDatabase')}</p>
+        <Database size={16} className="text-muted-foreground shrink-0" />
+        <div className="flex-1 min-w-0">
+          <p className="text-sm text-muted-foreground">
+            {creating ? t('dbOverview.creating') : t('dbOverview.noDatabase')}
+          </p>
+          {!creating && <p className="text-xs text-muted-foreground/70">{t('dbOverview.createCost')}</p>}
+        </div>
+        <Button size="sm" onClick={createDatabase} disabled={creating || !projectId}>
+          {creating ? <LoadingSquares size={14} /> : t('dbOverview.create')}
+        </Button>
       </div>
     );
   }
