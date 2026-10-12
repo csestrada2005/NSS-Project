@@ -73,6 +73,18 @@ export function businessText(text) {
 }
 
 /**
+ * Tipo guardado en forge_projects.design_types (2026-10-12) → nombres EXACTOS
+ * de la base, o null si falta, está mal formado o ya no existe en la base (en
+ * ese caso se vuelve a decidir).
+ */
+export function parseSavedTypes(value, productTypes, uiCategories) {
+  if (!value || typeof value !== 'object') return null;
+  const product = productTypes.includes(value.product) ? value.product : null;
+  const ui = uiCategories.includes(value.ui) ? value.ui : null;
+  return product || ui ? { product, ui } : null;
+}
+
+/**
  * Respuesta de la IA → nombres EXACTOS de la base, o null si no son de la
  * lista (la IA no puede inventar una categoría).
  */

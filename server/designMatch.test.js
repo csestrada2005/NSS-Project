@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickBestMatch, tokenize } from '../src/utils/designMatch.js';
+import { parseSavedTypes, pickBestMatch, tokenize } from '../src/utils/designMatch.js';
 
 // Nombres reales de la base (query de Samuel, 2026-09-30); los detalles son
 // representativos de la columna `keywords` / `best_for`.
@@ -72,4 +72,18 @@ test('parseTypeChoice: sólo acepta nombres exactos de la base', async () => {
   assert.deepEqual(parseTypeChoice('Sure! {"product":"Adventure Travel","ui":"Travel / Tourism"}', products, ui), { product: null, ui: 'Travel / Tourism' });
   assert.equal(parseTypeChoice('{"product":"X","ui":"Y"}', products, ui), null);
   assert.equal(parseTypeChoice('no json', products, ui), null);
+});
+
+// 2026-10-12: tipo de negocio decidido una vez y guardado en forge_projects.
+test('parseSavedTypes: el tipo guardado vale sólo si sigue existiendo en la base', () => {
+  const products = ['Travel/Tourism Agency', 'Bakery'];
+  const ui = ['Travel & Adventure'];
+  assert.deepEqual(
+    parseSavedTypes({ product: 'Travel/Tourism Agency', ui: 'Travel & Adventure' }, products, ui),
+    { product: 'Travel/Tourism Agency', ui: 'Travel & Adventure' }
+  );
+  assert.deepEqual(parseSavedTypes({ product: 'Bakery', ui: 'Borrada' }, products, ui), { product: 'Bakery', ui: null });
+  assert.equal(parseSavedTypes({ product: 'Inventada', ui: 'Otra' }, products, ui), null);
+  assert.equal(parseSavedTypes(null, products, ui), null);
+  assert.equal(parseSavedTypes('Bakery', products, ui), null);
 });

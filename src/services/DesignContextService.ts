@@ -1,5 +1,5 @@
 import { SupabaseService } from './SupabaseService';
-import { businessText, parseTypeChoice, pickBestMatch } from '../utils/designMatch.js';
+import { businessText, parseSavedTypes, parseTypeChoice, pickBestMatch } from '../utils/designMatch.js';
 import { platformService } from './PlatformService';
 
 // Filas de la base de diseño (UI/UX Pro Max), leídas UNA vez por sesión del
@@ -64,6 +64,38 @@ async function chooseTypesWithAI(
   }
 }
 
+// Tipo de negocio decidido UNA vez por proyecto (2026-10-12): se guarda en
+// forge_projects.design_types y los pedidos siguientes lo leen de ahí en vez de
+// volver a preguntarle a la IA. Nunca lanzan: sin columna, sin permiso o sin red,
+// el pedido sigue como antes (decide la IA y no se guarda).
+async function loadSavedTypes(projectId: string): Promise<unknown> {
+  try {
+    const { data, error } = await SupabaseService.getInstance().client
+      .from('forge_projects')
+      .select('design_types')
+      .eq('id', projectId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as { design_types?: unknown } | null)?.design_types ?? null;
+  } catch (err) {
+    console.warn('[DesignContextService] no se pudo leer el tipo guardado:', err);
+    return null;
+  }
+}
+
+async function saveTypes(projectId: string, types: { product: string | null; ui: string | null }): Promise<void> {
+  try {
+    const { error } = await SupabaseService.getInstance().client
+      .from('forge_projects')
+      .update({ design_types: types })
+      .eq('id', projectId);
+    if (error) throw new Error(error.message);
+    console.log('[DesignContextService] tipo de negocio guardado:', types);
+  } catch (err) {
+    console.warn('[DesignContextService] no se pudo guardar el tipo de negocio:', err);
+  }
+}
+
 function hashText(text: string): string {
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
@@ -82,10 +114,12 @@ export class DesignContextService {
    * @param productType  the user prompt; only used for the lookup when the
    *                     project has no DESIGN.md yet (first generation)
    * @param files        optional project files map, used to surface DESIGN.md
+   * @param projectId    where the business type is saved once decided
    */
   public static async getContext(
     productType: string,
-    files?: Map<string, string>
+    files?: Map<string, string>,
+    projectId?: string
   ): Promise<string> {
     const briefBlock = this.buildBriefBlock(files);
     // Texto con el que se busca la ficha (bucket 6, 2026-09-30): el DESIGN.md
@@ -103,12 +137,17 @@ export class DesignContextService {
       // Sólo lo que describe el negocio (sección Brand), no la lista de imágenes.
       const brandText = businessText(matchText);
 
-      const aiChoice = await chooseTypesWithAI(
-        brandText,
-        tables.products.map((r) => r.product_type),
-        tables.ui.map((r) => r.ui_category)
-      );
-      const via = aiChoice ? 'ai' : 'words';
+      const productTypes = tables.products.map((r) => r.product_type);
+      const uiCategories = tables.ui.map((r) => r.ui_category);
+      const saved = projectId
+        ? parseSavedTypes(await loadSavedTypes(projectId), productTypes, uiCategories)
+        : null;
+      const decided = saved ? null : await chooseTypesWithAI(brandText, productTypes, uiCategories);
+      // Sólo se guarda lo que decidió la IA; el respaldo por palabras no, para
+      // que el siguiente pedido lo vuelva a intentar con la IA.
+      if (decided && projectId) await saveTypes(projectId, decided);
+      const aiChoice = saved ?? decided;
+      const via = saved ? 'saved' : aiChoice ? 'ai' : 'words';
       const product = aiChoice?.product
         ? { key: aiChoice.product, score: 0 }
         : aiChoice

@@ -11,3 +11,8 @@ export function parseTypeChoice(
   productTypes: string[],
   uiCategories: string[]
 ): { product: string | null; ui: string | null } | null;
+export function parseSavedTypes(
+  value: unknown,
+  productTypes: string[],
+  uiCategories: string[]
+): { product: string | null; ui: string | null } | null;

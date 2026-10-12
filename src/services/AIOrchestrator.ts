@@ -1537,7 +1537,7 @@ export class AIOrchestrator {
 
     // Pass `files` so the per-project DESIGN.md brief is prepended to the
     // design context and reaches both Architect.plan and the Implementer steps.
-    const designContext = await DesignContextService.getContext(input, files);
+    const designContext = await DesignContextService.getContext(input, files, projectId);
 
     const blueprint = generateBlueprintFromFiles(files);
     // El blueprint es una lista de PATHS: dice qué archivos hay, no quién usa a
@@ -2779,7 +2779,7 @@ export class AIOrchestrator {
   ): Promise<OrchestratorResult> {
     // El contexto de diseño no depende del archivo elegido: se pide en paralelo
     // con el targeting (bucket 6, 2026-09-30: iban en serie, ~9 s).
-    const designContextPending = DesignContextService.getContext(input, files);
+    const designContextPending = DesignContextService.getContext(input, files, projectId);
     // Si el targeting termina antes (aclaración, cancelación), que un fallo
     // suyo no quede suelto; el await de abajo lo sigue recibiendo.
     designContextPending.catch(() => {});
