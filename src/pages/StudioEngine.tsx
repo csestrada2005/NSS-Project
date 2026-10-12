@@ -54,6 +54,8 @@ import { PreviewNavbar } from '../components/studio/PreviewNavbar';
 import NebuLoader from '../components/brand/NebuLoader';
 import NebuLoadingCard from '../components/brand/NebuLoadingCard';
 import { StudioLoadOverlay, StudioProgressOverlay } from '../components/studio/StudioLoadOverlay';
+import { GenerationPlanList, advanceGenerationPlan, type GenerationPlan } from '../components/studio/GenerationPlanList';
+import { planStepText } from '../components/chat/planStepText';
 import type { ViewportMode, PanelMode } from '../components/studio/types';
 import LoadingSquares from '../components/brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
@@ -255,6 +257,9 @@ export function StudioEngine() {
   const [awaitingFirstBuildCompile, setAwaitingFirstBuildCompile] = useState(false);
   const [generationProgress, setGenerationProgress] =
     useState<{ step: number; total: number; file: string } | null>(null);
+  // El plan en frases bajo la barra de la primera generación (2026-10-12).
+  // `files[i]` es el archivo del paso i; `current` avanza con el progreso real.
+  const [generationPlan, setGenerationPlan] = useState<GenerationPlan | null>(null);
 
   // CAMBIO 1 — dedup de errores de runtime reportados al chat. El mismo error
   // puede llegar dos veces en la misma carga (window.onerror + ErrorBoundary);
@@ -1706,6 +1711,7 @@ export function StudioEngine() {
 
     setIsGenerating(true);
     setGenerationProgress(null);
+    setGenerationPlan(null);
     // Label del snapshot: la PRIMERA generación de un proyecto (aún sin build
     // propio) se marca como "Proyecto creado"; el resto de intents (plan/simple/
     // fixes) llevan el prompt del usuario. Capturamos el flag antes de cualquier
@@ -1739,6 +1745,7 @@ export function StudioEngine() {
         (step, total, file, description) => {
           // CAMBIO 2: alimenta la línea secundaria del overlay de generación.
           setGenerationProgress({ step, total, file });
+          setGenerationPlan(plan => advanceGenerationPlan(plan, file));
           // CAMBIO 4 (progreso honesto): propaga la description real del step al
           // chat, que la muestra truncada en vez del "creating" genérico.
           onProgress?.(step, total, file, description);
@@ -1748,7 +1755,16 @@ export function StudioEngine() {
         },
         // CIRUGÍA B2 — plan visible en vivo: el orchestrator anuncia el plan
         // definitivo antes de ejecutarlo y el chat pinta sus líneas de golpe.
-        onPlanReady,
+        // También alimenta la lista de la pantalla de la primera generación.
+        (steps) => {
+          const ordered = [...steps].sort((a, b) => a.order - b.order);
+          setGenerationPlan({
+            lines: ordered.map(planStepText),
+            files: ordered.map(step => step.file_path),
+            current: 0,
+          });
+          onPlanReady?.(steps);
+        },
         // Aislamiento del contexto del modelo: el display history puede crecer
         // a 30 mensajes enriquecidos, pero el pipeline de AI sigue recibiendo el
         // mismo volumen de antes (últimos 10) y en la firma pelada {role,
@@ -1841,6 +1857,8 @@ export function StudioEngine() {
       void platformService.closeIntent();
       setIsGenerating(false);
       setGenerationProgress(null);
+      // Mientras llega el primer compile, el plan se ve completo (todo con ✓).
+      setGenerationPlan(plan => plan && { ...plan, current: plan.lines.length });
       // CAMBIO 2 — cierre del run: soltamos el controller y rehabilitamos el botón.
       abortControllerRef.current = null;
       setIsCancelling(false);
@@ -2390,10 +2408,15 @@ export function StudioEngine() {
                   title={t('studio.generating')}
                   detail={
                     generationProgress
-                      ? `${t('studio.generatingStep', { step: generationProgress.step, total: generationProgress.total })} · ${generationProgress.file}`
+                      ? generationPlan
+                        ? t('studio.generatingStep', { step: generationProgress.step, total: generationProgress.total })
+                        : `${t('studio.generatingStep', { step: generationProgress.step, total: generationProgress.total })} · ${generationProgress.file}`
                       : undefined
                   }
                 >
+                  {generationPlan && (
+                    <GenerationPlanList lines={generationPlan.lines} current={generationPlan.current} />
+                  )}
                   {/* CAMBIO 3 — botón Cancelar en el overlay de generación. Mismo
                       handler (handleCancelGeneration) y confirmación de un click
                       que el del chat; deshabilitado durante el cierre. */}

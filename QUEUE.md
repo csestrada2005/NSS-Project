@@ -39,8 +39,13 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
   (rama `claude/keen-mccarthy-oknmc8`), y precisión al atribuir las imágenes (sección 10).
 - **Dictado por micrófono** en el chat (hoy "Próximamente").
 - **Plan más claro** (reencuadrado 2026-10-12):
-  - **Bloque 2 — el plan en frases en la pantalla de carga de la primera generación** (hoy dice "Paso 3 de 7 ·
-    src/components/Hero.tsx"). Diseño pendiente.
+  - **Bloque 2 — el plan en frases en la pantalla de la primera generación: HECHO (2026-10-12), check manual
+    aplazado** (decisión de Samuel: se prueba en la corrida completa del Plan de evaluación, sección 3, para
+    no gastar una generación). Lista de pasos bajo la barra (✓ hechos, en curso en rojo, pendientes
+    atenuados); la línea de detalle ya no muestra el nombre de archivo. Mundos: lista que nunca aparece,
+    nombres de archivo en vez de frases, ✓ que no avanzan, lista que tapa Cancelar en celular, lista que se
+    mezcla con el chat. Límite conocido: un paso cuyo archivo ya salió en un paso anterior no se marca "en
+    curso" (sólo ✓ al final).
   - Nombre final de la migración: probablemente resuelto por el rediseño (la tarjeta del plan muestra frases,
     no archivos; la de la migración muestra el nombre real). Confirmar si se vuelve a ver.
 - **Aviso del guard de código en lenguaje simple:** hoy dice "mueve esto a una función de servidor", algo que un
@@ -59,6 +64,8 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 - **Plan de evaluación** (diseño en frío propio): (1) Samuel trae proyectos REALES de Nebu y se revisa si la IA
   cumpliría las reglas y la arquitectura de Nebu; (2) una corrida completa con un proyecto nuevo y un pedido
   grande y exigente, para comparar con el proyecto real.
+  - **Check manual pendiente del plan en la pantalla de la primera generación (2026-10-12):** ver mundos en
+    sección 2, "Plan más claro" bloque 2.
   - **Check manual pendiente de Unsplash en esa corrida (2026-10-08):** (a) en el log de Render,
     `[images/downloads] … usadas N · triggered=N failed=0` con N igual a las fotos de Unsplash del sitio, y
     ninguna línea `download triggers` al buscar; (b) en el footer, "Photos via Unsplash" y cada fotógrafo
