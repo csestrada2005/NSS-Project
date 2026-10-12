@@ -1,0 +1,121 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { appliesTo, patternsForStep, sortByPriority } from '../src/utils/patternRouting.js';
+
+// 2026-10-12 (T3): cada paso recibe sólo sus patrones. Caso real: la clínica
+// dental pidió 10 y el tope de 3 tiró el formulario público, "el cliente ve lo
+// suyo" y el alta de usuarios.
+
+const CLINIC_PICK = [
+  'supabase-react-auth-context', 'nebu-roles-has-role', 'nebu-password-recovery', 'nebu-admin-user-management',
+  'nebu-public-form-safe', 'nebu-client-owned-rows', 'saas-protected-dashboard-shell', 'react-context-rbac',
+  'supabase-entity-crm-pattern', 'rhf-zod-validation',
+];
+const block = (id, size = 2000) => ({ id, text: `=== PATTERN: ${id} ===\n${'x'.repeat(size)}` });
+const BLOCKS = sortByPriority(CLINIC_PICK).map((id) => block(id));
+const idsFor = (path, desc = '') => patternsForStep(BLOCKS, path, desc).ids;
+
+test('prioridad: lo que protege datos va primero; el resto en el orden del clasificador', () => {
+  assert.deepEqual(sortByPriority(CLINIC_PICK).slice(0, 4),
+    ['nebu-roles-has-role', 'nebu-public-form-safe', 'nebu-client-owned-rows', 'nebu-admin-user-management']);
+  assert.deepEqual(sortByPriority(['rhf-zod-validation', 'framer-motion-hero-entrance']),
+    ['rhf-zod-validation', 'framer-motion-hero-entrance']);
+});
+
+test('la migración recibe los de SQL, no los de pantalla', () => {
+  const ids = idsFor('supabase/migrations/20261012_roles_and_tables.sql', 'Create roles, solicitudes and citas tables with RLS');
+  assert.deepEqual(ids.slice(0, 3), ['nebu-roles-has-role', 'nebu-public-form-safe', 'nebu-client-owned-rows']);
+  assert.ok(!ids.includes('saas-protected-dashboard-shell'));
+  assert.ok(!ids.includes('rhf-zod-validation'));
+});
+
+test('la función de alta de usuarios recibe su patrón', () => {
+  assert.ok(idsFor('supabase/functions/admin-users/index.ts', 'Create patient accounts').includes('nebu-admin-user-management'));
+});
+
+test('el formulario de contacto recibe el formulario público seguro y rhf', () => {
+  const ids = idsFor('src/components/ContactSection.tsx', 'Contact form that inserts into solicitudes');
+  assert.ok(ids.includes('nebu-public-form-safe'));
+  assert.ok(ids.includes('rhf-zod-validation'));
+  assert.ok(!ids.includes('nebu-roles-has-role'));
+});
+
+test('el login y el panel reciben login, panel y recuperar contraseña', () => {
+  const login = idsFor('src/pages/Login.tsx', 'Login page for admin and patients');
+  assert.ok(login.includes('supabase-react-auth-context'));
+  assert.ok(login.includes('nebu-password-recovery'));
+  // Una pantalla del panel recibe permisos y CRUD; la estructura va a rutas/layout/guardia.
+  const panel = idsFor('src/pages/admin/AdminSolicitudes.tsx', 'Admin panel list of contact requests');
+  assert.ok(panel.includes('react-context-rbac') && panel.includes('supabase-entity-crm-pattern'), panel.join(','));
+  assert.ok(idsFor('src/App.tsx', 'Routes').includes('saas-protected-dashboard-shell'));
+  assert.ok(idsFor('src/components/admin/RequireRole.tsx', 'Role guard').includes('saas-protected-dashboard-shell'));
+});
+
+test('el panel de paciente recibe "el cliente ve lo suyo"', () => {
+  assert.ok(idsFor('src/pages/paciente/MisCitas.tsx', 'Patient panel: my appointments').includes('nebu-client-owned-rows'));
+});
+
+test('el pie de página no recibe patrones de seguridad', () => {
+  const ids = idsFor('src/components/layout/Footer.tsx', 'Footer with brand, links and contact data from siteInfo');
+  for (const id of ['nebu-roles-has-role', 'nebu-admin-user-management', 'nebu-client-owned-rows', 'saas-protected-dashboard-shell']) {
+    assert.ok(!ids.includes(id), id);
+  }
+});
+
+test('nunca pasa el tope por paso; si uno no cabe, entra el siguiente que sí', () => {
+  const big = [block('nebu-roles-has-role', 6900), block('nebu-public-form-safe', 500)];
+  const r = patternsForStep(big, 'supabase/migrations/x.sql', '', 7000);
+  assert.ok(r.text.length <= 7000);
+  assert.deepEqual(r.ids, ['nebu-roles-has-role']);
+  const r2 = patternsForStep([block('nebu-roles-has-role', 7100), block('nebu-public-form-safe', 500)], 'supabase/migrations/x.sql', '', 7000);
+  assert.deepEqual(r2.ids, ['nebu-public-form-safe']);
+});
+
+test('patrones generales de interfaz: sólo archivos de src/, nunca SQL', () => {
+  assert.ok(appliesTo('framer-motion-hero-entrance', 'src/components/Hero.tsx'));
+  assert.ok(!appliesTo('framer-motion-hero-entrance', 'supabase/migrations/x.sql'));
+  assert.ok(!appliesTo('vector:Site footer', 'supabase/functions/x/index.ts'));
+});
+
+test('"ai"/"bot" sólo como palabra: "detail" o "botón" no traen el patrón de IA', () => {
+  assert.ok(!appliesTo('serverless-ai-integration-flow', 'src/components/ServiceDetail.tsx', 'Detail with a botón'));
+  assert.ok(appliesTo('serverless-ai-integration-flow', 'src/components/AsistenteChat.tsx', 'AI assistant'));
+});
+
+// Con los patrones REALES (tamaños reales), qué recibe cada paso de la clínica.
+import { loadActivePatterns } from './patternSync.js';
+const real = new Map((await loadActivePatterns()).map((p) => [p.id, p]));
+const REAL_BLOCKS = sortByPriority(CLINIC_PICK).map((id) => {
+  const p = real.get(id);
+  const rules = p.rules.map((r, i) => `${i + 1}. ${r}`).join('\n');
+  return { id, text: `=== PATTERN: ${p.id} ===\n${p.triggerDescription}\n${p.codeContext}\nRULES:\n${rules}\n=== END PATTERN ===` };
+});
+const realFor = (path, desc) => patternsForStep(REAL_BLOCKS, path, desc);
+
+test('tamaños reales: la migración trae roles + formulario público + cliente ve lo suyo bajo 7000', () => {
+  const r = realFor('supabase/migrations/20261012_init.sql', 'Roles, solicitudes, pacientes and citas tables with RLS');
+  assert.deepEqual(r.ids.slice(0, 3), ['nebu-roles-has-role', 'nebu-public-form-safe', 'nebu-client-owned-rows']);
+  assert.ok(r.text.length <= 7000);
+});
+
+test('tamaños reales: el login trae login + recuperar contraseña', () => {
+  const r = realFor('src/pages/Login.tsx', 'Login page for admin and patients');
+  assert.ok(r.ids.includes('supabase-react-auth-context'), r.ids.join(','));
+  assert.ok(r.ids.includes('nebu-password-recovery'), r.ids.join(','));
+});
+
+test('tamaños reales: los 10 que pidió el clasificador llegan a algún paso del plan', () => {
+  const plan = [
+    ['supabase/migrations/20261012_init.sql', 'Roles, solicitudes, pacientes and citas tables with RLS'],
+    ['supabase/functions/admin-users/index.ts', 'Create patient accounts with role'],
+    ['src/contexts/AuthContext.tsx', 'Auth provider with roles'],
+    ['src/pages/Login.tsx', 'Login page for admin and patients'],
+    ['src/App.tsx', 'Routes for public site, admin and patient panels'],
+    ['src/pages/admin/AdminPacientes.tsx', 'Admin panel: manage patients'],
+    ['src/hooks/usePacientes.ts', 'Hook for patients CRUD'],
+    ['src/pages/paciente/MisCitas.tsx', 'Patient panel: my appointments'],
+    ['src/components/ContactSection.tsx', 'Contact form inserting into solicitudes'],
+  ];
+  const used = new Set(plan.flatMap(([path, desc]) => realFor(path, desc).ids));
+  for (const id of CLINIC_PICK) assert.ok(used.has(id), `${id} no llega a ningún paso`);
+});

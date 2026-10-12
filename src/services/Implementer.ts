@@ -1,4 +1,5 @@
 import type { BuildStep } from './Architect';
+import type { PatternSet } from './PatternRetriever';
 import { relatedMigrationDefinitions } from '../utils/migrationContext.js';
 import { isMigrationPath } from '../utils/migrationPath.js';
 import type { ProjectMemory } from './ProjectMemoryService';
@@ -240,7 +241,7 @@ export class Implementer {
     files: Map<string, string>,
     memory: ProjectMemory,
     onProgress?: ProgressCallback,
-    patternContext?: string,
+    patterns?: PatternSet,
     designContext?: string,
     signal?: AbortSignal,
     // CAMBIO 1 — el blueprint (estructura de archivos del proyecto) se computa
@@ -399,7 +400,7 @@ export class Implementer {
         }));
 
         this.lastApiFailure = null;
-        const newContent = await this.executeStep(step, modifiedFiles, memory, planFiles, patternContext, designContext, signal, blueprint, unappliedMigrations, attachmentsNote);
+        const newContent = await this.executeStep(step, modifiedFiles, memory, planFiles, patterns, designContext, signal, blueprint, unappliedMigrations, attachmentsNote);
 
         // El step en vuelo se abortó: se descarta (no se escribe un archivo a
         // medias) y NO se contabiliza como fallo del modelo. Salimos del plan.
@@ -489,14 +490,17 @@ export class Implementer {
     files: Map<string, string>,
     memory: ProjectMemory,
     planFiles: { path: string; done: boolean }[],
-    patternContext: string = '',
+    patterns?: PatternSet,
     designContext: string = '',
     signal?: AbortSignal,
     blueprint: string = '',
     unappliedMigrations: string[] = [],
     attachmentsNote: string = ''
   ): Promise<string | null> {
-    console.log('[Implementer] patternContext chars:', patternContext?.length ?? 0, '| preview:', patternContext?.slice(0, 200)); // TODO: remove after RAG verification
+    // T3 (2026-10-12): sólo los patrones que tocan a este archivo.
+    const stepPatterns = patterns?.forStep(step.file_path, step.description) ?? { text: '', ids: [] };
+    const patternContext = stepPatterns.text;
+    console.log('[Implementer] patrones para', step.file_path, '→', stepPatterns.ids.join(', ') || '(ninguno)', `(${patternContext.length} chars)`);
     const rawContent      = files.get(step.file_path) ?? '';
     const importedContext = this.getImportedFileContext(rawContent, files);
     const compactMemory   = this.buildCompactMemory(memory);

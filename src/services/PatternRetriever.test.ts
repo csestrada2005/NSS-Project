@@ -30,36 +30,39 @@ afterEach(() => vi.unstubAllGlobals());
 describe('PatternRetriever', () => {
   it('lo pedido sale del catálogo del código, con sus reglas, y sin relleno', async () => {
     const fetchMock = mockSearch();
-    const out = await PatternRetriever.retrieve('formulario de contacto validado', ['rhf-zod-validation']);
-    expect(out).toContain('=== PATTERN: rhf-zod-validation ===');
-    expect(out).toContain('RULES:');
-    expect(out).not.toContain('Site footer');
+    const set = await PatternRetriever.retrieve('formulario de contacto validado', ['rhf-zod-validation']);
+    expect(set.blocks.map((b) => b.id)).toEqual(['rhf-zod-validation']);
+    expect(set.blocks[0].text).toContain('=== PATTERN: rhf-zod-validation ===');
+    expect(set.blocks[0].text).toContain('RULES:');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('sin elección del clasificador: como máximo 2 parecidos', async () => {
     const fetchMock = mockSearch();
-    const out = await PatternRetriever.retrieve('un sitio para una panadería', []);
+    const set = await PatternRetriever.retrieve('un sitio para una panadería', []);
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).limit).toBe(2);
-    expect(out).toContain('Site footer');
-    expect(out).toContain('Modal dialog');
-    expect(out).not.toContain('404 not found page');
+    expect(set.blocks.map((b) => b.id)).toEqual(['vector:Site footer', 'vector:Modal dialog with backdrop']);
   });
 
   it('IDs inventados se descartan y entonces sí rellena', async () => {
     const fetchMock = mockSearch();
-    const out = await PatternRetriever.retrieve('algo', ['no-existe']);
+    const set = await PatternRetriever.retrieve('algo', ['no-existe']);
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(out).not.toContain('no-existe');
+    expect(set.blocks.some((b) => b.id === 'no-existe')).toBe(false);
   });
 
-  it('nunca pasa de 6000 caracteres', async () => {
+  it('T3: sin tope de 3 para el pedido; seguridad primero; cada paso bajo 7000 caracteres', async () => {
     mockSearch();
-    const ids = ['rhf-zod-validation', 'multistep-form-session-persist', 'high-fidelity-motion-system'];
-    const out = await PatternRetriever.retrieve('todo', ids);
-    expect(out.length).toBeLessThanOrEqual(6000);
-    expect(out.length).toBeGreaterThan(0);
+    const ids = ['supabase-react-auth-context', 'rhf-zod-validation', 'nebu-roles-has-role', 'nebu-public-form-safe',
+      'nebu-client-owned-rows', 'nebu-admin-user-management', 'saas-protected-dashboard-shell'];
+    const set = await PatternRetriever.retrieve('clínica', ids);
+    expect(set.blocks.length).toBe(7);
+    expect(set.blocks[0].id).toBe('nebu-roles-has-role');
+    const migration = set.forStep('supabase/migrations/20261012_init.sql', 'tables with RLS');
+    expect(migration.ids.slice(0, 2)).toEqual(['nebu-roles-has-role', 'nebu-public-form-safe']);
+    expect(migration.text.length).toBeLessThanOrEqual(7000);
+    expect(set.forStep('supabase/functions/admin-users/index.ts', 'create accounts').ids).toContain('nebu-admin-user-management');
   });
 });
 
@@ -70,8 +73,7 @@ describe('patrones bloqueados (revisión Nebu, 2026-10-12)', () => {
 
   it('aunque se pidan, no se entregan', async () => {
     mockSearch();
-    const out = await PatternRetriever.retrieve('tienda', ['shopify-storefront-cart-flow', 'supabase-pgvector-rag-storage']);
-    expect(out).not.toContain('shopify-storefront-cart-flow');
-    expect(out).not.toContain('supabase-pgvector-rag-storage');
+    const set = await PatternRetriever.retrieve('tienda', ['shopify-storefront-cart-flow', 'supabase-pgvector-rag-storage']);
+    expect(set.blocks.some((b) => b.id === 'shopify-storefront-cart-flow' || b.id === 'supabase-pgvector-rag-storage')).toBe(false);
   });
 });

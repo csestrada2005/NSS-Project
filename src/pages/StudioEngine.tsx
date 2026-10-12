@@ -15,6 +15,7 @@ import { Panel, Group } from 'react-resizable-panels';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 import { firstBusy, useBusy } from '@/utils/busyRegistry';
+import { generationBand } from '@/utils/generationBand.js';
 import { useProjectFiles } from '../hooks/useProjectFiles';
 import '../App.css';
 import { ChatInterface, EMPTY_CHAT_LIVE, type ChatLiveProgress, type ChatPlanStep, type Message } from '../components/ChatInterface';
@@ -2397,14 +2398,11 @@ export function StudioEngine() {
                   0–5 %, y tras el último (esperando el primer compile) 95–99 %. */}
               {showGeneratingOverlay && (
                 <StudioProgressOverlay
-                  band={
-                    generationProgress
-                      ? [
-                          0.05 + (0.9 * (generationProgress.step - 1)) / generationProgress.total,
-                          0.05 + (0.9 * generationProgress.step) / generationProgress.total,
-                        ]
-                      : isGenerating ? [0, 0.05] : [0.95, 0.99]
-                  }
+                  band={generationBand({
+                    progress: generationProgress,
+                    isGenerating,
+                    awaitingInitialGeneration,
+                  })}
                   title={t('studio.generating')}
                   detail={
                     generationProgress

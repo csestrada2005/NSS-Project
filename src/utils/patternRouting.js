@@ -1,0 +1,112 @@
+// ---------------------------------------------------------------------------
+// patternRouting — cada paso de la construcción recibe SÓLO sus patrones
+// (2026-10-12, T3). Antes el bloque entero viajaba a cada paso, así que había
+// que mantenerlo chico (tope de 3) y en la clínica dental se cayeron el
+// formulario público, "el cliente ve lo suyo" y el alta de usuarios. Ahora el
+// plan conserva todo lo que pidió el clasificador y cada paso recibe los que
+// tocan a su archivo (ruta + descripción del paso), en orden de seguridad,
+// bajo el mismo tope de caracteres por paso que ya usa el Implementer.
+// ---------------------------------------------------------------------------
+
+export const MAX_PATTERN_CHARS_PER_STEP = 7000;
+
+const MIGRATION = /^supabase\/migrations\//;
+const EDGE = /^supabase\/functions\//;
+const ADMIN_UI = /(admin|panel|dashboard|backoffice)/;
+const CLIENT_UI = /(cliente|client|paciente|patient|portal|cuenta|account|mi-?perfil)/;
+const AUTH_UI = /(auth|login|signin|sign-in|session|require-?role|protected|reset-?password|password)/;
+const FORM_UI = /(contact|contacto|form|solicitud|request|booking|reserva|cita|appointment|quote|cotiza|review|resena|testimonio|encuesta|survey)/;
+const SHOP_UI = /(cart|carrito|checkout|pago|payment|order|pedido|tienda|shop|store|product|producto)/;
+const FILES_UI = /(upload|subir|document|documento|archivo|file|attachment|adjunto)/;
+const AI_UI = /(assistant|asistente|chatbot|chat|(^|[^a-z])(ai|ia|bot)([^a-z]|$))/;
+const ROUTES = /^src\/(app|main)\.tsx$/i;
+
+/**
+ * Dónde aplica cada patrón. `where(path, text)` recibe la ruta del archivo y la
+ * ruta + descripción del paso en minúsculas. Sin entrada = patrón de interfaz
+ * general: aplica a cualquier archivo de src/ (componentes, páginas, hooks).
+ */
+const SCOPES = {
+  'nebu-roles-has-role': (p) => MIGRATION.test(p),
+  'nebu-public-form-safe': (p, t) => MIGRATION.test(p) || (p.startsWith('src/') && FORM_UI.test(t)),
+  // Pantalla: sólo archivos del panel de cliente (por ruta), no cualquier texto
+  // que diga "pacientes", ni la pantalla del admin que gestiona pacientes.
+  'nebu-client-owned-rows': (p) => MIGRATION.test(p) || (p.startsWith('src/') && CLIENT_UI.test(p.toLowerCase()) && !ADMIN_UI.test(p.toLowerCase())),
+  'nebu-admin-user-management': (p, t) => EDGE.test(p) || (p.startsWith('src/') && ADMIN_UI.test(t) && /(user|usuario|cuenta|account|staff|equipo)/.test(t)),
+  'nebu-server-priced-order': (p, t) => (EDGE.test(p) || p.startsWith('src/')) && SHOP_UI.test(t),
+  'nebu-audit-log': (p, t) => MIGRATION.test(p) || (p.startsWith('src/') && ADMIN_UI.test(t) && /(audit|bitacora|historial|log)/.test(t)),
+  'nebu-private-files': (p, t) => MIGRATION.test(p) || (p.startsWith('src/') && FILES_UI.test(t)),
+  'nebu-password-recovery': (p, t) => p.startsWith('src/') && !ROUTES.test(p) && /(login|signin|sign-in|reset-?password|password|contrasena|recuper|forgot|olvid)/.test(t),
+  // Login: el contexto, la página de login, la guardia y las rutas — no cada pantalla del panel.
+  'supabase-react-auth-context': (p) => ROUTES.test(p) || (p.startsWith('src/') && AUTH_UI.test(p.toLowerCase())),
+  // Estructura del panel: rutas, layout y guardia — no cada pantalla ni la página de login.
+  'saas-protected-dashboard-shell': (p) => {
+    const lp = p.toLowerCase();
+    return ROUTES.test(p) || (p.startsWith('src/') && (/(require-?role|protected|guard)/.test(lp) ||
+      (/(layout|sidebar|shell)/.test(lp) && (ADMIN_UI.test(lp) || CLIENT_UI.test(lp)))));
+  },
+  'react-context-rbac': (p, t) => p.startsWith('src/') && (ADMIN_UI.test(t) || CLIENT_UI.test(t)),
+  'supabase-entity-crm-pattern': (p, t) => p.startsWith('src/') && (/^src\/hooks\//.test(p) || ADMIN_UI.test(t)),
+  'supabase-tanstack-query-setup': (p) => /^src\/main\.tsx$/.test(p) || /^src\/hooks\//.test(p),
+  'supabase-realtime-subscription': (p, t) => MIGRATION.test(p) || /^src\/hooks\//.test(p) || (p.startsWith('src/') && ADMIN_UI.test(t)),
+  'supabase-ecommerce-subscription': (p, t) => p.startsWith('src/') && SHOP_UI.test(t),
+  'stripe-checkout-webhook': (p, t) => (EDGE.test(p) || p.startsWith('src/')) && SHOP_UI.test(t),
+  'serverless-ai-integration-flow': (p, t) => (EDGE.test(p) || p.startsWith('src/')) && AI_UI.test(t),
+};
+
+/** Orden de seguridad: lo que protege datos va primero si no cabe todo. */
+export const PATTERN_PRIORITY = [
+  'nebu-roles-has-role',
+  'nebu-public-form-safe',
+  'nebu-client-owned-rows',
+  'nebu-admin-user-management',
+  'nebu-server-priced-order',
+  'supabase-react-auth-context',
+  'nebu-password-recovery',
+  'saas-protected-dashboard-shell',
+  'nebu-private-files',
+  'stripe-checkout-webhook',
+  'nebu-audit-log',
+];
+
+/** Patrones de seguridad primero; el resto conserva el orden del clasificador. */
+export function sortByPriority(ids) {
+  const rank = (id) => {
+    const i = PATTERN_PRIORITY.indexOf(id);
+    return i < 0 ? PATTERN_PRIORITY.length : i;
+  };
+  return [...ids].map((id, i) => ({ id, i })).sort((a, b) => rank(a.id) - rank(b.id) || a.i - b.i).map((x) => x.id);
+}
+
+/** ¿Aplica el patrón a este paso? */
+export function appliesTo(id, filePath, description = '') {
+  const p = String(filePath ?? '');
+  // Sin acentos: "botón" no debe partirse en "bot" + "ón".
+  const t = `${p}\n${description ?? ''}`.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const scope = SCOPES[id];
+  if (scope) return scope(p, t);
+  // Patrón de interfaz general (animaciones, formularios rhf, etc.).
+  return /^src\/.*\.(tsx|ts|jsx|js)$/.test(p);
+}
+
+/**
+ * Bloques para un paso: los que aplican, en el orden recibido (ya priorizado),
+ * cortando en el último bloque completo bajo `maxChars`.
+ * @param {{ id: string, text: string }[]} blocks
+ * @param {string} filePath
+ * @param {string} [description]
+ * @param {number} [maxChars]
+ * @returns {{ text: string, ids: string[] }}
+ */
+export function patternsForStep(blocks, filePath, description = '', maxChars = MAX_PATTERN_CHARS_PER_STEP) {
+  let text = '';
+  const ids = [];
+  for (const b of blocks ?? []) {
+    if (!appliesTo(b.id, filePath, description)) continue;
+    const sep = text ? '\n\n' : '';
+    if (text.length + sep.length + b.text.length > maxChars) continue;
+    text += sep + b.text;
+    ids.push(b.id);
+  }
+  return { text, ids };
+}

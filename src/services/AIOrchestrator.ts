@@ -5,7 +5,7 @@ import { SupabaseService } from './SupabaseService';
 import { platformService } from './PlatformService';
 import { projectDBService } from './ProjectDBService';
 import { ProjectMemoryService } from './ProjectMemoryService';
-import { PatternRetriever } from './PatternRetriever';
+import { PatternRetriever, type PatternSet } from './PatternRetriever';
 import { DesignContextService } from './DesignContextService';
 import { IntentClassifier, type Intent } from './IntentClassifier';
 import type { ProjectMemory } from './ProjectMemoryService';
@@ -1521,15 +1521,15 @@ export class AIOrchestrator {
     // ------------------------------------------------------------------
     // Context Retrieval — fetch design patterns and design context
     // ------------------------------------------------------------------
-    let patternContext = '';
+    let patterns: PatternSet | undefined;
     try {
       // Vector search uses the CLEAN user prompt only (no intent.type / domain /
       // pattern IDs / prefixes). The classifier-requested pattern IDs come from
-      // the same catalog the classifier sees (patterns/registry.ts, P4).
-      patternContext = await PatternRetriever.retrieve(input, intent.requiredPatternIds ?? []);
-      console.log('[AIOrchestrator] PatternRetriever result chars:', patternContext?.length ?? 0); // TODO: remove after RAG verification
-      if (!patternContext || patternContext.length === 0) {
-        console.warn('[AIOrchestrator] PatternRetriever returned empty — check /api/embed-and-search endpoint and Gemini API key');
+      // the same catalog the classifier sees (patterns/registry.ts, P4); each
+      // Implementer step takes only the ones for its file (T3).
+      patterns = await PatternRetriever.retrieve(input, intent.requiredPatternIds ?? []);
+      if (patterns.blocks.length === 0) {
+        console.warn('[AIOrchestrator] PatternRetriever returned no patterns');
       }
     } catch (err) {
       console.error('[AIOrchestrator] PatternRetriever threw:', err);
@@ -1791,7 +1791,7 @@ export class AIOrchestrator {
       files,
       memory!,
       onProgress,
-      patternContext,
+      patterns,
       designContext,
       signal,
       // CAMBIO 1 — mismo blueprint que recibió el Architect: forma el prefijo

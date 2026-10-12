@@ -127,7 +127,7 @@ Return ONLY valid JSON. No markdown fences, no explanation outside the JSON obje
 AVAILABLE ARCHITECTURE PATTERNS: ${PATTERN_SUMMARY}
 
 Additionally output these two fields in your JSON response:
-* requiredPatternIds: string[] — select at most 3 pattern IDs from the list above that are most relevant to the user's request. If none apply, return an empty array. Only use IDs exactly as listed above. Do not invent IDs.
+* requiredPatternIds: string[] — select EVERY pattern ID from the list above whose code this request will need (up to 8; each build step receives only the ones for its own file). If none apply, return an empty array. Only use IDs exactly as listed above. Do not invent IDs.
 * domain: one of 'auth' | 'payments' | 'realtime' | 'forms' | 'data' | 'ui' | 'general'
 * status_line: string — a short progress phrase (max 9 words) in ${replyLanguage} saying what Wyrd is doing with THIS request, starting with a gerund, shown to the user while it works. It MUST name the concrete subject of the request (which section, which photo, which data, which theme) using the user's own words. Write your own phrase — never reuse the format examples. Format examples only (unrelated topics): "Comparando los horarios del gimnasio con el calendario", "Quitando el banner de rebajas del encabezado". No quotes, no trailing punctuation, no file names.`;
 
