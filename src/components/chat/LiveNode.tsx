@@ -4,9 +4,8 @@
  * Sin props de estado: toda la animación (respiración en reposo, latido +
  * líneas corriendo en pensando, reposo de nuevo en listo) la maneja el CSS de
  * forgeChat.css contra el atributo `data-estado` del wrapper `.forge-chat`
- * (mismo mecanismo que el mockup usaba con `body[data-estado]`). Desde
- * 2026-10-12 comparte el modal con Nebu volador (NebuFlyer, decisión de
- * Samuel); fuera de esos dos elementos con animación ambiental, nada más aquí debe
+ * (mismo mecanismo que el mockup usaba con `body[data-estado]`). Es el ÚNICO
+ * elemento con animación ambiental de todo el modal — nada más aquí debe
  * ganar una animación en bucle.
  */
 export function LiveNode() {
