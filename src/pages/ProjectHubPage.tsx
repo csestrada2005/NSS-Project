@@ -19,7 +19,9 @@ import LoadingSquares from '../components/brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { formatRelativeDate } from '@/i18n/forge/format';
 import type { ForgeKey } from '@/i18n/forge/en';
-import { wyrdConfirm } from '@/components/ui/wyrdDialog';
+import { confirmProjectDelete } from '@/components/forge/confirmProjectDelete';
+import { projectDBService } from '@/services/ProjectDBService';
+import { wyrdToast as toast } from '@/utils/wyrdToast';
 
 interface ForgeProject {
   id: string;
@@ -32,6 +34,7 @@ interface ForgeProject {
   last_active_at: string | null;
   ai_call_count: number | null;
   supabase_project_url: string | null;
+  supabase_project_ref?: string | null;
 }
 
 type HubTab = 'overview' | 'database' | 'domains' | 'email' | 'analytics' | 'performance' | 'ai_history' | 'settings';
@@ -83,7 +86,7 @@ export default function ProjectHubPage() {
       const supabase = SupabaseService.getInstance().client;
       const { data } = await supabase
         .from('forge_projects')
-        .select('id, name, description, created_at, updated_at, deployment_url, last_deployed_at, last_active_at, ai_call_count, supabase_project_url')
+        .select('id, name, description, created_at, updated_at, deployment_url, last_deployed_at, last_active_at, ai_call_count, supabase_project_url, supabase_project_ref')
         .eq('id', projectId)
         .single();
       if (data) {
@@ -96,12 +99,14 @@ export default function ProjectHubPage() {
   };
 
   const handleDeleteProject = async () => {
-    if (!projectId || !(await wyrdConfirm({ message: t('hub.deleteConfirm', { name: project?.name ?? '' }), confirmLabel: t('dialog.delete'), danger: true }))) return;
+    // 2026-10-13: el mismo borrado que la papelera del dashboard. Antes borraba
+    // sólo la fila y la base de Supabase quedaba viva y cobrando.
+    if (!projectId || !project || !(await confirmProjectDelete(project))) return;
     setIsDeleting(true);
     try {
-      const supabase = SupabaseService.getInstance().client;
-      await supabase.from('forge_projects').delete().eq('id', projectId);
-      navigate('/forge');
+      const result = await projectDBService.deleteProject(projectId);
+      if (result.ok) navigate('/forge');
+      else toast.error(t('dashboard.deleteFailed'));
     } finally {
       setIsDeleting(false);
     }

@@ -259,6 +259,24 @@ export class MigrationRunner {
     }
 
     // ------------------------------------------------------------------
+    // 2b. La base tiene que estar COMPLETA (2026-10-13).
+    //
+    // Una base a medias (llaves o contrato sin instalar, p. ej. la clínica
+    // 1784bf54) se termina aquí, antes de tocarla. No crea una base nueva:
+    // sin base (`none`) se sigue como siempre y el snapshot da el error.
+    // ------------------------------------------------------------------
+    const finished = await projectDBService.repairDatabase(projectId);
+    if (!finished.ok && !finished.none) {
+      const reason = finished.preparing ? 'database_preparing' : 'database_unfinished';
+      const telemetry = await close(` [DDL_FAILED:${reason}]`, 'failed', reason, []);
+      return {
+        outcome: 'failed',
+        reason: withTelemetryFailure(reason, telemetry),
+        tables: [],
+      };
+    }
+
+    // ------------------------------------------------------------------
     // 3. Snapshot ANTES.
     //
     // Si no podemos leer el schema previo no tenemos contra qué comparar, y sin

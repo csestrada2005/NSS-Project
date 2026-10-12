@@ -35,30 +35,37 @@ class ProjectDBService {
   /**
    * Crea la base si falta y espera a que esté lista (1–3 min). Nunca lanza:
    * `ok: false` con el motivo. El servidor no crea dos a la vez por proyecto.
+   * 2026-10-13: si Supabase tarda más de lo normal, el servidor responde
+   * "preparando" (la dirección ya quedó guardada) y aquí se vuelve a pedir:
+   * cada vuelta continúa donde se quedó la anterior, nunca crea otra base.
    */
   async ensureDatabase(projectId: string): Promise<{ ok: true; created: boolean } | { ok: false; reason: string }> {
     try {
       const before = await this.getCredentials(projectId);
       if (before.projectUrl) return { ok: true, created: false };
       const headers = await this.getHeaders();
-      const response = await fetch(`/api/db/provision/${projectId}`, { method: 'POST', headers });
-      const body = await response.json().catch(() => ({}));
-      if (response.ok && body?.provisioned) return { ok: true, created: true };
-      return { ok: false, reason: String(body?.error ?? `HTTP ${response.status}`) };
+      for (let round = 0; round < 3; round += 1) {
+        const response = await fetch(`/api/db/provision/${projectId}`, { method: 'POST', headers });
+        const body = await response.json().catch(() => ({}));
+        if (response.ok && body?.provisioned) return { ok: true, created: Boolean(body.created ?? true) };
+        if (response.status !== 202) return { ok: false, reason: String(body?.error ?? `HTTP ${response.status}`) };
+      }
+      return { ok: false, reason: 'still_preparing' };
     } catch (e) {
       return { ok: false, reason: e instanceof Error ? e.message : String(e) };
     }
   }
 
   /**
-   * Reinstala el contrato SQL de una base que existe pero quedó a medias
-   * (2026-10-12). No crea otra base. Tarda hasta ~2 min si Supabase tarda.
+   * Termina una base que existe pero quedó a medias (2026-10-12/13): llaves
+   * que faltan, contrato sin instalar. No crea otra base. `none` = el
+   * proyecto no tiene base. Tarda hasta ~2 min si Supabase tarda.
    */
-  async repairDatabase(projectId: string): Promise<{ ok: boolean }> {
+  async repairDatabase(projectId: string): Promise<{ ok: boolean; none?: boolean; preparing?: boolean }> {
     try {
       const headers = await this.getHeaders();
       const response = await fetch(`/api/db/repair/${projectId}`, { method: 'POST', headers });
-      return { ok: response.ok };
+      return { ok: response.status === 200, none: response.status === 409, preparing: response.status === 202 };
     } catch {
       return { ok: false };
     }
@@ -101,13 +108,21 @@ class ProjectDBService {
   async getOverview(projectId: string): Promise<ProjectDBOverview> {
     const headers = await this.getHeaders();
     const response = await fetch(`/api/db/${projectId}/overview`, { headers });
-    if (!response.ok) return { provisioned: true, connected: false, latencyMs: null, tables: null, users: null };
+    if (!response.ok) return { provisioned: true, connected: false, latencyMs: null, tables: null, users: null, preparing: false };
     return response.json();
   }
 }
 
 export type ProjectDBOverview =
   | { provisioned: false }
-  | { provisioned: true; connected: boolean; latencyMs: number | null; tables: number | null; users: number | null };
+  | {
+      provisioned: true;
+      connected: boolean;
+      latencyMs: number | null;
+      tables: number | null;
+      users: number | null;
+      /** 2026-10-13: Wyrd la está terminando sola (llaves o contrato). */
+      preparing?: boolean;
+    };
 
 export const projectDBService = new ProjectDBService();

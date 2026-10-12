@@ -13,6 +13,7 @@ import { computeCreditsFromTokens } from './server/credits.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
 import { bootstrapProject, bootstrapProjectWithRetry } from './server/bootstrapProject.js';
 import { deleteProjectWithDatabase, refFromSupabaseUrl } from './server/projectDelete.js';
+import { ensureProjectDb, findOrphanDatabases } from './server/ensureProjectDb.js';
 import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } from './server/edgeFunctionDeploy.js';
 import { applyProductionSupabaseClient, withProductionSupabaseEnv } from './src/utils/deploySupabaseClient.js';
 import { withPreviewTailwindBuild } from './src/utils/deployTailwind.js';
@@ -1828,135 +1829,155 @@ function generateRandomPassword(length = 24) {
   return crypto.randomBytes(length).toString('base64').slice(0, length);
 }
 
-// Una sola creación por proyecto a la vez (2026-10-12): la base se crea sola
-// durante el build y también desde Ajustes; dos peticiones simultáneas
-// creaban dos proyectos de Supabase cobrando. La segunda espera a la primera.
+// La base "se termina sola" (2026-10-13, server/ensureProjectDb.js): la
+// dirección se guarda en cuanto Supabase acepta crearla y cada paso mira si ya
+// está hecho. Antes la dirección se guardaba al FINAL y un corte (Supabase
+// lento, Render reiniciando) dejaba la base viva, cobrando y sin dueño.
+//
+// Una sola corrida por proyecto a la vez (2026-10-12): la base se pide desde
+// el build, Ajustes, el panel y "Aplicar"; dos a la vez creaban dos proyectos
+// de Supabase cobrando. La segunda espera a la primera.
 const provisionInFlight = new Map();
+// Último intento AUTOMÁTICO fallido por proyecto: el panel no reintenta en
+// bucle una base rota; eso queda para "Reparar".
+const autoEnsureFailedAt = new Map();
+const AUTO_ENSURE_COOLDOWN_MS = 10 * 60 * 1000;
+
+const managementHeaders = () => ({
+  Authorization: `Bearer ${SUPABASE_MANAGEMENT_TOKEN}`,
+  'Content-Type': 'application/json',
+});
+
+function ensureDeps(projectId) {
+  return {
+    createProject: async () => {
+      const resp = await fetch('https://api.supabase.com/v1/projects', {
+        method: 'POST',
+        headers: managementHeaders(),
+        body: JSON.stringify({
+          name: `nebu-${projectId.slice(0, 8)}`,
+          organization_id: SUPABASE_ORG_ID,
+          region: 'us-east-1',
+          db_pass: generateRandomPassword(24),
+        }),
+      });
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok || !body?.id) return { ok: false, error: body?.message || 'Failed to provision database' };
+      // En el log ANTES de guardarla: si guardar falla, el ref queda rastreable.
+      console.log(`[DB Ensure] ${projectId} Supabase aceptó crear ref=${body.id}`);
+      return { ok: true, ref: body.id };
+    },
+    getStatus: async (ref) => {
+      try {
+        const resp = await fetch(`https://api.supabase.com/v1/projects/${ref}`, { headers: managementHeaders() });
+        return (await resp.json().catch(() => null))?.status ?? null;
+      } catch {
+        return null;
+      }
+    },
+    getKeys: async (ref) => {
+      const resp = await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys`, { headers: managementHeaders() });
+      const keys = await resp.json().catch(() => []);
+      const list = Array.isArray(keys) ? keys : [];
+      return {
+        anon: list.find((k) => k.name === 'anon')?.api_key ?? '',
+        service: list.find((k) => k.name === 'service_role')?.api_key ?? '',
+      };
+    },
+    save: async (patch) => {
+      const { error } = await supabaseAdmin.from('forge_projects').update(patch).eq('id', projectId);
+      if (error) throw new Error(`save failed: ${error.message}`);
+    },
+    probeContract: async (url, serviceKeyEnc) => {
+      try {
+        const client = createClient(url, decryptAES256(serviceKeyEnc), {
+          auth: { autoRefreshToken: false, persistSession: false },
+        });
+        const { data, error } = await client.rpc('exec_sql', { query: 'select 1 as ok' });
+        return !error && Array.isArray(data) && data[0]?.ok === 1;
+      } catch {
+        return false;
+      }
+    },
+    // Con reintentos (2026-10-12): Supabase acepta SQL unos segundos DESPUÉS
+    // de marcar el proyecto como listo (28P01 en la clínica 1784bf54).
+    bootstrap: (ref) => bootstrapProjectWithRetry(ref, SUPABASE_MANAGEMENT_TOKEN),
+    encrypt: encryptAES256,
+    log: (msg) => console.log(msg),
+  };
+}
+
+async function ensureProjectDbJob(projectId, create) {
+  try {
+    const { data: row, error } = await supabaseAdmin
+      .from('forge_projects')
+      .select('supabase_project_ref, supabase_project_url, supabase_anon_key, supabase_service_role_key_enc')
+      .eq('id', projectId)
+      .single();
+    if (error || !row) return { state: 'failed', status: 404, error: 'project_not_found' };
+    const result = await ensureProjectDb(
+      {
+        ref: row.supabase_project_ref,
+        url: row.supabase_project_url,
+        anonKey: row.supabase_anon_key,
+        serviceKeyEnc: row.supabase_service_role_key_enc,
+      },
+      ensureDeps(projectId),
+      { create }
+    );
+    if (result.state === 'ready') {
+      const tries = result.attempts ? `, intentos: ${result.attempts}` : '';
+      console.log(`[DB Ensure] ${projectId} ref=${result.ref} lista (contrato: ${result.contract}${tries})`);
+    } else if (result.state === 'preparing') {
+      console.log(`[DB Ensure] ${projectId} ref=${result.ref} Supabase sigue preparándola`);
+    } else if (result.state === 'failed') {
+      // Mensaje COMPLETO sólo aquí, en el log del servidor.
+      const marker = result.error.startsWith('bootstrap_failed') ? 'BOOTSTRAP_FAILED' : 'ENSURE_FAILED';
+      console.error(`[DB Ensure] [${marker}:${result.ref ?? 'none'}] ${projectId} ${result.error}`);
+    }
+    return result;
+  } catch (err) {
+    console.error(`[DB Ensure] [ENSURE_FAILED:unknown] ${projectId}`, err.message);
+    return { state: 'failed', status: 500, error: 'ensure_error' };
+  }
+}
+
+/** create:false = sólo terminar una base que ya existe (Reparar, panel, Aplicar). */
+function runEnsure(projectId, { create = true } = {}) {
+  let job = provisionInFlight.get(projectId);
+  if (!job) {
+    job = ensureProjectDbJob(projectId, create).finally(() => provisionInFlight.delete(projectId));
+    provisionInFlight.set(projectId, job);
+  }
+  return job;
+}
+
+/** El panel la dispara en segundo plano cuando la base está a medias. */
+function kickAutoEnsure(projectId) {
+  if (provisionInFlight.has(projectId)) return;
+  const failedAt = autoEnsureFailedAt.get(projectId);
+  if (failedAt && Date.now() - failedAt < AUTO_ENSURE_COOLDOWN_MS) return;
+  runEnsure(projectId, { create: false }).then((r) => {
+    if (r.state === 'failed') autoEnsureFailedAt.set(projectId, Date.now());
+    else autoEnsureFailedAt.delete(projectId);
+  });
+}
 
 app.post('/api/db/provision/:projectId', async (req, res) => {
   const { projectId } = req.params;
   if (!(await requireProjectOwnership(req, res, projectId))) return;
-  let job = provisionInFlight.get(projectId);
-  if (!job) {
-    job = provisionProjectDatabase(projectId).finally(() => provisionInFlight.delete(projectId));
-    provisionInFlight.set(projectId, job);
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  if (!SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Database provisioning not configured' });
+  const r = await runEnsure(projectId);
+  if (r.state === 'ready') {
+    autoEnsureFailedAt.delete(projectId);
+    return res.json({ projectUrl: r.url, anonKey: r.anonKey, provisioned: true, created: r.created });
   }
-  const { status, body } = await job;
-  res.status(status).json(body);
+  if (r.state === 'preparing') return res.status(202).json({ provisioned: false, preparing: true });
+  // Sanitizado: el detalle del contrato nunca sale al navegador.
+  const error = r.error?.startsWith('bootstrap_failed') ? 'Database provisioned but bootstrap failed' : r.error;
+  return res.status(r.status ?? 500).json({ error, provisioned: false });
 });
-
-async function provisionProjectDatabase(projectId) {
-  const reply = (status, body) => ({ status, body });
-  if (!supabaseAdmin) return reply(503, { error: 'Database not configured' });
-  if (!SUPABASE_MANAGEMENT_TOKEN) return reply(503, { error: 'Database provisioning not configured' });
-
-  // Check if already provisioned
-  const { data: project } = await supabaseAdmin
-    .from('forge_projects')
-    .select('supabase_project_ref, supabase_project_url, supabase_anon_key')
-    .eq('id', projectId)
-    .single();
-
-  if (project?.supabase_project_ref) {
-    return reply(200, {
-      projectUrl: project.supabase_project_url,
-      anonKey: project.supabase_anon_key,
-      provisioned: true,
-    });
-  }
-
-  try {
-    const dbPass = generateRandomPassword(24);
-    const projectShortId = projectId.slice(0, 8);
-
-    // Create Supabase project
-    const createResponse = await fetch('https://api.supabase.com/v1/projects', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${SUPABASE_MANAGEMENT_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: `nebu-${projectShortId}`,
-        organization_id: SUPABASE_ORG_ID,
-        region: 'us-east-1',
-        db_pass: dbPass,
-      }),
-    });
-
-    if (!createResponse.ok) {
-      const err = await createResponse.json();
-      return reply(502, { error: err.message || 'Failed to provision database' });
-    }
-
-    const projectData = await createResponse.json();
-    const ref = projectData.id;
-
-    // Poll until ACTIVE_HEALTHY (max 3 min, every 10s)
-    let status = projectData.status;
-    for (let i = 0; i < 18 && status !== 'ACTIVE_HEALTHY'; i++) {
-      await new Promise(r => setTimeout(r, 10000));
-      const pollResp = await fetch(`https://api.supabase.com/v1/projects/${ref}`, {
-        headers: { Authorization: `Bearer ${SUPABASE_MANAGEMENT_TOKEN}` },
-      });
-      const pollData = await pollResp.json();
-      status = pollData.status;
-    }
-
-    if (status !== 'ACTIVE_HEALTHY') {
-      return reply(504, { error: 'Database provisioning timed out' });
-    }
-
-    // Get API keys
-    const keysResp = await fetch(`https://api.supabase.com/v1/projects/${ref}/api-keys`, {
-      headers: { Authorization: `Bearer ${SUPABASE_MANAGEMENT_TOKEN}` },
-    });
-    const keys = await keysResp.json();
-    const anonKey = keys.find(k => k.name === 'anon')?.api_key ?? '';
-    const serviceRoleKey = keys.find(k => k.name === 'service_role')?.api_key ?? '';
-
-    const projectUrl = `https://${ref}.supabase.co`;
-    const encryptedServiceKey = encryptAES256(serviceRoleKey);
-
-    // Store in forge_projects
-    await supabaseAdmin
-      .from('forge_projects')
-      .update({
-        supabase_project_ref: ref,
-        supabase_project_url: projectUrl,
-        supabase_anon_key: anonKey,
-        supabase_service_role_key_enc: encryptedServiceKey,
-      })
-      .eq('id', projectId);
-
-    // Bootstrap del contrato SQL (exec_sql) en el proyecto recién generado.
-    // Un proyecto sin exec_sql está provisionado pero INUTILIZABLE: /query y
-    // /schema fallan con PGRST202. Por eso el fallo es un HTTP real y no un 200
-    // con el error escondido en el body. El proyecto NO se borra: queda vivo y
-    // reintentable vía POST /api/admin/bootstrap-db/:projectRef.
-    try {
-      // Con reintentos (2026-10-12): Supabase acepta SQL unos segundos DESPUÉS
-      // de marcar el proyecto como listo (28P01 en la clínica 1784bf54).
-      const { attempts } = await bootstrapProjectWithRetry(ref, SUPABASE_MANAGEMENT_TOKEN);
-      console.log(`[DB Provision] ${ref} contrato instalado (intentos: ${attempts})`);
-    } catch (bootErr) {
-      // Mensaje COMPLETO de la Management API solo en el log server-side.
-      console.error(`[DB Provision] [BOOTSTRAP_FAILED:${ref}]`, bootErr.message);
-      return reply(502, {
-        // Sanitizado: el cliente recibe el ref para poder reintentar, nunca el
-        // detalle crudo de la Management API.
-        error: 'Database provisioned but bootstrap failed',
-        ref,
-        provisioned: false,
-      });
-    }
-
-    return reply(200, { projectUrl, anonKey, provisioned: true });
-  } catch (err) {
-    console.error('[DB Provision] Error:', err);
-    return reply(500, { error: 'Provisioning failed' });
-  }
-}
 
 // Borrar un proyecto borra también su base de Supabase (2026-10-12). Primero la
 // base y después la fila: si Supabase falla, el proyecto sigue visible y se
@@ -1982,39 +2003,50 @@ app.delete('/api/projects/:projectId', async (req, res) => {
   res.status(status).json(body);
 });
 
-// Reparar una base a medias (2026-10-12): el proyecto tiene base pero su
-// contrato SQL no se instaló. Reinstala en ESA base (no crea otra ni cobra
-// más). Comparte la cola de provisionInFlight: nunca corre a la vez que una
-// creación del mismo proyecto.
+// Reparar / terminar una base a medias (2026-10-12, 2026-10-13): completa lo
+// que falte en ESA base (llaves, contrato). Nunca crea otra ni cobra más.
+// También lo usa "Aplicar migración" antes de ejecutar el SQL.
 app.post('/api/db/repair/:projectId', async (req, res) => {
   const { projectId } = req.params;
   if (!(await requireProjectOwnership(req, res, projectId))) return;
   if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
   if (!SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Database provisioning not configured' });
-  const run = async () => {
-    const { data: project } = await supabaseAdmin
+  const r = await runEnsure(projectId, { create: false });
+  if (r.state === 'none') return res.status(409).json({ error: 'no_database' });
+  if (r.state === 'preparing') return res.status(202).json({ preparing: true });
+  if (r.state === 'failed') {
+    autoEnsureFailedAt.set(projectId, Date.now());
+    return res.status(502).json({ error: 'repair_failed' });
+  }
+  autoEnsureFailedAt.delete(projectId);
+  return res.json({ repaired: true, contract: r.contract });
+});
+
+// Bases `nebu-…` en Supabase que ningún proyecto reclama (2026-10-13). Sólo
+// las lista, para el admin: borrarlas es decisión humana, en Supabase.
+app.get('/api/admin/orphan-databases', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  if (!SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Database provisioning not configured' });
+  try {
+    const resp = await fetch('https://api.supabase.com/v1/projects', { headers: managementHeaders() });
+    if (!resp.ok) return res.status(502).json({ error: 'supabase_list_failed' });
+    const all = await resp.json().catch(() => []);
+    const { data: rows, error } = await supabaseAdmin
       .from('forge_projects')
       .select('supabase_project_ref')
-      .eq('id', projectId)
-      .single();
-    const ref = project?.supabase_project_ref;
-    if (!ref) return { status: 409, body: { error: 'no_database' } };
-    try {
-      const { attempts } = await bootstrapProjectWithRetry(ref, SUPABASE_MANAGEMENT_TOKEN);
-      console.log(`[DB Repair] ${projectId} ref=${ref} contrato instalado (intentos: ${attempts})`);
-      return { status: 200, body: { repaired: true } };
-    } catch (err) {
-      console.error(`[DB Repair] [BOOTSTRAP_FAILED:${ref}]`, err.message);
-      return { status: 502, body: { error: 'repair_failed' } };
-    }
-  };
-  let job = provisionInFlight.get(projectId);
-  if (!job) {
-    job = run().finally(() => provisionInFlight.delete(projectId));
-    provisionInFlight.set(projectId, job);
+      .not('supabase_project_ref', 'is', null);
+    if (error) return res.status(500).json({ error: 'projects_read_failed' });
+    const orphans = findOrphanDatabases(
+      Array.isArray(all) ? all : [],
+      (rows ?? []).map((r) => r.supabase_project_ref),
+      { orgId: SUPABASE_ORG_ID, mainRef: refFromSupabaseUrl(SUPABASE_URL) }
+    );
+    console.log(`[DB Orphans] ${orphans.length} sin proyecto${orphans.length ? `: ${orphans.map((o) => o.ref).join(', ')}` : ''}`);
+    res.json({ orphans });
+  } catch (err) {
+    console.error('[DB Orphans] Error:', err.message);
+    res.status(500).json({ error: 'orphans_failed' });
   }
-  const { status, body } = await job;
-  res.status(status).json(body);
 });
 
 app.get('/api/db/:projectId/credentials', async (req, res) => {
@@ -2026,7 +2058,10 @@ app.get('/api/db/:projectId/credentials', async (req, res) => {
     .select('supabase_project_url, supabase_anon_key')
     .eq('id', projectId)
     .single();
-  res.json({ projectUrl: data?.supabase_project_url ?? null, anonKey: data?.supabase_anon_key ?? null });
+  // Sin llave anónima la base aún se está terminando (2026-10-13: la dirección
+  // ya se guarda al pedirla): para el navegador todavía no hay base usable.
+  const ready = !!data?.supabase_anon_key;
+  res.json({ projectUrl: ready ? data.supabase_project_url : null, anonKey: ready ? data.supabase_anon_key : null });
 });
 
 app.post('/api/db/:projectId/query', async (req, res) => {
@@ -2185,12 +2220,23 @@ app.get('/api/db/:projectId/overview', async (req, res) => {
 
   const { data: project } = await supabaseAdmin
     .from('forge_projects')
-    .select('supabase_project_url, supabase_service_role_key_enc')
+    .select('supabase_project_ref, supabase_project_url, supabase_service_role_key_enc')
     .eq('id', projectId)
     .single();
 
-  if (!project?.supabase_project_url || !project?.supabase_service_role_key_enc) {
-    return res.json({ provisioned: false });
+  if (!project?.supabase_project_ref) return res.json({ provisioned: false });
+
+  // A medias (2026-10-13): se termina sola en segundo plano y el panel dice
+  // "terminando de preparar" en vez de "no responde".
+  const offline = { provisioned: true, connected: false, latencyMs: null, tables: null, users: null };
+  const halfDone = () => {
+    kickAutoEnsure(projectId);
+    return { ...offline, preparing: provisionInFlight.has(projectId) };
+  };
+  if (!project.supabase_project_url || !project.supabase_service_role_key_enc) {
+    const body = halfDone();
+    console.log(`[DB Overview] ${projectId} sin llaves aún, preparing=${body.preparing}`);
+    return res.json(body);
   }
 
   try {
@@ -2199,11 +2245,12 @@ app.get('/api/db/:projectId/overview', async (req, res) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
     const overview = await readProjectOverview((sql) => projectClient.rpc('exec_sql', { query: sql }));
-    console.log(`[DB Overview] ${projectId} connected=${overview.connected} tables=${overview.tables} users=${overview.users}`);
-    res.json(overview);
+    const body = overview.connected ? { ...overview, preparing: false } : { ...overview, ...halfDone() };
+    console.log(`[DB Overview] ${projectId} connected=${body.connected} tables=${body.tables} users=${body.users} preparing=${body.preparing}`);
+    res.json(body);
   } catch (err) {
     console.error('[DB Overview] Error:', err);
-    res.json({ provisioned: true, connected: false, latencyMs: null, tables: null, users: null });
+    res.json(halfDone());
   }
 });
 

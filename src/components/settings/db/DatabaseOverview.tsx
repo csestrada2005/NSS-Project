@@ -46,14 +46,24 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
     setCreating(true);
     const result = await projectDBService.repairDatabase(projectId);
     setCreating(false);
-    if (result.ok) setReload((n) => n + 1);
+    if (result.ok || result.preparing) setReload((n) => n + 1);
     else toast.error(t('dbOverview.repairFailed'));
   };
+
+  // 2026-10-13: mientras Wyrd la termina sola, el panel se vuelve a mirar
+  // cada 10 s hasta que quede conectada (o deje de estar "preparando").
+  const preparing = !!(overview && overview.provisioned && !overview.connected && overview.preparing);
+  useEffect(() => {
+    if (!preparing) return;
+    const timer = window.setTimeout(() => setReload((n) => n + 1), 10000);
+    return () => window.clearTimeout(timer);
+  }, [preparing, reload]);
 
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
-      setIsLoading(true);
+      // Las vueltas de "preparando" no vuelven a poner el panel en blanco.
+      if (!preparing) setIsLoading(true);
       if (!projectId) {
         setOverview({ provisioned: false });
         setIsLoading(false);
@@ -117,6 +127,11 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
           <span className="text-xs text-muted-foreground">{t('dbOverview.status')}</span>
           {isLoading ? (
             <LoadingSquares size={14} />
+          ) : preparing ? (
+            <div className="flex items-center gap-1.5">
+              <LoadingSquares size={14} />
+              <span className="text-xs text-muted-foreground">{t('dbOverview.preparing')}</span>
+            </div>
           ) : live?.connected ? (
             <div className="flex items-center gap-1.5">
               <CheckCircle size={14} className="text-emerald-500" />

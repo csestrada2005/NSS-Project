@@ -17,7 +17,8 @@ import { useForgeLang } from "@/i18n/forge/useForgeLang";
 import { t as tNow } from "@/i18n/forge/lang";
 import { formatRelativeDate } from "@/i18n/forge/format";
 import { useIsPhone } from "@/hooks/useIsPhone";
-import { wyrdConfirm, wyrdPrompt } from '@/components/ui/wyrdDialog';
+import { confirmProjectDelete } from '@/components/forge/confirmProjectDelete';
+import { OrphanDatabasesCard } from '@/components/forge/OrphanDatabasesCard';
 import { projectDBService } from '@/services/ProjectDBService';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
@@ -117,21 +118,7 @@ const ForgeDashboard = () => {
   const deleteProject = async (e: React.MouseEvent, projectId: string) => {
     e.stopPropagation();
     const project = projects.find((p) => p.id === projectId);
-    if (project?.supabase_project_ref) {
-      const typed = await wyrdPrompt({
-        title: t('dashboard.deleteWithDbTitle'),
-        message: t('dashboard.deleteWithDb', { name: project.name }),
-        placeholder: project.name,
-        confirmLabel: t('dialog.delete'),
-      });
-      if (typed === null) return;
-      if (typed.trim() !== project.name.trim()) {
-        toast.error(t('dashboard.deleteNameMismatch'));
-        return;
-      }
-    } else if (!(await wyrdConfirm({ message: t('dashboard.deleteConfirm'), confirmLabel: t('dialog.delete'), danger: true }))) {
-      return;
-    }
+    if (!project || !(await confirmProjectDelete(project))) return;
     const result = await projectDBService.deleteProject(projectId);
     if (result.ok) {
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
@@ -247,6 +234,8 @@ const ForgeDashboard = () => {
             </Button>
           </div>
         </div>
+
+        <OrphanDatabasesCard />
 
         {isPhone && (
           <p className="mb-4 text-xs text-muted-foreground border border-border rounded-md px-3 py-2">
