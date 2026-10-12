@@ -45,6 +45,8 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
     supabase/migrations/20240111000000_forge_chat_messages_meta.sql, la corre Samuel en la DB principal).
     Sin la columna, se guarda y carga sólo el texto, como antes. Un plan esperando aprobación NO sobrevive a
     recargar (recargar mata el turno; el navegador ya avisa).
+    Check de Samuel: todo OK salvo "Retomar desde aquí" tras recargar (sólo enfocaba la caja). Arreglado:
+    toma el pedido y su modo del historial (ResumeAfterReload.test.tsx). Espera check de ese botón.
   - **Bloque 2 — el plan en frases en la pantalla de carga de la primera generación** (hoy dice "Paso 3 de 7 ·
     src/components/Hero.tsx"). Diseño pendiente.
   - Nombre final de la migración: probablemente resuelto por el rediseño (la tarjeta del plan muestra frases,

@@ -11,7 +11,7 @@ import {
 } from '@/utils/ddlProposalState.js';
 import { AIOrchestrator, type ForgePhase } from '../services/AIOrchestrator';
 import { getForgeLang } from '@/i18n/forge/lang';
-import { appendModeMark, type ChatSendMode } from '@/utils/chatModeMark.js';
+import { appendModeMark, parseModeMark, type ChatSendMode } from '@/utils/chatModeMark.js';
 import type { ProgressLine } from './chat/progressSummary';
 import { Typebar } from './chat/Typebar';
 import { ProcessCard } from './chat/ProcessCard';
@@ -624,6 +624,16 @@ export function ChatInterface({
     -1
   );
   const lastAssistant = lastAssistantIndex >= 0 ? messages[lastAssistantIndex] : null;
+  // "Retomar desde aquí" (2026-10-12): el pedido del turno cancelado sale del
+  // historial, con el modo con que se mandó, así que también sirve tras recargar.
+  const resumeRequest = (() => {
+    for (let i = lastAssistantIndex - 1; i >= 0; i--) {
+      if (messages[i].role !== 'user') continue;
+      const { text, mode: sentMode } = parseModeMark(messages[i].content);
+      return text.trim() ? { text: text.trim(), mode: sentMode ?? undefined } : null;
+    }
+    return null;
+  })();
   // La tarjeta DDL sólo manda si la propuesta es del ÚLTIMO turno. Si viene de
   // uno anterior, manda el resultado nuevo y la migración queda como aviso
   // (PendingDdlNotice) — 2026-09-30, Samuel: "cuando hay que aplicar SQL no
@@ -783,10 +793,11 @@ export function ChatInterface({
                 steps={lastAssistant.stepsSnapshot ?? []}
                 completedCount={lastAssistant.stepsCompletedSnapshot ?? 0}
                 // "Retomar desde aquí" reenvía el pedido cancelado: lo ya escrito
-                // se conservó, así que la IA sigue desde ahí. Sin pedido que
-                // reenviar (p. ej. tras recargar), sólo enfoca la caja de texto.
+                // se conservó, así que la IA sigue desde ahí. Sin pedido en el
+                // historial, sólo enfoca la caja de texto.
                 onResume={() => {
-                  if (lastSentText && !isLoading) sendMessage(lastSentText);
+                  if (isLoading) return;
+                  if (resumeRequest) sendMessage(resumeRequest.text, [], resumeRequest.mode);
                   else inputRef.current?.focus();
                 }}
               />
