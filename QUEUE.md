@@ -13,7 +13,7 @@ siempre que se pueda.
 
 ## 1. AHORA
 
-Próxima sesión (Samuel, 2026-10-14): **diseño en frío de la MEJORA DE IA** (sección 3). Después, UNA
+Próxima sesión (Samuel, 2026-10-14): **diseño en frío de Calidad de la IA** (sección 3). Después, UNA
 generación de prueba con base de datos que cierra los checks que quedaron aplazados para no gastar tokens:
 - (a) **Sesión que se renueva sola** (`e16847c`): una generación larga, aunque se cambie de pestaña, no
   termina en "login expired". Mundo A: ningún 401, o `sesión caducada (401): renuevo y repito` y sigue.
@@ -90,7 +90,7 @@ generación de prueba con base de datos que cierra los checks que quedaron aplaz
     16000 tokens, fusible `[PLAN_TRUNCATED:N]`), lo que el código importa y no existe se construye con
     patrones (`[MISSING_BUILT:…]`) y el reparador recibe el contrato de site.ts. Confirmado en la clínica
     1784bf54: 29 pasos con todas las páginas, sin `[Completar]` ni páginas inventadas.
-  - **Hallazgos de la clínica 1784bf54 (2026-10-12) para la mejora de IA:**
+  - **Hallazgos de la clínica 1784bf54 (2026-10-12):**
     - Plan inflado: secciones que nadie pidió (testimonios, estadísticas, galería).
     - SQL: el paciente puede cambiar `status` y fecha de su cita pendiente (política "patient updates own
       pending appointments"); y no hay forma de crear el primer admin.
