@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rlsPolicyWarnings } from '../src/utils/rlsPolicyGuard.js';
 import { clientCodeWarnings } from '../src/utils/clientCodeGuard.js';
-import { buildTrimWarning, TRIM_MAX_STEPS } from '../src/utils/planTrim.js';
 import {
   buildOutcomeMessage,
   ddlProposedMark,
@@ -56,14 +55,6 @@ test('clientCodeWarnings en inglés: credencial escrita y escritura en tabla de 
   assert.match(en[0], /^Your site has a secret key \(STRIPE_SECRET_KEY\) written inside its code, in pay\.ts\./);
   assert.match(en[1], /^Your site lets any visitor change the permissions table "user_roles" from their browser \(in Admin\.tsx\)/);
   assert.match(clientCodeWarnings(findings)[0], /^Tu sitio tiene una clave secreta/);
-});
-
-test('buildTrimWarning en español, con los mismos números reales', () => {
-  const es = buildTrimWarning(12, TRIM_MAX_STEPS, 'es');
-  assert.match(es, new RegExp(`^Este pedido necesitaba 12 pasos\\. Sólo se construyeron ${TRIM_MAX_STEPS} \\(tope: ${TRIM_MAX_STEPS} pasos`));
-  assert.match(buildTrimWarning(12, TRIM_MAX_STEPS + 1, 'es'), /se amplió/);
-  assert.equal(buildTrimWarning(5, 5, 'es'), '', 'sin recorte no hay aviso en ningún idioma');
-  assert.match(buildTrimWarning(12, TRIM_MAX_STEPS), /^This request needed 12 steps/);
 });
 
 test('buildOutcomeMessage: el idioma cambia el texto, nunca la marca que se relee', () => {

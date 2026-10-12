@@ -24,7 +24,14 @@ import {
   planRepairedTelemetry,
   buildPlanRepairNote,
 } from '../utils/planGuard.js';
-import { trimTelemetry, buildTrimWarning } from '../utils/planTrim.js';
+import { planTruncatedTelemetry } from '../utils/planSalvage.js';
+import {
+  findMissingModules,
+  stepForMissing,
+  missingBuiltTelemetry,
+  MISSING_MODULES_MAX_ROUNDS,
+  MISSING_MODULES_MAX_FILES,
+} from '../utils/missingModules.js';
 import {
   ddlProposedTelemetry,
   misplacedMigrations,
@@ -1572,7 +1579,7 @@ export class AIOrchestrator {
     // autorización que no es la suya, y conservar los conteos del anterior
     // marcaría `[TRIMMED:N→M]` con el recorte de un plan que ya no existe.
     this.emitPhase('planning');
-    let { steps, wasTrimmed, originalCount, trimmedCount, deletionTargets } = await Architect.plan(
+    let { steps, truncated, deletionTargets } = await Architect.plan(
       input,
       memoryFormatted,
       intent,
@@ -1667,7 +1674,7 @@ export class AIOrchestrator {
         // Un reintento vacío (error de API, JSON ilegible) no destruye el plan
         // que sí teníamos: nos quedamos con el primero y lo reparamos.
         if (repaired.steps.length > 0) {
-          ({ steps, wasTrimmed, originalCount, trimmedCount, deletionTargets } = repaired);
+          ({ steps, truncated, deletionTargets } = repaired);
         }
         const stillMissing = missingRequiredPaths(steps);
         if (stillMissing.length > 0) {
@@ -1678,12 +1685,10 @@ export class AIOrchestrator {
       }
     }
 
-    // Marca del recorte. Se calcula DESPUÉS del guard porque el reintento del
-    // guard puede haber sustituido el plan entero (y con él sus conteos), y
-    // ANTES de ejecutar nada porque el recorte es un hecho del plan: cuántos
-    // steps pidió la petición y cuántos cupieron. Cadena vacía si no hubo
-    // recorte, misma gramática que los demás sufijos del user_prompt.
-    const trimmedMark = trimTelemetry(originalCount, trimmedCount);
+    // Fusible del plan sin tope (2026-10-12): la respuesta del Architect se
+    // cortó por largo y sólo quedaron los pasos completos. Se calcula DESPUÉS
+    // del guard porque su reintento puede haber sustituido el plan entero.
+    const truncatedMark = planTruncatedTelemetry(truncated, steps.length);
 
     // El plan final (post-trim, post-guard) se notifica a la UI antes de ejecutar; punto de anclaje del gate.
     onPlanReady?.(steps);
@@ -1806,8 +1811,50 @@ export class AIOrchestrator {
       // Bloque 3: cada paso ve la descripción de las fotos y el texto de los PDFs.
       attachmentsNote
     );
-    const modifiedFilesMap = implResult.files;
+    let modifiedFilesMap = implResult.files;
     const { failedSteps, skippedSteps, deletedPaths, rejectedDeletes } = implResult;
+
+    // ------------------------------------------------------------------
+    // CUARTOS SIN CONSTRUIR (2026-10-12, clínica dental ae73ed0b) — lo que el
+    // código recién escrito importa y no existe lo construye el Implementer,
+    // con los patrones de su ruta y el contrato de site.ts, en vez de dejarlo
+    // al Verifier (que lo recreaba a ciegas). Se mira el código real, no el
+    // plan: funciona sea cual sea la razón por la que el plan lo dejó fuera.
+    // ------------------------------------------------------------------
+    const missingBuilt: string[] = [];
+    {
+      const attempted = new Set<string>();
+      for (let round = 0; round < MISSING_MODULES_MAX_ROUNDS; round++) {
+        if (implResult.cancelled || signal?.aborted) break;
+        const room = MISSING_MODULES_MAX_FILES - attempted.size;
+        if (room <= 0) break;
+        const missing = findMissingModules(modifiedFilesMap, files)
+          .filter((m) => !attempted.has(m.path))
+          .slice(0, room);
+        if (missing.length === 0) break;
+        console.warn(`[Completar] faltan ${missing.length} archivos: ${missing.map((m) => m.path).join(', ')}`);
+
+        let order = steps.reduce((max, s) => Math.max(max, s.order), 0);
+        const extra: BuildStep[] = missing.map((m) => stepForMissing(m, ++order));
+        const done = steps.length;
+        const extraResult = await Implementer.execute(
+          extra, modifiedFilesMap, memory!,
+          (n, total, file, description) => onProgress?.(done + n, done + total, file, description),
+          patterns, designContext, signal, blueprint, [],
+          [...(pendingMigrationPaths ?? []), ...unappliedMigrationPaths],
+          attachmentsNote
+        );
+        missing.forEach((m) => attempted.add(m.path));
+        modifiedFilesMap = extraResult.files;
+        steps = [...steps, ...extra];
+        failedSteps.push(...extraResult.failedSteps);
+        skippedSteps.push(...extraResult.skippedSteps);
+        implResult.completedSteps.push(...extraResult.completedSteps);
+        missingBuilt.push(...extraResult.completedSteps.map((s) => s.file_path));
+        if (extraResult.cancelled) implResult.cancelled = true;
+      }
+    }
+    const missingBuiltMark = missingBuiltTelemetry(missingBuilt);
 
     // Un delete rechazado por el guard de infraestructura no rompe el run (se
     // salta y sigue), así que sin esta marca no dejaría rastro consultable: el
@@ -1903,7 +1950,7 @@ export class AIOrchestrator {
     timer.mark('implement');
     try {
       this.emitPhase('checking');
-      verifyResult = await Verifier.verify(modifiedFilesMap, files, onRetry, signal, 3, designContext, blueprint, deletedPaths);
+      verifyResult = await Verifier.verify(modifiedFilesMap, files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns);
       timer.mark('verify');
     } catch (e) {
       // Cancelación durante el verify: no se lanzan más fixes. Persistimos los
@@ -2533,7 +2580,7 @@ export class AIOrchestrator {
           // [CLARIFY_ASKED], sufijo en el prompt, sin tocar columnas ni enums.
           prompt: (hasPartial ? `${input} [PARTIAL:${partialOrders.join(',')}]` : input) +
             targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark +
-            ddlMisplacedMark + planRepairedMark + trimmedMark + orphanCreatedMark +
+            ddlMisplacedMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
             functionDeployFailedMark + rlsPolicyBlockedMark + rlsEnabledMark + rlsUnreadableMark +
             clientSecretMark + clientRoleWriteMark + typeCheckMark,
           intentType: intent.type,
@@ -2564,14 +2611,6 @@ export class AIOrchestrator {
       // intentos extra, el mensaje debe reflejarlo.
       // ----------------------------------------------------------------
       const warnings: string[] = [];
-      if (wasTrimmed) {
-        // El mensaje lo construye planTrim a partir de los conteos reales y de
-        // TRIM_MAX_STEPS. El texto anterior estaba fosilizado dos veces: decía
-        // "the first 6" con el tope real en 8 desde f5e99dc, y "the first"
-        // cuando el corte ya no es por posición sino por `order`.
-        const trimWarning = buildTrimWarning(originalCount, trimmedCount, getForgeLang());
-        if (trimWarning) warnings.push(trimWarning);
-      }
       if (extras.length > 0) {
         warnings.push(tr('orch.alsoRepaired', { files: extras.join(', ') }));
       }
@@ -2672,13 +2711,13 @@ export class AIOrchestrator {
         });
         await this.logIntent({
           projectId,
-          // [PLAN_REPAIRED:...] y [TRIMMED:...] van TAMBIÉN aquí: reparación y
+          // [PLAN_REPAIRED:...] y [PLAN_TRUNCATED:...] van TAMBIÉN aquí: reparación y
           // recorte son hechos del plan, anteriores a saber si compila. Si sólo
           // estuvieran en el camino de éxito, un intent recortado que luego
           // falla el verify sería invisible — y son justamente los planes
           // recortados los que más probablemente fallan.
           prompt: input + targetsMark + rejectedDeleteMark + restoredMark + danglingMark +
-            planRepairedMark + trimmedMark,
+            planRepairedMark + truncatedMark + missingBuiltMark,
           intentType: intent.type,
           intentRisk: intent.risk,
           planSteps: steps,

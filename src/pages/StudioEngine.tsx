@@ -1746,7 +1746,8 @@ export function StudioEngine() {
         (step, total, file, description) => {
           // CAMBIO 2: alimenta la línea secundaria del overlay de generación.
           setGenerationProgress({ step, total, file });
-          setGenerationPlan(plan => advanceGenerationPlan(plan, file));
+          setGenerationPlan(plan => advanceGenerationPlan(plan, file,
+            planStepText({ order: step, description: description ?? '', file_path: file, action: 'create' })));
           // CAMBIO 4 (progreso honesto): propaga la description real del step al
           // chat, que la muestra truncada en vez del "creating" genérico.
           onProgress?.(step, total, file, description);

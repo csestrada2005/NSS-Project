@@ -7,7 +7,7 @@ import type { Intent } from './IntentClassifier';
 // Types
 // ---------------------------------------------------------------------------
 
-import { trimPlan, TRIM_MAX_STEPS } from '../utils/planTrim.js';
+import { salvageSteps } from '../utils/planSalvage.js';
 import { getForgeLang } from '../i18n/forge/lang';
 
 export interface BuildStep {
@@ -90,15 +90,12 @@ export class Architect {
     migrationNote: string = ''
   ): Promise<{
     steps: BuildStep[];
-    wasTrimmed: boolean;
-    originalCount: number;
     /**
-     * Steps que SOBREVIVIERON al recorte (la M de `[TRIMMED:N→M]`). Viaja junto
-     * a `originalCount` porque `steps.length` ya no la contesta aguas arriba: el
-     * planGuard puede inyectar steps DESPUÉS del trim, así que contar el array
-     * final mezclaría dos hechos distintos.
+     * La respuesta se cortó por largo (fusible del plan sin tope, 2026-10-12):
+     * `steps` son sólo los que llegaron completos. Lo que falte lo construye
+     * missingModules.js después del Implementer.
      */
-    trimmedCount: number;
+    truncated: boolean;
     /**
      * Paths the USER'S REQUEST named for removal — la referencia EXTERNA al
      * plan que autoriza sus deletes. El guard determinista la expande con las
@@ -120,7 +117,7 @@ INITIAL-BUILD LAYOUT RULE — MANDATORY (this is the first build of a new projec
 - Your plan MUST include a step with action "modify" on src/components/layout/Header.tsx that makes the navbar reflect: (1) the brand name from the design brief, (2) nav links whose anchors/routes point ONLY to sections this same plan creates (respect the navigation contract), and (3) the primary CTA. This step is REQUIRED, not optional.
 - Your plan MUST ALSO include a SEPARATE step with action "modify" on src/components/layout/Footer.tsx that reflects: (1) the brand name and tagline from siteInfo (src/data/site.ts), (2) the SAME anchors/links as this plan's navigation contract (the footer nav must resolve to sections this plan creates, exactly like the header), and (3) the contact data (address, phone, email, business hours) consumed from siteInfo — NEVER as literals. This step is REQUIRED, not optional.
 - Do NOT fold Header or Footer changes into another step's description — layout components get their own steps with their own file_path; a mention inside another step's description does not write the file.
-- The Header and Footer steps are ALWAYS required in initial builds and must never be consolidated away: plan your section steps so the total (sections + Index + Header + Footer) fits within the 8-step maximum.`
+- The Header and Footer steps are ALWAYS required in initial builds and must never be consolidated away.`
       : '';
     const systemPrompt = `You are a software architect for a React + TypeScript + Tailwind web builder.
 Do not write any code. Return only a JSON array of BuildStep objects.
@@ -135,7 +132,7 @@ summary: string (ONE short plain-language sentence, max ~12 words, telling a non
 
 PLANNING RULES — follow these exactly:
 
-Maximum 8 steps for any request. If you think you need more, consolidate SECTIONS — never the Header/Footer layout steps.
+There is NO step limit: plan EVERY file the request needs, one step per file — every page, every section, every data file, every function and migration. A file that another step imports (a page App.tsx routes to, a section Index.tsx renders) MUST have its own step; nothing is written that no step claims. Do not add files nobody asked for: the plan is complete, not padded.
 Minimum 1 step. Never return an empty array.
 One step = one file. Never put two different file paths in one step.
 Each visual section of a page gets its OWN component file in src/components/sections/ (HeroSection.tsx, PricingSection.tsx, ContactSection.tsx...). NEVER bundle multiple sections into a single file (no 'LandingSections', 'MainSections', or similar catch-all files). One section = one file = one plan step. A section component should stay under ~200 lines; if it grows beyond that, split subcomponents into the same folder.
@@ -153,7 +150,7 @@ DOMAIN DATA RULE — a data file is a step, not a detail:
 - When a page or a section needs 3 or more items of domain data (products, menu items, testimonials, features, FAQ entries, team members, pricing plans, gallery entries, stats), the plan MUST include a step whose file_path is src/data/<domain>.ts (action "create", or "modify" when that file already exists) declaring the TYPED array — e.g. src/data/products.ts exporting a Product type and the array of 12 products.
 - That data step comes BEFORE the step of the section that consumes it, and the consuming step MUST list it in requires_steps. The section's description MUST state that it imports the array from src/data/<domain>.ts and renders it by mapping over it. Never write a section description that has the section declaring its own items.
 - One domain = one data file = one step (src/data/products.ts, src/data/testimonials.ts). Never bundle two domains into one data file, and never fold the data back into the section file.
-- Data steps count against the 8-step maximum — budget them when you plan. If the plan does not fit, consolidate or drop SECTIONS; never drop a data step whose section survives, because that leaves the section importing a file no step writes.
+- Never drop a data step whose section is in the plan: that leaves the section importing a file no step writes.
 - Arrays of purely visual configuration (style variants, className maps, icon-to-color lookups) are NOT domain data: they stay inside the component and get no step of their own.
 - SIZE SPLIT: a section that would project past ~200 lines because of the VOLUME of its content is the signal to split it in two steps — src/data/<domain>.ts for the data, the section for the presentation that maps over it. Splitting data out is the first cut to make, before splitting subcomponents.
 - src/data/site.ts stays what it is: the single source for contact and brand facts. Domain collections get their own file next to it, never appended to site.ts.
@@ -246,7 +243,8 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
 
       const response = await platformService.callForgeChat({
         model: 'claude-sonnet-4-6',
-        max_tokens: 4096,
+        // Sin tope de pasos: el largo de la respuesta alcanza para ~60 pasos.
+        max_tokens: 16000,
         // system = [ stablePrefix (reglas + brief, cacheado y estable ENTRE
         // intents), blueprintBlock (mutable, cacheado sólo dentro del intent),
         // reglas de planificación del Architect (cacheado por-lane) ]. La
@@ -260,7 +258,7 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
 
       if (data.error) {
         console.error('[Architect] API error:', data.error);
-        return { steps: [], wasTrimmed: false, originalCount: 0, trimmedCount: 0, deletionTargets: [] };
+        return { steps: [], truncated: false, deletionTargets: [] };
       }
 
       const text: string = data.content?.[0]?.text ?? '';
@@ -268,24 +266,18 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
       // pelado se sigue aceptando: es lo que devuelven los modelos que ignoran
       // el nuevo contrato, y un plan sin targets no es un plan inválido — sólo
       // uno que únicamente podrá borrar lo que ya estaba huérfano.
-      const { steps: rawSteps, deletionTargets } = this.extractPlanPayload(text);
-      let steps = rawSteps;
+      // FUSIBLE: si la respuesta se cortó por largo, el JSON está a medias y
+      // no se puede parsear entero; se rescatan los pasos completos. Los
+      // targets de borrado se descartan (lado seguro: sólo huérfanas pre-plan).
+      const truncated = data.stop_reason === 'max_tokens';
+      const { steps: rawSteps, deletionTargets } = truncated
+        ? { steps: salvageSteps(text) as unknown as BuildStep[], deletionTargets: [] as string[] }
+        : this.extractPlanPayload(text);
+      const steps = rawSteps;
 
-      if (!Array.isArray(steps)) return { steps: [], wasTrimmed: false, originalCount: 0, trimmedCount: 0, deletionTargets: [] };
-
-      // El recorte vive en src/utils/planTrim.js (plain JS, testable desde
-      // `node --test`, mismo arreglo que planGuard/deletionGuard). Corta por
-      // `order` —el campo con el que el Implementer decide la ejecución— y no
-      // por posición de array, y protege los cuatro archivos del set: el chrome
-      // de G-1 (Header, Footer, Index) más el router (App.tsx).
-      const trim = trimPlan<BuildStep>(steps);
-      const { wasTrimmed, originalCount, keptCount: trimmedCount } = trim;
-      steps = trim.steps;
-      if (wasTrimmed) {
-        console.warn(
-          `[Architect] Plan trimmed from ${originalCount} to ${trimmedCount} steps ` +
-          `(cap ${TRIM_MAX_STEPS}, protected paths kept)`
-        );
+      if (!Array.isArray(steps)) return { steps: [], truncated: false, deletionTargets: [] };
+      if (truncated) {
+        console.warn(`[Architect] respuesta cortada por largo: se rescatan ${steps.length} pasos completos`);
       }
 
       const filteredAndMappedSteps = steps
@@ -309,10 +301,10 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
           };
         });
 
-      return { steps: filteredAndMappedSteps, wasTrimmed, originalCount, trimmedCount, deletionTargets };
+      return { steps: filteredAndMappedSteps, truncated, deletionTargets };
     } catch (e) {
       console.error('[Architect] Failed to plan:', e);
-      return { steps: [], wasTrimmed: false, originalCount: 0, trimmedCount: 0, deletionTargets: [] };
+      return { steps: [], truncated: false, deletionTargets: [] };
     }
   }
 

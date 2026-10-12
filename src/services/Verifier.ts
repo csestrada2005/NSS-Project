@@ -18,6 +18,10 @@ import { runTypeRepair } from '../utils/typeRepairLoop';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
+import type { PatternSet } from './PatternRetriever';
+
+/** Tope de patrones en una reparación que recrea archivos (capa 3). */
+const RECREATE_PATTERN_MAX_CHARS = 10000;
 
 // ---------------------------------------------------------------------------
 // CAMBIO 3 — ruteo de reparación por clase de error.
@@ -159,7 +163,10 @@ export class Verifier {
     // resurrects every deleted file (it starts from the ORIGINAL map, where the
     // file still exists), so the compile — and everything downstream — would
     // still see a page the plan just deleted.
-    deletedPaths: string[] = []
+    deletedPaths: string[] = [],
+    // Capa 3 (2026-10-12): si una reparación tiene que RECREAR un archivo,
+    // recibe los patrones de su ruta, igual que el Implementer.
+    patterns?: PatternSet
   ): Promise<VerifyResult> {
     const MAX_RETRIES = Math.max(1, maxRetries);
     // Compilar el proyecto COMPLETO con los cambios aplicados encima.
@@ -416,7 +423,8 @@ export class Verifier {
           batch, before, originalFiles, signal, designContext, blueprint,
           // Todo lo restaurado en este verify —no sólo en este lote— viaja como
           // protegido: la restauración es imborrable durante el resto del run.
-          new Set(restoredPaths)
+          new Set(restoredPaths),
+          patterns
         );
         fixCalls += 1;
         if (fixed) {
@@ -654,6 +662,32 @@ export class Verifier {
    * parseamos y los mezclamos sobre `files`. El recompile del bucle valida todo
    * junto.
    */
+  /** site.ts y patrones para los archivos que una reparación va a recrear. */
+  private static recreateContext(
+    paths: string[],
+    files: Map<string, string>,
+    patterns?: PatternSet
+  ): string {
+    const parts: string[] = [];
+    const siteTs = files.get('src/data/site.ts');
+    if (siteTs && !paths.includes('src/data/site.ts')) {
+      parts.push(`SITE DATA CONTRACT (src/data/site.ts — import facts from here; use these EXACT field shapes):\n${siteTs}`);
+    }
+    const seen = new Set<string>();
+    let patternText = '';
+    for (const path of paths) {
+      const { text, ids } = patterns?.forStep(path, '') ?? { text: '', ids: [] };
+      const key = ids.join(',');
+      if (!text || seen.has(key) || patternText.length + text.length > RECREATE_PATTERN_MAX_CHARS) continue;
+      seen.add(key);
+      patternText += (patternText ? '\n\n' : '') + text;
+    }
+    if (patternText) {
+      parts.push(`REFERENCE PATTERNS for the recreated files (structural guidance, do not copy verbatim):\n${patternText}`);
+    }
+    return parts.length > 0 ? `${parts.join('\n\n')}\n\n` : '';
+  }
+
   private static async fixBatch(
     batch: RepairBatch,
     files: Map<string, string>,
@@ -667,7 +701,8 @@ export class Verifier {
     // la verdad del proyecto, no un borrador: viajan como contexto de SOLO
     // LECTURA y salen de `known`, así que ninguna vía —culpado, referenciado o
     // ausente— permite al modelo pisarlos.
-    protectedPaths: ReadonlySet<string> = new Set()
+    protectedPaths: ReadonlySet<string> = new Set(),
+    patterns?: PatternSet
   ): Promise<Map<string, string> | null> {
     if (batch.files.length === 0) return null;
 
@@ -811,6 +846,13 @@ export class Verifier {
         `\n\n`
       : '';
 
+    // Capa 3 (2026-10-12, clínica dental): lo que se recrea se escribe con la
+    // forma real de site.ts y los patrones de su ruta. Sin esto el Verifier
+    // pintó siteInfo.address (un objeto) y el sitio se cayó.
+    const recreateContext = missingRefs.length > 0
+      ? this.recreateContext(missingRefs.map((r) => r.path), files, patterns)
+      : '';
+
     const directionNote = refFiles.length > 0
       ? `The error text points at ${refFiles.length} other project file(s), ` +
         `included below: ${refFiles.map((f) => f.path).join(', ')}. Per rule 3, ` +
@@ -825,6 +867,7 @@ export class Verifier {
       `Repair by ADDING what is missing, never by removing what is used.\n\n` +
       directionNote +
       missingNote +
+      recreateContext +
       readOnlyNote +
       `FILES:\n${fileBlocks}${refBlocks ? `\n\n${refBlocks}` : ''}` +
       `${readOnlyBlocks ? `\n\n${readOnlyBlocks}` : ''}\n\n` +

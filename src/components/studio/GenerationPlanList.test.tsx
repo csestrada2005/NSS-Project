@@ -37,4 +37,16 @@ describe('Plan en la pantalla de la primera generación', () => {
     expect(advanceGenerationPlan(atB, 'otro.tsx')).toBe(atB);
     expect(advanceGenerationPlan(null, 'a.tsx')).toBeNull();
   });
+
+  it('lo que faltaba y se construye después se añade al final como paso en curso', () => {
+    const plan: GenerationPlan = { lines: ['A', 'B'], files: ['a.tsx', 'b.tsx'], current: 1 };
+    const extra = advanceGenerationPlan(plan, 'src/pages/LoginPage.tsx', 'Creando LoginPage');
+    expect(extra).toEqual({
+      lines: ['A', 'B', 'Creando LoginPage'],
+      files: ['a.tsx', 'b.tsx', 'src/pages/LoginPage.tsx'],
+      current: 2,
+    });
+    // Un archivo que ya está en el plan no se duplica aunque traiga línea.
+    expect(advanceGenerationPlan(extra, 'b.tsx', 'otra')).toBe(extra);
+  });
 });

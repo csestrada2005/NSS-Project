@@ -7,9 +7,16 @@ export interface GenerationPlan {
   current: number;
 }
 
-/** El paso en curso avanza al del archivo que reporta el progreso; nunca retrocede. */
-export function advanceGenerationPlan(plan: GenerationPlan | null, file: string): GenerationPlan | null {
+/**
+ * El paso en curso avanza al del archivo que reporta el progreso; nunca retrocede.
+ * Un archivo fuera del plan (lo que faltaba y se construye después, 2026-10-12)
+ * se añade al final con `line` y pasa a ser el paso en curso.
+ */
+export function advanceGenerationPlan(plan: GenerationPlan | null, file: string, line?: string): GenerationPlan | null {
   const index = plan ? plan.files.indexOf(file) : -1;
+  if (plan && index < 0 && line) {
+    return { lines: [...plan.lines, line], files: [...plan.files, file], current: plan.lines.length };
+  }
   return plan && index > plan.current ? { ...plan, current: index } : plan;
 }
 
