@@ -24,6 +24,7 @@ import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { readProjectOverview } from './server/dbOverview.js';
+import { syncPatternsOnBoot } from './server/patternSync.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
 import { withCustomFavicon } from './src/utils/deployFavicon.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from './server/projectSecrets.js';
@@ -3251,6 +3252,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     } else {
       console.warn('[Auth] AUTH DISABLED (dev) — no Supabase admin client; /api/* auth checks are skipped in local dev only.');
     }
+    // Patrones del catálogo → forge_patterns (sólo añade; server/patternSync.js).
+    void syncPatternsOnBoot({ sb: supabaseAdmin, geminiApiKey: GEMINI_API_KEY });
   });
 }
 
