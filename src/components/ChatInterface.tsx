@@ -42,6 +42,7 @@ import { AssetPicker } from './chat/AssetPicker';
 import { changedNames } from '../utils/changedNames';
 import { progressHeadline } from '../utils/progressHeadline.js';
 import { actionVerb, planStepText, progressLabel } from './chat/planStepText';
+import { useWyrdOwlState, type OwlState } from './brand/WyrdOwlBot';
 
 // Re-exportados desde ./chat/types — ver ese archivo para el porqué (evita un
 // ciclo de módulos con las tarjetas, que también necesitan estos tipos). El
@@ -156,6 +157,19 @@ export function ChatInterface({
 }: ChatInterfaceProps) {
   // --- Estado heredado (sin cambios de lógica, sólo de qué lo consume) ------
 
+  const [owlPhase, setOwlPhase] = useState<'reading' | 'speaking' | 'flying'>('reading');
+  const [owlReplying, setOwlReplying] = useState(false);
+  const owlWasLoading = useRef(isLoading);
+  useEffect(() => {
+    const was = owlWasLoading.current;
+    owlWasLoading.current = isLoading;
+    if (isLoading && !was) setOwlPhase('reading');
+    if (!isLoading && was) {
+      setOwlReplying(true);
+      const id = window.setTimeout(() => setOwlReplying(false), 2500);
+      return () => window.clearTimeout(id);
+    }
+  }, [isLoading]);
   const [messages, setMessages] = useState<Message[]>(() =>
     chatHistory.length > 0 ? chatHistory : [{ role: 'assistant', content: INITIAL_GREETING }]
   );
@@ -316,6 +330,7 @@ export function ChatInterface({
     setLastSentText(userMessage);
 
     startTimeRef.current = Date.now();
+    setOwlPhase('reading');
     // "Planeando…" sólo en modo Plan; en Automático no se planea nada visible.
     setProgressLines([{
       // Automático: la línea dice QUÉ está haciendo ("Cambiando el título…"),
@@ -339,6 +354,10 @@ export function ChatInterface({
     let baseText: string | null = null;
     const onPhase = (phase: ForgePhase, detail?: string) => {
       if (phase === 'answering') setPhaseTitle(tNow('chat.process.chat'));
+      // Búho (2026-10-13): lee mientras entiende/planea/revisa, habla al
+      // responder. Las fases de la base corren durante el build: no lo mueven.
+      if (phase === 'answering') setOwlPhase('speaking');
+      else if (!phase.startsWith('database')) setOwlPhase('reading');
       setProgressLines(prev => {
         const next = prev.map(l => ({ ...l }));
         const top = next.find(l => l.kind === 'planning');
@@ -384,6 +403,7 @@ export function ChatInterface({
       const result = await onSendMessage(
         userMessage,
         (_step, _total, file, description) => {
+          setOwlPhase('flying');
           const label = progressLabel(description, file);
           setProgressLines(prev => {
             const planEntry = planLineIndexRef.current.get(file);
@@ -404,6 +424,7 @@ export function ChatInterface({
         },
         (attempt, _errorMsg) => {
           isRetryingRef.current = true;
+          setOwlPhase('flying');
           setProgressLines(prev => {
             const next = [...prev];
             if (next.length > 0 && next[next.length - 1].status === 'pending') {
@@ -560,6 +581,7 @@ export function ChatInterface({
 
   const handleInputChange = (v: string) => {
     setInput(v);
+    onOwlType();
     try { sessionStorage.setItem('forge_chat_input', v); } catch { /* ignore */ }
   };
 
@@ -663,6 +685,12 @@ export function ChatInterface({
 
   const isBusy = isLoading;
   const { t } = useForgeLang();
+
+  // Búho de Wyrd en la barra (2026-10-13): lo que hace el sistema manda; si no
+  // hace nada y el usuario teclea, escucha. Al terminar un pedido "responde"
+  // 2.5 s y vuelve a reposo.
+  const owlActivity: Exclude<OwlState, 'listening'> = isLoading ? owlPhase : owlReplying ? 'speaking' : 'idle';
+  const { state: owlState, onType: onOwlType } = useWyrdOwlState(owlActivity);
   const processTitle = phaseTitle ?? t(`chat.process.${mode}`);
 
   // Esc — prioridad: historial abierto > cancelar un run en curso. El menú de
@@ -868,6 +896,7 @@ export function ChatInterface({
           onAttach={projectId && !isReadOnly ? handleAttach : undefined}
           onRemoveAttachment={handleRemoveAttachment}
           onPickExisting={projectId && !isReadOnly ? () => setPickerOpen(true) : undefined}
+          owlState={owlState}
         />
       </div>
 

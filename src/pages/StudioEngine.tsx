@@ -53,6 +53,7 @@ import { ShareProjectModal } from '../components/forge/ShareProjectModal';
 import { CodePanel } from '../components/studio/CodePanel';
 import { PreviewNavbar } from '../components/studio/PreviewNavbar';
 import NebuLoader from '../components/brand/NebuLoader';
+import { WyrdOwlBot } from '../components/brand/WyrdOwlBot';
 import NebuLoadingCard from '../components/brand/NebuLoadingCard';
 import { StudioLoadOverlay, StudioProgressOverlay } from '../components/studio/StudioLoadOverlay';
 import { GenerationPlanList, advanceGenerationPlan, type GenerationPlan } from '../components/studio/GenerationPlanList';
@@ -2406,6 +2407,16 @@ export function StudioEngine() {
                   })}
                   title={t('studio.generating')}
                   showPercent={false}
+                  // Búho de Wyrd (2026-10-13): lee mientras planea, aletea en
+                  // su sitio mientras construye y "responde" al terminar,
+                  // esperando la primera vista previa.
+                  loader={
+                    <WyrdOwlBot
+                      size={150}
+                      title="Wyrd"
+                      state={!isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
+                    />
+                  }
                   detail={
                     generationProgress
                       ? generationPlan

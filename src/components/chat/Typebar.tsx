@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Upload, FolderOpen } from 'lucide-react';
 import type { ProjectAsset } from '@/services/PlatformService';
 import LoadingSquares from '../brand/LoadingSquares';
-import { LiveNode } from './LiveNode';
+import { WyrdOwlBot, type OwlState } from '../brand/WyrdOwlBot';
 import { ModeSelector } from './ModeSelector';
 import type { ChatSendMode } from '@/utils/chatModeMark.js';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
@@ -48,6 +48,7 @@ export function Typebar({
   onAttach,
   onRemoveAttachment,
   onPickExisting,
+  owlState = 'idle',
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -64,6 +65,8 @@ export function Typebar({
   onRemoveAttachment?: (key: string) => void;
   /** Abre "Elegir de Archivos" (reusar lo ya subido). */
   onPickExisting?: () => void;
+  /** Estado del búho de Wyrd (2026-10-13, reemplaza al punto rojo). */
+  owlState?: OwlState;
 }) {
   const { t } = useForgeLang();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -121,7 +124,9 @@ export function Typebar({
         </ul>
       )}
       <div className="typebar">
-        <LiveNode />
+        <span className="fc-owl" aria-hidden="true">
+          <WyrdOwlBot variant="head" size={34} state={owlState} title="Wyrd" />
+        </span>
         <ModeSelector mode={mode} onChange={onModeChange} disabled={isBusy} />
         {/* Crece con el texto hasta ~8 líneas (2026-10-08, Samuel): un pedido
             largo se puede revisar antes de enviarlo. Enter envía; Shift+Enter

@@ -25,6 +25,7 @@ export function StudioProgressOverlay({
   detail,
   progressRef,
   showPercent = true,
+  loader,
   children,
 }: {
   band: [number, number];
@@ -33,6 +34,8 @@ export function StudioProgressOverlay({
   progressRef?: MutableRefObject<number>;
   /** La generación no muestra % (2026-10-12): con tareas extra no puede ser honesto. */
   showPercent?: boolean;
+  /** Lo que se pinta arriba (2026-10-13: la generación usa el búho de Wyrd). */
+  loader?: ReactNode;
   children?: ReactNode;
 }) {
   const [lo, hi] = band;
@@ -55,7 +58,7 @@ export function StudioProgressOverlay({
   const pct = Math.round(progress * 100);
   return (
     <ColdStartOverlay progress={progress}>
-      <NebuLoader size={160} delay={0} />
+      {loader ?? <NebuLoader size={160} delay={0} />}
       <div className="text-sm font-medium text-foreground">{title}</div>
       <div className="w-64 h-1 bg-[#2A2A2A] overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full bg-[#E8E8E8] transition-[width] duration-200 ease-out" style={{ width: `${progress * 100}%` }} />
