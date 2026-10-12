@@ -1,4 +1,5 @@
 import { SupabaseService } from './SupabaseService';
+import type { Message } from '../components/chat/types';
 
 // ---------------------------------------------------------------------------
 // ChatPersistenceService — persistencia real del historial de chat de Wyrd.
@@ -17,13 +18,30 @@ import { SupabaseService } from './SupabaseService';
 // (slice -30) y el contexto al pipeline (slice -10) siguen acotados aparte.
 // ---------------------------------------------------------------------------
 
-// Fila mínima que devuelve la lectura, forma cruda {role, content}. Es un
-// subconjunto asignable al Message de ChatInterface (que añade opcionales), así
-// que StudioEngine puede setearla directamente en chatHistory.
-export interface PersistedChatMessage {
-  role: 'user' | 'assistant';
-  content: string;
+// Detalles de la tarjeta de resultado que sobreviven a recargar (2026-10-12):
+// columna `meta` (jsonb). Lista cerrada: sólo lo que pinta una tarjeta.
+// planSteps no entra: el plan pendiente no sobrevive a recargar (el turno muere).
+const META_KEYS = [
+  'warning', 'typeErrors', 'reply', 'errorType', 'errorDetail', 'suggestedAction',
+  'actionLabel', 'filesModifiedCount', 'durationSeconds', 'cancelled',
+  'stepsSnapshot', 'stepsCompletedSnapshot',
+] as const;
+export type PersistedMeta = Partial<Pick<Message, typeof META_KEYS[number]>>;
+
+/** Los detalles de `message` que se guardan, o null si no tiene ninguno. */
+export function pickPersistedMeta(message: Partial<Message> | null | undefined): PersistedMeta | null {
+  if (!message || typeof message !== 'object') return null;
+  const meta: Record<string, unknown> = {};
+  for (const key of META_KEYS) {
+    if (message[key] !== undefined) meta[key] = message[key];
+  }
+  return Object.keys(meta).length > 0 ? (meta as PersistedMeta) : null;
 }
+
+// Fila que devuelve la lectura: {role, content} más los detalles guardados. Es
+// asignable al Message de ChatInterface, así que StudioEngine puede setearla
+// directamente en chatHistory. Mensajes de antes de `meta`: sólo texto.
+export type PersistedChatMessage = { role: 'user' | 'assistant'; content: string } & PersistedMeta;
 
 // Cuántos mensajes rehidratamos al abrir el proyecto.
 const LOAD_LIMIT = 50;
@@ -45,18 +63,24 @@ export class ChatPersistenceService {
     projectId: string,
     role: 'user' | 'assistant',
     content: string,
+    message?: Partial<Message>,
   ): Promise<void> {
     try {
       const supabase = SupabaseService.getInstance().client;
       const user = await SupabaseService.getInstance().getSessionUser();
       if (!user) return; // sin sesión no hay a quién atribuir el mensaje.
 
-      const { error } = await supabase.from('forge_chat_messages').insert({
-        project_id: projectId,
-        user_id: user.id,
-        role,
-        content,
-      });
+      const row = { project_id: projectId, user_id: user.id, role, content };
+      const meta = pickPersistedMeta(message);
+      let { error } = await supabase
+        .from('forge_chat_messages')
+        .insert(meta ? { ...row, meta } : row);
+      // Sin la columna `meta` (migración aún no aplicada) el texto se guarda
+      // igual: perder los detalles es aceptable, perder el mensaje no.
+      if (error && meta) {
+        console.warn('[ChatPersistenceService] persist with meta failed, retrying text only:', error.message);
+        ({ error } = await supabase.from('forge_chat_messages').insert(row));
+      }
       if (error) {
         console.warn('[ChatPersistenceService] persist failed:', error.message);
       }
@@ -79,12 +103,19 @@ export class ChatPersistenceService {
       // Tomamos los LOAD_LIMIT más RECIENTES (created_at desc) para no traer el
       // proyecto entero, y luego los invertimos a orden cronológico ascendente
       // para pintarlos como una conversación.
-      const { data, error } = await supabase
-        .from('forge_chat_messages')
-        .select('role, content, created_at')
-        .eq('project_id', projectId)
-        .order('created_at', { ascending: false })
-        .limit(LOAD_LIMIT);
+      const query = (columns: string) =>
+        supabase
+          .from('forge_chat_messages')
+          .select(columns)
+          .eq('project_id', projectId)
+          .order('created_at', { ascending: false })
+          .limit(LOAD_LIMIT);
+      let { data, error } = await query('role, content, meta, created_at');
+      // Sin la columna `meta`, el historial se carga como antes (sólo texto).
+      if (error) {
+        console.warn('[ChatPersistenceService] load with meta failed, retrying text only:', error.message);
+        ({ data, error } = await query('role, content, created_at'));
+      }
 
       if (error) {
         console.warn('[ChatPersistenceService] load failed:', error.message);
@@ -92,10 +123,13 @@ export class ChatPersistenceService {
       }
       if (!data) return [];
 
-      return data
+      // El select con columnas variables pierde el tipo de la fila.
+      const rows = data as unknown as { role: string; content: string; meta?: unknown }[];
+      return rows
         .slice()
         .reverse()
         .map((row) => ({
+          ...pickPersistedMeta(row.meta as Partial<Message> | null),
           role: row.role as 'user' | 'assistant',
           content: row.content as string,
         }));

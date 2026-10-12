@@ -38,8 +38,17 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
   Pendientes viejos del mismo tema: reserva de imagen del hero, guard anti-duplicado y créditos en el footer
   (rama `claude/keen-mccarthy-oknmc8`), y precisión al atribuir las imágenes (sección 10).
 - **Dictado por micrófono** en el chat (hoy "Próximamente").
-- **Plan más claro:** mostrar el plan también en la primera generación, que el bloque del plan no se pierda al
-  recargar la página, y que muestre el nombre final de la migración (no el que dijo el modelo).
+- **Plan más claro** (reencuadrado 2026-10-12):
+  - **Bloque 1 — los detalles sobreviven a recargar: HECHO, espera check.** Sólo se guardaba el texto de cada
+    respuesta; al recargar se perdían los pasos, el aviso de seguridad, "aún no se puede publicar" y las tarjetas
+    de cancelado/error. Ahora van en `forge_chat_messages.meta` (jsonb, migración aditiva
+    supabase/migrations/20240111000000_forge_chat_messages_meta.sql, la corre Samuel en la DB principal).
+    Sin la columna, se guarda y carga sólo el texto, como antes. Un plan esperando aprobación NO sobrevive a
+    recargar (recargar mata el turno; el navegador ya avisa).
+  - **Bloque 2 — el plan en frases en la pantalla de carga de la primera generación** (hoy dice "Paso 3 de 7 ·
+    src/components/Hero.tsx"). Diseño pendiente.
+  - Nombre final de la migración: probablemente resuelto por el rediseño (la tarjeta del plan muestra frases,
+    no archivos; la de la migración muestra el nombre real). Confirmar si se vuelve a ver.
 - **Aviso del guard de código en lenguaje simple:** hoy dice "mueve esto a una función de servidor", algo que un
   usuario no técnico no sabe hacer. Decidir también si sus límites se quedan así: no recuerda pedidos
   anteriores, no detecta imports con otro nombre (`supabase as sb`), y en los cambios rápidos sólo deja registro,

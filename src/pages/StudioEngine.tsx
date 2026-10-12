@@ -534,9 +534,9 @@ export function StudioEngine() {
   // propios errores a log. Se suprime en modo lectura (un visor sin permiso no
   // debe escribir) y sin projectId.
   const persistChatMessage = useCallback(
-    (role: 'user' | 'assistant', content: string) => {
+    (role: 'user' | 'assistant', content: string, message?: Partial<Message>) => {
       if (isReadOnly || !projectId) return;
-      void ChatPersistenceService.persistMessage(projectId, role, content);
+      void ChatPersistenceService.persistMessage(projectId, role, content, message);
     },
     [isReadOnly, projectId],
   );
@@ -854,7 +854,7 @@ export function StudioEngine() {
             // errores de tipos viajan en el mensaje para que el chat muestre el
             // aviso "Aún no se puede publicar" también aquí.
             setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors: result.typeErrors }]);
-            persistChatMessage('assistant', content);
+            persistChatMessage('assistant', content, { typeErrors: result.typeErrors });
           }
         }
       } finally {

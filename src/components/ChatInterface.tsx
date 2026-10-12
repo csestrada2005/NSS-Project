@@ -112,7 +112,8 @@ interface ChatInterfaceProps {
   selectedElement: { tagName: string; className?: string } | null;
   chatHistory?: Message[];
   onHistoryUpdate?: (history: Message[]) => void;
-  onPersistMessage?: (role: 'user' | 'assistant', content: string) => void;
+  /** `message` lleva los detalles de la tarjeta que se guardan (ChatPersistenceService.pickPersistedMeta). */
+  onPersistMessage?: (role: 'user' | 'assistant', content: string, message?: Message) => void;
   onCancel?: () => void;
   isCancelling?: boolean;
   injectedMessage?: string | null;
@@ -270,7 +271,7 @@ export function ChatInterface({
     setMessages(next);
     onHistoryUpdateRef.current?.(next);
     if (message.role !== 'user') {
-      onPersistMessageRef.current?.(message.role, message.content);
+      onPersistMessageRef.current?.(message.role, message.content, message);
     }
   };
 

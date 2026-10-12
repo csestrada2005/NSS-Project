@@ -26,6 +26,9 @@ export interface ChatPlanStep {
   action: 'create' | 'modify' | 'delete';
 }
 
+// Los detalles de la tarjeta de resultado (warning, typeErrors, pasos,
+// cancelado, error…) se guardan en forge_chat_messages.meta y vuelven al
+// recargar: lista exacta en ChatPersistenceService (META_KEYS). planSteps no.
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
@@ -39,12 +42,12 @@ export interface Message {
   /**
    * Bucket 6 — errores de tipos que quedaron tras la segunda puerta del
    * Verifier: funciona en el editor pero Vercel no podría construirlo.
-   * Efímero en sesión, como planSteps/suggestedAction.
+   * Se guarda en `meta` y sobrevive a recargar (2026-10-12).
    */
   typeErrors?: TypeIssue[];
   /**
    * El turno terminó con TEXTO de la IA (respuesta a una pregunta o pregunta de
-   * aclaración), no con cambios: la tarjeta final muestra ese texto. Efímero.
+   * aclaración), no con cambios: la tarjeta final muestra ese texto.
    */
   reply?: boolean;
   errorType?: 'insufficient_credits' | 'compile_error' | 'generic';
@@ -67,7 +70,7 @@ export interface Message {
    * Las líneas de progreso EN VIVO de este turno (mismo lenguaje llano que se
    * mostró en la tarjeta de proceso), congeladas al terminar — es la fuente
    * del bloque colapsable "N pasos completados" de la tarjeta de resultado.
-   * Efímero en sesión, como planSteps/suggestedAction.
+   * Se guarda en `meta` y sobrevive a recargar (2026-10-12).
    */
   stepsSnapshot?: string[];
   /** Cuántas de `stepsSnapshot` llegaron a 'done'. */
