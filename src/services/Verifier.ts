@@ -11,6 +11,7 @@ import {
   absentFilesTelemetry,
 } from '../utils/deterministicRestore';
 import { planExportShapeFix } from '../utils/exportShapeFix';
+import { planApostropheFix } from '../utils/apostropheFix';
 import { findDanglingRefs, syntheticDanglingErrors } from '../utils/danglingRefs';
 import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
@@ -398,6 +399,15 @@ export class Verifier {
         if (shape) {
           currentFiles = shape.files;
           console.log('[Verifier] arreglo sin IA:', shape.fixes.join(' · '));
+          continue;
+        }
+
+        // APÓSTROFO SIN ESCAPAR (2026-10-12) — 'Earth's…' rompe el texto: una
+        // barra en esa línea, sin modelo. Haiku reescribía el archivo entero.
+        const apostrophe = planApostropheFix(batch, currentFiles, restoredPaths);
+        if (apostrophe) {
+          currentFiles = apostrophe.files;
+          console.log('[Verifier] arreglo sin IA:', apostrophe.fixes.join(' · '));
           continue;
         }
 

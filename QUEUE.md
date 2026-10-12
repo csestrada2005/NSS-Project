@@ -55,7 +55,8 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
   la instrucción técnica a la IA (clientCodeFixPrompt). El guard RLS, que sí corrige, conserva su título.
   Si faltan pasos del plan, el botón primero los completa. Límites del guard que se QUEDAN así (decisión
   2026-10-12): sin memoria de pedidos anteriores, sin alias de import, y en cambios rápidos sólo registro.
-- **Tutorial para desarrolladores** (en lenguaje llano, con mockup). Dos cosas obligatorias:
+- **Tutorial para desarrolladores** — cuando el software esté terminado (Samuel, 2026-10-12). En lenguaje
+  llano, con mockup. Dos cosas obligatorias:
   - Decir claramente que el login y el panel de admin sólo se prueban en el sitio PUBLICADO, nunca en el editor.
   - Todo lo demás del panel debe poder recorrerse en el editor. Nunca dejar una sección en blanco por el login
     (esto también es regla para la IA).
@@ -84,12 +85,11 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
   datos del sitio, incluir ese archivo para que conteste sí/no sola.
 - **Copias guardadas también al construir:** hoy las respuestas usan sola la copia de un PDF/foto ya leído
   (savedReadings.js); al construir todavía hay que adjuntarlo.
-- **Reparación sin IA del nombre de exportación (2026-10-08), en observación:** no se puede provocar a voluntad.
-  Si Samuel vuelve a ver una sección rota tras una reparación, revisar la consola (`[Verifier] arreglo sin IA`).
-  Los demás errores siguen yendo al modelo (el "detector de destrozos" 2B no se hizo).
-- **Apóstrofo sin escapar (Vertigo, 2026-10-09):** `[compile] ERROR: Expected "}" but found "s"` en
-  src/data/expeditions.ts (casi seguro un texto con ' sin escapar). La reparación con Haiku lo arregló
-  reescribiendo el archivo (1699 tokens). Candidato a arreglo sin IA, como el nombre de exportación.
+- **Reparaciones sin IA (nombre de exportación 2026-10-08; apóstrofo 2026-10-12), en observación:** no se pueden
+  provocar a voluntad. Apóstrofo: `'Earth's…'` → una barra en esa línea (y en las demás del archivo con lo
+  mismo), sin modelo; el texto visible de JSX no se toca (src/utils/apostropheFix.js, prueba con el compilador
+  real). Si Samuel vuelve a ver una sección rota o un `'` visible tras una reparación, revisar la consola
+  (`[Verifier] arreglo sin IA`). Los demás errores siguen yendo al modelo (el "detector de destrozos" 2B no se hizo).
 - La IA rompe reglas: tocó `package.json` pese a la prohibición y añadió cosas que nadie pidió.
 - Detectar cuando lo pedido YA EXISTE y decirlo. Ojo: rompe las pruebas sobre fixtures ya construidos; necesita
   fixtures vírgenes.
