@@ -6,15 +6,23 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-12). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-13, `cd68039`). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
 
 ## 1. AHORA
 
-Nada en curso. Sugerido para la próxima: el PRIMER HALLAZGO del Plan de evaluación (sección 3: plan
-incompleto → el reparador inventa páginas sin patrones y el sitio se cae).
+Próxima sesión (Samuel, 2026-10-14): **diseño en frío de la MEJORA DE IA** (sección 3). Después, UNA
+generación de prueba con base de datos que cierra los checks que quedaron aplazados para no gastar tokens:
+- (a) **Sesión que se renueva sola** (`e16847c`): una generación larga, aunque se cambie de pestaña, no
+  termina en "login expired". Mundo A: ningún 401, o `sesión caducada (401): renuevo y repito` y sigue.
+  STOP: `Step N failed definitively: HTTP 401` o "Session expired" en la vista previa.
+- (b) **Búho "Tienes algo pendiente"** (`cd68039`): con la migración sin aplicar y el chat cerrado, el búho
+  sale abajo al centro; "Abrir el chat" muestra la tarjeta; tras aplicar no vuelve.
+- (c) Opcional: **corte a propósito** al crear la base (Restart en Render justo después de
+  `[DB Ensure] … Supabase aceptó crear ref=…`): al volver, el panel dice "Terminando de preparar…" y queda
+  Conectada con la MISMA ref, sin una segunda base en Supabase.
 
 ## 2. Producto (lo que ve el usuario)
 
@@ -64,6 +72,12 @@ incompleto → el reparador inventa páginas sin patrones y el sitio se cae).
   - Decir claramente que el login y el panel de admin sólo se prueban en el sitio PUBLICADO, nunca en el editor.
   - Todo lo demás del panel debe poder recorrerse en el editor. Nunca dejar una sección en blanco por el login
     (esto también es regla para la IA).
+- **404 en la barra de páginas del preview (2026-10-12):** `derivePageEntries` (src/utils/projectRoutes.js)
+  adivina las rutas por el nombre del archivo (`/auth/login`, `/admin/admindashboard`) en vez de leer las
+  rutas reales de `App.tsx` (`/login`, `/admin`). Arreglo propuesto: leer las rutas del router.
+- **El sitio generado no trae enlace visible a "Iniciar sesión"** (clínica 1784bf54).
+- **La generación tarda ~16 min** desde que no hay tope de pasos (van en secuencia; clínica: implement 722 s).
+  Además `date-fns/locale` hace lenta la compilación (445 descargas de esm.sh, una con 408).
 - Catálogo de componentes, revisando la licencia de cada uno.
 - Mejora de velocidad aparcada: que el preview reuse lo que ya compiló el Verifier (~2–3 s menos).
 
@@ -72,20 +86,21 @@ incompleto → el reparador inventa páginas sin patrones y el sitio se cae).
 - **Plan de evaluación** (diseño en frío propio): (1) Samuel trae proyectos REALES de Nebu y se revisa si la IA
   cumpliría las reglas y la arquitectura de Nebu; (2) una corrida completa con un proyecto nuevo y un pedido
   grande y exigente, para comparar con el proyecto real.
-  - **PRIMER HALLAZGO (2026-10-12, proyecto `ae73ed0b` "clínica dental"): el plan sale incompleto y el
-    reparador inventa las páginas.** El Architect planeó 8 pasos (migración, 2 funciones, site.ts, Header,
-    Footer, Index, App) y NINGUNA página: App.tsx nombraba 9 (login, reset, panel admin, panel paciente y 5
-    secciones) que nadie creó. El Verifier las "recreó" (183 s) SIN patrones ni contrato de site.ts →
-    ContactSection pinta `siteInfo.address` (objeto) y el sitio se cae ("Objects are not valid as a React
-    child … {street, city, country}"); el formulario de contacto no envía a nada; el panel de admin no
-    revisa rol. Además `admin-create-patient` revisa el rol en `patient_profiles` (no en user_roles). Lo
-    que SÍ salió bien (patrones T3): user_roles + has_role, 6 políticas admin, contacto público con
-    `status = 'pending'`, citas "paciente ve lo suyo", cero `using (true)`, cero createClient en src/.
-    Investigar: por qué el Architect deja fuera las páginas (¿plan_guard sólo vigila Index.tsx?) y que el
-    reparador reciba patrones + contrato de site.ts.
+  - **PRIMER HALLAZGO — RESUELTO (2026-10-12, capas 1–3):** el plan ya no tiene tope de pasos (Architect a
+    16000 tokens, fusible `[PLAN_TRUNCATED:N]`), lo que el código importa y no existe se construye con
+    patrones (`[MISSING_BUILT:…]`) y el reparador recibe el contrato de site.ts. Confirmado en la clínica
+    1784bf54: 29 pasos con todas las páginas, sin `[Completar]` ni páginas inventadas.
+  - **Hallazgos de la clínica 1784bf54 (2026-10-12) para la mejora de IA:**
+    - Plan inflado: secciones que nadie pidió (testimonios, estadísticas, galería).
+    - SQL: el paciente puede cambiar `status` y fecha de su cita pendiente (política "patient updates own
+      pending appointments"); y no hay forma de crear el primer admin.
+    - `/admin` en el preview manda al login: choca con "recorrer el panel en el editor" (Patrones, punto 4).
+  - **Barbería 23ac1d86 (2026-10-13):** falló en el paso 16 con "Invalid or expired session": era la sesión
+    (resuelto en `e16847c`, check pendiente en sección 1), NO la IA. Hasta el paso 15 iba bien.
   - **Hueco del enrutado de patrones (T3):** una función de servidor de contacto (`contact-submit`) recibió
     el patrón de alta de usuarios y no el de formulario público. Regla a añadir: EDGE + palabras de
-    formulario → nebu-public-form-safe (src/utils/patternRouting.js).
+    formulario → nebu-public-form-safe (src/utils/patternRouting.js). Se repitió en la clínica (2026-10-12):
+    `submit-contact` recibió `nebu-admin-user-management`.
   - **Check manual pendiente de Unsplash (2026-10-08):** en el navegador ya salió `Unsplash downloads: {used:
     12, triggered: 12, failed: 0}` (2026-10-12). Falta: (a) en el log de Render,
     `[images/downloads] … usadas N · triggered=N failed=0` con N igual a las fotos de Unsplash del sitio, y
@@ -203,7 +218,8 @@ incompleto → el reparador inventa páginas sin patrones y el sitio se cae).
 - G-3: el pase de contenido por la ruta de origen en renombrados no tiene prueba automática.
 - Pruebas de pantalla intermitentes: son las 3 de `src/components/ui/wyrdDialog.test.tsx` (confirmar,
   Cancelar/Escape, pedir un texto) con `Unable to find an accessible element with the role "textbox"`.
-  Fallan a veces en la corrida completa y nunca solas (2026-10-12: sola 3/3). Huele a tiempos/espera.
+  Fallan a veces en la corrida completa y nunca solas (2026-10-12: sola 3/3; 2026-10-13 otra vez "pedir un
+  texto", sola 3/3 con y sin cambios). Huele a tiempos/espera.
 
 ---
 
@@ -236,8 +252,26 @@ incompleto → el reparador inventa páginas sin patrones y el sitio se cae).
 - **Panel de admin Nebu:** las tablas del panel se protegen con `has_role(auth.uid(), 'admin')` en la base;
   las funciones de servidor sólo para cuentas, roles, cobros y secretos (regla 9).
 - **Tipo de negocio:** lo decide la IA una vez al crear el proyecto y se guarda en `forge_projects.design_types`.
+- **Base de datos de cada proyecto (2026-10-12/13):** se crea sola cuando el plan la necesita (migraciones o
+  funciones de servidor); Supabase Pro ≈ 10 USD/mes por base. La dirección se guarda en cuanto Supabase acepta
+  crearla y cada paso se completa solo si falta (server/ensureProjectDb.js). Borrar el proyecto (papelera o
+  Hub) borra antes la base, tecleando el nombre; nunca la base principal. "Bases sin proyecto" (dashboard,
+  sólo admin) sólo lista: borrar huérfanas es decisión humana, en Supabase.
+- **Búho de Wyrd (dibujo de Samuel, 2026-10-13) = la imagen de Wyrd:** cabeza en la barra del chat, cuerpo
+  completo en la pantalla de generación y en el aviso "Tienes algo pendiente". Fijo en su sitio, nunca vuela
+  por la pantalla. Las demás cargas (abrir proyecto, login, dashboard) siguen con el búho de líneas.
 
 ## Hecho recientemente (una línea cada uno; el detalle está en git)
+
+- 2026-10-13: base que se termina sola (`23afd86`, CONFIRMADO: creada → llaves → contrato al 1er intento,
+  en paralelo al build); "Eliminar proyecto" del Hub borra también la base (CONFIRMADO); "Bases sin proyecto"
+  (CONFIRMADO, 0); búho de Wyrd en chat y generación (`6ce5f00`, CONFIRMADO a ojo); sesión que se renueva
+  sola (`e16847c`, check pendiente); atajo "Hub del proyecto" en el menú ☰ del Studio (`0a3b3eb`, sin
+  check, pedido de Samuel); búho "Tienes algo pendiente" (`cd68039`, check pendiente).
+- 2026-10-12: plan sin tope + construir lo que falta + reparador con contrato (`0e39f11`, CONFIRMADO en la
+  clínica); base de datos automática y borrado con el proyecto (`f434517`); reintentos del contrato y
+  "Reparar" (`d4fd14a`, CONFIRMADO: la clínica se reparó al 1er intento); pantalla de generación con un solo
+  paso y sin %; búho compañero probado y retirado (`8515540`).
 
 - 2026-10-12 (sesión larga): CONFIRMADOS en Render — respuestas con documento comparan solas contra
   src/data/ (A); Resumen de base de datos con los números del proyecto (B); tipo de negocio guardado al
