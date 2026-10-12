@@ -6,14 +6,15 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-08). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-12). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
 
 ## 1. AHORA
 
-Nada en curso. Elegir lo siguiente de las secciones 2–4.
+Nada en curso. Sugerido para la próxima: el PRIMER HALLAZGO del Plan de evaluación (sección 3: plan
+incompleto → el reparador inventa páginas sin patrones y el sitio se cae).
 
 ## 2. Producto (lo que ve el usuario)
 
@@ -38,16 +39,19 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
   Pendientes viejos del mismo tema: reserva de imagen del hero, guard anti-duplicado y créditos en el footer
   (rama `claude/keen-mccarthy-oknmc8`), y precisión al atribuir las imágenes (sección 10).
 - **Dictado por micrófono** en el chat (hoy "Próximamente").
-- **Plan más claro** (reencuadrado 2026-10-12):
-  - **Bloque 2 — el plan en frases en la pantalla de la primera generación: HECHO (2026-10-12), check manual
-    aplazado** (decisión de Samuel: se prueba en la corrida completa del Plan de evaluación, sección 3, para
-    no gastar una generación). Lista de pasos bajo la barra (✓ hechos, en curso en rojo, pendientes
-    atenuados); la línea de detalle ya no muestra el nombre de archivo. Mundos: lista que nunca aparece,
-    nombres de archivo en vez de frases, ✓ que no avanzan, lista que tapa Cancelar en celular, lista que se
-    mezcla con el chat. Límite conocido: un paso cuyo archivo ya salió en un paso anterior no se marca "en
-    curso" (sólo ✓ al final).
-  - Nombre final de la migración: probablemente resuelto por el rediseño (la tarjeta del plan muestra frases,
-    no archivos; la de la migración muestra el nombre real). Confirmar si se vuelve a ver.
+- **Paso de colores de "Nuevo proyecto" → "¿Tienes archivos relevantes?" (idea de Samuel, 2026-10-12, sin
+  diseño).** Las tarjetas de paleta sobran (la buena es la que decide la IA; la 2.ª salía "Micro SaaS" por
+  el falso amigo "sólo"→"solo"). Propuesta: quitar las tarjetas y en su lugar subir archivos del cliente
+  (brandbook, logo, PDF) que la primera generación lee. Ojo al diseñar: (1) los archivos viven DENTRO de un
+  proyecto y en esa pantalla aún no existe — decidir cuándo se crea; (2) la IA debe seguir decidiendo el
+  giro en silencio al crear (decideBusinessTypes → design_types, C1); (3) se junta con "copias guardadas
+  también al construir" (sección 3).
+- **Plan más claro:** bloque 2 (plan en frases bajo la barra) y la barra 0–5 % al preparar (Z1a): CONFIRMADOS
+  2026-10-12 en la generación de la clínica dental. Nombre final de la migración: probablemente resuelto;
+  confirmar si se vuelve a ver.
+- **Paletas con acento igual al principal (6 de 161, p. ej. Dental Practice):** hoy se usa el secundario
+  (K+, `realAccent`). Decisión pendiente de Samuel: recuperar el acento ORIGINAL que guarda la nota
+  ("[Accent adjusted from #FBBF24…]", el amarillo "sonrisa" de Dental) en vez del secundario.
 - **Aviso del guard de código en lenguaje simple — HECHO (2026-10-12), check manual aplazado** (Samuel: basta
   con las pruebas automáticas; provocarlo gasta créditos). El aviso dice el riesgo en llano ("Tu sitio tiene
   una clave secreta… cualquiera podría copiarla"), la tarjeta dice "Hay algo que arreglar antes de publicar"
@@ -68,21 +72,32 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 - **Plan de evaluación** (diseño en frío propio): (1) Samuel trae proyectos REALES de Nebu y se revisa si la IA
   cumpliría las reglas y la arquitectura de Nebu; (2) una corrida completa con un proyecto nuevo y un pedido
   grande y exigente, para comparar con el proyecto real.
-  - **Check manual pendiente del plan en la pantalla de la primera generación (2026-10-12):** ver mundos en
-    sección 2, "Plan más claro" bloque 2.
-  - **Check manual pendiente de Unsplash en esa corrida (2026-10-08):** (a) en el log de Render,
+  - **PRIMER HALLAZGO (2026-10-12, proyecto `ae73ed0b` "clínica dental"): el plan sale incompleto y el
+    reparador inventa las páginas.** El Architect planeó 8 pasos (migración, 2 funciones, site.ts, Header,
+    Footer, Index, App) y NINGUNA página: App.tsx nombraba 9 (login, reset, panel admin, panel paciente y 5
+    secciones) que nadie creó. El Verifier las "recreó" (183 s) SIN patrones ni contrato de site.ts →
+    ContactSection pinta `siteInfo.address` (objeto) y el sitio se cae ("Objects are not valid as a React
+    child … {street, city, country}"); el formulario de contacto no envía a nada; el panel de admin no
+    revisa rol. Además `admin-create-patient` revisa el rol en `patient_profiles` (no en user_roles). Lo
+    que SÍ salió bien (patrones T3): user_roles + has_role, 6 políticas admin, contacto público con
+    `status = 'pending'`, citas "paciente ve lo suyo", cero `using (true)`, cero createClient en src/.
+    Investigar: por qué el Architect deja fuera las páginas (¿plan_guard sólo vigila Index.tsx?) y que el
+    reparador reciba patrones + contrato de site.ts.
+  - **Hueco del enrutado de patrones (T3):** una función de servidor de contacto (`contact-submit`) recibió
+    el patrón de alta de usuarios y no el de formulario público. Regla a añadir: EDGE + palabras de
+    formulario → nebu-public-form-safe (src/utils/patternRouting.js).
+  - **Check manual pendiente de Unsplash (2026-10-08):** en el navegador ya salió `Unsplash downloads: {used:
+    12, triggered: 12, failed: 0}` (2026-10-12). Falta: (a) en el log de Render,
     `[images/downloads] … usadas N · triggered=N failed=0` con N igual a las fotos de Unsplash del sitio, y
     ninguna línea `download triggers` al buscar; (b) en el footer, "Photos via Unsplash" y cada fotógrafo
     enlazan con `utm_source=wyrd_forge&utm_medium=referral` (hacer la captura/video para Victor); (c) el
     contador de Downloads de la app en Unsplash sube. Luego responder a Victor.
-- **Tipo de negocio decidido UNA vez:** decidirlo al crear el proyecto, guardarlo en la base y que el contexto
-  de diseño lo lea de ahí en vez de adivinarlo en cada pedido. Junto con esto: la búsqueda de patrones de diseño
-  siempre trae "1 directo + 4 parecidos" aunque la base es grande (¿tope fijo en el código?), y los pedidos en
-  español contra una base en inglés.
-- **Respuestas que comparan con los archivos de datos (Samuel, 2026-10-08):** a "¿están bien los precios con el
-  PDF?" la respuesta dio los precios del PDF pero pidió a Samuel comparar con src/data/pricing.ts: la respuesta
-  sólo recibe los 2 archivos que parecen más relevantes y pricing.ts no entró. Cuando la pregunta compara con
-  datos del sitio, incluir ese archivo para que conteste sí/no sola.
+- **Patrones:** `nebu-*` y los 9 reescritos salen de 5 proyectos reales de Nebu (nebu-referencias, fuera del
+  repo). Pendientes: (1) el clasificador ahora puede pedir hasta 8 — vigilar en la evaluación si pide de más;
+  (2) Stripe confirma al volver porque Wyrd despliega las funciones con login obligatorio: para webhooks hace
+  falta poder desplegar con `verify_jwt = false`; (3) RAG (supabase-pgvector-rag-storage) bloqueado hasta que
+  Wyrd cree agentes de IA dentro de los sitios — reescribirlo entonces; (4) "recorrer el panel en el editor"
+  necesita una señal de "estás en el preview" que hoy no existe (los patrones muestran el login en su lugar).
 - **Copias guardadas también al construir:** hoy las respuestas usan sola la copia de un PDF/foto ya leído
   (savedReadings.js); al construir todavía hay que adjuntarlo.
 - **Reparaciones sin IA (nombre de exportación 2026-10-08; apóstrofo 2026-10-12), en observación:** no se pueden
@@ -94,7 +109,10 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 - Detectar cuando lo pedido YA EXISTE y decirlo. Ojo: rompe las pruebas sobre fixtures ya construidos; necesita
   fixtures vírgenes.
 - Recomendaciones de Vertigo: el formulario publicado falla siempre, y además inserta con `status: approved`
-  desde el navegador (se salta la moderación). La IA respondió dos veces "no encuentro errores".
+  desde el navegador (se salta la moderación). La IA respondió dos veces "no encuentro errores". (El patrón
+  nebu-public-form-safe ya enseña a fijar el estado; Vertigo en sí sigue igual.) También en Vertigo
+  (2026-10-12): `banxico-exchange-rate` bloqueada por CORS (la función no responde al preflight) y
+  `customer_reviews` da 404 (la tabla no existe).
 - Precisión al atribuir las imágenes (créditos de Unsplash).
 - Textos de las tablas en inglés dentro de un sitio en español.
 - Huecos de la revisión de tipos: los cambios rápidos no pasan por ella, y `vite.config.ts` no se revisa.
@@ -106,7 +124,6 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
   hechos.
 - Políticas duplicadas en `profiles` (DB principal): dos UPDATE y dos SELECT iguales. Borrarlas es DDL
   destructivo: exige la frase tecleada.
-- `DatabaseOverview` muestra, dentro de un proyecto, la URL y el conteo de `profiles` de la DB PRINCIPAL.
 
 ## 5. Agentes de revisión (sin empezar, diseño en frío propio)
 
@@ -184,9 +201,9 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 - Pantallas que se veían oscuras dentro de modales claros (contenido de varias pestañas de Ajustes y las 4 de
   inicio de sesión). Probablemente ya resuelto con el sistema visual minimalista (5.5); confirmar a ojo.
 - G-3: el pase de contenido por la ruta de origen en renombrados no tiene prueba automática.
-- Pruebas de pantalla intermitentes (2026-10-12): una corrida de `npm test` dio "3 failed | 152 passed" justo
-  antes del commit edd8860; 6 corridas seguidas después dieron 155/155. No se capturaron los nombres. Si se
-  repite, guardar la salida completa.
+- Pruebas de pantalla intermitentes: son las 3 de `src/components/ui/wyrdDialog.test.tsx` (confirmar,
+  Cancelar/Escape, pedir un texto) con `Unable to find an accessible element with the role "textbox"`.
+  Fallan a veces en la corrida completa y nunca solas (2026-10-12: sola 3/3). Huele a tiempos/espera.
 
 ---
 
@@ -212,8 +229,22 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 - **Ventanas propias de Wyrd**, nunca los avisos del navegador (hay una prueba que lo vigila).
 - **Avisos (toasts) de Wyrd** en blanco con rojo, separados de los del CRM.
 - **Wyrd y Nebu Studio (CRM)** siguen separados.
+- **Patrones (2026-10-12):** una sola lista oficial, `src/services/patterns/registry.ts`. Render copia a
+  `forge_patterns` los activos que falten al arrancar (sólo añade; desde China Google no responde). Cada paso
+  de la construcción recibe sólo los patrones de su archivo (`patternRouting.js`); `npm test` revisa que
+  ningún patrón cree su propio cliente, abra políticas o deje decidir roles/precios al navegador.
+- **Panel de admin Nebu:** las tablas del panel se protegen con `has_role(auth.uid(), 'admin')` en la base;
+  las funciones de servidor sólo para cuentas, roles, cobros y secretos (regla 9).
+- **Tipo de negocio:** lo decide la IA una vez al crear el proyecto y se guarda en `forge_projects.design_types`.
 
 ## Hecho recientemente (una línea cada uno; el detalle está en git)
+
+- 2026-10-12 (sesión larga): CONFIRMADOS en Render — respuestas con documento comparan solas contra
+  src/data/ (A); Resumen de base de datos con los números del proyecto (B); tipo de negocio guardado al
+  crear (C1 + pantalla de colores con el giro de la IA, K1); un solo catálogo de patrones (P4a) copiado por
+  Render (S1, 40 filas); 17 patrones Nebu (P4b) con regla 9 has_role; cada paso con sus patrones (T3); barra
+  0–5 % al preparar (Z1a). Queda fuera de la cola: "español contra base en inglés" (Haiku y Gemini son
+  multilingües) y el "tope de 4 parecidos" (ahora sólo rellenan, máx. 2).
 
 - 2026-10-12: las tarjetas del chat (pasos, avisos, cancelado, error) sobreviven a recargar
   (`forge_chat_messages.meta`, columna aplicada por Samuel) y "Retomar desde aquí" funciona tras recargar
