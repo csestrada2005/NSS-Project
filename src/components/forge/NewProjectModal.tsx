@@ -5,6 +5,7 @@ import { SupabaseService } from '@/services/SupabaseService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { suggestPalettes, type SuggestedPalette } from '@/utils/colorPaletteSuggest.js';
+import { decideBusinessTypes } from '@/services/DesignContextService';
 import { hexToHslString } from '@/utils/colorConversion.js';
 import type { DesignHints, BrandColor } from '@/services/DesignBriefService';
 import { modalBackdropMotion, modalPanelMotion } from '@/components/ui/modalMotion';
@@ -57,6 +58,9 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   const [selectedPaletteIndex, setSelectedPaletteIndex] = useState<number | null>(null);
   const [isLoadingPalettes, setIsLoadingPalettes] = useState(false);
   const [palettesLoaded, setPalettesLoaded] = useState(false);
+  // Giro decidido por la IA (K1, 2026-10-12): primera paleta sugerida y se
+  // guarda en forge_projects.design_types al crear el proyecto (C1).
+  const [businessTypes, setBusinessTypes] = useState<{ product: string | null; ui: string | null } | null>(null);
 
   useEffect(() => {
     nameInputRef.current?.focus();
@@ -69,13 +73,16 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
     (async () => {
       try {
         const supabase = SupabaseService.getInstance().client;
-        const [{ data: products }, { data: colors }] = await Promise.all([
+        const [{ data: products }, { data: colors }, decided] = await Promise.all([
           supabase.from('products').select('product_type, keywords'),
           supabase
             .from('colors')
             .select('product_type, primary_color, secondary_color, accent, background, foreground, muted, notes'),
+          decideBusinessTypes(initialPrompt),
         ]);
-        const results = suggestPalettes(initialPrompt, products ?? [], colors ?? [], 3);
+        setBusinessTypes(decided);
+        console.log('[NewProjectModal] giro decidido:', decided);
+        const results = suggestPalettes(initialPrompt, products ?? [], colors ?? [], 3, { preferredType: decided?.product ?? null });
         setSuggestedPalettes(results);
         if (results.length > 0) setSelectedPaletteIndex(0);
       } catch (e) {
@@ -111,6 +118,7 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
           user_id: user.id,
           name: projectName.trim(),
           initial_prompt: initialPrompt.trim(),
+          ...(businessTypes ? { design_types: businessTypes } : {}),
         })
         .select('id')
         .single();

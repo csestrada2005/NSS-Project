@@ -41,5 +41,9 @@ export function suggestPalettes(
   promptText: string,
   productRows: ProductRow[],
   colorRows: ColorRow[],
-  limit?: number
+  limit?: number,
+  opts?: { preferredType?: string | null }
 ): SuggestedPalette[];
+
+export function cleanPaletteNotes(notes: string): string;
+export function realAccent(row: { primary_color?: string; secondary_color?: string; accent?: string }): string;

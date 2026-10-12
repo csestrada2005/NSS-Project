@@ -31,14 +31,33 @@
  * descarta. Empate → orden original de la tabla (estable). El resultado se
  * une con `colors` por `product_type` exacto; un `product_type` sin fila de
  * color correspondiente se ignora (nunca revienta).
+ *
+ * 2026-10-12 (K1/K+): con el pedido de la clínica dental salían 3 dashboards.
+ * "admin" y "panel" (que lleva TODO proyecto Nebu) valían más que "dental", y
+ * se buscaba dentro de palabras ("ar"/"os" en "recuperar"/"los"). Ahora: sólo
+ * palabras completas, sin términos genéricos, y el giro que decide la IA
+ * (preferredType, la misma decisión de C1) va primero. Las notas internas
+ * "[Accent adjusted…]" no se enseñan, y si el acento es igual al principal se
+ * usa el secundario (6 paletas de la base lo tienen así).
  */
 
+// Palabras que aparecen en casi cualquier pedido y no dicen el giro.
+const GENERIC_TERMS = new Set([
+  'admin', 'administration', 'administrator', 'panel', 'dashboard', 'dashboards', 'login', 'app', 'apps',
+  'application', 'web', 'website', 'site', 'page', 'pages', 'landing', 'landing page', 'online', 'platform',
+  'management', 'system', 'portal', 'account', 'accounts', 'user', 'users', 'data', 'tool', 'tools',
+  'service', 'services', 'os', 'ar', 'ui', 'ux',
+]);
+
 /**
+ * Minúsculas y sin acentos, para comparar palabras completas.
  * @param {string} text
  * @returns {string}
  */
 function normalize(text) {
-  return typeof text === 'string' ? text.toLowerCase() : '';
+  return typeof text === 'string'
+    ? text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    : '';
 }
 
 /**
@@ -49,8 +68,15 @@ function splitKeywords(keywords) {
   if (typeof keywords !== 'string' || keywords.trim() === '') return [];
   return keywords
     .split(/[,;]/)
-    .map((k) => k.trim().toLowerCase())
-    .filter((k) => k.length > 0);
+    .map((k) => normalize(k.trim()))
+    .filter((k) => k.length > 0 && !GENERIC_TERMS.has(k));
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** ¿Aparece `term` como palabra (o frase) completa en el texto ya normalizado? */
+function hasWord(textNorm, term) {
+  return new RegExp(`(^|[^a-z0-9])${escapeRe(term)}([^a-z0-9]|$)`).test(textNorm);
 }
 
 /**
@@ -61,15 +87,38 @@ function splitKeywords(keywords) {
 function scoreProduct(promptNorm, product) {
   let score = 0;
   const productType = normalize(product.product_type);
-  if (productType && promptNorm.includes(productType)) {
+  if (productType && hasWord(promptNorm, productType)) {
     score += 3;
   }
   for (const term of splitKeywords(product.keywords)) {
-    if (promptNorm.includes(term)) {
+    if (hasWord(promptNorm, term)) {
       score += term.length >= 3 ? 2 : 1;
     }
   }
   return score;
+}
+
+/**
+ * Nota para el usuario sin los apuntes técnicos entre corchetes.
+ * @param {string} notes
+ * @returns {string}
+ */
+export function cleanPaletteNotes(notes) {
+  return typeof notes === 'string' ? notes.replace(/\s*\[[^\]]*\]/g, '').trim() : '';
+}
+
+/**
+ * Acento que sí destaca: si es igual al principal, el secundario.
+ * @param {{ primary_color?: string, secondary_color?: string, accent?: string }} row
+ * @returns {string}
+ */
+export function realAccent(row) {
+  const accent = row?.accent ?? '';
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase();
+  if (same(accent, row?.primary_color) && row?.secondary_color && !same(row.secondary_color, row.primary_color)) {
+    return row.secondary_color;
+  }
+  return accent;
 }
 
 /**
@@ -85,9 +134,10 @@ function scoreProduct(promptNorm, product) {
  * @param {Array<{ product_type?: string, keywords?: string }>} productRows
  * @param {Array<{ product_type?: string, primary_color?: string, secondary_color?: string, accent?: string, background?: string, foreground?: string, muted?: string, notes?: string }>} colorRows
  * @param {number} [limit]
+ * @param {{ preferredType?: string | null }} [opts] giro decidido por la IA: va primero
  * @returns {SuggestedPalette[]}
  */
-export function suggestPalettes(promptText, productRows, colorRows, limit = 3) {
+export function suggestPalettes(promptText, productRows, colorRows, limit = 3, { preferredType = null } = {}) {
   const promptNorm = normalize(promptText);
   if (!promptNorm || !Array.isArray(productRows) || !Array.isArray(colorRows)) return [];
 
@@ -105,6 +155,11 @@ export function suggestPalettes(promptText, productRows, colorRows, limit = 3) {
   // Sort desc by score; Array#sort is stable in Node/V8, so equal scores
   // keep the original table order.
   scored.sort((a, b) => b.score - a.score);
+  if (preferredType && colorsByType.has(preferredType)) {
+    const rest = scored.filter((e) => e.product.product_type !== preferredType);
+    scored.length = 0;
+    scored.push({ product: { product_type: preferredType }, score: Infinity }, ...rest);
+  }
 
   /** @type {SuggestedPalette[]} */
   const results = [];
@@ -117,11 +172,11 @@ export function suggestPalettes(promptText, productRows, colorRows, limit = 3) {
     seenTypes.add(productType);
     results.push({
       productType,
-      notes: colorRow.notes ?? '',
+      notes: cleanPaletteNotes(colorRow.notes ?? ''),
       colors: {
         primary: colorRow.primary_color ?? '',
         secondary: colorRow.secondary_color ?? '',
-        accent: colorRow.accent ?? '',
+        accent: realAccent(colorRow),
         background: colorRow.background ?? '',
         foreground: colorRow.foreground ?? '',
         muted: colorRow.muted ?? '',

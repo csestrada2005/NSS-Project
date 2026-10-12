@@ -1,5 +1,6 @@
 import { SupabaseService } from './SupabaseService';
 import { businessText, parseSavedTypes, parseTypeChoice, pickBestMatch } from '../utils/designMatch.js';
+import { realAccent } from '../utils/colorPaletteSuggest.js';
 import { platformService } from './PlatformService';
 
 // Filas de la base de diseño (UI/UX Pro Max), leídas UNA vez por sesión del
@@ -93,6 +94,28 @@ async function saveTypes(projectId: string, types: { product: string | null; ui:
     console.log('[DesignContextService] tipo de negocio guardado:', types);
   } catch (err) {
     console.warn('[DesignContextService] no se pudo guardar el tipo de negocio:', err);
+  }
+}
+
+/**
+ * El giro del negocio desde el pedido inicial, ANTES de que exista el proyecto
+ * (pantalla de colores de Nuevo proyecto, 2026-10-12 K1). Es la misma IA y la
+ * misma lista que usa getContext; el resultado se guarda en design_types al
+ * crear el proyecto, así la primera generación no vuelve a adivinar.
+ */
+export async function decideBusinessTypes(
+  prompt: string
+): Promise<{ product: string | null; ui: string | null } | null> {
+  try {
+    const tables = await loadDesignTables();
+    return await chooseTypesWithAI(
+      businessText(prompt),
+      tables.products.map((r) => r.product_type),
+      tables.ui.map((r) => r.ui_category)
+    );
+  } catch (err) {
+    console.warn('[DesignContextService] no se pudo decidir el giro:', err);
+    return null;
   }
 }
 
@@ -200,7 +223,10 @@ export class DesignContextService {
         resultString += `COLORS:\n`;
         resultString += `primary: ${colorsRow.primary_color} (on-primary: ${colorsRow.on_primary})\n`;
         resultString += `secondary: ${colorsRow.secondary_color} (on-secondary: ${colorsRow.on_secondary})\n`;
-        resultString += `accent: ${colorsRow.accent} (on-accent: ${colorsRow.on_accent})\n`;
+        // K+ (2026-10-12): acento igual al principal → el secundario, que sí destaca.
+        const accent = realAccent(colorsRow);
+        const onAccent = accent === colorsRow.accent ? colorsRow.on_accent : colorsRow.on_secondary;
+        resultString += `accent: ${accent} (on-accent: ${onAccent})\n`;
         resultString += `background: ${colorsRow.background} | foreground: ${colorsRow.foreground}\n`;
         resultString += `card: ${colorsRow.card} | card-foreground: ${colorsRow.card_foreground}\n`;
         resultString += `muted: ${colorsRow.muted} | muted-foreground: ${colorsRow.muted_foreground}\n`;
