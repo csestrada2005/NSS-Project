@@ -185,3 +185,51 @@ export async function bootstrapProject(ref, managementToken) {
     console.error(`[RLS_TRIGGER_FAILED:${ref}] ${err.message}`);
   }
 }
+
+/**
+ * ¿Vale la pena reintentar? (2026-10-12, clínica 1784bf54). Recién creado el
+ * proyecto, Supabase lo marca ACTIVE_HEALTHY unos segundos antes de aceptar SQL
+ * y la Management API respondió `500 … 28P01: password authentication failed
+ * for user "postgres"`. Eso, los 5xx y los fallos de red son pasajeros; un 4xx
+ * (token inválido, SQL roto) no se arregla esperando.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+export function isTransientBootstrapError(err) {
+  const status = Number(err?.status);
+  const message = String(err?.message ?? '');
+  if (Number.isFinite(status) && status >= 500) return true;
+  return /network failure|28P01|password authentication failed|timed? ?out|ECONNRESET/i.test(message);
+}
+
+/**
+ * bootstrapProject con reintentos ante errores pasajeros: hasta `attempts`
+ * intentos separados por `delayMs` (por defecto 6 × 20 s ≈ 100 s de espera).
+ * Un error no pasajero, o el último intento, se relanza tal cual.
+ *
+ * @param {string} ref
+ * @param {string} managementToken
+ * @param {{ attempts?: number, delayMs?: number, sleep?: (ms: number) => Promise<void>,
+ *           bootstrap?: typeof bootstrapProject, log?: (msg: string) => void }} [options]
+ * @returns {Promise<{ attempts: number }>} Intentos que hicieron falta.
+ */
+export async function bootstrapProjectWithRetry(ref, managementToken, options = {}) {
+  const {
+    attempts = 6,
+    delayMs = 20000,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    bootstrap = bootstrapProject,
+    log = (msg) => console.warn(msg),
+  } = options;
+  for (let i = 1; ; i += 1) {
+    try {
+      await bootstrap(ref, managementToken);
+      return { attempts: i };
+    } catch (err) {
+      if (i >= attempts || !isTransientBootstrapError(err)) throw err;
+      log(`[DB Bootstrap] ${ref} intento ${i}/${attempts} falló (${err.message}); reintento en ${Math.round(delayMs / 1000)}s`);
+      await sleep(delayMs);
+    }
+  }
+}

@@ -50,6 +50,20 @@ class ProjectDBService {
     }
   }
 
+  /**
+   * Reinstala el contrato SQL de una base que existe pero quedó a medias
+   * (2026-10-12). No crea otra base. Tarda hasta ~2 min si Supabase tarda.
+   */
+  async repairDatabase(projectId: string): Promise<{ ok: boolean }> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/db/repair/${projectId}`, { method: 'POST', headers });
+      return { ok: response.ok };
+    } catch {
+      return { ok: false };
+    }
+  }
+
   /** Borra el proyecto y, si tiene, su base de Supabase (primero la base). */
   async deleteProject(projectId: string): Promise<{ ok: boolean; error?: string }> {
     const headers = await this.getHeaders();

@@ -11,7 +11,7 @@ import { compileFiles } from './server/compiler.js';
 import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations } from './server/unsplash.js';
 import { computeCreditsFromTokens } from './server/credits.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
-import { bootstrapProject } from './server/bootstrapProject.js';
+import { bootstrapProject, bootstrapProjectWithRetry } from './server/bootstrapProject.js';
 import { deleteProjectWithDatabase, refFromSupabaseUrl } from './server/projectDelete.js';
 import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } from './server/edgeFunctionDeploy.js';
 import { applyProductionSupabaseClient, withProductionSupabaseEnv } from './src/utils/deploySupabaseClient.js';
@@ -1935,7 +1935,10 @@ async function provisionProjectDatabase(projectId) {
     // con el error escondido en el body. El proyecto NO se borra: queda vivo y
     // reintentable vía POST /api/admin/bootstrap-db/:projectRef.
     try {
-      await bootstrapProject(ref, SUPABASE_MANAGEMENT_TOKEN);
+      // Con reintentos (2026-10-12): Supabase acepta SQL unos segundos DESPUÉS
+      // de marcar el proyecto como listo (28P01 en la clínica 1784bf54).
+      const { attempts } = await bootstrapProjectWithRetry(ref, SUPABASE_MANAGEMENT_TOKEN);
+      console.log(`[DB Provision] ${ref} contrato instalado (intentos: ${attempts})`);
     } catch (bootErr) {
       // Mensaje COMPLETO de la Management API solo en el log server-side.
       console.error(`[DB Provision] [BOOTSTRAP_FAILED:${ref}]`, bootErr.message);
@@ -1976,6 +1979,41 @@ app.delete('/api/projects/:projectId', async (req, res) => {
     deleteRow: () => supabaseAdmin.from('forge_projects').delete().eq('id', projectId),
   });
   console.log(`[projects/delete] ${projectId} ref=${ref ?? 'none'} → ${status}`);
+  res.status(status).json(body);
+});
+
+// Reparar una base a medias (2026-10-12): el proyecto tiene base pero su
+// contrato SQL no se instaló. Reinstala en ESA base (no crea otra ni cobra
+// más). Comparte la cola de provisionInFlight: nunca corre a la vez que una
+// creación del mismo proyecto.
+app.post('/api/db/repair/:projectId', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  if (!SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Database provisioning not configured' });
+  const run = async () => {
+    const { data: project } = await supabaseAdmin
+      .from('forge_projects')
+      .select('supabase_project_ref')
+      .eq('id', projectId)
+      .single();
+    const ref = project?.supabase_project_ref;
+    if (!ref) return { status: 409, body: { error: 'no_database' } };
+    try {
+      const { attempts } = await bootstrapProjectWithRetry(ref, SUPABASE_MANAGEMENT_TOKEN);
+      console.log(`[DB Repair] ${projectId} ref=${ref} contrato instalado (intentos: ${attempts})`);
+      return { status: 200, body: { repaired: true } };
+    } catch (err) {
+      console.error(`[DB Repair] [BOOTSTRAP_FAILED:${ref}]`, err.message);
+      return { status: 502, body: { error: 'repair_failed' } };
+    }
+  };
+  let job = provisionInFlight.get(projectId);
+  if (!job) {
+    job = run().finally(() => provisionInFlight.delete(projectId));
+    provisionInFlight.set(projectId, job);
+  }
+  const { status, body } = await job;
   res.status(status).json(body);
 });
 

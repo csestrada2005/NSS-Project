@@ -39,6 +39,17 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
     else toast.error(t('dbOverview.createFailed'));
   };
 
+  // "Reparar" (2026-10-12): la base existe pero no responde (su contrato no se
+  // instaló al crearla). Reinstala en la misma base, sin crear otra.
+  const repairDatabase = async () => {
+    if (!projectId || creating) return;
+    setCreating(true);
+    const result = await projectDBService.repairDatabase(projectId);
+    setCreating(false);
+    if (result.ok) setReload((n) => n + 1);
+    else toast.error(t('dbOverview.repairFailed'));
+  };
+
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
@@ -112,9 +123,18 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
               <span className="text-xs text-emerald-500">{t('dbOverview.connected')} · {live.latencyMs}ms</span>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5">
-              <XCircle size={14} className="text-red-400" />
-              <span className="text-xs text-red-400">{t('dbOverview.unreachable')}</span>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <XCircle size={14} className="text-red-400" />
+                <span className="text-xs text-red-400">
+                  {creating ? t('dbOverview.repairing') : t('dbOverview.unreachable')}
+                </span>
+              </div>
+              {live && (
+                <Button size="sm" variant="outline" onClick={repairDatabase} disabled={creating || !projectId}>
+                  {creating ? <LoadingSquares size={14} /> : t('dbOverview.repair')}
+                </Button>
+              )}
             </div>
           )}
         </div>
