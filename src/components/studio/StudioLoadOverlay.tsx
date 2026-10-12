@@ -55,7 +55,7 @@ export function StudioProgressOverlay({
   const pct = Math.round(progress * 100);
   return (
     // Nebu volador grande sustituye al búho que se dibujaba (2026-10-12).
-    <ColdStartOverlay progress={progress} companion={<NebuFlyer size={120} />}>
+    <ColdStartOverlay progress={progress} companion={<NebuFlyer size={110} active />}>
       <div className="text-sm font-medium text-foreground">{title}</div>
       <div className="w-64 h-1 bg-[#2A2A2A] overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full bg-[#E8E8E8] transition-[width] duration-200 ease-out" style={{ width: `${progress * 100}%` }} />

@@ -16,6 +16,7 @@ import type { ProgressLine } from './chat/progressSummary';
 import { Typebar } from './chat/Typebar';
 import { ProcessCard } from './chat/ProcessCard';
 import { NebuFlyer } from './brand/NebuFlyer';
+import { useWyrdOwlState } from './brand/WyrdOwl';
 import { HistoryOverlay } from './chat/HistoryOverlay';
 import { CreditsBadge } from './chat/CreditsBadge';
 import {
@@ -161,6 +162,8 @@ export function ChatInterface({
     chatHistory.length > 0 ? chatHistory : [{ role: 'assistant', content: INITIAL_GREETING }]
   );
   const messagesRef = useRef<Message[]>(messages);
+  // El búho escucha mientras el usuario escribe (2026-10-12).
+  const { state: owlState, onType: onOwlType } = useWyrdOwlState(isLoading);
   const [input, setInput] = useState(() => {
     try { return sessionStorage.getItem('forge_chat_input') ?? ''; } catch { return ''; }
   });
@@ -560,6 +563,7 @@ export function ChatInterface({
   };
 
   const handleInputChange = (v: string) => {
+    onOwlType();
     setInput(v);
     try { sessionStorage.setItem('forge_chat_input', v); } catch { /* ignore */ }
   };
@@ -682,7 +686,7 @@ export function ChatInterface({
     <div className="forge-chat" data-estado={estado}>
       <div className={`fc-modal-layer ${typebarHidden ? 'fc-hidden' : ''}`}>
         {/* Nebu, el compañero de Wyrd (2026-10-12): vuela por el modal sin tapar clics. */}
-        <div className="fc-nebu-cielo"><NebuFlyer size={34} /></div>
+        <div className="fc-nebu-cielo"><NebuFlyer size={30} active={owlState === 'flying'} listening={owlState === 'listening'} /></div>
         <div className="fc-stack">
           <CreditsBadge />
           {selectedElement && (
