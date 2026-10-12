@@ -188,7 +188,9 @@
 }
 
 /* nodo vivo */
-.fc-nodo { position: relative; width: 24px; height: 24px; flex: 0 0 auto; display: grid; place-items: center; }
+/* La typebar alinea abajo (crece con el texto): 5px suben el nodo de 24px al
+   centro de la última línea (35px). */
+.fc-nodo { position: relative; width: 24px; height: 24px; flex: 0 0 auto; display: grid; place-items: center; margin-bottom: 5px; }
 .fc-nodo i {
   width: 5px; height: 5px; border-radius: 50%; background: var(--rojo); display: block;
   box-shadow: 0 0 10px 2px rgba(214, 40, 40, .6);
