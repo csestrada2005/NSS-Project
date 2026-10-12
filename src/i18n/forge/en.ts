@@ -544,10 +544,12 @@ export const en = {
 
   // Ajustes: base de datos (DatabaseOverview, EdgeFunctions, Logs, Schema, SQL, Usage)
   'dbOverview.tables': 'Tables',
-  'dbOverview.activeUsers': 'Active Users',
+  'dbOverview.activeUsers': 'Registered users',
   'dbOverview.snapshots': 'Snapshots',
   'dbOverview.connection': 'Connection',
-  'dbOverview.projectUrl': 'Project URL',
+  'dbOverview.connected': 'Connected',
+  'dbOverview.unreachable': 'Not responding',
+  'dbOverview.noDatabase': 'This project does not have a database yet.',
   'dbOverview.status': 'Status',
   'edge.needProject': 'Save your project first to manage edge functions.',
   'edge.loading': 'Loading functions...',

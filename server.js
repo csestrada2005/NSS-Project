@@ -23,6 +23,7 @@ import { pickProjectUrl } from './server/vercelDeployUrl.js';
 import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
+import { readProjectOverview } from './server/dbOverview.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
 import { withCustomFavicon } from './src/utils/deployFavicon.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from './server/projectSecrets.js';
@@ -2092,6 +2093,37 @@ app.get('/api/db/:projectId/schema', async (req, res) => {
   } catch (err) {
     console.error('[DB Schema] Error:', err);
     res.status(500).json({ error: 'Schema fetch failed' });
+  }
+});
+
+// Resumen de la base DEL PROYECTO (server/dbOverview.js). Sin base propia
+// responde provisioned:false; nunca toca la base principal.
+app.get('/api/db/:projectId/overview', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+
+  const { data: project } = await supabaseAdmin
+    .from('forge_projects')
+    .select('supabase_project_url, supabase_service_role_key_enc')
+    .eq('id', projectId)
+    .single();
+
+  if (!project?.supabase_project_url || !project?.supabase_service_role_key_enc) {
+    return res.json({ provisioned: false });
+  }
+
+  try {
+    const serviceRoleKey = decryptAES256(project.supabase_service_role_key_enc);
+    const projectClient = createClient(project.supabase_project_url, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const overview = await readProjectOverview((sql) => projectClient.rpc('exec_sql', { query: sql }));
+    console.log(`[DB Overview] ${projectId} connected=${overview.connected} tables=${overview.tables} users=${overview.users}`);
+    res.json(overview);
+  } catch (err) {
+    console.error('[DB Overview] Error:', err);
+    res.json({ provisioned: true, connected: false, latencyMs: null, tables: null, users: null });
   }
 });
 

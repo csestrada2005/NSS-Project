@@ -56,6 +56,18 @@ class ProjectDBService {
     const response = await fetch(`/api/db/${projectId}/schema`, { headers });
     return response.json();
   }
+
+  /** Resumen de la base DEL PROYECTO (tablas, personas registradas, latencia). */
+  async getOverview(projectId: string): Promise<ProjectDBOverview> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/db/${projectId}/overview`, { headers });
+    if (!response.ok) return { provisioned: true, connected: false, latencyMs: null, tables: null, users: null };
+    return response.json();
+  }
 }
+
+export type ProjectDBOverview =
+  | { provisioned: false }
+  | { provisioned: true; connected: boolean; latencyMs: number | null; tables: number | null; users: number | null };
 
 export const projectDBService = new ProjectDBService();

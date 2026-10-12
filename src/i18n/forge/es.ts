@@ -539,10 +539,12 @@ export const es: Record<ForgeKey, string> = {
 
   // Ajustes: base de datos (DatabaseOverview, EdgeFunctions, Logs, Schema, SQL, Usage)
   'dbOverview.tables': 'Tablas',
-  'dbOverview.activeUsers': 'Usuarios activos',
+  'dbOverview.activeUsers': 'Usuarios registrados',
   'dbOverview.snapshots': 'Versiones guardadas',
   'dbOverview.connection': 'Conexión',
-  'dbOverview.projectUrl': 'URL del proyecto',
+  'dbOverview.connected': 'Conectada',
+  'dbOverview.unreachable': 'No responde',
+  'dbOverview.noDatabase': 'Este proyecto todavía no tiene base de datos.',
   'dbOverview.status': 'Estado',
   'edge.needProject': 'Guarda tu proyecto primero para administrar las funciones de servidor.',
   'edge.loading': 'Cargando funciones...',
