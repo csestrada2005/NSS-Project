@@ -11,22 +11,18 @@ export interface InjectionPattern {
 export const PATTERN_DATA: InjectionPattern[] = [
   {
     "id": "supabase-react-auth-context",
-    "triggerDescription": "Inject this pattern when setting up a global authentication state manager using Supabase and React Context.",
+    "triggerDescription": "Inject this pattern when the site needs login (admin panel, client panel, user accounts): session state, the signed-in user's roles read from the user_roles table, sign in / sign out, and the password-recovery redirect.",
     "dependencies": [
-      "@supabase/supabase-js",
-      "react"
+      "@supabase/supabase-js"
     ],
-    "codeContext": "import { createContext, useContext, useState, useEffect, ReactNode } from 'react';\nimport { createClient, User, Session } from '@supabase/supabase-js';\n\nexport const supabase = createClient(\n  import.meta.env.VITE_SUPABASE_URL as string,\n  import.meta.env.VITE_SUPABASE_ANON_KEY as string,\n  { auth: { persistSession: true, autoRefreshToken: true } }\n);\n\ninterface AuthState {\n  isLoggedIn: boolean;\n  user: User | null;\n  session: Session | null;\n  loading: boolean;\n  signOut: () => Promise<void>;\n}\n\nconst AuthContext = createContext<AuthState>({} as AuthState);\n\nexport const AuthProvider = ({ children }: { children: ReactNode }) => {\n  const [user, setUser] = useState<User | null>(null);\n  const [session, setSession] = useState<Session | null>(null);\n  const [loading, setLoading] = useState(true);\n\n  useEffect(() => {\n    const { data: { subscription } } = supabase.auth.onAuthStateChange((_, session) => {\n      setSession(session);\n      setUser(session?.user ?? null);\n      setLoading(false);\n    });\n\n    supabase.auth.getSession().then(({ data: { session } }) => {\n      setSession(session);\n      setUser(session?.user ?? null);\n      setLoading(false);\n    });\n\n    return () => subscription.unsubscribe();\n  }, []);\n\n  const signOut = async () => await supabase.auth.signOut();\n\n  return (\n    <AuthContext.Provider value={{ isLoggedIn: !!session, user, session, loading, signOut }}>\n      {children}\n    </AuthContext.Provider>\n  );\n};\n\nexport const useAuth = () => useContext(AuthContext);",
+    "codeContext": "// src/contexts/AuthContext.tsx — wrap <App /> routes with <AuthProvider>.\nimport { createContext, useContext, useEffect, useState, type ReactNode } from 'react';\nimport type { Session } from '@supabase/supabase-js';\nimport { supabase } from '@/lib/supabase';\n\nexport type AppRole = 'admin' | 'cliente';\n\ninterface AuthState {\n  session: Session | null;\n  roles: AppRole[];\n  loading: boolean;\n  signIn: (email: string, password: string) => Promise<string | null>;\n  signOut: () => Promise<void>;\n}\n\nconst AuthContext = createContext<AuthState | null>(null);\n\n// Roles come from the user_roles table (RLS: each user reads only their own rows).\nasync function loadRoles(userId: string): Promise<AppRole[]> {\n  if (!supabase) return [];\n  const { data } = await supabase.from('user_roles').select('role').eq('user_id', userId);\n  return (data ?? []).map((r) => r.role as AppRole);\n}\n\nexport function AuthProvider({ children }: { children: ReactNode }) {\n  const [session, setSession] = useState<Session | null>(null);\n  const [roles, setRoles] = useState<AppRole[]>([]);\n  const [loading, setLoading] = useState(Boolean(supabase));\n\n  useEffect(() => {\n    if (!supabase) return;\n    const sync = async (s: Session | null) => {\n      setSession(s);\n      setRoles(s ? await loadRoles(s.user.id) : []);\n      setLoading(false);\n    };\n    // Subscribe FIRST, then read the current session.\n    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {\n      if (event === 'PASSWORD_RECOVERY') window.location.assign('/reset-password');\n      setTimeout(() => void sync(s), 0); // never await Supabase inside this callback\n    });\n    supabase.auth.getSession().then(({ data }) => sync(data.session));\n    return () => sub.subscription.unsubscribe();\n  }, []);\n\n  const signIn = async (email: string, password: string) => {\n    if (!supabase) return 'El inicio de sesión funciona en el sitio publicado.';\n    const { error } = await supabase.auth.signInWithPassword({ email, password });\n    return error ? error.message : null;\n  };\n  const signOut = async () => { await supabase?.auth.signOut(); };\n\n  return (\n    <AuthContext.Provider value={{ session, roles, loading, signIn, signOut }}>\n      {children}\n    </AuthContext.Provider>\n  );\n}\n\nexport function useAuth() {\n  const ctx = useContext(AuthContext);\n  if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');\n  return ctx;\n}",
     "rules": [
-      "Extract the Supabase createClient initialization outside of the React component lifecycle to prevent client recreation on every re-render.",
-      "Register the supabase.auth.onAuthStateChange listener immediately before calling supabase.auth.getSession() within the useEffect to guarantee no auth events are missed during initialization.",
-      "Invoke subscription.unsubscribe() in the useEffect cleanup function to detach the listener when the provider unmounts."
+      "Roles come ONLY from the user_roles table (see nebu-roles-has-role) — never from user_metadata, localStorage or anything the browser sets. Hiding UI by role is cosmetic; the database policies with has_role() are the real lock.",
+      "Import the client with import { supabase } from '@/lib/supabase' and guard every call with if (!supabase). Subscribe with onAuthStateChange BEFORE getSession, and never await Supabase inside that callback — defer with setTimeout(…, 0).",
+      "Sessions exist only on the PUBLISHED site: inside the editor preview the page must still render (login form + a clear \"funciona en el sitio publicado\" message), never a blank screen."
     ],
-    "maxTokenEstimate": 350,
-    "incompatibleWith": [
-      "firebase-auth-flow",
-      "next-auth-flow"
-    ]
+    "maxTokenEstimate": 819,
+    "incompatibleWith": []
   },
   {
     "id": "shopify-storefront-cart-flow",
@@ -166,24 +162,19 @@ export const PATTERN_DATA: InjectionPattern[] = [
   },
   {
     "id": "supabase-ecommerce-subscription",
-    "triggerDescription": "Inject this pattern when scaffolding a full-stack e-commerce application that requires persistent local cart state with mutually exclusive subscriptions, alongside Supabase authentication.",
+    "triggerDescription": "Inject this pattern when the site sells products or plans: a persistent cart, displaying prices, and checkout handed to the server.",
     "dependencies": [
-      "@supabase/supabase-js",
       "zustand",
-      "react"
+      "@supabase/supabase-js"
     ],
-    "codeContext": "import { useEffect, useState } from 'react';\nimport { User, Session, createClient } from '@supabase/supabase-js';\nimport { create } from 'zustand';\nimport { persist } from 'zustand/middleware';\n\nexport const supabaseClient = createClient(\n  import.meta.env.VITE_SUPABASE_URL as string,\n  import.meta.env.VITE_SUPABASE_ANON_KEY as string\n);\n\nexport function useStoreAuth() {\n  const [authState, setAuthState] = useState<{ user: User | null; session: Session | null }>({\n    user: null,\n    session: null\n  });\n\n  useEffect(() => {\n    const { data: { subscription } } = supabaseClient.auth.onAuthStateChange((_, session) => {\n      setAuthState({ user: session?.user ?? null, session });\n    });\n\n    supabaseClient.auth.getSession().then(({ data: { session } }) => {\n      setAuthState({ user: session?.user ?? null, session });\n    });\n\n    return () => subscription.unsubscribe();\n  }, []);\n\n  return authState;\n}\n\nexport interface EntityItem {\n  id: string;\n  price: number;\n  quantity: number;\n  isSubscription?: boolean;\n}\n\nexport interface StoreState {\n  items: EntityItem[];\n  addItem: (item: Omit<EntityItem, 'quantity'>) => void;\n  getSubtotal: () => number;\n}\n\nexport const useEntityStore = create<StoreState>()(\n  persist(\n    (set, get) => ({\n      items: [],\n      addItem: (item) => set((state) => {\n        if (item.isSubscription) {\n          const nonSubItems = state.items.filter((i) => !i.isSubscription);\n          return { items: [...nonSubItems, { ...item, quantity: 1 }] };\n        }\n        const existing = state.items.find((i) => i.id === item.id);\n        if (existing) {\n          return { items: state.items.map((i) => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i) };\n        }\n        return { items: [...state.items, { ...item, quantity: 1 }] };\n      }),\n      getSubtotal: () => get().items.reduce((sum, item) => sum + item.price * item.quantity, 0),\n    }),\n    { name: 'entity-storage' }\n  )\n);",
+    "codeContext": "// src/stores/cart.ts — the cart holds ONLY ids and quantities.\nimport { create } from 'zustand';\nimport { persist } from 'zustand/middleware';\n\ninterface CartLine { product_id: string; qty: number }\ninterface CartState {\n  lines: CartLine[];\n  add: (product_id: string) => void;\n  setQty: (product_id: string, qty: number) => void;\n  clear: () => void;\n}\n\nexport const useCart = create<CartState>()(\n  persist(\n    (set) => ({\n      lines: [],\n      add: (product_id) => set((s) => {\n        const found = s.lines.find((l) => l.product_id === product_id);\n        return { lines: found\n          ? s.lines.map((l) => (l.product_id === product_id ? { ...l, qty: l.qty + 1 } : l))\n          : [...s.lines, { product_id, qty: 1 }] };\n      }),\n      setQty: (product_id, qty) => set((s) => ({\n        lines: qty <= 0 ? s.lines.filter((l) => l.product_id !== product_id)\n          : s.lines.map((l) => (l.product_id === product_id ? { ...l, qty } : l)),\n      })),\n      clear: () => set({ lines: [] }),\n    }),\n    { name: 'cart' }\n  )\n);\n\n// Prices for DISPLAY come from the public products table\n// (comment on table public.products is 'wyrd:read=public').\n// Checkout: the server recomputes the total (see nebu-server-priced-order).\nimport { supabase } from '@/lib/supabase';\nexport async function checkout() {\n  if (!supabase) return { error: 'La compra funciona en el sitio publicado.' };\n  const items = useCart.getState().lines;\n  const { data, error } = await supabase.functions.invoke('create-order', { body: { items } });\n  if (error) return { error: 'No se pudo crear el pedido' };\n  useCart.getState().clear();\n  return { orderId: data.order_id as string, total: data.total as number };\n}\n// Subscriptions: same rule — the plan id goes to the server, the server looks up the price.",
     "rules": [
-      "Always setup the Supabase auth listener via onAuthStateChange BEFORE calling getSession() to avoid race conditions and ensure the initial session state is captured reliably.",
-      "Always return a cleanup function from the auth useEffect that calls subscription.unsubscribe() on the auth listener to prevent memory leaks during component unmounts.",
-      "Always replace any existing subscription items in the Zustand store when adding a new subscription item (via isSubscription check), ensuring only one mutually exclusive subscription exists in the cart array at a time."
+      "The cart stores ONLY product ids and quantities. Prices shown come from the public products table; the total that is charged is always computed on the server (nebu-server-priced-order).",
+      "Checkout calls supabase.functions.invoke('create-order', …); the browser never inserts orders directly and never sends a price, total or status.",
+      "products is public read (comment on table public.products is 'wyrd:read=public'); orders are private: admins via has_role, each buyer reads only rows with user_id = auth.uid()."
     ],
-    "maxTokenEstimate": 380,
-    "incompatibleWith": [
-      "redux-cart-flow",
-      "firebase-auth-flow",
-      "context-only-cart"
-    ]
+    "maxTokenEstimate": 607,
+    "incompatibleWith": []
   },
   {
     "id": "hybrid-domain-routing",
@@ -206,58 +197,44 @@ export const PATTERN_DATA: InjectionPattern[] = [
   },
   {
     "id": "serverless-ai-integration-flow",
-    "triggerDescription": "When integrating a third-party LLM API that requires secure credential management, structured JSON outputs, and resilient frontend error handling with fallbacks.",
-    "dependencies": [
-      "react"
-    ],
-    "codeContext": "import { useState } from 'react';\n\nexport interface AIRequest { prompt: string; }\nexport interface AIResponse { result: string; confidence: number; }\n\nexport async function fetchFromAI(req: AIRequest, apiKey: string): Promise<AIResponse> {\n  const res = await fetch('https://api.provider.ai/v1/completions', {\n    method: 'POST',\n    headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      messages: [{ role: 'user', content: req.prompt }],\n      response_format: { type: 'json_object' }\n    })\n  });\n  if (!res.ok) throw new Error(`API Error: ${res.status}`);\n  const data = await res.json();\n  return JSON.parse(data.choices[0].message.content) as AIResponse;\n}\n\nasync function invokeAIEndpoint(payload: AIRequest): Promise<AIResponse> {\n  const res = await fetch('/api/invoke-ai', {\n    method: 'POST',\n    body: JSON.stringify(payload)\n  });\n  if (!res.ok) throw new Error('Network error');\n  return res.json();\n}\n\nexport function useAIFeature() {\n  const [loading, setLoading] = useState(false);\n  const [data, setData] = useState<AIResponse | null>(null);\n\n  const execute = async (payload: AIRequest, fallbackData: AIResponse) => {\n    setLoading(true);\n    try {\n      const result = await invokeAIEndpoint(payload);\n      setData(result);\n    } catch (error) {\n      console.error('AI Request failed, using fallback:', error);\n      setData(fallbackData);\n    } finally {\n      setLoading(false);\n    }\n  };\n\n  return { execute, loading, data };\n}",
+    "triggerDescription": "Inject this pattern when the site calls an AI model (assistant, recommendations, text generation): the Edge Function that holds the key and the browser call with a fallback.",
+    "dependencies": [],
+    "codeContext": "// supabase/functions/asistente/index.ts — the AI key lives ONLY here.\nimport { z } from 'npm:zod@3';\n\nconst cors = {\n  'Access-Control-Allow-Origin': '*',\n  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',\n};\nconst json = (status: number, body: unknown) =>\n  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });\n\nconst Body = z.object({ pregunta: z.string().min(1).max(1000) });\n\nDeno.serve(async (req) => {\n  if (req.method === 'OPTIONS') return new Response(null, { headers: cors });\n  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');\n  if (!apiKey) return json(500, { error: 'Falta ANTHROPIC_API_KEY' });\n\n  const parsed = Body.safeParse(await req.json().catch(() => null));\n  if (!parsed.success) return json(400, { error: 'Pregunta inválida' });\n\n  const res = await fetch('https://api.anthropic.com/v1/messages', {\n    method: 'POST',\n    headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },\n    body: JSON.stringify({\n      model: 'claude-haiku-4-5',\n      max_tokens: 500,\n      system: 'Eres el asistente de este negocio. Responde breve, en español, sólo sobre sus servicios. ' +\n        'Si alguien menciona hacerse daño, responde con empatía y comparte la Línea de la Vida (800 911 2000).',\n      messages: [{ role: 'user', content: parsed.data.pregunta }],\n    }),\n  });\n  if (!res.ok) return json(502, { error: 'El asistente no está disponible' });\n  const data = await res.json();\n  return json(200, { respuesta: data.content?.[0]?.text ?? '' });\n});\n\n// Browser: const { data, error } = await supabase.functions.invoke('asistente', { body: { pregunta } });\n// On error show a friendly fallback (contact link) — the page never breaks.",
     "rules": [
-      "Isolate the third-party fetch call inside a backend or edge function to securely pass the Authorization header without exposing the API key to the client.",
-      "Enforce structured data returns by explicitly defining a response_format parameter in the fetch body payload to guarantee the LLM returns parsable JSON.",
-      "Implement a deterministic fallback data mechanism in the frontend catch block to ensure the UI gracefully degrades and remains functional when the AI API times out or fails."
+      "The AI key is read ONLY in the Edge Function with Deno.env.get('ANTHROPIC_API_KEY') (or the provider's usual name); reply 500 naming the key when it is missing. Imports only with npm: specifiers.",
+      "Validate the input with zod and cap its length and max_tokens; the browser calls supabase.functions.invoke and shows a friendly fallback on error.",
+      "A public-facing assistant must answer self-harm mentions with empathy and a crisis line (México: Línea de la Vida 800 911 2000)."
     ],
-    "maxTokenEstimate": 280,
-    "incompatibleWith": [
-      "client-side-direct-llm-call"
-    ]
+    "maxTokenEstimate": 609,
+    "incompatibleWith": []
   },
   {
     "id": "saas-protected-dashboard-shell",
-    "triggerDescription": "Inject this pattern when initializing the foundational routing and authentication shell for a secure dashboard or CRM application.",
+    "triggerDescription": "Inject this pattern when building an admin panel or client panel behind login: a role guard for a group of routes, the panel layout with sidebar navigation, and the route wiring in App.tsx.",
     "dependencies": [
-      "react",
-      "react-router-dom",
-      "@supabase/supabase-js"
+      "react-router-dom"
     ],
-    "codeContext": "import React, { createContext, useContext, useEffect, useState } from 'react';\nimport { Outlet, Navigate, BrowserRouter, Routes, Route } from 'react-router-dom';\nimport { createClient, Session } from '@supabase/supabase-js';\n\nconst supabase = createClient(\n  import.meta.env.VITE_SUPABASE_URL as string,\n  import.meta.env.VITE_SUPABASE_ANON_KEY as string\n);\n\ntype AuthContextType = { session: Session | null; loading: boolean };\nconst AuthContext = createContext<AuthContextType>({ session: null, loading: true });\n\nexport const AuthProvider = ({ children }: { children: React.ReactNode }) => {\n  const [session, setSession] = useState<Session | null>(null);\n  const [loading, setLoading] = useState(true);\n\n  useEffect(() => {\n    const { data: { subscription } } = supabase.auth.onAuthStateChange((_, session) => {\n      setSession(session);\n      setLoading(false);\n    });\n\n    supabase.auth.getSession().then(({ data }) => {\n      setSession(data.session);\n      setLoading(false);\n    });\n\n    return () => subscription.unsubscribe();\n  }, []);\n\n  return (\n    <AuthContext.Provider value={{ session, loading }}>\n      {children}\n    </AuthContext.Provider>\n  );\n};\n\nexport const useAuth = () => useContext(AuthContext);\n\nexport const ProtectedLayout = () => {\n  const { session, loading } = useAuth();\n\n  if (loading) return <div>Loading...</div>;\n  if (!session) return <Navigate to=\"/login\" replace />;\n\n  return (\n    <div>\n      <nav>Sidebar</nav>\n      <main><Outlet /></main>\n    </div>\n  );\n};\n\nexport const AppShell = () => (\n  <BrowserRouter>\n    <AuthProvider>\n      <Routes>\n        <Route path=\"/login\" element={<div>Login</div>} />\n        <Route element={<ProtectedLayout />}>\n          <Route path=\"/\" element={<div>Dashboard</div>} />\n          <Route path=\"/entities\" element={<div>Entities</div>} />\n        </Route>\n      </Routes>\n    </AuthProvider>\n  </BrowserRouter>\n);",
+    "codeContext": "// src/components/admin/RequireRole.tsx — guards a group of routes.\n// No session → the login form renders IN PLACE (never a blank page, never a\n// redirect loop). Sessions only exist on the published site.\nimport { Outlet } from 'react-router-dom';\nimport { useAuth, type AppRole } from '@/contexts/AuthContext';\nimport { LoginForm } from '@/components/admin/LoginForm';\n\nexport function RequireRole({ allow }: { allow: AppRole[] }) {\n  const { session, roles, loading } = useAuth();\n  if (loading) {\n    return <div className=\"flex min-h-[60vh] items-center justify-center text-muted-foreground\">Cargando…</div>;\n  }\n  if (!session) return <LoginForm />;\n  if (!roles.some((r) => allow.includes(r))) {\n    return <div className=\"mx-auto max-w-md p-8 text-center\">Tu cuenta no tiene acceso a esta sección.</div>;\n  }\n  return <Outlet />;\n}\n\n// src/components/admin/AdminLayout.tsx\nimport { NavLink, Outlet } from 'react-router-dom';\nimport { cn } from '@/lib/utils';\nimport { useAuth } from '@/contexts/AuthContext';\n\nconst link = ({ isActive }: { isActive: boolean }) =>\n  cn('block rounded-md px-3 py-2 text-sm', isActive ? 'bg-muted font-medium' : 'text-muted-foreground');\n\nexport function AdminLayout() {\n  const { signOut } = useAuth();\n  return (\n    <div className=\"flex min-h-screen\">\n      <aside className=\"w-60 shrink-0 border-r p-4 space-y-1\">\n        <NavLink to=\"/admin\" end className={link}>Resumen</NavLink>\n        <NavLink to=\"/admin/clientes\" className={link}>Clientes</NavLink>\n        <button onClick={signOut} className=\"mt-6 px-3 text-sm text-muted-foreground\">Cerrar sesión</button>\n      </aside>\n      <main className=\"flex-1 p-6\"><Outlet /></main>\n    </div>\n  );\n}\n\n// src/App.tsx — admin routes live OUTSIDE the public <Layout /> (no site header/footer).\n// <Route element={<RequireRole allow={['admin']} />}>\n//   <Route path=\"/admin\" element={<AdminLayout />}>\n//     <Route index element={<AdminDashboard />} />\n//     <Route path=\"clientes\" element={<AdminClientes />} />\n//   </Route>\n// </Route>",
     "rules": [
-      "Register the onAuthStateChange listener before calling getSession() inside the useEffect to ensure no auth state transitions are missed during the initial mount race condition.",
-      "Implement route protection using a layout component (ProtectedLayout) that explicitly checks the loading state before evaluating the session state to prevent premature redirects to public routes.",
-      "Manage the cleanup of the auth state listener by returning subscription.unsubscribe() within the useEffect cleanup function to prevent memory leaks during component unmounts."
+      "Guard routes with <RequireRole allow={[...]} /> wrapping an <Outlet />. With no session it renders the login form IN PLACE — never return null, never redirect to a page that can redirect back.",
+      "Admin/client panel routes live OUTSIDE the public <Layout /> (no public Header/Footer). Every sidebar link must point to a route created in this same plan.",
+      "The guard only decides what to SHOW. Every table the panel reads or writes must have policies with public.has_role(auth.uid(), 'admin') (nebu-roles-has-role) — the panel never relies on the guard for security."
     ],
-    "maxTokenEstimate": 380,
-    "incompatibleWith": [
-      "generic-unprotected-landing",
-      "stateless-widget-embed"
-    ]
+    "maxTokenEstimate": 695,
+    "incompatibleWith": []
   },
   {
     "id": "react-context-rbac",
-    "triggerDescription": "Inject this pattern when the application requires rendering components or restricting routes conditionally based on user roles fetched from an auth provider.",
-    "dependencies": [
-      "react",
-      "react-router-dom"
-    ],
-    "codeContext": "import { createContext, useContext, useState, ReactNode } from 'react';\nimport { Navigate, Outlet } from 'react-router-dom';\n\nexport type AppRole = 'role_a' | 'role_b' | 'default';\nexport type AppResource = 'feature_x' | 'feature_y' | 'feature_z';\n\ninterface AccessContextType {\n  role: AppRole;\n  setRole: (role: AppRole) => void;\n  hasAccess: (resource: AppResource) => boolean;\n}\n\nconst ACCESS_MAP: Record<AppRole, AppResource[]> = {\n  role_a: ['feature_x', 'feature_y', 'feature_z'],\n  role_b: ['feature_x'],\n  default: [],\n};\n\nconst AccessContext = createContext<AccessContextType>({\n  role: 'default',\n  setRole: () => {},\n  hasAccess: () => false,\n});\n\nexport const AccessProvider = ({ children }: { children: ReactNode }) => {\n  const [role, setRole] = useState<AppRole>('default');\n\n  const hasAccess = (resource: AppResource): boolean =>\n    ACCESS_MAP[role]?.includes(resource) ?? false;\n\n  return (\n    <AccessContext.Provider value={{ role, setRole, hasAccess }}>\n      {children}\n    </AccessContext.Provider>\n  );\n};\n\nexport const useAccess = () => useContext(AccessContext);\n\nexport const ProtectedRoute = ({\n  resource,\n  children,\n  fallback,\n}: {\n  resource: AppResource;\n  children: ReactNode;\n  fallback: ReactNode;\n}) => {\n  const { hasAccess } = useAccess();\n  return hasAccess(resource) ? <>{children}</> : <>{fallback}</>;\n};\n\nexport const RoleProtectedLayout = ({ resource, redirectTo = '/login' }: { resource: AppResource; redirectTo?: string }) => {\n  const { hasAccess } = useAccess();\n  if (!hasAccess(resource)) return <Navigate to={redirectTo} replace />;\n  return <Outlet />;\n};",
+    "triggerDescription": "Inject this pattern when parts of the UI must appear only for some roles (an admin-only button, a section only clients see).",
+    "dependencies": [],
+    "codeContext": "// src/components/admin/Can.tsx — show/hide UI by role.\n// COSMETIC ONLY: hiding a button is not security. The database decides with\n// has_role() in each table's policies (see nebu-roles-has-role).\nimport type { ReactNode } from 'react';\nimport { useAuth, type AppRole } from '@/contexts/AuthContext';\n\nexport function Can({ role, children, fallback = null }: { role: AppRole; children: ReactNode; fallback?: ReactNode }) {\n  const { roles } = useAuth();\n  return <>{roles.includes(role) ? children : fallback}</>;\n}\n\n// Usage inside the admin panel:\n// <Can role=\"admin\"><Button onClick={deleteCliente}>Eliminar</Button></Can>\n\n// Matching SQL (the real lock) — a 'cliente' may read, only 'admin' may delete:\n// create policy \"admins delete pedidos\" on public.pedidos\n//   for delete to authenticated using (public.has_role(auth.uid(), 'admin'));",
     "rules": [
-      "Define the ACCESS_MAP as a static constant outside the provider component to prevent reallocation on every render and guarantee a single source of truth.",
-      "Safeguard the hasAccess function using optional chaining and nullish coalescing (ACCESS_MAP[role]?.includes(resource) ?? false) to default to access denial on unmapped roles.",
-      "Use RoleProtectedLayout with React Router's Outlet for route-level protection and ProtectedRoute for component-level conditional rendering \u2014 never mix the two approaches for the same resource."
+      "Read roles from useAuth() (supabase-react-auth-context), which loads them from user_roles. NEVER keep the role in component state the user can change (no setRole), never in localStorage.",
+      "<Can role=\"admin\"> is cosmetic. For every action it hides, add the matching database policy using public.has_role(auth.uid(), 'admin') so the action also fails if someone calls it from the console.",
+      "Prefer one role check per action in the database over a big client-side permission map; keep the UI map only for showing/hiding."
     ],
-    "maxTokenEstimate": 290,
-    "incompatibleWith": [
-      "redux-rbac-sync"
-    ]
+    "maxTokenEstimate": 371,
+    "incompatibleWith": []
   },
   {
     "id": "integrated-conversational-ai-agent",
@@ -297,42 +274,34 @@ export const PATTERN_DATA: InjectionPattern[] = [
   },
   {
     "id": "supabase-tanstack-query-setup",
-    "triggerDescription": "Inject this pattern when the application requires integrating a Supabase backend with TanStack Query for asynchronous state management and caching.",
+    "triggerDescription": "Inject this pattern when the app needs cached data fetching with TanStack Query over Supabase: the QueryClientProvider setup and query/mutation hooks with cache invalidation.",
     "dependencies": [
-      "@supabase/supabase-js",
-      "@tanstack/react-query"
+      "@tanstack/react-query",
+      "@supabase/supabase-js"
     ],
-    "codeContext": "import { createClient } from '@supabase/supabase-js';\nimport { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';\nimport React from 'react';\n\nconst SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';\nconst SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';\n\nexport const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {\n  auth: {\n    storage: typeof window !== 'undefined' ? window.localStorage : undefined,\n    persistSession: true,\n    autoRefreshToken: true,\n  }\n});\n\nexport const queryClient = new QueryClient({\n  defaultOptions: {\n    queries: {\n      staleTime: 1000 * 60 * 5,\n      retry: 1,\n      refetchOnWindowFocus: false,\n    },\n  },\n});\n\nexport const AppProvider = ({ children }: { children: React.ReactNode }) => {\n  return (\n    <QueryClientProvider client={queryClient}>\n      {children}\n    </QueryClientProvider>\n  );\n};\n\nexport type Entity = { id: string; created_at: string; data: string };\n\nexport const useEntities = () => {\n  return useQuery({\n    queryKey: ['entities'],\n    queryFn: async (): Promise<Entity[]> => {\n      const { data, error } = await supabase\n        .from('entities')\n        .select('*');\n\n      if (error) {\n        throw new Error(error.message);\n      }\n\n      return data as Entity[];\n    }\n  });\n};",
+    "codeContext": "// src/main.tsx — one QueryClient for the whole app (the template has none yet).\nimport { QueryClient, QueryClientProvider } from '@tanstack/react-query';\nconst queryClient = new QueryClient({\n  defaultOptions: { queries: { staleTime: 60_000, retry: 1, refetchOnWindowFocus: false } },\n});\n// root.render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);\n\n// src/hooks/useServicios.ts — read + write with cache invalidation.\nimport { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';\nimport { supabase } from '@/lib/supabase';\n\nexport interface Servicio { id: string; nombre: string; precio: number; activo: boolean }\n\nexport function useServicios() {\n  return useQuery({\n    queryKey: ['servicios'],\n    enabled: Boolean(supabase),\n    queryFn: async (): Promise<Servicio[]> => {\n      const { data, error } = await supabase!.from('servicios').select('id, nombre, precio, activo').order('nombre');\n      if (error) throw error;\n      return data ?? [];\n    },\n  });\n}\n\nexport function useGuardarServicio() {\n  const qc = useQueryClient();\n  return useMutation({\n    mutationFn: async (s: Omit<Servicio, 'id'> & { id?: string }) => {\n      if (!supabase) throw new Error('Sin base de datos');\n      const { error } = s.id\n        ? await supabase.from('servicios').update(s).eq('id', s.id)\n        : await supabase.from('servicios').insert(s);\n      if (error) throw error;\n    },\n    onSuccess: () => qc.invalidateQueries({ queryKey: ['servicios'] }),\n  });\n}",
     "rules": [
-      "Instantiate the Supabase client and the QueryClient outside of any React component to prevent memory leaks and cache loss during re-renders.",
-      "Wrap the root application component with QueryClientProvider, passing the globally instantiated queryClient object.",
-      "Throw an explicit standard Error inside the TanStack queryFn whenever the awaited Supabase response returns an error object, ensuring React Query correctly catches and propagates the error state."
+      "The template has no QueryClientProvider: create ONE QueryClient in src/main.tsx and wrap <App /> once. Never create a QueryClient inside a component.",
+      "Use the template client (import { supabase } from '@/lib/supabase'); set enabled: Boolean(supabase) on queries and throw a clear error in mutations when it is null.",
+      "Every mutation invalidates the queryKey it changes; select explicit columns; never put role/status values chosen by the visitor into an insert."
     ],
-    "maxTokenEstimate": 240,
-    "incompatibleWith": [
-      "apollo-graphql-setup",
-      "swr-fetch-pattern",
-      "redux-thunk-async"
-    ]
+    "maxTokenEstimate": 534,
+    "incompatibleWith": []
   },
   {
     "id": "supabase-entity-crm-pattern",
-    "triggerDescription": "Inject this pattern when building an admin panel or CRM interface that requires fetching, filtering, updating status, and exporting a list of database entities.",
+    "triggerDescription": "Inject this pattern when the admin panel manages a list of records (clients, appointments, orders, products): list with loading/empty/error states, create, edit and delete.",
     "dependencies": [
-      "react",
       "@supabase/supabase-js"
     ],
-    "codeContext": "import { useEffect, useState, useCallback } from 'react';\nimport { createClient } from '@supabase/supabase-js';\n\nconst supabase = createClient(\n  import.meta.env.VITE_SUPABASE_URL as string,\n  import.meta.env.VITE_SUPABASE_ANON_KEY as string\n);\n\nexport interface Entity {\n  id: string;\n  status: string;\n  created_at: string;\n  [key: string]: any;\n}\n\nexport const useEntityManager = (table: string, initialFilter = '') => {\n  const [entities, setEntities] = useState<Entity[]>([]);\n  const [filter, setFilter] = useState(initialFilter);\n  const [loading, setLoading] = useState(true);\n\n  const load = useCallback(async () => {\n    setLoading(true);\n    let query = supabase.from(table).select('*').order('created_at', { ascending: false });\n    if (filter) query = query.eq('status', filter);\n    const { data, error } = await query;\n    if (error) throw new Error(error.message);\n    setEntities(data ?? []);\n    setLoading(false);\n  }, [filter, table]);\n\n  useEffect(() => { load(); }, [load]);\n\n  const updateStatus = async (id: string, newStatus: string) => {\n    const { error } = await supabase.from(table).update({ status: newStatus }).eq('id', id);\n    if (error) throw new Error(error.message);\n    await load();\n  };\n\n  const exportCSV = () => {\n    if (!entities.length) return;\n    const headers = Object.keys(entities[0]);\n    const rows = entities.map(ent =>\n      headers.map(h => `\"${String(ent[h] || '').replace(/\"/g, '\"\"')}\"`).join(',')\n    );\n    const blob = new Blob([[headers.join(','), ...rows].join('\\n')], { type: 'text/csv' });\n    const url = URL.createObjectURL(blob);\n    const a = document.createElement('a');\n    a.href = url; a.download = `${table}-export.csv`; a.click();\n    URL.revokeObjectURL(url);\n  };\n\n  return { entities, filter, setFilter, loading, updateStatus, exportCSV };\n};",
+    "codeContext": "// src/hooks/useClientes.ts — admin-panel CRUD. RLS (has_role 'admin') is the\n// lock; this hook only talks to the table.\nimport { useCallback, useEffect, useState } from 'react';\nimport { supabase } from '@/lib/supabase';\n\nexport interface Cliente { id: string; nombre: string; email: string | null; telefono: string | null; created_at: string }\ntype ClienteInput = Pick<Cliente, 'nombre' | 'email' | 'telefono'>;\n\nexport function useClientes() {\n  const [clientes, setClientes] = useState<Cliente[]>([]);\n  const [loading, setLoading] = useState(true);\n  const [error, setError] = useState<string | null>(null);\n\n  const load = useCallback(async () => {\n    if (!supabase) { setLoading(false); return; }\n    setLoading(true);\n    const { data, error } = await supabase\n      .from('clientes')\n      .select('id, nombre, email, telefono, created_at')\n      .order('created_at', { ascending: false });\n    setError(error ? error.message : null);\n    setClientes(data ?? []);\n    setLoading(false);\n  }, []);\n\n  useEffect(() => { void load(); }, [load]);\n\n  const save = async (input: ClienteInput, id?: string) => {\n    if (!supabase) return 'Sin base de datos';\n    const { error } = id\n      ? await supabase.from('clientes').update(input).eq('id', id)\n      : await supabase.from('clientes').insert(input);\n    if (!error) await load();\n    return error ? error.message : null;\n  };\n\n  const remove = async (id: string) => {\n    if (!supabase) return 'Sin base de datos';\n    const { error } = await supabase.from('clientes').delete().eq('id', id);\n    if (!error) await load();\n    return error ? error.message : null;\n  };\n\n  return { clientes, loading, error, save, remove, reload: load };\n}\n\n// Page: table + search + empty state + dialog form (components/ui/dialog).\n// Never write role/status columns from here unless the table's policy is\n// admin-only; never touch user_roles from the browser (use the admin Edge Function).",
     "rules": [
-      "Wrap the load function in useCallback with [filter, table] as dependencies and place it as the sole dependency of the useEffect to trigger a targeted database re-fetch whenever filter criteria change without creating stale closures.",
-      "Always await the Supabase update mutation and subsequently invoke the local load function to ensure the UI strictly reflects the updated remote database state rather than applying optimistic local mutations.",
-      "Always sanitize entity values during CSV generation by casting to String and globally replacing double quotes with escaped double quotes ('\"\"') to prevent layout breaks from user-generated content."
+      "One hook per table (src/hooks/use<Entity>.ts) using import { supabase } from '@/lib/supabase', guarding if (!supabase), selecting explicit columns and returning error messages instead of throwing into the page.",
+      "The table's migration must include admin policies with public.has_role(auth.uid(), 'admin') for all operations; NEVER \"to authenticated using (true)\" — logged-in clients would see everyone's data.",
+      "Never write to user_roles or any role column from the browser; creating accounts or changing roles goes through the admin Edge Function (nebu-admin-user-management)."
     ],
-    "maxTokenEstimate": 420,
-    "incompatibleWith": [
-      "redux-entity-management",
-      "tanstack-query-optimistic-update"
-    ]
+    "maxTokenEstimate": 670,
+    "incompatibleWith": []
   },
   {
     "id": "rhf-zod-validation",
@@ -353,34 +322,32 @@ export const PATTERN_DATA: InjectionPattern[] = [
   },
   {
     "id": "stripe-checkout-webhook",
-    "triggerDescription": "Inject this pattern when the user needs to create a server-side Stripe Checkout session, redirect the client to the hosted payment page, and verify incoming webhook events with signature validation on a raw request body before any JSON parsing middleware runs.",
+    "triggerDescription": "Inject this pattern when the user wants card payments with Stripe: create a Stripe Checkout session for an existing order and confirm the payment when the buyer returns.",
     "dependencies": [
-      "stripe",
-      "express",
-      "express-async-handler"
+      "stripe"
     ],
-    "codeContext": "import express, { Router, Request, Response } from 'express';\nimport asyncHandler from 'express-async-handler';\nimport Stripe from 'stripe';\n\nconst stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {\n  apiVersion: '2024-12-18.acacia',\n});\n\nexport const checkoutRouter = Router();\n\ncheckoutRouter.post(\n  '/create-session',\n  express.json(),\n  asyncHandler(async (req: Request, res: Response) => {\n    const { priceId, userId } = req.body as { priceId: string; userId: string };\n    const session = await stripe.checkout.sessions.create({\n      mode: 'subscription',\n      line_items: [{ price: priceId, quantity: 1 }],\n      success_url: `${process.env.APP_URL}/success?session_id={CHECKOUT_SESSION_ID}`,\n      cancel_url: `${process.env.APP_URL}/cancel`,\n      metadata: { userId },\n    });\n    res.json({ url: session.url });\n  }),\n);\n\nexport const webhookRouter = Router();\n\nwebhookRouter.post(\n  '/webhook',\n  express.raw({ type: 'application/json' }),\n  asyncHandler(async (req: Request, res: Response) => {\n    const sig = req.headers['stripe-signature'] as string;\n    let event: Stripe.Event;\n    try {\n      event = stripe.webhooks.constructEvent(\n        req.body as Buffer,\n        sig,\n        process.env.STRIPE_WEBHOOK_SECRET!,\n      );\n    } catch (err: unknown) {\n      const message = err instanceof Error ? err.message : 'Unknown error';\n      res.status(400).send(`Webhook Error: ${message}`);\n      return;\n    }\n    if (event.type === 'checkout.session.completed') {\n      const session = event.data.object as Stripe.Checkout.Session;\n      await handleCheckoutComplete(session);\n    }\n    res.sendStatus(204);\n  }),\n);\n\nasync function handleCheckoutComplete(session: Stripe.Checkout.Session) {\n  const userId = session.metadata?.userId;\n  if (!userId) throw new Error('Missing userId in session metadata');\n}",
+    "codeContext": "// supabase/functions/stripe-checkout/index.ts — two actions, both by a logged-in user.\n//  \"create\": order_id → Stripe Checkout URL (amount from the ORDER in the database)\n//  \"confirm\": session_id → asks Stripe if it was paid → marks the order paid\n// (Wyrd deploys functions with login required, so no unauthenticated webhook.)\nimport { createClient } from 'npm:@supabase/supabase-js@2';\nimport Stripe from 'npm:stripe@17';\n\nconst cors = {\n  'Access-Control-Allow-Origin': '*',\n  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',\n};\nconst json = (status: number, body: unknown) =>\n  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });\n\nDeno.serve(async (req) => {\n  if (req.method === 'OPTIONS') return new Response(null, { headers: cors });\n  const stripeKey = Deno.env.get('STRIPE_SECRET_KEY');\n  if (!stripeKey) return json(500, { error: 'Falta STRIPE_SECRET_KEY' });\n  const stripe = new Stripe(stripeKey);\n  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);\n\n  const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');\n  const { data: caller } = await admin.auth.getUser(token);\n  if (!caller?.user) return json(401, { error: 'Inicia sesión' });\n\n  const body = await req.json().catch(() => ({}));\n  const { data: order } = await admin.from('orders')\n    .select('id, user_id, total, estado').eq('id', body.order_id).maybeSingle();\n  if (!order || order.user_id !== caller.user.id) return json(404, { error: 'Pedido no encontrado' });\n\n  if (body.action === 'create') {\n    const origin = req.headers.get('origin') ?? '';\n    const session = await stripe.checkout.sessions.create({\n      mode: 'payment',\n      line_items: [{ quantity: 1, price_data: { currency: 'mxn', unit_amount: Math.round(Number(order.total) * 100), product_data: { name: 'Pedido ' + order.id.slice(0, 8) } } }],\n      metadata: { order_id: order.id },\n      success_url: origin + '/pago-exitoso?session_id={CHECKOUT_SESSION_ID}&order_id=' + order.id,\n      cancel_url: origin + '/carrito',\n    });\n    return json(200, { url: session.url });\n  }\n\n  if (body.action === 'confirm') {\n    const session = await stripe.checkout.sessions.retrieve(String(body.session_id));\n    if (session.metadata?.order_id !== order.id) return json(400, { error: 'Sesión de pago no corresponde' });\n    if (session.payment_status !== 'paid') return json(200, { paid: false });\n    await admin.from('orders').update({ estado: 'pagado' }).eq('id', order.id);\n    return json(200, { paid: true });\n  }\n  return json(400, { error: 'Acción desconocida' });\n});\n\n// Browser: const { data } = await supabase.functions.invoke('stripe-checkout', { body: { action: 'create', order_id } });\n// window.location.assign(data.url);  — on /pago-exitoso call action 'confirm' with session_id + order_id.",
     "rules": [
-      "Register `express.raw({ type: 'application/json' })` as inline middleware directly on the webhook POST route before any global express.json() call, because stripe.webhooks.constructEvent requires a raw Buffer body \u2014 if express.json() runs first it parses the body to an object and the HMAC signature check throws a 'No signatures found matching' error.",
-      "Call `stripe.webhooks.constructEvent(req.body as Buffer, req.headers['stripe-signature'] as string, process.env.STRIPE_WEBHOOK_SECRET!)` inside a try/catch and return a 400 response on failure, not a 500, so Stripe's dashboard marks the delivery as a client error and stops retrying.",
-      "Return `res.sendStatus(204)` (not 200 with a body) after all event handling completes so that Stripe considers the delivery acknowledged, and ensure the response is sent even when the event type is not handled by the switch/if block."
+      "Stripe runs ONLY in an Edge Function with import Stripe from 'npm:stripe@17' and Deno.env.get('STRIPE_SECRET_KEY'); the amount comes from the order stored in the database, never from the request.",
+      "Verify the caller with auth.getUser(token) and check the order belongs to them before creating or confirming a session.",
+      "Confirm on return (action \"confirm\" with session_id) by asking Stripe for payment_status — Wyrd deploys functions with login required, so do not rely on an unauthenticated Stripe webhook."
     ],
-    "maxTokenEstimate": 390,
+    "maxTokenEstimate": 896,
     "incompatibleWith": []
   },
   {
     "id": "supabase-realtime-subscription",
-    "triggerDescription": "Inject this pattern when the user needs a React hook that subscribes to live Postgres table changes via Supabase Realtime, receives typed INSERT/UPDATE/DELETE payloads, and deterministically removes the channel subscription when the component unmounts or the filter changes.",
+    "triggerDescription": "Inject this pattern when a screen must update live when rows change (new orders in the admin panel, a status change the client should see).",
     "dependencies": [
       "@supabase/supabase-js"
     ],
-    "codeContext": "import { useEffect, useRef, useState, useCallback } from 'react';\nimport { createClient, RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';\n\nconst supabase = createClient(\n  import.meta.env.VITE_SUPABASE_URL as string,\n  import.meta.env.VITE_SUPABASE_ANON_KEY as string\n);\n\ntype SubscriptionStatus = 'SUBSCRIBED' | 'TIMED_OUT' | 'CLOSED' | 'CHANNEL_ERROR';\n\ninterface UseEntityRealtimeOptions<T extends Record<string, unknown>> {\n  table: string;\n  filter?: string;\n  onInsert?: (record: T) => void;\n  onUpdate?: (record: T) => void;\n  onDelete?: (record: T) => void;\n}\n\nexport function useEntityRealtime<T extends Record<string, unknown>>({\n  table,\n  filter,\n  onInsert,\n  onUpdate,\n  onDelete,\n}: UseEntityRealtimeOptions<T>) {\n  const [status, setStatus] = useState<SubscriptionStatus | null>(null);\n  const onInsertRef = useRef(onInsert);\n  const onUpdateRef = useRef(onUpdate);\n  const onDeleteRef = useRef(onDelete);\n\n  useEffect(() => { onInsertRef.current = onInsert; }, [onInsert]);\n  useEffect(() => { onUpdateRef.current = onUpdate; }, [onUpdate]);\n  useEffect(() => { onDeleteRef.current = onDelete; }, [onDelete]);\n\n  useEffect(() => {\n    const channelId = `realtime:${table}:${filter ?? 'all'}`;\n    let channel: RealtimeChannel;\n\n    channel = supabase\n      .channel(channelId)\n      .on<T>(\n        'postgres_changes',\n        { event: '*', schema: 'public', table, ...(filter ? { filter } : {}) },\n        (payload: RealtimePostgresChangesPayload<T>) => {\n          if (payload.eventType === 'INSERT') onInsertRef.current?.(payload.new as T);\n          if (payload.eventType === 'UPDATE') onUpdateRef.current?.(payload.new as T);\n          if (payload.eventType === 'DELETE') onDeleteRef.current?.(payload.old as T);\n        },\n      )\n      .subscribe((s: SubscriptionStatus) => setStatus(s));\n\n    return () => { supabase.removeChannel(channel); };\n  }, [table, filter]);\n\n  return { status };\n}",
+    "codeContext": "// src/hooks/useRealtimeTable.ts — live updates for one table.\n// Realtime respects RLS: each user only receives rows their policies allow.\n// The table must be in the publication (migration):\n//   alter publication supabase_realtime add table public.pedidos;\nimport { useEffect } from 'react';\nimport { supabase } from '@/lib/supabase';\n\nexport function useRealtimeTable(table: string, onChange: () => void, filter?: string) {\n  useEffect(() => {\n    if (!supabase) return;\n    const client = supabase;\n    const channel = client\n      .channel('rt-' + table + (filter ? '-' + filter : ''))\n      .on('postgres_changes', { event: '*', schema: 'public', table, ...(filter ? { filter } : {}) }, () => onChange())\n      .subscribe();\n    return () => { void client.removeChannel(channel); };\n  }, [table, filter, onChange]);\n}\n\n// Usage (admin panel): refetch the list when anything changes.\n// const { reload } = useClientes();\n// useRealtimeTable('pedidos', reload);\n// Client panel: pass the client's filter, e.g. 'cliente_id=eq.' + clienteId.",
     "rules": [
-      "Store callback props (onInsert, onUpdate, onDelete) in refs via useEffect and read from those refs inside the subscription handler \u2014 never include the callbacks in the useEffect dependency array, because inline-defined callbacks change reference on every parent render and would cause the channel to resubscribe on every render cycle.",
-      "Call `supabase.removeChannel(channel)` \u2014 not `channel.unsubscribe()` \u2014 inside the useEffect cleanup function so that Supabase's internal channel registry is updated and the WebSocket heartbeat for that channel stops, preventing memory leaks on repeated mount/unmount.",
-      "Pass the callback to `.subscribe((status) => setStatus(status))` to capture 'SUBSCRIBED', 'TIMED_OUT', and 'CHANNEL_ERROR' statuses so callers can display connection state and conditionally render retry UI."
+      "Use the template client and guard if (!supabase); always remove the channel in the effect cleanup.",
+      "The table must be added to the supabase_realtime publication in a migration; realtime respects RLS, so the same has_role / own-rows policies decide who receives what.",
+      "On a change, refetch through the existing hook instead of patching local state by hand with the payload."
     ],
-    "maxTokenEstimate": 400,
+    "maxTokenEstimate": 388,
     "incompatibleWith": []
   },
   {
@@ -408,7 +375,7 @@ export const PATTERN_DATA: InjectionPattern[] = [
     ],
     "codeContext": "import { useState, useEffect, useRef } from 'react';\nimport { useForm, UseFormReturn } from 'react-hook-form';\nimport { zodResolver } from '@hookform/resolvers/zod';\nimport { z } from 'zod';\n\nconst Step0Schema = z.object({ name: z.string().min(1, 'Name is required') });\nconst Step1Schema = z.object({ email: z.string().email('Invalid email') });\nconst Step2Schema = z.object({ plan: z.enum(['free', 'pro']) });\n\nconst EntitySchema = Step0Schema.merge(Step1Schema).merge(Step2Schema);\ntype EntityFormData = z.infer<typeof EntitySchema>;\n\nconst STEP_SCHEMAS = [Step0Schema, Step1Schema, Step2Schema];\ntype StepIndex = 0 | 1 | 2;\nconst STORAGE_KEY = 'entity-form-draft';\n\nconst STEP_FIELDS: Record<StepIndex, (keyof EntityFormData)[]> = {\n  0: ['name'],\n  1: ['email'],\n  2: ['plan'],\n};\n\nexport function useEntityMultiStepForm(onComplete: (data: EntityFormData) => void) {\n  const [step, setStep] = useState<StepIndex>(0);\n  const stepRef = useRef(step);\n  useEffect(() => { stepRef.current = step; }, [step]);\n\n  const persisted = typeof window !== 'undefined'\n    ? JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null')\n    : null;\n\n  const form = useForm<EntityFormData>({\n    resolver: zodResolver(EntitySchema),\n    defaultValues: persisted ?? { name: '', email: '', plan: 'free' },\n    mode: 'onTouched',\n  });\n\n  useEffect(() => {\n    const subscription = form.watch((values) => {\n      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(values));\n    });\n    return () => subscription.unsubscribe();\n  }, [form]);\n\n  const next = async () => {\n    const currentStep = stepRef.current;\n    const fields = STEP_FIELDS[currentStep];\n    const valid = await form.trigger(fields, { shouldFocus: true });\n    if (!valid) return;\n    if (currentStep === 2) {\n      const data = form.getValues() as EntityFormData;\n      sessionStorage.removeItem(STORAGE_KEY);\n      onComplete(data);\n      return;\n    }\n    setStep((s) => (s + 1) as StepIndex);\n  };\n\n  const back = () => setStep((s) => Math.max(0, s - 1) as StepIndex);\n\n  return { form, step, next, back };\n}",
     "rules": [
-      "Use `zodResolver(EntitySchema)` with the full merged schema on useForm initialization and rely exclusively on `form.trigger(STEP_FIELDS[step], { shouldFocus: true })` for per-step validation \u2014 do not swap the resolver between steps, as useForm does not reinitialize after mount and changing the resolver prop has no effect.",
+      "Use `zodResolver(EntitySchema)` with the full merged schema on useForm initialization and rely exclusively on `form.trigger(STEP_FIELDS[step], { shouldFocus: true })` for per-step validation — do not swap the resolver between steps, as useForm does not reinitialize after mount and changing the resolver prop has no effect.",
       "Subscribe to `form.watch((values) => sessionStorage.setItem(STORAGE_KEY, JSON.stringify(values)))` inside a useEffect and call `subscription.unsubscribe()` in the cleanup function so every field change is persisted to sessionStorage without creating memory leaks across re-renders.",
       "Call `await form.trigger(STEP_FIELDS[step])` inside the next function to validate only the fields belonging to the current step before advancing, so errors from later steps never surface prematurely and { shouldFocus: true } auto-scrolls to the first invalid field."
     ],
@@ -429,28 +396,121 @@ export const PATTERN_DATA: InjectionPattern[] = [
     ],
     "maxTokenEstimate": 420,
     "incompatibleWith": []
+  },
+  {
+    "id": "nebu-roles-has-role",
+    "triggerDescription": "Inject this pattern whenever the project has an admin panel, a client panel or more than one kind of user: the roles enum, the user_roles table, the has_role() function and admin-only policies.",
+    "dependencies": [],
+    "codeContext": "-- supabase/migrations/<timestamp>_roles.sql — roles live in their OWN table.\ncreate type public.app_role as enum ('admin', 'cliente');\n\ncreate table public.user_roles (\n  id uuid primary key default gen_random_uuid(),\n  user_id uuid not null references auth.users(id) on delete cascade,\n  role public.app_role not null,\n  created_at timestamptz not null default now(),\n  unique (user_id, role)\n);\nalter table public.user_roles enable row level security;\n\n-- SECURITY DEFINER: checks the role without being blocked by RLS (no recursion).\ncreate or replace function public.has_role(_user_id uuid, _role public.app_role)\nreturns boolean\nlanguage sql stable security definer set search_path = public\nas $$\n  select exists (select 1 from public.user_roles where user_id = _user_id and role = _role)\n$$;\n\n-- Each user reads ONLY their own roles. No insert/update/delete policy here:\n-- roles are assigned by an Edge Function that verifies the caller is admin.\ncreate policy \"users read own roles\" on public.user_roles\n  for select to authenticated using (user_id = auth.uid());\n\n-- Every admin-panel table: only admins read and write.\ncreate table public.clientes (\n  id uuid primary key default gen_random_uuid(),\n  user_id uuid references auth.users(id) on delete set null,\n  nombre text not null,\n  email text,\n  telefono text,\n  created_at timestamptz not null default now()\n);\nalter table public.clientes enable row level security;\ncreate policy \"admins manage clientes\" on public.clientes\n  for all to authenticated\n  using (public.has_role(auth.uid(), 'admin'))\n  with check (public.has_role(auth.uid(), 'admin'));",
+    "rules": [
+      "Roles live in their own table user_roles (never a role column on profiles/users); has_role() is SECURITY DEFINER with set search_path = public.",
+      "user_roles gets ONLY a \"read own roles\" select policy. Roles are assigned by the admin Edge Function (nebu-admin-user-management), never by the browser.",
+      "Every admin-panel table: \"for all to authenticated using (public.has_role(auth.uid(), 'admin')) with check (same)\". Never \"using (true)\"."
+    ],
+    "maxTokenEstimate": 561,
+    "incompatibleWith": []
+  },
+  {
+    "id": "nebu-client-owned-rows",
+    "triggerDescription": "Inject this pattern when logged-in clients have their own panel to see their orders, appointments, documents or payments.",
+    "dependencies": [],
+    "codeContext": "-- Client panel: a logged-in client sees ONLY their own data.\n-- clientes.user_id links the login account to the client record.\ncreate or replace function public.cliente_de(_user_id uuid)\nreturns uuid\nlanguage sql stable security definer set search_path = public\nas $$\n  select id from public.clientes where user_id = _user_id limit 1\n$$;\n\ncreate table public.pedidos (\n  id uuid primary key default gen_random_uuid(),\n  cliente_id uuid not null references public.clientes(id) on delete cascade,\n  total numeric(10,2) not null,\n  estado text not null default 'pendiente',\n  created_at timestamptz not null default now()\n);\nalter table public.pedidos enable row level security;\n\ncreate policy \"admins manage pedidos\" on public.pedidos\n  for all to authenticated\n  using (public.has_role(auth.uid(), 'admin'))\n  with check (public.has_role(auth.uid(), 'admin'));\n\ncreate policy \"cliente reads own pedidos\" on public.pedidos\n  for select to authenticated\n  using (cliente_id = public.cliente_de(auth.uid()));\n\ncreate policy \"cliente reads own record\" on public.clientes\n  for select to authenticated using (user_id = auth.uid());\n\n-- Browser side (client panel): no filter is needed for security — RLS already\n-- returns only this client's rows; .eq() is never the lock.\n-- const { data } = await supabase.from('pedidos').select('id, total, estado, created_at')\n--   .order('created_at', { ascending: false });",
+    "rules": [
+      "Link the login to the client record with clientes.user_id and a SECURITY DEFINER cliente_de(auth.uid()); each client table gets \"cliente reads own\" using (cliente_id = public.cliente_de(auth.uid())).",
+      "Keep the admin policy (has_role admin) alongside; clients get UPDATE only on fields they may change, with the same own-rows check in USING and WITH CHECK.",
+      "In the browser, .eq() filters are for UX only — RLS already returns only the client's rows; never rely on a client-side filter for privacy."
+    ],
+    "maxTokenEstimate": 505,
+    "incompatibleWith": []
+  },
+  {
+    "id": "nebu-public-form-safe",
+    "triggerDescription": "Inject this pattern when visitors without login submit something (contact form, quote request, booking request, review, survey) that the admin later reviews.",
+    "dependencies": [],
+    "codeContext": "-- MIGRATION: visitors may INSERT, never read, never choose the status.\ncreate table public.solicitudes (\n  id uuid primary key default gen_random_uuid(),\n  nombre text not null,\n  email text not null,\n  mensaje text not null,\n  estado text not null default 'pendiente',\n  created_at timestamptz not null default now()\n);\nalter table public.solicitudes enable row level security;\n\ncreate policy \"visitors send solicitudes\" on public.solicitudes\n  for insert to anon, authenticated\n  with check (\n    estado = 'pendiente'\n    and length(nombre) between 1 and 120\n    and length(mensaje) between 1 and 2000\n    and email ~* '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'\n  );\n\ncreate policy \"admins manage solicitudes\" on public.solicitudes\n  for all to authenticated\n  using (public.has_role(auth.uid(), 'admin'))\n  with check (public.has_role(auth.uid(), 'admin'));\n\n// src/components/ContactForm.tsx (react-hook-form + zod, same limits as SQL)\nimport { supabase } from '@/lib/supabase';\n\nasync function enviar(values: { nombre: string; email: string; mensaje: string }) {\n  if (!supabase) return 'El formulario funciona en el sitio publicado.';\n  // NO .select() after insert: visitors have no read policy, it would fail.\n  // NO estado/status field: the database default sets it.\n  const { error } = await supabase.from('solicitudes').insert(values);\n  return error ? 'No se pudo enviar. Intenta de nuevo.' : null;\n}",
+    "rules": [
+      "Visitors get INSERT only, with a WITH CHECK that pins the status (estado = 'pendiente') and limits lengths — never \"with check (true)\", never a public SELECT on that table.",
+      "The browser never sends status/approved/role fields and never calls .select() after the insert (visitors cannot read the row back).",
+      "Admins read and moderate through has_role('admin') policies; if the form must also send an email or call an API, do it in an Edge Function."
+    ],
+    "maxTokenEstimate": 500,
+    "incompatibleWith": []
+  },
+  {
+    "id": "nebu-admin-user-management",
+    "triggerDescription": "Inject this pattern when the admin creates accounts for staff or clients, or assigns roles, from the admin panel.",
+    "dependencies": [],
+    "codeContext": "// supabase/functions/admin-users/index.ts — create accounts + assign roles.\nimport { createClient } from 'npm:@supabase/supabase-js@2';\nimport { z } from 'npm:zod@3';\n\nconst cors = {\n  'Access-Control-Allow-Origin': '*',\n  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',\n};\nconst json = (status: number, body: unknown) =>\n  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });\n\nconst Body = z.object({\n  email: z.string().email(),\n  password: z.string().min(8),\n  role: z.enum(['admin', 'cliente']),\n  cliente_id: z.string().uuid().optional(),\n});\n\nDeno.serve(async (req) => {\n  if (req.method === 'OPTIONS') return new Response(null, { headers: cors });\n  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);\n\n  // 1) WHO is calling? Verify the token — never trust ids sent by the browser.\n  const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');\n  const { data: caller } = await admin.auth.getUser(token);\n  if (!caller?.user) return json(401, { error: 'Sesión inválida' });\n  // 2) Are they admin? Same has_role() the RLS policies use.\n  const { data: isAdmin } = await admin.rpc('has_role', { _user_id: caller.user.id, _role: 'admin' });\n  if (!isAdmin) return json(403, { error: 'Solo administradores' });\n\n  const parsed = Body.safeParse(await req.json().catch(() => null));\n  if (!parsed.success) return json(400, { error: 'Datos inválidos' });\n  const { email, password, role, cliente_id } = parsed.data;\n\n  const { data: created, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });\n  if (error || !created.user) return json(400, { error: error?.message ?? 'No se pudo crear' });\n\n  const { error: roleErr } = await admin.from('user_roles').insert({ user_id: created.user.id, role });\n  const { error: linkErr } = cliente_id\n    ? await admin.from('clientes').update({ user_id: created.user.id }).eq('id', cliente_id)\n    : { error: null };\n  if (roleErr || linkErr) {\n    await admin.auth.admin.deleteUser(created.user.id); // undo: no half-created accounts\n    return json(500, { error: 'No se pudo asignar el rol' });\n  }\n  return json(200, { ok: true, user_id: created.user.id });\n});\n\n// Browser (admin panel): const { data, error } = await supabase.functions.invoke('admin-users', { body: form });",
+    "rules": [
+      "Verify the caller FIRST: auth.getUser(token) from the Authorization header, then rpc has_role(caller, 'admin'); reply 401/403 otherwise. Never trust a user id or role sent in the body.",
+      "Validate the body with zod; create the user with auth.admin.createUser, insert into user_roles, and delete the new user if any later step fails (no half-created accounts).",
+      "Imports only with npm: specifiers; the browser calls supabase.functions.invoke('admin-users', { body })."
+    ],
+    "maxTokenEstimate": 746,
+    "incompatibleWith": []
+  },
+  {
+    "id": "nebu-server-priced-order",
+    "triggerDescription": "Inject this pattern when an order, booking with deposit or payment is created: the server reads real prices and computes the total before any payment provider is called.",
+    "dependencies": [],
+    "codeContext": "// supabase/functions/create-order/index.ts — the SERVER computes the total.\n// The browser sends only product ids and quantities; prices it sends are ignored.\nimport { createClient } from 'npm:@supabase/supabase-js@2';\nimport { z } from 'npm:zod@3';\n\nconst cors = {\n  'Access-Control-Allow-Origin': '*',\n  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',\n};\nconst json = (status: number, body: unknown) =>\n  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });\n\nconst Body = z.object({\n  items: z.array(z.object({ product_id: z.string().uuid(), qty: z.number().int().min(1).max(50) })).min(1).max(50),\n});\n\nDeno.serve(async (req) => {\n  if (req.method === 'OPTIONS') return new Response(null, { headers: cors });\n  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);\n\n  const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');\n  const { data: caller } = await admin.auth.getUser(token);\n  if (!caller?.user) return json(401, { error: 'Inicia sesión para comprar' });\n\n  const parsed = Body.safeParse(await req.json().catch(() => null));\n  if (!parsed.success) return json(400, { error: 'Carrito inválido' });\n\n  const ids = parsed.data.items.map((i) => i.product_id);\n  const { data: products } = await admin.from('products').select('id, precio, activo').in('id', ids);\n  const priceOf = new Map((products ?? []).filter((p) => p.activo).map((p) => [p.id, Number(p.precio)]));\n  if (priceOf.size !== new Set(ids).size) return json(400, { error: 'Algún producto ya no está disponible' });\n\n  const total = parsed.data.items.reduce((sum, i) => sum + priceOf.get(i.product_id)! * i.qty, 0);\n  const { data: order, error } = await admin\n    .from('orders')\n    .insert({ user_id: caller.user.id, items: parsed.data.items, total, estado: 'pendiente' })\n    .select('id')\n    .single();\n  if (error) return json(500, { error: 'No se pudo crear el pedido' });\n\n  // Payment provider goes HERE, with the server total, e.g. MercadoPago:\n  // const mpToken = Deno.env.get('MERCADOPAGO_ACCESS_TOKEN');\n  // if (!mpToken) return json(500, { error: 'Falta MERCADOPAGO_ACCESS_TOKEN' });\n  return json(200, { order_id: order.id, total });\n});",
+    "rules": [
+      "The request carries only ids and quantities (validated with zod); prices, discounts, shipping and the total are computed from database rows in the Edge Function.",
+      "Verify the buyer with auth.getUser(token); insert the order with estado = 'pendiente' from the server; reject inactive or unknown products.",
+      "Payment providers (MercadoPago, Stripe) are called from the server with the server total and their key from Deno.env.get; never from the browser."
+    ],
+    "maxTokenEstimate": 726,
+    "incompatibleWith": []
+  },
+  {
+    "id": "nebu-password-recovery",
+    "triggerDescription": "Inject this pattern whenever the site has a login: the \"forgot password\" request and the /reset-password page.",
+    "dependencies": [],
+    "codeContext": "// 1) \"¿Olvidaste tu contraseña?\" (on the login form)\nimport { supabase } from '@/lib/supabase';\n\nexport async function pedirRecuperacion(email: string) {\n  if (!supabase) return 'Funciona en el sitio publicado.';\n  const { error } = await supabase.auth.resetPasswordForEmail(email, {\n    redirectTo: window.location.origin + '/reset-password',\n  });\n  // Same message whether the email exists or not (never reveal accounts).\n  return error ? 'No se pudo enviar el correo.' : null;\n}\n\n// 2) src/pages/ResetPassword.tsx — route /reset-password, OUTSIDE any RequireRole.\n// The email link opens this page with a recovery session (AuthContext also\n// redirects here on the PASSWORD_RECOVERY event).\nimport { useState } from 'react';\nimport { useNavigate } from 'react-router-dom';\n\nexport function ResetPassword() {\n  const [password, setPassword] = useState('');\n  const [msg, setMsg] = useState<string | null>(null);\n  const navigate = useNavigate();\n\n  const guardar = async () => {\n    if (!supabase) return setMsg('Funciona en el sitio publicado.');\n    if (password.length < 8) return setMsg('Mínimo 8 caracteres.');\n    const { error } = await supabase.auth.updateUser({ password });\n    if (error) return setMsg('El enlace venció. Pide uno nuevo.');\n    await supabase.auth.signOut();\n    navigate('/login');\n  };\n\n  return (\n    <div className=\"mx-auto max-w-sm space-y-3 p-8\">\n      <h1 className=\"text-xl font-semibold\">Nueva contraseña</h1>\n      <input type=\"password\" value={password} onChange={(e) => setPassword(e.target.value)} className=\"w-full rounded-md border px-3 py-2\" />\n      <button onClick={guardar} className=\"w-full rounded-md bg-primary px-3 py-2 text-primary-foreground\">Guardar</button>\n      {msg && <p className=\"text-sm text-muted-foreground\">{msg}</p>}\n    </div>\n  );\n}\nexport default ResetPassword;",
+    "rules": [
+      "resetPasswordForEmail with redirectTo = window.location.origin + '/reset-password'; show the same message whether or not the email exists.",
+      "/reset-password is a public route (outside RequireRole); it calls auth.updateUser({ password }), validates the length, then signs out and goes to /login.",
+      "AuthContext sends the PASSWORD_RECOVERY event to /reset-password; guard if (!supabase) with a \"funciona en el sitio publicado\" message."
+    ],
+    "maxTokenEstimate": 593,
+    "incompatibleWith": []
+  },
+  {
+    "id": "nebu-audit-log",
+    "triggerDescription": "Inject this pattern when the admin panel needs a history of who created, changed or deleted records.",
+    "dependencies": [],
+    "codeContext": "-- Who did what in the admin panel. Written by the DATABASE (trigger), so the\n-- browser can neither skip it nor fake the author.\ncreate table public.log_auditoria (\n  id bigint generated always as identity primary key,\n  actor_id uuid,\n  tabla text not null,\n  accion text not null,\n  registro_id uuid,\n  antes jsonb,\n  despues jsonb,\n  created_at timestamptz not null default now()\n);\nalter table public.log_auditoria enable row level security;\n\n-- Admins read; nobody writes from the browser (no insert/update/delete policy).\ncreate policy \"admins read auditoria\" on public.log_auditoria\n  for select to authenticated using (public.has_role(auth.uid(), 'admin'));\n\ncreate or replace function public.registrar_auditoria()\nreturns trigger\nlanguage plpgsql security definer set search_path = public\nas $$\nbegin\n  insert into public.log_auditoria (actor_id, tabla, accion, registro_id, antes, despues)\n  values (\n    auth.uid(),\n    tg_table_name,\n    tg_op,\n    case when tg_op = 'DELETE' then old.id else new.id end,\n    case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) end,\n    case when tg_op in ('INSERT', 'UPDATE') then to_jsonb(new) end\n  );\n  return coalesce(new, old);\nend;\n$$;\n\n-- One line per audited table:\ncreate trigger auditoria_clientes\n  after insert or update or delete on public.clientes\n  for each row execute function public.registrar_auditoria();",
+    "rules": [
+      "The log is written by a SECURITY DEFINER trigger with auth.uid() as the actor — the browser never inserts audit rows.",
+      "Only admins can read it (has_role select policy); no insert/update/delete policies at all.",
+      "Add one trigger per audited table; show the log in the panel as a read-only, newest-first list."
+    ],
+    "maxTokenEstimate": 445,
+    "incompatibleWith": []
+  },
+  {
+    "id": "nebu-private-files",
+    "triggerDescription": "Inject this pattern when users upload or download private files (contracts, receipts, medical or personal documents, reports).",
+    "dependencies": [],
+    "codeContext": "-- MIGRATION: private bucket; each client uses a folder named with their user id.\ninsert into storage.buckets (id, name, public) values ('documentos', 'documentos', false)\n  on conflict (id) do nothing;\n\ncreate policy \"cliente uploads to own folder\" on storage.objects\n  for insert to authenticated\n  with check (bucket_id = 'documentos' and (storage.foldername(name))[1] = auth.uid()::text);\n\ncreate policy \"cliente reads own folder\" on storage.objects\n  for select to authenticated\n  using (bucket_id = 'documentos' and (storage.foldername(name))[1] = auth.uid()::text);\n\ncreate policy \"admins manage documentos\" on storage.objects\n  for all to authenticated\n  using (bucket_id = 'documentos' and public.has_role(auth.uid(), 'admin'))\n  with check (bucket_id = 'documentos' and public.has_role(auth.uid(), 'admin'));\n\n// src/lib/documentos.ts — never getPublicUrl on a private bucket.\nimport { supabase } from '@/lib/supabase';\n\nexport async function subirDocumento(userId: string, file: File) {\n  if (!supabase) return { error: 'Funciona en el sitio publicado.' };\n  const path = userId + '/' + Date.now() + '-' + file.name.replace(/[^a-zA-Z0-9._-]/g, '_');\n  const { error } = await supabase.storage.from('documentos').upload(path, file);\n  return error ? { error: error.message } : { path };\n}\n\n// Short-lived link (10 min) every time it is shown; do not store it.\nexport async function enlaceTemporal(path: string) {\n  if (!supabase) return null;\n  const { data } = await supabase.storage.from('documentos').createSignedUrl(path, 600);\n  return data?.signedUrl ?? null;\n}",
+    "rules": [
+      "Private bucket (public = false); each user writes and reads only the folder named with their auth.uid(); admins via has_role.",
+      "Never use getPublicUrl for these files; create a short-lived createSignedUrl each time a file is shown and do not store it.",
+      "Sanitize file names before upload and keep the storage path (not the URL) in the database."
+    ],
+    "maxTokenEstimate": 511,
+    "incompatibleWith": []
   }
 ];
 
 /**
  * Bloqueados (2026-10-12, revisión contra 5 proyectos reales de Nebu): ni el
- * clasificador los ve, ni se entregan, ni se copian a forge_patterns. Se
- * reescriben en P4b; los retirados esperan a su capacidad (RAG → agentes de IA
- * dentro de los sitios).
+ * clasificador los ve, ni se entregan, ni se copian a forge_patterns. Los 9
+ * que chocaban con la plantilla se reescribieron en P4b (con 8 nuevos de
+ * Nebu); quedan retirados los que Nebu no usa. RAG espera a la capacidad de
+ * crear agentes de IA dentro de los sitios: se reescribe entonces.
  */
 export const BLOCKED_PATTERN_IDS: ReadonlySet<string> = new Set([
-  // Se reescriben: crean su propio cliente de Supabase (la plantilla lo
-  // prohíbe), rol sólo en pantalla, servidor Express inexistente o /api falsa.
-  'supabase-react-auth-context',
-  'saas-protected-dashboard-shell',
-  'react-context-rbac',
-  'supabase-entity-crm-pattern',
-  'supabase-tanstack-query-setup',
-  'supabase-realtime-subscription',
-  'supabase-ecommerce-subscription',
-  'stripe-checkout-webhook',
-  'serverless-ai-integration-flow',
-  // Retirados por ahora.
   'shopify-storefront-cart-flow',
   'supabase-pgvector-rag-storage',
 ]);

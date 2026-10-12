@@ -70,8 +70,8 @@ describe('patrones bloqueados (revisión Nebu, 2026-10-12)', () => {
 
   it('aunque se pidan, no se entregan', async () => {
     mockSearch();
-    const out = await PatternRetriever.retrieve('login', ['supabase-react-auth-context', 'react-context-rbac']);
-    expect(out).not.toContain('supabase-react-auth-context');
-    expect(out).not.toContain('react-context-rbac');
+    const out = await PatternRetriever.retrieve('tienda', ['shopify-storefront-cart-flow', 'supabase-pgvector-rag-storage']);
+    expect(out).not.toContain('shopify-storefront-cart-flow');
+    expect(out).not.toContain('supabase-pgvector-rag-storage');
   });
 });

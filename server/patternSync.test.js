@@ -23,7 +23,7 @@ test('loadActivePatterns lee registry.ts: activos, sin bloqueados', async () => 
   const ids = patterns.map((p) => p.id);
   assert.ok(ids.includes('rhf-zod-validation'));
   assert.ok(ids.includes('framer-motion-hero-entrance'));
-  assert.ok(!ids.includes('supabase-react-auth-context'));
+  assert.ok(!ids.includes('shopify-storefront-cart-flow'));
   assert.ok(!ids.includes('supabase-pgvector-rag-storage'));
 });
 

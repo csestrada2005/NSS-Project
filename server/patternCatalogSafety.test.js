@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadActivePatterns } from './patternSync.js';
+
+// 2026-10-12 (P4b): ningún patrón ACTIVO puede contradecir las reglas de la
+// plantilla ni la arquitectura Nebu. Antes 7 creaban su propio cliente de
+// Supabase y nadie lo notó porque nunca llegaban a la IA.
+
+const patterns = await loadActivePatterns();
+const text = (p) => [p.triggerDescription, p.codeContext, ...p.rules].join('\n');
+const isEdgeFunction = (p) => /Deno\.serve\(/.test(p.codeContext);
+
+test('el catálogo activo tiene los 17 de Nebu y no los retirados', () => {
+  const ids = new Set(patterns.map((p) => p.id));
+  for (const id of ['nebu-roles-has-role', 'nebu-client-owned-rows', 'nebu-public-form-safe', 'nebu-admin-user-management',
+    'nebu-server-priced-order', 'nebu-password-recovery', 'nebu-audit-log', 'nebu-private-files',
+    'supabase-react-auth-context', 'saas-protected-dashboard-shell', 'react-context-rbac', 'supabase-entity-crm-pattern',
+    'supabase-tanstack-query-setup', 'supabase-realtime-subscription', 'supabase-ecommerce-subscription',
+    'stripe-checkout-webhook', 'serverless-ai-integration-flow']) {
+    assert.ok(ids.has(id), `falta ${id}`);
+  }
+  assert.ok(!ids.has('shopify-storefront-cart-flow'));
+  assert.ok(!ids.has('supabase-pgvector-rag-storage'));
+});
+
+test('cada patrón tiene 3 reglas y una estimación de tamaño', () => {
+  for (const p of patterns) {
+    assert.equal(p.rules.length, 3, p.id);
+    assert.ok(p.maxTokenEstimate > 0, p.id);
+  }
+});
+
+test('código del navegador: nunca su propio cliente de Supabase ni otra ruta', () => {
+  for (const p of patterns) {
+    if (isEdgeFunction(p)) continue;
+    assert.doesNotMatch(p.codeContext, /createClient\(/, `${p.id} crea su propio cliente`);
+    assert.doesNotMatch(p.codeContext, /integrations\/supabase\/client/, `${p.id} usa la ruta de Lovable`);
+    assert.doesNotMatch(p.codeContext, /import\.meta\.env\.VITE_[A-Z_]*(SECRET|SERVICE|TOKEN|API_KEY)/, `${p.id} pone una llave en el navegador`);
+  }
+});
+
+test('funciones de servidor: imports npm:, y si usan service_role verifican quién llama', () => {
+  for (const p of patterns.filter(isEdgeFunction)) {
+    assert.doesNotMatch(p.codeContext, /from\s+['"]https?:\/\//, `${p.id} importa por URL`);
+    if (/SUPABASE_SERVICE_ROLE_KEY/.test(p.codeContext)) {
+      assert.match(p.codeContext, /auth\.getUser\(/, `${p.id} usa service_role sin verificar al que llama`);
+    }
+  }
+});
+
+test('SQL: nunca políticas abiertas (using/with check true)', () => {
+  for (const p of patterns) {
+    assert.doesNotMatch(p.codeContext, /(using|with check)\s*\(\s*true\s*\)/i, `${p.id} abre una política`);
+  }
+});
+
+test('el rol nunca lo decide el navegador', () => {
+  for (const p of patterns) {
+    assert.doesNotMatch(p.codeContext, /setRole\(|user_metadata\.role|localStorage\.[a-z]+\(['"]role/i, `${p.id} rol en el navegador`);
+    if (!isEdgeFunction(p)) {
+      assert.doesNotMatch(p.codeContext, /from\(['"]user_roles['"]\)\.(insert|update|upsert|delete)/, `${p.id} escribe roles desde el navegador`);
+    }
+  }
+});
+
+test('el formulario público fija el estado y no pide de vuelta la fila', () => {
+  const p = patterns.find((x) => x.id === 'nebu-public-form-safe');
+  assert.match(p.codeContext, /with check \(\s*estado = 'pendiente'/);
+  assert.doesNotMatch(p.codeContext, /\.insert\([^)]*\)\s*\.select\(/);
+});
+
+test('el pedido calcula el total en el servidor con precios de la base', () => {
+  const p = patterns.find((x) => x.id === 'nebu-server-priced-order');
+  assert.match(p.codeContext, /from\('products'\)\.select\('id, precio, activo'\)/);
+  assert.doesNotMatch(p.codeContext, /parsed\.data\.(total|price|precio)/);
+});
