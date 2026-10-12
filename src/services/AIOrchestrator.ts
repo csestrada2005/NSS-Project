@@ -70,6 +70,7 @@ const isFixButtonRequest = (input: string) => isTypeFixRequest(input) || isSecur
 import { createStageTimer, type StageTimer } from '../utils/stageTimer.js';
 import { buildAssetsNote } from '../utils/assetsNote.js';
 import { buildSavedReadingsNote, pickSavedReadings } from '../utils/savedReadings.js';
+import { buildSiteDataNote } from '../utils/siteDataFiles.js';
 import { stripEmoji } from '../utils/stripEmoji.js';
 import { compactAttachmentsNote } from '../utils/attachmentsNote.js';
 import { readAttachments } from './AttachmentReader';
@@ -3252,10 +3253,12 @@ export class AIOrchestrator {
     question: string,
     attachments: ProjectAsset[],
     signal?: AbortSignal
-  ): Promise<string> {
-    if (!projectId || signal?.aborted) return '';
+  ): Promise<{ note: string; hasDocument: boolean }> {
+    // Un documento adjunto también cuenta: con él se compara contra src/data/.
+    const attachedDocument = attachments.some((a) => a.kind === 'document');
+    if (!projectId || signal?.aborted) return { note: '', hasDocument: attachedDocument };
     const picked = pickSavedReadings(assets, question, attachments.map((a) => a.id));
-    if (picked.length === 0) return '';
+    if (picked.length === 0) return { note: '', hasDocument: attachedDocument };
     const read = await Promise.all(picked.map(async (a) => {
       try {
         const r = await platformService.getAssetReading(projectId, a.id);
@@ -3267,7 +3270,10 @@ export class AIOrchestrator {
     const items = read.filter((x): x is NonNullable<typeof x> => x !== null);
     console.log('[AIOrchestrator] copias guardadas usadas al responder (sin costo):',
       items.map((i) => i.original_name).join(', ') || 'ninguna');
-    return buildSavedReadingsNote(items);
+    return {
+      note: buildSavedReadingsNote(items),
+      hasDocument: attachedDocument || items.some((i) => i.kind === 'document'),
+    };
   }
 
   private static async answerQuestion(
@@ -3285,8 +3291,15 @@ export class AIOrchestrator {
     assetsNote: string = '',
     // Copias guardadas de archivos ya leídos que la pregunta menciona
     // (savedReadings.js, 2026-10-08): sin adjuntarlos, sin volver a pagar.
-    savedReadingsNote: string = ''
+    // hasDocument (2026-10-12): hay un documento de por medio → la IA recibe
+    // también src/data/ para comparar sola (siteDataFiles.js).
+    savedReadings: { note: string; hasDocument: boolean } = { note: '', hasDocument: false }
   ): Promise<OrchestratorResult> {
+    const savedReadingsNote = savedReadings.note;
+    const siteData = savedReadings.hasDocument ? buildSiteDataNote(files) : { note: '', paths: [] };
+    if (siteData.paths.length > 0) {
+      console.log('[AIOrchestrator] archivos de datos incluidos:', siteData.paths.join(', '));
+    }
     const blueprint = generateBlueprintFromFiles(files);
     const memorySummary = memory
       ? ProjectMemoryService.formatForPrompt(memory)
@@ -3323,6 +3336,9 @@ export class AIOrchestrator {
       '  attached, say you have not read it yet and ask them to attach it with the\n' +
       '  paperclip (or pick it from Files) so you can read it.\n' +
       '  Stock photos (Unsplash) remain a valid option.\n' +
+      '- When SITE DATA FILES are present and the user asks whether the site matches a\n' +
+      '  document, compare them yourself: say yes, or list each difference. Never ask\n' +
+      '  the user to compare or to open a file.\n' +
       '- Packages resolve automatically in the preview; NEVER tell the user to run\n' +
       '  npm install or any terminal command.\n' +
       '- Never end with a question offering to implement something; the\n' +
@@ -3342,6 +3358,7 @@ export class AIOrchestrator {
       (memorySummary ? `PROJECT MEMORY:\n${memorySummary}\n\n` : '') +
       (assetsNote ? `${assetsNote}\n\n` : 'PROJECT FILES: none uploaded yet.\n\n') +
       (savedReadingsNote ? `${savedReadingsNote}\n\n` : '') +
+      (siteData.note ? `${siteData.note}\n\n` : '') +
       (fileContext ? `RELEVANT FILES:\n${fileContext}\n\n` : '') +
       `USER QUESTION:\n${input}\n\n` +
       // i18n de Wyrd (ítem 5.4): la IA responde en el idioma de la interfaz,
