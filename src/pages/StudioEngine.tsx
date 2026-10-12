@@ -55,6 +55,7 @@ import { CodePanel } from '../components/studio/CodePanel';
 import { PreviewNavbar } from '../components/studio/PreviewNavbar';
 import NebuLoader from '../components/brand/NebuLoader';
 import { WyrdOwlBot } from '../components/brand/WyrdOwlBot';
+import { PendingOwlNudge } from '../components/studio/PendingOwlNudge';
 import NebuLoadingCard from '../components/brand/NebuLoadingCard';
 import { StudioLoadOverlay, StudioProgressOverlay } from '../components/studio/StudioLoadOverlay';
 import { GenerationPlanList, advanceGenerationPlan, type GenerationPlan } from '../components/studio/GenerationPlanList';
@@ -360,6 +361,8 @@ export function StudioEngine() {
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const [selectedFileContent, setSelectedFileContent] = useState<string>('');
   const [isCommandModalOpen, setIsCommandModalOpen] = useState(false);
+  // Propuesta de migración cuyo aviso del búho cerró el usuario (2026-10-13).
+  const [dismissedProposalKey, setDismissedProposalKey] = useState<string | null>(null);
   // "Peek" del chat (Ctrl+Espacio con el chat ya abierto): esconde la typebar/
   // tarjetas para ver el preview completo sin cerrar el modal. Vive aquí
   // porque también lo alterna el atajo global de Ctrl+Espacio de abajo.
@@ -1977,6 +1980,9 @@ export function StudioEngine() {
   // y no está corriendo una generación (el overlay "Generando…" tiene prioridad).
   // Cae solo cuando hasBuiltProject pasa a true con el primer compile de una
   // generación posterior.
+  // Barato (historial de 30 mensajes): sin memo, para no añadir un hook aquí.
+  const pendingProposal = findExecutableProposal(chatHistory);
+
   const showCancelledOverlay =
     !!cancelledInfo && !hasBuiltProject && !showGeneratingOverlay;
 
@@ -2484,6 +2490,18 @@ export function StudioEngine() {
             </div>
           </Panel>
         </Group>
+
+        {/* "Tienes algo pendiente" (2026-10-13): una migración espera "Aplicar"
+            y el chat está cerrado. Abre el chat, donde está la tarjeta. */}
+        <AnimatePresence>
+          {pendingProposal && pendingProposal.key !== dismissedProposalKey &&
+            !isCommandModalOpen && !isGenerating && !isReadOnly && !showGeneratingOverlay && (
+            <PendingOwlNudge
+              onOpen={handleOpenChat}
+              onDismiss={() => setDismissedProposalKey(pendingProposal.key)}
+            />
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
         {isCommandModalOpen && (
