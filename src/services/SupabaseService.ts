@@ -66,20 +66,46 @@ export class SupabaseService {
   }
 
   /**
-   * Returns the Authorization header with the current session's access token.
-   * If the session is null or expires within 60 seconds, refreshes it first.
-   * Throws if refresh fails.
+   * Cabecera Authorization con el token de la sesión.
+   *
+   * 2026-10-13 ("el gafete se renueva solo"): antes devolvía el token guardado
+   * SIN mirar si había caducado y confiaba en el auto-refresh de supabase-js,
+   * que se PAUSA cuando la pestaña está en segundo plano. En una generación
+   * larga (barbería 23ac1d86) el token caducó a mitad: 401 "Invalid or expired
+   * session" en el paso 16 y en todas las compilaciones. Ahora, si al token le
+   * queda menos de 60 s (o se pide `forceRefresh` tras un 401), se renueva
+   * antes de usarlo. Varias llamadas a la vez comparten una sola renovación.
    */
-  public async getAuthHeader(): Promise<{ Authorization: string }> {
-    if (this.currentToken) {
-      return { Authorization: `Bearer ${this.currentToken}` };
+  public async getAuthHeader(opts: { forceRefresh?: boolean } = {}): Promise<{ Authorization: string }> {
+    const token = this.currentToken;
+    if (token && !opts.forceRefresh && !tokenExpiresSoon(token)) {
+      return { Authorization: `Bearer ${token}` };
+    }
+    if (token || opts.forceRefresh) {
+      const renewed = await this.renewSession();
+      if (renewed) return { Authorization: `Bearer ${renewed}` };
     }
 
     const { data } = await this.client.auth.getSession();
-    const session = data.session;
-    this.currentToken = session?.access_token || null;
-
+    this.currentToken = data.session?.access_token || null;
     return { Authorization: `Bearer ${this.currentToken}` };
+  }
+
+  private renewing: Promise<string | null> | null = null;
+
+  private renewSession(): Promise<string | null> {
+    if (!this.renewing) {
+      this.renewing = this.client.auth
+        .refreshSession()
+        .then(({ data }) => {
+          const fresh = data.session?.access_token ?? null;
+          if (fresh) this.currentToken = fresh;
+          return fresh;
+        })
+        .catch(() => null)
+        .finally(() => { this.renewing = null; });
+    }
+    return this.renewing;
   }
 
   /**
@@ -184,5 +210,18 @@ export class SupabaseService {
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
+  }
+}
+
+/** ¿Al token le queda menos de `marginMs`? Ilegible = no se sabe, se usa tal cual. */
+export function tokenExpiresSoon(token: string, marginMs = 60_000, now = Date.now()): boolean {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return false;
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=');
+    const exp = JSON.parse(atob(b64))?.exp;
+    return typeof exp === 'number' && exp * 1000 - now < marginMs;
+  } catch {
+    return false;
   }
 }

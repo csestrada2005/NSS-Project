@@ -207,6 +207,9 @@ async function compileRequest(files: Map<string, string>, opts?: CompileOptions)
     return false; // agotados
   };
 
+  // 401 = sesión caducada (2026-10-13): se renueva UNA vez y se repite.
+  let authRenewed = false;
+
   for (let attempt = 1; attempt <= RETRY_ATTEMPTS; attempt++) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), COMPILE_TIMEOUT_MS);
@@ -223,6 +226,13 @@ async function compileRequest(files: Map<string, string>, opts?: CompileOptions)
         signal: controller.signal,
       });
 
+      if (response.status === 401 && !authRenewed) {
+        authRenewed = true;
+        console.warn('[BrowserCompiler] sesión caducada (401): renuevo y repito');
+        await SupabaseService.getInstance().getAuthHeader({ forceRefresh: true });
+        attempt -= 1;
+        continue;
+      }
       if (response.status === 401) {
         return { html: generateErrorHTML('Session expired. Please refresh the page to continue building.'), oidMap: {}, verdict: 'compile-error' };
       }

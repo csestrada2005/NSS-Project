@@ -297,15 +297,21 @@ class PlatformService {
   /** Compile project files server-side. */
   async compileSrc(files: Record<string, string>, signal?: AbortSignal): Promise<{ html?: string; error?: string; errorDetail?: CompileErrorDetail | null; errorDetailList?: CompileErrorDetail[] | null }> {
     try {
-      const headers = await this.getHeaders();
-      const response = await fetch('/api/compile', {
+      const send = async () => fetch('/api/compile', {
         method: 'POST',
         // Medición (2026-10-01): distinguir en Render la compilación del
         // Verifier de la del preview.
-        headers: { ...headers, 'X-Compile-Purpose': 'verify' },
+        headers: { ...(await this.getHeaders()), 'X-Compile-Purpose': 'verify' },
         body: JSON.stringify({ files }),
         signal,
       });
+      let response = await send();
+      // Sesión caducada a mitad de una generación larga (2026-10-13): se
+      // renueva una vez y se repite antes de darla por perdida.
+      if (response.status === 401) {
+        await SupabaseService.getInstance().getAuthHeader({ forceRefresh: true });
+        response = await send();
+      }
       this.handleAuthError(response);
       return response.json();
     } catch (err) {

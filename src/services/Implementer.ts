@@ -775,6 +775,9 @@ export class Implementer {
     const RETRYABLE_ERROR_TYPES = new Set(['overloaded_error', 'api_error']);
 
     let lastReason = 'unknown error';
+    // 401 = sesión caducada a mitad de una generación larga (2026-10-13): se
+    // renueva UNA vez y se repite la llamada sin gastar un intento.
+    let authRenewed = false;
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       // Cancelación: no arrancar (ni reintentar) una llamada de un run abortado.
@@ -835,6 +838,13 @@ export class Implementer {
         if (!response.ok) {
           const status = response.status;
           lastReason = `HTTP ${status}`;
+          if (status === 401 && !authRenewed) {
+            authRenewed = true;
+            console.warn('[Implementer] sesión caducada (401): renuevo y repito el paso');
+            await SupabaseService.getInstance().getAuthHeader({ forceRefresh: true });
+            attempt -= 1;
+            continue;
+          }
           if (NON_RETRYABLE_STATUS.has(status)) {
             return { finalError: lastReason };
           }
