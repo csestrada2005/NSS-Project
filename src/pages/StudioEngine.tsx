@@ -17,7 +17,7 @@ import { wyrdToast as toast } from '@/utils/wyrdToast';
 import { firstBusy, useBusy } from '@/utils/busyRegistry';
 import { useProjectFiles } from '../hooks/useProjectFiles';
 import '../App.css';
-import { ChatInterface, type ChatPlanStep, type Message } from '../components/ChatInterface';
+import { ChatInterface, EMPTY_CHAT_LIVE, type ChatLiveProgress, type ChatPlanStep, type Message } from '../components/ChatInterface';
 import { PropertyPanel } from '../components/studio/PropertyPanel';
 import { AIOrchestrator, type PhaseCallback, type PlanDecision } from '../services/AIOrchestrator';
 import { platformService } from '../services/PlatformService';
@@ -300,6 +300,9 @@ export function StudioEngine() {
   // pulsarse (los arreglos desde Ajustes): su closure vería el de entonces.
   const chatHistoryRef = useRef<Message[]>([]);
   chatHistoryRef.current = chatHistory;
+  // Progreso en vivo del chat: aquí y no en ChatInterface para que cerrar el
+  // modal a mitad de un turno no lo borre (2026-10-12).
+  const [chatLive, setChatLive] = useState<ChatLiveProgress>(EMPTY_CHAT_LIVE);
   // CIRUGÍA B3 — la decisión de plan pendiente vive AQUÍ, no en el chat, por el
   // mismo motivo que chatHistory y cancelledInfo: ChatInterface se desmonta al
   // cerrar el modal, y un useState suyo se llevaría por delante los resolvers de
@@ -504,6 +507,7 @@ export function StudioEngine() {
   useEffect(() => {
     // 1. Reset síncrono: limpia cualquier historial del proyecto anterior.
     setChatHistory([]);
+    setChatLive(EMPTY_CHAT_LIVE);
     if (!projectId) return;
 
     // 2. Carga async con guard de projectId vigente.
@@ -2460,6 +2464,8 @@ export function StudioEngine() {
               onSendModeChange={handleSendModeChange}
               projectName={currentProjectName}
               typebarHidden={chatPeeking}
+              liveProgress={chatLive}
+              onLiveProgressChange={setChatLive}
             />
           </CommandModal>
         )}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   findExecutableProposal,
   stripDdlMarks,
@@ -47,6 +47,19 @@ import { progressHeadline } from '../utils/progressHeadline.js';
 // import externo de StudioEngine.tsx no cambia:
 // `import { ChatInterface, type ChatPlanStep, type Message } from '../components/ChatInterface'`.
 export type { ChatPlanStep, Message };
+
+/**
+ * Progreso en vivo del turno en curso (2026-10-12, "modal que corre detrás").
+ * Vive en StudioEngine por el mismo motivo que chatHistory: ChatInterface se
+ * desmonta al cerrar el modal y el turno sigue corriendo detrás. Si esto fuera
+ * estado local, al reabrir la tarjeta de proceso salía vacía.
+ */
+export interface ChatLiveProgress {
+  lines: ProgressLine[];
+  phaseTitle: string | null;
+  promptEcho: string;
+}
+export const EMPTY_CHAT_LIVE: ChatLiveProgress = { lines: [], phaseTitle: null, promptEcho: '' };
 
 // El verbo de la línea de progreso sale de `step.action`, que el plan ya trae y
 // hasta ahora nadie leía: cada línea rezaba "Creating", también las de un
@@ -124,6 +137,9 @@ interface ChatInterfaceProps {
    * el scroll al preview siempre.)
    */
   typebarHidden?: boolean;
+  /** Progreso en vivo guardado fuera del modal (ver ChatLiveProgress). Sin él, estado local. */
+  liveProgress?: ChatLiveProgress;
+  onLiveProgressChange?: Dispatch<SetStateAction<ChatLiveProgress>>;
 }
 
 export function ChatInterface({
@@ -147,6 +163,8 @@ export function ChatInterface({
   onSendModeChange,
   projectName,
   typebarHidden = false,
+  liveProgress,
+  onLiveProgressChange,
 }: ChatInterfaceProps) {
   // --- Estado heredado (sin cambios de lógica, sólo de qué lo consume) ------
 
@@ -162,7 +180,14 @@ export function ChatInterface({
 
   const hasPendingPlan = !!pendingPlanSteps && pendingPlanSteps.length > 0;
 
-  const [progressLines, setProgressLines] = useState<ProgressLine[]>([]);
+  const [localLive, setLocalLive] = useState<ChatLiveProgress>(EMPTY_CHAT_LIVE);
+  const live = liveProgress ?? localLive;
+  // El setter de StudioEngine sigue vivo tras desmontar el modal, así que los
+  // callbacks del turno en curso siguen pintando el progreso mientras está cerrado.
+  const setLive = onLiveProgressChange ?? setLocalLive;
+  const progressLines = live.lines;
+  const lastSentText = live.promptEcho;
+  const phaseTitle = live.phaseTitle;
   // Adjuntos del mensaje en curso (bloque 3): se suben al elegirlos (gratis);
   // la lectura con IA ocurre al enviar.
   const [attachments, setAttachments] = useState<AttachmentChip[]>([]);
@@ -172,16 +197,20 @@ export function ChatInterface({
   // Espejo síncrono de `progressLines`, leído al cerrar un turno para congelar
   // el snapshot de pasos de la tarjeta de resultado (Bloque 3) — el closure de
   // `sendMessage` sólo ve el valor de cuando arrancó el turno, no el último.
+  // Se escribe dentro del updater (no en un useEffect) porque, con el modal
+  // cerrado, este componente ya no renderiza y un efecto nunca correría.
   const progressLinesSnapshotRef = useRef<ProgressLine[]>([]);
-  useEffect(() => { progressLinesSnapshotRef.current = progressLines; }, [progressLines]);
+  const setProgressLines = (update: SetStateAction<ProgressLine[]>) =>
+    setLive(prev => {
+      const lines = typeof update === 'function' ? update(prev.lines) : update;
+      progressLinesSnapshotRef.current = lines;
+      return { ...prev, lines };
+    });
+  const setPhaseTitle = (phaseTitle: string | null) => setLive(prev => ({ ...prev, phaseTitle }));
+  const setLastSentText = (promptEcho: string) => setLive(prev => ({ ...prev, promptEcho }));
   const planLineIndexRef = useRef<Map<string, { index: number; action: ChatPlanStep['action'] }>>(new Map());
   const isRetryingRef = useRef(false);
   const startTimeRef = useRef<number | null>(null);
-  // Último prompt enviado — el "eco" de la tarjeta de proceso (fc-prompt-eco).
-  const [lastSentText, setLastSentText] = useState('');
-  // Título de la tarjeta según la etapa real (2026-10-08): una pregunta en
-  // Automático pasa a "Pensando la respuesta" en cuanto se sabe.
-  const [phaseTitle, setPhaseTitle] = useState<string | null>(null);
 
   // Rediseño (2026-09-20), consolidado (2026-09-21): `mode` NO es estado
   // propio — es `sendMode` (antes `planModeEnabled`) derivado. El dato real que le importa al
