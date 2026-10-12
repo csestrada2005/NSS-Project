@@ -1,4 +1,6 @@
 import { SupabaseService } from './SupabaseService';
+import { resolvePatterns } from './patterns/resolver';
+import { PATTERN_REGISTRY } from './patterns/registry';
 
 interface PatternRow {
   id?: string;
@@ -8,118 +10,49 @@ interface PatternRow {
   code_example: string;
 }
 
+/** Tope del bloque de patrones (sin cambio). */
+const MAX_PATTERN_CHARS = 6000;
+/** Parecidos de la búsqueda por significado: sólo de relleno (2026-10-12). */
+const VECTOR_FALLBACK_LIMIT = 2;
+
 export class PatternRetriever {
   /**
-   * Retrieves architecture patterns from two independent sources and merges them:
+   * Un solo catálogo (2026-10-12, P4). Los patrones que pide el clasificador
+   * salen de la MISMA lista que él ve (patterns/registry.ts), vía resolvePatterns
+   * (tope de tokens + incompatibilidades). Antes se buscaban por nombre en
+   * forge_patterns, que tenía otros 12: 22 de las 23 elecciones se perdían.
    *
-   *   1. Deterministic — the patterns the IntentClassifier explicitly requested
-   *      (intent.requiredPatternIds) are looked up by id/name directly from
-   *      forge_patterns. Embedding pattern IDs to search them by similarity is
-   *      wrong at the root: IDs are resolved by exact lookup, not vector distance.
-   *   2. Vector — the CLEAN user prompt (no intent.type / domain / pattern IDs /
-   *      prefixes, just the text the user wrote) is sent to /api/embed-and-search
-   *      for semantic similarity.
-   *
-   * Deterministic hits come first, vector hits after, deduped by id (falling
-   * back to name), capped to `limit` total. The output shape handed to the
-   * Architect/Implementer is unchanged — only how the patterns are obtained.
+   * La búsqueda por significado (/api/embed-and-search) sólo rellena cuando el
+   * clasificador no eligió nada, y con 2 como máximo: con un filtro de 0.3 y
+   * parecidos de 0.58–0.77 entre todos, siempre traía 4 aunque no sirvieran.
    */
   public static async retrieve(
     query: string,
     requiredPatternIds: string[] = [],
-    limit = 4,
   ): Promise<string> {
-    let direct: PatternRow[] = [];
+    const direct = resolvePatterns(requiredPatternIds ?? []);
+    if (direct.dropped.length > 0) {
+      console.log('[PatternRetriever] descartados:', direct.dropped.join(', '));
+    }
+
     let vector: PatternRow[] = [];
-
-    try {
-      direct = await this.fetchByIds(requiredPatternIds);
-    } catch (err) {
-      console.error('[PatternRetriever] direct lookup failed:', err);
-    }
-
-    try {
-      vector = await this.fetchByVector(query, limit);
-    } catch (err) {
-      console.error('[PatternRetriever] vector search failed:', err);
-    }
-
-    console.log('[PatternRetriever] direct:', direct.length, '| vector:', vector.length, '| query:', query);
-
-    // Fusion: deterministic first, vector after, dedup by id (fallback to name),
-    // respecting the total limit the retriever applies today.
-    const merged: PatternRow[] = [];
-    const seen = new Set<string>();
-    for (const pattern of [...direct, ...vector]) {
-      if (!pattern) continue;
-      const key = pattern.id ?? pattern.name;
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      merged.push(pattern);
-      if (merged.length >= limit) break;
-    }
-
-    return this.format(merged);
-  }
-
-  /**
-   * Deterministic source: fetch the classifier-requested patterns directly from
-   * forge_patterns (readable by authenticated users per RLS). The classifier's
-   * IDs can be either an id or a name, so we match against both columns.
-   * Non-existent IDs are simply ignored.
-   */
-  private static async fetchByIds(ids: string[]): Promise<PatternRow[]> {
-    const list = (ids ?? []).map(id => id?.trim()).filter(Boolean) as string[];
-    if (list.length === 0) return [];
-
-    const client = SupabaseService.getInstance().client;
-    const columns = 'id, name, category, description, code_example';
-
-    // Classifier IDs are names, so match by name first — this is the normal
-    // path and never triggers a 400 from a uuid id column rejecting slugs.
-    const { data: byName, error: nameError } = await client
-      .from('forge_patterns')
-      .select(columns)
-      .in('name', list);
-
-    if (nameError) {
-      console.error('[PatternRetriever] forge_patterns lookup error:', nameError);
-      return [];
-    }
-
-    const rows = (byName as PatternRow[]) ?? [];
-    if (rows.length >= list.length) {
-      return rows;
-    }
-
-    // Some requested IDs did not resolve by name — try an additional lookup by
-    // id for the remainder. The id column may be a non-text type (e.g. uuid)
-    // that rejects slug values and returns 400, so this is best-effort only.
-    const resolved = new Set(rows.map(row => row.name));
-    const missing = list.filter(id => !resolved.has(id));
-    try {
-      const { data: byId, error: idError } = await client
-        .from('forge_patterns')
-        .select(columns)
-        .in('id', missing);
-
-      if (!idError && byId) {
-        for (const row of byId as PatternRow[]) {
-          if (!rows.some(existing => existing.id === row.id)) {
-            rows.push(row);
-          }
-        }
+    if (direct.resolved.length === 0) {
+      try {
+        vector = await this.fetchByVector(query, VECTOR_FALLBACK_LIMIT);
+      } catch (err) {
+        console.error('[PatternRetriever] vector search failed:', err);
       }
-    } catch {
-      // Tolerate a 400 from an incompatible id column — name results stand.
     }
 
-    return rows;
+    console.log('[PatternRetriever] direct:', direct.resolved.length, direct.resolved.join(', '),
+      '| vector:', vector.length, vector.map((p) => p.name).join(', '));
+
+    return this.format(direct.resolved, vector.slice(0, VECTOR_FALLBACK_LIMIT));
   }
 
   /**
    * Vector source: embed the CLEAN user prompt and similarity-search via the
-   * existing /api/embed-and-search endpoint (threshold 0.3, unchanged).
+   * existing /api/embed-and-search endpoint (threshold 0.3).
    */
   private static async fetchByVector(query: string, limit: number): Promise<PatternRow[]> {
     if (!query || query.trim() === '') return [];
@@ -141,26 +74,28 @@ export class PatternRetriever {
     const data = (await response.json()) as { patterns?: PatternRow[] };
     return data.patterns ?? [];
   }
-
   /**
-   * Serializes merged patterns into the Architect/Implementer context format.
-   * Unchanged shape: truncates at the last complete pattern under 6000 chars.
+   * Bloques de patrones: primero los pedidos por el clasificador (código +
+   * sus 3 reglas), después el relleno por significado. Corta en el último
+   * patrón completo bajo MAX_PATTERN_CHARS.
    */
-  private static format(patterns: PatternRow[]): string {
+  private static format(directIds: string[], vector: PatternRow[]): string {
+    const blocks = [
+      ...directIds.flatMap((id) => {
+        const p = PATTERN_REGISTRY.get(id);
+        if (!p) return [];
+        const rules = p.rules.map((r, i) => `${i + 1}. ${r}`).join('\n');
+        return [`=== PATTERN: ${p.id} ===\n${p.triggerDescription}\n${p.codeContext}\nRULES:\n${rules}\n=== END PATTERN ===`];
+      }),
+      ...vector.map((p) => `=== PATTERN: ${p.name} (${p.category}) ===\n${p.description}\n${p.code_example}\n=== END PATTERN ===`),
+    ];
+
     let resultString = '';
-    for (const pattern of patterns) {
-      const block = `=== PATTERN: ${pattern.name} (${pattern.category}) ===\n${pattern.description}\n${pattern.code_example}\n=== END PATTERN ===`;
-
-      // If adding this block plus the separator (if resultString is not empty)
-      // exceeds 6000 chars, we truncate at the last complete pattern.
+    for (const block of blocks) {
       const separator = resultString.length > 0 ? '\n\n' : '';
-      if (resultString.length + separator.length + block.length > 6000) {
-        break;
-      }
-
+      if (resultString.length + separator.length + block.length > MAX_PATTERN_CHARS) break;
       resultString += separator + block;
     }
-
     return resultString;
   }
 }

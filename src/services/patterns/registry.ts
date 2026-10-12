@@ -432,10 +432,38 @@ export const PATTERN_DATA: InjectionPattern[] = [
   }
 ];
 
-export const PATTERN_REGISTRY: Map<string, InjectionPattern> = new Map(
-  PATTERN_DATA.map(pattern => [pattern.id, pattern])
+/**
+ * Bloqueados (2026-10-12, revisión contra 5 proyectos reales de Nebu): ni el
+ * clasificador los ve, ni se entregan, ni se copian a forge_patterns. Se
+ * reescriben en P4b; los retirados esperan a su capacidad (RAG → agentes de IA
+ * dentro de los sitios).
+ */
+export const BLOCKED_PATTERN_IDS: ReadonlySet<string> = new Set([
+  // Se reescriben: crean su propio cliente de Supabase (la plantilla lo
+  // prohíbe), rol sólo en pantalla, servidor Express inexistente o /api falsa.
+  'supabase-react-auth-context',
+  'saas-protected-dashboard-shell',
+  'react-context-rbac',
+  'supabase-entity-crm-pattern',
+  'supabase-tanstack-query-setup',
+  'supabase-realtime-subscription',
+  'supabase-ecommerce-subscription',
+  'stripe-checkout-webhook',
+  'serverless-ai-integration-flow',
+  // Retirados por ahora.
+  'shopify-storefront-cart-flow',
+  'supabase-pgvector-rag-storage',
+]);
+
+/** Los patrones en uso: la lista menos los bloqueados. */
+export const ACTIVE_PATTERNS: InjectionPattern[] = PATTERN_DATA.filter(
+  pattern => !BLOCKED_PATTERN_IDS.has(pattern.id)
 );
 
-export const PATTERN_SUMMARY: string = PATTERN_DATA
+export const PATTERN_REGISTRY: Map<string, InjectionPattern> = new Map(
+  ACTIVE_PATTERNS.map(pattern => [pattern.id, pattern])
+);
+
+export const PATTERN_SUMMARY: string = ACTIVE_PATTERNS
   .map(pattern => `[${pattern.id}]: ${pattern.triggerDescription}`)
   .join('\n');

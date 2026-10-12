@@ -1524,8 +1524,8 @@ export class AIOrchestrator {
     let patternContext = '';
     try {
       // Vector search uses the CLEAN user prompt only (no intent.type / domain /
-      // pattern IDs / prefixes). The classifier-requested pattern IDs are
-      // resolved separately by the retriever via a deterministic id/name lookup.
+      // pattern IDs / prefixes). The classifier-requested pattern IDs come from
+      // the same catalog the classifier sees (patterns/registry.ts, P4).
       patternContext = await PatternRetriever.retrieve(input, intent.requiredPatternIds ?? []);
       console.log('[AIOrchestrator] PatternRetriever result chars:', patternContext?.length ?? 0); // TODO: remove after RAG verification
       if (!patternContext || patternContext.length === 0) {
