@@ -17,11 +17,6 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 
 ## 2. Producto (lo que ve el usuario)
 
-- **"Modal que corre detrás" — HECHO, espera check (2026-10-12).** Cerrar el chat a mitad de un pedido
-  borraba la lista de pasos, el título y el eco del pedido (vivían dentro del modal, que se desmonta al
-  cerrarse). Ahora viven en el estudio (ChatLiveProgress en StudioEngine), como el historial y el plan
-  pendiente. Sospecha sin confirmar: el botón rojo se movía porque la tarjeta salía vacía y más chica.
-  Prueba: src/components/chat/ChatLiveProgress.test.tsx (falla con el código viejo).
 - **"Revisar" el plan — HECHO Y CONFIRMADO (2026-10-09, R1 de Samuel; texto de la ventana acortado).** El botón (antes "Editar el plan")
   abre el plan como texto editable; al enviar, la IA vuelve a planear con la versión del usuario y construye
   directo (src/utils/planEdit.js, marca [PLAN_EDITED] en el pedido). Sólo pregunta otra vez si el plan nuevo
@@ -204,8 +199,10 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 
 ## Hecho recientemente (una línea cada uno; el detalle está en git)
 
-- 2026-10-12: Modo Plan CONFIRMADO: "Proponme un plan…" da plan (3 pasos + botones), sin construir; fuera los
-  atajos viejos ("plan:", "build a…"). No se probaron a mano los mundos C (pregunta normal) ni D ("plan:").
+- 2026-10-12: cerrar el chat a mitad de un pedido ya no borra el progreso (vive en el estudio); el botón rojo
+  ya no se mueve. CONFIRMADO.
+- 2026-10-12: Modo Plan CONFIRMADO: "Proponme un plan…" da plan sin construir, y una pregunta normal sigue
+  siendo respuesta; fuera los atajos viejos ("plan:", "build a…"). Sólo el mundo D ("plan:") no se probó a mano.
 
 - 2026-10-08: nada corta un proceso a medias: todos los botones que cambian de pantalla avisan (busyRegistry),
   el navegador pregunta al cerrar, y botón "Descartar cambios" en Código.
