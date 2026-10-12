@@ -182,6 +182,9 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 - Pantallas que se veían oscuras dentro de modales claros (contenido de varias pestañas de Ajustes y las 4 de
   inicio de sesión). Probablemente ya resuelto con el sistema visual minimalista (5.5); confirmar a ojo.
 - G-3: el pase de contenido por la ruta de origen en renombrados no tiene prueba automática.
+- Pruebas de pantalla intermitentes (2026-10-12): una corrida de `npm test` dio "3 failed | 152 passed" justo
+  antes del commit edd8860; 6 corridas seguidas después dieron 155/155. No se capturaron los nombres. Si se
+  repite, guardar la salida completa.
 
 ---
 
