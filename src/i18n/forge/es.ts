@@ -328,6 +328,8 @@ export const es: Record<ForgeKey, string> = {
   'chat.card.ddl.showSql': 'Ver el SQL',
   'chat.card.security.tag': 'Revisión de seguridad',
   'chat.card.security.title': 'Wyrd corrigió un permiso abierto',
+  'chat.card.security.titleFix': 'Hay algo que arreglar antes de publicar',
+  'chat.card.security.fix': 'Arreglarlo (usa créditos)',
   'chat.card.security.hide': 'Ocultar qué cambió',
   'chat.card.security.show': 'Ver qué cambió',
   'chat.card.plan.intro_one': 'Esto es lo que Wyrd haría:',

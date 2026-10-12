@@ -48,10 +48,13 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
     curso" (sólo ✓ al final).
   - Nombre final de la migración: probablemente resuelto por el rediseño (la tarjeta del plan muestra frases,
     no archivos; la de la migración muestra el nombre real). Confirmar si se vuelve a ver.
-- **Aviso del guard de código en lenguaje simple:** hoy dice "mueve esto a una función de servidor", algo que un
-  usuario no técnico no sabe hacer. Decidir también si sus límites se quedan así: no recuerda pedidos
-  anteriores, no detecta imports con otro nombre (`supabase as sb`), y en los cambios rápidos sólo deja registro,
-  sin aviso en el chat.
+- **Aviso del guard de código en lenguaje simple — HECHO (2026-10-12), check manual aplazado** (Samuel: basta
+  con las pruebas automáticas; provocarlo gasta créditos). El aviso dice el riesgo en llano ("Tu sitio tiene
+  una clave secreta… cualquiera podría copiarla"), la tarjeta dice "Hay algo que arreglar antes de publicar"
+  (antes decía "Wyrd corrigió…" aunque este guard nunca corrige) y trae "Arreglarlo (usa créditos)", que manda
+  la instrucción técnica a la IA (clientCodeFixPrompt). El guard RLS, que sí corrige, conserva su título.
+  Si faltan pasos del plan, el botón primero los completa. Límites del guard que se QUEDAN así (decisión
+  2026-10-12): sin memoria de pedidos anteriores, sin alias de import, y en cambios rápidos sólo registro.
 - **Tutorial para desarrolladores** (en lenguaje llano, con mockup). Dos cosas obligatorias:
   - Decir claramente que el login y el panel de admin sólo se prueban en el sitio PUBLICADO, nunca en el editor.
   - Todo lo demás del panel debe poder recorrerse en el editor. Nunca dejar una sección en blanco por el login

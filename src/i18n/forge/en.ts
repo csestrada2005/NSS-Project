@@ -333,6 +333,8 @@ export const en = {
   'chat.card.ddl.showSql': 'See the SQL',
   'chat.card.security.tag': 'Security review',
   'chat.card.security.title': 'Wyrd fixed an open permission',
+  'chat.card.security.titleFix': 'Something to fix before publishing',
+  'chat.card.security.fix': 'Fix it (uses credits)',
   'chat.card.security.hide': 'Hide what changed',
   'chat.card.security.show': 'See what changed',
   'chat.card.plan.intro_one': "Here's what Wyrd would do:",

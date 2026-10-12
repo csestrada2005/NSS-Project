@@ -47,6 +47,7 @@ import {
   clientSecretTelemetry,
   clientRoleWriteTelemetry,
   clientCodeWarnings,
+  clientCodeFixPrompt,
 } from '../utils/clientCodeGuard.js';
 import { edgeFunctionSlug } from '../utils/edgeFunctionPath.js';
 import {
@@ -2641,7 +2642,9 @@ export class AIOrchestrator {
         steps,
         outcome: 'success',
         warning: warnings.length > 0 ? warnings.join(' ') : undefined,
-        suggestedAction,
+        // Botón "Arreglarlo" de la tarjeta de seguridad (2026-10-12). Si faltan
+        // pasos, primero se completan; el guard vuelve a correr y lo ofrece.
+        suggestedAction: suggestedAction ?? clientCodeFixPrompt(clientCodeVerdict.findings, getForgeLang()) ?? undefined,
         typeErrors: verifyResult.typeErrors ?? [],
       };
     } else {

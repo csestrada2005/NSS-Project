@@ -313,7 +313,19 @@ export function SeguridadCard({
   steps,
   completedCount,
   onOpenHistory,
-}: StepsProps & { warningText: string; filesCount: number; durationSeconds: number; onOpenHistory: () => void }) {
+  suggestedAction,
+  isLoading = false,
+  onSuggestedAction,
+}: StepsProps & {
+  warningText: string;
+  filesCount: number;
+  durationSeconds: number;
+  onOpenHistory: () => void;
+  /** Hay algo que Wyrd no arregló solo: botón "Arreglarlo" (2026-10-12). */
+  suggestedAction?: string;
+  isLoading?: boolean;
+  onSuggestedAction?: (action: string) => void;
+}) {
   // "Ver qué cambió" no tiene un visor de diff dedicado — expande el mismo
   // colapsable de pasos, que es lo más cercano que existe a "qué se tocó" sin
   // inventar una vista nueva fuera de alcance de esta sesión (sólo-UI).
@@ -323,10 +335,23 @@ export function SeguridadCard({
     <div className="fc-pieza fc-accion">
       <span className="fc-marcador">{t('chat.card.security.tag')}</span>
       <div className="fc-pieza-head">
-        <span className="fc-pieza-titulo">{t('chat.card.security.title')}</span>
+        <span className="fc-pieza-titulo">
+          {suggestedAction ? t('chat.card.security.titleFix') : t('chat.card.security.title')}
+        </span>
       </div>
       <p className="fc-accion-cuerpo">{warningText}</p>
       <div className="fc-accion-fila">
+        {suggestedAction && onSuggestedAction && (
+          <button
+            type="button"
+            className="fc-accion-btn"
+            disabled={isLoading}
+            onClick={() => onSuggestedAction(suggestedAction)}
+          >
+            {isLoading ? <LoadingSquares size={14} style={{ marginRight: 6 }} /> : null}
+            {t('chat.card.security.fix')}
+          </button>
+        )}
         <button type="button" className="fc-accion-btn fc-secundario" onClick={() => setDetailOpen(v => !v)}>
           {detailOpen ? t('chat.card.security.hide') : t('chat.card.security.show')}
         </button>

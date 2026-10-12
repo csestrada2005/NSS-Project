@@ -53,9 +53,9 @@ test('clientCodeWarnings en inglés: credencial escrita y escritura en tabla de 
   ];
   const en = clientCodeWarnings(findings, 'en');
   assert.equal(en.length, 2);
-  assert.match(en[0], /^Security guard: I found a credential \("STRIPE_SECRET_KEY"\) written directly in src\/pay\.ts/);
-  assert.match(en[1], /src\/Admin\.tsx writes directly \(update\) to "user_roles"/);
-  assert.match(clientCodeWarnings(findings)[0], /^Guard de seguridad/);
+  assert.match(en[0], /^Your site has a secret key \(STRIPE_SECRET_KEY\) written inside its code, in pay\.ts\./);
+  assert.match(en[1], /^Your site lets any visitor change the permissions table "user_roles" from their browser \(in Admin\.tsx\)/);
+  assert.match(clientCodeWarnings(findings)[0], /^Tu sitio tiene una clave secreta/);
 });
 
 test('buildTrimWarning en español, con los mismos números reales', () => {

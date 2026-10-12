@@ -5,6 +5,7 @@ import {
   clientSecretTelemetry,
   clientRoleWriteTelemetry,
   clientCodeWarnings,
+  clientCodeFixPrompt,
   CREDENTIAL_IDENTIFIER_NAMES,
 } from '../src/utils/clientCodeGuard.js';
 
@@ -279,19 +280,37 @@ test('clientRoleWriteTelemetry — cadena vacía sin hallazgos', () => {
 
 // --- Avisos --------------------------------------------------------------------
 
-test('clientCodeWarnings — un mensaje por hallazgo distinto, tono establecido, sin el valor del literal', () => {
+test('clientCodeWarnings — un mensaje por hallazgo distinto, en lenguaje llano (2026-10-12)', () => {
   const findings = [
+    { path: 'src/lib/stripe.ts', reason: 'hardcoded-credential', identifier: 'STRIPE_SECRET_KEY', table: null, method: null },
     { path: 'src/lib/stripe.ts', reason: 'hardcoded-credential', identifier: 'STRIPE_SECRET_KEY', table: null, method: null },
     { path: 'src/hooks/useAdmin.ts', reason: 'role-table-write', identifier: null, table: 'app_users', method: 'update' },
   ];
   const warnings = clientCodeWarnings(findings);
-  assert.equal(warnings.length, 2);
-  assert.match(warnings[0], /^Guard de seguridad: /);
-  assert.match(warnings[0], /STRIPE_SECRET_KEY/);
-  assert.match(warnings[0], /No la corregí automáticamente/);
-  assert.match(warnings[1], /^Guard de seguridad: /);
-  assert.match(warnings[1], /app_users/);
-  assert.match(warnings[1], /No lo corregí automáticamente/);
+  assert.deepEqual(warnings, [
+    'Tu sitio tiene una clave secreta (STRIPE_SECRET_KEY) escrita dentro de su código, en stripe.ts. ' +
+      'Cualquiera que visite la página podría copiarla y usarla.',
+    'Tu sitio deja que cualquier visitante cambie la tabla de permisos "app_users" desde su navegador ' +
+      '(en useAdmin.ts). Alguien podría darse permisos de administrador.',
+  ]);
+  // Sin jerga: el arreglo técnico va en el pedido del botón, no en el aviso.
+  for (const w of warnings) {
+    assert.ok(!/función de servidor|credencial|src\//.test(w), w);
+  }
+});
+
+test('clientCodeFixPrompt — una línea técnica por hallazgo; null sin hallazgos', () => {
+  const findings = [
+    { path: 'src/lib/stripe.ts', reason: 'hardcoded-credential', identifier: 'STRIPE_SECRET_KEY', table: null, method: null },
+    { path: 'src/hooks/useAdmin.ts', reason: 'role-table-write', identifier: null, table: 'app_users', method: 'update' },
+  ];
+  const prompt = clientCodeFixPrompt(findings);
+  assert.match(prompt, /^Arregla el aviso de seguridad:\n/);
+  assert.match(prompt, /- src\/lib\/stripe\.ts: la clave STRIPE_SECRET_KEY está escrita en el código\. Mueve la lógica que la usa a una función de servidor/);
+  assert.match(prompt, /No escribas el valor de la clave en ningún archivo\./);
+  assert.match(prompt, /- src\/hooks\/useAdmin\.ts: el navegador hace update en la tabla de permisos "app_users"/);
+  assert.match(clientCodeFixPrompt(findings, 'en'), /^Fix the security warning:\n/);
+  assert.equal(clientCodeFixPrompt([]), null);
 });
 
 // --- Regresión: nunca el valor del literal ---------------------------------
@@ -311,11 +330,13 @@ test('regresión — ningún finding, telemetría ni aviso contiene el VALOR de 
   const secretMark = clientSecretTelemetry(findings);
   const roleMark = clientRoleWriteTelemetry(findings);
   const warningsBlob = clientCodeWarnings(findings).join('\n');
+  const fixBlob = clientCodeFixPrompt(findings);
 
   assert.equal(findingsBlob.includes(SECRET_VALUE), false);
   assert.equal(secretMark.includes(SECRET_VALUE), false);
   assert.equal(roleMark.includes(SECRET_VALUE), false);
   assert.equal(warningsBlob.includes(SECRET_VALUE), false);
+  assert.equal(fixBlob.includes(SECRET_VALUE), false);
 });
 
 test('CREDENTIAL_IDENTIFIER_NAMES excluye deliberadamente genéricos y password', () => {

@@ -76,3 +76,10 @@ export function clientRoleWriteTelemetry(
  * guard never rewrites the offending file.
  */
 export function clientCodeWarnings(findings: Iterable<ClientCodeFinding>, lang?: 'es' | 'en'): string[];
+
+/**
+ * The request the security card's "Fix it" button sends to the AI: one
+ * technical line per distinct finding; null without findings. Never includes
+ * the literal's value.
+ */
+export function clientCodeFixPrompt(findings: Iterable<ClientCodeFinding>, lang?: 'es' | 'en'): string | null;

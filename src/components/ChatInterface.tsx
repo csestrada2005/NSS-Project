@@ -800,6 +800,9 @@ export function ChatInterface({
             ) : lastAssistant?.warning ? (
               <SeguridadCard
                 warningText={lastAssistant.warning}
+                suggestedAction={lastAssistant.suggestedAction}
+                isLoading={isLoading}
+                onSuggestedAction={action => sendToBuild(action)}
                 filesCount={lastAssistant.filesModifiedCount ?? 0}
                 durationSeconds={lastAssistant.durationSeconds ?? 0}
                 steps={lastAssistant.stepsSnapshot ?? []}

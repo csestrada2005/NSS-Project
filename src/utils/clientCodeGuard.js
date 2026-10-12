@@ -363,11 +363,9 @@ export function clientRoleWriteTelemetry(findings) {
 }
 
 /**
- * Los avisos en español, un mensaje por hallazgo distinto
+ * Los avisos para el usuario, un mensaje por hallazgo distinto
  * (path+identifier, o path+table+method), en orden determinista
- * (ordenados). Mismo tono ya establecido en `rlsPolicyWarnings`: "Guard de
- * seguridad: ... No la corregí automáticamente — ...". Nunca menciona el
- * valor del literal.
+ * (ordenados). Nunca menciona el valor del literal.
  *
  * `lang` elige el idioma (i18n de Wyrd, ítem 5.4); sin él, español.
  *
@@ -377,49 +375,78 @@ export function clientRoleWriteTelemetry(findings) {
  */
 export function clientCodeWarnings(findings, lang = 'es') {
   const en = lang === 'en';
-  const credentialKeys = new Set();
-  const roleWriteKeys = new Set();
+  const { credentials, roleWrites } = distinctFindings(findings);
+
+  // Lenguaje llano (2026-10-12): qué riesgo corre el sitio, sin "credencial"
+  // ni "función de servidor" y sólo el nombre del archivo. El arreglo lo
+  // ofrece el botón de la tarjeta (clientCodeFixPrompt).
+  const warnings = [];
+  for (const { path, identifier } of credentials) {
+    warnings.push(en
+      ? `Your site has a secret key (${identifier}) written inside its code, in ${fileName(path)}. ` +
+        `Anyone visiting the page could copy it and use it.`
+      : `Tu sitio tiene una clave secreta (${identifier}) escrita dentro de su código, en ${fileName(path)}. ` +
+        `Cualquiera que visite la página podría copiarla y usarla.`);
+  }
+  for (const { path, table } of roleWrites) {
+    warnings.push(en
+      ? `Your site lets any visitor change the permissions table "${table}" from their browser ` +
+        `(in ${fileName(path)}). Someone could give themselves admin access.`
+      : `Tu sitio deja que cualquier visitante cambie la tabla de permisos "${table}" desde su navegador ` +
+        `(en ${fileName(path)}). Alguien podría darse permisos de administrador.`);
+  }
+  return warnings;
+}
+
+/**
+ * El pedido que manda el botón "Arreglarlo" de la tarjeta de seguridad: la
+ * instrucción técnica para la IA, una línea por hallazgo. null sin hallazgos.
+ * Igual que los avisos, NUNCA lleva el valor del literal (ni lo conoce).
+ *
+ * @param {Iterable<{ path: string, reason: string, identifier: string | null, table: string | null, method: string | null }>} findings
+ * @param {'es' | 'en'} [lang]
+ * @returns {string | null}
+ */
+export function clientCodeFixPrompt(findings, lang = 'es') {
+  const en = lang === 'en';
+  const { credentials, roleWrites } = distinctFindings(findings);
+  const lines = [];
+  for (const { path, identifier } of credentials) {
+    lines.push(en
+      ? `- ${path}: the secret ${identifier} is written in the code. Move the logic that uses it to a server ` +
+        `function that reads ${identifier} from the project's secrets, and make the site call that function. ` +
+        `Do not write the key's value in any file.`
+      : `- ${path}: la clave ${identifier} está escrita en el código. Mueve la lógica que la usa a una función ` +
+        `de servidor que lea ${identifier} de los secretos del proyecto, y que el sitio llame a esa función. ` +
+        `No escribas el valor de la clave en ningún archivo.`);
+  }
+  for (const { path, table, method } of roleWrites) {
+    lines.push(en
+      ? `- ${path}: the browser does ${method} on the permissions table "${table}". Move that write to a server ` +
+        `function that checks the caller is an admin before changing it.`
+      : `- ${path}: el navegador hace ${method} en la tabla de permisos "${table}". Mueve esa escritura a una ` +
+        `función de servidor que compruebe que quien llama es administrador antes de cambiarla.`);
+  }
+  if (lines.length === 0) return null;
+  return (en ? 'Fix the security warning:\n' : 'Arregla el aviso de seguridad:\n') + lines.join('\n');
+}
+
+/** Hallazgos sin repetir, en orden estable. */
+function distinctFindings(findings) {
+  const credentials = new Map();
+  const roleWrites = new Map();
   for (const f of findings ?? []) {
     if (!f) continue;
     if (f.reason === 'hardcoded-credential' && f.path && f.identifier) {
-      credentialKeys.add(`${f.path}\u0000${f.identifier}`);
+      credentials.set(`${f.path}\u0000${f.identifier}`, { path: f.path, identifier: f.identifier });
     } else if (f.reason === 'role-table-write' && f.path && f.table && f.method) {
-      roleWriteKeys.add(`${f.path}\u0000${f.table}\u0000${f.method}`);
+      roleWrites.set(`${f.path}\u0000${f.table}\u0000${f.method}`, { path: f.path, table: f.table, method: f.method });
     }
   }
+  const sorted = (m) => [...m.keys()].sort().map((k) => m.get(k));
+  return { credentials: sorted(credentials), roleWrites: sorted(roleWrites) };
+}
 
-  const warnings = [];
-  for (const key of [...credentialKeys].sort()) {
-    const [path, identifier] = key.split('\u0000');
-    if (en) {
-      warnings.push(
-        `Security guard: I found a credential ("${identifier}") written directly in ` +
-        `${path}. Anyone who opens the browser console can see it. I did not fix it ` +
-        `automatically — move it to a server function and review the file before publishing.`
-      );
-      continue;
-    }
-    warnings.push(
-      `Guard de seguridad: encontré una credencial ("${identifier}") escrita directamente en ` +
-      `${path}. Cualquiera que abra la consola del navegador puede verla. No la corregí ` +
-      `automáticamente — muévela a una función de servidor y revisa el archivo antes de publicar.`
-    );
-  }
-  for (const key of [...roleWriteKeys].sort()) {
-    const [path, table, method] = key.split('\u0000');
-    if (en) {
-      warnings.push(
-        `Security guard: ${path} writes directly (${method}) to "${table}", a roles/permissions ` +
-        `table that this same change created. Any visitor could modify it from the browser ` +
-        `console. I did not fix it automatically — move this write to a server function.`
-      );
-      continue;
-    }
-    warnings.push(
-      `Guard de seguridad: ${path} escribe directamente (${method}) en "${table}", una tabla de ` +
-      `roles/permisos que este mismo cambio creó. Cualquier visitante podría modificarla desde la ` +
-      `consola del navegador. No lo corregí automáticamente — mueve esta escritura a una función de servidor.`
-    );
-  }
-  return warnings;
+function fileName(path) {
+  return path.split('/').pop() || path;
 }
