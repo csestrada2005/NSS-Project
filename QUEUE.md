@@ -20,11 +20,6 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 - **"Modal que corre detrás" (Samuel, 2026-10-09):** si se cierra el modal mientras trabaja, al volver ya no
   muestra todo lo que decía y el botón rojo animado se mueve de lugar. Debe seguir mostrando el progreso tal
   cual (el trabajo corre detrás). Pendiente de diseño.
-- **Modo Plan: pedir un plan da plan — HECHO, espera check (2026-10-09, P2 + L1 de Samuel).** "Proponme un
-  plan…" caía en el carril de preguntas (consola: question lane). Ahora el clasificador sabe que es modo Plan,
-  y un seguro sin IA (src/utils/planModeIntent.js) nunca trata como pregunta un mensaje que pide plan/propuesta.
-  Se quitaron los atajos viejos ("plan:", "build a…", "execute next step") que escribían PLAN.md o código
-  saltándose créditos, plan y aprobación.
 - **"Revisar" el plan — HECHO Y CONFIRMADO (2026-10-09, R1 de Samuel; texto de la ventana acortado).** El botón (antes "Editar el plan")
   abre el plan como texto editable; al enviar, la IA vuelve a planear con la versión del usuario y construye
   directo (src/utils/planEdit.js, marca [PLAN_EDITED] en el pedido). Sólo pregunta otra vez si el plan nuevo
@@ -107,6 +102,12 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 
 - **Protección contra regresiones:** comprobar que lo que funcionaba siga funcionando después de un cambio de la
   IA (hoy sólo se comprueba que compile).
+  - **Pruebas de funcionamiento "estilo Lovable" (Samuel, 2026-10-12):** Lovable escribe y corre scripts de
+    prueba contra el backend real del proyecto (en su máquina virtual). Sin máquina virtual, lo viable por pasos:
+    (a) recorrer el preview en el navegador (cada página carga, sin errores de consola, botones/formularios
+    responden); (b) probar la base del proyecto como visitante anónimo (¿el formulario puede insertar? ¿puede
+    leer lo que no debe?), sobre lo que ya hace el agente de seguridad; (c) lo completo llega con los sandboxes
+    del servidor (decisión permanente). Nunca correr pruebas con la llave service_role.
 - Agente de SEO del sitio publicado.
 - Agente de velocidad (ya hay base en Ajustes → Analíticas).
 
@@ -203,6 +204,9 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 - **Wyrd y Nebu Studio (CRM)** siguen separados.
 
 ## Hecho recientemente (una línea cada uno; el detalle está en git)
+
+- 2026-10-12: Modo Plan CONFIRMADO: "Proponme un plan…" da plan (3 pasos + botones), sin construir; fuera los
+  atajos viejos ("plan:", "build a…"). No se probaron a mano los mundos C (pregunta normal) ni D ("plan:").
 
 - 2026-10-08: nada corta un proceso a medias: todos los botones que cambian de pantalla avisan (busyRegistry),
   el navegador pregunta al cerrar, y botón "Descartar cambios" en Código.
