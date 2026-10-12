@@ -2405,6 +2405,7 @@ export function StudioEngine() {
                     awaitingInitialGeneration,
                   })}
                   title={t('studio.generating')}
+                  showPercent={false}
                   detail={
                     generationProgress
                       ? generationPlan

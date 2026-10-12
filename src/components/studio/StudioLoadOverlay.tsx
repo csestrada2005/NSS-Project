@@ -1,6 +1,6 @@
 import { useEffect, useState, type MutableRefObject, type ReactNode } from 'react';
 import { ColdStartOverlay } from './ColdStartOverlay';
-import NebuLoader from '../brand/NebuLoader';
+import { NebuFlyer } from '../brand/NebuFlyer';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 
@@ -24,12 +24,15 @@ export function StudioProgressOverlay({
   title,
   detail,
   progressRef,
+  showPercent = true,
   children,
 }: {
   band: [number, number];
   title: string;
   detail?: string;
   progressRef?: MutableRefObject<number>;
+  /** La generación no muestra % (2026-10-12): con tareas extra no puede ser honesto. */
+  showPercent?: boolean;
   children?: ReactNode;
 }) {
   const [lo, hi] = band;
@@ -51,14 +54,14 @@ export function StudioProgressOverlay({
 
   const pct = Math.round(progress * 100);
   return (
-    <ColdStartOverlay progress={progress}>
-      <NebuLoader size={160} delay={0} />
+    // Nebu volador grande sustituye al búho que se dibujaba (2026-10-12).
+    <ColdStartOverlay progress={progress} companion={<NebuFlyer size={120} />}>
       <div className="text-sm font-medium text-foreground">{title}</div>
       <div className="w-64 h-1 bg-[#2A2A2A] overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full bg-[#E8E8E8] transition-[width] duration-200 ease-out" style={{ width: `${progress * 100}%` }} />
       </div>
       <div className="text-xs text-muted-foreground font-mono max-w-[80%] truncate">
-        {detail ? `${detail} · ` : ''}{pct}%
+        {showPercent ? `${detail ? `${detail} · ` : ''}${pct}%` : detail}
       </div>
       {children}
     </ColdStartOverlay>

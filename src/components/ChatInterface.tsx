@@ -15,6 +15,7 @@ import { appendModeMark, parseModeMark, type ChatSendMode } from '@/utils/chatMo
 import type { ProgressLine } from './chat/progressSummary';
 import { Typebar } from './chat/Typebar';
 import { ProcessCard } from './chat/ProcessCard';
+import { NebuFlyer } from './brand/NebuFlyer';
 import { HistoryOverlay } from './chat/HistoryOverlay';
 import { CreditsBadge } from './chat/CreditsBadge';
 import {
@@ -680,6 +681,8 @@ export function ChatInterface({
   return (
     <div className="forge-chat" data-estado={estado}>
       <div className={`fc-modal-layer ${typebarHidden ? 'fc-hidden' : ''}`}>
+        {/* Nebu, el compañero de Wyrd (2026-10-12): vuela por el modal sin tapar clics. */}
+        <div className="fc-nebu-cielo"><NebuFlyer size={34} /></div>
         <div className="fc-stack">
           <CreditsBadge />
           {selectedElement && (

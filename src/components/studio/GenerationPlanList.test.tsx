@@ -16,15 +16,15 @@ describe('Plan en la pantalla de la primera generación', () => {
       .toBe('Actualizando la página de inicio');
   });
 
-  it('marca hecho, en curso y pendiente', () => {
+  it('sólo muestra el paso en curso, no la lista (2026-10-12)', () => {
     const { container } = render(<GenerationPlanList lines={['Uno', 'Dos', 'Tres']} current={1} />);
-    const items = [...container.querySelectorAll('li')].map(li => [li.textContent, li.dataset.status]);
-    expect(items).toEqual([['Uno', 'done'], ['Dos', 'current'], ['Tres', 'pending']]);
+    expect(container.textContent).toBe('Dos');
+    expect(container.querySelectorAll('li').length).toBe(0);
   });
 
-  it('al terminar (current = total) todo queda con ✓', () => {
+  it('al terminar (current = total) no muestra nada', () => {
     const { container } = render(<GenerationPlanList lines={['Uno', 'Dos']} current={2} />);
-    expect([...container.querySelectorAll('li')].map(li => li.dataset.status)).toEqual(['done', 'done']);
+    expect(container.textContent).toBe('');
   });
 
   it('avanza con el archivo del progreso y nunca retrocede', () => {

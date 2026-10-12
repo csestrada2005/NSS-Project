@@ -10,6 +10,8 @@ interface ColdStartOverlayProps {
    * existente, sin conteo de pasos que mostrar) → ninguna celda pre-encendida.
    */
   progress?: number;
+  /** Lo que vuela por toda la pantalla, por encima de la cuadrícula (Nebu, 2026-10-12). */
+  companion?: React.ReactNode;
 }
 
 const COLS = 14;
@@ -41,7 +43,7 @@ const LIGHT_ORDER: number[] = (() => {
  * StudioProgressOverlay). La reacción de cada celda al mouse (v2,
  * 2026-09-23) se quitó el 2026-09-27 a pedido de Samuel: "es demasiado".
  */
-export function ColdStartOverlay({ children, progress }: ColdStartOverlayProps) {
+export function ColdStartOverlay({ children, progress, companion }: ColdStartOverlayProps) {
   const litCount = progress !== undefined ? Math.round(Math.min(1, Math.max(0, progress)) * GRID_CELLS) : 0;
   const litSet = litCount > 0 ? new Set(LIGHT_ORDER.slice(0, litCount)) : null;
 
@@ -57,6 +59,7 @@ export function ColdStartOverlay({ children, progress }: ColdStartOverlayProps) 
         ))}
       </div>
       <div className="cso-content">{children}</div>
+      {companion && <div className="cso-cielo">{companion}</div>}
     </div>
   );
 }
