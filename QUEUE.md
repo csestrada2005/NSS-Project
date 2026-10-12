@@ -39,14 +39,6 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
   (rama `claude/keen-mccarthy-oknmc8`), y precisión al atribuir las imágenes (sección 10).
 - **Dictado por micrófono** en el chat (hoy "Próximamente").
 - **Plan más claro** (reencuadrado 2026-10-12):
-  - **Bloque 1 — los detalles sobreviven a recargar: HECHO, espera check.** Sólo se guardaba el texto de cada
-    respuesta; al recargar se perdían los pasos, el aviso de seguridad, "aún no se puede publicar" y las tarjetas
-    de cancelado/error. Ahora van en `forge_chat_messages.meta` (jsonb, migración aditiva
-    supabase/migrations/20240111000000_forge_chat_messages_meta.sql, la corre Samuel en la DB principal).
-    Sin la columna, se guarda y carga sólo el texto, como antes. Un plan esperando aprobación NO sobrevive a
-    recargar (recargar mata el turno; el navegador ya avisa).
-    Check de Samuel: todo OK salvo "Retomar desde aquí" tras recargar (sólo enfocaba la caja). Arreglado:
-    toma el pedido y su modo del historial (ResumeAfterReload.test.tsx). Espera check de ese botón.
   - **Bloque 2 — el plan en frases en la pantalla de carga de la primera generación** (hoy dice "Paso 3 de 7 ·
     src/components/Hero.tsx"). Diseño pendiente.
   - Nombre final de la migración: probablemente resuelto por el rediseño (la tarjeta del plan muestra frases,
@@ -213,6 +205,9 @@ Nada en curso. Elegir lo siguiente de las secciones 2–4.
 
 ## Hecho recientemente (una línea cada uno; el detalle está en git)
 
+- 2026-10-12: las tarjetas del chat (pasos, avisos, cancelado, error) sobreviven a recargar
+  (`forge_chat_messages.meta`, columna aplicada por Samuel) y "Retomar desde aquí" funciona tras recargar
+  (pedido y modo del historial). CONFIRMADO. Punto rojo de la barra subido 5px (sin check, pedido de Samuel).
 - 2026-10-12: cerrar el chat a mitad de un pedido ya no borra el progreso (vive en el estudio); el botón rojo
   ya no se mueve. CONFIRMADO.
 - 2026-10-12: Modo Plan CONFIRMADO: "Proponme un plan…" da plan sin construir, y una pregunta normal sigue
