@@ -38,6 +38,7 @@ import {
   ChevronLeft,
   Flame,
   Clock,
+  LayoutDashboard,
   UserPlus,
   X as XIcon,
 } from 'lucide-react';
@@ -2168,6 +2169,17 @@ export function StudioEngine() {
                     <ChevronLeft size={16} />
                     {t('dashboard.backToNebu')}
                   </button>
+                  {/* Atajo al Hub del proyecto (2026-10-13, Samuel): base de
+                      datos, dominios, ajustes y borrado, sin pasar por el dashboard. */}
+                  {projectId && !isReadOnly && (
+                    <button
+                      onClick={() => guardBusy(() => guardUnsaved(() => { setIsMenuPanelOpen(false); navigate(`/projects/${projectId}/hub`); }))}
+                      className="w-full flex items-center gap-3 px-5 py-3 text-sm text-foreground hover:bg-primary/10 hover:text-primary transition-colors"
+                    >
+                      <LayoutDashboard size={16} />
+                      {t('studio.menu.hub')}
+                    </button>
+                  )}
                   <button
                     onClick={() => guardBusy(() => { setIsMenuPanelOpen(false); setIsHistoryOpen(true); })}
                     className="w-full flex items-center gap-3 px-5 py-3 text-sm text-foreground hover:bg-primary/10 hover:text-primary transition-colors"

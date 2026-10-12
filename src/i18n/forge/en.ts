@@ -184,6 +184,7 @@ export const en = {
   'studio.runtime.error': 'Runtime error in the preview: {message} in {where}',
   'studio.runtime.fix': 'Fix with AI',
   'studio.menu.history': 'Version History',
+  'studio.menu.hub': 'Project hub',
   'studio.menu.export': 'Export Zip',
   'studio.menu.invite': 'Invite Collaborators',
   'studio.viewOnly': 'View only',

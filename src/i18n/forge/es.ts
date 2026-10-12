@@ -179,6 +179,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.runtime.error': 'Error de runtime en el preview: {message} en {where}',
   'studio.runtime.fix': 'Corregir con IA',
   'studio.menu.history': 'Historial de versiones',
+  'studio.menu.hub': 'Hub del proyecto',
   'studio.menu.export': 'Exportar ZIP',
   'studio.menu.invite': 'Invitar colaboradores',
   'studio.viewOnly': 'Sólo lectura',
