@@ -627,6 +627,7 @@ export const en = {
   'orch.restoredDeletes': 'I restored {files}: the plan deleted it but it was still in use.',
   'orch.fixedDuringVerify': 'I detected and fixed build errors during verification.',
   'orch.movedMigrations': "I moved {moves}: outside supabase/migrations/ the system didn't recognize it as a migration and couldn't offer to apply it from the chat.",
+  'orch.contractLeft': 'Part of the code uses data your database does not have (different table or field names). I tried to fix it myself and it is not fully fixed: it may fail once published. Ask me "check that the code uses the same names as the database".',
   'orch.misplacedSql': "{files} is outside supabase/migrations/, so I can't offer to apply it from the chat. Ask me to create it again and I'll write it in the right place.",
   'orch.partial': 'I built {done} of {total} steps. {failed} failed due to a temporary model overload. You can ask me to complete what is missing.',
 

@@ -7,6 +7,7 @@ import { projectDBService } from './ProjectDBService';
 import { ProjectMemoryService } from './ProjectMemoryService';
 import { PatternRetriever, type PatternSet } from './PatternRetriever';
 import { buildPatternRulesNote } from './patterns/planRules';
+import { contractTelemetry } from '../utils/columnContract';
 import { DesignContextService } from './DesignContextService';
 import { IntentClassifier, type Intent } from './IntentClassifier';
 import type { ProjectMemory } from './ProjectMemoryService';
@@ -2034,6 +2035,23 @@ export class AIOrchestrator {
     // Bucket 6 — segunda puerta: ¿quedaron errores de tipos (no publicable)?
     const typeCheckMark = typeCheckTelemetry(verifyResult.typeCheck, verifyResult.typeErrors?.length ?? 0);
 
+    // Contrato código ↔ base (2026-10-13, Fisio Norte): columnas o tablas que
+    // el código de ESTE pedido usa y las migraciones no crean → un intento de
+    // reparación. Va antes del diff-write, así lo que arregle se persiste solo.
+    let contractMark = '';
+    let contractLeft = 0;
+    if (verifyResult.success) {
+      const turnChanged = [...finalFiles].filter(([p, c]) => files.get(p) !== c).map(([p]) => p);
+      const contract = await Verifier.repairContract(
+        finalFiles, files, turnChanged, turnChanged.some((p) => isMigrationPath(p)), signal, designContext, blueprint
+      );
+      for (const [p, c] of contract.files) {
+        if (finalFiles.get(p) !== c) { finalFiles.set(p, c); this.notifyFileUpdate(p, c); }
+      }
+      contractMark = contractTelemetry(contract.before, contract.after);
+      contractLeft = contract.after;
+    }
+
     if (verifyResult.success) {
       // ----------------------------------------------------------------
       // PIEZA 2 — Diff-write: persistir TODO path cuyo contenido en el
@@ -2624,7 +2642,7 @@ export class AIOrchestrator {
             targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark +
             ddlMisplacedMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
             functionDeployFailedMark + rlsPolicyBlockedMark + rlsEnabledMark + rlsUnreadableMark +
-            clientSecretMark + clientRoleWriteMark + typeCheckMark,
+            clientSecretMark + clientRoleWriteMark + typeCheckMark + contractMark,
           intentType: intent.type,
           intentRisk: intent.risk,
           planSteps: steps,
@@ -2716,6 +2734,7 @@ export class AIOrchestrator {
       if (functionDeployWarning) {
         warnings.push(functionDeployWarning);
       }
+      if (contractLeft > 0) warnings.push(tr('orch.contractLeft'));
 
       return {
         modifiedFiles: persistedPaths,

@@ -1,0 +1,215 @@
+/**
+ * columnContract — ¿el código usa columnas que la base no tiene? (2026-10-13)
+ *
+ * Caso real (Fisio Norte 57d7d96a): la migración creó `appointments.status`
+ * y `contact_messages` sin `status`, pero el botón "Cancelar" escribía
+ * `.update({ estado: 'cancelada' })` y la función del formulario insertaba
+ * `status: 'pending'`. Compila, se ve bien en el editor, y publicado falla
+ * siempre. Ningún paso comparaba los nombres entre archivos.
+ *
+ * Sin modelo, sin red: las columnas salen de las migraciones del proyecto
+ * (CREATE TABLE, ALTER TABLE … ADD/RENAME COLUMN) y los usos, de las cadenas
+ * `.from('tabla')…` del código (insert/update/upsert con objeto literal,
+ * select('a, b') y filtros .eq('col', …)). Una tabla que ninguna migración
+ * crea (vistas, tablas previas) no se juzga. Los valores ('cancelada' vs
+ * 'cancelled') no se pueden ver sin IA: el arreglo los corrige de paso.
+ */
+
+const MIGRATION = /^supabase\/migrations\/.+\.sql$/;
+const CODE = /^(src|supabase\/functions)\/.+\.(tsx?|jsx?)$/;
+const NOT_COLUMNS = new Set(['constraint', 'primary', 'unique', 'check', 'foreign', 'exclude', 'like']);
+
+const norm = (raw) => {
+  let s = String(raw ?? '').trim();
+  s = s.split('.').pop().trim();
+  if (s.startsWith('"') && s.endsWith('"')) s = s.slice(1, -1);
+  return s.toLowerCase();
+};
+
+/** Cuerpo entre el `(` de `open` y su `)`, respetando anidados. */
+function parenBody(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) return { body: text.slice(open + 1, i), end: i };
+    }
+  }
+  return null;
+}
+
+/** Partes separadas por comas de nivel 0 (fuera de paréntesis, llaves, corchetes y comillas). */
+function splitTop(body) {
+  const out = [];
+  let depth = 0, quote = null, start = 0;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (quote) { if (ch === quote && body[i - 1] !== '\\') quote = null; continue; }
+    if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+    else if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) depth--;
+    else if (ch === ',' && depth === 0) { out.push(body.slice(start, i)); start = i + 1; }
+  }
+  out.push(body.slice(start));
+  return out.map((p) => p.trim()).filter(Boolean);
+}
+
+/** Sin comentarios SQL `--` (un comentario puede llevar comas o paréntesis). */
+const stripSqlComments = (sql) => sql.replace(/--[^\n]*/g, '');
+
+/**
+ * Columnas por tabla según TODAS las migraciones del proyecto.
+ * @param {Iterable<[string, string]>} files
+ * @returns {Map<string, { columns: Set<string>, migration: string }>}
+ */
+export function tableColumnsFromMigrations(files) {
+  const tables = new Map();
+  const ensure = (t, path) => {
+    if (!tables.has(t)) tables.set(t, { columns: new Set(), migration: path });
+    return tables.get(t);
+  };
+  const migrations = [...files].filter(([p, c]) => MIGRATION.test(p) && typeof c === 'string').sort(([a], [b]) => a.localeCompare(b));
+  for (const [path, raw] of migrations) {
+    const sql = stripSqlComments(raw);
+    const createRe = /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?("[^"]+"|[\w.]+)\s*\(/gi;
+    let m;
+    while ((m = createRe.exec(sql))) {
+      const block = parenBody(sql, m.index + m[0].length - 1);
+      if (!block) continue;
+      const entry = ensure(norm(m[1]), path);
+      for (const part of splitTop(block.body)) {
+        const first = part.split(/\s+/)[0];
+        if (!first || NOT_COLUMNS.has(first.toLowerCase())) continue;
+        entry.columns.add(norm(first));
+      }
+    }
+    const addRe = /\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?("[^"]+"|[\w.]+)\s+([\s\S]*?);/gi;
+    while ((m = addRe.exec(sql))) {
+      const table = norm(m[1]);
+      for (const a of m[2].matchAll(/\badd\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?("[^"]+"|\w+)/gi)) {
+        if (NOT_COLUMNS.has(a[1].toLowerCase())) continue;
+        ensure(table, path).columns.add(norm(a[1]));
+      }
+      for (const r of m[2].matchAll(/\brename\s+column\s+("[^"]+"|\w+)\s+to\s+("[^"]+"|\w+)/gi)) {
+        ensure(table, path).columns.add(norm(r[2]));
+      }
+    }
+  }
+  return tables;
+}
+
+/** Claves de nivel 0 de un objeto literal `{ a: 1, b, 'c': 2 }` (sin `...spread`). */
+function objectKeys(text, openBrace) {
+  let depth = 0;
+  for (let i = openBrace; i < text.length; i++) {
+    if (text[i] === '{') depth++;
+    else if (text[i] === '}' && --depth === 0) {
+      return splitTop(text.slice(openBrace + 1, i))
+        .filter((p) => !p.startsWith('...'))
+        .map((p) => /^(?:['"`]?)([A-Za-z_]\w*)(?:['"`]?)\s*(?::|$)/.exec(p)?.[1])
+        .filter(Boolean);
+    }
+  }
+  return [];
+}
+
+const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+
+/**
+ * Usos de columnas por tabla en un archivo de código.
+ * @returns {{ table: string, column: string, line: number }[]}
+ */
+export function columnUsesInCode(content) {
+  const uses = [];
+  const fromRe = /\.from\(\s*['"`]([\w.]+)['"`]\s*\)/g;
+  const starts = [...content.matchAll(fromRe)];
+  starts.forEach((m, k) => {
+    const table = norm(m[1]);
+    const begin = m.index + m[0].length;
+    let end = k + 1 < starts.length ? starts[k + 1].index : content.length;
+    const semi = content.indexOf(';', begin);
+    if (semi !== -1 && semi < end) end = semi;
+    end = Math.min(end, begin + 2000);
+    const chain = content.slice(begin, end);
+    const push = (column, at) => uses.push({ table, column: norm(column), line: lineOf(content, begin + at) });
+
+    for (const w of chain.matchAll(/\.(insert|update|upsert)\(\s*\[?\s*\{/g)) {
+      const brace = w.index + w[0].length - 1;
+      for (const key of objectKeys(chain, brace)) push(key, w.index);
+    }
+    for (const s of chain.matchAll(/\.select\(\s*(['"`])([^'"`]*)\1/g)) {
+      const list = s[2].replace(/\w+\s*!?\w*\s*\([^()]*\)/g, ''); // relaciones embebidas fuera
+      for (const item of list.split(',')) {
+        const col = item.trim().split(':').pop().split('::')[0].trim();
+        if (col && col !== '*' && /^\w+$/.test(col)) push(col, s.index);
+      }
+    }
+    for (const f of chain.matchAll(/\.(eq|neq|gt|gte|lt|lte|like|ilike|is|in|contains|order)\(\s*['"`](\w+)['"`]/g)) {
+      push(f[2], f.index);
+    }
+  });
+  return uses;
+}
+
+/**
+ * Columnas (y tablas) que el código usa y la base no tiene.
+ *
+ * - `onlyPaths`: sólo se juzgan esos archivos (los que cambió este pedido);
+ *   lo viejo del proyecto no se toca.
+ * - `checkUnknownTables`: una tabla que ninguna migración crea sólo cuenta
+ *   como error si este pedido trae migración (define el esquema). Sin eso,
+ *   una tabla creada fuera de las migraciones (Vertigo) sería un falso error.
+ *
+ * @param {Iterable<[string, string]>} files  mapa del proyecto (path → contenido)
+ * @param {{ onlyPaths?: Iterable<string>, checkUnknownTables?: boolean }} [opts]
+ * @returns {{ kind: 'column' | 'table', path: string, line: number, table: string, column: string | null, migration: string, known: string[] }[]}
+ */
+export function findColumnMismatches(files, opts = {}) {
+  const all = [...files];
+  const only = opts.onlyPaths ? new Set(opts.onlyPaths) : null;
+  const tables = tableColumnsFromMigrations(all);
+  const firstMigration = [...tables.values()][0]?.migration ?? '';
+  const out = [];
+  const seen = new Set();
+  for (const [path, content] of all) {
+    if (!CODE.test(path) || typeof content !== 'string') continue;
+    if (only && !only.has(path)) continue;
+    for (const u of columnUsesInCode(content)) {
+      const t = tables.get(u.table);
+      if (!t) {
+        if (!opts.checkUnknownTables || tables.size === 0) continue;
+        const key = `${path}:${u.table}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ kind: 'table', path, line: u.line, table: u.table, column: null, migration: firstMigration, known: [...tables.keys()] });
+        continue;
+      }
+      if (t.columns.has(u.column)) continue;
+      const key = `${path}:${u.table}:${u.column}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ kind: 'column', path, line: u.line, table: u.table, column: u.column, migration: t.migration, known: [...t.columns] });
+    }
+  }
+  return out;
+}
+
+/** Mensaje de "error" para el reparador (cita la migración entre comillas para que la adjunte). */
+export function contractErrorMessage(m) {
+  if (m.kind === 'table') {
+    return `${m.path}(${m.line},0): error CONTRACT: the code uses table "${m.table}", but no migration creates it. ` +
+      `The migrations (see '${m.migration}') create these tables: ${m.known.join(', ')}. Use the right one with ` +
+      'its exact column names and the exact values the migration expects (defaults, checks, policies).';
+  }
+  return `${m.path}(${m.line},0): error CONTRACT: the code uses column "${m.column}" on table "${m.table}", ` +
+    `but the migration '${m.migration}' creates ${m.table} with columns: ${m.known.join(', ')}. ` +
+    'Use exactly those column names, and the exact values the migration expects (defaults, checks, policies).';
+}
+
+/** Sufijo para forge_intent_log: antes→después de la reparación. '' si no hubo nada. */
+export function contractTelemetry(before, after) {
+  if (!before) return '';
+  return ` [CONTRACT:${before}->${after}]`;
+}

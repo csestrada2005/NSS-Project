@@ -15,6 +15,7 @@ import { planApostropheFix } from '../utils/apostropheFix';
 import { findDanglingRefs, syntheticDanglingErrors } from '../utils/danglingRefs';
 import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
+import { findColumnMismatches, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
@@ -54,6 +55,11 @@ const TYPE_REPAIR_LABEL =
   'TypeScript type error (the project must pass strict `tsc`: add the missing prop/field to the ' +
   'SOURCE component or type instead of deleting its usage; unused locals/parameters may be ' +
   'removed or prefixed with _)';
+
+/** Contrato código ↔ base (2026-10-13): corregir el CÓDIGO, no la migración. */
+const CONTRACT_REPAIR_LABEL =
+  'Database contract error (the code uses a column or table the migrations do not create: fix the CODE ' +
+  'to use the exact table, column names and values of the migration; do not rename things in the migration)';
 
 /** Devuelve el modelo de reparación adecuado para una etiqueta de clase. */
 function pickRepairModel(label: string): string {
@@ -460,6 +466,57 @@ export class Verifier {
    * fail-open: cualquier fallo que no sea una cancelación devuelve la entrada
    * intacta como 'unavailable'.
    */
+  /**
+   * Contrato código ↔ base (2026-10-13, Fisio Norte): si el código de este
+   * pedido usa columnas o tablas que las migraciones no crean, UN intento de
+   * reparación por el mismo camino que los errores de tipos (fixBatch, la
+   * migración va adjunta como referencia porque el mensaje la cita). Si el
+   * arreglo no compila, se descarta y queda lo de antes. Nunca lanza salvo
+   * abort.
+   */
+  static async repairContract(
+    files: Map<string, string>,
+    originalFiles: Map<string, string>,
+    changedPaths: string[],
+    turnHasMigration: boolean,
+    signal?: AbortSignal,
+    designContext: string = '',
+    blueprint: string = '',
+  ): Promise<{ files: Map<string, string>; before: number; after: number }> {
+    const opts = { onlyPaths: changedPaths, checkUnknownTables: turnHasMigration };
+    const mismatches = findColumnMismatches(files, opts);
+    if (mismatches.length === 0) return { files, before: 0, after: 0 };
+    console.warn('[Verifier] contrato código↔base:', mismatches.map((m) => `${m.path}:${m.table}.${m.column ?? '(tabla)'}`).join(', '));
+    try {
+      const details: CompileErrorDetail[] = mismatches.map((m) => ({
+        message: contractErrorMessage(m),
+        file: m.path,
+        line: m.line,
+        lineText: files.get(m.path)?.split('\n')[m.line - 1] ?? null,
+      }));
+      const batches = groupCompileErrors(details, (p) => files.get(p), {
+        classify: () => 'contract',
+        label: () => CONTRACT_REPAIR_LABEL,
+      });
+      let current = files;
+      for (const batch of batches) {
+        const fixed = await this.fixBatch(batch, current, originalFiles, signal, designContext, blueprint);
+        if (fixed) current = fixed;
+      }
+      if (current === files || !(await this.tryCompile(current, signal)).success) {
+        console.warn('[Verifier] contrato: la reparación no compiló o no cambió nada; se conserva lo anterior');
+        return { files, before: mismatches.length, after: mismatches.length };
+      }
+      const after = findColumnMismatches(current, opts).length;
+      console.log(`[Verifier] contrato reparado: ${mismatches.length} → ${after}`);
+      return { files: current, before: mismatches.length, after };
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      console.error('[Verifier] contrato: la reparación falló', e);
+      return { files, before: mismatches.length, after: mismatches.length };
+    }
+  }
+
   private static async typePhase(
     files: Map<string, string>,
     originalFiles: Map<string, string>,

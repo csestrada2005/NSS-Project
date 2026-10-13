@@ -65,9 +65,18 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   plan. El Architect no veía los patrones. Arreglo C (Samuel): A `c2ae89f` el Architect recibe las reglas de
   los nebu-* pedidos; B el guard RLS quita también las políticas UPDATE/DELETE/ALL que no son sólo de admin
   (`client-write-policy`, fuera storage.* y service_role), con aviso y marca `[CLIENT_WRITE_BLOCKED:…]`.
-  La columna `role` en profiles NO entró en el guard (sólo la regla del plan). **Check pendiente (una
-  generación con Fisio Norte):** el plan ya no dice UPDATE para pacientes y cancelar va por función; si aun
-  así sale, el guard la quita y avisa. STOP: política UPDATE del paciente en el SQL final.
+  Después (Samuel): avisos en llano con botón "Arreglarlo" también en la tarjeta de migración (`01c9275`,
+  rlsFixPrompt), columna de rol fuera de user_roles avisada con Arreglarlo (`d193230`) y contrato
+  código↔base con UNA reparación automática (columnContract.js + Verifier.repairContract, marca
+  `[CONTRACT:n->m]`, consola `[Verifier] contrato…`; en el código real de Fisio Norte detecta 5 fallos:
+  contact_messages.status, tabla citas, appointment_date/time, profiles.phone).
+  **Check pendiente — UNA generación de Fisio Norte en proyecto NUEVO, consola abierta y logs guardados:**
+  N1 el plan no ordena UPDATE de pacientes (si sale, aviso llano + Arreglarlo; STOP si queda en el SQL final);
+  N2 sin `role` en profiles o aviso + Arreglarlo (STOP: sale sin aviso); N3 si hubo nombres distintos, línea
+  `[Verifier] contrato reparado: n → 0` y el código final coincide con la migración (STOP: el formulario o
+  Cancelar usan columnas/tablas inexistentes); N4 al pulsar Arreglarlo la IA crea la función de cancelar y el
+  sitio la llama con rpc (STOP: vuelve a crear la política UPDATE). Si la IA acierta a la primera, N3/N4 son
+  "no medibles", no fallos.
 - (a) CUMPLE (Samuel: cambió de pestaña, nunca se cerró la sesión; la base se creó sin problema). (b) el aviso del búho SÍ salió; falta ver que
   no vuelve tras aplicar. (c) no se hizo. Búho (g): ajustado varias veces a petición de Samuel, última `eafac6b`
   (sin haz, generación 350 px).
@@ -205,6 +214,11 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   hechos.
 - Políticas duplicadas en `profiles` (DB principal): dos UPDATE y dos SELECT iguales. Borrarlas es DDL
   destructivo: exige la frase tecleada.
+
+- **"Ignorar" en Ajustes → Seguridad (idea de Samuel, 2026-10-13, como Lovable Cloud; bloque propio DESPUÉS
+  del check de Fisio Norte):** pestaña "Ignorados" con motivo opcional y deshacer; lo ignorado no vuelve a
+  avisar y el revisor de la generación no lo toca. NO es para cancelar citas (eso tiene arreglo: la función).
+  Decisión pendiente: ¿un aviso GRAVE (bloquea publicar) se puede ignorar? Recomendado: sí, con frase tecleada.
 
 ## 5. Agentes de revisión (sin empezar, diseño en frío propio)
 
