@@ -10,6 +10,7 @@ import { createClient } from '@supabase/supabase-js';
 import { compileFiles } from './server/compiler.js';
 import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations } from './server/unsplash.js';
 import { computeCreditsFromTokens } from './server/credits.js';
+import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from './server/projectRoles.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
 import { bootstrapProject, bootstrapProjectWithRetry } from './server/bootstrapProject.js';
 import { deleteProjectWithDatabase, refFromSupabaseUrl } from './server/projectDelete.js';
@@ -2757,6 +2758,81 @@ async function projectSecretsContext(projectId) {
   ]);
   return { ref: project?.supabase_project_ref ?? null, required: requiredSecretsFromFiles(fileRows ?? []) };
 }
+
+// ---------------------------------------------------------------------------
+// Pestaña "Roles" (2026-10-14, Samuel): usuarios y roles de la base DEL
+// PROYECTO, sin IA ni SQL. La lógica vive en server/projectRoles.js; aquí sólo
+// el dueño, la llave (nunca sale del servidor) y las respuestas.
+// ---------------------------------------------------------------------------
+async function projectRolesContext(req, res, projectId) {
+  if (!(await requireProjectOwnership(req, res, projectId))) return null;
+  if (!supabaseAdmin) { res.status(503).json({ error: 'Database not configured' }); return null; }
+  const { data: project } = await supabaseAdmin
+    .from('forge_projects')
+    .select('supabase_project_url, supabase_service_role_key_enc')
+    .eq('id', projectId)
+    .single();
+  if (!project?.supabase_project_url || !project?.supabase_service_role_key_enc) {
+    res.json({ status: 'no-db' });
+    return null;
+  }
+  const client = createClient(project.supabase_project_url, decryptAES256(project.supabase_service_role_key_enc), {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const run = async (sql) => {
+    const { data, error } = await client.rpc('exec_sql', { query: sql });
+    return error ? { ok: false, error: error.message || String(error) } : { ok: true, rows: Array.isArray(data) ? data : [] };
+  };
+  return { client, run };
+}
+
+app.get('/api/projects/:projectId/roles', async (req, res) => {
+  const { projectId } = req.params;
+  const ctx = await projectRolesContext(req, res, projectId);
+  if (!ctx) return;
+  try {
+    const state = await readRolesState(ctx.run);
+    if (state.status === 'error') console.warn(`[roles] ${projectId} · no se pudo leer:`, state.error);
+    res.json(state.status === 'error' ? { status: 'error' } : state);
+  } catch (err) {
+    console.error(`[roles] ${projectId} · error:`, err?.message ?? err);
+    res.json({ status: 'error' });
+  }
+});
+
+app.post('/api/projects/:projectId/roles/users', async (req, res) => {
+  const { projectId } = req.params;
+  const ctx = await projectRolesContext(req, res, projectId);
+  if (!ctx) return;
+  const state = await readRolesState(ctx.run);
+  const result = await createProjectUser(ctx.client, state, req.body ?? {});
+  if (!result.ok) {
+    console.warn(`[roles] ${projectId} · alta rechazada: ${result.error}${result.detail ? ` (${result.detail})` : ''}`);
+    return res.status(400).json(result);
+  }
+  console.log(`[roles] ${projectId} · usuario creado rol=${req.body?.role} fichas=${(req.body?.fichas ?? []).join(',') || '-'}`);
+  res.json(result);
+});
+
+app.put('/api/projects/:projectId/roles/users/:userId', async (req, res) => {
+  const { projectId, userId } = req.params;
+  const ctx = await projectRolesContext(req, res, projectId);
+  if (!ctx) return;
+  const state = await readRolesState(ctx.run);
+  const result = await setUserRole(ctx.client, state, { userId, role: req.body?.role, assign: req.body?.assign === true });
+  if (!result.ok) return res.status(400).json(result);
+  res.json(result);
+});
+
+app.delete('/api/projects/:projectId/roles/users/:userId', async (req, res) => {
+  const { projectId, userId } = req.params;
+  const ctx = await projectRolesContext(req, res, projectId);
+  if (!ctx) return;
+  const result = await deleteProjectUser(ctx.client, { userId, confirmEmail: req.body?.confirmEmail });
+  if (!result.ok) return res.status(400).json(result);
+  console.log(`[roles] ${projectId} · usuario borrado`);
+  res.json(result);
+});
 
 app.get('/api/projects/:projectId/secrets', async (req, res) => {
   const { projectId } = req.params;

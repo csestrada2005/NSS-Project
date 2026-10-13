@@ -115,7 +115,18 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
      Victor: el contador de Downloads de la app en Unsplash mayor que 0.
   Pendientes viejos del mismo tema: reserva de imagen del hero, guard anti-duplicado y créditos en el footer
   (rama `claude/keen-mccarthy-oknmc8`), y precisión al atribuir las imágenes (sección 10).
-- **Pestaña "Roles" (Samuel, 2026-10-13, sin diseño — PRÓXIMO bloque de producto):** Ajustes → Base de datos →
+- **Pestaña "Roles" — HECHA 2026-10-14, sin check.** Ajustes → Base de datos → Roles (server/projectRoles.js +
+  4 endpoints `/api/projects/:id/roles…` con requireProjectOwnership; RolesPanel.tsx). Decisiones de Samuel:
+  contraseña la escribe el dueño; ficha enlazada automática (tablas con UNA fila por usuario que apuntan a
+  auth.users; pregunta sólo obligatorios que no sabe rellenar; admin sólo crea perfiles); NO crea tipos de rol
+  (mensaje: primero con la IA). Borrar exige teclear el correo (también lo comprueba el servidor). Si falla la
+  ficha, se deshace la cuenta. **Mundos (Fisio Norte `9ff6c2da`, migración aplicada):** R1 la pestaña muestra
+  admin y patient y la lista vacía (STOP: no los ve o error); R2 crear tu correo como admin → en el sitio
+  PUBLICADO entras a /admin (STOP: no deja entrar o te manda al panel de paciente); R3 crear un paciente (ficha
+  `clientes` marcada) → entra y ve su panel sin error (STOP: "sin ficha" o error); R4 cambiar/quitar rol y borrar
+  se reflejan al recargar, borrar pide el correo (STOP: borra sin confirmar); R5 en un proyecto sin base o sin
+  roles, mensaje explicativo (STOP: error o en blanco). Log de Render: `[roles] <id> · usuario creado rol=…`.
+- **(Diseño original de Roles, Samuel 2026-10-13):** Ajustes → Base de datos →
   "Roles". Muestra los roles que tiene la base del proyecto (user_roles / app_role) y botones sencillos para crear
   usuarios con su rol, sin IA ni SQL. Debe crear también la ficha enlazada cuando el rol la necesita (Fisio
   Norte: paciente = cuenta + fila en `clientes` con `user_id`; sin eso nadie entra al panel). Resuelve el **primer admin**: hoy nadie puede crearlo (la función de alta

@@ -6,6 +6,7 @@ import type { FileSystemTree } from '@webcontainer/api';
 import { SchemaViewer } from './db/SchemaViewer';
 import { SQLEditor } from './db/SQLEditor';
 import { SecretsPanel } from './db/SecretsPanel';
+import { RolesPanel } from './db/RolesPanel';
 import { DatabaseOverview } from './db/DatabaseOverview';
 import { EdgeFunctionsPanel } from './db/EdgeFunctionsPanel';
 import { LogsViewer } from './db/LogsViewer';
@@ -39,7 +40,7 @@ interface SettingsModalProps {
 }
 
 export type MainTab = 'secrets' | 'github' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics';
-type DbSubTab = 'overview' | 'schema' | 'sql' | 'secrets' | 'edge-functions' | 'logs' | 'usage';
+type DbSubTab = 'overview' | 'schema' | 'sql' | 'roles' | 'secrets' | 'edge-functions' | 'logs' | 'usage';
 
 // Panel Cloud (bucket 5, ítem 1): overview/edge-functions/logs/usage/users
 // existían como componentes hechos pero nunca montados aquí. edge-functions/
@@ -49,6 +50,8 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'overview', label: 'hub.tab.overview' },
   { id: 'schema', label: 'hub.db.schema' },
   { id: 'sql', label: 'hub.db.sql' },
+  // Pestaña Roles (2026-10-14): usuarios y roles sin IA ni SQL.
+  { id: 'roles', label: 'settings.db.roles' },
   { id: 'secrets', label: 'settings.tab.secrets' },
   { id: 'edge-functions', label: 'settings.db.edgeFunctions' },
   { id: 'logs', label: 'settings.db.logs' },
@@ -274,6 +277,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                 {dbSubTab === 'overview' && <DatabaseOverview projectId={projectId} />}
                 {dbSubTab === 'schema' && <SchemaViewer projectId={projectId} />}
                 {dbSubTab === 'sql' && <SQLEditor projectId={projectId} />}
+                {dbSubTab === 'roles' && <RolesPanel projectId={projectId} />}
                 {dbSubTab === 'secrets' && <SecretsPanel projectId={projectId} />}
                 {dbSubTab === 'edge-functions' && <EdgeFunctionsPanel projectId={projectId} files={files} />}
                 {dbSubTab === 'logs' && <LogsViewer projectId={projectId} />}

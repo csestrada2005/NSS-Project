@@ -64,6 +64,32 @@ export interface ProjectSecret {
   usedBy: string[];
 }
 
+/** Pestaña "Roles" (server/projectRoles.js). */
+export interface ProjectFichaTable {
+  table: string;
+  linkColumn: string;
+  profile: boolean;
+  /** Obligatorios que Wyrd no sabe rellenar: el formulario los pregunta. */
+  ask: { name: string; type: string }[];
+}
+export type ProjectRolesState =
+  | { status: 'no-db' | 'no-roles' | 'error' }
+  | {
+      status: 'ready';
+      roles: string[];
+      users: { id: string; email: string; createdAt: string; roles: string[] }[];
+      fichas: ProjectFichaTable[];
+    };
+export interface NewProjectUser {
+  email: string;
+  password: string;
+  role: string;
+  name?: string;
+  phone?: string;
+  fichas: string[];
+  extra?: Record<string, Record<string, string>>;
+}
+
 export interface ProjectSecretsResult {
   /** ready | none (sin base: no hay servidor) | unavailable | error */
   server: 'ready' | 'none' | 'unavailable' | 'error';
@@ -557,6 +583,43 @@ class PlatformService {
     const response = await fetch(`/api/projects/${projectId}/secrets/${encodeURIComponent(name)}`, { method: 'DELETE', headers });
     this.handleAuthError(response);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  }
+
+  /** Pestaña "Roles" (2026-10-14): roles, usuarios y fichas de la base del proyecto. */
+  async getProjectRoles(projectId: string): Promise<ProjectRolesState> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/roles`, { headers });
+    this.handleAuthError(response);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }
+
+  async createProjectUser(projectId: string, input: NewProjectUser): Promise<void> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/roles/users`, { method: 'POST', headers, body: JSON.stringify(input) });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.detail || body?.error || `HTTP ${response.status}`), { code: body?.error });
+  }
+
+  async setProjectUserRole(projectId: string, userId: string, role: string, assign: boolean): Promise<void> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/roles/users/${encodeURIComponent(userId)}`, {
+      method: 'PUT', headers, body: JSON.stringify({ role, assign }),
+    });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.detail || body?.error || `HTTP ${response.status}`), { code: body?.error });
+  }
+
+  async deleteProjectUser(projectId: string, userId: string, confirmEmail: string): Promise<void> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/roles/users/${encodeURIComponent(userId)}`, {
+      method: 'DELETE', headers, body: JSON.stringify({ confirmEmail }),
+    });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.detail || body?.error || `HTTP ${response.status}`), { code: body?.error });
   }
 
   /** Agente de seguridad (S1): chequeo con reglas fijas contra la base real y el código. */
