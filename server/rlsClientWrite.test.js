@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  evaluateRlsPolicies, removeDangerousPolicies, rlsPolicyWarnings, clientWritePolicyTelemetry,
+  evaluateRlsPolicies, removeDangerousPolicies, rlsPolicyWarnings, clientWritePolicyTelemetry, rlsFixPrompt,
 } from '../src/utils/rlsPolicyGuard.js';
 
 // 2026-10-13 — Fisio Norte 57d7d96a: el plan ordenó "patients SELECT/UPDATE
@@ -80,7 +80,18 @@ test('aviso en llano y marca del log', () => {
   const v = run(FISIO);
   const warnings = rlsPolicyWarnings(v.findings, 'es');
   assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /UPDATE sobre appointments/);
-  assert.match(warnings[0], /función de servidor/);
+  assert.match(warnings[0], /"appointments"/);
+  assert.match(warnings[0], /pídemelo con tus palabras/);
+  assert.doesNotMatch(warnings[0], /función de servidor|SECURITY DEFINER|policy|política/i);
   assert.equal(clientWritePolicyTelemetry(v.findings), ' [CLIENT_WRITE_BLOCKED:appointments:patients update own appointments]');
+});
+
+test('"Arreglarlo": instrucción oculta para la IA (función, rpc, no recrear la política)', () => {
+  const prompt = rlsFixPrompt(run(FISIO).findings, 'es');
+  assert.match(prompt, /^Arregla el aviso de seguridad:/);
+  assert.match(prompt, /appointments/);
+  assert.match(prompt, /SECURITY DEFINER/);
+  assert.match(prompt, /supabase\.rpc/);
+  assert.match(prompt, /No la vuelvas a crear/);
+  assert.equal(rlsFixPrompt([], 'es'), null);
 });

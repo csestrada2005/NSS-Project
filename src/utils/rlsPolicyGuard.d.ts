@@ -109,6 +109,12 @@ export function addMissingRls(
  * ` [RLS_POLICY_BLOCKED:table:policy,...]` suffix for forge_intent_log; ''
  * when empty. Only `reason: 'public-write-policy'` findings feed this mark.
  */
+/** Hidden instruction for the "Arreglarlo" button, or null when nothing to fix. 2026-10-13. */
+export function rlsFixPrompt(
+  findings: Iterable<{ table: string | null; command: string | null; reason: string }>,
+  lang?: 'es' | 'en',
+): string | null;
+
 /** ` [CLIENT_WRITE_BLOCKED:tabla:política,…]` or ''. 2026-10-13. */
 export function clientWritePolicyTelemetry(
   findings: Iterable<{ table: string | null; policy: string | null; reason: string }>,

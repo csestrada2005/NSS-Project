@@ -891,6 +891,43 @@ export function clientWritePolicyTelemetry(findings) {
 }
 
 /**
+ * Instrucción técnica para el botón "Arreglarlo" (2026-10-13): el usuario
+ * no la ve; viaja como pedido a la IA. Sin hallazgos que arreglar, null.
+ *
+ * @param {Iterable<{ table: string | null, command: string | null, reason: string }>} findings
+ * @param {'es' | 'en'} [lang]
+ * @returns {string | null}
+ */
+export function rlsFixPrompt(findings, lang = 'es') {
+  const en = lang === 'en';
+  const lines = [];
+  const seen = new Set();
+  for (const f of findings ?? []) {
+    if (!f || typeof f.table !== 'string' || f.table.length === 0) continue;
+    const key = `${f.reason}:${f.table}`;
+    if (seen.has(key)) continue;
+    if (f.reason === 'client-write-policy') {
+      seen.add(key);
+      lines.push(en
+        ? `- ${f.table}: a non-admin ${f.command ?? 'UPDATE'} policy was removed from the pending migration. ` +
+          `Do not add it back. If the site lets users act on their own rows of ${f.table} (e.g. cancel), add to ` +
+          'the pending migration a SECURITY DEFINER function (set search_path = public) that checks the row ' +
+          'belongs to auth.uid() and its current status, and changes only the allowed column to the allowed ' +
+          'value; grant execute to authenticated. Make the site call it with supabase.rpc instead of ' +
+          '.update()/.delete(), using the exact column names and values of the migration.'
+        : `- ${f.table}: se quitó de la migración pendiente una política ${f.command ?? 'UPDATE'} para usuarios ` +
+          `que no son admin. No la vuelvas a crear. Si el sitio deja que los usuarios actúen sobre sus filas de ` +
+          `${f.table} (p. ej. cancelar), añade a la migración pendiente una función SECURITY DEFINER (set ` +
+          'search_path = public) que compruebe que la fila es de auth.uid() y su estado actual, y cambie sólo ' +
+          'la columna permitida al valor permitido; grant execute a authenticated. Que el sitio la llame con ' +
+          'supabase.rpc en vez de .update()/.delete(), con los nombres exactos de columnas y valores de la migración.');
+    }
+  }
+  if (lines.length === 0) return null;
+  return (en ? 'Fix the security warning:\n' : 'Arregla el aviso de seguridad:\n') + lines.join('\n');
+}
+
+/**
  * Sufijo de telemetría para forge_intent_log de BLOQUE 1-TER: mismo
  * mecanismo exacto que `rlsPolicyBlockedTelemetry` y `planRepairedTelemetry`
  * — espacio delante, contenido entre corchetes, tablas ordenadas y
@@ -999,13 +1036,10 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
   const perTable = new Map(); // table -> { ops: Set<string>, missingRls: boolean, roleTable: boolean }
   const unreadablePaths = [];
   const clientOrder = [];
-  const clientOps = new Map(); // table -> Set<string>
   for (const f of findings ?? []) {
     if (!f) continue;
     if (f.reason === 'client-write-policy') {
-      if (typeof f.table !== 'string' || f.table.length === 0) continue;
-      if (!clientOps.has(f.table)) { clientOps.set(f.table, new Set()); clientOrder.push(f.table); }
-      if (typeof f.command === 'string') clientOps.get(f.table).add(f.command);
+      if (typeof f.table === 'string' && f.table.length > 0 && !clientOrder.includes(f.table)) clientOrder.push(f.table);
       continue;
     }
     if (f.reason === 'unparseable') {
@@ -1113,17 +1147,16 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
   );
 
   // 2026-10-13: escritura de cliente eliminada (regla Nebu: acciones por función).
+  // Lenguaje llano (Samuel, 2026-10-13): el usuario no sabe qué es una
+  // "función de servidor"; se le ofrece el botón o pedirlo con sus palabras.
   const clientWarnings = clientOrder.map((table) => {
-    const ops = [...clientOps.get(table)].sort().join(', ');
     return en
-      ? `Security guard: the generated migration was corrected. A ${ops} policy on ${table} let logged-in ` +
-        'users (not only admins) change or delete rows, including fields they should not touch. I removed it ' +
-        'before proposing the migration. If a client must cancel or change something, do it with a server ' +
-        'function that only changes that.'
-      : `Guard de seguridad: se corrigió la migración generada. Una política de ${ops} sobre ${table} dejaba ` +
-        'que usuarios con sesión (no sólo admins) cambiaran o borraran filas, incluidos datos que no les ' +
-        'tocan. La eliminé antes de proponer la migración. Si un cliente debe cancelar o cambiar algo, hazlo ' +
-        'con una función de servidor que sólo cambie eso.';
+      ? `I removed a permission that let your site's users (not only admins) change or delete ANY data of ` +
+        `their own rows in "${table}" — for example the date or the service. If they should be able to do ` +
+        'something specific, like cancelling, press "Fix it" or just ask me in your own words.'
+      : `Quité un permiso que dejaba a los usuarios de tu sitio (no sólo a los admins) cambiar o borrar ` +
+        `CUALQUIER dato de sus propias filas en "${table}" — por ejemplo la fecha o el servicio. Si deben ` +
+        'poder hacer algo concreto, como cancelar, pulsa "Arreglarlo" o pídemelo con tus palabras.';
   });
 
   return [...tableWarnings, ...clientWarnings, ...unreadableWarnings];

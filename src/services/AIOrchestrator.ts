@@ -47,6 +47,7 @@ import {
   addMissingRls,
   rlsPolicyBlockedTelemetry,
   clientWritePolicyTelemetry,
+  rlsFixPrompt,
   rlsEnabledTelemetry,
   rlsUnreadableTelemetry,
   rlsPolicyWarnings,
@@ -2726,7 +2727,11 @@ export class AIOrchestrator {
         warning: warnings.length > 0 ? warnings.join(' ') : undefined,
         // Botón "Arreglarlo" de la tarjeta de seguridad (2026-10-12). Si faltan
         // pasos, primero se completan; el guard vuelve a correr y lo ofrece.
-        suggestedAction: suggestedAction ?? clientCodeFixPrompt(clientCodeVerdict.findings, getForgeLang()) ?? undefined,
+        // 2026-10-13: también el arreglo de la migración (escritura de cliente).
+        suggestedAction: suggestedAction ?? ([
+          clientCodeFixPrompt(clientCodeVerdict.findings, getForgeLang()),
+          rlsFixPrompt(rlsVerdict.findings, getForgeLang()),
+        ].filter(Boolean).join('\n\n') || undefined),
         typeErrors: verifyResult.typeErrors ?? [],
       };
     } else {

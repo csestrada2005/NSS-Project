@@ -768,6 +768,8 @@ export function ChatInterface({
               <DDLCard
                 bodyText={proposalMessage ? stripDdlMarks(proposalMessage.content) : ''}
                 warning={proposalMessage?.warning}
+                suggestedAction={proposalMessage?.suggestedAction}
+                onSuggestedAction={action => sendToBuild(action)}
                 proposal={olderPendingProposal}
                 projectId={projectId}
                 isReadOnly={isReadOnly}
@@ -827,6 +829,8 @@ export function ChatInterface({
               <DDLCard
                 bodyText={proposalMessage ? stripDdlMarks(proposalMessage.content) : ''}
                 warning={proposalMessage?.warning}
+                suggestedAction={proposalMessage?.suggestedAction}
+                onSuggestedAction={action => sendToBuild(action)}
                 proposal={executableProposal}
                 projectId={projectId}
                 isReadOnly={isReadOnly}

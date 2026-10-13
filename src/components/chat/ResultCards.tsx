@@ -225,9 +225,14 @@ export function DDLCard({
   extraActions,
   hideHistory,
   warning,
+  suggestedAction,
+  onSuggestedAction,
 }: StepsProps & {
   /** Aviso del turno (p. ej. la guardia de datos personales): visible aquí, no sólo en el historial. */
   warning?: string;
+  /** "Arreglarlo" del aviso (2026-10-13): arregla la migración ANTES de aplicarla. */
+  suggestedAction?: string;
+  onSuggestedAction?: (action: string) => void;
   /** "No aplicar" (último pedido) u Ocultar / Descartar (Revisar de un turno anterior). */
   extraActions?: React.ReactNode;
   /** En "Revisar" el historial no cabe en la fila: se quita. */
@@ -260,6 +265,16 @@ export function DDLCard({
         </p>
       )}
       <div className="fc-accion-fila">
+        {warning && suggestedAction && onSuggestedAction && (
+          <button
+            type="button"
+            className="fc-accion-btn"
+            disabled={isReadOnly || isLoading}
+            onClick={() => onSuggestedAction(suggestedAction)}
+          >
+            {t('chat.card.security.fix')}
+          </button>
+        )}
         <DDLApprovalButton
           proposal={proposal}
           projectId={projectId}
