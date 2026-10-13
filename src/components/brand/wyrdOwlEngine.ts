@@ -282,7 +282,8 @@ export function buildWyrdOwl(colors: Partial<OwlColors> = {}): OwlParts {
   makeGlyph("round", (sd, cen) => {
     const ring = slab(circlePts(cen[0], 80, 8.5, 14), cen, 0.02, 0, eyeMat);
     const pc = sideP(sd, [82.5, 82.5]);
-    const pupil = slab(circlePts(pc[0], pc[1], 3.4, 10), cen, 0.02, 0, whiteMat);
+    // Pupila roja (Samuel, 2026-10-13): con blanco "parecía que te acosa".
+    const pupil = slab(circlePts(pc[0], pc[1], 3.4, 10), cen, 0.02, 0, eyeMat);
     pupil.position.z = 0.014;
     return [ring, pupil];
   });
@@ -761,9 +762,11 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
         s.gw[g] = damp(s.gw[g], g === glyph ? 1 : 0, 16, dt);
         const { group, pivots } = p.glyphs[g];
         group.visible = s.gw[g] > 0.02;
-        group.scale.y = Math.max(0.001, s.gw[g]);
+        // El cambio de ojos se hace sobre el centro de cada ojo (pivote), no
+        // sobre el grupo: su origen es el cuello y los ojos "bajaban".
+        group.scale.y = 1;
         const b = BLINKABLE.includes(g) ? blink : 1;
-        pivots.forEach((pv) => (pv.scale.y = Math.max(0.05, s.eyeS * b)));
+        pivots.forEach((pv) => (pv.scale.y = Math.max(0.001, s.gw[g]) * Math.max(0.05, s.eyeS * b)));
       }
       s.beakV = damp(s.beakV, beakV, 22, dt);
       p.beak.position.y = p.base.beakY - 0.05 * s.beakV;
@@ -804,7 +807,8 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
 
       /* Efectos */
       const F = s.fx;
-      const holoW = F.holo * (1 - s.perch);
+      // Posado también se ve el recuadro con renglones (más chico, frente al pecho).
+      const holoW = F.holo * (1 - 0.35 * s.perch);
       p.fx.holo.visible = holoW > 0.02;
       p.fx.beam.visible = F.holo > 0.05;
       if (p.fx.holo.visible) {
@@ -835,7 +839,7 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
         p.fx.beam.position.copy(v3a).add(v3b).multiplyScalar(0.5);
         p.fx.beam.quaternion.setFromUnitVectors(up, dir.normalize());
         p.fx.beam.scale.set(F.holo, len, F.holo);
-        p.fx.beamMat.opacity = 0.07 * F.holo * (0.7 + 0.3 * Math.sin(t * 6));
+        p.fx.beamMat.opacity = 0.2 * F.holo * (0.7 + 0.3 * Math.sin(t * 6));
       }
       p.fx.rings.forEach((r, i) => {
         r.visible = F.rings > 0.02;
@@ -1156,7 +1160,10 @@ export class WyrdOwlPerch {
     this.inner = document.createElement("div");
     Object.assign(this.inner.style, {
       width: "100%", height: "100%",
-      transition: "opacity .22s ease, transform .28s cubic-bezier(.3,1.3,.5,1)",
+      // Mismo ritmo que el desvanecido del chat (.75s ease, 8px): aparece y se va con él.
+      transition: "opacity .75s ease, transform .75s ease",
+      opacity: "0",
+      transform: "translateY(8px)",
       transformOrigin: "50% 85%",
     });
     this.el.appendChild(this.inner);
@@ -1186,10 +1193,15 @@ export class WyrdOwlPerch {
 
   setVisible(visible: boolean) {
     this.visible = visible;
-    this.inner.style.opacity = visible ? "1" : "0";
-    this.inner.style.transform = visible ? "none" : "translateY(14px) scale(.85)";
+    // Un cuadro de espera: al montarse visible, el navegador debe pintar antes
+    // la opacidad 0 para que haya fundido de entrada.
+    requestAnimationFrame(() => {
+      if (this.visible !== visible) return;
+      this.inner.style.opacity = visible ? "1" : "0";
+      this.inner.style.transform = visible ? "none" : "translateY(8px)";
+    });
     if (visible) this.scene.setActive(true);
-    else window.setTimeout(() => { if (!this.visible) this.scene.setActive(false); }, 300);
+    else window.setTimeout(() => { if (!this.visible) this.scene.setActive(false); }, 800);
   }
 
   pulse(kind: OwlPulse) {

@@ -44,6 +44,7 @@ import { progressHeadline } from '../utils/progressHeadline.js';
 import { actionVerb, planStepText, progressLabel } from './chat/planStepText';
 import { useWyrdOwl, type OwlPhase } from './brand/useWyrdOwl';
 import { WyrdOwlPerch } from './brand/WyrdOwlLazy';
+import { useIsPresent } from 'framer-motion';
 
 // Re-exportados desde ./chat/types — ver ese archivo para el porqué (evita un
 // ciclo de módulos con las tarjetas, que también necesitan estos tipos). El
@@ -160,7 +161,7 @@ export function ChatInterface({
 
   const [owlPhase, setOwlPhase] = useState<'reading' | 'speaking' | 'flying'>('reading');
   // Reacción del búho a la tarjeta final (2026-10-13, Samuel): Resumen →
-  // éxito ~1.3 s y luego habla; Error/Seguridad → error 3 s; Cancelado → nada.
+  // éxito ~2.5 s y luego habla; Error/Seguridad → error 3 s; Cancelado → nada.
   const [owlReaction, setOwlReaction] = useState<'success' | 'speaking' | 'error' | null>(null);
   const owlWasLoading = useRef(isLoading);
   useEffect(() => {
@@ -707,12 +708,14 @@ export function ChatInterface({
   useEffect(() => {
     if (!owlReaction) return;
     const next = owlReaction === 'success' ? 'speaking' : null;
-    const ms = owlReaction === 'success' ? 1300 : owlReaction === 'error' ? 3000 : 2500;
+    const ms = owlReaction === 'success' ? 2500 : owlReaction === 'error' ? 3000 : 2500;
     const id = window.setTimeout(() => setOwlReaction(next), ms);
     return () => window.clearTimeout(id);
   }, [owlReaction]);
   const owlActivity: OwlPhase = isLoading ? owlPhase : owlReaction ?? 'idle';
   const owl = useWyrdOwl(owlActivity);
+  // Al cerrar el chat (AnimatePresence) el búho se desvanece CON él.
+  const chatPresent = useIsPresent();
   const onOwlType = owl.onType;
 
   // Ancla: la tarjeta de turno (último hijo de la pila) o, sin tarjeta, la barra.
@@ -941,7 +944,7 @@ export function ChatInterface({
         state={owl.state}
         anchor={owlAnchor}
         align={owlAnchor && owlAnchor.classList.contains('typebar') ? 'center' : 'left'}
-        visible={!typebarHidden && !historyOpen}
+        visible={chatPresent && !typebarHidden && !historyOpen}
         size={150}
         zIndex={75}
       />

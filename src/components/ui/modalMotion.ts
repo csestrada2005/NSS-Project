@@ -34,16 +34,14 @@ export const modalPanelMotion = {
 };
 
 /**
- * CommandModal (Chat/Visual/Code/Navigate) — sale desde abajo, casi tan
- * grande como el preview, con salida animada (AnimatePresence, ya envuelto
- * en StudioEngine desde el bloque anterior). Además de deslizar en Y, nace
- * chico (`scale` bajo, origen abajo-centro) y crece hasta su tamaño final
- * en vez de sólo entrar de golpe a tamaño completo.
+ * CommandModal (el chat) — 2026-10-13 (Samuel): una sola animación, la misma
+ * del "peek" de Ctrl+Espacio (.fc-modal-layer.fc-hidden en forgeChat.css:
+ * opacidad + 8px, .75s ease). Antes salía de abajo creciendo; el búho 3D,
+ * agarrado a la tarjeta, lo tomaba por un salto y volaba.
  */
-export const bottomSheetMotion = {
-  initial: { opacity: 0, y: '40%', scale: 0.55 },
-  animate: { opacity: 1, y: 0, scale: 1 },
-  exit: { opacity: 0, y: '40%', scale: 0.55 },
-  transition: { duration: 0.45, ease: EASE },
-  style: { transformOrigin: 'bottom center' },
+export const chatFadeMotion = {
+  initial: { opacity: 0, y: 8 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: 8 },
+  transition: { duration: 0.75, ease: [0.25, 0.1, 0.25, 1] as Transition['ease'] },
 };

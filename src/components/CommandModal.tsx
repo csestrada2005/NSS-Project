@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { modalBackdropMotion, bottomSheetMotion } from "@/components/ui/modalMotion";
+import { modalBackdropMotion, chatFadeMotion } from "@/components/ui/modalMotion";
 
 // CommandModal ya sólo es el chat (2026-09-21: se quitó Terminal, que era la
 // última otra pestaña — ver QUEUE.md ítem 12). Visual/Código/Navegar se
@@ -32,7 +32,7 @@ export const CommandModal = ({ children }: CommandModalProps) => {
       />
       <div className="fixed z-[70] inset-x-4 bottom-4 h-[88vh] max-h-[920px] pointer-events-none">
       <motion.div
-        {...bottomSheetMotion}
+        {...chatFadeMotion}
         className="h-full rounded-2xl flex flex-col overflow-hidden border-0 bg-transparent shadow-none"
       >
         <div className="flex-1 overflow-hidden relative flex flex-col bg-transparent">
