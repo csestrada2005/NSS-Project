@@ -1,0 +1,44 @@
+/**
+ * configStepGuard — el plan no toca archivos de configuración que nadie pidió
+ * (2026-10-13, Calidad de la IA, bloque 3). Sin modelo, sin red.
+ *
+ * La regla del Architect ("Do not modify package.json, vite.config.ts…") ya
+ * existía y la IA tocó package.json igual. Una regla en un prompt es una
+ * petición, no una garantía (mismo razonamiento que planGuard.js).
+ *
+ * - package.json: siempre fuera. La auditoría de dependencias del orquestador
+ *   lo mantiene sola con lo que el código importa; un paso de la IA sobra.
+ * - vite.config.* y tsconfig*.json: fuera salvo que el pedido del usuario
+ *   nombre ese archivo o la configuración del build.
+ *
+ * Los `requires_steps` que apuntaban a un paso quitado se limpian.
+ */
+
+const VITE_TS = /^(vite\.config\.(ts|js|mjs)|tsconfig(\.[\w-]+)?\.json)$/;
+const ASKED_FOR_CONFIG = /(vite|tsconfig|typescript config|build config|configuraci[oó]n del build)/i;
+
+/**
+ * @param {{ order: number, file_path: string, requires_steps: number[] }[]} steps
+ * @param {string} userRequest
+ * @returns {{ steps: any[], dropped: string[] }}
+ */
+export function dropConfigSteps(steps, userRequest = '') {
+  const asked = ASKED_FOR_CONFIG.test(String(userRequest ?? ''));
+  const dropped = [];
+  const droppedOrders = new Set();
+  const kept = [];
+  for (const s of steps ?? []) {
+    const p = String(s.file_path ?? '').trim().replace(/^\.?\//, '');
+    if (p === 'package.json' || (VITE_TS.test(p) && !asked)) {
+      dropped.push(p);
+      droppedOrders.add(s.order);
+      continue;
+    }
+    kept.push(s);
+  }
+  if (dropped.length === 0) return { steps: kept, dropped };
+  return {
+    steps: kept.map((s) => ({ ...s, requires_steps: (s.requires_steps ?? []).filter((o) => !droppedOrders.has(o)) })),
+    dropped,
+  };
+}

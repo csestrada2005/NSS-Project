@@ -8,6 +8,7 @@ import type { Intent } from './IntentClassifier';
 // ---------------------------------------------------------------------------
 
 import { salvageSteps } from '../utils/planSalvage.js';
+import { dropConfigSteps } from '../utils/configStepGuard.js';
 import { getForgeLang } from '../i18n/forge/lang';
 
 export interface BuildStep {
@@ -133,6 +134,10 @@ summary: string (ONE short plain-language sentence, max ~12 words, telling a non
 PLANNING RULES — follow these exactly:
 
 There is NO step limit: plan EVERY file the request needs, one step per file — every page, every section, every data file, every function and migration. A file that another step imports (a page App.tsx routes to, a section Index.tsx renders) MUST have its own step; nothing is written that no step claims. Do not add files nobody asked for: the plan is complete, not padded.
+SCOPE RULE — build what was asked, not what a typical site has:
+- Plan the pages and sections the USER REQUEST (or a document it attaches) names, plus what they need to work (data files, routes, layout, login, migrations). Nothing else.
+- Testimonials, reviews, stats/counters, gallery, team, pricing, FAQ, newsletter, blog and partner-logo sections are NEVER added on your own initiative: they need real facts (real clients, real numbers, real photos) the user has not given, and inventing them publishes fake content. Plan one only when the request asks for it.
+- A vague request ("a website for my dental clinic") gets the minimal complete site: hero, what the business offers, about, contact — plus any page or panel the request names.
 Minimum 1 step. Never return an empty array.
 One step = one file. Never put two different file paths in one step.
 Each visual section of a page gets its OWN component file in src/components/sections/ (HeroSection.tsx, PricingSection.tsx, ContactSection.tsx...). NEVER bundle multiple sections into a single file (no 'LandingSections', 'MainSections', or similar catch-all files). One section = one file = one plan step. A section component should stay under ~200 lines; if it grows beyond that, split subcomponents into the same folder.
@@ -301,7 +306,14 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
           };
         });
 
-      return { steps: filteredAndMappedSteps, truncated, deletionTargets };
+      // Candado (2026-10-13): package.json lo mantiene la auditoría de
+      // dependencias; vite/tsconfig sólo si el usuario los nombró.
+      const { steps: guardedSteps, dropped } = dropConfigSteps(filteredAndMappedSteps, prompt);
+      if (dropped.length > 0) {
+        console.warn(`[Architect] pasos de configuración quitados (nadie los pidió): ${dropped.join(', ')}`);
+      }
+
+      return { steps: guardedSteps, truncated, deletionTargets };
     } catch (e) {
       console.error('[Architect] Failed to plan:', e);
       return { steps: [], truncated: false, deletionTargets: [] };
