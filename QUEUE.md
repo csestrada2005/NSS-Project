@@ -85,7 +85,10 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   define `cliente_de(_user_id uuid)` → cancelar fallará siempre (403). El revisor de contrato no mira
   parámetros de funciones. Además: `cancel-appointment` recibió nebu-public-form-safe (EDGE_FORM casa
   "appointment"; sin daño esta vez) y ningún flujo crea la cuenta + ficha `clientes` del paciente (→ Roles).
-  Propuesto: contrato también para `.rpc()` + afinar EDGE_FORM (cancel/update/approve… no son formulario).
+  HECHO (Samuel, A+B, sin check en vivo): el contrato mira también `.rpc('fn', { args })` contra los
+  parámetros de las funciones de las migraciones (en el código real detecta `cliente_de.p_user_id` y nada
+  más); y en el reparto, las funciones de acción (cancel/update/approve/reschedul…) reciben
+  nebu-client-owned-rows, y el alta de usuarios sólo llega a funciones de usuarios/roles/admin.
 - (a) CUMPLE (Samuel: cambió de pestaña, nunca se cerró la sesión; la base se creó sin problema). (b) el aviso del búho SÍ salió; falta ver que
   no vuelve tras aplicar. (c) no se hizo. Búho (g): ajustado varias veces a petición de Samuel, última `eafac6b`
   (sin haz, generación 350 px).
