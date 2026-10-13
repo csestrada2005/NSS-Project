@@ -74,3 +74,17 @@ test('el pedido calcula el total en el servidor con precios de la base', () => {
   assert.match(p.codeContext, /from\('products'\)\.select\('id, precio, activo'\)/);
   assert.doesNotMatch(p.codeContext, /parsed\.data\.(total|price|precio)/);
 });
+
+// 2026-10-13: en la clínica, "patient updates own pending appointments" dejaba
+// al paciente cambiar el estado y la fecha. RLS no limita columnas.
+test('ningún patrón da UPDATE/DELETE a clientes; sus acciones van por función', () => {
+  for (const p of patterns) {
+    const policies = p.codeContext.match(/create policy "[^"]*"[^;]*;/g) ?? [];
+    for (const pol of policies) {
+      if (/has_role\(auth\.uid\(\), 'admin'\)/.test(pol)) continue;
+      assert.doesNotMatch(pol, /for (update|delete|all)\b/, `${p.id}: ${pol.slice(0, 60)}`);
+    }
+  }
+  const owned = patterns.find((p) => p.id === 'nebu-client-owned-rows');
+  assert.match(owned.codeContext, /security definer[\s\S]*cliente_de\(auth\.uid\(\)\) and estado = 'pendiente'/);
+});
