@@ -942,7 +942,7 @@ export function ChatInterface({
         anchor={owlAnchor}
         align={owlAnchor && owlAnchor.classList.contains('typebar') ? 'center' : 'left'}
         visible={!typebarHidden && !historyOpen}
-        size={180}
+        size={150}
         zIndex={75}
       />
 

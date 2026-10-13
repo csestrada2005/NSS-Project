@@ -2430,7 +2430,7 @@ export function StudioEngine() {
                   // esperando la primera vista previa.
                   loader={
                     <WyrdOwl
-                      size={180}
+                      size={260}
                       title="Wyrd"
                       state={!isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
                     />

@@ -31,7 +31,7 @@ como fixture.
   la tarjeta; W4 en los pasos aletea sobre la tarjeta y al terminar se posa; W5 Resumen: brinco ~1.3 s → habla
   → reposo; W6 Error/Seguridad: ojos X + glitch 3 s; W7 Cancelado: reposo; W8 60 s quieto: Zzz, despierta al
   teclear; W9 Ctrl+Espacio / cerrar chat / abrir Historial: se esconde. También en la pantalla de generación
-  (180 px) y en "Tienes algo pendiente". STOP: detrás de las tarjetas, dos búhos, flotando con el chat cerrado,
+  (260 px) y en "Tienes algo pendiente". STOP: detrás de las tarjetas, dos búhos, flotando con el chat cerrado,
   despegado al hacer scroll/redimensionar, chat lento al abrir, errores de WebGL en consola.
 - (a) **Sesión que se renueva sola** (`e16847c`): una generación larga, aunque se cambie de pestaña, no
   termina en "login expired". Mundo A: ningún 401, o `sesión caducada (401): renuevo y repito` y sigue.
@@ -295,7 +295,7 @@ como fixture.
   sólo admin) sólo lista: borrar huérfanas es decisión humana, en Supabase.
 - **Búho de Wyrd = la imagen de Wyrd; desde 2026-10-13 sólo 3D** (modelo de Samuel, `three`, carga diferida;
   el 2D se borró). En el chat vive posado: centro de la barra sin tarjeta, esquina IZQUIERDA de la tarjeta de
-  turno; **vuela sólo dentro del chat**, entre la barra y la tarjeta. Estados: escucha, lee, vuela (construye),
+  turno (150 px; 260 px en la pantalla de generación, 120 px en el aviso); **vuela sólo dentro del chat**, entre la barra y la tarjeta. Estados: escucha, lee, vuela (construye),
   éxito ~1.3 s con el Resumen → habla, error 3 s con Error/Seguridad, Cancelado = reposo, dormido a los 60 s.
   También en la pantalla de generación y en "Tienes algo pendiente". Sin WebGL no hay búho (no queda 2D). Las
   demás cargas (abrir proyecto, login, dashboard) siguen con el búho de líneas.
