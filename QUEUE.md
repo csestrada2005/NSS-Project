@@ -77,6 +77,15 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   Cancelar usan columnas/tablas inexistentes); N4 al pulsar Arreglarlo la IA crea la función de cancelar y el
   sitio la llama con rpc (STOP: vuelve a crear la política UPDATE). Si la IA acierta a la primera, N3/N4 son
   "no medibles", no fallos.
+  **Resultado (Fisio Norte NUEVO `9ff6c2da-c317-4d15-b3aa-398c3a12f836`, 2026-10-13, código en
+  nebu-referencias/fisio-norte):** N1 CUMPLE (plan con función `cancel-appointment`, SQL sin UPDATE/DELETE del
+  paciente, sin aviso del guard); N2 CUMPLE (rol sólo en user_roles); N3 CUMPLE en tablas/columnas (0
+  diferencias, por eso sin línea `[Verifier] contrato`; la reparación automática sigue sin probarse en vivo);
+  N4 no medible. **STOP nuevo:** `cancel-appointment` llama `.rpc('cliente_de', { p_user_id })` pero el SQL
+  define `cliente_de(_user_id uuid)` → cancelar fallará siempre (403). El revisor de contrato no mira
+  parámetros de funciones. Además: `cancel-appointment` recibió nebu-public-form-safe (EDGE_FORM casa
+  "appointment"; sin daño esta vez) y ningún flujo crea la cuenta + ficha `clientes` del paciente (→ Roles).
+  Propuesto: contrato también para `.rpc()` + afinar EDGE_FORM (cancel/update/approve… no son formulario).
 - (a) CUMPLE (Samuel: cambió de pestaña, nunca se cerró la sesión; la base se creó sin problema). (b) el aviso del búho SÍ salió; falta ver que
   no vuelve tras aplicar. (c) no se hizo. Búho (g): ajustado varias veces a petición de Samuel, última `eafac6b`
   (sin haz, generación 350 px).
@@ -105,7 +114,8 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   (rama `claude/keen-mccarthy-oknmc8`), y precisión al atribuir las imágenes (sección 10).
 - **Pestaña "Roles" (Samuel, 2026-10-13, sin diseño — PRÓXIMO bloque de producto):** Ajustes → Base de datos →
   "Roles". Muestra los roles que tiene la base del proyecto (user_roles / app_role) y botones sencillos para crear
-  usuarios con su rol, sin IA ni SQL. Resuelve el **primer admin**: hoy nadie puede crearlo (la función de alta
+  usuarios con su rol, sin IA ni SQL. Debe crear también la ficha enlazada cuando el rol la necesita (Fisio
+  Norte: paciente = cuenta + fila en `clientes` con `user_id`; sin eso nadie entra al panel). Resuelve el **primer admin**: hoy nadie puede crearlo (la función de alta
   exige que quien llama ya sea admin). Lo hace Wyrd desde el servidor, igual en todos los proyectos; sirve aunque
   el sitio no tenga "Registrarse". Opciones descartadas: correo del dueño en la receta (depende de la IA) y "el
   primero que lo reclame" (un desconocido podría quedarse el panel).
