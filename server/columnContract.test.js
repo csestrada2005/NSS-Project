@@ -72,3 +72,35 @@ test('marca del log', () => {
   assert.equal(contractTelemetry(0, 0), '');
   assert.equal(contractTelemetry(5, 0), ' [CONTRACT:5->0]');
 });
+
+// 2026-10-13 — Fisio Norte 9ff6c2da: `.rpc('cliente_de', { p_user_id })` contra
+// `cliente_de(_user_id uuid)`. Supabase casa los argumentos por NOMBRE: cancelar
+// fallaba siempre con 403 aunque el paciente existiera.
+const RPC_FILES = new Map([
+  ['supabase/migrations/20261013154427_fisio_norte_schema.sql', `
+create table public.citas (id bigint primary key, cliente_id bigint, estado text);
+create or replace function public.has_role(_user_id uuid, _role public.app_role)
+returns boolean language sql stable security definer set search_path = public
+as $$ select true $$;
+-- comentario con paréntesis (a, b) que no es función
+create or replace function public.cliente_de(_user_id uuid)
+returns bigint language sql stable security definer set search_path = public
+as $$ select 1::bigint $$;`],
+  ['supabase/functions/cancel-appointment/index.ts', `
+    const { data } = await supabaseAdmin
+      .rpc('cliente_de', { p_user_id: uid });
+    const { data: ok } = await supabase.rpc('has_role', { _user_id: uid, _role: 'admin' });
+    const { data: x } = await supabase.rpc('cancelar_cita', { _id: id });`],
+]);
+
+test('rpc: argumento con nombre distinto al parámetro → error; los correctos no', () => {
+  const m = findColumnMismatches(RPC_FILES, { checkUnknownTables: false });
+  assert.deepEqual(m.map((x) => `${x.kind}:${x.table}.${x.column}`), ['param:cliente_de.p_user_id']);
+  assert.match(contractErrorMessage(m[0]), /cliente_de\(_user_id\)/);
+  assert.match(contractErrorMessage(m[0]), /by NAME/);
+});
+
+test('rpc: función que ninguna migración crea sólo cuenta si el pedido trae migración', () => {
+  const m = findColumnMismatches(RPC_FILES, { checkUnknownTables: true });
+  assert.deepEqual(m.map((x) => `${x.kind}:${x.table}`).sort(), ['function:cancelar_cita', 'param:cliente_de']);
+});

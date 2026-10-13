@@ -100,6 +100,48 @@ export function tableColumnsFromMigrations(files) {
   return tables;
 }
 
+/**
+ * Funciones de la base según las migraciones: nombre → parámetros con nombre
+ * (2026-10-13, Fisio Norte: el código llamaba `.rpc('cliente_de', { p_user_id })`
+ * y la función es `cliente_de(_user_id uuid)`; cancelar fallaba siempre).
+ * @param {Iterable<[string, string]>} files
+ * @returns {Map<string, { params: Set<string>, migration: string }>}
+ */
+export function sqlFunctionsFromMigrations(files) {
+  const fns = new Map();
+  const migrations = [...files].filter(([p, c]) => MIGRATION.test(p) && typeof c === 'string').sort(([a], [b]) => a.localeCompare(b));
+  for (const [path, raw] of migrations) {
+    const sql = stripSqlComments(raw);
+    const re = /\bcreate\s+(?:or\s+replace\s+)?function\s+("[^"]+"|[\w.]+)\s*\(/gi;
+    let m;
+    while ((m = re.exec(sql))) {
+      const block = parenBody(sql, m.index + m[0].length - 1);
+      if (!block) continue;
+      const params = new Set();
+      for (const part of splitTop(block.body)) {
+        const words = part.replace(/\bdefault\b[\s\S]*$/i, '').trim().split(/\s+/);
+        if (/^(in|out|inout|variadic)$/i.test(words[0] ?? '')) words.shift();
+        if (words.length >= 2) params.add(norm(words[0]));
+      }
+      fns.set(norm(m[1]), { params, migration: path });
+    }
+  }
+  return fns;
+}
+
+/**
+ * Llamadas `.rpc('fn', { args })` de un archivo de código.
+ * @returns {{ fn: string, args: string[], line: number }[]}
+ */
+export function rpcCallsInCode(content) {
+  const calls = [];
+  for (const m of content.matchAll(/\.rpc\(\s*['"`]([\w.]+)['"`]\s*(,\s*\{)?/g)) {
+    const args = m[2] ? objectKeys(content, m.index + m[0].length - 1) : [];
+    calls.push({ fn: norm(m[1]), args: args.map(norm), line: lineOf(content, m.index) });
+  }
+  return calls;
+}
+
 /** Claves de nivel 0 de un objeto literal `{ a: 1, b, 'c': 2 }` (sin `...spread`). */
 function objectKeys(text, openBrace) {
   let depth = 0;
@@ -170,7 +212,8 @@ export function findColumnMismatches(files, opts = {}) {
   const all = [...files];
   const only = opts.onlyPaths ? new Set(opts.onlyPaths) : null;
   const tables = tableColumnsFromMigrations(all);
-  const firstMigration = [...tables.values()][0]?.migration ?? '';
+  const fns = sqlFunctionsFromMigrations(all);
+  const firstMigration = [...tables.values()][0]?.migration ?? [...fns.values()][0]?.migration ?? '';
   const out = [];
   const seen = new Set();
   for (const [path, content] of all) {
@@ -192,12 +235,43 @@ export function findColumnMismatches(files, opts = {}) {
       seen.add(key);
       out.push({ kind: 'column', path, line: u.line, table: u.table, column: u.column, migration: t.migration, known: [...t.columns] });
     }
+    // Funciones de la base: el nombre de cada argumento debe ser un parámetro
+    // de la función. Una función que ninguna migración crea (has_role de otra
+    // migración vieja, funciones de Supabase) sigue la misma regla que las tablas.
+    for (const c of rpcCallsInCode(content)) {
+      const f = fns.get(c.fn);
+      if (!f) {
+        if (!opts.checkUnknownTables || fns.size === 0) continue;
+        const key = `${path}:rpc:${c.fn}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ kind: 'function', path, line: c.line, table: c.fn, column: null, migration: firstMigration, known: [...fns.keys()] });
+        continue;
+      }
+      for (const arg of c.args) {
+        if (f.params.has(arg)) continue;
+        const key = `${path}:rpc:${c.fn}:${arg}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ kind: 'param', path, line: c.line, table: c.fn, column: arg, migration: f.migration, known: [...f.params] });
+      }
+    }
   }
   return out;
 }
 
 /** Mensaje de "error" para el reparador (cita la migración entre comillas para que la adjunte). */
 export function contractErrorMessage(m) {
+  if (m.kind === 'param') {
+    return `${m.path}(${m.line},0): error CONTRACT: the code calls the database function "${m.table}" with ` +
+      `argument "${m.column}", but the migration '${m.migration}' defines ${m.table}(${m.known.join(', ')}). ` +
+      'Supabase matches rpc arguments by NAME: use exactly those parameter names.';
+  }
+  if (m.kind === 'function') {
+    return `${m.path}(${m.line},0): error CONTRACT: the code calls the database function "${m.table}", but no ` +
+      `migration creates it. The migrations (see '${m.migration}') create these functions: ${m.known.join(', ')}. ` +
+      'Call the right one with its exact parameter names.';
+  }
   if (m.kind === 'table') {
     return `${m.path}(${m.line},0): error CONTRACT: the code uses table "${m.table}", but no migration creates it. ` +
       `The migrations (see '${m.migration}') create these tables: ${m.known.join(', ')}. Use the right one with ` +

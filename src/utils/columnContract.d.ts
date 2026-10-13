@@ -1,7 +1,8 @@
 /** Type surface for src/utils/columnContract.js (plain JS so node tests import it). 2026-10-13. */
 
 export interface ColumnMismatch {
-  kind: 'column' | 'table';
+  /** column/table: tablas; param/function: llamadas .rpc() a funciones de la base. */
+  kind: 'column' | 'table' | 'param' | 'function';
   path: string;
   line: number;
   table: string;
@@ -13,6 +14,12 @@ export interface ColumnMismatch {
 export function tableColumnsFromMigrations(
   files: Iterable<[string, string]>,
 ): Map<string, { columns: Set<string>; migration: string }>;
+
+export function sqlFunctionsFromMigrations(
+  files: Iterable<[string, string]>,
+): Map<string, { params: Set<string>; migration: string }>;
+
+export function rpcCallsInCode(content: string): { fn: string; args: string[]; line: number }[];
 
 export function columnUsesInCode(content: string): { table: string; column: string; line: number }[];
 
