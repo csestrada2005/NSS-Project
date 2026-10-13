@@ -6,6 +6,7 @@ import { platformService } from './PlatformService';
 import { projectDBService } from './ProjectDBService';
 import { ProjectMemoryService } from './ProjectMemoryService';
 import { PatternRetriever, type PatternSet } from './PatternRetriever';
+import { buildPatternRulesNote } from './patterns/planRules';
 import { DesignContextService } from './DesignContextService';
 import { IntentClassifier, type Intent } from './IntentClassifier';
 import type { ProjectMemory } from './ProjectMemoryService';
@@ -1594,6 +1595,8 @@ export class AIOrchestrator {
       touchesDatabase
         ? buildMigrationObjectsNote(files, [...(pendingMigrationPaths ?? []), ...unappliedMigrationPaths])
         : '',
+      // 2026-10-13: el plan no puede ordenar lo que los patrones prohíben (Fisio Norte).
+      buildPatternRulesNote(patterns?.blocks.map((b) => b.id) ?? []),
     ].filter(Boolean).join('\n\n');
     // `let` y no `const`: la guardia estructural de más abajo puede sustituir
     // el payload entero por el del reintento. Los cinco campos viajan juntos
