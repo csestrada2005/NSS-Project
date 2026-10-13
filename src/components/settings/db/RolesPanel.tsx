@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Plus, Trash2, X, Users, Info } from 'lucide-react';
 import { platformService, type ProjectRolesState, type ProjectFichaTable } from '@/services/PlatformService';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
@@ -35,6 +35,8 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('');
+  const roleRef = useRef(role);
+  roleRef.current = role;
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [fichas, setFichas] = useState<string[]>([]);
@@ -44,7 +46,20 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
     if (!projectId) { setState(null); return; }
     setLoading(true);
     try {
-      setState(await platformService.getProjectRoles(projectId));
+      const next = await platformService.getProjectRoles(projectId);
+      // El rol por defecto se elige junto con los datos (antes, un efecto
+      // después del primer pintado dejaba el menú vacío un instante): el
+      // primero que no sea admin si ya hay un admin; si no, admin.
+      if (next.status === 'ready') {
+        const hasAdmin = next.users.some((u) => u.roles.includes('admin'));
+        const first = hasAdmin ? next.roles.find((r) => r !== 'admin') ?? next.roles[0]
+          : (next.roles.includes('admin') ? 'admin' : next.roles[0]);
+        const prev = roleRef.current;
+        const chosen = prev && next.roles.includes(prev) ? prev : first;
+        setRole(chosen);
+        setFichas(defaultFichas(next.fichas, chosen));
+      }
+      setState(next);
     } catch {
       setState({ status: 'error' });
     } finally {
@@ -56,14 +71,6 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
 
   const ready = state?.status === 'ready' ? (state as Ready) : null;
 
-  // Rol por defecto: el primero que no sea admin si ya hay un admin; si no, admin.
-  useEffect(() => {
-    if (!ready || role) return;
-    const hasAdmin = ready.users.some((u) => u.roles.includes('admin'));
-    const first = hasAdmin ? ready.roles.find((r) => r !== 'admin') ?? ready.roles[0] : (ready.roles.includes('admin') ? 'admin' : ready.roles[0]);
-    setRole(first);
-    setFichas(defaultFichas(ready.fichas, first));
-  }, [ready, role]);
 
   const errorText = useCallback((err: unknown) => {
     const code = (err as { code?: string })?.code;

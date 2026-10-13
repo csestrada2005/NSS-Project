@@ -115,7 +115,8 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
      Victor: el contador de Downloads de la app en Unsplash mayor que 0.
   Pendientes viejos del mismo tema: reserva de imagen del hero, guard anti-duplicado y créditos en el footer
   (rama `claude/keen-mccarthy-oknmc8`), y precisión al atribuir las imágenes (sección 10).
-- **Pestaña "Roles" — HECHA 2026-10-14, sin check.** Ajustes → Base de datos → Roles (server/projectRoles.js +
+- **Pestaña "Roles" — HECHA y CONFIRMADA (Samuel 2026-10-14: "todo correcto", R1–R5).** Después: sin casilla de
+  ficha (se crea sola según el rol) y menús WyrdSelect. Ajustes → Base de datos → Roles (server/projectRoles.js +
   4 endpoints `/api/projects/:id/roles…` con requireProjectOwnership; RolesPanel.tsx). Decisiones de Samuel:
   contraseña la escribe el dueño; ficha enlazada automática (tablas con UNA fila por usuario que apuntan a
   auth.users; pregunta sólo obligatorios que no sabe rellenar; admin sólo crea perfiles); NO crea tipos de rol
@@ -136,6 +137,18 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   exige que quien llama ya sea admin). Lo hace Wyrd desde el servidor, igual en todos los proyectos; sirve aunque
   el sitio no tenga "Registrarse". Opciones descartadas: correo del dueño en la receta (depende de la IA) y "el
   primero que lo reclame" (un desconocido podría quedarse el panel).
+- **Menús desplegables con diseño de Wyrd (2026-10-14, sin check):** componente `WyrdSelect` (estilo del selector
+  de modo del chat, teclado, portal capa 190) en Roles, Correo y Compartir; ya no queda `<select>` nativo en Wyrd.
+  Mundos: D1 se ven y eligen bien con ratón y teclado (STOP: menú nativo azul o no deja elegir); D2 el CRM igual.
+- **"¿Olvidaste tu contraseña?" siempre que haya login (Samuel, 2026-10-14, sin check):** capa 1 — con cualquier
+  patrón de login/roles/panel se añade `nebu-password-recovery` (withRequiredCompanions; el clasificador no la pidió
+  en ninguna de las dos generaciones de Fisio Norte); capa 2 — el contrato del Verifier, si hay
+  `signInWithPassword` y ningún `resetPasswordForEmail`, pide a la IA el enlace, `src/pages/ResetPassword.tsx` y la
+  ruta (un intento). Fisio Norte 9ff6c2da no la tiene (LoginForm.tsx:39). Mundo P1 (próxima generación con
+  panel): `nebu-password-recovery` en `[PatternRetriever] direct:` y el sitio con enlace + /reset-password.
+- **Rediseño COMPLETO del CRM (Nebu Studio), visual y funcional (Samuel, 2026-10-14; sin diseño):** incluye sus 7
+  `<select>` nativos (ClientProjectPage, contacts/ContactForm, DealsPage, finance/PaymentForm, metrics/Forecast,
+  MetricsPage, projects/ProjectForm). No se tocan sueltos: van con el rediseño. Wyrd y el CRM siguen separados.
 - **Dictado por micrófono** en el chat (hoy "Próximamente").
 - **Paso de colores de "Nuevo proyecto" → "¿Tienes archivos relevantes?" (idea de Samuel, 2026-10-12, sin
   diseño).** Las tarjetas de paleta sobran (la buena es la que decide la IA; la 2.ª salía "Micro SaaS" por
@@ -326,8 +339,9 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
 - Pruebas de pantalla intermitentes: son las 3 de `src/components/ui/wyrdDialog.test.tsx` (confirmar,
   Cancelar/Escape, pedir un texto) con `Unable to find an accessible element with the role "textbox"`.
   Fallan a veces en la corrida completa y nunca solas (2026-10-12: sola 3/3; 2026-10-13 otra vez "pedir un
-  texto", sola 3/3 con y sin cambios). Huele a tiempos/espera. 2026-10-14: `RolesPanel.test.tsx` falló una vez
-  ("crea un paciente…") y pasó 5/5 después, sin cambios: misma familia (userEvent + espera).
+  texto", sola 3/3 con y sin cambios). Huele a tiempos/espera. (2026-10-14: la de `RolesPanel.test.tsx` NO era de
+  esta familia: el rol por defecto se ponía un instante después del primer pintado; arreglado en el componente.)
+- `src/components/InspectorPanel.tsx` no lo importa nadie (código muerto, con un `<select>` nativo). ¿Borrarlo?
 
 ---
 
