@@ -64,6 +64,9 @@ test('validación: rol inexistente, correo, contraseña corta, campo obligatorio
   assert.equal(validateNewUser(state, { ...ok, email: 'ana' }), 'bad_email');
   assert.equal(validateNewUser(state, { ...ok, password: '123' }), 'short_password');
   assert.equal(validateNewUser(state, { ...ok, fichas: ['citas'] }), 'bad_ficha');
+  // clientes.nombre es obligatorio: sin nombre, error claro antes de crear nada.
+  assert.equal(validateNewUser(state, { ...ok, name: ' ' }), 'missing_field');
+  assert.equal(validateNewUser(state, { ...ok, role: 'admin', fichas: [], name: '' }), null);
 });
 
 /** Cliente falso de supabase-js: registra lo que se hizo y puede fallar a propósito. */

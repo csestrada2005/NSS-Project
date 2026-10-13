@@ -88,6 +88,8 @@ export function fichaTablesFrom(rows) {
     profile: PROFILE_TABLE.test(t.table),
     // Lo que el formulario tiene que preguntar: obligatorios que Wyrd no sabe rellenar.
     ask: t.columns.filter((c) => c.required && !c.known).map((c) => ({ name: c.name, type: c.type })),
+    // Obligatorios que sí sabe rellenar pero sólo si el dueño los escribe (nombre, teléfono).
+    needs: [...new Set(t.columns.filter((c) => c.required && c.known && c.known !== 'email').map((c) => c.known))],
   }));
 }
 
@@ -139,6 +141,9 @@ export function validateNewUser(state, input) {
   for (const table of input?.fichas ?? []) {
     const ficha = state.fichas.find((f) => f.table === table);
     if (!ficha) return 'bad_ficha';
+    for (const known of ficha.needs ?? []) {
+      if (String(input?.[known] ?? '').trim() === '') return 'missing_field';
+    }
     for (const col of ficha.ask) {
       const v = input?.extra?.[table]?.[col.name];
       if (v === undefined || v === null || String(v).trim() === '') return 'missing_field';

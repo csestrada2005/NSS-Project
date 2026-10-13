@@ -71,6 +71,8 @@ export interface ProjectFichaTable {
   profile: boolean;
   /** Obligatorios que Wyrd no sabe rellenar: el formulario los pregunta. */
   ask: { name: string; type: string }[];
+  /** Obligatorios que se rellenan con lo que escribe el dueño: 'name' | 'phone'. */
+  needs: ('name' | 'phone')[];
 }
 export type ProjectRolesState =
   | { status: 'no-db' | 'no-roles' | 'error' }

@@ -10,7 +10,7 @@ const READY = {
   status: 'ready' as const,
   roles: ['admin', 'patient'],
   users: [{ id: 'u0', email: 'dueno@x.com', createdAt: 't', roles: ['admin'] }],
-  fichas: [{ table: 'clientes', linkColumn: 'user_id', profile: false, ask: [] }],
+  fichas: [{ table: 'clientes', linkColumn: 'user_id', profile: false, ask: [], needs: ['name' as const] }],
 };
 
 describe('RolesPanel', () => {
@@ -34,7 +34,9 @@ describe('RolesPanel', () => {
     expect((screen.getByRole('checkbox', { name: 'clientes' }) as HTMLInputElement).checked).toBe(true);
     await userEvent.type(screen.getByPlaceholderText('Correo'), 'ana@x.com');
     await userEvent.type(screen.getByPlaceholderText(/Contraseña temporal/), '12345678');
-    await userEvent.type(screen.getByPlaceholderText('Nombre'), 'Ana');
+    // clientes.nombre es obligatorio: sin nombre no se puede crear.
+    expect(screen.getByRole('button', { name: /Crear usuario/ })).toBeDisabled();
+    await userEvent.type(screen.getByPlaceholderText('Nombre *'), 'Ana');
     await userEvent.click(screen.getByRole('button', { name: /Crear usuario/ }));
     expect(create).toHaveBeenCalledWith('p', expect.objectContaining({
       email: 'ana@x.com', password: '12345678', role: 'patient', name: 'Ana', fichas: ['clientes'],

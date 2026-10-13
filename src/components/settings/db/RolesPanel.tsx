@@ -157,7 +157,9 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
     );
   }
 
+  const needs = new Set(ready.fichas.filter((f) => fichas.includes(f.table)).flatMap((f) => f.needs));
   const canCreate = !busy && email.trim() && password.length >= 8 && role &&
+    (!needs.has('name') || name.trim()) && (!needs.has('phone') || phone.trim()) &&
     asked.every((f) => f.ask.every((c) => (extra[f.table]?.[c.name] ?? '').trim()));
 
   return (
@@ -213,8 +215,8 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
             {ready.roles.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
           <input className={inputCls} type="text" placeholder={t('roles.password')} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
-          <input className={inputCls} type="text" placeholder={t('roles.name')} value={name} onChange={(e) => setName(e.target.value)} />
-          <input className={inputCls} type="tel" placeholder={t('roles.phone')} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <input className={inputCls} type="text" placeholder={needs.has('name') ? `${t('roles.name')} *` : t('roles.name')} value={name} onChange={(e) => setName(e.target.value)} />
+          <input className={inputCls} type="tel" placeholder={needs.has('phone') ? `${t('roles.phone')} *` : t('roles.phone')} value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
         <p className="text-xs text-muted-foreground">{t('roles.passwordNote')}</p>
 
