@@ -2429,11 +2429,14 @@ export function StudioEngine() {
                   // su sitio mientras construye y "responde" al terminar,
                   // esperando la primera vista previa.
                   loader={
-                    <WyrdOwl
-                      size={260}
-                      title="Wyrd"
-                      state={!isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
-                    />
+                    // 350 px (≈ 1/3 más, Samuel 2026-10-13) y aire debajo para los textos.
+                    <div style={{ marginBottom: 28 }}>
+                      <WyrdOwl
+                        size={350}
+                        title="Wyrd"
+                        state={!isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
+                      />
+                    </div>
                   }
                   detail={
                     generationProgress

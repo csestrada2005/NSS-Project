@@ -18,7 +18,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
  * Estados:
  *  idle       baja energía; voltea, bosteza, se acicala, te mira
  *  listening  ojos redondos, cabeza muy inclinada, ondas que entran; reacciona a cada tecla (pulse("key"))
- *  reading    holograma frente a él, haz de escaneo, ojos-barra que recorren renglones
+ *  reading    holograma frente a él (también posado), ojos-barra que recorren renglones; sin haz
  *  speaking   el pico sube y baja al ritmo del stream (pulse("token")), gesticula con un ala
  *  flying     (buscando) alas abiertas, radar, propulsores, líneas de velocidad
  *  success    ojos ^ ^ blancos, giro de 360°, destello
@@ -158,7 +158,6 @@ export interface OwlParts {
   talons: THREE.Group;
   fx: {
     holo: THREE.Group; holoLines: THREE.Mesh[]; holoFill: THREE.MeshBasicMaterial;
-    beam: THREE.Mesh; beamMat: THREE.MeshBasicMaterial;
     rings: THREE.Mesh[];
     radar: THREE.Group; radarArc: THREE.Mesh; radarMat: THREE.MeshBasicMaterial;
     speed: THREE.Group; speedMat: THREE.MeshBasicMaterial;
@@ -366,11 +365,7 @@ export function buildWyrdOwl(colors: Partial<OwlColors> = {}): OwlParts {
     holoLines.push(L);
     holoY.push(y);
   });
-  const beamMat = fxMat(c.white, 0.07);
-  const beam = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1, 4, 1, true), beamMat);
-  beam.name = "fx-beam";
-  beam.visible = false;
-  root.add(beam);
+  // Sin haz de luz (Samuel, 2026-10-13): salía demasiado blanco y bajaba más allá del recuadro.
 
   /* Radar + líneas de velocidad (buscando) */
   const radar = new THREE.Group();
@@ -479,7 +474,7 @@ export function buildWyrdOwl(colors: Partial<OwlColors> = {}): OwlParts {
   return {
     root, bot, head, eyes, glyphs, hornL, hornR, wingL, wingR, dots, beak, talons,
     fx: {
-      holo, holoLines, holoFill, beam, beamMat, rings, radar, radarArc, radarMat,
+      holo, holoLines, holoFill, rings, radar, radarArc, radarMat,
       speed, speedMat, glitch, burst, burstRing, burstParts, zzz,
     },
     mats: { red: [eyeMat, whiteMat, lineMat, lineDim], rim: rimMat, core: coreMat, dots: dotMats },
@@ -525,7 +520,6 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
     glitchUntil: -1, glitchX: 0,
   };
   const damp = (cur: number, target: number, k: number, dt: number) => cur + (target - cur) * (1 - Math.exp(-k * dt));
-  const v3a = new THREE.Vector3(), v3b = new THREE.Vector3(), dir = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 
   return {
     pulse(kind) {
@@ -810,7 +804,6 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
       // Posado también se ve el recuadro con renglones (más chico, frente al pecho).
       const holoW = F.holo * (1 - 0.35 * s.perch);
       p.fx.holo.visible = holoW > 0.02;
-      p.fx.beam.visible = F.holo > 0.05;
       if (p.fx.holo.visible) {
         p.fx.holo.scale.setScalar(Math.max(0.001, holoW * 1.35));
         p.fx.holoFill.opacity = 0.14 * F.holo;
@@ -822,24 +815,6 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
           const edge = Math.min(1, (HH / 2 - 0.08 - y) / 0.1, (y + HH / 2 - 0.06) / 0.1);
           L.scale.x = Math.max(0.001, edge);
         });
-      }
-      if (p.fx.beam.visible) {
-        p.root.updateMatrixWorld(true);
-        // Centro del visor = punto medio entre los dos ojos
-        p.glyphs.scan.pivots[0].getWorldPosition(v3a);
-        p.glyphs.scan.pivots[1].getWorldPosition(dir);
-        v3a.add(dir).multiplyScalar(0.5);
-        p.fx.holo.getWorldPosition(v3b);
-        p.root.worldToLocal(v3a);
-        p.root.worldToLocal(v3b);
-        // Posado: el haz apunta a la tarjeta, debajo de las garras
-        v3b.lerp(dir.set(0, OWL_GRIP_Y - 0.55, 0.9), s.perch);
-        dir.copy(v3a).sub(v3b);
-        const len = dir.length();
-        p.fx.beam.position.copy(v3a).add(v3b).multiplyScalar(0.5);
-        p.fx.beam.quaternion.setFromUnitVectors(up, dir.normalize());
-        p.fx.beam.scale.set(F.holo, len, F.holo);
-        p.fx.beamMat.opacity = 0.2 * F.holo * (0.7 + 0.3 * Math.sin(t * 6));
       }
       p.fx.rings.forEach((r, i) => {
         r.visible = F.rings > 0.02;
