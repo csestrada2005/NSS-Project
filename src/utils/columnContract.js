@@ -260,8 +260,37 @@ export function findColumnMismatches(files, opts = {}) {
   return out;
 }
 
+/**
+ * Login sin "¿Olvidaste tu contraseña?" (2026-10-14, Samuel: donde hay lógica
+ * de admin tiene que estar la de recuperar contraseña). Mira TODO el código del
+ * sitio, no sólo lo que cambió este pedido: un sitio viejo sin recuperación
+ * también la recibe (una vez; después ya la tiene).
+ * @param {Iterable<[string, string]>} files
+ * @returns {{ kind: 'recovery', path: string, line: number, table: string, column: null, migration: string, known: string[] }[]}
+ */
+export function findMissingPasswordRecovery(files) {
+  const src = [...files].filter(([p, c]) => /^src\/.+\.(tsx?|jsx?)$/.test(p) && typeof c === 'string');
+  if (src.some(([, c]) => /\bresetPasswordForEmail\s*\(/.test(c))) return [];
+  const login = src.find(([, c]) => /\bsignInWithPassword\s*\(/.test(c));
+  if (!login) return [];
+  const [path, content] = login;
+  const line = lineOf(content, content.search(/\bsignInWithPassword\s*\(/));
+  return [{ kind: 'recovery', path, line, table: '', column: null, migration: '', known: [] }];
+}
+
 /** Mensaje de "error" para el reparador (cita la migración entre comillas para que la adjunte). */
 export function contractErrorMessage(m) {
+  if (m.kind === 'recovery') {
+    // Las rutas van entre comillas: el reparador adjunta 'src/App.tsx' y declara
+    // escribible 'src/pages/ResetPassword.tsx' (no existe: lo crea).
+    return `${m.path}(${m.line},0): error CONTRACT: the site has a login (signInWithPassword) but no password ` +
+      'recovery. In this login screen add a "Forgot your password?" link/form (in the site\'s language) that ' +
+      "calls supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/reset-password' }) " +
+      'and shows the same message whether the email exists or not. Create \'src/pages/ResetPassword.tsx\' (ends with ' +
+      'export default ResetPassword) that sets the new password with supabase.auth.updateUser({ password }), then ' +
+      "signs out and goes to the login. Add the route /reset-password to 'src/App.tsx' OUTSIDE any role guard, " +
+      'as a default import. Guard every call with if (!supabase).';
+  }
   if (m.kind === 'param') {
     return `${m.path}(${m.line},0): error CONTRACT: the code calls the database function "${m.table}" with ` +
       `argument "${m.column}", but the migration '${m.migration}' defines ${m.table}(${m.known.join(', ')}). ` +

@@ -84,6 +84,23 @@ export const PATTERN_PRIORITY = [
   'nebu-audit-log',
 ];
 
+// 2026-10-14 (Samuel): donde hay inicio de sesión hay "¿Olvidaste tu
+// contraseña?". En las dos generaciones de Fisio Norte el clasificador pidió
+// login, roles y panel, pero NO nebu-password-recovery.
+const LOGIN_PATTERNS = new Set([
+  'supabase-react-auth-context', 'saas-protected-dashboard-shell', 'react-context-rbac',
+  'nebu-roles-has-role', 'nebu-admin-user-management', 'nebu-client-owned-rows',
+]);
+
+/** Los patrones pedidos + los que siempre los acompañan (hoy: recuperar contraseña). */
+export function withRequiredCompanions(ids) {
+  const list = [...new Set(ids ?? [])];
+  if (list.some((id) => LOGIN_PATTERNS.has(id)) && !list.includes('nebu-password-recovery')) {
+    list.push('nebu-password-recovery');
+  }
+  return list;
+}
+
 /** Patrones de seguridad primero; el resto conserva el orden del clasificador. */
 export function sortByPriority(ids) {
   const rank = (id) => {

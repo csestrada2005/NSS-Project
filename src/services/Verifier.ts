@@ -15,7 +15,7 @@ import { planApostropheFix } from '../utils/apostropheFix';
 import { findDanglingRefs, syntheticDanglingErrors } from '../utils/danglingRefs';
 import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
-import { findColumnMismatches, contractErrorMessage } from '../utils/columnContract';
+import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
@@ -60,6 +60,11 @@ const TYPE_REPAIR_LABEL =
 const CONTRACT_REPAIR_LABEL =
   'Database contract error (the code uses a column or table the migrations do not create: fix the CODE ' +
   'to use the exact table, column names and values of the migration; do not rename things in the migration)';
+
+/** Login sin recuperar contraseña (2026-10-14): AÑADIR lo que falta, sin quitar nada. */
+const RECOVERY_REPAIR_LABEL =
+  'Missing password recovery (the site has a login: ADD "Forgot your password?" and the /reset-password page; ' +
+  'do not remove or rewrite anything else)';
 
 /** Devuelve el modelo de reparación adecuado para una etiqueta de clase. */
 function pickRepairModel(label: string): string {
@@ -484,7 +489,9 @@ export class Verifier {
     blueprint: string = '',
   ): Promise<{ files: Map<string, string>; before: number; after: number }> {
     const opts = { onlyPaths: changedPaths, checkUnknownTables: turnHasMigration };
-    const mismatches = findColumnMismatches(files, opts);
+    // + login sin "¿Olvidaste tu contraseña?" (2026-10-14): misma reparación, un intento.
+    const check = (fs: Map<string, string>) => [...findColumnMismatches(fs, opts), ...findMissingPasswordRecovery(fs)];
+    const mismatches = check(files);
     if (mismatches.length === 0) return { files, before: 0, after: 0 };
     console.warn('[Verifier] contrato código↔base:', mismatches.map((m) => `${m.path}:${m.table}.${m.column ?? '(tabla)'}`).join(', '));
     try {
@@ -494,9 +501,10 @@ export class Verifier {
         line: m.line,
         lineText: files.get(m.path)?.split('\n')[m.line - 1] ?? null,
       }));
+      const isRecovery = (message: string) => (message ?? '').includes('no password recovery');
       const batches = groupCompileErrors(details, (p) => files.get(p), {
-        classify: () => 'contract',
-        label: () => CONTRACT_REPAIR_LABEL,
+        classify: (message) => (isRecovery(message) ? 'recovery' : 'contract'),
+        label: (message) => (isRecovery(message) ? RECOVERY_REPAIR_LABEL : CONTRACT_REPAIR_LABEL),
       });
       let current = files;
       for (const batch of batches) {
@@ -507,7 +515,7 @@ export class Verifier {
         console.warn('[Verifier] contrato: la reparación no compiló o no cambió nada; se conserva lo anterior');
         return { files, before: mismatches.length, after: mismatches.length };
       }
-      const after = findColumnMismatches(current, opts).length;
+      const after = check(current).length;
       console.log(`[Verifier] contrato reparado: ${mismatches.length} → ${after}`);
       return { files: current, before: mismatches.length, after };
     } catch (e) {

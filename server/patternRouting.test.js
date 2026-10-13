@@ -154,3 +154,14 @@ test('tamaños reales: los 10 que pidió el clasificador llegan a algún paso de
   const used = new Set(plan.flatMap(([path, desc]) => realFor(path, desc).ids));
   for (const id of CLINIC_PICK) assert.ok(used.has(id), `${id} no llega a ningún paso`);
 });
+
+// 2026-10-14 (Samuel): con login siempre "¿Olvidaste tu contraseña?". Lista real
+// de Fisio Norte 9ff6c2da (el clasificador no la pidió).
+import { withRequiredCompanions } from '../src/utils/patternRouting.js';
+test('con cualquier patrón de login se añade nebu-password-recovery; sin login no', () => {
+  const fisio = ['nebu-roles-has-role', 'nebu-public-form-safe', 'nebu-client-owned-rows', 'supabase-react-auth-context',
+    'saas-protected-dashboard-shell', 'react-spa-provider-routing', 'rhf-zod-validation', 'supabase-entity-crm-pattern'];
+  assert.ok(withRequiredCompanions(fisio).includes('nebu-password-recovery'));
+  assert.equal(withRequiredCompanions([...fisio, 'nebu-password-recovery']).filter((id) => id === 'nebu-password-recovery').length, 1);
+  assert.ok(!withRequiredCompanions(['framer-motion-hero-entrance', 'nebu-public-form-safe']).includes('nebu-password-recovery'));
+});

@@ -2,7 +2,7 @@
 
 export interface ColumnMismatch {
   /** column/table: tablas; param/function: llamadas .rpc() a funciones de la base. */
-  kind: 'column' | 'table' | 'param' | 'function';
+  kind: 'column' | 'table' | 'param' | 'function' | 'recovery';
   path: string;
   line: number;
   table: string;
@@ -27,6 +27,9 @@ export function findColumnMismatches(
   files: Iterable<[string, string]>,
   opts?: { onlyPaths?: Iterable<string>; checkUnknownTables?: boolean },
 ): ColumnMismatch[];
+
+/** Login (signInWithPassword) sin resetPasswordForEmail en todo src/. 2026-10-14. */
+export function findMissingPasswordRecovery(files: Iterable<[string, string]>): ColumnMismatch[];
 
 export function contractErrorMessage(m: ColumnMismatch): string;
 

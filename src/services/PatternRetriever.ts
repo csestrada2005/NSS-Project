@@ -1,7 +1,7 @@
 import { SupabaseService } from './SupabaseService';
 import { resolvePatterns } from './patterns/resolver';
 import { PATTERN_REGISTRY } from './patterns/registry';
-import { patternsForStep, sortByPriority } from '../utils/patternRouting.js';
+import { patternsForStep, sortByPriority, withRequiredCompanions } from '../utils/patternRouting.js';
 
 interface PatternRow {
   id?: string;
@@ -42,7 +42,8 @@ export class PatternRetriever {
     query: string,
     requiredPatternIds: string[] = [],
   ): Promise<PatternSet> {
-    const ordered = sortByPriority([...new Set(requiredPatternIds ?? [])]);
+    // Con login, siempre también "¿Olvidaste tu contraseña?" (2026-10-14).
+    const ordered = sortByPriority(withRequiredCompanions(requiredPatternIds ?? []));
     // Sin tope de tokens aquí (el tope es por paso); resolvePatterns sólo
     // descarta desconocidos, bloqueados e incompatibles.
     const direct = resolvePatterns(ordered, Number.MAX_SAFE_INTEGER);

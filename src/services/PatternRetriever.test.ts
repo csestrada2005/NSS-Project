@@ -57,7 +57,9 @@ describe('PatternRetriever', () => {
     const ids = ['supabase-react-auth-context', 'rhf-zod-validation', 'nebu-roles-has-role', 'nebu-public-form-safe',
       'nebu-client-owned-rows', 'nebu-admin-user-management', 'saas-protected-dashboard-shell'];
     const set = await PatternRetriever.retrieve('clínica', ids);
-    expect(set.blocks.length).toBe(7);
+    // 7 pedidos + nebu-password-recovery, que acompaña siempre al login (2026-10-14).
+    expect(set.blocks.length).toBe(8);
+    expect(set.blocks.map((b) => b.id)).toContain('nebu-password-recovery');
     expect(set.blocks[0].id).toBe('nebu-roles-has-role');
     const migration = set.forStep('supabase/migrations/20261012_init.sql', 'tables with RLS');
     expect(migration.ids.slice(0, 2)).toEqual(['nebu-roles-has-role', 'nebu-public-form-safe']);

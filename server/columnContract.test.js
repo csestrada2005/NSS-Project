@@ -104,3 +104,21 @@ test('rpc: función que ninguna migración crea sólo cuenta si el pedido trae m
   const m = findColumnMismatches(RPC_FILES, { checkUnknownTables: true });
   assert.deepEqual(m.map((x) => `${x.kind}:${x.table}`).sort(), ['function:cancelar_cita', 'param:cliente_de']);
 });
+
+// 2026-10-14 (Samuel): con login, siempre "¿Olvidaste tu contraseña?".
+import { findMissingPasswordRecovery } from '../src/utils/columnContract.js';
+test('login sin recuperar contraseña → aviso al reparador con las rutas citadas; con recuperación, nada', () => {
+  const sinRecuperar = new Map([
+    ['src/components/auth/LoginForm.tsx', "const { error } = await supabase.auth.signInWithPassword({ email, password });"],
+    ['src/App.tsx', 'export default function App() {}'],
+  ]);
+  const m = findMissingPasswordRecovery(sinRecuperar);
+  assert.deepEqual(m.map((x) => `${x.kind}:${x.path}:${x.line}`), ['recovery:src/components/auth/LoginForm.tsx:1']);
+  const msg = contractErrorMessage(m[0]);
+  assert.match(msg, /'src\/pages\/ResetPassword\.tsx'/);
+  assert.match(msg, /'src\/App\.tsx'/);
+  assert.match(msg, /resetPasswordForEmail/);
+  const conRecuperar = new Map([...sinRecuperar, ['src/lib/auth.ts', 'await supabase.auth.resetPasswordForEmail(email, opts);']]);
+  assert.deepEqual(findMissingPasswordRecovery(conRecuperar), []);
+  assert.deepEqual(findMissingPasswordRecovery(new Map([['src/App.tsx', 'x']])), []);
+});
