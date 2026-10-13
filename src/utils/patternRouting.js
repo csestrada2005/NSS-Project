@@ -24,9 +24,15 @@ const ROUTES = /^src\/(app|main)\.tsx$/i;
 // no por la descripción ("handles the request" no la vuelve formulario). Caso
 // real: contact-submit y submit-contact recibían el alta de usuarios.
 const EDGE_FORM = /(contact|contacto|booking|reserva|cita|appointment|quote|cotiza|review|resena|encuesta|survey|solicitud|inquiry|lead|newsletter|(^|[-_])form)/;
-const EDGE_USERS = /(user|usuario|account|cuenta|staff|equipo|member|miembro|invite|invita|role)/;
+const EDGE_USERS = /(user|usuario|account|cuenta|staff|equipo|member|miembro|invite|invita|role|admin)/;
+// 2026-10-13 (Fisio Norte 9ff6c2da): `cancel-appointment` casaba "appointment"
+// y recibía el formulario público. Una acción sobre filas propias no es un
+// formulario de visitantes: recibe "el cliente ve lo suyo".
+const EDGE_ACTION = /(cancel|update|actualiz|edit|delete|borra|elimin|approve|aprob|confirm|reschedul|reprogram|mark|marca)/;
 const edgeName = (p) => (EDGE.test(p) ? p.slice('supabase/functions/'.length).split('/')[0].toLowerCase() : '');
-const isEdgeForm = (p) => EDGE_FORM.test(edgeName(p)) && !EDGE_USERS.test(edgeName(p));
+const isEdgeForm = (p) => EDGE_FORM.test(edgeName(p)) && !EDGE_USERS.test(edgeName(p)) && !EDGE_ACTION.test(edgeName(p));
+const isEdgeUsers = (p) => EDGE.test(p) && EDGE_USERS.test(edgeName(p));
+const isEdgeClientAction = (p) => EDGE.test(p) && EDGE_ACTION.test(edgeName(p)) && !EDGE_USERS.test(edgeName(p));
 
 /**
  * Dónde aplica cada patrón. `where(path, text)` recibe la ruta del archivo y la
@@ -38,8 +44,10 @@ const SCOPES = {
   'nebu-public-form-safe': (p, t) => MIGRATION.test(p) || isEdgeForm(p) || (p.startsWith('src/') && FORM_UI.test(t)),
   // Pantalla: sólo archivos del panel de cliente (por ruta), no cualquier texto
   // que diga "pacientes", ni la pantalla del admin que gestiona pacientes.
-  'nebu-client-owned-rows': (p) => MIGRATION.test(p) || (p.startsWith('src/') && CLIENT_UI.test(p.toLowerCase()) && !ADMIN_UI.test(p.toLowerCase())),
-  'nebu-admin-user-management': (p, t) => (EDGE.test(p) && !isEdgeForm(p)) || (p.startsWith('src/') && ADMIN_UI.test(t) && /(user|usuario|cuenta|account|staff|equipo)/.test(t)),
+  'nebu-client-owned-rows': (p) => MIGRATION.test(p) || isEdgeClientAction(p) || (p.startsWith('src/') && CLIENT_UI.test(p.toLowerCase()) && !ADMIN_UI.test(p.toLowerCase())),
+  // Funciones del servidor: sólo las de usuarios/roles/admin (antes, toda función
+  // que no fuera formulario; en una de cancelar empujaba a exigir rol admin).
+  'nebu-admin-user-management': (p, t) => isEdgeUsers(p) || (p.startsWith('src/') && ADMIN_UI.test(t) && /(user|usuario|cuenta|account|staff|equipo)/.test(t)),
   'nebu-server-priced-order': (p, t) => (EDGE.test(p) || p.startsWith('src/')) && SHOP_UI.test(t),
   'nebu-audit-log': (p, t) => MIGRATION.test(p) || (p.startsWith('src/') && ADMIN_UI.test(t) && /(audit|bitacora|historial|log)/.test(t)),
   'nebu-private-files': (p, t) => MIGRATION.test(p) || (p.startsWith('src/') && FILES_UI.test(t)),

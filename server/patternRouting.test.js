@@ -45,11 +45,27 @@ test('la función del servidor del formulario recibe el formulario público, no 
 
 test('las funciones de usuarios siguen con el alta de usuarios, aunque digan "form"', () => {
   for (const path of ['supabase/functions/admin-users/index.ts', 'supabase/functions/invite-staff/index.ts',
-    'supabase/functions/create-user-from-form/index.ts', 'supabase/functions/platform-sync/index.ts']) {
+    'supabase/functions/create-user-from-form/index.ts']) {
     assert.ok(appliesTo('nebu-admin-user-management', path, 'Admin form to create accounts'), path);
   }
   assert.ok(!appliesTo('nebu-public-form-safe', 'supabase/functions/admin-users/index.ts', 'Contact form request'));
+  // "form" dentro de "platform" no la vuelve formulario; y desde 2026-10-13 una
+  // función cualquiera ya no recibe el alta de usuarios por defecto.
   assert.ok(!appliesTo('nebu-public-form-safe', 'supabase/functions/platform-sync/index.ts', 'Sync'));
+  assert.ok(!appliesTo('nebu-admin-user-management', 'supabase/functions/platform-sync/index.ts', 'Sync'));
+});
+
+// 2026-10-13 — Fisio Norte 9ff6c2da: `cancel-appointment` recibió el formulario
+// público por "appointment". Una acción sobre filas propias es "el cliente ve lo suyo".
+test('acciones del cliente (cancelar, reprogramar…) reciben "el cliente ve lo suyo", no formulario ni alta', () => {
+  for (const path of ['supabase/functions/cancel-appointment/index.ts', 'supabase/functions/reschedule-booking/index.ts',
+    'supabase/functions/cancelar-cita/index.ts']) {
+    assert.ok(appliesTo('nebu-client-owned-rows', path, 'Patient cancels own appointment'), path);
+    assert.ok(!appliesTo('nebu-public-form-safe', path, 'Patient cancels own appointment'), path);
+    assert.ok(!appliesTo('nebu-admin-user-management', path, 'Patient cancels own appointment'), path);
+  }
+  // Un formulario de reservas de visitantes sigue siendo formulario.
+  assert.ok(appliesTo('nebu-public-form-safe', 'supabase/functions/create-booking/index.ts', 'Visitor booking'));
 });
 
 test('el formulario de contacto recibe el formulario público seguro y rhf', () => {
