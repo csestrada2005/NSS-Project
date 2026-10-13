@@ -95,3 +95,39 @@ test('"Arreglarlo": instrucción oculta para la IA (función, rpc, no recrear la
   assert.match(prompt, /No la vuelvas a crear/);
   assert.equal(rlsFixPrompt([], 'es'), null);
 });
+
+// Cambio 2 (2026-10-13): columna de rol fuera de user_roles (Fisio Norte: profiles.role).
+const PROFILES = `
+create type public.app_role as enum ('admin', 'patient');
+create table public.user_roles (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role public.app_role not null
+);
+alter table public.user_roles enable row level security;
+create table public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  full_name text,
+  role public.app_role not null default 'patient'
+);
+alter table public.profiles enable row level security;
+`;
+
+test('columna role en profiles: aviso + Arreglarlo; user_roles no cuenta; nada se borra', () => {
+  const v = run(PROFILES);
+  const roleCols = v.findings.filter((f) => f.reason === 'role-column');
+  assert.deepEqual(roleCols.map((f) => f.table), ['profiles']);
+  assert.equal(removeDangerousPolicies(PROFILES, v.findings), PROFILES);
+  const warnings = rlsPolicyWarnings(v.findings, 'es');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /"profiles"/);
+  assert.match(warnings[0], /registrarse ya como administrador/);
+  const prompt = rlsFixPrompt(v.findings, 'es');
+  assert.match(prompt, /profiles: tiene una columna de rol/);
+  assert.match(prompt, /user_roles/);
+});
+
+test('ALTER TABLE … ADD COLUMN is_admin también avisa', () => {
+  const v = run('alter table public.clientes add column is_admin boolean default false;');
+  assert.deepEqual(v.findings.filter((f) => f.reason === 'role-column').map((f) => f.table), ['clientes']);
+});

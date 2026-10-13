@@ -113,7 +113,9 @@ test('G-2 TER — FIXTURE B (checkpoint 2, v3): sin RLS y sin políticas, se añ
   assert.ok(enableIdx < commentIdx, 'la sentencia queda antes del resto del lote');
 
   const warnings = rlsPolicyWarnings(verdict.findings);
-  assert.equal(warnings.length, 1);
+  // 2026-10-13: + el aviso de columna de rol fuera de user_roles (app_users.role).
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[1], /guarda el rol de cada usuario/);
   assert.ok(warnings[0].includes('app_users'), 'el aviso nombra la tabla');
   assert.ok(
     warnings[0].includes('no será legible desde el navegador') ||
@@ -273,7 +275,10 @@ test('G-2 TER: tabla con rol sin RLS Y con política pública de delete — se d
   assert.ok(!cleaned.includes('public delete'));
 
   const warnings = rlsPolicyWarnings(verdict.findings);
-  assert.equal(warnings.length, 1, 'un solo aviso por tabla, no dos');
+  // Un solo aviso de RLS/política por tabla; desde 2026-10-13 se suma el de
+  // columna de rol fuera de user_roles (app_users.role).
+  assert.equal(warnings.length, 2, 'uno de RLS/política + uno de columna de rol');
+  assert.match(warnings[1], /guarda el rol de cada usuario/);
   assert.ok(warnings[0].includes('Row level security'), 'menciona RLS');
   assert.ok(warnings[0].includes('DELETE'), 'menciona la operación eliminada');
 });

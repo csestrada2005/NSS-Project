@@ -19,7 +19,7 @@ export const ROLE_COLUMN_NAMES: readonly string[];
 export function tablesWithRoleColumnInSql(sql: string): Set<string>;
 
 /** Why a finding was raised. `'missing-rls'` is BLOQUE 1-TER. */
-export type RlsFindingReason = 'public-write-policy' | 'client-write-policy' | 'missing-rls' | 'unparseable';
+export type RlsFindingReason = 'public-write-policy' | 'client-write-policy' | 'role-column' | 'missing-rls' | 'unparseable';
 
 /**
  * Any RLS command this guard's parser recognizes other than `SELECT` — the

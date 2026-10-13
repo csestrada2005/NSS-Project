@@ -650,6 +650,29 @@ export function evaluateRlsPolicies(migrations) {
   }
 
   // ------------------------------------------------------------------
+  // 2026-10-13 (Fisio Norte) — COLUMNA DE ROL FUERA DE user_roles. Regla Nebu
+  // (nebu-roles-has-role): los roles viven en su propia tabla. Un `role` en
+  // profiles deja que una política de "crear mi perfil" registre a alguien ya
+  // como admin. Sólo aviso + "Arreglarlo": borrar la columna rompería el
+  // código que la lee.
+  // ------------------------------------------------------------------
+  const roleColumnReported = new Set();
+  for (const { path, sql } of readable) {
+    for (const [table, anchor] of [...createTableAnchorsInSql(sql), ...alterTableAnchorsInSql(sql)]) {
+      if (!roleTables.has(table) || table === 'user_roles' || roleColumnReported.has(table)) continue;
+      roleColumnReported.add(table);
+      findings.push({
+        path,
+        table: displayIdentifier(anchor.tableRaw),
+        policy: null,
+        command: null,
+        statement: null,
+        reason: 'role-column',
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------
   // BLOQUE 1-TER — SEGUNDA CONDICIÓN, INDEPENDIENTE: ¿la tabla de rol quedó
   // con RLS encendida en este mismo lote? `roleTables` es la MISMA fuente de
   // verdad que la comprobación de políticas de arriba — no se recalcula con
@@ -921,6 +944,19 @@ export function rlsFixPrompt(findings, lang = 'es') {
           'search_path = public) que compruebe que la fila es de auth.uid() y su estado actual, y cambie sólo ' +
           'la columna permitida al valor permitido; grant execute a authenticated. Que el sitio la llame con ' +
           'supabase.rpc en vez de .update()/.delete(), con los nombres exactos de columnas y valores de la migración.');
+    } else if (f.reason === 'role-column') {
+      seen.add(key);
+      lines.push(en
+        ? `- ${f.table}: it has a role/permission column. Roles must live only in user_roles (app_role enum, ` +
+          'has_role() SECURITY DEFINER, "read own roles" policy). In the pending migration remove that column ' +
+          `from ${f.table} and create user_roles/has_role if missing; change the site code that reads the role ` +
+          'to read it from user_roles (each user reads only their own). Roles are assigned only by an admin ' +
+          'server function, never by the browser.'
+        : `- ${f.table}: tiene una columna de rol/permisos. Los roles viven sólo en user_roles (enum app_role, ` +
+          'has_role() SECURITY DEFINER, política "read own roles"). En la migración pendiente quita esa columna ' +
+          `de ${f.table} y crea user_roles/has_role si faltan; cambia el código del sitio que lee el rol para ` +
+          'leerlo de user_roles (cada usuario lee sólo los suyos). Los roles sólo los asigna una función de ' +
+          'servidor de admin, nunca el navegador.');
     }
   }
   if (lines.length === 0) return null;
@@ -1036,10 +1072,15 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
   const perTable = new Map(); // table -> { ops: Set<string>, missingRls: boolean, roleTable: boolean }
   const unreadablePaths = [];
   const clientOrder = [];
+  const roleColumnOrder = [];
   for (const f of findings ?? []) {
     if (!f) continue;
     if (f.reason === 'client-write-policy') {
       if (typeof f.table === 'string' && f.table.length > 0 && !clientOrder.includes(f.table)) clientOrder.push(f.table);
+      continue;
+    }
+    if (f.reason === 'role-column') {
+      if (typeof f.table === 'string' && f.table.length > 0 && !roleColumnOrder.includes(f.table)) roleColumnOrder.push(f.table);
       continue;
     }
     if (f.reason === 'unparseable') {
@@ -1159,5 +1200,11 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
         'poder hacer algo concreto, como cancelar, pulsa "Arreglarlo" o pídemelo con tus palabras.';
   });
 
-  return [...tableWarnings, ...clientWarnings, ...unreadableWarnings];
+  const roleColumnWarnings = roleColumnOrder.map((table) => (en
+    ? `Your site keeps each user's role (for example "admin") inside "${table}". That way someone could sign up ` +
+      'already as an administrator. Press "Fix it" before applying, or ask me in your own words.'
+    : `Tu sitio guarda el rol de cada usuario (por ejemplo "admin") dentro de "${table}". Así alguien podría ` +
+      'registrarse ya como administrador. Pulsa "Arreglarlo" antes de aplicar, o pídemelo con tus palabras.'));
+
+  return [...tableWarnings, ...clientWarnings, ...roleColumnWarnings, ...unreadableWarnings];
 }
