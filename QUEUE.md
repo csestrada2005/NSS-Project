@@ -26,6 +26,13 @@ como fixture.
 - (f) **Bloque 3** (`322db70`): el plan no trae testimonios, estadísticas, galería, equipo, precios ni FAQ que
   no se pidieran, y ningún paso sobre package.json/vite.config/tsconfig (si la IA lo intenta, consola:
   `[Architect] pasos de configuración quitados`). STOP: una de esas secciones aparece sin pedirla.
+- (g) **Búho 3D** (sin check): W1 sin tarjeta, posado al centro de la barra y un solo búho; W2 al teclear
+  escucha; W3 al enviar vuela en arco a la esquina IZQUIERDA de la tarjeta Proceso, lee con el haz y sube con
+  la tarjeta; W4 en los pasos aletea sobre la tarjeta y al terminar se posa; W5 Resumen: brinco ~1.3 s → habla
+  → reposo; W6 Error/Seguridad: ojos X + glitch 3 s; W7 Cancelado: reposo; W8 60 s quieto: Zzz, despierta al
+  teclear; W9 Ctrl+Espacio / cerrar chat / abrir Historial: se esconde. También en la pantalla de generación
+  (180 px) y en "Tienes algo pendiente". STOP: detrás de las tarjetas, dos búhos, flotando con el chat cerrado,
+  despegado al hacer scroll/redimensionar, chat lento al abrir, errores de WebGL en consola.
 - (a) **Sesión que se renueva sola** (`e16847c`): una generación larga, aunque se cambie de pestaña, no
   termina en "login expired". Mundo A: ningún 401, o `sesión caducada (401): renuevo y repito` y sigue.
   STOP: `Step N failed definitively: HTTP 401` o "Session expired" en la vista previa.
@@ -286,9 +293,12 @@ como fixture.
   crearla y cada paso se completa solo si falta (server/ensureProjectDb.js). Borrar el proyecto (papelera o
   Hub) borra antes la base, tecleando el nombre; nunca la base principal. "Bases sin proyecto" (dashboard,
   sólo admin) sólo lista: borrar huérfanas es decisión humana, en Supabase.
-- **Búho de Wyrd (dibujo de Samuel, 2026-10-13) = la imagen de Wyrd:** cabeza en la barra del chat, cuerpo
-  completo en la pantalla de generación y en el aviso "Tienes algo pendiente". Fijo en su sitio, nunca vuela
-  por la pantalla. Las demás cargas (abrir proyecto, login, dashboard) siguen con el búho de líneas.
+- **Búho de Wyrd = la imagen de Wyrd; desde 2026-10-13 sólo 3D** (modelo de Samuel, `three`, carga diferida;
+  el 2D se borró). En el chat vive posado: centro de la barra sin tarjeta, esquina IZQUIERDA de la tarjeta de
+  turno; **vuela sólo dentro del chat**, entre la barra y la tarjeta. Estados: escucha, lee, vuela (construye),
+  éxito ~1.3 s con el Resumen → habla, error 3 s con Error/Seguridad, Cancelado = reposo, dormido a los 60 s.
+  También en la pantalla de generación y en "Tienes algo pendiente". Sin WebGL no hay búho (no queda 2D). Las
+  demás cargas (abrir proyecto, login, dashboard) siguen con el búho de líneas.
 
 ## Hecho recientemente (una línea cada uno; el detalle está en git)
 

@@ -54,7 +54,7 @@ import { ShareProjectModal } from '../components/forge/ShareProjectModal';
 import { CodePanel } from '../components/studio/CodePanel';
 import { PreviewNavbar } from '../components/studio/PreviewNavbar';
 import NebuLoader from '../components/brand/NebuLoader';
-import { WyrdOwlBot } from '../components/brand/WyrdOwlBot';
+import { WyrdOwl } from '../components/brand/WyrdOwlLazy';
 import { PendingOwlNudge } from '../components/studio/PendingOwlNudge';
 import NebuLoadingCard from '../components/brand/NebuLoadingCard';
 import { StudioLoadOverlay, StudioProgressOverlay } from '../components/studio/StudioLoadOverlay';
@@ -2429,8 +2429,8 @@ export function StudioEngine() {
                   // su sitio mientras construye y "responde" al terminar,
                   // esperando la primera vista previa.
                   loader={
-                    <WyrdOwlBot
-                      size={150}
+                    <WyrdOwl
+                      size={180}
                       title="Wyrd"
                       state={!isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
                     />

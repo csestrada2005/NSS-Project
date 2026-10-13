@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
-import { WyrdOwlBot } from '../brand/WyrdOwlBot';
+import { WyrdOwl } from '../brand/WyrdOwlLazy';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
 /**
@@ -25,7 +25,7 @@ export function PendingOwlNudge({ onOpen, onDismiss }: { onOpen: () => void; onD
       role="status"
     >
       <div className="shrink-0">
-        <WyrdOwlBot size={88} state="speaking" title="Wyrd" />
+        <WyrdOwl size={120} state="speaking" title="Wyrd" />
       </div>
       <div className="relative mb-10 rounded-2xl border border-primary/50 bg-card shadow-lg shadow-black/40 pl-4 pr-9 py-3 min-w-0">
         {/* Pico del globo, hacia el búho */}

@@ -187,13 +187,8 @@
   box-shadow: 1px 1px 0 rgba(214, 40, 40, .55);
 }
 
-/* nodo vivo */
-/* La typebar alinea abajo (crece con el texto): 5px suben el nodo de 24px al
-   centro de la última línea (35px). */
-/* Búho de Wyrd (2026-10-13): reemplaza al punto rojo. Sus estados (reposo,
-   escuchando, leyendo, respondiendo, construyendo) los anima el propio SVG. */
-.fc-owl { position: relative; width: 34px; height: 30px; flex: 0 0 auto; display: grid; place-items: center; margin-bottom: 2px; }
-.fc-owl svg { display: block; }
+/* Búho de Wyrd: desde 2026-10-13 es 3D y vive fuera de la barra, posado sobre
+   ella o sobre la tarjeta de turno (WyrdOwlPerch en ChatInterface.tsx). */
 
 /* selector de modo */
 .fc-modo { position: relative; flex: 0 0 auto; }

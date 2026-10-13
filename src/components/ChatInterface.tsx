@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   findExecutableProposal,
   stripDdlMarks,
@@ -42,7 +42,8 @@ import { AssetPicker } from './chat/AssetPicker';
 import { changedNames } from '../utils/changedNames';
 import { progressHeadline } from '../utils/progressHeadline.js';
 import { actionVerb, planStepText, progressLabel } from './chat/planStepText';
-import { useWyrdOwlState, type OwlState } from './brand/WyrdOwlBot';
+import { useWyrdOwl, type OwlPhase } from './brand/useWyrdOwl';
+import { WyrdOwlPerch } from './brand/WyrdOwlLazy';
 
 // Re-exportados desde ./chat/types — ver ese archivo para el porqué (evita un
 // ciclo de módulos con las tarjetas, que también necesitan estos tipos). El
@@ -158,17 +159,14 @@ export function ChatInterface({
   // --- Estado heredado (sin cambios de lógica, sólo de qué lo consume) ------
 
   const [owlPhase, setOwlPhase] = useState<'reading' | 'speaking' | 'flying'>('reading');
-  const [owlReplying, setOwlReplying] = useState(false);
+  // Reacción del búho a la tarjeta final (2026-10-13, Samuel): Resumen →
+  // éxito ~1.3 s y luego habla; Error/Seguridad → error 3 s; Cancelado → nada.
+  const [owlReaction, setOwlReaction] = useState<'success' | 'speaking' | 'error' | null>(null);
   const owlWasLoading = useRef(isLoading);
   useEffect(() => {
     const was = owlWasLoading.current;
     owlWasLoading.current = isLoading;
-    if (isLoading && !was) setOwlPhase('reading');
-    if (!isLoading && was) {
-      setOwlReplying(true);
-      const id = window.setTimeout(() => setOwlReplying(false), 2500);
-      return () => window.clearTimeout(id);
-    }
+    if (isLoading && !was) { setOwlPhase('reading'); setOwlReaction(null); }
   }, [isLoading]);
   const [messages, setMessages] = useState<Message[]>(() =>
     chatHistory.length > 0 ? chatHistory : [{ role: 'assistant', content: INITIAL_GREETING }]
@@ -686,11 +684,48 @@ export function ChatInterface({
   const isBusy = isLoading;
   const { t } = useForgeLang();
 
-  // Búho de Wyrd en la barra (2026-10-13): lo que hace el sistema manda; si no
-  // hace nada y el usuario teclea, escucha. Al terminar un pedido "responde"
-  // 2.5 s y vuelve a reposo.
-  const owlActivity: Exclude<OwlState, 'listening'> = isLoading ? owlPhase : owlReplying ? 'speaking' : 'idle';
-  const { state: owlState, onType: onOwlType } = useWyrdOwlState(owlActivity);
+  // Búho 3D de Wyrd (2026-10-13): lo que hace el sistema manda; si no hace
+  // nada y el usuario teclea, escucha; a los 60 s sin actividad se duerme.
+  // Al llegar un mensaje nuevo de la IA reacciona según la tarjeta que sale
+  // (misma precedencia que la cadena de tarjetas de abajo).
+  const finalReaction: 'success' | 'speaking' | 'error' | null =
+    !lastAssistant ? null
+      : executableProposal && proposalIsLatest ? 'speaking'
+      : lastAssistant.cancelled ? null
+      : lastAssistant.errorType ? 'error'
+      : lastAssistant.reply ? 'speaking'
+      : lastAssistant.warning ? 'error'
+      : lastAssistant.filesModifiedCount !== undefined ? 'success'
+      : 'speaking';
+  const owlSeenAssistant = useRef(lastAssistant);
+  useEffect(() => {
+    if (isLoading || lastAssistant === owlSeenAssistant.current) return;
+    owlSeenAssistant.current = lastAssistant;
+    setOwlReaction(finalReaction);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastAssistant, isLoading]);
+  useEffect(() => {
+    if (!owlReaction) return;
+    const next = owlReaction === 'success' ? 'speaking' : null;
+    const ms = owlReaction === 'success' ? 1300 : owlReaction === 'error' ? 3000 : 2500;
+    const id = window.setTimeout(() => setOwlReaction(next), ms);
+    return () => window.clearTimeout(id);
+  }, [owlReaction]);
+  const owlActivity: OwlPhase = isLoading ? owlPhase : owlReaction ?? 'idle';
+  const owl = useWyrdOwl(owlActivity);
+  const onOwlType = owl.onType;
+
+  // Ancla: la tarjeta de turno (último hijo de la pila) o, sin tarjeta, la barra.
+  const hasTurnCard = hasPendingPlan || estado !== 'reposo' ||
+    (!!lastAssistant && lastAssistant.content !== INITIAL_GREETING);
+  const stackRef = useRef<HTMLDivElement>(null);
+  const [owlAnchor, setOwlAnchor] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const card = hasTurnCard ? (stackRef.current?.lastElementChild as HTMLElement | null) : null;
+    const bar = inputRef.current?.closest('.typebar') as HTMLElement | null;
+    const next = card ?? bar ?? null;
+    if (next !== owlAnchor) setOwlAnchor(next);
+  });
   const processTitle = phaseTitle ?? t(`chat.process.${mode}`);
 
   // Esc — prioridad: historial abierto > cancelar un run en curso. El menú de
@@ -708,7 +743,7 @@ export function ChatInterface({
   return (
     <div className="forge-chat" data-estado={estado}>
       <div className={`fc-modal-layer ${typebarHidden ? 'fc-hidden' : ''}`}>
-        <div className="fc-stack">
+        <div className="fc-stack" ref={stackRef}>
           <CreditsBadge />
           {selectedElement && (
             <div className="fc-pieza" style={{ padding: '8px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -896,9 +931,20 @@ export function ChatInterface({
           onAttach={projectId && !isReadOnly ? handleAttach : undefined}
           onRemoveAttachment={handleRemoveAttachment}
           onPickExisting={projectId && !isReadOnly ? () => setPickerOpen(true) : undefined}
-          owlState={owlState}
         />
       </div>
+
+      {/* Una sola capa flotante: se agarra de la tarjeta (esquina izquierda) o
+          del centro de la barra; z 75 = sobre el chat (70), bajo el Historial (79). */}
+      <WyrdOwlPerch
+        ref={owl.ref}
+        state={owl.state}
+        anchor={owlAnchor}
+        align={owlAnchor && owlAnchor.classList.contains('typebar') ? 'center' : 'left'}
+        visible={!typebarHidden && !historyOpen}
+        size={180}
+        zIndex={75}
+      />
 
       <HistoryOverlay
         isOpen={historyOpen}
