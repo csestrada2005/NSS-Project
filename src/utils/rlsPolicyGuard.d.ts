@@ -19,7 +19,7 @@ export const ROLE_COLUMN_NAMES: readonly string[];
 export function tablesWithRoleColumnInSql(sql: string): Set<string>;
 
 /** Why a finding was raised. `'missing-rls'` is BLOQUE 1-TER. */
-export type RlsFindingReason = 'public-write-policy' | 'missing-rls' | 'unparseable';
+export type RlsFindingReason = 'public-write-policy' | 'client-write-policy' | 'missing-rls' | 'unparseable';
 
 /**
  * Any RLS command this guard's parser recognizes other than `SELECT` — the
@@ -109,6 +109,11 @@ export function addMissingRls(
  * ` [RLS_POLICY_BLOCKED:table:policy,...]` suffix for forge_intent_log; ''
  * when empty. Only `reason: 'public-write-policy'` findings feed this mark.
  */
+/** ` [CLIENT_WRITE_BLOCKED:tabla:política,…]` or ''. 2026-10-13. */
+export function clientWritePolicyTelemetry(
+  findings: Iterable<{ table: string | null; policy: string | null; reason: string }>,
+): string;
+
 export function rlsPolicyBlockedTelemetry(
   findings: Iterable<Pick<RlsFinding, 'table' | 'policy' | 'reason'>>
 ): string;

@@ -59,7 +59,16 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   formulario inserta `status` en contact_messages, que no tiene esa columna (el envío fallará); el paciente
   cancela con `.update({ estado: 'cancelada' })` sobre una tabla con `status`/'cancelled'; índice ÚNICO en
   (email, created_at); el nombre de la migración dice "fisioncore".
-- (a) sin evidencia de fallo (Render: todo 200; consola perdida). (b) el aviso del búho SÍ salió; falta ver que
+- **Causa del STOP (2026-10-13, forge_intent_log, DB principal, sólo lectura):** el clasificador SÍ pidió
+  nebu-client-owned-rows y el reparto SÍ la dio a la migración (6923/7000), pero el plan del Architect decía
+  "patients SELECT/UPDATE own appointments", "profiles (… role)" y el índice único; el Implementer obedeció el
+  plan. El Architect no veía los patrones. Arreglo C (Samuel): A `c2ae89f` el Architect recibe las reglas de
+  los nebu-* pedidos; B el guard RLS quita también las políticas UPDATE/DELETE/ALL que no son sólo de admin
+  (`client-write-policy`, fuera storage.* y service_role), con aviso y marca `[CLIENT_WRITE_BLOCKED:…]`.
+  La columna `role` en profiles NO entró en el guard (sólo la regla del plan). **Check pendiente (una
+  generación con Fisio Norte):** el plan ya no dice UPDATE para pacientes y cancelar va por función; si aun
+  así sale, el guard la quita y avisa. STOP: política UPDATE del paciente en el SQL final.
+- (a) CUMPLE (Samuel: cambió de pestaña, nunca se cerró la sesión; la base se creó sin problema). (b) el aviso del búho SÍ salió; falta ver que
   no vuelve tras aplicar. (c) no se hizo. Búho (g): ajustado varias veces a petición de Samuel, última `eafac6b`
   (sin haz, generación 350 px).
 

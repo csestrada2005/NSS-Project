@@ -46,6 +46,7 @@ import {
   removeDangerousPolicies,
   addMissingRls,
   rlsPolicyBlockedTelemetry,
+  clientWritePolicyTelemetry,
   rlsEnabledTelemetry,
   rlsUnreadableTelemetry,
   rlsPolicyWarnings,
@@ -2263,7 +2264,8 @@ export class AIOrchestrator {
       const rlsVerdict = evaluateRlsPolicies(migrationsForGuards);
       const rlsFindingsByPath = new Map<string, typeof rlsVerdict.findings>();
       for (const finding of rlsVerdict.findings) {
-        if (finding.reason !== 'public-write-policy' && finding.reason !== 'missing-rls') continue;
+        if (finding.reason !== 'public-write-policy' && finding.reason !== 'missing-rls' &&
+          finding.reason !== 'client-write-policy') continue;
         const list = rlsFindingsByPath.get(finding.path) ?? [];
         list.push(finding);
         rlsFindingsByPath.set(finding.path, list);
@@ -2277,7 +2279,7 @@ export class AIOrchestrator {
         finalFiles.set(source, cleaned);
         this.notifyFileUpdate(target, cleaned);
         const missingRls = pathFindings.filter((f) => f.reason === 'missing-rls');
-        const dangerousPolicies = pathFindings.filter((f) => f.reason === 'public-write-policy');
+        const dangerousPolicies = pathFindings.filter((f) => f.reason === 'public-write-policy' || f.reason === 'client-write-policy');
         if (missingRls.length > 0) {
           console.warn(
             '[AIOrchestrator] RLS habilitada de oficio en', target, ':',
@@ -2340,7 +2342,8 @@ export class AIOrchestrator {
           }));
         }
       }
-      const rlsPolicyBlockedMark = rlsPolicyBlockedTelemetry(rlsVerdict.findings);
+      const rlsPolicyBlockedMark = rlsPolicyBlockedTelemetry(rlsVerdict.findings) +
+        clientWritePolicyTelemetry(rlsVerdict.findings);
       const rlsEnabledMark = rlsEnabledTelemetry(rlsVerdict.findings);
       // G-3, PIEZA 2 — la alarma 'unparseable' ya no cae en el `continue` de
       // arriba sin dejar rastro: la corrida SIGUE igual (decisión ya

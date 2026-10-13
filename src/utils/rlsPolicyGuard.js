@@ -516,7 +516,7 @@ function parseRoles(tail) {
  * resto del archivo.
  *
  * @param {string} sql
- * @returns {{ tableDisplay: string, tableNorm: string, policy: string, command: string, roles: string[], statement: string }[]}
+ * @returns {{ tableDisplay: string, tableNorm: string, schema: string, policy: string, command: string, roles: string[], statement: string }[]}
  */
 function findPoliciesInSql(sql) {
   const out = [];
@@ -527,6 +527,7 @@ function findPoliciesInSql(sql) {
     out.push({
       tableDisplay: displayIdentifier(m[2]),
       tableNorm: normalizeIdentifier(m[2]),
+      schema: m[2].includes('.') ? normalizeIdentifier(m[2].split('.')[0]) : 'public',
       policy: displayIdentifier(m[1]),
       command: parseCommand(tail),
       roles: parseRoles(tail),
@@ -534,6 +535,25 @@ function findPoliciesInSql(sql) {
     });
   }
   return out;
+}
+
+/**
+ * ¿La política sólo deja pasar a admins? Se quitan las llamadas
+ * `has_role(...)` (con sus paréntesis internos) y, si queda algún
+ * `auth.uid()` fuera de ellas, la política también da paso a "su propio
+ * usuario" — eso ya no es sólo de admin. Sin ninguna llamada a has_role
+ * (p. ej. `using (true)`) tampoco lo es.
+ *
+ * @param {string} statement
+ * @returns {boolean}
+ */
+function isAdminOnlyPolicy(statement) {
+  const hasRoleCall = /\b(?:public\.)?has_role\s*\((?:[^()]|\([^()]*\))*\)/gi;
+  const calls = statement.match(hasRoleCall) ?? [];
+  if (!calls.some((c) => /['"]admin['"]/i.test(c))) return false;
+  // Sólo las condiciones (USING / WITH CHECK), sin las llamadas a has_role.
+  const conditions = statement.replace(/^[\s\S]*?\b(?=using\b|with\s+check\b)/i, '').replace(hasRoleCall, '');
+  return !/\bauth\.uid\s*\(\s*\)/i.test(conditions);
 }
 
 /**
@@ -598,6 +618,34 @@ export function evaluateRlsPolicies(migrations) {
           reason: 'public-write-policy',
         });
       }
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 2026-10-13 (Fisio Norte 57d7d96a) — ESCRITURA DE CLIENTE. Una política
+  // UPDATE/DELETE/ALL que no es sólo de admin deja a un usuario con sesión
+  // (paciente, cliente) modificar o borrar filas: RLS no limita columnas, así
+  // que "patients update own appointments" dejaba cambiar fecha y servicio.
+  // Regla Nebu (nebu-client-owned-rows): las acciones del cliente van por una
+  // función SECURITY DEFINER. Fuera de alcance: storage.* (archivos propios).
+  // Una política ya marcada como 'public-write-policy' no se duplica.
+  // ------------------------------------------------------------------
+  const publicFlagged = new Set(findings.filter((f) => f.reason === 'public-write-policy').map((f) => f.statement));
+  for (const { path, sql } of readable) {
+    for (const policy of findPoliciesInSql(sql)) {
+      if (policy.command === 'SELECT' || policy.command === 'INSERT') continue;
+      if (publicFlagged.has(policy.statement)) continue;
+      if (policy.schema === 'storage') continue;
+      if (policy.roles.length > 0 && policy.roles.every((r) => r === 'service_role')) continue;
+      if (isAdminOnlyPolicy(policy.statement)) continue;
+      findings.push({
+        path,
+        table: policy.tableDisplay,
+        policy: policy.policy,
+        command: policy.command,
+        statement: policy.statement,
+        reason: 'client-write-policy',
+      });
     }
   }
 
@@ -750,7 +798,7 @@ export function removeDangerousPolicies(sql, findings) {
   if (typeof sql !== 'string') return sql;
   let out = sql;
   for (const finding of findings ?? []) {
-    if (!finding || finding.reason !== 'public-write-policy') continue;
+    if (!finding || (finding.reason !== 'public-write-policy' && finding.reason !== 'client-write-policy')) continue;
     const statement = finding.statement;
     if (typeof statement !== 'string' || statement.length === 0) continue;
     const idx = out.indexOf(statement);
@@ -822,6 +870,24 @@ export function rlsPolicyBlockedTelemetry(findings) {
   }
   if (entries.length === 0) return '';
   return ` [RLS_POLICY_BLOCKED:${[...new Set(entries)].sort().join(',')}]`;
+}
+
+/**
+ * Sufijo de telemetría (2026-10-13): políticas de escritura de cliente
+ * eliminadas. Mismo formato que `rlsPolicyBlockedTelemetry`.
+ *
+ * @param {Iterable<{ table: string | null, policy: string | null, reason: string }>} findings
+ * @returns {string}
+ */
+export function clientWritePolicyTelemetry(findings) {
+  const entries = [];
+  for (const f of findings ?? []) {
+    if (!f || f.reason !== 'client-write-policy') continue;
+    if (typeof f.table !== 'string' || f.table.length === 0) continue;
+    entries.push(`${f.table}:${f.policy ?? ''}`);
+  }
+  if (entries.length === 0) return '';
+  return ` [CLIENT_WRITE_BLOCKED:${[...new Set(entries)].sort().join(',')}]`;
 }
 
 /**
@@ -932,8 +998,16 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
   const order = [];
   const perTable = new Map(); // table -> { ops: Set<string>, missingRls: boolean, roleTable: boolean }
   const unreadablePaths = [];
+  const clientOrder = [];
+  const clientOps = new Map(); // table -> Set<string>
   for (const f of findings ?? []) {
     if (!f) continue;
+    if (f.reason === 'client-write-policy') {
+      if (typeof f.table !== 'string' || f.table.length === 0) continue;
+      if (!clientOps.has(f.table)) { clientOps.set(f.table, new Set()); clientOrder.push(f.table); }
+      if (typeof f.command === 'string') clientOps.get(f.table).add(f.command);
+      continue;
+    }
     if (f.reason === 'unparseable') {
       if (typeof f.path === 'string' && f.path.length > 0 && !unreadablePaths.includes(f.path)) {
         unreadablePaths.push(f.path);
@@ -1038,5 +1112,19 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
       `${unreadablePath}. Revísala antes de aplicarla.`
   );
 
-  return [...tableWarnings, ...unreadableWarnings];
+  // 2026-10-13: escritura de cliente eliminada (regla Nebu: acciones por función).
+  const clientWarnings = clientOrder.map((table) => {
+    const ops = [...clientOps.get(table)].sort().join(', ');
+    return en
+      ? `Security guard: the generated migration was corrected. A ${ops} policy on ${table} let logged-in ` +
+        'users (not only admins) change or delete rows, including fields they should not touch. I removed it ' +
+        'before proposing the migration. If a client must cancel or change something, do it with a server ' +
+        'function that only changes that.'
+      : `Guard de seguridad: se corrigió la migración generada. Una política de ${ops} sobre ${table} dejaba ` +
+        'que usuarios con sesión (no sólo admins) cambiaran o borraran filas, incluidos datos que no les ' +
+        'tocan. La eliminé antes de proponer la migración. Si un cliente debe cancelar o cambiar algo, hazlo ' +
+        'con una función de servidor que sólo cambie eso.';
+  });
+
+  return [...tableWarnings, ...clientWarnings, ...unreadableWarnings];
 }
