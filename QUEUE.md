@@ -46,6 +46,23 @@ como fixture.
   `[DB Ensure] … Supabase aceptó crear ref=…`): al volver, el panel dice "Terminando de preparar…" y queda
   Conectada con la MISMA ref, sin una segunda base en Supabase.
 
+**Resultado del check, Fisio Norte `57d7d96a-839c-4453-b381-96e67d23b301` (2026-10-13, código en
+nebu-referencias/fisio-norte; logs de consola perdidos):**
+- (f) CUMPLE: Index sólo Hero/Servicios/Nosotros/Contacto, sin testimonios/estadísticas/galería.
+- (d) CUMPLE por reproducción determinista (sin consola): `submit-contact` → nebu-public-form-safe sí,
+  nebu-admin-user-management no.
+- (e) **STOP — mundo de fallo:** la migración trae `"patients update own appointments" for update` (el paciente
+  puede cambiar fecha/servicio/notas). Sin remediación en caliente. Pendiente saber si el clasificador pidió
+  nebu-client-owned-rows (el enrutado sí lo daría a la migración); se ve en los logs de consola de una corrida
+  nueva o en forge_intent_log.
+- Defectos nuevos del mismo proyecto: `profiles.role` (columna de rol, contra la regla de user_roles); el
+  formulario inserta `status` en contact_messages, que no tiene esa columna (el envío fallará); el paciente
+  cancela con `.update({ estado: 'cancelada' })` sobre una tabla con `status`/'cancelled'; índice ÚNICO en
+  (email, created_at); el nombre de la migración dice "fisioncore".
+- (a) sin evidencia de fallo (Render: todo 200; consola perdida). (b) el aviso del búho SÍ salió; falta ver que
+  no vuelve tras aplicar. (c) no se hizo. Búho (g): ajustado varias veces a petición de Samuel, última `eafac6b`
+  (sin haz, generación 350 px).
+
 ## 2. Producto (lo que ve el usuario)
 
 - **"Revisar" el plan — HECHO Y CONFIRMADO (2026-10-09, R1 de Samuel; texto de la ventana acortado).** El botón (antes "Editar el plan")
