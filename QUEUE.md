@@ -6,15 +6,26 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-13, `cd68039`). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-13, `322db70`). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
 
 ## 1. AHORA
 
-Próxima sesión (Samuel, 2026-10-14): **diseño en frío de Calidad de la IA** (sección 3). Después, UNA
-generación de prueba con base de datos que cierra los checks que quedaron aplazados para no gastar tokens:
+Próxima sesión (Samuel, 2026-10-14): UNA generación de prueba con base de datos (un sitio con formulario de
+contacto + panel de cliente con citas, SIN pedir testimonios/estadísticas/galería). Cierra los checks aplazados
+y los 3 bloques de Calidad de la IA del 2026-10-13. Después: **pestaña "Roles"** (sección 2), con ese proyecto
+como fixture.
+- (d) **Bloque 1** (`a04b74e`): en la consola, `[Implementer] patrones para supabase/functions/<contacto/reserva…>/index.ts
+  → …` incluye `nebu-public-form-safe` y NO `nebu-admin-user-management`. STOP: al revés. (Si el plan no crea
+  función de formulario, mundo "no medible", no fallo.)
+- (e) **Bloque 2** (`5fa31f8`): en la migración, ninguna política `for update`/`for delete`/`for all` para el
+  cliente/paciente (sólo las de `has_role(…'admin')`); cancelar una cita = función `security definer` llamada con
+  `supabase.rpc`. STOP: política de UPDATE para el paciente.
+- (f) **Bloque 3** (`322db70`): el plan no trae testimonios, estadísticas, galería, equipo, precios ni FAQ que
+  no se pidieran, y ningún paso sobre package.json/vite.config/tsconfig (si la IA lo intenta, consola:
+  `[Architect] pasos de configuración quitados`). STOP: una de esas secciones aparece sin pedirla.
 - (a) **Sesión que se renueva sola** (`e16847c`): una generación larga, aunque se cambie de pestaña, no
   termina en "login expired". Mundo A: ningún 401, o `sesión caducada (401): renuevo y repito` y sigue.
   STOP: `Step N failed definitively: HTTP 401` o "Session expired" en la vista previa.
@@ -46,6 +57,12 @@ generación de prueba con base de datos que cierra los checks que quedaron aplaz
      Victor: el contador de Downloads de la app en Unsplash mayor que 0.
   Pendientes viejos del mismo tema: reserva de imagen del hero, guard anti-duplicado y créditos en el footer
   (rama `claude/keen-mccarthy-oknmc8`), y precisión al atribuir las imágenes (sección 10).
+- **Pestaña "Roles" (Samuel, 2026-10-13, sin diseño — PRÓXIMO bloque de producto):** Ajustes → Base de datos →
+  "Roles". Muestra los roles que tiene la base del proyecto (user_roles / app_role) y botones sencillos para crear
+  usuarios con su rol, sin IA ni SQL. Resuelve el **primer admin**: hoy nadie puede crearlo (la función de alta
+  exige que quien llama ya sea admin). Lo hace Wyrd desde el servidor, igual en todos los proyectos; sirve aunque
+  el sitio no tenga "Registrarse". Opciones descartadas: correo del dueño en la receta (depende de la IA) y "el
+  primero que lo reclame" (un desconocido podría quedarse el panel).
 - **Dictado por micrófono** en el chat (hoy "Próximamente").
 - **Paso de colores de "Nuevo proyecto" → "¿Tienes archivos relevantes?" (idea de Samuel, 2026-10-12, sin
   diseño).** Las tarjetas de paleta sobran (la buena es la que decide la IA; la 2.ª salía "Micro SaaS" por
@@ -83,24 +100,34 @@ generación de prueba con base de datos que cierra los checks que quedaron aplaz
 
 ## 3. Calidad de la IA
 
-- **Plan de evaluación** (diseño en frío propio): (1) Samuel trae proyectos REALES de Nebu y se revisa si la IA
-  cumpliría las reglas y la arquitectura de Nebu; (2) una corrida completa con un proyecto nuevo y un pedido
-  grande y exigente, para comparar con el proyecto real.
+- **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
+  la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)
+  y se revisa si la IA cumpliría las reglas y la arquitectura de Nebu; (2) una corrida completa con un proyecto
+  nuevo y un pedido grande y exigente, para comparar con el proyecto real; (3) ideas de mejora ya dadas
+  ("skills", plugins de la sección 6).
+  - **CLAVE (Samuel, 2026-10-13): modelos 3D con animaciones.** Claude, en un solo prompt, hizo una landing con
+    un modelo 3D animado; Wyrd debe poder hacerlo. Es una capacidad NUEVA (no una corrección): seguramente
+    requiere librerías 3D en el preview y un patrón que enseñe a usarlas. Diseño en frío propio dentro de la
+    evaluación.
   - **PRIMER HALLAZGO — RESUELTO (2026-10-12, capas 1–3):** el plan ya no tiene tope de pasos (Architect a
     16000 tokens, fusible `[PLAN_TRUNCATED:N]`), lo que el código importa y no existe se construye con
     patrones (`[MISSING_BUILT:…]`) y el reparador recibe el contrato de site.ts. Confirmado en la clínica
     1784bf54: 29 pasos con todas las páginas, sin `[Completar]` ni páginas inventadas.
   - **Hallazgos de la clínica 1784bf54 (2026-10-12):**
-    - Plan inflado: secciones que nadie pidió (testimonios, estadísticas, galería).
-    - SQL: el paciente puede cambiar `status` y fecha de su cita pendiente (política "patient updates own
-      pending appointments"); y no hay forma de crear el primer admin.
+    - Plan inflado: secciones que nadie pidió (testimonios, estadísticas, galería). HECHO 2026-10-13
+      (`322db70`, regla de alcance en el Architect), check (f) en sección 1.
+    - SQL: el paciente puede cambiar `status` y fecha de su cita pendiente. HECHO 2026-10-13 (`5fa31f8`: el
+      patrón nebu-client-owned-rows prohíbe UPDATE/DELETE del cliente; sus acciones van por función; prueba en
+      patternCatalogSafety), check (e) en sección 1. Primer admin → pestaña "Roles" (sección 2).
     - `/admin` en el preview manda al login: choca con "recorrer el panel en el editor" (Patrones, punto 4).
   - **Barbería 23ac1d86 (2026-10-13):** falló en el paso 16 con "Invalid or expired session": era la sesión
     (resuelto en `e16847c`, check pendiente en sección 1), NO la IA. Hasta el paso 15 iba bien.
-  - **Hueco del enrutado de patrones (T3):** una función de servidor de contacto (`contact-submit`) recibió
-    el patrón de alta de usuarios y no el de formulario público. Regla a añadir: EDGE + palabras de
-    formulario → nebu-public-form-safe (src/utils/patternRouting.js). Se repitió en la clínica (2026-10-12):
-    `submit-contact` recibió `nebu-admin-user-management`.
+  - **Hueco del enrutado de patrones (T3): HECHO 2026-10-13 (`a04b74e`)**, check (d) en sección 1. Las funciones
+    del servidor se enrutan por su NOMBRE: contacto/reserva/cita… → nebu-public-form-safe; si el nombre dice
+    usuario/cuenta/staff/rol sigue con el alta de usuarios.
+  - **Copia vieja en forge_patterns:** la IA lee los patrones de registry.ts (bien), pero la copia en la base
+    sólo AÑADE y nunca actualiza, así que la búsqueda por significado (sólo cuando el clasificador no elige
+    nada) puede traer el texto viejo de un patrón cambiado (p. ej. nebu-client-owned-rows). Baja prioridad.
   - **Check manual pendiente de Unsplash (2026-10-08):** en el navegador ya salió `Unsplash downloads: {used:
     12, triggered: 12, failed: 0}` (2026-10-12). Falta: (a) en el log de Render,
     `[images/downloads] … usadas N · triggered=N failed=0` con N igual a las fotos de Unsplash del sitio, y
@@ -120,7 +147,9 @@ generación de prueba con base de datos que cierra los checks que quedaron aplaz
   mismo), sin modelo; el texto visible de JSX no se toca (src/utils/apostropheFix.js, prueba con el compilador
   real). Si Samuel vuelve a ver una sección rota o un `'` visible tras una reparación, revisar la consola
   (`[Verifier] arreglo sin IA`). Los demás errores siguen yendo al modelo (el "detector de destrozos" 2B no se hizo).
-- La IA rompe reglas: tocó `package.json` pese a la prohibición y añadió cosas que nadie pidió.
+- La IA rompe reglas: tocó `package.json` pese a la prohibición y añadió cosas que nadie pidió. HECHO
+  2026-10-13 (`322db70`): candado configStepGuard (package.json siempre fuera, lo mantiene la auditoría de
+  dependencias; vite.config/tsconfig sólo si el usuario los nombra) + regla de alcance. Check (f).
 - Detectar cuando lo pedido YA EXISTE y decirlo. Ojo: rompe las pruebas sobre fixtures ya construidos; necesita
   fixtures vírgenes.
 - Recomendaciones de Vertigo: el formulario publicado falla siempre, y además inserta con `status: approved`
@@ -262,6 +291,10 @@ generación de prueba con base de datos que cierra los checks que quedaron aplaz
   por la pantalla. Las demás cargas (abrir proyecto, login, dashboard) siguen con el búho de líneas.
 
 ## Hecho recientemente (una línea cada uno; el detalle está en git)
+
+- 2026-10-13 (tarde): Calidad de la IA, 3 bloques sin check (sección 1, d–f): enrutado de formularios del
+  servidor (`a04b74e`), clientes sin UPDATE (`5fa31f8`), plan sólo con lo pedido + candado de configuración
+  (`322db70`). `npm test` 916 + 174 en verde, `tsc -b --force` exit 0.
 
 - 2026-10-13: base que se termina sola (`23afd86`, CONFIRMADO: creada → llaves → contrato al 1er intento,
   en paralelo al build); "Eliminar proyecto" del Hub borra también la base (CONFIRMADO); "Bases sin proyecto"
