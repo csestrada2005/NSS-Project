@@ -5,6 +5,7 @@ import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { useBusy } from '@/utils/busyRegistry';
+import { WyrdSelect } from '@/components/ui/WyrdSelect';
 
 interface EmailConfig {
   status: 'pending' | 'verified' | null;
@@ -382,14 +383,14 @@ export function EmailPanel({ projectId }: EmailPanelProps) {
               onChange={e => setTestEmail(e.target.value)}
               className="w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
             />
-            <select
+            <WyrdSelect
+              className="w-full"
               value={testTemplate}
-              onChange={e => setTestTemplate(e.target.value)}
-              className="w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
-            >
-              <option value="">{t('email.selectTemplate')}</option>
-              {templates.map(tpl => <option key={tpl.id} value={tpl.name}>{tpl.name}</option>)}
-            </select>
+              placeholder={t('email.selectTemplate')}
+              ariaLabel={t('email.selectTemplate')}
+              options={templates.map(tpl => ({ value: tpl.name, label: tpl.name }))}
+              onChange={setTestTemplate}
+            />
             <button
               onClick={sendTestEmail}
               disabled={isSending || !testEmail || !testTemplate}

@@ -430,8 +430,6 @@ export const en = {
   'roles.role': 'Role',
   'roles.name': 'Name',
   'roles.phone': 'Phone (optional)',
-  'roles.fichas': 'Also create their record in',
-  'roles.fichaHint': 'Without it, a {role} can log in but their panel stays empty.',
   'roles.created': 'User created',
   'roles.err.create_failed': 'Couldn\'t create the account: {detail}',
   'roles.err.bad_email': 'That email is not valid.',

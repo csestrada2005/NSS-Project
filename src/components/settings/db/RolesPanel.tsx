@@ -6,6 +6,7 @@ import LoadingSquares from '../../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { wyrdPrompt } from '@/components/ui/wyrdDialog';
+import { WyrdSelect } from '@/components/ui/WyrdSelect';
 
 interface RolesPanelProps {
   projectId: string | null | undefined;
@@ -190,11 +191,9 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
                     </span>
                   ))}
                   {missing.length > 0 && (
-                    <select disabled={busy} value="" onChange={(e) => e.target.value && void toggleRole(u.id, e.target.value, true)}
-                      className="text-xs rounded-md border border-border bg-background px-2 py-1 text-muted-foreground">
-                      <option value="">{t('roles.addRole')}</option>
-                      {missing.map((r) => <option key={r} value={r}>{r}</option>)}
-                    </select>
+                    <WyrdSelect size="sm" disabled={busy} value="" placeholder={t('roles.addRole')} ariaLabel={t('roles.addRole')}
+                      options={missing.map((r) => ({ value: r, label: r }))}
+                      onChange={(r) => void toggleRole(u.id, r, true)} />
                   )}
                   <button type="button" disabled={busy} aria-label={t('roles.delete')} title={t('roles.delete')}
                     onClick={() => void remove(u.id, u.email)} className="p-1.5 rounded-md text-muted-foreground hover:text-red-400 hover:bg-accent disabled:opacity-50">
@@ -211,30 +210,18 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
         <h3 className="text-sm font-semibold text-foreground flex items-center gap-2"><Plus size={14} />{t('roles.create')}</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <input className={inputCls} type="email" placeholder={t('roles.email')} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
-          <select className={inputCls} value={role} onChange={(e) => changeRole(e.target.value)} aria-label={t('roles.role')}>
-            {ready.roles.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
+          <WyrdSelect className="w-full" value={role} ariaLabel={t('roles.role')}
+            options={ready.roles.map((r) => ({ value: r, label: r }))} onChange={changeRole} />
           <input className={inputCls} type="text" placeholder={t('roles.password')} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
           <input className={inputCls} type="text" placeholder={needs.has('name') ? `${t('roles.name')} *` : t('roles.name')} value={name} onChange={(e) => setName(e.target.value)} />
           <input className={inputCls} type="tel" placeholder={needs.has('phone') ? `${t('roles.phone')} *` : t('roles.phone')} value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
         <p className="text-xs text-muted-foreground">{t('roles.passwordNote')}</p>
 
-        {ready.fichas.length > 0 && (
+        {/* La ficha enlazada (p. ej. clientes del paciente) se crea sola según el
+            rol; sin casilla (Samuel, 2026-10-14). Sólo se piden sus obligatorios. */}
+        {asked.length > 0 && (
           <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">{t('roles.fichas')}</p>
-            <div className="flex flex-wrap gap-3">
-              {ready.fichas.map((f) => (
-                <label key={f.table} className="flex items-center gap-1.5 text-sm text-foreground">
-                  <input type="checkbox" checked={fichas.includes(f.table)}
-                    onChange={(e) => setFichas((prev) => e.target.checked ? [...prev, f.table] : prev.filter((x) => x !== f.table))} />
-                  {f.table}
-                </label>
-              ))}
-            </div>
-            {role !== 'admin' && fichas.length === 0 && (
-              <p className="text-xs text-amber-300">{t('roles.fichaHint', { role })}</p>
-            )}
             {asked.map((f) => (
               <div key={f.table} className="grid gap-2 sm:grid-cols-2">
                 {f.ask.map((c) => (

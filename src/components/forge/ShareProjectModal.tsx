@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { X, Search, UserPlus, ChevronDown } from 'lucide-react';
+import { X, Search, UserPlus } from 'lucide-react';
 import { SupabaseService } from '@/services/SupabaseService';
 import { CollaboratorService, type Collaborator } from '@/services/CollaboratorService';
 import { useAuth } from '@/contexts/AuthContext';
@@ -8,6 +8,7 @@ import { wyrdToast as toast } from '@/utils/wyrdToast';
 import { modalBackdropMotion, modalPanelMotion } from '@/components/ui/modalMotion';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { WyrdSelect } from '@/components/ui/WyrdSelect';
 
 interface SearchResult {
   id: string;
@@ -67,6 +68,10 @@ const ROLE_BADGE: Record<string, string> = {
 export function ShareProjectModal({ projectId, projectName, onClose }: Props) {
   const { user, profile } = useAuth();
   const { t } = useForgeLang();
+  const roleOptions = [
+    { value: 'read', label: t('share.role.read') },
+    { value: 'edit', label: t('share.role.edit') },
+  ];
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -220,19 +225,12 @@ export function ShareProjectModal({ projectId, projectName, onClose }: Props) {
                           {c.status === 'pending' ? t('share.status.pending') : t('share.status.accepted')}
                         </span>
                         {/* Role selector */}
-                        <div className="relative">
-                          <select
-                            value={c.role}
-                            onChange={(e) =>
-                              handleUpdateCollaboratorRole(c.id, e.target.value as 'read' | 'edit')
-                            }
-                            className="appearance-none text-xs bg-accent border border-border text-foreground rounded-lg px-2 py-1 pr-6 focus:outline-none focus:ring-1 focus:ring-primary"
-                          >
-                            <option value="read">{t('share.role.read')}</option>
-                            <option value="edit">{t('share.role.edit')}</option>
-                          </select>
-                          <ChevronDown size={10} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                        </div>
+                        <WyrdSelect
+                          size="sm"
+                          value={c.role}
+                          options={roleOptions}
+                          onChange={(v) => handleUpdateCollaboratorRole(c.id, v as 'read' | 'edit')}
+                        />
                         <button
                           onClick={() => handleRevokeCollaborator(c.id)}
                           className="text-xs text-red-400 hover:text-red-300 transition-colors px-2 py-1 rounded-lg hover:bg-red-500/10"
@@ -325,19 +323,12 @@ export function ShareProjectModal({ projectId, projectName, onClose }: Props) {
                         <p className="text-xs text-muted-foreground truncate">{invite.user.email}</p>
                       </div>
                       {/* Role selector */}
-                      <div className="relative">
-                        <select
-                          value={invite.role}
-                          onChange={(e) =>
-                            updatePendingRole(invite.user.id, e.target.value as 'read' | 'edit')
-                          }
-                          className="appearance-none text-xs bg-accent border border-border text-foreground rounded-lg px-2 py-1 pr-6 focus:outline-none focus:ring-1 focus:ring-primary"
-                        >
-                          <option value="read">{t('share.role.read')}</option>
-                          <option value="edit">{t('share.role.edit')}</option>
-                        </select>
-                        <ChevronDown size={10} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                      </div>
+                      <WyrdSelect
+                        size="sm"
+                        value={invite.role}
+                        options={roleOptions}
+                        onChange={(v) => updatePendingRole(invite.user.id, v as 'read' | 'edit')}
+                      />
                       <button
                         onClick={() => removePending(invite.user.id)}
                         className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"

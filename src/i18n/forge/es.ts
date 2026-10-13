@@ -425,8 +425,6 @@ export const es: Record<ForgeKey, string> = {
   'roles.role': 'Rol',
   'roles.name': 'Nombre',
   'roles.phone': 'Teléfono (opcional)',
-  'roles.fichas': 'Crear también su ficha en',
-  'roles.fichaHint': 'Sin ella, un {role} puede entrar pero su panel queda vacío.',
   'roles.created': 'Usuario creado',
   'roles.err.create_failed': 'No se pudo crear la cuenta: {detail}',
   'roles.err.bad_email': 'Ese correo no es válido.',

@@ -30,8 +30,9 @@ describe('RolesPanel', () => {
     render(<RolesPanel projectId="p" />);
     expect(await screen.findByText('dueno@x.com')).toBeInTheDocument();
     expect(screen.getByText(/Roles de este sitio: admin, patient/)).toBeInTheDocument();
-    // Ya hay admin: el rol por defecto es patient y la ficha clientes viene marcada.
-    expect((screen.getByRole('checkbox', { name: 'clientes' }) as HTMLInputElement).checked).toBe(true);
+    // Ya hay admin: el rol por defecto es patient y su ficha (clientes) se crea sola, sin casilla.
+    expect(screen.getByRole('button', { name: 'Rol' })).toHaveTextContent('patient');
+    expect(screen.queryByRole('checkbox')).toBeNull();
     await userEvent.type(screen.getByPlaceholderText('Correo'), 'ana@x.com');
     await userEvent.type(screen.getByPlaceholderText(/Contraseña temporal/), '12345678');
     // clientes.nombre es obligatorio: sin nombre no se puede crear.
