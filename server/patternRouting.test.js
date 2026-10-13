@@ -33,6 +33,25 @@ test('la función de alta de usuarios recibe su patrón', () => {
   assert.ok(idsFor('supabase/functions/admin-users/index.ts', 'Create patient accounts').includes('nebu-admin-user-management'));
 });
 
+// 2026-10-13: contact-submit (barbería) y submit-contact (clínica) recibían el
+// alta de usuarios: toda función del servidor la recibía. Se decide por el nombre.
+test('la función del servidor del formulario recibe el formulario público, no el alta de usuarios', () => {
+  for (const path of ['supabase/functions/contact-submit/index.ts', 'supabase/functions/submit-contact/index.ts',
+    'supabase/functions/create-booking/index.ts', 'supabase/functions/solicitud-cita/index.ts']) {
+    assert.ok(appliesTo('nebu-public-form-safe', path, 'Handles the request and creates an account if needed'), path);
+    assert.ok(!appliesTo('nebu-admin-user-management', path, 'Handles the request'), path);
+  }
+});
+
+test('las funciones de usuarios siguen con el alta de usuarios, aunque digan "form"', () => {
+  for (const path of ['supabase/functions/admin-users/index.ts', 'supabase/functions/invite-staff/index.ts',
+    'supabase/functions/create-user-from-form/index.ts', 'supabase/functions/platform-sync/index.ts']) {
+    assert.ok(appliesTo('nebu-admin-user-management', path, 'Admin form to create accounts'), path);
+  }
+  assert.ok(!appliesTo('nebu-public-form-safe', 'supabase/functions/admin-users/index.ts', 'Contact form request'));
+  assert.ok(!appliesTo('nebu-public-form-safe', 'supabase/functions/platform-sync/index.ts', 'Sync'));
+});
+
 test('el formulario de contacto recibe el formulario público seguro y rhf', () => {
   const ids = idsFor('src/components/ContactSection.tsx', 'Contact form that inserts into solicitudes');
   assert.ok(ids.includes('nebu-public-form-safe'));
