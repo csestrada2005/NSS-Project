@@ -122,7 +122,10 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   (mensaje: primero con la IA). Borrar exige teclear el correo (también lo comprueba el servidor). Si falla la
   ficha, se deshace la cuenta. **Mundos (Fisio Norte `9ff6c2da`, migración aplicada):** R1 la pestaña muestra
   admin y patient y la lista vacía (STOP: no los ve o error); R2 crear tu correo como admin → en el sitio
-  PUBLICADO entras a /admin (STOP: no deja entrar o te manda al panel de paciente); R3 crear un paciente (ficha
+  PUBLICADO, en /admin ves citas, pacientes y mensajes (STOP: no deja entrar o /admin sale vacío); OJO: el
+  sitio de Fisio Norte NO comprueba el rol en pantalla (cualquier sesión abre /admin; sólo la base protege
+  los datos: un paciente en /admin lo ve vacío) — hallazgo para la IA (RequireRole/saas-protected-dashboard-shell
+  no se aplicó); R3 crear un paciente (ficha
   `clientes` marcada) → entra y ve su panel sin error (STOP: "sin ficha" o error); R4 cambiar/quitar rol y borrar
   se reflejan al recargar, borrar pide el correo (STOP: borra sin confirmar); R5 en un proyecto sin base o sin
   roles, mensaje explicativo (STOP: error o en blanco). Log de Render: `[roles] <id> · usuario creado rol=…`.
@@ -323,7 +326,8 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
 - Pruebas de pantalla intermitentes: son las 3 de `src/components/ui/wyrdDialog.test.tsx` (confirmar,
   Cancelar/Escape, pedir un texto) con `Unable to find an accessible element with the role "textbox"`.
   Fallan a veces en la corrida completa y nunca solas (2026-10-12: sola 3/3; 2026-10-13 otra vez "pedir un
-  texto", sola 3/3 con y sin cambios). Huele a tiempos/espera.
+  texto", sola 3/3 con y sin cambios). Huele a tiempos/espera. 2026-10-14: `RolesPanel.test.tsx` falló una vez
+  ("crea un paciente…") y pasó 5/5 después, sin cambios: misma familia (userEvent + espera).
 
 ---
 
