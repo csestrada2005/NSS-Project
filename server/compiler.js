@@ -938,7 +938,38 @@ function escapeHtml(str) {
   }[c]));
 }
 
+/**
+ * Direcciones de arte (2026-10-14): el motor de Tailwind 4 del navegador ignora
+ * un `@theme` dentro de un <style> normal, pero sí lo lee en
+ * <style type="text/tailwindcss">. esbuild conserva el `@theme` (sin los
+ * comentarios marcadores), así que aquí se separan los bloques contando llaves.
+ * El sitio publicado no necesita esto: Tailwind 4 compila el index.css tal cual.
+ */
+export function splitThemeBlocks(css) {
+  const src = String(css ?? '');
+  const themes = [];
+  let rest = '';
+  let i = 0;
+  while (i < src.length) {
+    const at = src.indexOf('@theme', i);
+    if (at === -1) { rest += src.slice(i); break; }
+    const open = src.indexOf('{', at);
+    if (open === -1) { rest += src.slice(i); break; }
+    let depth = 0;
+    let end = open;
+    for (; end < src.length; end++) {
+      if (src[end] === '{') depth++;
+      else if (src[end] === '}' && --depth === 0) break;
+    }
+    rest += src.slice(i, at);
+    themes.push(src.slice(at, end + 1));
+    i = end + 1;
+  }
+  return { theme: themes.join('\n'), rest };
+}
+
 function generateHTML(bundleCode, cssCode, fontLinks = '') {
+  const { theme, rest } = splitThemeBlocks(cssCode);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -952,10 +983,11 @@ ${PREVIEW_ERROR_CAPTURE_SCRIPT}
   </script>
   <link rel="stylesheet" href="/vendor/tailwind-base.css">
   <script src="/vendor/tailwindcss-browser.js"></script>
+  ${theme ? `<style type="text/tailwindcss">${theme}</style>` : ''}
   <!-- 2026-10-05: las fuentes del DESIGN.md (los <link> del index.html del
        proyecto). Antes el preview no las cargaba y el publicado sí. -->
   ${fontLinks}
-  <style>body{margin:0;}#root{min-height:100vh;}${cssCode || ''}</style>
+  <style>body{margin:0;}#root{min-height:100vh;}${rest || ''}</style>
 </head>
 <body>
   <div id="root"></div>

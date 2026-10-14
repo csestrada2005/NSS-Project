@@ -256,6 +256,29 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     pedido > identidad real de la marca > dirección > defaults; contraste WCAG AA validado al generar el tema;
     secciones sin datos reales no se generan; WhatsApp de orgánica sólo con número; antipatrones de TEXTO
     ("Bienvenidos a…", "soluciones integrales", titulares que sirven a cualquier empresa).
+  - **2a HECHO en código (2026-10-14), SIN check** (se prueba con el pedido 1, después de 2b). Catálogo v4
+    en `src/services/design/directions.js` (versión 1 de las 5); `src/utils/directionTheme.js` arma el tema:
+    bloque `@theme` marcado en `src/index.css` (toda la escala de radios y sombras, fuentes, curva, duración),
+    contraste AA moviendo sólo los neutros (`--brand-on-primary/-accent`; si la marca no pasa con ningún texto,
+    aviso en "Color notes" de DESIGN.md), parejas FIJAS (la IA sólo elige 0/1; las fuentes inventadas se
+    ignoran), mono de etiquetas con `text=`, `- **Art direction:** <id>@1` y sección "User overrides" en
+    DESIGN.md. El preview saca el `@theme` a `<style type="text/tailwindcss">` (`splitThemeBlocks` en
+    `server/compiler.js`); el publicado lo compila nativo. Las reglas de la versión fijada viajan al pedido en
+    los dos carriles (sin versión = nada); el guardián del CSS repone el tema si la IA lo toca
+    (`art direction theme`). GiantHeadline 1.1.0 (la 1.0.0 queda en `history`). Provisional hasta 2b: la
+    dirección la sigue eligiendo la IA. Tests: `server/directions.test.js` (12, con Tailwind 4 real).
+    **Mundos (pedido 1):**
+    - **A1** consola `[Dirección] <id>@1 · letras X + Y`; DESIGN.md con "Art direction", "Labels (mono)" y
+      "User overrides"; las letras son una de las 2 parejas de esa dirección.
+    - **A2** `src/index.css` trae el bloque `design-direction:theme`; en el preview `rounded-lg` mide lo de la
+      dirección (0 en editorial/geométrica, 2 suiza, 16 cinematográfica, 24 orgánica) y en editorial/geométrica/
+      suiza no hay sombras aunque el código ponga `shadow-md`.
+    - **A3** el publicado se ve igual que el preview en radios, sombras y letras.
+    - **A4** los colores de la marca son los del brief; el texto pasa AA (o hay aviso en "Color notes").
+    - **A5** titular en mayúsculas sin acentos cortados; ninguna palabra partida a 360 px.
+    - **Fallo F1:** preview con esquinas redondeadas en editorial (el `@theme` no llegó al motor del navegador).
+      **F2:** publicado distinto del preview. **F3:** consola `restored: art direction theme` en cada paso (la IA
+      pelea el tema). **F4:** fuentes fuera de la pareja en el index.html. Ante cualquiera: STOP.
 
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)

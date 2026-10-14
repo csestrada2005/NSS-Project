@@ -1,0 +1,252 @@
+/**
+ * Aplica una dirección de arte a un proyecto (2026-10-14, Fase 1 · bloque 2a).
+ *
+ *  - Versión fijada en DESIGN.md: `- **Art direction:** editorial-serif@1`.
+ *    Sin esa línea (proyectos viejos) no se aplica nada.
+ *  - Tema de Tailwind 4 en un bloque marcado de index.css (`@theme`): toda la
+ *    escala de radios y de sombras, fuentes, curva y duración. El preview lo
+ *    inyecta como <style type="text/tailwindcss"> (server/compiler.js).
+ *  - Contraste WCAG AA SIN tocar los colores de la marca (primary/accent): se
+ *    ajustan los neutros (fondo, texto, apagado) y se elige el texto que va
+ *    sobre la marca (`--brand-on-primary/-accent`); si ninguno pasa 4,5:1, la
+ *    marca queda sólo para superficies y texto grande (3:1).
+ *  - Reglas no medibles para el pedido, de la versión fijada.
+ */
+import {
+  DIRECTIONS, CURRENT_VERSION, LABEL_MONO, MONO_TEXT, GLOBAL_NEVER, TEXT_NEVER, TYPE_RULES, PRECEDENCE,
+} from '../services/design/directions.js';
+
+export const THEME_START = '/* design-direction:theme:start */';
+export const THEME_END = '/* design-direction:theme:end */';
+const THEME_RE = /\/\* design-direction:theme:start \*\/[\s\S]*?\/\* design-direction:theme:end \*\/\n?/g;
+
+/** `{ id, version }` desde DESIGN.md, o null. */
+export function parseArtDirection(designMd) {
+  const m = /\*\*Art direction:\*\*\s*([a-z-]+)@(\d+)/i.exec(String(designMd ?? ''));
+  if (!m) return null;
+  const dir = DIRECTIONS[m[1].toLowerCase()];
+  const v = dir?.versions[m[2]];
+  return v ? { id: m[1].toLowerCase(), version: Number(m[2]), spec: v } : null;
+}
+
+/** Spec de la versión actual de una dirección (o de la por defecto). */
+export function currentDirection(id) {
+  const key = DIRECTIONS[id] ? id : 'minimal-swiss';
+  return { id: key, version: CURRENT_VERSION, spec: DIRECTIONS[key].versions[CURRENT_VERSION] };
+}
+
+// ---------------------------------------------------------------- contraste
+
+const parseHsl = (s) => {
+  const m = /(-?[\d.]+)\s+([\d.]+)%\s+([\d.]+)%/.exec(String(s ?? ''));
+  return m ? { h: Number(m[1]), s: Number(m[2]), l: Number(m[3]) } : null;
+};
+const fmtHsl = ({ h, s, l }) => `${Math.round(h)} ${Math.round(s)}% ${Math.round(l)}%`;
+
+function hslToRgb({ h, s, l }) {
+  const S = s / 100, L = l / 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = S * Math.min(L, 1 - L);
+  const f = (n) => L - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [f(0), f(8), f(4)];
+}
+const luminance = (hsl) => {
+  const [r, g, b] = hslToRgb(hsl).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** Razón de contraste WCAG entre dos colores HSL. */
+export function contrastRatio(a, b) {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+/** Mueve la luminosidad de `fg` (alejándola de `bg`) hasta llegar a `min`. */
+function pushApart(fg, bg, min) {
+  if (contrastRatio(fg, bg) >= min) return fg;
+  const darker = luminance(bg) > 0.18;
+  const next = { ...fg };
+  for (let i = 0; i < 100 && contrastRatio(next, bg) < min; i++) {
+    next.l = Math.max(0, Math.min(100, next.l + (darker ? -1 : 1)));
+  }
+  return next;
+}
+
+/**
+ * Paleta con contraste AA. Los colores de marca no cambian.
+ * @param {{ var: string, hsl: string }[]} palette
+ * @returns {{ palette: { var: string, hsl: string }[], onPrimary: string, onAccent: string, notes: string[] }}
+ */
+export function ensureContrast(palette) {
+  const get = (v) => parseHsl(palette.find((p) => p.var === v)?.hsl);
+  const bg = get('--brand-bg'), primary = get('--brand-primary'), accent = get('--brand-accent');
+  let fg = get('--brand-fg'), muted = get('--brand-muted');
+  const notes = [];
+  if (bg && fg) fg = pushApart(fg, bg, 4.5);
+  if (bg && muted) muted = pushApart(muted, bg, 4.5);
+  const light = { h: 0, s: 0, l: 98 }, dark = bg && fg && luminance(fg) < luminance(bg) ? fg : { h: 0, s: 0, l: 9 };
+  const onColor = (c, name) => {
+    if (!c) return fmtHsl(light);
+    const best = [light, dark].sort((p, q) => contrastRatio(q, c) - contrastRatio(p, c))[0];
+    if (contrastRatio(best, c) < 4.5) {
+      notes.push(`${name} (brand color, unchanged) does not reach 4.5:1 with any text: use it only for surfaces, borders and large headings (3:1), never behind small text.`);
+    }
+    return fmtHsl(best);
+  };
+  const onPrimary = onColor(primary, '--brand-primary');
+  const onAccent = onColor(accent, '--brand-accent');
+  const out = palette.map((p) => {
+    if (p.var === '--brand-fg' && fg) return { ...p, hsl: fmtHsl(fg) };
+    if (p.var === '--brand-muted' && muted) return { ...p, hsl: fmtHsl(muted) };
+    return p;
+  });
+  return { palette: out, onPrimary, onAccent, notes };
+}
+
+// ------------------------------------------------------------------ fuentes
+
+const fontFamilyParam = (family) => encodeURIComponent(family).replace(/%20/g, '+');
+
+/** Familias y pesos de una pareja, con un ancho opcional (Archivo condensado). */
+function familySpecs(pair) {
+  const byFamily = new Map();
+  for (const role of [pair.heading, pair.body]) {
+    const e = byFamily.get(role.family) ?? { weights: new Set(), widths: new Set() };
+    role.weights.forEach((w) => e.weights.add(w));
+    e.widths.add(role.width ?? 100);
+    byFamily.set(role.family, e);
+  }
+  return byFamily;
+}
+
+/** Hoja de Google Fonts de la pareja (+ la mono de etiquetas sólo con sus caracteres). */
+export function directionFontHrefs(pair) {
+  const parts = [];
+  for (const [family, e] of familySpecs(pair)) {
+    const weights = [...e.weights].sort((a, b) => a - b);
+    const widths = [...e.widths].sort((a, b) => a - b);
+    if (widths.length === 1 && widths[0] === 100) {
+      parts.push(`family=${fontFamilyParam(family)}:wght@${weights.join(';')}`);
+    } else {
+      // Ejes wdth,wght: una tupla por combinación que se usa.
+      const tuples = [];
+      for (const role of [pair.heading, pair.body].filter((r) => r.family === family)) {
+        for (const w of role.weights) tuples.push(`${role.width ?? 100},${w}`);
+      }
+      parts.push(`family=${fontFamilyParam(family)}:wdth,wght@${[...new Set(tuples)].sort().join(';')}`);
+    }
+  }
+  const mono = pair.mono ?? LABEL_MONO;
+  const monoHref = `https://fonts.googleapis.com/css2?family=${fontFamilyParam(mono.family)}:wght@${mono.weight}` +
+    `&text=${encodeURIComponent(MONO_TEXT)}&display=swap`;
+  return { main: `https://fonts.googleapis.com/css2?${parts.join('&')}&display=swap`, mono: monoHref, monoFamily: mono.family };
+}
+
+/** Pesos totales de las dos familias (la regla dice máximo 3). */
+export function pairWeightCount(pair) {
+  let n = 0;
+  for (const [, e] of familySpecs(pair)) n += e.weights.size;
+  return n;
+}
+
+// -------------------------------------------------------------------- tema
+
+const stack = (family, kind) => `'${family}', ${kind === 'serif' ? 'ui-serif, Georgia, serif' : kind === 'mono' ? 'ui-monospace, monospace' : 'ui-sans-serif, system-ui, sans-serif'}`;
+const SERIF = /serif|garamond|lora|young/i;
+
+/** Bloque `@theme` + base para index.css. */
+export function buildThemeCss(direction, pairIndex, contrast) {
+  const { spec, id, version } = direction;
+  const t = spec.theme;
+  const pair = spec.fonts[pairIndex] ?? spec.fonts[0];
+  const mono = pair.mono ?? LABEL_MONO;
+  const headingKind = SERIF.test(pair.heading.family) && !/sans/i.test(pair.heading.family) ? 'serif' : 'sans';
+  const shadows = t.shadows === 'glow'
+    ? ['  --shadow-sm: 0 0 12px hsl(var(--brand-primary) / 0.25);', '  --shadow-md: 0 0 24px hsl(var(--brand-primary) / 0.35);', '  --shadow-lg: 0 0 48px hsl(var(--brand-primary) / 0.4);']
+    : t.shadows === 'soft'
+      ? ['  --shadow-sm: 0 2px 8px hsl(var(--brand-fg) / 0.06);', '  --shadow-md: 0 8px 24px hsl(var(--brand-fg) / 0.08);']
+      : [];
+  const width = pair.heading.width && pair.heading.width !== 100 ? `  font-stretch: ${pair.heading.width}%;` : '';
+  return [
+    THEME_START,
+    `/* ${id}@${version} — generado por Wyrd: no editar a mano (los cambios pedidos van en DESIGN.md). */`,
+    '@theme {',
+    '  --radius-*: initial;',
+    ...Object.entries(t.radius).map(([k, v]) => `  --radius-${k}: ${v};`),
+    '  --shadow-*: initial;',
+    ...shadows,
+    `  --font-display: ${stack(pair.heading.family, headingKind)};`,
+    `  --font-sans: ${stack(pair.body.family, 'sans')};`,
+    `  --font-mono: ${stack(mono.family, 'mono')};`,
+    `  --ease-brand: ${t.ease};`,
+    `  --default-transition-duration: ${t.hoverMs}ms;`,
+    `  --default-transition-timing-function: ${t.ease};`,
+    '}',
+    ':root {',
+    `  --brand-on-primary: ${contrast.onPrimary};`,
+    `  --brand-on-accent: ${contrast.onAccent};`,
+    `  --direction-enter-ms: ${t.enterMs}ms;`,
+    `  --direction-text-width: ${t.textWidth};`,
+    '}',
+    '@layer base {',
+    '  h1, h2, h3 {',
+    '    font-family: var(--font-display);',
+    `    letter-spacing: ${t.display.tracking};`,
+    '    text-wrap: balance;',
+    '    hyphens: manual;',
+    width,
+    t.display.uppercase ? '    text-transform: uppercase;\n    line-height: 0.95;' : '',
+    '  }',
+    // Mayúsculas: interlínea .95 SIEMPRE, mire o no el texto (MÉXICO, ÉXITO).
+    '  :is(h1, h2, h3).uppercase, :is(h1, h2, h3)[class*="uppercase"] { line-height: 0.95; }',
+    '  p { max-width: var(--direction-text-width); }',
+    '}',
+    THEME_END,
+  ].filter((l) => l !== '').join('\n');
+}
+
+/** Reemplaza (o añade) el bloque del tema en index.css. */
+export function injectThemeCss(css, themeCss) {
+  const stripped = String(css ?? '').replace(THEME_RE, '').trimEnd();
+  return `${stripped}\n\n${themeCss}\n`;
+}
+
+/** Sólo el contenido `@theme {…}` del bloque, para el preview. */
+export function extractThemeForPreview(css) {
+  const block = String(css ?? '').match(THEME_RE)?.[0];
+  if (!block) return { theme: '', rest: css };
+  return { theme: block, rest: String(css).replace(THEME_RE, '') };
+}
+
+// ---------------------------------------------------------- reglas al pedido
+
+/** Cambios pedidos por el usuario, anotados en DESIGN.md (bloque 2c los escribe). */
+function userOverrides(designMd) {
+  const m = /## User overrides\s*\n([\s\S]*?)(\n## |\s*$)/.exec(String(designMd ?? ''));
+  if (!m) return [];
+  return m[1].split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()).filter((l) => l && !/^\(none/i.test(l));
+}
+
+/** Reglas de la dirección fijada para el planificador y el constructor. '' si no hay. */
+export function buildDirectionNote(files) {
+  const designMd = files.get('DESIGN.md') ?? '';
+  const d = parseArtDirection(designMd);
+  if (!d) return '';
+  const s = d.spec;
+  const lines = [
+    `ART DIRECTION ${d.id}@${d.version} — the site's look is defined by this; follow it in EVERY section, not only the hero.`,
+    'Tokens are already in the Tailwind theme (radius, shadows, fonts, easing): use the normal utilities (rounded-*, shadow-*, font-display, font-sans, font-mono, ease-[var(--ease-brand)]); never hard-code other radii, shadows, fonts or hex colors.',
+    'Text on the brand colors uses hsl(var(--brand-on-primary)) / hsl(var(--brand-on-accent)).',
+    'Composition:', ...s.composition.map((x) => `- ${x}`),
+    'Sections:', ...Object.entries(s.sections).map(([k, v]) => `- ${k}: ${v}`),
+    'Never in this direction:', ...s.never.map((x) => `- ${x}`),
+    'Never in any site:', ...GLOBAL_NEVER.map((x) => `- ${x}`), ...TEXT_NEVER.map((x) => `- ${x}`),
+    'Typography:', ...TYPE_RULES.map((x) => `- ${x}`),
+    `Material: ${s.assets.needs} Without it: ${s.assets.planB}`,
+  ];
+  if (s.performance) lines.push(`Performance budget: ${s.performance}`);
+  if (s.mobile) lines.push(`Mobile: ${s.mobile}`);
+  lines.push(PRECEDENCE);
+  const overrides = userOverrides(designMd);
+  if (overrides.length > 0) lines.push('User overrides (win over the direction):', ...overrides.map((x) => `- ${x}`));
+  return lines.join('\n');
+}

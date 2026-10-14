@@ -1,0 +1,163 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DIRECTIONS, ALLOWED_FAMILIES, LABEL_MONO, MONO_TEXT } from '../src/services/design/directions.js';
+import {
+  currentDirection, parseArtDirection, ensureContrast, contrastRatio, directionFontHrefs, pairWeightCount,
+  buildThemeCss, injectThemeCss, extractThemeForPreview, buildDirectionNote,
+} from '../src/utils/directionTheme.js';
+import { compile } from '@tailwindcss/node';
+
+// Direcciones de arte v1 (2026-10-14, bloque 2a): catálogo revisado por Samuel (v4).
+const IDS = Object.keys(DIRECTIONS);
+const hsl = (s) => { const [h, sat, l] = s.match(/[\d.]+/g).map(Number); return { h, s: sat, l }; };
+
+test('5 direcciones, sin Pop; cada una con lo medible, las 8 secciones, prohibidos, material y plan B', () => {
+  assert.deepEqual(IDS.sort(), ['bold-geometric', 'dark-cinematic', 'editorial-serif', 'minimal-swiss', 'soft-organic']);
+  for (const id of IDS) {
+    const v = DIRECTIONS[id].versions[1];
+    assert.deepEqual(Object.keys(v.sections).sort(), ['about', 'contact', 'footer', 'gallery', 'nav', 'pricing', 'services', 'testimonials'], id);
+    assert.ok(v.never.length >= 3 && v.assets.needs && v.assets.planB, id);
+    assert.deepEqual(Object.keys(v.axes).sort(), ['density', 'price', 'tone', 'visitor'], id);
+    // La IA no debe recibir giros: los ejes no nombran negocios.
+    assert.doesNotMatch(JSON.stringify(v.axes), /clínica|clinic|cafeter|dentist|restaurant|salud|health/i, id);
+  }
+  assert.ok(DIRECTIONS['dark-cinematic'].versions[1].performance && DIRECTIONS['dark-cinematic'].versions[1].mobile);
+});
+
+test('letras: Google Fonts con latino, 2 familias + mono opcional, máximo 3 pesos, sin Inter ni Space Grotesk', () => {
+  const headings = new Map();
+  for (const id of IDS) {
+    for (const pair of DIRECTIONS[id].versions[1].fonts) {
+      for (const f of [pair.heading.family, pair.body.family, pair.mono?.family].filter(Boolean)) {
+        assert.ok(ALLOWED_FAMILIES.has(f), `${id}: ${f}`);
+        assert.doesNotMatch(f, /^(Inter|Space Grotesk)$/);
+      }
+      assert.ok(new Set([pair.heading.family, pair.body.family]).size <= 2);
+      assert.ok(pairWeightCount(pair) <= 3, `${id} ${pair.heading.family}: ${pairWeightCount(pair)} pesos`);
+      // Dos direcciones no comparten la letra de titulares (Samuel: Big Shoulders sólo en cinematográfica).
+      const prev = headings.get(pair.heading.family);
+      assert.ok(!prev || prev === id, `${pair.heading.family} en ${prev} y ${id}`);
+      headings.set(pair.heading.family, id);
+    }
+  }
+  assert.ok(ALLOWED_FAMILIES.has(LABEL_MONO.family));
+});
+
+test('la mono de etiquetas se carga sólo con sus caracteres (incluye acentos y Ñ)', () => {
+  const { mono, main, monoFamily } = directionFontHrefs(DIRECTIONS['editorial-serif'].versions[1].fonts[0]);
+  assert.equal(monoFamily, 'JetBrains Mono');
+  assert.match(mono, /&text=/);
+  assert.ok(decodeURIComponent(mono).includes('ÁÉÍÓÚÜÑ'));
+  assert.match(main, /Instrument\+Serif:wght@400/);
+  // Suiza usa la mono de su pareja, no JetBrains encima.
+  assert.equal(directionFontHrefs(DIRECTIONS['minimal-swiss'].versions[1].fonts[0]).monoFamily, 'Geist Mono');
+  // Geométrica B: una sola familia variable en dos anchos.
+  assert.match(directionFontHrefs(DIRECTIONS['bold-geometric'].versions[1].fonts[1]).main, /Archivo:wdth,wght@100,400;62,800/);
+  assert.ok(MONO_TEXT.length < 80);
+});
+
+test('contraste AA: los neutros se ajustan; los colores de la marca NUNCA se tocan', () => {
+  const palette = [
+    { var: '--brand-bg', hsl: '30 30% 96%' },
+    { var: '--brand-fg', hsl: '30 10% 70%' },          // gris claro sobre claro: no pasa
+    { var: '--brand-primary', hsl: '16 65% 52%' },      // terracota de la marca
+    { var: '--brand-accent', hsl: '60 100% 50%' },      // amarillo: sólo texto oscuro encima
+    { var: '--brand-muted', hsl: '30 8% 80%' },
+  ];
+  const r = ensureContrast(palette);
+  const get = (v) => hsl(r.palette.find((p) => p.var === v).hsl);
+  assert.ok(contrastRatio(get('--brand-fg'), get('--brand-bg')) >= 4.5);
+  assert.ok(contrastRatio(get('--brand-muted'), get('--brand-bg')) >= 4.5);
+  assert.equal(r.palette.find((p) => p.var === '--brand-primary').hsl, '16 65% 52%');
+  assert.equal(r.palette.find((p) => p.var === '--brand-accent').hsl, '60 100% 50%');
+  assert.ok(contrastRatio(hsl(r.onAccent), hsl('60 100% 50%')) >= 4.5, 'sobre el amarillo, texto oscuro');
+  // Cinematográfica: texto "casi blanco" sobre fondo "casi negro".
+  const dark = ensureContrast([
+    { var: '--brand-bg', hsl: '159 35% 8%' }, { var: '--brand-fg', hsl: '200 9% 96%' },
+    { var: '--brand-primary', hsl: '132 100% 58%' }, { var: '--brand-accent', hsl: '132 100% 58%' }, { var: '--brand-muted', hsl: '200 6% 58%' },
+  ]);
+  assert.ok(contrastRatio(hsl(dark.palette.find((p) => p.var === '--brand-muted').hsl), hsl('159 35% 8%')) >= 4.5);
+});
+
+test('un color de marca que no pasa con ningún texto queda para superficies y texto grande', () => {
+  const r = ensureContrast([
+    { var: '--brand-bg', hsl: '0 0% 100%' }, { var: '--brand-fg', hsl: '0 0% 10%' },
+    { var: '--brand-primary', hsl: '0 0% 46%' }, { var: '--brand-accent', hsl: '0 0% 10%' }, { var: '--brand-muted', hsl: '0 0% 40%' },
+  ]);
+  assert.match(r.notes.join(' '), /--brand-primary .* only for surfaces/);
+});
+
+test('el tema de cada dirección compila con Tailwind 4: radios y sombras siguen a la dirección', async () => {
+  const cases = {
+    'editorial-serif': { lg: '0px', shadow: false },
+    'soft-organic': { lg: '24px', shadow: true },
+    'bold-geometric': { lg: '0px', shadow: false },
+    'minimal-swiss': { lg: '2px', shadow: false },
+    'dark-cinematic': { lg: '16px', shadow: true },
+  };
+  for (const [id, exp] of Object.entries(cases)) {
+    const theme = buildThemeCss(currentDirection(id), 0, { onPrimary: '0 0% 98%', onAccent: '0 0% 9%' });
+    assert.match(theme, new RegExp(`--radius-lg: ${exp.lg};`), id);
+    const compiler = await compile(`@import "tailwindcss";\n${theme}`, { base: process.cwd(), onDependency() {} });
+    const out = compiler.build(['rounded-lg', 'rounded-3xl', 'shadow-md', 'font-display']);
+    assert.match(out, /\.rounded-lg\s*\{\s*border-radius: var\(--radius-lg\)/, id);
+    assert.match(out, new RegExp(`--radius-lg: ${exp.lg}`), id);
+    assert.equal(/\.shadow-md\s*\{/.test(out), exp.shadow, `${id} shadow-md`);
+  }
+});
+
+test('mayúsculas: interlínea .95 siempre; geométrica las pone en todos los titulares', () => {
+  const geo = buildThemeCss(currentDirection('bold-geometric'), 1, { onPrimary: 'x', onAccent: 'y' });
+  assert.match(geo, /text-transform: uppercase;\s*line-height: 0\.95;/);
+  assert.match(geo, /font-stretch: 62%/);
+  const ed = buildThemeCss(currentDirection('editorial-serif'), 0, { onPrimary: 'x', onAccent: 'y' });
+  assert.match(ed, /\.uppercase.*line-height: 0\.95/);
+  assert.match(ed, /hyphens: manual/);
+});
+
+test('el tema se reemplaza sin duplicarse y el preview lo puede separar', () => {
+  const theme = buildThemeCss(currentDirection('editorial-serif'), 0, { onPrimary: 'x', onAccent: 'y' });
+  const once = injectThemeCss(':root { --x: 1; }', theme);
+  const twice = injectThemeCss(once, theme);
+  assert.equal(twice, once);
+  const { theme: t, rest } = extractThemeForPreview(twice);
+  assert.match(t, /@theme \{/);
+  assert.doesNotMatch(rest, /@theme/);
+});
+
+test('reglas al pedido sólo con versión fijada; incluyen secciones, prohibidos y cambios del usuario', () => {
+  assert.equal(buildDirectionNote(new Map([['DESIGN.md', '- **Design direction:** editorial-serif']])), '');
+  const md = '- **Art direction:** editorial-serif@1\n\n## User overrides\n\n- Corners: 12px (asked by the user)\n';
+  const note = buildDirectionNote(new Map([['DESIGN.md', md]]));
+  assert.equal(parseArtDirection(md).id, 'editorial-serif');
+  assert.match(note, /ART DIRECTION editorial-serif@1/);
+  assert.match(note, /- gallery: Asymmetric/);
+  assert.match(note, /Bienvenidos a/);
+  assert.match(note, /User overrides \(win over the direction\):\n- Corners: 12px/);
+  assert.match(note, /an explicit user request > the brand's real identity/);
+});
+
+// La palabra más larga del brief cabe a 360 px sin partirse (revisión de Samuel).
+import { KIT_PIECES } from '../src/services/kits/catalog.js';
+test('titular gigante 1.1.0: ODONTOLOGÍA cabe a 360 px; mayúsculas con interlínea .95', () => {
+  const piece = KIT_PIECES.find((p) => p.id === 'firma/GiantHeadline');
+  assert.equal(piece.version, '1.1.0');
+  assert.equal(piece.history[0].version, '1.0.0');
+  assert.match(piece.content, /lineHeight: uppercase \? 0\.95 : 0\.85/);
+  assert.match(piece.content, /hyphens: 'manual'/);
+  // Misma cuenta que la pieza: min(clamp, (100vw - 2.5rem) / (largo × 0.62)).
+  const vw = 360, rem = 16, word = 'ODONTOLOGÍA';
+  const clampMin = 3 * rem, clampPref = 0.14 * vw;
+  const size = Math.min(Math.max(clampMin, clampPref), (vw - 2.5 * rem) / (word.length * 0.62));
+  assert.ok(word.length * 0.62 * size <= vw - 2.5 * rem + 0.01, `ocupa ${word.length * 0.62 * size}px`);
+});
+
+// El preview mete el @theme en <style type="text/tailwindcss"> (el motor del
+// navegador ignora @theme en un <style> normal); el publicado lo compila tal cual.
+import { splitThemeBlocks } from './compiler.js';
+test('el preview separa los bloques @theme del CSS normal', () => {
+  const { theme, rest } = splitThemeBlocks(':root{--a:1}\n@theme { --radius-*: initial; --radius-lg: 0px; }\nh1{color:red}');
+  assert.equal(theme, '@theme { --radius-*: initial; --radius-lg: 0px; }');
+  assert.doesNotMatch(rest, /@theme/);
+  assert.match(rest, /h1\{color:red\}/);
+});

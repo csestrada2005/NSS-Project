@@ -1,0 +1,33 @@
+/** Type surface for src/services/design/directions.js (plain JS so node tests import it). 2026-10-14. */
+export interface FontRole { family: string; weights: number[]; width?: number }
+export interface FontPair { heading: FontRole; body: FontRole; mono?: { family: string; weight: number } }
+export interface DirectionTheme {
+  radius: Record<string, string>;
+  shadows: false | 'glow' | 'soft';
+  ease: string;
+  enterMs: number;
+  hoverMs: number;
+  display: { size: string; leading: number; tracking: string; uppercase: boolean };
+  textWidth: string;
+}
+export interface DirectionVersion {
+  axes: { price: string; tone: string; visitor: string; density: string };
+  fonts: [FontPair, FontPair];
+  theme: DirectionTheme;
+  composition: string[];
+  sections: Record<'nav' | 'services' | 'about' | 'testimonials' | 'pricing' | 'contact' | 'gallery' | 'footer', string>;
+  never: string[];
+  assets: { needs: string; planB: string };
+  performance?: string;
+  mobile?: string;
+  signature: string[];
+}
+export const DIRECTIONS: Record<string, { label: string; versions: Record<string, DirectionVersion> }>;
+export const CURRENT_VERSION: number;
+export const LABEL_MONO: { family: string; weight: number };
+export const MONO_TEXT: string;
+export const ALLOWED_FAMILIES: Set<string>;
+export const GLOBAL_NEVER: string[];
+export const TEXT_NEVER: string[];
+export const TYPE_RULES: string[];
+export const PRECEDENCE: string;

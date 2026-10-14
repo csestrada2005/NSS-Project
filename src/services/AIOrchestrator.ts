@@ -9,6 +9,7 @@ import { PatternRetriever, type PatternSet } from './PatternRetriever';
 import { buildPatternRulesNote } from './patterns/planRules';
 import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalog.js';
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
+import { buildDirectionNote, extractThemeForPreview, THEME_START } from '../utils/directionTheme.js';
 
 /** Rutas (sin extensión) de las piezas de kit: no se "construyen" como faltantes. */
 const KIT_PATH_BASES = new Set(KIT_PIECES.map((p) => p.path.replace(/\.(tsx?|jsx?)$/, '')));
@@ -490,6 +491,16 @@ function reinjectBrandBriefIfDropped(
       if (!hasBodyBg || !hasBodyFg || !hasBodyFont) restored.push('body wiring');
       if (!hasHeadingFont) restored.push('headings font');
     }
+  }
+
+  // --- (d) tema de la dirección de arte (2026-10-14) -------------------------
+  // Lo genera Wyrd; los cambios pedidos van en DESIGN.md ("User overrides"). Si
+  // la IA lo borra o lo edita, se repone el original.
+  const originalTheme = extractThemeForPreview(originalCss).theme;
+  if (originalTheme && extractThemeForPreview(css).theme !== originalTheme) {
+    css = css.includes(THEME_START) ? extractThemeForPreview(css).rest.trimEnd() : css.trimEnd();
+    css = `${css}\n\n${originalTheme.trimEnd()}\n`;
+    restored.push('art direction theme');
   }
 
   return { css, guarded: restored.length > 0, restored };
@@ -1603,7 +1614,9 @@ export class AIOrchestrator {
       offeredKitPieces({ direction: designDirectionOf(files), request: input, catalog: KIT_PIECES, byDirection: FIRMA_BY_DIRECTION }),
       files, KIT_MANIFEST_PATH, KIT_PIECES,
     );
-    const designContext = kitNote ? `${baseDesignContext}\n\n${kitNote}` : baseDesignContext;
+    // Direcciones de arte (2026-10-14): reglas de la versión fijada en DESIGN.md.
+    const directionNote = buildDirectionNote(files);
+    const designContext = [baseDesignContext, directionNote, kitNote].filter(Boolean).join('\n\n');
 
     const blueprint = generateBlueprintFromFiles(files);
     // El blueprint es una lista de PATHS: dice qué archivos hay, no quién usa a
@@ -2952,7 +2965,7 @@ export class AIOrchestrator {
       files, KIT_MANIFEST_PATH, KIT_PIECES,
     );
     const baseSimpleContext = await designContextPending;
-    const designContext = simpleKitNote ? `${baseSimpleContext}\n\n${simpleKitNote}` : baseSimpleContext;
+    const designContext = [baseSimpleContext, buildDirectionNote(files), simpleKitNote].filter(Boolean).join('\n\n');
     timer?.mark('design-context');
 
     // Site data contract: always surface src/data/site.ts (single source of

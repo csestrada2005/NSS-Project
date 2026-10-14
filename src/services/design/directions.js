@@ -1,0 +1,257 @@
+/**
+ * Direcciones de arte v1 (2026-10-14, Fase 1 · bloque 2a). Fuente:
+ * https://claude.ai/artifact/UBGmabGyUur5wy6zmtPC4Y (v4, revisada por Samuel).
+ *
+ * Lo MEDIBLE es código: `theme` se escribe como bloque `@theme` de Tailwind 4 en
+ * el index.css del proyecto (el preview lo inyecta como <style type=
+ * "text/tailwindcss">; el publicado lo compila tal cual). Toda la escala de
+ * radios y de sombras se redefine, así que `rounded-*` / `shadow-*` siguen a la
+ * dirección. Lo NO medible (composición, secciones, prohibidos, material)
+ * viaja como reglas al pedido, con la versión fijada del proyecto.
+ *
+ * Los ids son los que ya usa el brief (`design_direction`) y los kits.
+ * Los ejes describen el posicionamiento (bloque 2b); los giros de ejemplo NO
+ * están aquí a propósito: la IA no debe recibirlos.
+ *
+ * Al cambiar una dirección: nueva entrada en `versions` (los proyectos con la
+ * versión anterior la siguen recibiendo).
+ */
+
+const RADII = ['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl'];
+const radiusScale = (values) => Object.fromEntries(RADII.map((k, i) => [k, values[Math.min(i, values.length - 1)]]));
+
+/** Mono para etiquetas cuando la pareja no trae una (1 peso, subconjunto). */
+export const LABEL_MONO = { family: 'JetBrains Mono', weight: 400 };
+/** Caracteres de las etiquetas mono: el subconjunto que se carga con `text=`. */
+export const MONO_TEXT = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÁÉÍÓÚÜÑ0123456789[]()·—–-.,:;/&+#%↓↑→←';
+
+/**
+ * Familias permitidas: Google Fonts con subconjunto latino (ñ, acentos, ¿¡),
+ * comprobado a mano al armar el catálogo. La prueba vigila que ninguna pareja
+ * use una familia fuera de esta lista.
+ */
+export const ALLOWED_FAMILIES = new Set([
+  'Instrument Serif', 'Instrument Sans', 'Cormorant Garamond', 'Work Sans',
+  'Unbounded', 'Manrope', 'Big Shoulders Display', 'Barlow',
+  'Young Serif', 'Figtree', 'Lora', 'Rubik',
+  'Anton', 'Archivo',
+  'Geist', 'Geist Mono', 'Schibsted Grotesk', 'IBM Plex Mono',
+  'JetBrains Mono',
+]);
+
+export const GLOBAL_NEVER = [
+  'The usual hero: centered headline + subtitle + two buttons.',
+  'A grid of 3 identical cards with an icon inside a colored circle, or a gallery of identical squares.',
+  'rounded-lg + shadow on everything.',
+  'Purple-to-blue gradients; cream with terracotta; black with a lone acid green without a brand reason.',
+  'Inter or Space Grotesk as the "safe" font.',
+  'Emojis as icons or markers.',
+  'Everything entering the same way (fade-up 24px in 0.6s) in every section.',
+  'Invented testimonials, figures, logos, prices, credits or photographers. If there is no real data, that section is NOT generated.',
+  'Sections nobody asked for.',
+];
+
+export const TEXT_NEVER = [
+  '"Bienvenidos a…", "soluciones integrales", "calidad y compromiso", "llevamos tu negocio al siguiente nivel", "somos líderes", "tu mejor opción", "expertos en…", "comprometidos con la excelencia" (and their English equivalents).',
+  'Headlines that would fit any company. Test: if the competitor could use the same headline, rewrite it with something only this business can say.',
+];
+
+export const TYPE_RULES = [
+  'Headings carry lang="es" when the site is in Spanish.',
+  'A giant headline shrinks until its longest word fits (never "ODON-TOLOGÍA"); hyphenation only as a last resort.',
+  'Uppercase headings always use line-height ≥ 0.95 (accents like MÉXICO, ÉXITO must not hit the line above). Mask reveals leave room above the text.',
+  'Fonts: the project pair only (2 families + optional mono label font with one weight). Never add another font.',
+  'Light weights (300) only in large headings, never in small text.',
+];
+
+export const PRECEDENCE = 'Precedence: an explicit user request > the brand\'s real identity (its real colors, logo, fonts) > this art direction > defaults. ' +
+  'Overrides the user asked for are listed in DESIGN.md under "User overrides"; keep them, never "correct" them back.';
+
+/** @type {Record<string, { label: string, versions: Record<string, object> }>} */
+export const DIRECTIONS = {
+  'editorial-serif': {
+    label: 'Editorial',
+    versions: {
+      1: {
+        axes: { price: 'premium', tone: 'serene, cultured; serious', visitor: 'explore and be convinced', density: 'little text, lots of image or type' },
+        fonts: [
+          { heading: { family: 'Instrument Serif', weights: [400] }, body: { family: 'Instrument Sans', weights: [400, 600] } },
+          { heading: { family: 'Cormorant Garamond', weights: [300, 500] }, body: { family: 'Work Sans', weights: [400] } },
+        ],
+        theme: {
+          radius: radiusScale(['0px']), shadows: false,
+          ease: 'cubic-bezier(.16,1,.3,1)', enterMs: 1200, hoverMs: 300,
+          display: { size: 'clamp(3rem, 14vw, 14rem)', leading: 0.85, tracking: '-0.02em', uppercase: false },
+          textWidth: '60ch',
+        },
+        composition: [
+          'Hero: giant headline in 2-3 shifted lines anchored bottom-left; photo or video dimmed to 40-60%; mono labels in the corners.',
+          'Asymmetric grid: text in 5 columns, image in 7; never two equal columns.',
+          'Tall, airy sections; one large sentence between sections as a "quote".',
+        ],
+        sections: {
+          nav: 'One thin line: brand left, 3-5 text links, no colored button.',
+          services: 'Numbered list with a rule between rows: big name, one sentence, no icons in circles.',
+          about: 'Large vertical photo + text in a narrow column; one highlighted quote in the serif.',
+          testimonials: 'Only real ones. One large quote at a time, name as a mono label. Never a card carousel.',
+          pricing: 'Typographic table with rules, no cards. The price in the serif.',
+          contact: 'Fields with a bottom line only; the button is underlined text with an arrow.',
+          gallery: 'Asymmetric: 3 vertical 4:5 on top; below 1 vertical + 1 panoramic 16:9 spanning two columns, both rows ending flush. No corners. On mobile, a swipe strip.',
+          footer: 'Huge brand name cropped at the bottom edge + data in mono.',
+        },
+        never: ['Cards with border, shadow or rounded corners.', 'Icons inside colored circles.', 'Centered headline with two buttons.', 'More than one accent color.'],
+        assets: { needs: 'One strong photo or video for the hero + 3-6 photos.', planB: 'Type-only hero with grain; photos replaced by large quotes and figures.' },
+        signature: ['firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
+      },
+    },
+  },
+  'dark-cinematic': {
+    label: 'Cinematográfica',
+    versions: {
+      1: {
+        axes: { price: 'premium or aspirational', tone: 'intense, cold or electric', visitor: 'see the product in action', density: 'little text; a story told in scenes' },
+        fonts: [
+          { heading: { family: 'Unbounded', weights: [600] }, body: { family: 'Manrope', weights: [400, 500] } },
+          { heading: { family: 'Big Shoulders Display', weights: [700] }, body: { family: 'Barlow', weights: [400, 500] } },
+        ],
+        theme: {
+          radius: radiusScale(['6px', '10px', '12px', '16px', '16px', '20px', '24px', '24px']), shadows: 'glow',
+          ease: 'cubic-bezier(.65,0,.35,1)', enterMs: 800, hoverMs: 250,
+          display: { size: 'clamp(2.75rem, 8vw, 7.5rem)', leading: 0.95, tracking: '-0.03em', uppercase: false },
+          textWidth: '48ch',
+        },
+        composition: [
+          'Full-screen hero: a scene with the product or core idea, text revealed by mask; skippable intro only on the home page.',
+          'Desktop only: the hero may advance in 3-5 scroll scenes (with a skip button).',
+          'Full-width bands alternating media and text; transitions by mask, not "slide up".',
+        ],
+        sections: {
+          nav: 'Floating glass bar (one single blurred layer) that compacts on scroll; CTA in the accent.',
+          services: 'Full-screen bands, one per service, with its image or scene; never a grid of 3 cards.',
+          about: 'Manifesto: a huge sentence revealed word by word on a dark background.',
+          testimonials: 'Only real ones. Figures or logos in a marquee; one quote at a time with glow.',
+          pricing: '2-3 plans; the recommended one with an accent border and glow, the others without background.',
+          contact: 'One single glass panel over a scene; fields glow on focus.',
+          gallery: 'Full-screen panels following each other on scroll (desktop) with a dark vignette; on mobile, a swipe strip without scenes.',
+          footer: 'Dark, the accent as a thin line and a big final CTA.',
+        },
+        never: ['Pure black or pure white surfaces.', 'Several glass/blur layers stacked.', 'Scroll scenes on mobile.', 'Purple-to-blue gradient.'],
+        assets: { needs: 'App screens, video, or product photos on a clean background.', planB: 'Scenes made of type and light only (accent gradients, glow).' },
+        performance: 'Main content ≤ 2.5s on a mid-range phone on 4G; at most 1 blurred layer at a time; video ≤ 3MB with a poster image.',
+        mobile: 'Below 1024px or on touch: no scroll scenes and no custom cursor; stacked sections with simple fades; intro ≤ 1.5s.',
+        signature: ['firma/Intro', 'firma/Cursor', 'firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
+      },
+    },
+  },
+  'soft-organic': {
+    label: 'Orgánica',
+    versions: {
+      1: {
+        axes: { price: 'accessible', tone: 'warm, close; playful without excess', visitor: 'trust and contact calmly', density: 'medium text, lots of photos of people and places' },
+        fonts: [
+          { heading: { family: 'Young Serif', weights: [400] }, body: { family: 'Figtree', weights: [400, 600] } },
+          { heading: { family: 'Lora', weights: [500] }, body: { family: 'Rubik', weights: [400] } },
+        ],
+        theme: {
+          radius: radiusScale(['6px', '10px', '16px', '24px', '24px', '28px', '32px', '40px']), shadows: 'soft',
+          ease: 'cubic-bezier(.22,1,.36,1)', enterMs: 700, hoverMs: 300,
+          display: { size: 'clamp(2.5rem, 6vw, 5.5rem)', leading: 1.05, tracking: '-0.01em', uppercase: false },
+          textWidth: '62ch',
+        },
+        composition: [
+          'Hero: large image with a soft shape (rounded or organic crop) on one side, text on the other; never centered over a photo.',
+          'Soft color backgrounds per section instead of rules; generous corners.',
+          'Elements that "float" slightly on hover; nothing abrupt.',
+        ],
+        sections: {
+          nav: 'Light bar with the CTA as a pill in the primary color.',
+          services: 'Blocks with soft color backgrounds and photo, of different sizes; not 3 identical cards.',
+          about: 'Real photo of the team or the place + warm first-person text.',
+          testimonials: 'Only real ones. With photo or initial in a circle, conversational text.',
+          pricing: 'Packages with soft backgrounds, the recommended one filled with the primary color.',
+          contact: 'Large rounded fields; map in view; WhatsApp only if the brief has a number.',
+          gallery: 'The 3 + (1 + 2) layout with 24px corners and a soft reveal (scale 1.02 → 1, 80ms stagger); on mobile, a strip that auto-advances and pauses on touch.',
+          footer: 'Soft color background, clear hours and address.',
+        },
+        never: ['Cream #F4F1EA with terracotta and a display serif (the AI look) — unless those are the brand\'s real colors.', 'Gray 1px borders around blocks.', 'Stock photos of people smiling at the camera.', 'Square corners mixed with rounded ones.'],
+        assets: { needs: 'Warm photos of people or the place (the client\'s, better than stock).', planB: 'Soft shapes and color fields with line icons; stock photos only of places, never "people smiling".' },
+        signature: ['firma/Cursor', 'firma/Grain', 'firma/MonoLabel'],
+      },
+    },
+  },
+  'bold-geometric': {
+    label: 'Geométrica',
+    versions: {
+      1: {
+        axes: { price: 'accessible or volume', tone: 'direct, forceful; serious or playful', visitor: 'understand quickly what you offer', density: 'little text, figures and short messages' },
+        fonts: [
+          { heading: { family: 'Anton', weights: [400] }, body: { family: 'Archivo', weights: [400, 700] } },
+          // Pareja B: una sola familia variable en dos papeles (titular condensado + texto).
+          { heading: { family: 'Archivo', weights: [800], width: 62 }, body: { family: 'Archivo', weights: [400] } },
+        ],
+        theme: {
+          radius: radiusScale(['0px']), shadows: false,
+          ease: 'cubic-bezier(.7,0,.3,1)', enterMs: 300, hoverMs: 150,
+          display: { size: 'clamp(3.5rem, 12vw, 12rem)', leading: 0.95, tracking: '-0.01em', uppercase: true },
+          textWidth: '40ch',
+        },
+        composition: [
+          'Hero: uppercase headline almost the full width over a color block; photo cropped as a hard rectangle.',
+          'Visible, hard grid; sections as alternating color blocks.',
+          'A marquee between sections with the main message.',
+        ],
+        sections: {
+          nav: 'Solid color bar, links in condensed uppercase.',
+          services: 'Grid of blocks with a huge number; the block inverts its colors on hover.',
+          about: 'Giant figures (only real ones) + short text.',
+          testimonials: 'Only real ones. Quote in uppercase inside a color block.',
+          pricing: 'Columns with 2px borders, huge condensed price.',
+          contact: 'Fields with 2px borders, solid rectangular button.',
+          gallery: 'Hard grid of rectangles with 2px gaps; photos in brand-color duotone or black and white.',
+          footer: 'Color block with the giant brand name.',
+        },
+        never: ['Rounded corners or soft shadows.', 'Gradients.', 'Long text in the condensed face (headings only).', 'More than two block colors.'],
+        assets: { needs: 'Little: works with type and color.', planB: 'Its natural form; photos only if they are the client\'s.' },
+        signature: ['firma/GiantHeadline', 'firma/MonoLabel', 'firma/Cursor'],
+      },
+    },
+  },
+  'minimal-swiss': {
+    label: 'Suiza',
+    versions: {
+      1: {
+        axes: { price: 'premium or professional', tone: 'cold, precise; serious', visitor: 'compare and decide with data', density: 'high text, ordered information' },
+        fonts: [
+          { heading: { family: 'Geist', weights: [400, 600] }, body: { family: 'Geist', weights: [400, 600] }, mono: { family: 'Geist Mono', weight: 400 } },
+          { heading: { family: 'Schibsted Grotesk', weights: [400, 600] }, body: { family: 'Schibsted Grotesk', weights: [400, 600] }, mono: { family: 'IBM Plex Mono', weight: 400 } },
+        ],
+        theme: {
+          radius: radiusScale(['2px']), shadows: false,
+          ease: 'cubic-bezier(.2,0,0,1)', enterMs: 0, hoverMs: 150,
+          display: { size: 'clamp(2.25rem, 5vw, 4.5rem)', leading: 1.05, tracking: '-0.02em', uppercase: false },
+          textWidth: '66ch',
+        },
+        composition: [
+          'Hero: headline aligned left on a 12-column grid, with key data in columns beside it.',
+          'Everything aligned to the grid; 1px rules separate; lots of white space.',
+          'No entrance animations; only hover transitions.',
+        ],
+        sections: {
+          nav: 'One line with brand, links and a CTA in the signal color.',
+          services: 'Table or list in columns with mono headers.',
+          about: 'Text in two grid columns + data in mono.',
+          testimonials: 'Only real ones. As a list, with role and company in mono.',
+          pricing: 'Comparison table with 1px rules.',
+          contact: 'Form on the grid, labels above in mono.',
+          gallery: 'Photos aligned to the 12-column grid, same proportions per row, captions in mono (place, year).',
+          footer: 'Columns of links aligned to the grid.',
+        },
+        never: ['Centered text.', 'Shadows, gradients or photo backgrounds behind text.', 'Decorative icons.', 'More than one color besides white and ink.'],
+        assets: { needs: 'Little: works with type and data.', planB: 'Its natural form.' },
+        signature: ['firma/MonoLabel', 'firma/GiantHeadline'],
+      },
+    },
+  },
+};
+
+export const CURRENT_VERSION = 1;

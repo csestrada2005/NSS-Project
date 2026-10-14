@@ -1,4 +1,6 @@
 import { platformService } from './PlatformService';
+import { DIRECTIONS, CURRENT_VERSION } from './design/directions.js';
+import { currentDirection, ensureContrast, buildThemeCss, injectThemeCss, directionFontHrefs } from '../utils/directionTheme.js';
 
 /**
  * DesignBriefService — per-project design brief.
@@ -65,6 +67,13 @@ export interface DesignBrief {
   design_direction: string;
   palette: BrandColor[];
   fonts: { heading: string; body: string };
+  /**
+   * Direcciones de arte v1 (2026-10-14): pareja FIJA de la dirección (0 o 1),
+   * versión fijada (`editorial-serif@1`) y avisos de contraste del color de marca.
+   */
+  font_pair?: number;
+  art_direction?: string;
+  color_notes?: string[];
   imagery: string;
   /**
    * 3–4 concrete, photographable English search terms derived from the domain
@@ -220,10 +229,13 @@ export class DesignBriefService {
       design_direction = 'minimal-swiss';
     }
 
-    const fontsRaw = o.fonts as Record<string, unknown> | undefined;
-    const heading = str(fontsRaw?.heading);
-    const body = str(fontsRaw?.body);
-    if (!heading || !body) return null;
+    // Direcciones de arte v1 (2026-10-14): parejas FIJAS por dirección; la IA
+    // sólo elige 0 o 1. Las fuentes que invente se ignoran.
+    const font_pair = o.font_pair === 1 || o.font_pair === '1' ? 1 : 0;
+    const pair = DIRECTIONS[design_direction].versions[CURRENT_VERSION].fonts[font_pair];
+    const heading = pair.heading.family;
+    const body = pair.body.family;
+    const art_direction = `${design_direction}@${CURRENT_VERSION}`;
 
     // Palette: exactly the 5 required vars. Accept any order, remap to the
     // canonical order, and require an hsl string for each.
@@ -294,6 +306,8 @@ export class DesignBriefService {
       design_direction,
       palette,
       fonts: { heading, body },
+      font_pair,
+      art_direction,
       imagery,
       imagery_keywords,
       facts,
@@ -359,7 +373,9 @@ export class DesignBriefService {
       '    { "var": "--brand-accent", "hsl": "..." },\n' +
       '    { "var": "--brand-muted", "hsl": "..." }\n' +
       '  ],\n' +
-      '  "fonts": { "heading": string, "body": string },  // real Google Fonts family names\n' +
+      '  "font_pair": 0 | 1,   // which of the two FIXED font pairs of the chosen design_direction suits the brand (never invent fonts): ' +
+      Object.entries(DIRECTIONS).map(([id, d]) => `${id}: 0 = ${d.versions[CURRENT_VERSION].fonts[0].heading.family} + ${d.versions[CURRENT_VERSION].fonts[0].body.family}; 1 = ${d.versions[CURRENT_VERSION].fonts[1].heading.family} + ${d.versions[CURRENT_VERSION].fonts[1].body.family}`).join(' | ') +
+      '\n' +
       '  "imagery": string,      // 1 line: photographic style for the domain\n' +
       '  "imagery_keywords": [string, string, string],  // 3-4 CONCRETE, photographable English search terms derived from the domain and imagery (e.g. bakery: ["artisan bread", "bakery interior", "pastry closeup", "baker hands dough"])\n' +
       '  "facts": {              // the site\'s real-sounding contact data — ONE coherent set\n' +
@@ -439,6 +455,7 @@ export class DesignBriefService {
       `- **Tagline:** ${brief.tagline}`,
       `- **Tone of copy:** ${brief.tone}`,
       `- **Design direction:** ${brief.design_direction}`,
+      ...(brief.art_direction ? [`- **Art direction:** ${brief.art_direction}`] : []),
       ``,
       `## Palette`,
       ``,
@@ -453,7 +470,19 @@ export class DesignBriefService {
       ``,
       `- **Headings:** ${brief.fonts.heading}`,
       `- **Body:** ${brief.fonts.body}`,
+      ...(brief.art_direction
+        ? [`- **Labels (mono):** ${directionFontHrefs(this.fontPairOf(brief)).monoFamily}`,
+          `- Fixed pair of the art direction: never add another font.`]
+        : []),
       ``,
+      ...(brief.color_notes && brief.color_notes.length > 0
+        ? [`## Color notes`, ``, ...brief.color_notes.map((n) => `- ${n}`), ``]
+        : []),
+      ...(brief.art_direction
+        ? [`## User overrides`, ``,
+          `Changes the user explicitly asked for. They win over the art direction; never "correct" them back.`, ``,
+          `- (none yet)`, ``]
+        : []),
       `## Imagery`,
       ``,
       `${brief.imagery}`,
@@ -547,8 +576,15 @@ export class DesignBriefService {
     return `:root {${block}}\n\n${base}`;
   }
 
+  /** Pareja fija de la dirección de arte del brief. */
+  static fontPairOf(brief: DesignBrief) {
+    return currentDirection(brief.design_direction).spec.fonts[brief.font_pair === 1 ? 1 : 0];
+  }
+
   /** Build a Google Fonts stylesheet URL for the heading + body families. */
   static buildFontHref(brief: DesignBrief): string {
+    // Direcciones v1: sólo los pesos de la pareja fija (≤3), con su ancho si lo trae.
+    if (brief.art_direction) return directionFontHrefs(this.fontPairOf(brief)).main;
     const fam = (name: string) =>
       `family=${encodeURIComponent(name.trim()).replace(/%20/g, '+')}:wght@400;500;600;700`;
     const families = [brief.fonts.heading, brief.fonts.body]
@@ -568,7 +604,11 @@ export class DesignBriefService {
     const links =
       `    <link rel="preconnect" href="https://fonts.googleapis.com" ${marker} />\n` +
       `    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin ${marker} />\n` +
-      `    <link rel="stylesheet" ${marker} href="${href}" />\n`;
+      `    <link rel="stylesheet" ${marker} href="${href}" />\n` +
+      // Mono de etiquetas: un peso y sólo sus caracteres (`text=`), pesa casi nada.
+      (brief.art_direction
+        ? `    <link rel="stylesheet" ${marker} href="${directionFontHrefs(this.fontPairOf(brief)).mono}" />\n`
+        : '');
 
     // Remove any prior brief-fonts links so re-running stays idempotent.
     const stripped = html.replace(
@@ -912,6 +952,13 @@ export class DesignBriefService {
 
     const out = new Map<string, string>();
 
+    // Direcciones de arte v1 (2026-10-14): contraste AA ajustando sólo los
+    // neutros; los colores de la marca no se tocan (se elige el texto que va
+    // encima, o se avisa de que sólo sirven para superficies y texto grande).
+    const contrast = ensureContrast(brief.palette);
+    brief.palette = contrast.palette;
+    if (brief.art_direction) brief.color_notes = contrast.notes;
+
     // Build the verified image pool from the brief's keywords and append it to
     // DESIGN.md so the model chooses real photos by description instead of
     // inventing images.unsplash.com IDs. Best-effort: on empty/failed search we
@@ -934,7 +981,11 @@ export class DesignBriefService {
     const css = files.get('src/index.css');
     if (typeof css === 'string') {
       // Vars first (into :root), then the body/headings wiring at the end.
-      out.set('src/index.css', this.injectBaseCss(this.injectCssVars(css, brief), brief));
+      const base = this.injectBaseCss(this.injectCssVars(css, brief), brief);
+      // + el tema de Tailwind 4 de la dirección (radios, sombras, fuentes, curva).
+      out.set('src/index.css', brief.art_direction
+        ? injectThemeCss(base, buildThemeCss(currentDirection(brief.design_direction), brief.font_pair ?? 0, contrast))
+        : base);
     }
 
     const html = files.get('index.html');
@@ -956,8 +1007,12 @@ export class DesignBriefService {
     // Single source of truth for the site's contact + brand data.
     out.set('src/data/site.ts', this.toSiteTs(brief));
 
+    if (brief.art_direction) {
+      console.log(`[Dirección] ${brief.art_direction} · letras ${brief.fonts.heading} + ${brief.fonts.body}` +
+        (brief.color_notes?.length ? ` · avisos de color: ${brief.color_notes.length}` : ''));
+    }
     console.log('[DesignBriefService] scaffold produced files:', [...out.keys()],
-      '| brand:', brief.brand_name, '| direction:', brief.design_direction,
+      '| brand:', brief.brand_name, '| direction:', brief.art_direction ?? brief.design_direction,
       '| facts:', brief.facts ? 'from brief' : 'placeholder');
 
     return out;
