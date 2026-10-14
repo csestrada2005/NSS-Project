@@ -244,7 +244,10 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     previa mínima SIN IA, el usuario elige); **2c** lint por dirección + precedencia. La generación de prueba
     (pedido 1) va después de 2a + 2b. **Borrador del catálogo para revisión de Samuel:**
     https://claude.ai/artifact/UBGmabGyUur5wy6zmtPC4Y (decisiones: parejas de letras, radios 0/16/24/0/2,
-    cinematográfica en móvil, encaja/no encaja, "prohibido en todas").
+    cinematográfica en móvil, encaja/no encaja, "prohibido en todas"). v2 del borrador: + la galería de
+    `priority-color-palette (1)` (zip nuevo de Samuel, texto en `_extraidos/`) como 8.ª sección común por
+    dirección y como pieza de kit "Galería" (3 + (1+2) en escritorio, tira con imán que avanza sola y se pausa
+    en móvil, srcset 640/1200, carga diferida, encuadre por foto, pie con crédito real; sólo con ≥5 fotos).
 
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)
