@@ -214,6 +214,24 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     firma → GSAP+Lenis → 3D → revisor anti-plantilla; pedidos de prueba 1 (cinematográfico), 2 (tienda grande)
     y 4 (3D). **3D sin modelos cargados** (los usuarios no traerán assets 3D de fuera): sólo kit hecho con
     código + receta de 3D con CSS.
+  - **Fase 1 · bloque 1 HECHO (2026-10-14), sin check: mecanismo de kits + kits "firma" y "whatsapp".** Diseño
+    revisado con los 8 + 6 puntos de Samuel: catálogo `src/services/kits/catalog.js` (pieza = archivo + versión
+    + huella + contrato qué/props/dónde/cuándo NO + dependencias); la IA recibe CONTRATOS (opcionales: "usa
+    sólo las que el brief justifique") según la dirección de arte del DESIGN.md (+ WhatsApp si el pedido lo
+    menciona; siteInfo no tiene campo WhatsApp: usa el número del pedido o siteInfo.phone); contrato de la
+    versión INSTALADA, archivo real si está personalizada; copia SÓLO lo que el código importa (+ dependencias en
+    cadena) en cada entrada a verificación de los dos carriles (`withKitPieces`; no resolución virtual: preview
+    = publicado); manifiesto `src/kits/manifest.json` (instalada / personalizada = estaba instalada y cambió /
+    conflicto = no estaba y hay otra cosa; se reconstruye por huella si se pierde); el candado de pasos quita
+    los que tocan el manifiesto; el paso "construir lo que falta" ignora rutas del catálogo. Intro una vez por
+    sesión, saltable con clic/Escape, nunca con movimiento reducido; cursor sólo con `pointer: fine` y el
+    nativo se oculta tras montarse. Prueba de seguridad del catálogo + compilación real de todas las piezas.
+    **Mundos (pedido de prueba 1, cinematográfico):** K1 consola `[Kits] copiadas: …` SÓLO con lo importado y
+    manifiesto con versión/huella (STOP: piezas sin usar o sin manifiesto); K2 ≥2 piezas importadas, no
+    reescritas (STOP: versión propia al lado); K3 intro una vez por sesión y saltable, sin cursor en móvil y
+    nada con movimiento reducido (STOP: bloquea contenido o cursor perdido en táctil); K4 editar una pieza a
+    mano + otro pedido → no se pisa, manifiesto "customized" (STOP: la pisa); K5 compila igual (±1 s).
+    Medir en la Fase 2 cuántas veces mete la intro (punto 6 de Samuel).
 
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)

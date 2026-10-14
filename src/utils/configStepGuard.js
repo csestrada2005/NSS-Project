@@ -29,7 +29,8 @@ export function dropConfigSteps(steps, userRequest = '') {
   const kept = [];
   for (const s of steps ?? []) {
     const p = String(s.file_path ?? '').trim().replace(/^\.?\//, '');
-    if (p === 'package.json' || (VITE_TS.test(p) && !asked)) {
+    // src/kits/manifest.json (2026-10-14): sólo lo escribe Wyrd (kitMaterialize).
+    if (p === 'package.json' || p === 'src/kits/manifest.json' || (VITE_TS.test(p) && !asked)) {
       dropped.push(p);
       droppedOrders.add(s.order);
       continue;

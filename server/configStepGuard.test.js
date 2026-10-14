@@ -28,3 +28,9 @@ test('un plan normal no cambia', () => {
   assert.deepEqual(r.dropped, []);
   assert.deepEqual(r.steps, plan);
 });
+
+test('el manifiesto de kits nunca lo escribe la IA (2026-10-14)', () => {
+  const r = dropConfigSteps([step(1, 'src/kits/manifest.json'), step(2, 'src/App.tsx', [1])], 'cambia el manifest de kits');
+  assert.deepEqual(r.dropped, ['src/kits/manifest.json']);
+  assert.deepEqual(r.steps[0].requires_steps, []);
+});

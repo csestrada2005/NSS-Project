@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from '../src/services/kits/catalog.js';
+import { materializeKits } from '../src/utils/kitMaterialize.js';
+import { compileFiles } from './compiler.js';
+
+// Kits (2026-10-14, punto 8 de Samuel): las piezas las escribimos nosotros y se
+// validan aquí, en CI; al copiar, Wyrd sólo compara la huella.
+
+test('cada pieza: ruta propia, contrato completo, dependencias que existen', () => {
+  const ids = new Set(KIT_PIECES.map((p) => p.id));
+  for (const p of KIT_PIECES) {
+    assert.match(p.path, /^src\/kits\/[a-z-]+\/[A-Za-z]+\.tsx?$/, p.id);
+    assert.equal(p.importPath, p.path.replace(/^src\//, '@/').replace(/\.tsx?$/, ''), p.id);
+    for (const k of ['what', 'props', 'where', 'whenNot']) assert.ok(p.contract[k]?.length > 10, `${p.id}.${k}`);
+    for (const dep of p.requires) assert.ok(ids.has(dep), `${p.id} requiere ${dep}`);
+    assert.match(p.version, /^\d+\.\d+\.\d+$/);
+  }
+  for (const list of Object.values(FIRMA_BY_DIRECTION)) for (const id of list) assert.ok(ids.has(id), id);
+});
+
+test('ninguna pieza carga scripts externos, usa HTML crudo, lee variables de entorno ni crea su cliente de base', () => {
+  for (const p of KIT_PIECES) {
+    assert.doesNotMatch(p.content, /<script/i, p.id);
+    assert.doesNotMatch(p.content, /dangerouslySetInnerHTML/, p.id);
+    assert.doesNotMatch(p.content, /import\.meta\.env|process\.env/, p.id);
+    assert.doesNotMatch(p.content, /createClient|supabase/i, p.id);
+    assert.doesNotMatch(p.content, /\bfetch\(|XMLHttpRequest|eval\(|new Function/, p.id);
+    for (const m of p.content.matchAll(/from\s+['"]([^'"]+)['"]/g)) {
+      assert.ok(['react', 'lucide-react'].includes(m[1]) || m[1].startsWith('./'), `${p.id} importa ${m[1]}`);
+    }
+  }
+});
+
+test('todo lo que se mueve respeta "movimiento reducido"; el cursor se apaga en táctil; la intro una vez por sesión', () => {
+  for (const id of ['firma/Grain', 'firma/Cursor', 'firma/Intro', 'firma/GiantHeadline']) {
+    assert.match(KIT_PIECES.find((p) => p.id === id).content, /usePrefersReducedMotion\(\)/, id);
+  }
+  const cursor = KIT_PIECES.find((p) => p.id === 'firma/Cursor').content;
+  assert.match(cursor, /\(pointer: fine\)/);
+  // El cursor normal se oculta sólo después de montarse.
+  assert.ok(cursor.indexOf("classList.add('kit-cursor-on')") > cursor.indexOf('requestAnimationFrame(tick)'));
+  const intro = KIT_PIECES.find((p) => p.id === 'firma/Intro').content;
+  assert.match(intro, /sessionStorage/);
+  assert.match(intro, /'Escape'/);
+});
+
+test('un sitio que usa todas las piezas compila con el compilador real del preview', async () => {
+  const main = "import React from 'react';\nimport ReactDOM from 'react-dom/client';\nimport App from './App';\n" +
+    "ReactDOM.createRoot(document.getElementById('root')).render(<App />);\n";
+  const app = [
+    "import { Grain } from '@/kits/firma/Grain';",
+    "import { Cursor } from '@/kits/firma/Cursor';",
+    "import { Intro } from '@/kits/firma/Intro';",
+    "import { GiantHeadline } from '@/kits/firma/GiantHeadline';",
+    "import { MonoLabel } from '@/kits/firma/MonoLabel';",
+    "import { WhatsAppButton } from '@/kits/whatsapp/WhatsAppButton';",
+    'export default function App() {',
+    '  return (<main><Grain /><Cursor variant="glow" /><Intro><p>Hola</p></Intro>',
+    "    <GiantHeadline lines={['ESTUDIO', 'AGASTACHE']} /><MonoLabel>Scroll</MonoLabel>",
+    '    <WhatsAppButton phone="+52 222 123 4567" /></main>);',
+    '}',
+    '',
+  ].join('\n');
+  const { files, added } = materializeKits(new Map([['src/main.tsx', main], ['src/App.tsx', app]]), KIT_PIECES, KIT_MANIFEST_PATH);
+  assert.equal(added.length, KIT_PIECES.length);
+  const result = await compileFiles(Object.fromEntries(files));
+  assert.equal(result.error, undefined, result.error);
+});

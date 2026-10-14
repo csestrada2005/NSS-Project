@@ -7,6 +7,11 @@ import { projectDBService } from './ProjectDBService';
 import { ProjectMemoryService } from './ProjectMemoryService';
 import { PatternRetriever, type PatternSet } from './PatternRetriever';
 import { buildPatternRulesNote } from './patterns/planRules';
+import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalog.js';
+import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
+
+/** Rutas (sin extensión) de las piezas de kit: no se "construyen" como faltantes. */
+const KIT_PATH_BASES = new Set(KIT_PIECES.map((p) => p.path.replace(/\.(tsx?|jsx?)$/, '')));
 import { contractTelemetry } from '../utils/columnContract';
 import { DesignContextService } from './DesignContextService';
 import { IntentClassifier, type Intent } from './IntentClassifier';
@@ -599,6 +604,25 @@ export class AIOrchestrator {
 
   private static notifyFileUpdate(path: string, content: string) {
     this.fileUpdateCallback?.(path, content);
+  }
+
+  /**
+   * Kits (2026-10-14): justo antes de verificar, se copian las piezas de
+   * `@/kits/…` que el código importa (y sus dependencias) y se actualiza el
+   * manifiesto. Va en el mapa que se verifica, así que compila y se guarda con
+   * lo demás. Lo personalizado y lo que está en conflicto no se toca.
+   */
+  private static withKitPieces(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
+    const merged = new Map([...original, ...modified]);
+    const r = materializeKits(merged, KIT_PIECES, KIT_MANIFEST_PATH);
+    if (r.conflicts.length > 0) console.warn('[Kits] en conflicto (no se tocan):', r.conflicts.join(', '));
+    if (r.customized.length > 0) console.log('[Kits] personalizadas (no se tocan):', r.customized.join(', '));
+    if (r.added.length === 0 && !r.manifestChanged) return modified;
+    if (r.added.length > 0) console.log('[Kits] copiadas:', r.added.map((p) => p.replace(/^src\/kits\//, '')).join(', '));
+    const out = new Map(modified);
+    for (const p of r.added) out.set(p, r.files.get(p)!);
+    if (r.manifestChanged) out.set(KIT_MANIFEST_PATH, r.files.get(KIT_MANIFEST_PATH)!);
+    return out;
   }
 
   /**
@@ -1571,7 +1595,15 @@ export class AIOrchestrator {
 
     // Pass `files` so the per-project DESIGN.md brief is prepended to the
     // design context and reaches both Architect.plan and the Implementer steps.
-    const designContext = await DesignContextService.getContext(input, files, projectId);
+    const baseDesignContext = await DesignContextService.getContext(input, files, projectId);
+    // Kits (2026-10-14): los CONTRATOS de las piezas que ofrece la dirección de
+    // arte (+ WhatsApp si el pedido lo menciona) viajan con el contexto de
+    // diseño, que leen el planificador, el constructor y el reparador.
+    const kitNote = buildKitContractsNote(
+      offeredKitPieces({ direction: designDirectionOf(files), request: input, catalog: KIT_PIECES, byDirection: FIRMA_BY_DIRECTION }),
+      files, KIT_MANIFEST_PATH, KIT_PIECES,
+    );
+    const designContext = kitNote ? `${baseDesignContext}\n\n${kitNote}` : baseDesignContext;
 
     const blueprint = generateBlueprintFromFiles(files);
     // El blueprint es una lista de PATHS: dice qué archivos hay, no quién usa a
@@ -1867,6 +1899,8 @@ export class AIOrchestrator {
         if (room <= 0) break;
         const missing = findMissingModules(modifiedFilesMap, files)
           .filter((m) => !attempted.has(m.path))
+          // Las piezas de kit no las escribe la IA: las copia withKitPieces al verificar.
+          .filter((m) => !KIT_PATH_BASES.has(m.path.replace(/\.(tsx?|jsx?)$/, '')))
           .slice(0, room);
         if (missing.length === 0) break;
         console.warn(`[Completar] faltan ${missing.length} archivos: ${missing.map((m) => m.path).join(', ')}`);
@@ -1987,7 +2021,9 @@ export class AIOrchestrator {
     timer.mark('implement');
     try {
       this.emitPhase('checking');
-      verifyResult = await Verifier.verify(modifiedFilesMap, files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns);
+      verifyResult = await Verifier.verify(
+        this.withKitPieces(modifiedFilesMap, files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+      );
       timer.mark('verify');
     } catch (e) {
       // Cancelación durante el verify: no se lanzan más fixes. Persistimos los
@@ -2910,7 +2946,13 @@ export class AIOrchestrator {
     // Design context (incl. the mandatory DESIGN.md brief) must reach the simple
     // lane edit too, so a one-off tweak still honors the project's palette,
     // fonts and anti-template rules. Non-blocking: getContext swallows failures.
-    const designContext = await designContextPending;
+    // Kits (2026-10-14): también aquí, p. ej. "añade un botón de WhatsApp".
+    const simpleKitNote = buildKitContractsNote(
+      offeredKitPieces({ direction: designDirectionOf(files), request: input, catalog: KIT_PIECES, byDirection: FIRMA_BY_DIRECTION }),
+      files, KIT_MANIFEST_PATH, KIT_PIECES,
+    );
+    const baseSimpleContext = await designContextPending;
+    const designContext = simpleKitNote ? `${baseSimpleContext}\n\n${simpleKitNote}` : baseSimpleContext;
     timer?.mark('design-context');
 
     // Site data contract: always surface src/data/site.ts (single source of
@@ -3027,7 +3069,7 @@ export class AIOrchestrator {
       // ----------------------------------------------------------------
       this.emitPhase('checking');
       const verifyResult = await Verifier.verify(
-        new Map([[target.path, newContent]]),
+        this.withKitPieces(new Map([[target.path, newContent]]), files),
         files,
         undefined,
         signal,
