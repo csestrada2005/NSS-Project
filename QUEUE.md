@@ -279,6 +279,38 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     - **Fallo F1:** preview con esquinas redondeadas en editorial (el `@theme` no llegó al motor del navegador).
       **F2:** publicado distinto del preview. **F3:** consola `restored: art direction theme` en cada paso (la IA
       pelea el tema). **F4:** fuentes fuera de la pareja en el index.html. Ante cualquiera: STOP.
+  - **2b HECHO en código (2026-10-14), SIN check.** Diseño revisado por Samuel (E-B, R-A, P-A con matices).
+    Paso 3 del asistente SIN vibe: precio, qué busca el visitante y material propio (un clic, opcionales) +
+    colores. El brief (una sola llamada) trae parte neutral + 2 bloques de dirección (id, pareja, porqué,
+    neutros); las fotos se buscan al proponer. `src/utils/directionProposal.js` arma las 5 opciones con su
+    paleta FINAL (miniatura = sitio): recomendadas distintas en ≥2 de 4 rasgos (`TRAITS`: oscuro, serif,
+    redondeado, enérgico; con 1 eje editorial+suiza pasaba, contra el propio ejemplo de Samuel), la reemplazada
+    con frase fija; paleta completa TOCADA (no la preseleccionada) con fondo claro → cinematográfica fuera del
+    frente, en "otras 3" con "tus colores sobre fondo oscuro"; marca que no llega a 3:1 con el fondo → sólo
+    superficie con texto claro (aviso en DESIGN.md). Pantalla `DirectionPicker` + `DirectionThumb` (portada
+    de cada dirección con marca, frase, colores y una foto reales; menús como barras, sin palabras que el sitio
+    quizá no use; letras precargadas máx. 1,5 s). Espera en `forge_projects.pending_generation` (DB principal;
+    `server/pendingGeneration.js`, 4 endpoints `/api/projects/:id/pending-generation…`): estado explícito
+    `esperando_eleccion`, toma atómica (UPDATE condicionado) → la otra pestaña ve "ya se eligió" y recarga.
+    Brief caído: las 5 sin recomendada; al elegir, un reintento con la dirección fija (el búho dice
+    "Reintentando el diseño de tu sitio…") y, si vuelve a caer, dirección + colores neutros. Tests:
+    `server/directionProposal.test.js` (9), `DesignBriefService.choice.test.ts` (3), `DirectionPicker.test.tsx` (2).
+    **REQUIERE** que Samuel aplique la columna (aditiva). Sin ella todo funciona salvo retomar y la protección
+    de dos pestañas (consola: `no se pudo guardar la espera`).
+    **Mundos (pedido 1, proyecto NUEVO):** B1 paso 3 sin vibe con 3 preguntas + colores · B2 pausa con 2
+    tarjetas + "Ver otras 3", consola `[Dirección] propuestas X, Y` distintas · B3 marca/frase/colores reales y
+    composición propia; letras sin parpadeo (B3' residuo: Google Fonts no carga desde la red de Samuel) ·
+    B4 elegir la NO recomendada sin segunda llamada al brief, DESIGN.md `Art direction: <elegida>@1`, A1–A5 ·
+    B5 cerrar la pestaña en la pausa y reabrir → reaparece la elección · B6 regresión `ecd7929b` sin cambios ·
+    B7 dos pestañas → una genera, la otra "ya se eligió" · B8 paleta completa clara tocada → cinematográfica
+    fuera del frente con la nota · B9 marino en cinematográfica sólo en botones · B10 reemplazada con frase
+    fija. **STOP:** F1 texto genérico con brief · F2 segunda llamada al brief al elegir · F3 genera sin elegir ·
+    F4 al reabrir vacío o genera sin preguntar · F5 miniatura que promete algo que el sitio no trae · F6 dos
+    generaciones/cobros · F7 truena o queda en blanco tras elegir con el brief caído.
+  - **Pendiente (fuera de 2b):** cerrar la pestaña DURANTE la generación (después de elegir) también la pierde;
+    la columna `pending_generation` (estado `elegida`) es la base para retomarla. Diseño en frío propio.
+  - **Idea (sin hacer):** contar cuántos proyectos usan cada dirección (columna en `forge_projects`); hoy la
+    elección vive en el DESIGN.md de cada proyecto.
 
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)

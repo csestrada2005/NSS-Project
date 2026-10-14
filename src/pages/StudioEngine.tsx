@@ -49,7 +49,9 @@ import { CommandModal } from '../components/CommandModal';
 import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
 import { ChatPersistenceService } from '../services/ChatPersistenceService';
-import { DesignBriefService, type DesignHints } from '../services/DesignBriefService';
+import { DesignBriefService, type DesignHints, type DirectionProposal, type DirectionOption } from '../services/DesignBriefService';
+import { DirectionPicker } from '../components/studio/DirectionPicker';
+import type { PendingGeneration } from '../services/PlatformService';
 import { ShareProjectModal } from '../components/forge/ShareProjectModal';
 import { CodePanel } from '../components/studio/CodePanel';
 import { PreviewNavbar } from '../components/studio/PreviewNavbar';
@@ -219,6 +221,14 @@ export function StudioEngine() {
   // cuando el proyecto se creó desde el wizard de 3 pasos con initialPrompt.
   const designHints = (location.state as any)?.designHints as DesignHints | undefined;
   const hasProcessedInitialPrompt = useRef(false);
+  // 2b (2026-10-14): elección de la dirección de arte antes de generar.
+  const [directionChoice, setDirectionChoice] = useState<
+    { proposal: DirectionProposal; resolve: (o: DirectionOption) => void } | null
+  >(null);
+  const [briefRetrying, setBriefRetrying] = useState(false);
+  // Espera guardada en forge_projects.pending_generation (pestaña cerrada antes de elegir).
+  const [resumePending, setResumePending] = useState<PendingGeneration | null>(null);
+  const checkedPendingRef = useRef(false);
   const isAutoLoadingTemplate = useRef(false);
 
   // CAMBIO 3 (pasajero) — capturado UNA vez en el montaje. Sobrevive al borrado
@@ -767,7 +777,11 @@ export function StudioEngine() {
   useEffect(() => {
     if (!isProjectReady) return;
     if (isLoading) return;
-    if (!initialPrompt) return;
+    // 2b: el pedido llega por la navegación (proyecto recién creado) o desde la
+    // espera guardada (se cerró la pestaña antes de elegir la dirección).
+    const resumed = initialPrompt ? null : resumePending;
+    const promptSource = initialPrompt ?? resumed?.prompt;
+    if (!promptSource) return;
     if (hasProcessedInitialPrompt.current) return;
     if (isAutoLoadingTemplate.current) return;
 
@@ -778,7 +792,8 @@ export function StudioEngine() {
     // local, mark it processed, and clear the state from the current history
     // entry. Same pathname + replace => react-router does NOT remount (the route
     // match is unchanged), it only drops the stale state.
-    const promptToRun = initialPrompt;
+    const promptToRun = promptSource;
+    const hintsToUse = initialPrompt ? designHints : ((resumed?.hints ?? undefined) as DesignHints | undefined);
     hasProcessedInitialPrompt.current = true;
     navigate(location.pathname, { replace: true, state: null });
 
@@ -819,20 +834,29 @@ export function StudioEngine() {
 
       try {
         let result;
-        if (files.size > 0) {
+        if (files.size > 0 && !resumed) {
           // CIRUGÍA B3 — `allowPlanGate: false`. Este camino corre bajo el
           // overlay "Generando tu proyecto…", que se pinta desde el montaje y
           // tapa la pantalla: los botones de aprobar/rechazar quedarían detrás
           // y el run esperaría una respuesta que nadie puede dar.
           result = await handleSendMessage(promptToRun, undefined, undefined, undefined, undefined, false);
         } else {
-          isAutoLoadingTemplate.current = true;
-          const loadedFiles = await handleLoadTemplate('landing-page');
-          // New-project scaffold: generate the per-project design brief and
-          // persist DESIGN.md + brand CSS vars + Google Fonts BEFORE the first
-          // generation, so every lane sees the brief. Best-effort — a null result
-          // (API/JSON failure) leaves the scaffold untouched.
-          const briefFiles = await applyDesignBrief(promptToRun, loadedFiles, designHints);
+          let loadedFiles: Map<string, string>;
+          if (resumed) {
+            // La plantilla ya se guardó antes de la pausa.
+            loadedFiles = new Map(files);
+          } else {
+            isAutoLoadingTemplate.current = true;
+            loadedFiles = await handleLoadTemplate('landing-page');
+          }
+          // New-project scaffold (2b): el brief propone, el usuario elige la
+          // dirección y se persisten DESIGN.md + CSS (paleta + tema) + fuentes
+          // ANTES de la primera generación, para que todos los carriles lo vean.
+          const briefFiles = await chooseDirectionAndBrief(
+            promptToRun, loadedFiles, hintsToUse, resumed?.proposal as DirectionProposal | undefined,
+          );
+          // Otra pestaña ya eligió: ésta no genera ni cobra (recarga sola).
+          if (!briefFiles) return;
           // Sin gate, igual que la rama de arriba y por el mismo motivo.
           result = await handleSendMessage(promptToRun, undefined, undefined, undefined, briefFiles, false);
           // Unsplash (2026-10-08): "download" sólo por las fotos que el sitio
@@ -875,7 +899,25 @@ export function StudioEngine() {
         setAwaitingInitialGeneration(false);
       }
     })();
-  }, [isProjectReady, isLoading]);
+  }, [isProjectReady, isLoading, resumePending]);
+
+  // 2b: ¿quedó una elección de dirección esperando? (pestaña cerrada antes de
+  // elegir). Estado explícito en forge_projects.pending_generation, nunca
+  // deducido de los archivos.
+  useEffect(() => {
+    if (!isProjectReady || isLoading || initialPrompt || !projectId) return;
+    if (checkedPendingRef.current || hasProcessedInitialPrompt.current) return;
+    checkedPendingRef.current = true;
+    void (async () => {
+      const { pending } = await platformService.getPendingGeneration(projectId);
+      if (pending?.status === 'esperando_eleccion') {
+        console.log('[Dirección] retomando una elección pendiente');
+        setAwaitingInitialGeneration(true);
+        setResumePending(pending);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isProjectReady, isLoading, projectId]);
 
   // -------------------------------------------------------------------------
   // Auto-load template silently when files are empty (Prompt 4)
@@ -1330,30 +1372,53 @@ export function StudioEngine() {
   };
 
   // -------------------------------------------------------------------------
-  // Design brief scaffold — generate DESIGN.md + brand CSS vars + fonts and
-  // persist them onto the freshly-loaded template. Returns the merged files map
-  // (brief applied) so the first generation runs against it. On any failure the
-  // original template files are returned unchanged (never blocks creation).
+  // 2b (2026-10-14) — elegir la dirección de arte antes de generar.
+  // Proponer (1 llamada al brief) → guardar la espera → el usuario elige →
+  // toma atómica (sólo una pestaña genera y cobra) → armar sin volver a llamar
+  // a la IA (salvo R-A: brief caído, un reintento con la dirección fija).
   // -------------------------------------------------------------------------
-  const applyDesignBrief = async (
-    prompt: string,
-    templateFiles: Map<string, string>,
-    hints?: DesignHints
-  ): Promise<Map<string, string>> => {
-    try {
-      const briefFiles = await DesignBriefService.scaffold(prompt, templateFiles, hints);
-      if (!briefFiles || briefFiles.size === 0) return templateFiles;
+  const askDirection = (proposal: DirectionProposal) =>
+    new Promise<DirectionOption>((resolve) => setDirectionChoice({ proposal, resolve }));
 
-      const merged = new Map(templateFiles);
+  const chooseDirectionAndBrief = async (
+    prompt: string,
+    baseFiles: Map<string, string>,
+    hints: DesignHints | undefined,
+    existing?: DirectionProposal,
+  ): Promise<Map<string, string> | null> => {
+    try {
+      const proposal = existing ?? (await DesignBriefService.propose(prompt, hints));
+      if (!existing && projectId) {
+        const saved = await platformService.savePendingGeneration(projectId, { prompt, hints: hints ?? {}, proposal });
+        if (!saved) console.warn('[Dirección] no se pudo guardar la espera (¿falta la columna pending_generation?): si se cierra la pestaña no se podrá retomar');
+      }
+      const option = await askDirection(proposal);
+      const claim = projectId ? await platformService.claimPendingGeneration(projectId) : 'unavailable';
+      setDirectionChoice(null);
+      if (claim === 'taken') {
+        console.log('[Dirección] otra pestaña ya eligió: esta no genera');
+        toast.message(t('direction.takenElsewhere'));
+        window.setTimeout(() => window.location.reload(), 1500);
+        return null;
+      }
+      console.log(`[Dirección] elegida ${option.id}${option.recommended ? ' (recomendada)' : ''} · toma: ${claim}`);
+      const briefFiles = await DesignBriefService.applyChoice(
+        prompt, baseFiles, proposal, option, hints, () => setBriefRetrying(true),
+      );
+      setBriefRetrying(false);
+      const merged = new Map(baseFiles);
       for (const [path, content] of briefFiles) {
         updateLocalFile(path, content);
         await saveFile(path, content);
         merged.set(path, content);
       }
+      if (projectId) void platformService.clearPendingGeneration(projectId);
       return merged;
     } catch (e) {
-      console.error('[StudioEngine] applyDesignBrief failed, continuing without brief:', e);
-      return templateFiles;
+      setDirectionChoice(null);
+      setBriefRetrying(false);
+      console.error('[StudioEngine] direction choice failed, continuing without brief:', e);
+      return baseFiles;
     }
   };
 
@@ -2423,7 +2488,9 @@ export function StudioEngine() {
                     isGenerating,
                     awaitingInitialGeneration,
                   })}
-                  title={t('studio.generating')}
+                  // R-A (2b): el brief cayó y se reintenta con la dirección fija;
+                  // el búho lo dice para que no parezca congelado.
+                  title={briefRetrying ? t('direction.retrying') : t('studio.generating')}
                   showPercent={false}
                   // Búho de Wyrd (2026-10-13): lee mientras planea, aletea en
                   // su sitio mientras construye y "responde" al terminar,
@@ -2434,12 +2501,14 @@ export function StudioEngine() {
                       <WyrdOwl
                         size={350}
                         title="Wyrd"
-                        state={!isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
+                        state={briefRetrying ? 'reading' : !isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
                       />
                     </div>
                   }
                   detail={
-                    generationProgress
+                    briefRetrying
+                      ? t('direction.retryingDetail')
+                      : generationProgress
                       ? generationPlan
                         ? t('studio.generatingStep', { step: generationProgress.step, total: generationProgress.total })
                         : `${t('studio.generatingStep', { step: generationProgress.step, total: generationProgress.total })} · ${generationProgress.file}`
@@ -2466,6 +2535,15 @@ export function StudioEngine() {
                     </button>
                   )}
                 </StudioProgressOverlay>
+              )}
+
+              {/* 2b (2026-10-14): elección de la dirección de arte, encima del
+                  overlay de generación (que queda debajo esperando). */}
+              {directionChoice && (
+                <DirectionPicker
+                  proposal={directionChoice.proposal}
+                  onChoose={(o) => directionChoice.resolve(o)}
+                />
               )}
 
               {/* CAMBIO 4 — overlay honesto tras cancelar: en vez de dejar ver la

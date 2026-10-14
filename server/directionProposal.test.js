@@ -1,0 +1,124 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildDirectionOptions, distinctEnough, traitDistance } from '../src/utils/directionProposal.js';
+import { buildPending, claimPending, PENDING_STATUS } from './pendingGeneration.js';
+
+// Bloque 2b (2026-10-14): elección de la dirección de arte (diseño revisado por Samuel).
+const brandPalette = [
+  { var: '--brand-bg', hsl: '40 30% 96%' }, { var: '--brand-fg', hsl: '30 20% 10%' },
+  { var: '--brand-primary', hsl: '12 70% 48%' }, { var: '--brand-accent', hsl: '160 40% 30%' },
+  { var: '--brand-muted', hsl: '30 10% 40%' },
+];
+const ai = (...ids) => ids.map((id, i) => ({ id, font_pair: i % 2, why: `porqué de ${id}` }));
+const ids = (opts) => opts.map((o) => o.id);
+const color = (o, v) => o.palette.find((p) => p.var === v).hsl;
+
+test('las 5 opciones; las 2 recomendadas primero con el porqué de la IA', () => {
+  const opts = buildDirectionOptions({ palette: brandPalette, aiDirections: ai('editorial-serif', 'dark-cinematic') });
+  assert.equal(opts.length, 5);
+  assert.deepEqual(ids(opts).slice(0, 2), ['editorial-serif', 'dark-cinematic']);
+  assert.deepEqual(opts.map((o) => o.recommended), [true, true, false, false, false]);
+  assert.equal(opts[0].why, 'porqué de editorial-serif');
+  assert.equal(opts[1].fontPair, 1);
+});
+
+test('dos propuestas parecidas: la segunda se cambia por la más distinta, SIN porqué inventado', () => {
+  // Editorial + suiza: claras, sobrias, rectas (sólo cambian serif/sans).
+  assert.equal(distinctEnough('editorial-serif', 'minimal-swiss'), false);
+  const opts = buildDirectionOptions({ palette: brandPalette, aiDirections: ai('editorial-serif', 'minimal-swiss') });
+  assert.equal(opts[0].id, 'editorial-serif');
+  assert.notEqual(opts[1].id, 'minimal-swiss');
+  assert.ok(distinctEnough(opts[0].id, opts[1].id));
+  assert.equal(opts[1].why, null, 'la UI pone la frase fija de su dirección');
+  // Cada dirección tiene al menos 2 compañeras válidas.
+  for (const a of ['editorial-serif', 'dark-cinematic', 'soft-organic', 'bold-geometric', 'minimal-swiss']) {
+    const partners = ['editorial-serif', 'dark-cinematic', 'soft-organic', 'bold-geometric', 'minimal-swiss'].filter((b) => b !== a && traitDistance(a, b) >= 2);
+    assert.ok(partners.length >= 2, a);
+  }
+});
+
+test('los colores de la marca nunca cambian; la cinematográfica lleva neutros oscuros', () => {
+  const opts = buildDirectionOptions({ palette: brandPalette, aiDirections: ai('soft-organic', 'dark-cinematic') });
+  for (const o of opts) {
+    assert.equal(color(o, '--brand-primary'), '12 70% 48%', o.id);
+    assert.equal(color(o, '--brand-accent'), '160 40% 30%', o.id);
+  }
+  const cin = opts.find((o) => o.id === 'dark-cinematic');
+  assert.ok(Number(color(cin, '--brand-bg').split(' ')[2].replace('%', '')) < 15);
+});
+
+test('fondo claro elegido A PROPÓSITO: la cinematográfica no va al frente, sí en las otras con la nota', () => {
+  const pinned = brandPalette;
+  const opts = buildDirectionOptions({
+    palette: brandPalette, aiDirections: ai('dark-cinematic', 'editorial-serif'),
+    hints: { pinnedPalette: pinned, paletteExplicit: true },
+  });
+  assert.ok(!opts.slice(0, 2).some((o) => o.id === 'dark-cinematic'));
+  const cin = opts.find((o) => o.id === 'dark-cinematic');
+  assert.equal(cin.recommended, false);
+  assert.equal(cin.darkNote, true);
+  assert.equal(color(cin, '--brand-primary'), '12 70% 48%');
+  // La paleta preseleccionada (no tocada) no cuenta como señal.
+  const preset = buildDirectionOptions({
+    palette: brandPalette, aiDirections: ai('dark-cinematic', 'editorial-serif'), hints: { pinnedPalette: pinned },
+  });
+  assert.equal(preset[0].id, 'dark-cinematic');
+});
+
+test('azul marino sobre fondo oscuro: nunca como texto, sólo superficie con texto claro', () => {
+  const navy = brandPalette.map((p) => (p.var === '--brand-primary' ? { ...p, hsl: '220 60% 14%' } : p));
+  const cin = buildDirectionOptions({ palette: navy, aiDirections: ai('dark-cinematic', 'editorial-serif') })
+    .find((o) => o.id === 'dark-cinematic');
+  assert.equal(cin.primaryOnBg, false);
+  assert.match(cin.colorNotes.join(' '), /--brand-primary .* too close to the background/);
+  assert.equal(color(cin, '--brand-primary'), '220 60% 14%');
+  assert.match(cin.onPrimary, /9[0-9]%$/, 'texto claro sobre el botón');
+});
+
+test('brief caído: las 5 sin recomendada, con colores provisionales', () => {
+  const opts = buildDirectionOptions({ palette: null, aiDirections: [] });
+  assert.equal(opts.length, 5);
+  assert.ok(opts.every((o) => !o.recommended && o.why === null && o.provisionalColors));
+});
+
+test('sólo la cinematográfica propuesta y fondo claro a propósito: igual hay 2 recomendadas distintas', () => {
+  const opts = buildDirectionOptions({
+    palette: brandPalette, aiDirections: ai('dark-cinematic'), hints: { pinnedPalette: brandPalette, paletteExplicit: true },
+  });
+  const rec = opts.filter((o) => o.recommended);
+  assert.equal(rec.length, 2);
+  assert.ok(rec.every((o) => o.id !== 'dark-cinematic' && o.why === null));
+  assert.ok(distinctEnough(rec[0].id, rec[1].id));
+});
+
+// ---------------------------------------------------------------- espera
+
+test('la espera exige pedido y propuesta; estado explícito', () => {
+  assert.equal(buildPending({ proposal: { options: [] } }).error, 'prompt_required');
+  assert.equal(buildPending({ prompt: 'x' }).error, 'proposal_required');
+  const { pending } = buildPending({ prompt: ' una clínica ', proposal: { options: [{ id: 'a' }] }, hints: { x: 1 } });
+  assert.equal(pending.status, PENDING_STATUS);
+  assert.equal(pending.prompt, 'una clínica');
+  assert.equal(buildPending({ prompt: 'x', proposal: { options: [], big: 'a'.repeat(250_000) } }).error, 'too_large');
+});
+
+test('dos pestañas eligen a la vez: sólo una gana (genera y cobra una vez)', async () => {
+  // Simula la fila con el UPDATE condicionado (Postgres re-evalúa el WHERE con la fila bloqueada).
+  let row = { status: PENDING_STATUS, prompt: 'x', proposal: { options: [] } };
+  const db = {
+    read: async () => ({ available: true, pending: row }),
+    updateIfWaiting: async (next) => {
+      await new Promise((r) => setTimeout(r, 5));
+      if (row?.status !== PENDING_STATUS) return 0;
+      row = next;
+      return 1;
+    },
+  };
+  const [a, b] = await Promise.all([claimPending(db), claimPending(db)]);
+  assert.deepEqual([a.status, b.status].sort(), ['ok', 'taken']);
+  assert.equal(row.status, 'elegida');
+  // Una tercera, más tarde: ya elegida.
+  assert.equal((await claimPending(db)).status, 'taken');
+  // Sin la columna: se sigue sin protección.
+  assert.equal((await claimPending({ read: async () => ({ available: false }), updateIfWaiting: async () => 0 })).status, 'unavailable');
+});

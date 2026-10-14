@@ -110,6 +110,15 @@ export interface SecurityFinding {
   identifier?: string | null;
 }
 
+/** Generación esperando que el usuario elija la dirección (server/pendingGeneration.js). */
+export interface PendingGeneration {
+  status: 'esperando_eleccion';
+  prompt: string;
+  hints: Record<string, unknown>;
+  proposal: { brief: unknown; options: unknown[]; pool?: unknown[] };
+  createdAt: string;
+}
+
 /** Hallazgo ignorado (server/securityIgnored.js): por la IA (aviso) o por una persona (grave). */
 export interface IgnoredFinding {
   key: string;
@@ -637,6 +646,62 @@ class PlatformService {
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.detail || body?.error || `HTTP ${response.status}`), { code: body?.error });
+  }
+
+  // --- Generación en espera de elegir la dirección (2b, 2026-10-14) ---------
+
+  /** Lo que quedó esperando elección, o null. `available: false` = sin la columna. */
+  async getPendingGeneration(projectId: string): Promise<{ available: boolean; pending: PendingGeneration | null }> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-generation`, { headers });
+      this.handleAuthError(response);
+      if (!response.ok) return { available: false, pending: null };
+      return await response.json();
+    } catch {
+      return { available: false, pending: null };
+    }
+  }
+
+  /** Guarda la espera. false si no se pudo (la elección sigue, sin poder retomarse). */
+  async savePendingGeneration(projectId: string, body: { prompt: string; hints: unknown; proposal: unknown }): Promise<boolean> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-generation`, {
+        method: 'PUT', headers, body: JSON.stringify(body),
+      });
+      this.handleAuthError(response);
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Toma atómica de la elección: 'ok' (esta pestaña genera), 'taken' (otra ya
+   * eligió) o 'unavailable' (sin columna o sin red: se sigue sin protección).
+   */
+  async claimPendingGeneration(projectId: string): Promise<'ok' | 'taken' | 'unavailable'> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-generation/claim`, { method: 'POST', headers });
+      this.handleAuthError(response);
+      if (response.status === 409) return 'taken';
+      if (!response.ok) return 'unavailable';
+      const body = await response.json().catch(() => ({}));
+      return body?.status === 'ok' ? 'ok' : 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  }
+
+  async clearPendingGeneration(projectId: string): Promise<void> {
+    try {
+      const headers = await this.getHeaders();
+      await fetch(`/api/projects/${projectId}/pending-generation`, { method: 'DELETE', headers });
+    } catch {
+      /* best-effort */
+    }
   }
 
   /** Ignorar un hallazgo (2026-10-14): la IA un aviso; una persona un grave. */

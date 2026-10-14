@@ -1,0 +1,33 @@
+/** Type surface for src/utils/directionProposal.js. 2026-10-14 (bloque 2b). */
+export interface DirectionOption {
+  id: string;
+  version: number;
+  fontPair: 0 | 1;
+  recommended: boolean;
+  /** Porqué escrito por la IA para esta dirección; null = frase fija de la UI. */
+  why: string | null;
+  palette: { var: string; hsl: string }[];
+  onPrimary: string;
+  onAccent: string;
+  primaryOnBg: boolean;
+  accentOnBg: boolean;
+  colorNotes: string[];
+  /** Colores de marca sobre los neutros oscuros de la cinematográfica. */
+  darkNote: boolean;
+  /** Sin brief ni colores del usuario: la miniatura lo dice. */
+  provisionalColors: boolean;
+}
+export const DIRECTION_IDS: string[];
+export function traitDistance(a: string, b: string): number;
+export function distinctEnough(a: string, b: string): boolean;
+export function directionNeutrals(id: string, primaryHsl: string): { bg: string; fg: string; muted: string };
+export function buildDirectionOptions(input: {
+  palette: { var: string; hsl: string }[] | null;
+  aiDirections?: unknown[];
+  hints?: {
+    pinnedPalette?: { var: string; hsl: string }[];
+    pinnedPrimaryHsl?: string;
+    paletteExplicit?: boolean;
+    positioning?: { hasMaterial?: boolean };
+  };
+}): DirectionOption[];

@@ -1,0 +1,83 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// Bloque 2b (2026-10-14): elegir la dirección arma el proyecto sin otra llamada
+// a la IA; con el brief caído, un reintento con la dirección fija (R-A) y, si
+// vuelve a caer, la dirección con colores neutros (R-B).
+vi.mock('./PlatformService', () => ({
+  platformService: {
+    callForgeChat: vi.fn(),
+    searchImages: vi.fn(async () => []),
+  },
+}));
+
+import { DesignBriefService, type DesignBrief } from './DesignBriefService';
+import { platformService } from './PlatformService';
+import { buildDirectionOptions } from '../utils/directionProposal.js';
+
+const TEMPLATE = new Map<string, string>([
+  ['src/index.css', '@import "tailwindcss";\n:root {\n}\n'],
+  ['index.html', '<html><head><title>x</title></head><body></body></html>'],
+]);
+
+const BRIEF: DesignBrief = {
+  brand_name: 'Fisio Norte',
+  tagline: 'Vuelve a moverte sin dolor',
+  tone: 'cercano',
+  design_direction: 'soft-organic',
+  palette: [
+    { var: '--brand-bg', hsl: '40 30% 96%' }, { var: '--brand-fg', hsl: '30 20% 10%' },
+    { var: '--brand-primary', hsl: '12 70% 48%' }, { var: '--brand-accent', hsl: '160 40% 30%' },
+    { var: '--brand-muted', hsl: '30 10% 40%' },
+  ],
+  fonts: { heading: 'x', body: 'y' },
+  directions: [{ id: 'soft-organic', font_pair: 0, why: 'cálida' }, { id: 'bold-geometric', font_pair: 1, why: 'directa' }],
+  imagery: 'luz natural',
+  imagery_keywords: ['physiotherapy'],
+};
+
+const briefResponse = (brief: unknown) => ({ json: async () => ({ content: [{ text: JSON.stringify(brief) }] }) });
+
+describe('DesignBriefService.applyChoice (2b)', () => {
+  beforeEach(() => vi.mocked(platformService.callForgeChat).mockReset());
+
+  it('con brief: elegir la NO recomendada no vuelve a llamar a la IA y fija esa dirección', async () => {
+    const options = buildDirectionOptions({ palette: BRIEF.palette, aiDirections: BRIEF.directions });
+    const other = options.find((o) => o.id === 'minimal-swiss')!;
+    const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: BRIEF, options, pool: [] }, other);
+    expect(platformService.callForgeChat).not.toHaveBeenCalled();
+    expect(out.get('DESIGN.md')).toContain('- **Art direction:** minimal-swiss@1');
+    expect(out.get('DESIGN.md')).toContain('Fisio Norte');
+    expect(out.get('src/index.css')).toContain('--radius-lg: 2px;');
+    expect(out.get('src/index.css')).toContain('--brand-primary: 12 70% 48%');
+    // La paleta del sitio es la de la miniatura.
+    for (const c of other.palette) expect(out.get('src/index.css')).toContain(`${c.var}: ${c.hsl}`);
+  });
+
+  it('brief caído (R-A): un reintento con la dirección fija; avisa a la pantalla', async () => {
+    vi.mocked(platformService.callForgeChat).mockResolvedValueOnce(briefResponse({
+      ...BRIEF, directions: [{ id: 'dark-cinematic', font_pair: 0, why: 'x' }], fonts: undefined,
+    }) as never);
+    const options = buildDirectionOptions({ palette: null });
+    const cin = options.find((o) => o.id === 'dark-cinematic')!;
+    const onRetry = vi.fn();
+    const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: null, options, pool: [] }, { ...cin, fontPair: 1 }, undefined, onRetry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(platformService.callForgeChat).toHaveBeenCalledTimes(1);
+    const system = vi.mocked(platformService.callForgeChat).mock.calls[0][0].system as string;
+    expect(system).toContain('ALREADY CHOSEN by the user: "dark-cinematic"');
+    const md = out.get('DESIGN.md')!;
+    expect(md).toContain('- **Art direction:** dark-cinematic@1');
+    expect(md).toContain('Big Shoulders Display'); // la pareja de la miniatura (1), no la del reintento
+    expect(out.get('src/index.css')).toContain('--brand-primary: 12 70% 48%'); // ahora con la marca
+  });
+
+  it('brief caído dos veces (R-B): la dirección elegida con colores neutros; no truena', async () => {
+    vi.mocked(platformService.callForgeChat).mockResolvedValueOnce({ json: async () => ({ error: 'boom' }) } as never);
+    const options = buildDirectionOptions({ palette: null });
+    const geo = options.find((o) => o.id === 'bold-geometric')!;
+    const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: null, options, pool: [] }, geo, undefined, () => {});
+    expect(out.get('DESIGN.md')).toContain('- **Art direction:** bold-geometric@1');
+    expect(out.get('src/index.css')).toContain('design-direction:theme:start');
+    expect(out.get('src/data/site.ts')).toBeTruthy();
+  });
+});

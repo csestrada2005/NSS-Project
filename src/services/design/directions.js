@@ -255,3 +255,16 @@ export const DIRECTIONS = {
 };
 
 export const CURRENT_VERSION = 1;
+
+/**
+ * Rasgos fuertes de cada dirección (2b, 2026-10-14): dos propuestas deben
+ * diferir en al menos 2 de los 4. Con 1 solo eje, editorial + suiza pasaban
+ * (serif/sans) aunque las dos son claras, sobrias y rectas.
+ */
+export const TRAITS = {
+  'editorial-serif': { dark: false, serif: true, rounded: false, loud: false },
+  'dark-cinematic': { dark: true, serif: false, rounded: true, loud: true },
+  'soft-organic': { dark: false, serif: true, rounded: true, loud: false },
+  'bold-geometric': { dark: false, serif: false, rounded: false, loud: true },
+  'minimal-swiss': { dark: false, serif: false, rounded: false, loud: false },
+};

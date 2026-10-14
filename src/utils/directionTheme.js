@@ -94,12 +94,28 @@ export function ensureContrast(palette) {
   };
   const onPrimary = onColor(primary, '--brand-primary');
   const onAccent = onColor(accent, '--brand-accent');
+  // La marca CONTRA el fondo (2b, 2026-10-14): azul marino sobre fondo oscuro
+  // no sirve como texto ni como acento fino; sólo como superficie (botón,
+  // bloque) con su texto encima.
+  const onBg = (c, name) => {
+    const ok = !c || !bg || contrastRatio(c, bg) >= 3;
+    if (!ok) notes.push(`${name} (brand color, unchanged) is too close to the background: never use it as text, icons or thin accents on --brand-bg; only as a filled surface (buttons, blocks) with hsl(var(${name === '--brand-primary' ? '--brand-on-primary' : '--brand-on-accent'})) text.`);
+    return ok;
+  };
+  const primaryOnBg = onBg(primary, '--brand-primary');
+  const accentOnBg = onBg(accent, '--brand-accent');
   const out = palette.map((p) => {
     if (p.var === '--brand-fg' && fg) return { ...p, hsl: fmtHsl(fg) };
     if (p.var === '--brand-muted' && muted) return { ...p, hsl: fmtHsl(muted) };
     return p;
   });
-  return { palette: out, onPrimary, onAccent, notes };
+  return { palette: out, onPrimary, onAccent, primaryOnBg, accentOnBg, notes };
+}
+
+/** Luminancia relativa de un color HSL en texto ("210 40% 96%"). */
+export function hslLuminance(s) {
+  const c = parseHsl(s);
+  return c ? luminance(c) : 1;
 }
 
 // ------------------------------------------------------------------ fuentes

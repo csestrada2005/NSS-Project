@@ -26,6 +26,7 @@ import { pickProjectUrl } from './server/vercelDeployUrl.js';
 import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
 import { applyIgnored, buildIgnoreEntry, withEntry, withoutKey } from './server/securityIgnored.js';
+import { buildPending, claimPending, PENDING_STATUS } from './server/pendingGeneration.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
@@ -2448,6 +2449,64 @@ app.delete('/api/projects/:projectId/security-ignored', async (req, res) => {
   const { error } = await supabaseAdmin.from('forge_projects')
     .update({ security_ignored: withoutKey(current.list, req.body?.key) }).eq('id', projectId);
   if (error) return res.status(500).json({ error: 'save_failed' });
+  res.json({ ok: true });
+});
+
+// --- Generación en espera de elegir dirección (2b, 2026-10-14) --------------
+// forge_projects.pending_generation (DB principal de Wyrd). Sin la columna:
+// `available: false` y el navegador sigue sin poder retomar (como antes).
+async function readPendingGeneration(projectId) {
+  const { data, error } = await supabaseAdmin.from('forge_projects').select('pending_generation').eq('id', projectId).single();
+  if (error) return { available: false, pending: null };
+  return { available: true, pending: data?.pending_generation ?? null };
+}
+
+app.get('/api/projects/:projectId/pending-generation', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const cur = await readPendingGeneration(projectId);
+  res.json({ available: cur.available, pending: cur.pending?.status === PENDING_STATUS ? cur.pending : null });
+});
+
+app.put('/api/projects/:projectId/pending-generation', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const { pending, error } = buildPending(req.body ?? {});
+  if (error) return res.status(400).json({ error });
+  const { error: saveErr } = await supabaseAdmin.from('forge_projects')
+    .update({ pending_generation: pending }).eq('id', projectId);
+  if (saveErr) return res.status(503).json({ error: 'column_missing' });
+  console.log(`[Dirección] ${projectId} · en espera de elegir (${pending.proposal.options.length} opciones)`);
+  res.json({ ok: true });
+});
+
+app.post('/api/projects/:projectId/pending-generation/claim', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const result = await claimPending({
+    read: () => readPendingGeneration(projectId),
+    updateIfWaiting: async (next) => {
+      const { data, error } = await supabaseAdmin.from('forge_projects')
+        .update({ pending_generation: next })
+        .eq('id', projectId)
+        .eq('pending_generation->>status', PENDING_STATUS)
+        .select('id');
+      return error ? 0 : (data?.length ?? 0);
+    },
+  });
+  console.log(`[Dirección] ${projectId} · toma de la elección: ${result.status}`);
+  if (result.status === 'taken') return res.status(409).json({ error: 'already_claimed' });
+  res.json({ status: result.status });
+});
+
+app.delete('/api/projects/:projectId/pending-generation', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  await supabaseAdmin.from('forge_projects').update({ pending_generation: null }).eq('id', projectId);
   res.json({ ok: true });
 });
 

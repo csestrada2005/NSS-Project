@@ -1,6 +1,7 @@
 import { platformService } from './PlatformService';
 import { DIRECTIONS, CURRENT_VERSION } from './design/directions.js';
-import { currentDirection, ensureContrast, buildThemeCss, injectThemeCss, directionFontHrefs } from '../utils/directionTheme.js';
+import { currentDirection, buildThemeCss, injectThemeCss, directionFontHrefs } from '../utils/directionTheme.js';
+import { buildDirectionOptions, type DirectionOption } from '../utils/directionProposal.js';
 
 /**
  * DesignBriefService — per-project design brief.
@@ -74,6 +75,8 @@ export interface DesignBrief {
   font_pair?: number;
   art_direction?: string;
   color_notes?: string[];
+  /** 2b: los 2 bloques de dirección que propuso la IA (crudos; directionProposal los limpia). */
+  directions?: unknown[];
   imagery: string;
   /**
    * 3–4 concrete, photographable English search terms derived from the domain
@@ -94,8 +97,20 @@ export interface DesignBrief {
  * confiando en que el modelo lo haya respetado al pie de la letra.
  */
 export interface DesignHints {
-  /** Vibe elegido en el wizard (p. ej. "Luxury"). Sólo se sugiere al modelo. */
+  /** Vibe del wizard: QUITADO en 2b (2026-10-14). Se ignora si llega de un estado viejo. */
   tone?: string;
+  /**
+   * Posicionamiento (2b, 2026-10-14), un clic cada uno y opcionales. Con el
+   * pedido, la IA deduce el tono y propone 2 direcciones; el usuario confirma
+   * al elegir una miniatura.
+   */
+  positioning?: {
+    price?: 'accessible' | 'premium';
+    visitor?: 'understand' | 'explore' | 'compare' | 'contact';
+    hasMaterial?: boolean;
+  };
+  /** El usuario TOCÓ una paleta completa (no la preseleccionada): su fondo es una señal. */
+  paletteExplicit?: boolean;
   /**
    * Paleta completa de 5 vars tomada tal cual de una fila real de la tabla
    * `colors` (DB principal de Wyrd) — modo "Sugerido por el prompt". Gana
@@ -220,7 +235,10 @@ export class DesignBriefService {
     const tagline = str(o.tagline);
     const tone = str(o.tone);
     const imagery = str(o.imagery);
-    let design_direction = str(o.design_direction);
+    // 2b: la dirección principal es la primera de `directions` (o el campo viejo).
+    const directions = Array.isArray(o.directions) ? o.directions : [];
+    const firstDir = directions[0] as Record<string, unknown> | undefined;
+    let design_direction = str(firstDir?.id) ?? str(o.design_direction);
 
     if (!brand_name || !tagline || !tone || !imagery || !design_direction) return null;
     if (!VALID_DIRECTIONS.has(design_direction)) {
@@ -231,7 +249,8 @@ export class DesignBriefService {
 
     // Direcciones de arte v1 (2026-10-14): parejas FIJAS por dirección; la IA
     // sólo elige 0 o 1. Las fuentes que invente se ignoran.
-    const font_pair = o.font_pair === 1 || o.font_pair === '1' ? 1 : 0;
+    const rawPair = firstDir?.font_pair ?? o.font_pair;
+    const font_pair = rawPair === 1 || rawPair === '1' ? 1 : 0;
     const pair = DIRECTIONS[design_direction].versions[CURRENT_VERSION].fonts[font_pair];
     const heading = pair.heading.family;
     const body = pair.body.family;
@@ -308,6 +327,7 @@ export class DesignBriefService {
       fonts: { heading, body },
       font_pair,
       art_direction,
+      directions,
       imagery,
       imagery_keywords,
       facts,
@@ -345,37 +365,52 @@ export class DesignBriefService {
    * Ask the model for a design brief coherent with the user's prompt domain.
    * Returns null on any failure — the caller must fall back to no brief.
    */
-  static async generate(prompt: string, hints?: DesignHints): Promise<DesignBrief | null> {
+  static async generate(prompt: string, hints?: DesignHints, fixedDirection?: string): Promise<DesignBrief | null> {
     const pinnedPrimaryLine = hints?.pinnedPrimaryHsl
       ? `\nThe --brand-primary color is ALREADY DECIDED by the user and MUST be ` +
         `exactly "${hints.pinnedPrimaryHsl}" (raw HSL channels) — build the rest ` +
         `of the palette coherently around it, but never change this one value.`
       : '';
-    const toneLine = hints?.tone
-      ? `\nThe user picked a "${hints.tone}" vibe for this project — the tone ` +
-        `and design_direction MUST reflect that explicitly.`
+    // 2b (2026-10-14): sin vibe. Posicionamiento + ejes de cada dirección.
+    const pos = hints?.positioning ?? {};
+    const VISITOR: Record<string, string> = {
+      understand: 'understand quickly what is offered', explore: 'explore and be convinced',
+      compare: 'compare and decide with data', contact: 'trust and get in touch calmly',
+    };
+    const positioningLine =
+      (pos.price ? `\nPrice positioning (from the user): ${pos.price}.` : '') +
+      (pos.visitor ? `\nWhat the visitor wants (from the user): ${VISITOR[pos.visitor] ?? pos.visitor}.` : '') +
+      (pos.hasMaterial === true ? '\nThe client HAS their own photos/video.' : '') +
+      (pos.hasMaterial === false ? '\nThe client has NO own photos/video: prefer directions that work with type, color and stock places.' : '');
+    const fixedLine = fixedDirection
+      ? `\nThe design direction is ALREADY CHOSEN by the user: "${fixedDirection}". The first entry of "directions" MUST be it.`
       : '';
+    const axesLine = '\nDirections and what they suit (price · tone · visitor · density):\n' +
+      Object.entries(DIRECTIONS).map(([id, d]) => {
+        const v = d.versions[CURRENT_VERSION];
+        return `- ${id}: ${v.axes.price} · ${v.axes.tone} · ${v.axes.visitor} · ${v.axes.density}. Fonts: 0 = ${v.fonts[0].heading.family} + ${v.fonts[0].body.family}; 1 = ${v.fonts[1].heading.family} + ${v.fonts[1].body.family}`;
+      }).join('\n');
 
     const system =
       'You are a brand and design director. Given a short product description, ' +
       'produce a concise, opinionated design brief coherent with the product\'s ' +
       'domain. Respond with ONLY a raw JSON object (no markdown, no code fences, ' +
-      `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${toneLine}\n` +
+      `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${positioningLine}${fixedLine}${axesLine}\n` +
       '{\n' +
       '  "brand_name": string,   // coherent with the domain of the user prompt\n' +
       '  "tagline": string,\n' +
-      '  "tone": string,         // 1 line: how the copy should sound\n' +
-      '  "design_direction": string,   // exactly one of: "editorial-serif" | "bold-geometric" | "dark-cinematic" | "soft-organic" | "minimal-swiss", chosen for the domain\n' +
-      '  "palette": [            // EXACTLY 5 entries, colors in HSL (e.g. "24 90% 55%")\n' +
+      '  "tone": string,         // 1 line: how the copy should sound (deduce it from the description, price and visitor)\n' +
+      '  "directions": [         // EXACTLY 2 DIFFERENT art directions from the list above, best first. They must differ clearly (light vs dark, serif vs sans, square vs rounded, calm vs loud), never two quiet light ones\n' +
+      '    { "id": string, "font_pair": 0 | 1, "why": string,  // why: ONE short sentence for the user, in the language of the description, about THIS business (never generic)\n' +
+      '      "neutrals": { "bg": "...", "fg": "...", "muted": "..." } }  // HSL neutrals for THIS direction (dark-cinematic: dark bg)\n' +
+      '  ],\n' +
+      '  "palette": [            // EXACTLY 5 entries, colors in HSL (e.g. "24 90% 55%"); bg/fg/muted for the FIRST direction\n' +
       '    { "var": "--brand-bg", "hsl": "..." },\n' +
       '    { "var": "--brand-fg", "hsl": "..." },\n' +
       '    { "var": "--brand-primary", "hsl": "..." },\n' +
       '    { "var": "--brand-accent", "hsl": "..." },\n' +
       '    { "var": "--brand-muted", "hsl": "..." }\n' +
       '  ],\n' +
-      '  "font_pair": 0 | 1,   // which of the two FIXED font pairs of the chosen design_direction suits the brand (never invent fonts): ' +
-      Object.entries(DIRECTIONS).map(([id, d]) => `${id}: 0 = ${d.versions[CURRENT_VERSION].fonts[0].heading.family} + ${d.versions[CURRENT_VERSION].fonts[0].body.family}; 1 = ${d.versions[CURRENT_VERSION].fonts[1].heading.family} + ${d.versions[CURRENT_VERSION].fonts[1].body.family}`).join(' | ') +
-      '\n' +
       '  "imagery": string,      // 1 line: photographic style for the domain\n' +
       '  "imagery_keywords": [string, string, string],  // 3-4 CONCRETE, photographable English search terms derived from the domain and imagery (e.g. bakery: ["artisan bread", "bakery interior", "pastry closeup", "baker hands dough"])\n' +
       '  "facts": {              // the site\'s real-sounding contact data — ONE coherent set\n' +
@@ -400,7 +435,7 @@ export class DesignBriefService {
     try {
       const response = await platformService.callForgeChat({
         model: 'claude-sonnet-4-6',
-        max_tokens: 1024,
+        max_tokens: 1600,
         system,
         messages: [{ role: 'user', content: `PRODUCT DESCRIPTION:\n${prompt}` }],
       });
@@ -918,74 +953,130 @@ export class DesignBriefService {
     return pool;
   }
 
-  static async scaffold(
+  // -------------------------------------------------------------------------
+  // 2b (2026-10-14): proponer → el usuario elige → armar con lo elegido.
+  // -------------------------------------------------------------------------
+
+  /**
+   * Una sola llamada al brief: parte neutral + 2 bloques de dirección, y las
+   * 5 opciones ya con su paleta final (la miniatura y el sitio usan la misma).
+   * Las fotos se buscan aquí porque no dependen de la dirección: así la
+   * miniatura puede enseñar una foto real. Sin brief: las 5 sin recomendada.
+   */
+  static async propose(prompt: string, hints?: DesignHints): Promise<DirectionProposal> {
+    const brief = await this.generate(prompt, hints);
+    let pool: PoolImage[] = [];
+    if (brief) {
+      try {
+        pool = await platformService.searchImages(brief.imagery_keywords);
+      } catch (e) {
+        console.warn('[DesignBriefService] image search failed — proposal without pool:', e);
+      }
+    }
+    const options = buildDirectionOptions({
+      palette: brief?.palette ?? null,
+      aiDirections: brief?.directions ?? [],
+      hints,
+    });
+    const rec = options.filter((o) => o.recommended);
+    console.log(brief
+      ? `[Dirección] propuestas ${rec.map((o) => `${o.id}${o.why ? '' : ' (frase fija)'}`).join(', ')} · fotos: ${pool.length}`
+      : '[Dirección] el brief falló: se ofrecen las 5 sin recomendada');
+    return { brief, options, pool };
+  }
+
+  /**
+   * Arma el proyecto con la opción elegida. Sin brief (R-A): un reintento con
+   * la dirección ya fija (`onRetry` avisa a la pantalla); si vuelve a fallar
+   * (R-B), se arma igual con la dirección y colores neutros.
+   */
+  static async applyChoice(
     prompt: string,
     files: Map<string, string>,
-    hints?: DesignHints
-  ): Promise<Map<string, string> | null> {
-    const brief = await this.generate(prompt, hints);
-
-    // Fallback: the brief failed but the single-source contract must still hold.
-    // Write a placeholder src/data/site.ts and neutral SEO, then continue —
-    // never block scaffold.
+    proposal: DirectionProposal,
+    option: DirectionOption,
+    hints?: DesignHints,
+    onRetry?: () => void
+  ): Promise<Map<string, string>> {
+    let brief = proposal.brief;
+    let chosen = option;
+    let pool = proposal.pool ?? [];
     if (!brief) {
-      const out = new Map<string, string>();
-      out.set('src/data/site.ts', this.placeholderSiteTs());
-      out.set('public/robots.txt', this.robotsTxt());
-      out.set(
-        'public/favicon.svg',
-        this.buildFaviconSvg(this.SEO_FALLBACK.brandInitial, this.SEO_FALLBACK.primaryHsl)
-      );
-      const html = files.get('index.html');
-      if (typeof html === 'string') {
-        out.set(
-          'index.html',
-          this.injectSeo(html, {
-            title: this.SEO_FALLBACK.title,
-            description: this.SEO_FALLBACK.description,
-          })
-        );
+      onRetry?.();
+      console.log(`[Dirección] reintento del brief con ${option.id} fija`);
+      brief = await this.generate(prompt, hints, option.id);
+      if (!brief) {
+        console.warn('[Dirección] el reintento también falló: dirección + colores neutros, sin brief');
+        return this.scaffoldWith(this.fallbackBrief(), option, [], files);
       }
-      console.log('[DesignBriefService] scaffold: brief unavailable, wrote placeholder src/data/site.ts + neutral SEO');
-      return out;
+      try {
+        pool = await platformService.searchImages(brief.imagery_keywords);
+      } catch {
+        pool = [];
+      }
+      // Misma dirección y misma pareja de letras que la miniatura; los colores
+      // ahora son los de la marca.
+      const fresh = buildDirectionOptions({ palette: brief.palette, aiDirections: brief.directions ?? [], hints })
+        .find((o) => o.id === option.id);
+      if (fresh) chosen = { ...fresh, fontPair: option.fontPair };
     }
+    return this.scaffoldWith(brief, chosen, pool, files);
+  }
 
+  /** Brief mínimo para R-B: sin datos reales (site.ts queda de relleno, como hoy). */
+  private static fallbackBrief(): DesignBrief {
+    return {
+      brand_name: this.SEO_FALLBACK.title,
+      tagline: this.SEO_FALLBACK.description,
+      tone: 'Clear, direct and warm.',
+      design_direction: 'minimal-swiss',
+      palette: [],
+      fonts: { heading: '', body: '' },
+      imagery: 'Real photos of the business, never generic stock.',
+      imagery_keywords: [],
+    };
+  }
+
+  /** Escribe DESIGN.md, CSS (paleta + tema), fuentes, SEO y site.ts con la opción elegida. */
+  static scaffoldWith(
+    source: DesignBrief,
+    option: DirectionOption,
+    pool: PoolImage[],
+    files: Map<string, string>
+  ): Map<string, string> {
+    const pair = currentDirection(option.id).spec.fonts[option.fontPair === 1 ? 1 : 0];
+    const colorNotes = [...option.colorNotes];
+    if (option.darkNote) {
+      colorNotes.unshift('The user\'s brand colors sit on this direction\'s dark neutrals (their light background was replaced on purpose).');
+    }
+    const brief: DesignBrief = {
+      ...source,
+      design_direction: option.id,
+      font_pair: option.fontPair,
+      art_direction: `${option.id}@${option.version}`,
+      palette: option.palette,
+      fonts: { heading: pair.heading.family, body: pair.body.family },
+      color_notes: colorNotes,
+    };
     const out = new Map<string, string>();
 
-    // Direcciones de arte v1 (2026-10-14): contraste AA ajustando sólo los
-    // neutros; los colores de la marca no se tocan (se elige el texto que va
-    // encima, o se avisa de que sólo sirven para superficies y texto grande).
-    const contrast = ensureContrast(brief.palette);
-    brief.palette = contrast.palette;
-    if (brief.art_direction) brief.color_notes = contrast.notes;
-
-    // Build the verified image pool from the brief's keywords and append it to
-    // DESIGN.md so the model chooses real photos by description instead of
-    // inventing images.unsplash.com IDs. Best-effort: on empty/failed search we
-    // write DESIGN.md without the pool (today's fallback behavior).
+    // Fotos verificadas (buscadas al proponer) al final de DESIGN.md.
     let designMd = this.toMarkdown(brief);
-    try {
-      const pool = await platformService.searchImages(brief.imagery_keywords);
-      this.lastImagePool = pool;
-      if (pool.length > 0) {
-        designMd = this.appendImagePool(designMd, pool);
-        console.log(`[DesignBriefService] image pool: added ${pool.length} verified images to DESIGN.md`);
-      } else {
-        console.log('[DesignBriefService] image pool empty — DESIGN.md without pool (fallback)');
-      }
-    } catch (e) {
-      console.warn('[DesignBriefService] image search failed — DESIGN.md without pool:', e);
+    this.lastImagePool = pool;
+    if (pool.length > 0) {
+      designMd = this.appendImagePool(designMd, pool);
+      console.log(`[DesignBriefService] image pool: added ${pool.length} verified images to DESIGN.md`);
+    } else {
+      console.log('[DesignBriefService] image pool empty — DESIGN.md without pool (fallback)');
     }
     out.set('DESIGN.md', designMd);
 
     const css = files.get('src/index.css');
     if (typeof css === 'string') {
-      // Vars first (into :root), then the body/headings wiring at the end.
+      // Vars first (into :root), then the body/headings wiring, then the direction's Tailwind theme.
       const base = this.injectBaseCss(this.injectCssVars(css, brief), brief);
-      // + el tema de Tailwind 4 de la dirección (radios, sombras, fuentes, curva).
-      out.set('src/index.css', brief.art_direction
-        ? injectThemeCss(base, buildThemeCss(currentDirection(brief.design_direction), brief.font_pair ?? 0, contrast))
-        : base);
+      out.set('src/index.css', injectThemeCss(base,
+        buildThemeCss(currentDirection(option.id), option.fontPair, { onPrimary: option.onPrimary, onAccent: option.onAccent })));
     }
 
     const html = files.get('index.html');
@@ -1005,16 +1096,33 @@ export class DesignBriefService {
     out.set('public/favicon.svg', this.buildFaviconSvg(brief.brand_name, primaryHsl));
 
     // Single source of truth for the site's contact + brand data.
-    out.set('src/data/site.ts', this.toSiteTs(brief));
+    out.set('src/data/site.ts', source.facts || source.palette.length > 0 ? this.toSiteTs(brief) : this.placeholderSiteTs());
 
-    if (brief.art_direction) {
-      console.log(`[Dirección] ${brief.art_direction} · letras ${brief.fonts.heading} + ${brief.fonts.body}` +
-        (brief.color_notes?.length ? ` · avisos de color: ${brief.color_notes.length}` : ''));
-    }
+    console.log(`[Dirección] ${brief.art_direction} · letras ${brief.fonts.heading} + ${brief.fonts.body}` +
+      (colorNotes.length ? ` · avisos de color: ${colorNotes.length}` : ''));
     console.log('[DesignBriefService] scaffold produced files:', [...out.keys()],
-      '| brand:', brief.brand_name, '| direction:', brief.art_direction ?? brief.design_direction,
+      '| brand:', brief.brand_name, '| direction:', brief.art_direction,
       '| facts:', brief.facts ? 'from brief' : 'placeholder');
-
     return out;
   }
+
+  /** Camino sin elección (compatibilidad): la primera recomendada, o suiza sin brief. */
+  static async scaffold(
+    prompt: string,
+    files: Map<string, string>,
+    hints?: DesignHints
+  ): Promise<Map<string, string> | null> {
+    const proposal = await this.propose(prompt, hints);
+    if (!proposal.brief) return null;
+    return this.applyChoice(prompt, files, proposal, proposal.options[0], hints);
+  }
 }
+
+/** Lo que ve la pantalla de elección (y se guarda en la espera, para retomar). */
+export interface DirectionProposal {
+  brief: DesignBrief | null;
+  options: DirectionOption[];
+  pool: PoolImage[];
+}
+
+export type { DirectionOption };

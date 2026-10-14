@@ -19,8 +19,10 @@ interface NewProjectModalProps {
   onCreated: (projectId: string, projectName: string, initialPrompt: string, designHints?: DesignHints) => void;
 }
 
-// El valor (en inglés) viaja al modelo como `tone`; sólo la etiqueta se traduce.
-const VIBES = ['Playful', 'Professional', 'Luxury', 'Minimal', 'Bold'] as const;
+// 2b (2026-10-14): sin "vibe" (prometía estilos que no existen y repetía la
+// elección de las miniaturas). Tres preguntas de un clic, opcionales.
+const PRICES = ['accessible', 'premium'] as const;
+const VISITORS = ['understand', 'explore', 'compare', 'contact'] as const;
 const WHEEL_PRESETS = ['#e63950', '#f4a340', '#2563eb', '#10b981', '#78350f', '#18181b'];
 
 /**
@@ -50,8 +52,12 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   const nameInputRef = useRef<HTMLInputElement>(null);
   const { t } = useForgeLang();
 
-  // Paso 3 — tono + color (mockup D)
-  const [tone, setTone] = useState<string | null>(null);
+  // Paso 3 — posicionamiento + color
+  const [price, setPrice] = useState<(typeof PRICES)[number] | null>(null);
+  const [visitor, setVisitor] = useState<(typeof VISITORS)[number] | null>(null);
+  const [hasMaterial, setHasMaterial] = useState<boolean | null>(null);
+  // La paleta preseleccionada no cuenta como señal; sólo la que el usuario toca.
+  const [paletteTouched, setPaletteTouched] = useState(false);
   const [colorMode, setColorMode] = useState<'wheel' | 'suggested'>('suggested');
   const [wheelHex, setWheelHex] = useState('#e63950');
   const [suggestedPalettes, setSuggestedPalettes] = useState<SuggestedPalette[]>([]);
@@ -127,9 +133,15 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
 
       const selectedPalette = selectedPaletteIndex !== null ? suggestedPalettes[selectedPaletteIndex] : undefined;
       const designHints: DesignHints = {
-        ...(tone ? { tone } : {}),
+        ...(price || visitor || hasMaterial !== null
+          ? { positioning: {
+              ...(price ? { price } : {}),
+              ...(visitor ? { visitor } : {}),
+              ...(hasMaterial !== null ? { hasMaterial } : {}),
+            } }
+          : {}),
         ...(colorMode === 'suggested' && selectedPalette
-          ? { pinnedPalette: toPinnedPalette(selectedPalette.colors) }
+          ? { pinnedPalette: toPinnedPalette(selectedPalette.colors), ...(paletteTouched ? { paletteExplicit: true } : {}) }
           : {}),
         ...(colorMode === 'wheel' && hexToHslString(wheelHex)
           ? { pinnedPrimaryHsl: hexToHslString(wheelHex) as string }
@@ -236,11 +248,39 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
             </div>
 
             <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-foreground">{t('newProject.tone')}</span>
+              <span className="text-sm font-medium text-foreground">
+                {t('newProject.price')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
+              </span>
               <div className="flex flex-wrap gap-2">
-                {VIBES.map((v) => (
-                  <button key={v} type="button" className={pillClass(tone === v)} onClick={() => setTone(v)}>
-                    {t(`newProject.vibe.${v}` as ForgeKey)}
+                {PRICES.map((v) => (
+                  <button key={v} type="button" className={pillClass(price === v)} onClick={() => setPrice(price === v ? null : v)}>
+                    {t(`newProject.price.${v}` as ForgeKey)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-foreground">
+                {t('newProject.visitor')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {VISITORS.map((v) => (
+                  <button key={v} type="button" className={pillClass(visitor === v)} onClick={() => setVisitor(visitor === v ? null : v)}>
+                    {t(`newProject.visitor.${v}` as ForgeKey)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-foreground">
+                {t('newProject.material')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {([true, false] as const).map((v) => (
+                  <button key={String(v)} type="button" className={pillClass(hasMaterial === v)} onClick={() => setHasMaterial(hasMaterial === v ? null : v)}>
+                    {t(v ? 'newProject.material.yes' : 'newProject.material.no')}
                   </button>
                 ))}
               </div>
@@ -324,7 +364,7 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
                         <button
                           key={p.productType}
                           type="button"
-                          onClick={() => setSelectedPaletteIndex(i)}
+                          onClick={() => { setSelectedPaletteIndex(i); setPaletteTouched(true); }}
                           className={`flex-1 flex flex-col gap-2.5 text-left p-3 rounded-lg border transition-colors ${
                             active ? 'border-primary bg-primary/5' : 'border-border bg-background/60'
                           }`}

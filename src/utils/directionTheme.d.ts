@@ -11,8 +11,11 @@ export function ensureContrast(palette: { var: string; hsl: string }[]): {
   palette: { var: string; hsl: string }[];
   onPrimary: string;
   onAccent: string;
+  primaryOnBg: boolean;
+  accentOnBg: boolean;
   notes: string[];
 };
+export function hslLuminance(s: string): number;
 export function directionFontHrefs(pair: FontPair): { main: string; mono: string; monoFamily: string };
 export function pairWeightCount(pair: FontPair): number;
 export function buildThemeCss(direction: ResolvedDirection, pairIndex: number, contrast: { onPrimary: string; onAccent: string }): string;
