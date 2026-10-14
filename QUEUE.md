@@ -232,6 +232,19 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     nada con movimiento reducido (STOP: bloquea contenido o cursor perdido en táctil); K4 editar una pieza a
     mano + otro pedido → no se pisa, manifiesto "customized" (STOP: la pisa); K5 compila igual (±1 s).
     Medir en la Fase 2 cuántas veces mete la intro (punto 6 de Samuel).
+  - **Fase 1 · bloque 2 (direcciones de arte) partido en 3 tras los 9 puntos de Samuel (2026-10-14):** NO elegir
+    por el giro (lo deciden posicionamiento, público y material); lo medible en CÓDIGO (tema de Tailwind +
+    variables por dirección; la prosa sólo para composición/jerarquía/tono); reglas para las 7 secciones
+    comunes; antipatrones por dirección + globales; referencias Nebu sólo en la Fase 0 (la IA nunca las ve);
+    material del cliente + plan B (sin material ni plan B no se ofrece); Pop FUERA de la v1; cinematográfica
+    con presupuesto de rendimiento y versión móvil degradada; parejas de letras FIJAS (Google Fonts con
+    latino, ≤2 familias, ≤3 pesos, swap); precedencia pedido > dirección > defaults con el cambio anotado en
+    DESIGN.md. Sub-bloques: **2a** catálogo v1 (versión fija por proyecto, sólo proyectos nuevos); **2b** elegir
+    en la pantalla de generación (preguntas de posicionamiento y material, la IA propone 2 con razón, vista
+    previa mínima SIN IA, el usuario elige); **2c** lint por dirección + precedencia. La generación de prueba
+    (pedido 1) va después de 2a + 2b. **Borrador del catálogo para revisión de Samuel:**
+    https://claude.ai/artifact/UBGmabGyUur5wy6zmtPC4Y (decisiones: parejas de letras, radios 0/16/24/0/2,
+    cinematográfica en móvil, encaja/no encaja, "prohibido en todas").
 
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)
