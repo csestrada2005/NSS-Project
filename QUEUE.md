@@ -186,6 +186,24 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
 
 ## 3. Calidad de la IA
 
+- **BLOQUE EN CURSO (Samuel, 2026-10-14): Evaluación + mejora de la IA, opción A.** Fases: **0** leer las
+  referencias (9 zips nuevos en nebu-referencias + los 5 de antes; texto extraído en
+  `nebu-referencias/_extraidos/`, sin ejecutar nada): ficha funcional + "ADN de diseño" por proyecto, pedido de
+  prueba, lista de comprobación, señales de plantilla de Wyrd → documento para Samuel; **1** capacidades: three
+  empaquetado en el preview, mecanismo de "kits" (recetas que traen archivos ya hechos = las "skills"), kit 3D
+  (motor del búho + escena de bad-form-site-main, el proyecto 3D del amigo de Samuel), anti-plantilla
+  (direcciones de arte, kits de secciones, kit GSAP+Lenis, reglas "prohibido" + revisor sin IA, A/B Taste
+  Skill); **2** generaciones de evaluación de Samuel con tabla común (+ nota "¿parece plantilla?"); **3**
+  arreglos por bloques; **4** verificación visual del 3D. **Puntos de la cola que entran:** sección 8 diseño a
+  medida; plugins Taste Skill / Vercel guidelines / Awesome Design; catálogo de componentes; paletas con acento
+  igual; "¿Tienes archivos relevantes?"; prompt refiner; P1; reparación de contrato y `.rpc` en vivo; check de
+  Unsplash; clasificador pidiendo de más; búho (b); sitio sin comprobar rol en pantalla y sin enlace a
+  "Iniciar sesión"; `/admin` en el preview; tablas en inglés; 404 de la barra de páginas; generación de ~16 min
+  y `date-fns` lento. **Quedan fuera (bloque propio después):** cumplimiento legal (en la Fase 0 sólo se anota
+  qué páginas legales traen las referencias), mejoras de la IA en ediciones (ya existe, copias al construir,
+  tipos, Vertigo, forge_patterns), sección 5 y correos con marca. Corrección a la investigación de Samuel: las
+  recetas SÍ llegan (`direct: 8`), y no hace falta un tipo de intención nuevo para 3D.
+
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)
   y se revisa si la IA cumpliría las reglas y la arquitectura de Nebu; (2) una corrida completa con un proyecto
