@@ -25,6 +25,7 @@ import { describeLogFetch, fetchVercelTypeErrors } from './server/vercelBuildLog
 import { pickProjectUrl } from './server/vercelDeployUrl.js';
 import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
+import { applyIgnored, buildIgnoreEntry, withEntry, withoutKey } from './server/securityIgnored.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
@@ -2397,18 +2398,65 @@ async function runProjectSecurityCheck(projectId) {
       }
     }
   }
-  const findings = runSecurityCheck({ report, files: fileRows ?? [] });
+  const all = runSecurityCheck({ report, files: fileRows ?? [] });
+  // Lo ignorado (2026-10-14) deja de contar aquí: en la pestaña y en Publicar.
+  const ignored = await readSecurityIgnored(projectId);
+  const { active: findings, hidden } = applyIgnored(all, ignored.list);
   const graves = findings.filter((f) => f.severity === 'grave').length;
-  console.log(`[security] ${projectId} · base: ${database} · ${graves} graves · ${findings.length - graves} avisos`);
-  return { database, findings, graves, checkedAt: new Date().toISOString() };
+  console.log(`[security] ${projectId} · base: ${database} · ${graves} graves · ${findings.length - graves} avisos · ${hidden.length} ignorados`);
+  return { database, findings, graves, ignored: ignored.list, all, checkedAt: new Date().toISOString() };
 }
+
+/** Lista de ignorados del proyecto. Sin la columna (aún no aplicada): lista vacía. */
+async function readSecurityIgnored(projectId) {
+  const { data, error } = await supabaseAdmin.from('forge_projects').select('security_ignored').eq('id', projectId).single();
+  if (error) return { list: [], available: false };
+  return { list: Array.isArray(data?.security_ignored) ? data.security_ignored : [], available: true };
+}
+
+app.get('/api/projects/:projectId/security-ignored', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const { list } = await readSecurityIgnored(projectId);
+  res.json({ ignored: list });
+});
+
+app.post('/api/projects/:projectId/security-ignored', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const current = await readSecurityIgnored(projectId);
+  if (!current.available) return res.status(503).json({ error: 'column_missing' });
+  // Sólo se ignora un hallazgo que existe AHORA (se vuelve a revisar aquí).
+  const { all } = await runProjectSecurityCheck(projectId);
+  const { entry, error } = buildIgnoreEntry(req.body ?? {}, all);
+  if (error) return res.status(400).json({ error });
+  const { error: saveErr } = await supabaseAdmin.from('forge_projects')
+    .update({ security_ignored: withEntry(current.list, entry) }).eq('id', projectId);
+  if (saveErr) return res.status(500).json({ error: 'save_failed' });
+  console.log(`[security] ${projectId} · ignorado por ${entry.by}: ${entry.kind} ${entry.table ?? entry.path ?? ''}`);
+  res.json({ ok: true, entry });
+});
+
+app.delete('/api/projects/:projectId/security-ignored', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const current = await readSecurityIgnored(projectId);
+  if (!current.available) return res.status(503).json({ error: 'column_missing' });
+  const { error } = await supabaseAdmin.from('forge_projects')
+    .update({ security_ignored: withoutKey(current.list, req.body?.key) }).eq('id', projectId);
+  if (error) return res.status(500).json({ error: 'save_failed' });
+  res.json({ ok: true });
+});
 
 app.post('/api/projects/:projectId/security-check', async (req, res) => {
   const { projectId } = req.params;
   if (!(await requireProjectOwnership(req, res, projectId))) return;
   if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
-  const { database, findings, checkedAt } = await runProjectSecurityCheck(projectId);
-  res.json({ database, findings, checkedAt });
+  const { database, findings, ignored, checkedAt } = await runProjectSecurityCheck(projectId);
+  res.json({ database, findings, ignored, checkedAt });
 });
 
 // ---------------------------------------------------------------------------

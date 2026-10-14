@@ -110,10 +110,25 @@ export interface SecurityFinding {
   identifier?: string | null;
 }
 
+/** Hallazgo ignorado (server/securityIgnored.js): por la IA (aviso) o por una persona (grave). */
+export interface IgnoredFinding {
+  key: string;
+  kind: string;
+  severity: 'grave' | 'aviso';
+  table: string | null;
+  policy: string | null;
+  path: string | null;
+  reason: string;
+  by: 'ai' | 'user';
+  at: string;
+}
+
 export interface SecurityCheckResult {
   /** 'checked' | 'none' (sin base) | 'unavailable' | 'error' */
   database: string;
   findings: SecurityFinding[];
+  /** Lo ignorado: ya no cuenta en findings ni bloquea publicar (2026-10-14). */
+  ignored?: IgnoredFinding[];
   checkedAt: string;
 }
 
@@ -622,6 +637,26 @@ class PlatformService {
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.detail || body?.error || `HTTP ${response.status}`), { code: body?.error });
+  }
+
+  /** Ignorar un hallazgo (2026-10-14): la IA un aviso; una persona un grave. */
+  async ignoreSecurityFinding(projectId: string, key: string, reason: string, by: 'ai' | 'user'): Promise<void> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/security-ignored`, {
+      method: 'POST', headers, body: JSON.stringify({ key, reason, by }),
+    });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.error || `HTTP ${response.status}`), { code: body?.error });
+  }
+
+  async unignoreSecurityFinding(projectId: string, key: string): Promise<void> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/security-ignored`, {
+      method: 'DELETE', headers, body: JSON.stringify({ key }),
+    });
+    this.handleAuthError(response);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
   }
 
   /** Agente de seguridad (S1): chequeo con reglas fijas contra la base real y el código. */

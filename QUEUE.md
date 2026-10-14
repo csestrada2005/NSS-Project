@@ -255,10 +255,20 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
 - Políticas duplicadas en `profiles` (DB principal): dos UPDATE y dos SELECT iguales. Borrarlas es DDL
   destructivo: exige la frase tecleada.
 
-- **"Ignorar" en Ajustes → Seguridad (idea de Samuel, 2026-10-13, como Lovable Cloud; bloque propio DESPUÉS
-  del check de Fisio Norte):** pestaña "Ignorados" con motivo opcional y deshacer; lo ignorado no vuelve a
-  avisar y el revisor de la generación no lo toca. NO es para cancelar citas (eso tiene arreglo: la función).
-  Decisión pendiente: ¿un aviso GRAVE (bloquea publicar) se puede ignorar? Recomendado: sí, con frase tecleada.
+- **"Ignorar" en Seguridad — HECHO 2026-10-14 (opción A de Samuel), sin check.** El usuario no técnico no decide
+  qué ignorar: al pulsar "Arreglar", la IA revisa antes cada hallazgo (SecurityTriage.ts, pedido propio, se cobra
+  por tokens): lo arregla sin romper nada (lo normal); si es intencional y AVISO lo ignora sola y lo explica en
+  llano ("No cambié esto a propósito"); si es GRAVE y arreglarlo rompería algo, PREGUNTA ("Arreglarlo igualmente"
+  / "Dejarlo así"). Reglas fijas sobre la IA: datos personales abiertos, llaves en el navegador, roles desde el
+  navegador y tabla sin RLS NUNCA se ignoran; un grave sólo lo ignora una persona (lo comprueba el servidor).
+  Guardado en `forge_projects.security_ignored` (jsonb; **la columna la aplica Samuel**); lo ignorado no cuenta
+  en el chequeo ni bloquea Publicar; sección "Ignorados" con razón, quién y "Dejar de ignorar". El revisor de la
+  generación NO respeta lo ignorado (decisión: no por ahora). **Mundos (Vertigo `087ddaf3`, tiene avisos
+  reales):** I1 "Arreglar" → los avisos intencionales salen en "No cambié esto a propósito" y en "Ignorados", y
+  siguen ignorados al volver a revisar (STOP: reaparecen); I2 "Dejar de ignorar" lo devuelve (STOP: no vuelve);
+  I3 un grave intencional se pregunta y "Dejarlo así" quita el bloqueo de Publicar (STOP: se ignoró solo o sigue
+  bloqueando); I4 otro proyecto no hereda ignorados. Log de Render: `[security] … · N ignorados` y
+  `ignorado por ai|user`.
 
 ## 5. Agentes de revisión (sin empezar, diseño en frío propio)
 
