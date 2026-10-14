@@ -137,15 +137,15 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   exige que quien llama ya sea admin). Lo hace Wyrd desde el servidor, igual en todos los proyectos; sirve aunque
   el sitio no tenga "Registrarse". Opciones descartadas: correo del dueño en la receta (depende de la IA) y "el
   primero que lo reclame" (un desconocido podría quedarse el panel).
-- **Menús desplegables con diseño de Wyrd (2026-10-14, sin check):** componente `WyrdSelect` (estilo del selector
+- **Menús desplegables con diseño de Wyrd (2026-10-14) — CONFIRMADO (Samuel, D1 y D2):** componente `WyrdSelect` (estilo del selector
   de modo del chat, teclado, portal capa 190) en Roles, Correo y Compartir; ya no queda `<select>` nativo en Wyrd.
   Mundos: D1 se ven y eligen bien con ratón y teclado (STOP: menú nativo azul o no deja elegir); D2 el CRM igual.
 - **"¿Olvidaste tu contraseña?" siempre que haya login (Samuel, 2026-10-14, sin check):** capa 1 — con cualquier
   patrón de login/roles/panel se añade `nebu-password-recovery` (withRequiredCompanions; el clasificador no la pidió
   en ninguna de las dos generaciones de Fisio Norte); capa 2 — el contrato del Verifier, si hay
   `signInWithPassword` y ningún `resetPasswordForEmail`, pide a la IA el enlace, `src/pages/ResetPassword.tsx` y la
-  ruta (un intento). Fisio Norte 9ff6c2da no la tiene (LoginForm.tsx:39). Mundo P1 (próxima generación con
-  panel): `nebu-password-recovery` en `[PatternRetriever] direct:` y el sitio con enlace + /reset-password.
+  ruta (un intento). Fisio Norte 9ff6c2da no la tiene (LoginForm.tsx:39). Mundo P1 — APLAZADO por Samuel a la
+  próxima generación completa con panel: `nebu-password-recovery` en `[PatternRetriever] direct:` y el sitio con enlace + /reset-password.
 - **Rediseño COMPLETO del CRM (Nebu Studio), visual y funcional (Samuel, 2026-10-14; sin diseño):** incluye sus 7
   `<select>` nativos (ClientProjectPage, contacts/ContactForm, DealsPage, finance/PaymentForm, metrics/Forecast,
   MetricsPage, projects/ProjectForm). No se tocan sueltos: van con el rediseño. Wyrd y el CRM siguen separados.
