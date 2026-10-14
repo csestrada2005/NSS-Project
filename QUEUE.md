@@ -269,6 +269,9 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   I3 un grave intencional se pregunta y "Dejarlo así" quita el bloqueo de Publicar (STOP: se ignoró solo o sigue
   bloqueando); I4 otro proyecto no hereda ignorados. Log de Render: `[security] … · N ignorados` y
   `ignorado por ai|user`.
+  2026-10-14: Render ya corre esta versión (log de Samuel: `[security] 087ddaf3… · base: checked · 0 graves · 2
+  avisos · 0 ignorados`). **I1–I4 APLAZADOS por Samuel** (no se pudo pulsar "Arreglar" ahora); Vertigo parte de
+  0 graves y 2 avisos.
 
 ## 5. Agentes de revisión (sin empezar, diseño en frío propio)
 
