@@ -203,6 +203,15 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   qué páginas legales traen las referencias), mejoras de la IA en ediciones (ya existe, copias al construir,
   tipos, Vertigo, forge_patterns), sección 5 y correos con marca. Corrección a la investigación de Samuel: las
   recetas SÍ llegan (`direct: 8`), y no hace falta un tipo de intención nuevo para 3D.
+  - **Fase 0 ENTREGADA (2026-10-14):** documento privado https://claude.ai/artifact/6V1NAJFtoBompcQQaKtsjS (14
+    proyectos, ADN de diseño de Nebu, señales de plantilla de Wyrd con Vertigo como "antes", 3 caminos de 3D,
+    4 pedidos de prueba, tabla de medición, propuesta de Fase 1). Hallazgos clave: casi todo Nebu se hizo con
+    Lovable; shadcn casi no aparece en marketing; cada sitio tiene "piezas firma" (grano, cursor, intro,
+    marquesina, titular gigante); GSAP+Lenis en 4 de 9; las 5 direcciones de diseño de Wyrd son sólo una
+    palabra; 3D = código (búho/eclipse) | modelo cargado (`/3d/mc2.bin` de bad-form) | CSS 3D (túnel de
+    ESTP). grad-flow y vsmx guardan el pedido completo a Lovable (material para el prompt refiner).
+    **Decisión pendiente de Samuel:** orden de la Fase 1 (propuesta: kits + direcciones de arte primero) y
+    qué pedidos de prueba se corren (propuesta: 1, 2 y 4).
 
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)
