@@ -248,6 +248,14 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     `priority-color-palette (1)` (zip nuevo de Samuel, texto en `_extraidos/`) como 8.ª sección común por
     dirección y como pieza de kit "Galería" (3 + (1+2) en escritorio, tira con imán que avanza sola y se pausa
     en móvil, srcset 640/1200, carga diferida, encuadre por foto, pie con crédito real; sólo con ≥5 fotos).
+    **v3 REVISADA por Samuel (2026-10-14):** "encaja con" → 4 ejes (precio, tono, qué busca el visitante,
+    densidad; los giros sólo como ejemplos que la IA NO recibe); acentos y palabras largas (`lang="es"`,
+    `hyphens: auto`, interlínea mínima .95 con mayúsculas acentuadas, máscaras con espacio arriba, prueba con la
+    palabra más larga del brief a 360 px); mono de Google como excepción (JetBrains Mono 400 con `text=`);
+    geométrica cambia Big Shoulders por Archivo Black; Cormorant 300 sólo en titulares grandes; precedencia
+    pedido > identidad real de la marca > dirección > defaults; contraste WCAG AA validado al generar el tema;
+    secciones sin datos reales no se generan; WhatsApp de orgánica sólo con número; antipatrones de TEXTO
+    ("Bienvenidos a…", "soluciones integrales", titulares que sirven a cualquier empresa).
 
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)
