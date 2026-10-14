@@ -210,8 +210,10 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     marquesina, titular gigante); GSAP+Lenis en 4 de 9; las 5 direcciones de diseño de Wyrd son sólo una
     palabra; 3D = código (búho/eclipse) | modelo cargado (`/3d/mc2.bin` de bad-form) | CSS 3D (túnel de
     ESTP). grad-flow y vsmx guardan el pedido completo a Lovable (material para el prompt refiner).
-    **Decisión pendiente de Samuel:** orden de la Fase 1 (propuesta: kits + direcciones de arte primero) y
-    qué pedidos de prueba se corren (propuesta: 1, 2 y 4).
+    **Decidido (Samuel, 2026-10-14):** orden de la Fase 1 = kits → direcciones de arte con reglas → piezas
+    firma → GSAP+Lenis → 3D → revisor anti-plantilla; pedidos de prueba 1 (cinematográfico), 2 (tienda grande)
+    y 4 (3D). **3D sin modelos cargados** (los usuarios no traerán assets 3D de fuera): sólo kit hecho con
+    código + receta de 3D con CSS.
 
 - **Plan de evaluación** (diseño en frío propio; DESPUÉS de cerrar los checks de la sección 1, para medir sobre
   la IA ya corregida): (1) Samuel trae proyectos REALES de Nebu (zips de cosas que Wyrd debería poder construir)
