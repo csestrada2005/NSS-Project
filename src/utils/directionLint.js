@@ -1,0 +1,316 @@
+/**
+ * Revisor por dirección (2c, 2026-10-15). Lee el código del sitio y comprueba
+ * las reglas que DECLARA el catálogo (`versions[n].lint` + GLOBAL_LINT), sin
+ * IA. Lo corre el orquestador UNA vez al final de la construcción:
+ *   1. arreglo sin IA de los radios de botón (determinista);
+ *   2. una sola reparación con IA para lo demás;
+ *   3. una pasada más del revisor; lo que quede se anota y no se vuelve a pedir.
+ *
+ * Fuera de revisión: src/kits/ (piezas hechas a mano), src/theme.css (lo
+ * genera Wyrd), src/components/ui/ (primitivas de la plantilla) y los SVG de
+ * logos/íconos de la marca (su fill real no es una violación).
+ */
+import { GLOBAL_LINT } from '../services/design/directions.js';
+import { parseArtDirection } from './directionTheme.js';
+
+const CODE_RE = /\.(tsx|jsx|ts|js)$/;
+// main.tsx: la pantalla de error de la plantilla de Wyrd, no código del sitio.
+const SKIP_RE = /^src\/(kits\/|theme\.css$|components\/ui\/|main\.tsx$)|\.test\.|\.d\.ts$/;
+const BRAND_ART_RE = /(logo|icon|brand|favicon)/i;
+const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
+const PALETTE_RE = new RegExp(`^(bg|text|border|from|to|via|ring|fill|stroke|outline|divide|placeholder|decoration|accent|caret|shadow)-(${PALETTE})-(50|[1-9]00|950)(\\/\\d+)?$`);
+const PURE_BW_RE = /^(text|bg|border|from|to|via|fill|stroke|ring)-(white|black)(\/\d+)?$/;
+const PURE_HEX_RE = /#(?:fff|ffffff|000|000000)\b/i;
+const HAND_COLOR_RE = /#[0-9a-f]{3,8}\b|hsla?\(\s*\d|rgba?\(\s*(?!0\s*,\s*0\s*,\s*0\s*[,)])\d/i;
+const ROUNDED_RE = /^(?:[\w-]+:)*rounded(?:-.*)?$/;
+const RADIUS_VAR_RE = /var\(--radius-(?:icon-)?button/;
+
+/** Nombre de la clase sin variantes (`md:hover:bg-x` → `bg-x`). */
+const bare = (token) => token.replace(/^(?:[\w-]+:)+/, '').replace(/^!/, '');
+
+/** Reemplaza comentarios por espacios (mismas líneas y posiciones). */
+function blankComments(src) {
+  // Respeta las cadenas: `https://…` dentro de comillas no es un comentario.
+  let out = '';
+  let quote = null;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\') { out += src[++i] ?? ''; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; out += ch; continue; }
+    if (ch === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') { out += ' '; i++; }
+      if (i < src.length) out += '\n';
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const stop = end === -1 ? src.length : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, ' ');
+      i = stop - 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+const lineOf = (src, index) => src.slice(0, index).split('\n').length;
+
+/** Etiquetas JSX de apertura: nombre, atributos (texto) y dónde terminan. */
+export function scanTags(src) {
+  const out = [];
+  const re = /<([A-Za-z][\w.]*)(?=[\s/>])/g;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    let i = re.lastIndex;
+    let depth = 0;
+    let quote = null;
+    for (; i < src.length; i++) {
+      const ch = src[i];
+      if (quote) { if (ch === quote && src[i - 1] !== '\\') quote = null; continue; }
+      if (ch === '"' || ch === "'" || ch === '`') { quote = ch; continue; }
+      if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+      else if (ch === '>' && depth === 0) break;
+    }
+    const attrs = src.slice(re.lastIndex, i);
+    out.push({ name: m[1], start: m.index, end: i + 1, attrs, selfClosing: attrs.trimEnd().endsWith('/') });
+    re.lastIndex = i + 1;
+  }
+  return out;
+}
+
+/** Trozo del atributo (`className=…`, `style=…`) dentro de los atributos de una etiqueta. */
+function attrSegment(attrs, name) {
+  const at = attrs.search(new RegExp(`\\b${name}=`));
+  if (at === -1) return null;
+  let i = at + name.length + 1;
+  const first = attrs[i];
+  if (first === '"' || first === "'") {
+    const end = attrs.indexOf(first, i + 1);
+    return { from: at, text: attrs.slice(i, end + 1) };
+  }
+  if (first !== '{') return null;
+  let depth = 0;
+  let j = i;
+  for (; j < attrs.length; j++) {
+    if (attrs[j] === '{') depth++;
+    else if (attrs[j] === '}' && --depth === 0) break;
+  }
+  return { from: at, text: attrs.slice(i, j + 1) };
+}
+
+/** Cadenas literales dentro de un trozo de código. */
+const literals = (text) => [...String(text ?? '').matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2]);
+const classTokens = (attrs) => {
+  const seg = attrSegment(attrs, 'className');
+  return seg ? literals(seg.text).flatMap((s) => s.split(/\s+/)).filter(Boolean) : [];
+};
+
+/** Texto visible dentro de una etiqueta (hasta su cierre), sin etiquetas ni expresiones. */
+function innerText(src, tag) {
+  if (tag.selfClosing) return '';
+  const close = src.indexOf(`</${tag.name}>`, tag.end);
+  if (close === -1) return '';
+  return src.slice(tag.end, close).replace(/<[^>]*>/g, ' ').replace(/\{[^}]*\}/g, ' ');
+}
+
+const isIconButton = (tokens, text) => {
+  const b = tokens.map(bare);
+  const square = b.includes('aspect-square') || b.some((t) => /^size-/.test(t)) ||
+    b.some((t) => { const w = /^w-(.+)$/.exec(t)?.[1]; return w && b.includes(`h-${w}`); });
+  return square && !/\p{L}/u.test(text);
+};
+
+const isButtonLike = (name, tokens) => {
+  if (name === 'Button' || name === 'button') return true;
+  if (!['a', 'Link', 'NavLink'].includes(name)) return false;
+  const b = tokens.map(bare);
+  return b.some((t) => /^bg-/.test(t) && t !== 'bg-transparent') && b.some((t) => /^px-/.test(t));
+};
+
+const isHeroFile = (path) => /hero/i.test(path.split('/').pop() ?? '');
+const isHeaderFile = (path) => /(^|\/)Header\.(tsx|jsx)$/.test(path);
+
+/**
+ * @param {Map<string,string>} files
+ * @param {{ onlyPaths?: string[] }} [opts] sólo lo que tocó este pedido
+ * @returns {{ direction: string|null, violations: {rule:string,path:string,line:number,text:string,fix?:'auto',warn?:boolean}[] }}
+ */
+export function lintFiles(files, opts = {}) {
+  const d = parseArtDirection(files.get('DESIGN.md') ?? '');
+  if (!d) return { direction: null, violations: [] };
+  const rules = d.spec.lint;
+  const only = opts.onlyPaths ? new Set(opts.onlyPaths) : null;
+  const v = [];
+  const add = (rule, path, src, index, text, extra = {}) =>
+    v.push({ rule, path, line: lineOf(src, index), text: String(text).slice(0, 140), ...extra });
+
+  for (const [path, raw] of files) {
+    if (only && !only.has(path)) continue;
+    if (typeof raw !== 'string') continue;
+    // Letras prohibidas: index.html, CSS, config de Tailwind y código.
+    if (path === 'index.html' || path.endsWith('.css') || /^tailwind\.config\./.test(path) || (path.startsWith('src/') && CODE_RE.test(path))) {
+      if (!SKIP_RE.test(path)) {
+        const fontRe = new RegExp(`family=(${GLOBAL_LINT.forbiddenFonts.map((f) => f.replace(/ /g, '\\+')).join('|')})\\b|` +
+          `(font-family|fontFamily)[^;\\n]{0,160}?\\b(${GLOBAL_LINT.forbiddenFonts.join('|')})\\b|font-\\['(${GLOBAL_LINT.forbiddenFonts.join('|')})`, 'g');
+        for (const m of raw.matchAll(fontRe)) add('fonts', path, raw, m.index, m[0]);
+      }
+    }
+    if (path.endsWith('.css') && path.startsWith('src/') && !SKIP_RE.test(path) && GLOBAL_LINT.handColors) {
+      // Colores a mano en reglas CSS (no en declaraciones de variables).
+      raw.split('\n').forEach((l, i) => {
+        if (/^\s*--/.test(l) || !/:/.test(l)) return;
+        if (HAND_COLOR_RE.test(l) && !(rules.pureBW && PURE_HEX_RE.test(l) && !HAND_COLOR_RE.test(l.replace(PURE_HEX_RE, '')))) {
+          v.push({ rule: 'hand-color', path, line: i + 1, text: l.trim().slice(0, 140) });
+        }
+      });
+    }
+    if (!path.startsWith('src/') || !CODE_RE.test(path) || SKIP_RE.test(path)) continue;
+    const src = blankComments(raw);
+    const brandArt = BRAND_ART_RE.test(path);
+
+    if (GLOBAL_LINT.emojis) {
+      for (const m of src.matchAll(/\p{Emoji_Presentation}/gu)) add('emoji', path, src, m.index, m[0]);
+    }
+    if (isHeaderFile(path) && GLOBAL_LINT.headerTop && !/--header-h/.test(src)) {
+      add('header-height', path, src, 0, 'Header without h-[var(--header-h)]');
+    }
+
+    let drawn = 0;
+    for (const tag of scanTags(src)) {
+      const tokens = classTokens(tag.attrs);
+      const b = tokens.map(bare);
+      const style = attrSegment(tag.attrs, 'style')?.text ?? '';
+
+      if (isButtonLike(tag.name, tokens)) {
+        const text = innerText(src, tag);
+        if (tokens.some((t) => ROUNDED_RE.test(t) && !RADIUS_VAR_RE.test(t))) {
+          add('button-radius', path, src, tag.start, `<${tag.name} … ${tokens.filter((t) => ROUNDED_RE.test(t)).join(' ')}>`,
+            { fix: 'auto', icon: isIconButton(tokens, text), component: tag.name === 'Button' });
+        }
+        if (/borderRadius/.test(style)) add('button-radius', path, src, tag.start, `<${tag.name} style={{ borderRadius }}>`);
+      }
+      if (!rules.shadows) {
+        const s = b.find((t) => /^(shadow|drop-shadow)(-|$)/.test(t) && !/-none$/.test(t));
+        if (s) add('shadows', path, src, tag.start, s);
+        if (/boxShadow/.test(style)) add('shadows', path, src, tag.start, 'style boxShadow');
+      }
+      if (!rules.gradients) {
+        const g = b.find((t) => /^bg-(gradient|linear|radial|conic)-/.test(t));
+        if (g) add('gradients', path, src, tag.start, g);
+        if (/(linear|radial|conic)-gradient\(/.test(style)) add('gradients', path, src, tag.start, 'style gradient');
+      }
+      if (!rules.centeredHeadings && /^h[12]$/.test(tag.name) && b.includes('text-center')) {
+        add('centered-heading', path, src, tag.start, `<${tag.name} text-center>`);
+      }
+      if (GLOBAL_LINT.paletteClasses) {
+        const p = b.find((t) => PALETTE_RE.test(t));
+        if (p) add('palette-class', path, src, tag.start, p);
+      }
+      if (!rules.pureBW) {
+        const bw = b.find((t) => PURE_BW_RE.test(t));
+        if (bw) add('pure-bw', path, src, tag.start, bw);
+        if (PURE_HEX_RE.test(style) || tokens.some((t) => t.includes('[') && PURE_HEX_RE.test(t))) add('pure-bw', path, src, tag.start, '#fff/#000');
+      }
+      if (GLOBAL_LINT.handColors && !brandArt && tag.name !== 'svg' && tag.name !== 'path') {
+        const strip = (s) => (rules.pureBW ? s.replace(PURE_HEX_RE, '') : s);
+        const arb = tokens.find((t) => t.includes('[') && HAND_COLOR_RE.test(strip(t)));
+        if (arb) add('hand-color', path, src, tag.start, arb);
+        else if (/\b(color|background|backgroundColor|borderColor|fill|stroke)\s*:/.test(style) && HAND_COLOR_RE.test(strip(style))) {
+          add('hand-color', path, src, tag.start, style.replace(/\s+/g, ' '));
+        }
+      }
+      if (GLOBAL_LINT.headerTop && isHeroFile(path) && (b.includes('absolute') || b.includes('fixed')) && !b.includes('inset-0')) {
+        const top = tokens.find((t) => /^(?:[\w-]+:)*top-(?!0$|auto$|full$|1\/2$)/.test(t));
+        if (top && !/--header-h/.test(top)) add('header-top', path, src, tag.start, top);
+      }
+      // Cajitas: div vacío con ancho y alto fijos y color (sólo aviso).
+      if (tag.name === 'div' && (tag.selfClosing || !innerText(src, tag).trim()) &&
+          b.some((t) => /^w-(\d|\[)/.test(t)) && b.some((t) => /^h-(\d|\[)/.test(t)) &&
+          (b.some((t) => /^bg-/.test(t)) || /background/.test(style))) drawn++;
+    }
+    if (drawn >= 6 || (/Array\.from\(\{\s*length:/.test(src) && /%\s*2\s*===\s*0/.test(src) && /background/.test(src))) {
+      add('div-drawing', path, src, 0, `${drawn} fixed-size empty colored divs`, { warn: true });
+    }
+  }
+  return { direction: `${d.id}@${d.version}`, violations: v };
+}
+
+/** Conteo por regla. */
+export const lintCounts = (violations) =>
+  violations.reduce((acc, x) => ({ ...acc, [x.rule]: (acc[x.rule] ?? 0) + 1 }), {});
+
+/**
+ * Arreglo sin IA de los radios de botón: en <Button> se quita el rounded-*
+ * (el componente toma var(--radius-button)); en <button> y enlaces-botón se
+ * cambia por la variable (de ícono si es botón de ícono).
+ */
+export function autoFixButtons(files, onlyPaths) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const out = new Map(files);
+  let fixed = 0;
+  for (const [path, src] of files) {
+    if (only && !only.has(path)) continue;
+    if (!path.startsWith('src/') || !CODE_RE.test(path) || SKIP_RE.test(path)) continue;
+    let text = src;
+    const tags = scanTags(blankComments(src)).reverse(); // de atrás hacia adelante: las posiciones no se mueven
+    for (const tag of tags) {
+      const tokens = classTokens(tag.attrs);
+      if (!isButtonLike(tag.name, tokens)) continue;
+      if (!tokens.some((t) => ROUNDED_RE.test(t) && !RADIUS_VAR_RE.test(t))) continue;
+      const seg = attrSegment(tag.attrs, 'className');
+      if (!seg) continue;
+      const icon = isIconButton(tokens, innerText(src, tag));
+      const replacement = tag.name === 'Button' ? '' : `rounded-[var(${icon ? '--radius-icon-button' : '--radius-button'})]`;
+      let placed = false;
+      const newSeg = seg.text.replace(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g, (whole, q, body) => {
+        const parts = body.split(/(\s+)/);
+        const kept = parts.map((p) => {
+          if (!ROUNDED_RE.test(p) || RADIUS_VAR_RE.test(p)) return p;
+          if (!placed && replacement) { placed = true; return replacement; }
+          return '';
+        }).join('').replace(/\s{2,}/g, ' ').trim();
+        return `${q}${kept}${q}`;
+      });
+      if (newSeg === seg.text) continue;
+      const attrsStart = tag.start + 1 + tag.name.length;
+      const absFrom = attrsStart + seg.from + `className=`.length;
+      text = text.slice(0, absFrom) + newSeg + text.slice(absFrom + seg.text.length);
+      fixed++;
+    }
+    if (text !== src) out.set(path, text);
+  }
+  return { files: out, fixed };
+}
+
+/** Qué pedirle a la IA para cada regla (en inglés, como el resto de reparaciones). */
+export function lintRepairMessage(v) {
+  const M = {
+    'button-radius': 'Buttons take their corner radius from the theme: remove the borderRadius style.',
+    shadows: 'This art direction has NO shadows: remove shadow-*/drop-shadow-* classes and boxShadow here.',
+    gradients: 'This art direction has NO gradients: use flat brand colors (hsl(var(--brand-*))).',
+    fonts: 'Forbidden font (Inter / Space Grotesk): use only the project fonts (font-display, font-sans, font-mono).',
+    emoji: 'No emojis as icons or markers: use a lucide-react icon or nothing.',
+    'centered-heading': 'Headings are never centered in this art direction: align them left.',
+    'palette-class': 'Tailwind palette colors (gray-100, blue-600…) are not brand colors: use hsl(var(--brand-*)) tokens.',
+    'pure-bw': 'Never pure white or black in this art direction: use hsl(var(--brand-fg)) / hsl(var(--brand-bg)).',
+    'hand-color': 'Hard-coded color: use hsl(var(--brand-*)) tokens; brand colors live in DESIGN.md.',
+    'header-top': 'Elements at the top of the first section must clear the fixed nav: use top-[var(--header-h)] or top-[calc(var(--header-h)+1rem)].',
+    'header-height': 'The site header must use h-[var(--header-h)] so the rest of the page can clear it.',
+  };
+  return `Art direction rule (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;
+}
+
+/** Marca para el log del pedido: ` [DIRECCIÓN:n->m]` (sin contar avisos). '' si no hubo nada. */
+export function directionTelemetry(report) {
+  if (!report) return '';
+  const sum = (o) => Object.entries(o ?? {}).filter(([k]) => k !== 'div-drawing').reduce((a, [, n]) => a + n, 0);
+  const before = sum(report.found);
+  return before ? ` [DIRECCIÓN:${before}->${sum(report.remaining)}]` : '';
+}

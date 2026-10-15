@@ -17,6 +17,7 @@ import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
+import { lintFiles, lintCounts, autoFixButtons, lintRepairMessage } from '../utils/directionLint.js';
 import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import type { PatternSet } from './PatternRetriever';
@@ -57,6 +58,19 @@ const TYPE_REPAIR_LABEL =
   'removed or prefixed with _)';
 
 /** Contrato código ↔ base (2026-10-13): corregir el CÓDIGO, no la migración. */
+const DIRECTION_REPAIR_LABEL =
+  'Art direction rule (the code breaks a rule of the project\'s art direction: fix ONLY the cited spots with the ' +
+  'theme tokens — hsl(var(--brand-*)), var(--header-h), font-display/font-sans — without changing content or layout)';
+
+/** Resultado del revisor por dirección (también va a forge_lint_runs). */
+export interface DirectionLintReport {
+  direction: string;
+  found: Record<string, number>;
+  autoFixed: number;
+  repaired: number;
+  remaining: Record<string, number>;
+}
+
 const CONTRACT_REPAIR_LABEL =
   'Database contract error (the code uses a column or table the migrations do not create: fix the CODE ' +
   'to use the exact table, column names and values of the migration; do not rename things in the migration)';
@@ -523,6 +537,72 @@ export class Verifier {
       console.error('[Verifier] contrato: la reparación falló', e);
       return { files, before: mismatches.length, after: mismatches.length };
     }
+  }
+
+  /**
+   * Revisor por dirección (2c, 2026-10-15). UNA vez al final de la construcción:
+   * arreglo sin IA de los radios de botón → una sola reparación en lote para lo
+   * demás (sólo se parte si supera el tope de seguridad de archivos/caracteres)
+   * → una pasada más del revisor. Lo que quede se anota; no se vuelve a pedir.
+   * Los avisos (cajitas) no se reparan.
+   */
+  static async repairDirection(
+    files: Map<string, string>,
+    originalFiles: Map<string, string>,
+    changedPaths: string[],
+    signal?: AbortSignal,
+    designContext: string = '',
+    blueprint: string = '',
+  ): Promise<{ files: Map<string, string>; report: DirectionLintReport | null }> {
+    const opts = { onlyPaths: changedPaths };
+    const first = lintFiles(files, opts);
+    if (!first.direction) return { files, report: null };
+    const found = lintCounts(first.violations);
+    if (first.violations.length === 0) {
+      return { files, report: { direction: first.direction, found, autoFixed: 0, repaired: 0, remaining: {} } };
+    }
+    console.warn(`[lint] ${first.direction} · encontrado: ${JSON.stringify(found)}`);
+    const auto = autoFixButtons(files, changedPaths);
+    let current = auto.files;
+    const afterAuto = lintFiles(current, opts).violations;
+    const toRepair = afterAuto.filter((v) => !v.warn);
+    if (toRepair.length > 0) {
+      try {
+        const details: CompileErrorDetail[] = toRepair.map((v) => ({
+          message: lintRepairMessage(v),
+          file: v.path,
+          line: v.line,
+          lineText: current.get(v.path)?.split('\n')[v.line - 1] ?? null,
+        }));
+        const batches = groupCompileErrors(details, (p) => current.get(p), {
+          classify: () => 'direction',
+          label: () => DIRECTION_REPAIR_LABEL,
+        });
+        let repaired = current;
+        for (const batch of batches) {
+          const fixed = await this.fixBatch(batch, repaired, originalFiles, signal, designContext, blueprint);
+          if (fixed) repaired = fixed;
+        }
+        if (repaired !== current && (await this.tryCompile(repaired, signal)).success) current = repaired;
+        else if (repaired !== current) console.warn('[lint] la reparación no compiló: se conserva lo anterior');
+      } catch (e) {
+        if (isAbortError(e)) throw e;
+        console.error('[lint] la reparación falló', e);
+      }
+    }
+    // Una sola pasada más: lo que quede se anota.
+    const last = lintFiles(current, opts).violations.filter((v) => !v.warn);
+    const remaining = lintCounts(last);
+    const report: DirectionLintReport = {
+      direction: first.direction,
+      found,
+      autoFixed: auto.fixed,
+      repaired: Math.max(0, toRepair.length - last.length),
+      remaining,
+    };
+    console.log(`[lint] ${report.direction} · sin IA ${report.autoFixed} · reparado ${report.repaired}/${toRepair.length}` +
+      (last.length ? ` · queda ${JSON.stringify(remaining)}` : ''));
+    return { files: current, report };
   }
 
   private static async typePhase(

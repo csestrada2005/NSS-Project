@@ -27,6 +27,7 @@ import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
 import { applyIgnored, buildIgnoreEntry, withEntry, withoutKey } from './server/securityIgnored.js';
 import { buildPending, claimPending, PENDING_STATUS } from './server/pendingGeneration.js';
+import { buildLintRun } from './server/lintRuns.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
@@ -2507,6 +2508,23 @@ app.delete('/api/projects/:projectId/pending-generation', async (req, res) => {
   if (!(await requireProjectOwnership(req, res, projectId))) return;
   if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
   await supabaseAdmin.from('forge_projects').update({ pending_generation: null }).eq('id', projectId);
+  res.json({ ok: true });
+});
+
+// --- Revisor por dirección: métrica por generación (2c, 2026-10-15) ---------
+// forge_lint_runs (DB principal de Wyrd), sin políticas: sólo service_role.
+app.post('/api/projects/:projectId/lint-runs', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const row = buildLintRun(projectId, req.body ?? {});
+  if (row.error) return res.status(400).json({ error: row.error });
+  const { error } = await supabaseAdmin.from('forge_lint_runs').insert(row.row);
+  if (error) {
+    console.warn(`[lint] ${projectId} · sin tabla de métricas o no se pudo guardar: ${error.message}`);
+    return res.status(503).json({ error: 'not_saved' });
+  }
+  console.log(`[lint] ${projectId} · ${row.row.direction} · ${row.row.lane} · encontrado ${JSON.stringify(row.row.found)} · sin IA ${row.row.auto_fixed} · reparado ${row.row.repaired} · queda ${JSON.stringify(row.row.remaining)}`);
   res.json({ ok: true });
 });
 

@@ -418,8 +418,8 @@ import { Link } from 'react-router-dom';
 
 const Header = () => {
   return (
-    <header className="border-b bg-white">
-      <div className="container mx-auto px-4 py-4 flex justify-between items-center">
+    <header className="h-[var(--header-h,4.5rem)] border-b">
+      <div className="container mx-auto h-full px-4 flex justify-between items-center">
         <Link to="/" className="text-xl font-bold">App Name</Link>
         <nav>
           <ul className="flex space-x-4">

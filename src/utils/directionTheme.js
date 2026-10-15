@@ -13,7 +13,7 @@
  *  - Reglas no medibles para el pedido, de la versión fijada.
  */
 import {
-  DIRECTIONS, CURRENT_VERSION, LABEL_MONO, MONO_TEXT, GLOBAL_NEVER, TEXT_NEVER, TYPE_RULES, PRECEDENCE,
+  DIRECTIONS, CURRENT_VERSION, LABEL_MONO, MONO_TEXT, GLOBAL_NEVER, TEXT_NEVER, TYPE_RULES, PRECEDENCE, HEADER_H,
 } from '../services/design/directions.js';
 
 export const THEME_START = '/* design-direction:theme:start */';
@@ -202,6 +202,10 @@ export function buildThemeCss(direction, pairIndex, contrast) {
     `  --brand-on-accent: ${contrast.onAccent};`,
     `  --direction-enter-ms: ${t.enterMs}ms;`,
     `  --direction-text-width: ${t.textWidth};`,
+    // Botones (2c): el Button del tema y el revisor usan estas dos; el menú fijo, --header-h.
+    `  --radius-button: ${t.buttonRadius};`,
+    `  --radius-icon-button: ${t.iconButtonRadius};`,
+    `  --header-h: ${HEADER_H};`,
     '}',
     '@layer base {',
     '  h1, h2, h3 {',
@@ -272,6 +276,7 @@ export function buildThemeFile(designMd) {
   if (!direction || !palette) return null;
   const contrast = ensureContrast(palette);
   const pairIndex = pairIndexFromDesign(designMd, direction.spec);
+  applyUserOverrides(direction, parseUserOverrides(designMd));
   const pair = direction.spec.fonts[pairIndex];
   const mono = pair.mono ?? LABEL_MONO;
   return [
@@ -292,6 +297,36 @@ export function buildThemeFile(designMd) {
     buildThemeCss(direction, pairIndex, contrast),
     '',
   ].join('\n');
+}
+
+/**
+ * Cambios que el usuario pidió, en formato que Wyrd entiende (2c, 2026-10-15):
+ *   ## User overrides
+ *   - radius: 12px
+ *   - shadows: off
+ * Ganan a la dirección. Hoy: esquinas y sombras (los colores van en la tabla).
+ */
+export function parseUserOverrides(designMd) {
+  const section = /## User overrides\s*\n([\s\S]*?)(\n## |\s*$)/.exec(String(designMd ?? ''))?.[1] ?? '';
+  const out = {};
+  const radius = /^\s*-\s*radius:\s*(\d+(?:\.\d+)?(?:px|rem))\s*$/im.exec(section)?.[1];
+  if (radius) out.radius = radius;
+  const shadows = /^\s*-\s*shadows:\s*(on|off)\s*$/im.exec(section)?.[1];
+  if (shadows) out.shadows = shadows.toLowerCase() === 'on';
+  return out;
+}
+
+/** Aplica los cambios del usuario a una copia del spec de la dirección. */
+function applyUserOverrides(direction, overrides) {
+  const theme = { ...direction.spec.theme };
+  if (overrides.radius) {
+    theme.radius = Object.fromEntries(Object.keys(theme.radius).map((k) => [k, overrides.radius]));
+    theme.buttonRadius = overrides.radius;
+  }
+  if (overrides.shadows === false) theme.shadows = false;
+  if (overrides.shadows === true && !theme.shadows) theme.shadows = 'soft';
+  direction.spec = { ...direction.spec, theme };
+  return direction;
 }
 
 /** Quita bloques `@theme {…}` contando llaves. */
@@ -352,6 +387,18 @@ function userOverrides(designMd) {
   return m[1].split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()).filter((l) => l && !/^\(none/i.test(l));
 }
 
+/** Lo que el revisor comprobará, dicho a la IA antes (catálogo `lint`). */
+function lintRulesForNote(lint) {
+  if (!lint) return [];
+  return [
+    ...(lint.shadows ? [] : ['No shadows at all in this direction (no shadow-*, drop-shadow-*, boxShadow).']),
+    ...(lint.gradients ? [] : ['No gradients in this direction (no bg-gradient-*, bg-linear-*, linear-gradient()).']),
+    ...(lint.centeredHeadings ? [] : ['Headings (h1, h2) are never text-center in this direction.']),
+    ...(lint.pureBW ? [] : ['Never pure white or black (no text-white, bg-black, #fff, #000): use the brand fg/bg tokens.']),
+    'Never Tailwind palette colors (gray-100, blue-600…), never hard-coded hex/hsl/rgb colors, never emojis as icons, never Inter or Space Grotesk.',
+  ];
+}
+
 /** Reglas de la dirección fijada para el planificador y el constructor. '' si no hay. */
 export function buildDirectionNote(files) {
   const designMd = files.get('DESIGN.md') ?? '';
@@ -363,6 +410,10 @@ export function buildDirectionNote(files) {
     'Tokens are already in the Tailwind theme (radius, shadows, fonts, easing): use the normal utilities (rounded-*, shadow-*, font-display, font-sans, font-mono, ease-[var(--ease-brand)]); never hard-code other radii, shadows, fonts or hex colors.',
     'Text on the brand colors uses hsl(var(--brand-on-primary)) / hsl(var(--brand-on-accent)).',
     'Colors, fonts and radii live in src/theme.css, GENERATED from DESIGN.md: never write src/theme.css, never declare --brand-* variables or @theme in index.css, never hard-code colors. To change a brand color (e.g. the user asks for neon green), edit the Palette table in DESIGN.md and add the change under "User overrides"; the theme regenerates itself.',
+    'Buttons: never put rounded-* or borderRadius on <Button>, <button> or button-like links: they take var(--radius-button) (icon-only buttons: var(--radius-icon-button)) from the theme.',
+    'The fixed header uses h-[var(--header-h)]; anything absolute/fixed near the top of the first section uses top-[var(--header-h)] (or calc(var(--header-h)+…)) so nothing covers the logo or the nav.',
+    'User overrides the theme understands (under "## User overrides" in DESIGN.md): "- radius: 12px" and "- shadows: off" / "- shadows: on".',
+    ...lintRulesForNote(s.lint),
     `Hero: ${s.hero.rule}`,
     'Composition:', ...s.composition.map((x) => `- ${x}`),
     'Sections:', ...Object.entries(s.sections).map(([k, v]) => `- ${k}: ${v}`),

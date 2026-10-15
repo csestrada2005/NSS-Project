@@ -83,6 +83,8 @@ export const DIRECTIONS = {
           ease: 'cubic-bezier(.16,1,.3,1)', enterMs: 1200, hoverMs: 300,
           display: { size: 'clamp(3rem, 14vw, 14rem)', leading: 0.85, tracking: '-0.02em', uppercase: false },
           textWidth: '60ch',
+          // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
+          buttonRadius: '0px', iconButtonRadius: '9999px',
         },
         hero: {
           layout: 'bottom-left-shifted',
@@ -105,6 +107,8 @@ export const DIRECTIONS = {
         never: ['Cards with border, shadow or rounded corners.', 'Icons inside colored circles.', 'Centered headline with two buttons.', 'More than one accent color.'],
         assets: { needs: 'One strong photo or video for the hero + 3-6 photos.', planB: 'Type-only hero with grain; photos replaced by large quotes and figures.' },
         signature: ['firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
+        // Revisor por dirección (2c): qué se permite en el código del sitio.
+        lint: { shadows: false, gradients: true, centeredHeadings: false, pureBW: true },
       },
     },
   },
@@ -122,6 +126,8 @@ export const DIRECTIONS = {
           ease: 'cubic-bezier(.65,0,.35,1)', enterMs: 800, hoverMs: 250,
           display: { size: 'clamp(2.75rem, 8vw, 7.5rem)', leading: 0.95, tracking: '-0.03em', uppercase: false },
           textWidth: '48ch',
+          // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
+          buttonRadius: '9999px', iconButtonRadius: '9999px',
         },
         hero: {
           layout: 'center-scene',
@@ -146,6 +152,8 @@ export const DIRECTIONS = {
         performance: 'Main content ≤ 2.5s on a mid-range phone on 4G; at most 1 blurred layer at a time; video ≤ 3MB with a poster image.',
         mobile: 'Below 1024px or on touch: no scroll scenes and no custom cursor; stacked sections with simple fades; intro ≤ 1.5s.',
         signature: ['firma/Intro', 'firma/Cursor', 'firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
+        // Revisor por dirección (2c): qué se permite en el código del sitio.
+        lint: { shadows: true, gradients: true, centeredHeadings: true, pureBW: false },
       },
     },
   },
@@ -163,6 +171,8 @@ export const DIRECTIONS = {
           ease: 'cubic-bezier(.22,1,.36,1)', enterMs: 700, hoverMs: 300,
           display: { size: 'clamp(2.5rem, 6vw, 5.5rem)', leading: 1.05, tracking: '-0.01em', uppercase: false },
           textWidth: '62ch',
+          // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
+          buttonRadius: '9999px', iconButtonRadius: '9999px',
         },
         hero: {
           layout: 'split-soft-media',
@@ -185,6 +195,8 @@ export const DIRECTIONS = {
         never: ['Cream #F4F1EA with terracotta and a display serif (the AI look) — unless those are the brand\'s real colors.', 'Gray 1px borders around blocks.', 'Stock photos of people smiling at the camera.', 'Square corners mixed with rounded ones.'],
         assets: { needs: 'Warm photos of people or the place (the client\'s, better than stock).', planB: 'Soft shapes and color fields with line icons; stock photos only of places, never "people smiling".' },
         signature: ['firma/Cursor', 'firma/Grain', 'firma/MonoLabel'],
+        // Revisor por dirección (2c): qué se permite en el código del sitio.
+        lint: { shadows: true, gradients: true, centeredHeadings: true, pureBW: true },
       },
     },
   },
@@ -203,6 +215,8 @@ export const DIRECTIONS = {
           ease: 'cubic-bezier(.7,0,.3,1)', enterMs: 300, hoverMs: 150,
           display: { size: 'clamp(3.5rem, 12vw, 12rem)', leading: 0.95, tracking: '-0.01em', uppercase: true },
           textWidth: '40ch',
+          // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
+          buttonRadius: '0px', iconButtonRadius: '0px',
         },
         hero: {
           layout: 'color-block-uppercase',
@@ -225,6 +239,8 @@ export const DIRECTIONS = {
         never: ['Rounded corners or soft shadows.', 'Gradients.', 'Long text in the condensed face (headings only).', 'More than two block colors.'],
         assets: { needs: 'Little: works with type and color.', planB: 'Its natural form; photos only if they are the client\'s.' },
         signature: ['firma/GiantHeadline', 'firma/MonoLabel', 'firma/Cursor'],
+        // Revisor por dirección (2c): qué se permite en el código del sitio.
+        lint: { shadows: false, gradients: false, centeredHeadings: true, pureBW: true },
       },
     },
   },
@@ -242,6 +258,8 @@ export const DIRECTIONS = {
           ease: 'cubic-bezier(.2,0,0,1)', enterMs: 0, hoverMs: 150,
           display: { size: 'clamp(2.25rem, 5vw, 4.5rem)', leading: 1.05, tracking: '-0.02em', uppercase: false },
           textWidth: '66ch',
+          // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
+          buttonRadius: '2px', iconButtonRadius: '9999px',
         },
         hero: {
           layout: 'grid-data',
@@ -264,12 +282,30 @@ export const DIRECTIONS = {
         never: ['Centered text.', 'Shadows, gradients or photo backgrounds behind text.', 'Decorative icons.', 'More than one color besides white and ink.'],
         assets: { needs: 'Little: works with type and data.', planB: 'Its natural form.' },
         signature: ['firma/MonoLabel', 'firma/GiantHeadline'],
+        // Revisor por dirección (2c): qué se permite en el código del sitio.
+        lint: { shadows: false, gradients: false, centeredHeadings: false, pureBW: true },
       },
     },
   },
 };
 
 export const CURRENT_VERSION = 1;
+
+/** Alto del menú fijo: el Header lo usa y lo que va arriba en la portada lo respeta (2c). */
+export const HEADER_H = '4.5rem';
+
+/**
+ * Revisor por dirección (2c, 2026-10-15): reglas para TODAS las direcciones.
+ * Las de cada dirección viven en `versions[n].lint`.
+ */
+export const GLOBAL_LINT = {
+  forbiddenFonts: ['Inter', 'Space Grotesk'],
+  emojis: true,
+  paletteClasses: true,
+  handColors: true,
+  headerTop: true,
+  divDrawings: 'warn',
+};
 
 /**
  * Rasgos fuertes de cada dirección (2b, 2026-10-14): dos propuestas deben

@@ -9,6 +9,8 @@ export interface DirectionTheme {
   hoverMs: number;
   display: { size: string; leading: number; tracking: string; uppercase: boolean };
   textWidth: string;
+  buttonRadius: string;
+  iconButtonRadius: string;
 }
 export interface DirectionVersion {
   axes: { price: string; tone: string; visitor: string; density: string };
@@ -23,6 +25,7 @@ export interface DirectionVersion {
   performance?: string;
   mobile?: string;
   signature: string[];
+  lint: { shadows: boolean; gradients: boolean; centeredHeadings: boolean; pureBW: boolean };
 }
 export const DIRECTIONS: Record<string, { label: string; versions: Record<string, DirectionVersion> }>;
 export const CURRENT_VERSION: number;
@@ -35,3 +38,5 @@ export const GLOBAL_NEVER: string[];
 export const TEXT_NEVER: string[];
 export const TYPE_RULES: string[];
 export const PRECEDENCE: string;
+export const HEADER_H: string;
+export const GLOBAL_LINT: { forbiddenFonts: string[]; emojis: boolean; paletteClasses: boolean; handColors: boolean; headerTop: boolean; divDrawings: 'warn' };

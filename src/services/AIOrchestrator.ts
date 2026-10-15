@@ -10,6 +10,7 @@ import { buildPatternRulesNote } from './patterns/planRules';
 import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalog.js';
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
+import { directionTelemetry } from '../utils/directionLint.js';
 
 /** Rutas (sin extensión) de las piezas de kit: no se "construyen" como faltantes. */
 const KIT_PATH_BASES = new Set(KIT_PIECES.map((p) => p.path.replace(/\.(tsx?|jsx?)$/, '')));
@@ -2125,6 +2126,16 @@ export class AIOrchestrator {
       }
       contractMark = contractTelemetry(contract.before, contract.after);
       contractLeft = contract.after;
+
+      // Revisor por dirección (2c, 2026-10-15): una vez, al final de la construcción.
+      const lint = await Verifier.repairDirection(finalFiles, files, turnChanged, signal, designContext, blueprint);
+      for (const [p, c] of lint.files) {
+        if (finalFiles.get(p) !== c) { finalFiles.set(p, c); this.notifyFileUpdate(p, c); }
+      }
+      if (lint.report) {
+        contractMark += directionTelemetry(lint.report);
+        if (projectId) void platformService.postLintRun(projectId, { ...lint.report, lane: 'plan' });
+      }
     }
 
     if (verifyResult.success) {
@@ -3123,6 +3134,12 @@ export class AIOrchestrator {
       timer?.mark('verify');
 
       if (verifyResult.success) {
+        // Revisor por dirección (2c, 2026-10-15): también en ediciones, una vez.
+        const editChanged = [...verifyResult.files].filter(([p, c]) => files.get(p) !== c).map(([p]) => p);
+        const lint = await Verifier.repairDirection(verifyResult.files, files, editChanged, signal, designContext);
+        for (const [p, c] of lint.files) verifyResult.files.set(p, c);
+        if (lint.report && projectId) void platformService.postLintRun(projectId, { ...lint.report, lane: 'edit' });
+
         // Diff real: cualquier path cuyo contenido difiera del original. El
         // Verifier pudo reparar un archivo DISTINTO al editado (un huérfano roto
         // preexistente), así que no asumimos que sólo cambió target.path.

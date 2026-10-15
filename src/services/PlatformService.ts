@@ -704,6 +704,20 @@ class PlatformService {
     }
   }
 
+  /** Métrica del revisor por dirección (forge_lint_runs). Best-effort: nunca rompe la generación. */
+  async postLintRun(projectId: string, body: {
+    direction: string; lane: 'plan' | 'edit'; found: Record<string, number>;
+    autoFixed: number; repaired: number; remaining: Record<string, number>;
+  }): Promise<void> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/lint-runs`, { method: 'POST', headers, body: JSON.stringify(body) });
+      if (!response.ok) console.warn('[lint] sin tabla de métricas o no se pudo guardar');
+    } catch {
+      /* best-effort */
+    }
+  }
+
   /** Ignorar un hallazgo (2026-10-14): la IA un aviso; una persona un grave. */
   async ignoreSecurityFinding(projectId: string, key: string, reason: string, by: 'ai' | 'user'): Promise<void> {
     const headers = await this.getHeaders();

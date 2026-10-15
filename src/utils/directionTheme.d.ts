@@ -28,3 +28,4 @@ export function parseDesignPalette(designMd: string): { var: string; hsl: string
 export function pairIndexFromDesign(designMd: string, spec: DirectionVersion): 0 | 1;
 export function buildThemeFile(designMd: string): string | null;
 export function cleanIndexCss(css: string): { css: string; removed: string[] };
+export function parseUserOverrides(designMd: string): { radius?: string; shadows?: boolean };
