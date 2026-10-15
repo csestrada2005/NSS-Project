@@ -16,6 +16,8 @@ export function parseObjects(raw: unknown): PlannedObject[];
 export interface ObjectCtx { direction: string; screenshots: number; digital?: boolean; features?: string[] }
 export function nextMedium(fromId: string, ctx: ObjectCtx, obj?: Partial<PlannedObject>): string;
 export function resolveObjects(objects: PlannedObject[], ctx: ObjectCtx): { resolved: PlannedObject[]; searches: PlannedObject[] };
+export const DARK_PHOTO_MAX_LUMINANCE: number;
+export function fitsPhotoMood(img: { color?: string } | null | undefined, direction: string): boolean;
 export function matchPhotos<T extends StockPhoto>(images: T[], words: string[], direction: string): T[];
 export function objectPhotosBlock(entries: { name: string; photos: StockPhoto[] }[]): string;
 export function objectsNote(resolved: PlannedObject[], photosByName: Map<string, StockPhoto[]>): string;

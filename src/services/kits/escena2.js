@@ -13,7 +13,7 @@
  *    (lo comprueba el revisor contra DESIGN.md).
  */
 
-const SCROLL_SCENES = [
+const SCROLL_SCENES_V1_0 = [
   "import { useEffect, useRef, useState, type ReactNode } from 'react';",
   "import { usePrefersReducedMotion } from '../firma/usePrefersReducedMotion';",
   "",
@@ -162,7 +162,60 @@ const SCROLL_SCENES = [
   "",
 ].join('\n');
 
-const PRODUCT_ILLUSTRATION = [
+// 1.1.0 (2026-10-15, check de Parkeame 19a1655f): el visual de cada escena se
+// ajusta al alto que queda en el escenario, así el título de la escena siempre
+// se ve (un teléfono de ~620 px lo empujaba fuera de la pantalla). Vale para
+// cualquier visual: teléfono, dispositivo, tarjeta o foto.
+const FIT_VISUAL = [
+  "/** Encoge (nunca agranda) su contenido para que quepa en el alto disponible. */",
+  "function FitVisual({ children }: { children: ReactNode }) {",
+  "  const box = useRef<HTMLDivElement>(null);",
+  "  const inner = useRef<HTMLDivElement>(null);",
+  "  const [scale, setScale] = useState(1);",
+  "  useEffect(() => {",
+  "    const b = box.current;",
+  "    const i = inner.current;",
+  "    if (!b || !i) return;",
+  "    const measure = () => {",
+  "      const h = i.offsetHeight;",
+  "      const w = i.offsetWidth;",
+  "      if (!h || !w) return;",
+  "      setScale(Math.min(1, b.clientHeight / h, b.clientWidth / w));",
+  "    };",
+  "    measure();",
+  "    if (typeof ResizeObserver === 'undefined') return;",
+  "    const ro = new ResizeObserver(measure);",
+  "    ro.observe(b);",
+  "    ro.observe(i);",
+  "    return () => ro.disconnect();",
+  "  }, []);",
+  "  return (",
+  "    <div ref={box} className=\"relative flex min-h-0 w-full flex-1 items-center justify-center\">",
+  "      <div ref={inner} className=\"shrink-0\" style={{ transform: scale < 1 ? 'scale(' + scale + ')' : undefined, transformOrigin: 'center' }}>",
+  "        {children}",
+  "      </div>",
+  "    </div>",
+  "  );",
+  "}",
+  "",
+].join('\n');
+
+const SCROLL_SCENES = SCROLL_SCENES_V1_0
+  .replace("/**\n * Película de escenas", FIT_VISUAL + "\n/**\n * Película de escenas")
+  .replace(
+    "{s.visual && <div className=\"relative\">{visualOf(s, 1)}</div>}",
+    "{s.visual && <div className=\"flex w-full flex-col\" style={{ maxHeight: '55svh' }}><FitVisual>{visualOf(s, 1)}</FitVisual></div>}",
+  )
+  .replace(
+    "className=\"absolute inset-0 flex flex-col items-center justify-center gap-6 px-6 text-center\"",
+    "className=\"absolute inset-0 flex flex-col items-center justify-center gap-5 px-6 pb-12 pt-6 text-center\"",
+  )
+  .replace(
+    "{s.visual && <div className=\"relative\">{visualOf(s, on ? local : i < active ? 1 : 0)}</div>}",
+    "{s.visual && <FitVisual>{visualOf(s, on ? local : i < active ? 1 : 0)}</FitVisual>}",
+  );
+
+const PRODUCT_ILLUSTRATION_V1_0 = [
   "import { Bell, Check, QrCode } from 'lucide-react';",
   "import { GlowBehind } from './GlowBehind';",
   "import { usePrefersReducedMotion } from '../firma/usePrefersReducedMotion';",
@@ -258,25 +311,49 @@ const PRODUCT_ILLUSTRATION = [
   "",
 ].join('\n');
 
+// 1.1.0 (2026-10-15): el teléfono nunca pasa del 55 % del alto de la pantalla.
+const PRODUCT_ILLUSTRATION = PRODUCT_ILLUSTRATION_V1_0.replace(
+  "width: 'min(280px, 70vw)', aspectRatio: '9 / 19'",
+  "width: 'min(280px, 70vw, calc(55svh * 9 / 19))', aspectRatio: '9 / 19'",
+);
+
 export const ESCENA2_PIECES = [
   {
     id: 'escena/ScrollScenes', kit: 'escena', path: 'src/kits/escena/ScrollScenes.tsx', importPath: '@/kits/escena/ScrollScenes',
-    version: '1.0.0', content: SCROLL_SCENES, requires: ['firma/usePrefersReducedMotion'], history: [],
+    version: '1.1.0', content: SCROLL_SCENES, requires: ['firma/usePrefersReducedMotion'],
+    history: [{
+      version: '1.0.0', content: SCROLL_SCENES_V1_0,
+      contract: {
+        what: 'A scroll film of scenes done right: the section is N screens tall and its stage is STICKY inside it, driven by the real page scroll; each scene has its own title; skip button and progress; stacked on mobile/touch/reduced motion.',
+        props: "<ScrollScenes id='hero' skipTo='como-funciona' background={<BrandPhoto … />} scenes={[{ label?: 'ESCANEA', title: 'Entra sin ticket', body?: '…', visual?: <ProductIllustration … /> | ((progress) => …) }]} />",
+        where: 'A hero told as a sequence (3–5 scenes). Each scene carries its OWN title: never pin one headline over all scenes.',
+        whenNot: 'Never write your own scroll-scene mechanics (inner scroll boxes, position:fixed layers): always this piece. Not for a static hero.',
+      },
+    }],
     contract: {
-      what: 'A scroll film of scenes done right: the section is N screens tall and its stage is STICKY inside it, driven by the real page scroll; each scene has its own title; skip button and progress; stacked on mobile/touch/reduced motion.',
+      what: 'A scroll film of scenes done right: the section is N screens tall and its stage is STICKY inside it, driven by the real page scroll; each scene has its own title; skip button and progress; stacked on mobile/touch/reduced motion. Each visual is scaled down to fit the stage, so the scene title is always on screen.',
       props: "<ScrollScenes id='hero' skipTo='como-funciona' background={<BrandPhoto … />} scenes={[{ label?: 'ESCANEA', title: 'Entra sin ticket', body?: '…', visual?: <ProductIllustration … /> | ((progress) => …) }]} />",
-      where: 'A hero told as a sequence (3–5 scenes). Each scene carries its OWN title: never pin one headline over all scenes.',
+      where: 'A hero told as a sequence (3–5 scenes). Each scene carries its OWN title: never pin one headline over all scenes. The piece already prints `label`: do not repeat it inside the visual.',
       whenNot: 'Never write your own scroll-scene mechanics (inner scroll boxes, position:fixed layers): always this piece. Not for a static hero.',
     },
   },
   {
     id: 'escena/ProductIllustration', kit: 'escena', path: 'src/kits/escena/ProductIllustration.tsx', importPath: '@/kits/escena/ProductIllustration',
-    version: '1.0.0', content: PRODUCT_ILLUSTRATION, requires: ['escena/GlowBehind', 'firma/usePrefersReducedMotion'], history: [],
+    version: '1.1.0', content: PRODUCT_ILLUSTRATION, requires: ['escena/GlowBehind', 'firma/usePrefersReducedMotion'],
+    history: [{
+      version: '1.0.0', content: PRODUCT_ILLUSTRATION_V1_0,
+      contract: {
+        what: 'A STYLIZED piece of the client\'s own digital product: notification card, scan frame (animated) or payment card, optionally inside a simple phone silhouette. Abstract bars instead of data.',
+        props: "<ProductIllustration piece='notification'|'scan'|'payment' title='Barrera abriendo' detail?='Nivel 2' phone?={true} />",
+        where: 'Scenes of a product film, only for features the client stated (DESIGN.md "Product features").',
+        whenNot: 'Features the client did not name; non-digital businesses; realistic data (card digits, names, exact amounts). Never present it as a screenshot.',
+      },
+    }],
     contract: {
-      what: 'A STYLIZED piece of the client\'s own digital product: notification card, scan frame (animated) or payment card, optionally inside a simple phone silhouette. Abstract bars instead of data.',
-      props: "<ProductIllustration piece='notification'|'scan'|'payment' title='Barrera abriendo' detail?='Nivel 2' phone?={true} />",
+      what: 'A STYLIZED piece of the client\'s own digital product: notification card, scan frame (animated) or payment card, optionally inside a simple phone silhouette (never taller than 55% of the screen). Abstract bars instead of data.',
+      props: "<ProductIllustration piece='notification'|'scan'|'payment' title='Barrera abriendo' detail?='Sin ticket' phone?={true} />",
       where: 'Scenes of a product film, only for features the client stated (DESIGN.md "Product features").',
-      whenNot: 'Features the client did not name; non-digital businesses; realistic data (card digits, names, exact amounts). Never present it as a screenshot.',
+      whenNot: 'Features the client did not name; non-digital businesses; realistic data (card digits, names, exact amounts, levels, spot or order numbers — no digits at all). Never present it as a screenshot.',
     },
   },
 ];

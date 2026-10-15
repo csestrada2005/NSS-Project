@@ -17,6 +17,18 @@ import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
 
 // Datos que parecen reales dentro de una ilustración o un aviso: tarjeta, montos exactos.
 const SIMULATED_RE = /(?:···|\.{3}|\*{2,}|•{2,})\s?\d{4}|\b\d{4}\s\d{4}\b|[$€£]\s?\d+(?:[.,]\d{2})?|\b\d+[.,]\d{2}\s?(?:MXN|USD|EUR|COP|ARS)\b/;
+// …y cualquier cifra en sus textos ("Nivel 2 · Lugar 14", "14:32"): parece un dato real.
+const TEXT_PROPS_RE = /\b(?:title|detail|label|body|caption|subtitle|meta)=(?:"([^"]*)"|'([^']*)'|\{\s*["'`]([^"'`]*)["'`]\s*\})/g;
+// Foto apagada: opacidad menor a 50 % (opacity-20, opacity-[0.3], style opacity: .3).
+const FADED_CLASS_RE = /^opacity-(?:(\d+)|\[(0?\.\d+)\])$/;
+const fadedClass = (t) => {
+  const m = FADED_CLASS_RE.exec(t);
+  if (!m) return false;
+  return m[1] !== undefined ? Number(m[1]) < 50 : Number(m[2]) < 0.5;
+};
+// Visual del hero más alto que una pantalla de laptop: empuja el título fuera.
+const TALL_PX = 600;
+const tallClass = (t) => { const m = /^(?:min-)?h-\[(\d+)px\]$/.exec(t); return m ? Number(m[1]) >= TALL_PX : false; };
 
 const CODE_RE = /\.(tsx|jsx|ts|js)$/;
 // main.tsx: la pantalla de error de la plantilla de Wyrd, no código del sitio.
@@ -264,7 +276,23 @@ export function lintFiles(files, opts = {}) {
       // Ilustración de producto y avisos: estilizados, sin datos que parezcan reales.
       if (GLOBAL_LINT.simulatedData && (tag.name === 'ProductIllustration' || tag.name === 'Notice')) {
         const m = SIMULATED_RE.exec(tag.attrs + ' ' + innerText(src, tag));
+        const digits = [...tag.attrs.matchAll(TEXT_PROPS_RE)].map((x) => x[1] ?? x[2] ?? x[3] ?? '')
+          .concat(innerText(src, tag)).find((t) => /\d/.test(t));
         if (m) add('simulated-data', path, src, tag.start, m[0]);
+        else if (digits) add('simulated-data', path, src, tag.start, digits.trim());
+      }
+      // Fotos apagadas: la foto se ve (R-A); el oscurecimiento lo pone el tema.
+      if (GLOBAL_LINT.fadedPhotos && (tag.name === 'BrandPhoto' || (tag.name === 'img' && !brandArt))) {
+        const f = tokens.find((t) => fadedClass(bare(t)));
+        if (f) add('photo-faded', path, src, tag.start, f, { fix: 'auto' });
+        else if (/\bopacity\s*:\s*['"]?0?\.[0-4]/.test(style)) add('photo-faded', path, src, tag.start, 'style opacity');
+      }
+      // Primera pantalla: nada dentro del hero más alto que una pantalla de laptop.
+      if (GLOBAL_LINT.heroFit && isHeroFile(path) && !['section', 'ScrollScenes'].includes(tag.name)) {
+        const t = tokens.find((x) => tallClass(bare(x)));
+        const px = /\b(?:height|minHeight)\s*:\s*['"]?(\d+)(?:px)?['"]?/.exec(style);
+        if (t) add('hero-fit', path, src, tag.start, t);
+        else if (px && Number(px[1]) >= TALL_PX) add('hero-fit', path, src, tag.start, `style ${px[0]}`);
       }
       // Sólo funciones que el cliente nombró, y sólo si el producto es digital.
       if (GLOBAL_LINT.illustrationFeatures && tag.name === 'ProductIllustration') {
@@ -333,6 +361,38 @@ export function autoFixButtons(files, onlyPaths) {
   return { files: out, fixed };
 }
 
+/**
+ * Arreglo sin IA de las fotos apagadas (2026-10-15): se quita la clase de
+ * opacidad menor a 50 % de <BrandPhoto>/<img>; el tema ya trata la foto.
+ */
+export function autoFixFadedPhotos(files, onlyPaths) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const out = new Map(files);
+  let fixed = 0;
+  for (const [path, src] of files) {
+    if (only && !only.has(path)) continue;
+    if (!path.startsWith('src/') || !CODE_RE.test(path) || SKIP_RE.test(path)) continue;
+    let text = src;
+    const tags = scanTags(blankComments(src)).reverse();
+    for (const tag of tags) {
+      if (tag.name !== 'BrandPhoto' && !(tag.name === 'img' && !BRAND_ART_RE.test(path))) continue;
+      const tokens = classTokens(tag.attrs);
+      if (!tokens.some((t) => fadedClass(bare(t)))) continue;
+      const seg = attrSegment(tag.attrs, 'className');
+      if (!seg) continue;
+      const newSeg = seg.text.replace(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g, (whole, q, body) =>
+        `${q}${body.split(/\s+/).filter((p) => !fadedClass(bare(p))).join(' ')}${q}`);
+      if (newSeg === seg.text) continue;
+      const attrsStart = tag.start + 1 + tag.name.length;
+      const absFrom = attrsStart + seg.from + `className=`.length;
+      text = text.slice(0, absFrom) + newSeg + text.slice(absFrom + seg.text.length);
+      fixed++;
+    }
+    if (text !== src) out.set(path, text);
+  }
+  return { files: out, fixed };
+}
+
 /** Qué pedirle a la IA para cada regla (en inglés, como el resto de reparaciones). */
 export function lintRepairMessage(v) {
   const M = {
@@ -347,7 +407,9 @@ export function lintRepairMessage(v) {
     'hand-color': 'Hard-coded color: use hsl(var(--brand-*)) tokens; brand colors live in DESIGN.md.',
     'header-top': 'Elements at the top of the first section must clear the fixed nav: use top-[var(--header-h)] or top-[calc(var(--header-h)+1rem)].',
     'header-height': 'The site header must use h-[var(--header-h)] so the rest of the page can clear it.',
-    'simulated-data': 'Illustrations and notices are STYLIZED: remove realistic data (card digits, exact amounts, names); use a short generic line instead.',
+    'simulated-data': 'Illustrations and notices are STYLIZED: remove realistic data (card digits, exact amounts, names, levels, spot or order numbers, times — no digits at all); use a short generic line instead.',
+    'photo-faded': 'Photos stay visible: remove the low opacity from this photo; the art direction already treats it (BrandPhoto). To darken behind text, put a semi-transparent brand-bg overlay over part of it instead.',
+    'hero-fit': 'The first screen must fit a 1366×768 laptop with its headline visible: size this visual against the viewport (max-h-[55svh] or h-[min(600px,55svh)]) instead of a fixed pixel height.',
     'illustration-feature': 'This ProductIllustration shows a feature the client did not state (or the product is not digital): remove it or tell the moment with typography / a Notice.',
     'fake-form': 'This form only pretends to send: insert the data into its table with supabase (the migration of this request) and show the real result; never setTimeout.',
     'scene-fixed': 'Scenes live INSIDE their section (ScrollScenes / position sticky), never in a position:fixed full-screen layer that covers the rest of the page after the hero.',

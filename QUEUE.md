@@ -444,6 +444,27 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     H5 búho gira con cada paso · H6 barra de desplazamiento verde, pastilla, 8 px. **STOP:** ilustración de una
     función no nombrada; capa fixed; formulario falso; plan sin migración tras el reintento; la película no
     avanza con el scroll de la página.
+  - **Check de Parkeame `19a1655f` (2026-10-15, del commit abfab2f).** OK: I1 (recetas obligatorias en consola),
+    I2 en código (2 migraciones con RLS, base creada, insert real en lista de espera y contacto; H1 —enviar y ver la
+    fila— NO se probó), I4, I6, H3-H6. Samuel: "mucho mejor que la 2da", la 1.ª le sigue gustando por la vibra
+    (menos imágenes). Hallazgos: el título de cada escena quedaba fuera de pantalla (teléfono de ~620 px en un
+    escenario de ~778); la reparación de estilo en lote topó 8192 tokens y sólo cerró 2 de 4 archivos; las 12 fotos
+    generales no pasaban el filtro de estilo (entró un teléfono con Alipay sobre blanco); "Nivel 2 · Lugar 14" no
+    se marcaba; fotos casi invisibles (brillo 0.72 + foto ya oscura + opacity-20 de la IA). Samuel decidió no
+    repetir el check manual de Parkeame y borrará el proyecto de la base.
+  - **Arreglos HECHOS (2026-10-15), SIN check manual (decisión de Samuel).** (1) Primera pantalla que cabe, para
+    todo hero: ScrollScenes 1.1.0 encoge cada visual al alto que queda (FitVisual; móvil apilado: 55svh);
+    ProductIllustration 1.1.0 y DeviceFrame 1.1.0 nunca pasan de 55svh; regla "FIRST SCREEN FITS" en la nota de
+    dirección para cualquier hero; revisor `hero-fit` (alto fijo ≥ 600 px dentro de un archivo hero). La IA no
+    repite la etiqueta de la escena. (2) R-A: brillo de la cinematográfica 0.72 → 0.9; umbral de foto oscura
+    0.12 → 0.22 (`fitsPhotoMood`); revisor `photo-faded` (opacidad < 50 %) con arreglo sin IA. (3) Las fotos
+    generales pasan el mismo filtro (`[Fotos] n de m … fuera`). (4) Reparación de estilo de a un archivo por
+    llamada (mismos tokens de salida; la entrada repetida va en caché). (5) `simulated-data` marca cualquier
+    cifra en textos de ProductIllustration/Notice. Revisor sobre el código real de 19a1655f: photo-faded 1,
+    simulated-data 2 ("Nivel 2 · Lugar 14").
+  - **Pendiente de medir en la próxima generación real (cualquier pedido cinematográfico):** consola `[Fotos]`;
+    títulos de escena visibles a 1366×768; `[lint]` final sin hero-fit / photo-faded / simulated-data; ninguna
+    llamada de reparación con `8192 out`.
   - **Bloque con navegador (O-A, después):** medir la página pintada (textos encimados, p. ej. el titular sobre el
     teléfono), A3 publicado = vista previa y el contraste real ya pintado. Misma infraestructura.
   - **Logo (L-A, después):** subir el logo → sacar sus colores en el navegador + usarlo en menú, pie y favicon.

@@ -83,7 +83,7 @@ const BRAND_PHOTO = [
   "",
 ].join('\n');
 
-const DEVICE_FRAME = [
+const DEVICE_FRAME_V1_0 = [
   "import { GlowBehind } from './GlowBehind';",
   "import { usePrefersReducedMotion } from '../firma/usePrefersReducedMotion';",
   "",
@@ -173,6 +173,14 @@ const DEVICE_FRAME = [
   "",
 ].join('\n');
 
+// 1.1.0 (2026-10-15): ningún marco pasa del 55 % del alto de la pantalla, para
+// que el título de la portada (o de la escena) siempre se vea.
+const DEVICE_FRAME = DEVICE_FRAME_V1_0
+  .replace("width: 'min(300px, 70vw)' }", "width: 'min(300px, 70vw, calc(55svh * 9 / 19.5))' }")
+  .replace("width: 'min(460px, 80vw)' }", "width: 'min(460px, 80vw, calc(55svh * 3 / 4))' }")
+  .replace("width: 'min(760px, 90vw)' }", "width: 'min(760px, 90vw, calc(55svh * 16 / 10))' }")
+  .replace("width: 'min(820px, 92vw)' }", "width: 'min(820px, 92vw, calc(55svh * 16 / 10))' }");
+
 const NOTICE = [
   "import type { ReactNode } from 'react';",
   "",
@@ -237,9 +245,18 @@ export const ESCENA_PIECES = [
   },
   {
     id: 'escena/DeviceFrame', kit: 'escena', path: 'src/kits/escena/DeviceFrame.tsx', importPath: '@/kits/escena/DeviceFrame',
-    version: '1.0.0', content: DEVICE_FRAME, requires: ['escena/GlowBehind', 'firma/usePrefersReducedMotion'], history: [],
+    version: '1.1.0', content: DEVICE_FRAME, requires: ['escena/GlowBehind', 'firma/usePrefersReducedMotion'],
+    history: [{
+      version: '1.0.0', content: DEVICE_FRAME_V1_0,
+      contract: {
+        what: 'Phone / tablet / laptop / browser / watch frame with real proportions, deep shadow, diffuse glow, float and tilt. It ONLY shows an image.',
+        props: "<DeviceFrame src='<client screenshot URL>' alt='…' device?='phone'|'tablet'|'laptop'|'browser'|'watch' tilt?={[-8, 4]} float?={true} glow?={true} />",
+        where: 'Only with a REAL screenshot the client uploaded (role "screenshot" in DESIGN.md). To continue across scenes render it ONCE and change only `src`.',
+        whenNot: 'Without a client screenshot. Never put children, mock screens or an invented interface in it.',
+      },
+    }],
     contract: {
-      what: 'Phone / tablet / laptop / browser / watch frame with real proportions, deep shadow, diffuse glow, float and tilt. It ONLY shows an image.',
+      what: 'Phone / tablet / laptop / browser / watch frame with real proportions, deep shadow, diffuse glow, float and tilt; never taller than 55% of the screen. It ONLY shows an image.',
       props: "<DeviceFrame src='<client screenshot URL>' alt='…' device?='phone'|'tablet'|'laptop'|'browser'|'watch' tilt?={[-8, 4]} float?={true} glow?={true} />",
       where: 'Only with a REAL screenshot the client uploaded (role "screenshot" in DESIGN.md). To continue across scenes render it ONCE and change only `src`.',
       whenNot: 'Without a client screenshot. Never put children, mock screens or an invented interface in it.',

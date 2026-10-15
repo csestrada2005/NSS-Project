@@ -17,7 +17,7 @@ import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
-import { lintFiles, lintCounts, autoFixButtons, lintRepairMessage } from '../utils/directionLint.js';
+import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, lintRepairMessage } from '../utils/directionLint.js';
 import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import type { PatternSet } from './PatternRetriever';
@@ -541,8 +541,8 @@ export class Verifier {
 
   /**
    * Revisor por dirección (2c, 2026-10-15). UNA vez al final de la construcción:
-   * arreglo sin IA de los radios de botón → una sola reparación en lote para lo
-   * demás (sólo se parte si supera el tope de seguridad de archivos/caracteres)
+   * arreglo sin IA de los radios de botón y de las fotos apagadas → una sola
+   * reparación para lo demás, de a un archivo por llamada
    * → una pasada más del revisor. Lo que quede se anota; no se vuelve a pedir.
    * Los avisos (cajitas) no se reparan.
    */
@@ -562,7 +562,9 @@ export class Verifier {
       return { files, report: { direction: first.direction, found, autoFixed: 0, repaired: 0, remaining: {} } };
     }
     console.warn(`[lint] ${first.direction} · encontrado: ${JSON.stringify(found)}`);
-    const auto = autoFixButtons(files, changedPaths);
+    const buttons = autoFixButtons(files, changedPaths);
+    const photos = autoFixFadedPhotos(buttons.files, changedPaths);
+    const auto = { files: photos.files, fixed: buttons.fixed + photos.fixed };
     let current = auto.files;
     const afterAuto = lintFiles(current, opts).violations;
     const toRepair = afterAuto.filter((v) => !v.warn);
@@ -574,9 +576,13 @@ export class Verifier {
           line: v.line,
           lineText: current.get(v.path)?.split('\n')[v.line - 1] ?? null,
         }));
+        // De a un archivo (2026-10-15): en lote, la respuesta reescribía 4 archivos
+        // enteros, topaba los 8192 tokens de salida y se perdía a medias. Los
+        // tokens de salida son los mismos; la entrada repetida va en caché.
         const batches = groupCompileErrors(details, (p) => current.get(p), {
           classify: () => 'direction',
           label: () => DIRECTION_REPAIR_LABEL,
+          maxFiles: 1,
         });
         let repaired = current;
         for (const batch of batches) {

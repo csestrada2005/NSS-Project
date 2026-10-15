@@ -13,5 +13,6 @@ export function scanTags(src: string): { name: string; start: number; end: numbe
 export function lintFiles(files: Map<string, string>, opts?: { onlyPaths?: string[] }): { direction: string | null; violations: LintViolation[] };
 export function lintCounts(violations: LintViolation[]): Record<string, number>;
 export function autoFixButtons(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
+export function autoFixFadedPhotos(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
 export function lintRepairMessage(v: LintViolation): string;
 export function directionTelemetry(report: { found: Record<string, number>; remaining: Record<string, number> } | null): string;

@@ -5,6 +5,7 @@ import { buildDirectionOptions, type DirectionOption } from '../utils/directionP
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
+import { fitsPhotoMood } from '../utils/objectPlan.js';
 
 /**
  * DesignBriefService — per-project design brief.
@@ -1108,10 +1109,16 @@ export class DesignBriefService {
   static scaffoldWith(
     source: DesignBrief,
     option: DirectionOption,
-    pool: PoolImage[],
+    allPool: PoolImage[],
     files: Map<string, string>,
     uploads: ClientUpload[] = [],
   ): Map<string, string> {
+    // Las fotos generales pasan el mismo filtro de estilo que las de objeto
+    // (2026-10-15): en la cinematográfica, sólo oscuras (no negras).
+    const pool = allPool.filter((img) => fitsPhotoMood(img, option.id));
+    if (pool.length < allPool.length) {
+      console.log(`[Fotos] ${allPool.length - pool.length} de ${allPool.length} fotos generales no encajan con el estilo ${option.id}: fuera`);
+    }
     const pair = currentDirection(option.id).spec.fonts[option.fontPair === 1 ? 1 : 0];
     const colorNotes = [...option.colorNotes];
     if (option.darkNote) {

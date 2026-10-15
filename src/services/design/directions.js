@@ -135,7 +135,8 @@ export const DIRECTIONS = {
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '9999px', iconButtonRadius: '9999px',
           // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
-          photo: { filter: 'brightness(0.72) saturate(0.9) contrast(1.1)', duotone: 0, mood: 'dark' },
+          // R-A (2026-10-15): las fotos ya se eligen oscuras; el filtro no las apaga otra vez.
+          photo: { filter: 'brightness(0.9) saturate(0.9) contrast(1.1)', duotone: 0, mood: 'dark' },
           // Barra de desplazamiento del sitio (2026-10-15): ancho, color y forma de la dirección.
           scrollbar: { width: '8px', thumb: 'primary', radius: '9999px' },
         },
@@ -346,6 +347,10 @@ export const GLOBAL_LINT = {
   // Ilustración de producto: estilizada (sin datos que parezcan reales) y sólo con funciones del cliente.
   simulatedData: true,
   illustrationFeatures: true,
+  // 2026-10-15 (check de Parkeame 19a1655f): fotos apagadas con opacidad y visuales
+  // del hero tan altos que empujan el título fuera de la pantalla.
+  fadedPhotos: true,
+  heroFit: true,
 };
 
 /**

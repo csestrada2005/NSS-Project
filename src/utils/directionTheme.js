@@ -440,6 +440,7 @@ export function buildDirectionNote(files) {
     objectPlanInstruction(d.id, clientPhotosWithRole(designMd, 'screenshot').length, parseProductFacts(designMd)),
     `Hero: ${s.hero.rule}`,
     'Hero rules describe a STATIC hero; inside a ScrollScenes film they apply to EACH scene (its own title, its own visual), never as one layer pinned over all scenes.',
+    'FIRST SCREEN FITS: in the hero (and in every scene of a film) the headline and the main action are visible without scrolling on a 1366×768 laptop. Visuals (phones, devices, cards, photos) are sized against the viewport — max-h-[55svh] or h-[min(600px,55svh)] — never a fixed pixel height above 560px that pushes the title below the fold. Inside ScrollScenes the stage already fits each visual: do not repeat the scene label inside the visual.',
     'Composition:', ...s.composition.map((x) => `- ${x}`),
     'Sections:', ...Object.entries(s.sections).map(([k, v]) => `- ${k}: ${v}`),
     'Never in this direction:', ...s.never.map((x) => `- ${x}`),

@@ -103,18 +103,31 @@ const luminanceOfHex = (hex) => {
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
 };
 
+/** Tope de luminancia del color dominante para "foto oscura" (R-A: oscura, no negra). */
+export const DARK_PHOTO_MAX_LUMINANCE = 0.22;
+
+/**
+ * ¿La foto encaja con el ánimo de la dirección? Cinematográfica: color
+ * dominante oscuro. Sin color conocido, se acepta. Vale para las fotos de
+ * objeto y para las fotos generales del sitio.
+ */
+export function fitsPhotoMood(img, direction) {
+  const mood = DIRECTIONS[direction]?.versions[CURRENT_VERSION]?.theme.photo?.mood ?? 'any';
+  if (mood !== 'dark' || !img?.color) return true;
+  return luminanceOfHex(img.color) <= DARK_PHOTO_MAX_LUMINANCE;
+}
+
 /**
  * Fotos de banco que su descripción confirma como el objeto y que encajan con
- * el ánimo de la dirección (cinematográfica: color dominante oscuro). Una
- * descripción que sólo repite la palabra buscada no confirma nada.
+ * el ánimo de la dirección. Una descripción que sólo repite la palabra
+ * buscada no confirma nada.
  */
 export function matchPhotos(images, words, direction) {
   const ws = words.map((w) => w.toLowerCase());
-  const mood = DIRECTIONS[direction]?.versions[CURRENT_VERSION]?.theme.photo?.mood ?? 'any';
   return (images ?? []).filter((img) => {
     const d = String(img?.description ?? '').toLowerCase();
     if (!d || img?.description_fallback) return false;
-    if (mood === 'dark' && img?.color && luminanceOfHex(img.color) > 0.12) return false;
+    if (!fitsPhotoMood(img, direction)) return false;
     if (direction === 'soft-organic' && PEOPLE_RE.test(d)) return false;
     return ws.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(d));
   }).slice(0, PHOTOS_PER_OBJECT);
