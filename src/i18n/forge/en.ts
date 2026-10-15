@@ -164,6 +164,8 @@ export const en = {
   'studio.toast.reverted': 'That change broke the build — reverted',
   'studio.snapshot.preRestore': 'Before restoring',
   'studio.snapshot.visualEdit': 'Visual edit: {summary}',
+  'studio.snapshot.draft': 'Draft that did not compile: {prompt}',
+  'studio.draft.saved': 'I saved everything that was generated as a draft version in the history (not applied): you can restore it and ask me to fix the error, without generating everything again.',
   'studio.snapshot.created': 'Project created: {prompt}',
   'studio.restore.ok': 'Project restored to the version from {date}{label}.',
   'studio.restore.infra': 'The server is slow to respond — the version was restored; the preview will update when it finishes.',

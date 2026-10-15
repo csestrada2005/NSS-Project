@@ -143,6 +143,7 @@ SCOPE RULE — build what was asked, not what a typical site has:
 Minimum 1 step. Never return an empty array.
 One step = one file. Never put two different file paths in one step.
 Each visual section of a page gets its OWN component file in src/components/sections/ (HeroSection.tsx, PricingSection.tsx, ContactSection.tsx...). NEVER bundle multiple sections into a single file (no 'LandingSections', 'MainSections', or similar catch-all files). One section = one file = one plan step. A section component should stay under ~200 lines; if it grows beyond that, split subcomponents into the same folder.
+File extension: any file that contains JSX — components, pages, and React context providers/hooks that render a <X.Provider> (e.g. a cart or auth context) — MUST end in .tsx (src/lib/cart.tsx, src/context/AuthContext.tsx). Use .ts only for pure logic, types and data with no JSX.
 Purely cosmetic changes (color, text, spacing): return exactly 1 step.
 New page: 2-4 steps maximum (page component + sub-components + router update).
 Do not create test files, story files, or documentation files unless explicitly asked.

@@ -515,6 +515,28 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     acordeones o carruseles · V3 un hallazgo de kit sale como `origen: kit (…) · se registra, no se repara` (salvo
     grave) · V4 una reparación que trae algo nuevo: `[Visual] la reparación empeoró …: se conserva lo anterior`.
     **STOP:** la diferida pisa cambios posteriores; corre sobre otro proyecto; repara algo que estaba bien.
+  - **Check Raw Paw `dcbe7f7d` (pedido 2, 2026-10-16): STOP, la revisión visual NO llegó a correr.** soft-organic.
+    El verify falló 3 veces en `src/lib/cart.ts` ("Expected \">\" but found \"value\"": JSX —el Provider del
+    carrito— en un .ts); la reparación con IA reescribía el contenido sin poder cambiar la extensión. La compu se
+    suspendió (`ERR_NETWORK_IO_SUSPENDED`) y costó 1 de las reparaciones, pero no fue la causa. Al fallar no se
+    guardó nada: se perdieron los 49 archivos (el proyecto quedó en la plantilla). Además: `date-fns` por CDN (453
+    descargas, esbuild 8.7 s); el clasificador se cortó en su tope de 768 tokens (lista larga de archivos) y se
+    perdió toda la clasificación; y a "Mira el screenshot… ¿lo puedes arreglar?" (en español) Wyrd respondió en
+    INGLÉS prometiendo "I'll build it all now" sin construir nada (pendiente abajo).
+  - **Arreglos HECHOS (2026-10-16), SIN check.** F1: un .ts NUEVO con JSX se renombra a .tsx sin IA antes de compilar
+    (`src/utils/jsxInTs.js`) y, de respaldo, tras un error de JSX del compilador (sin gastar intento); regla en el
+    planificador ("todo archivo con JSX, incluidos los Provider, va en .tsx"). F2-A: si el verify falla en el plan
+    lane, lo generado se guarda como versión "Borrador sin compilar: …" en el historial (sin aplicar) y el chat lo
+    dice; se restaura y se pide corregir. F3: `date-fns` y sus subrutas se compilan desde el paquete instalado
+    (`localPackagesPlugin`). F4: tope del clasificador 768 → 1500 y lectura tolerante (`classifierJson.js`): si la
+    respuesta llega cortada se rescatan tipo, riesgo y recetas; sin tipo y riesgo completos sigue siendo
+    `parse_error`. **Mundos (repetir pedido 2, compu sin suspenderse ≥ 30 min):** R1 si aparece JSX en un .ts:
+    `[Verifier] JSX en .ts → .tsx (sin IA…)` · R2 compile sin `CDN fallback: date-fns` · R3 sin `Invalid or missing
+    type` (o `respuesta cortada: se rescataron …`) · R4 si el verify falla: versión borrador en el historial + aviso
+    en el chat · y los mundos de la revisión visual (W1-W6, V1-V4).
+  - **Pendiente (Samuel, 2026-10-16): Wyrd responde en inglés a un pedido en español** y promete construir sin
+    hacerlo (respuesta a "Mira el screenshot… ¿lo puedes arreglar?" tras el fallo de Raw Paw). Revisar qué carril
+    contestó (pregunta/chat) y su idioma; diseño en frío propio.
   - **"Actualizar kit" (Samuel, 2026-10-15) — bloque propio, diseño en frío pendiente.** Un hallazgo de origen kit
     avisa; se saca la versión corregida y "Actualizar kit" la aplica a los proyectos con la versión afectada que NO
     estén personalizados (manifiesto + huellas ya existen; el botón/flujo no). Consulta guía: filas de

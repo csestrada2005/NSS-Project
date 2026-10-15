@@ -139,3 +139,43 @@ test('métrica: forge_lint_runs acepta la fila visual con las piezas de kit y su
   assert.equal(buildLintRun('p1', { direction: 'none@0', lane: 'otra', found: {}, autoFixed: 0, repaired: 0, remaining: {} }).error, 'bad_direction_or_lane');
   assert.equal(buildLintRun('p1', { direction: 'none@0', lane: 'visual', found: { 'MAL DATO': 1 }, autoFixed: 0, repaired: 0, remaining: {} }).error, 'bad_counts');
 });
+
+// Raw Paw dcbe7f7d (2026-10-16): F1 (JSX en .ts), F3 (date-fns local) y F4 (clasificador cortado).
+import { hasJsx, renameJsxTsFiles } from '../src/utils/jsxInTs.js';
+import { parseClassifierJson } from '../src/utils/classifierJson.js';
+
+test('F1: JSX en un .ts nuevo → .tsx; tipos genéricos no son JSX; respaldo sólo con error de JSX', () => {
+  assert.equal(hasJsx('return <Ctx.Provider value={v}>{children}</Ctx.Provider>;'), true);
+  assert.equal(hasJsx('const a = useState<Cart>(null); const m = new Map<string, Item>();'), false);
+  assert.equal(hasJsx('// <Foo /> sólo en un comentario\nexport const x = 1;'), false);
+  const orig = new Map([['src/main.tsx', 'x']]);
+  const r = renameJsxTsFiles(new Map([['src/lib/cart.ts', 'export const C = () => <div />;'], ['src/lib/utils.ts', 'export const a = 1;']]), orig);
+  assert.deepEqual(r.renamed, [['src/lib/cart.ts', 'src/lib/cart.tsx']]);
+  assert.ok(r.files.has('src/lib/utils.ts'));
+  const back = renameJsxTsFiles(new Map([['src/lib/cart.ts', 'const p = <Ctx.Provider value']]), orig, { errorFile: 'src/lib/cart.ts', errorMessage: 'Expected ">" but found "value"' });
+  assert.deepEqual(back.renamed, [['src/lib/cart.ts', 'src/lib/cart.tsx']]);
+  assert.equal(renameJsxTsFiles(new Map([['src/lib/cart.ts', 'const p = <Ctx.Provider value']]), orig, { errorFile: 'src/lib/cart.ts', errorMessage: 'Cannot find module' }).renamed.length, 0);
+  assert.equal(renameJsxTsFiles(new Map([['src/types.d.ts', 'declare const x: <T>() => T;']]), orig).renamed.length, 0);
+});
+
+test('F3: date-fns (y sus subrutas) se compila desde el paquete instalado, sin CDN', async () => {
+  const r = await compileFiles({
+    'src/main.tsx': "import { format } from 'date-fns';\nimport { es } from 'date-fns/locale';\nimport { addDays } from 'date-fns/addDays';\ndocument.title = format(addDays(new Date(0), 1), 'PPPP', { locale: es });\n",
+  });
+  assert.equal(r.error, undefined);
+  assert.doesNotMatch(r.html, /esm\.sh/);
+  assert.match(r.html, /node_modules\/date-fns\/format\.js/);
+});
+
+test('F4: respuesta del clasificador cortada → se rescatan los campos completos', () => {
+  const cut = '```json\n{\n  "type": "new_feature",\n  "risk": "high",\n  "requiredPatternIds": ["nebu-public-form-safe"],\n  "needs_server": true,\n  "affected_files": [\n    "src/App.tsx",\n    "src/pag';
+  const r = parseClassifierJson(cut);
+  assert.equal(r.type, 'new_feature');
+  assert.equal(r.risk, 'high');
+  assert.deepEqual(r.requiredPatternIds, ['nebu-public-form-safe']);
+  assert.equal(r.needs_server, true);
+  assert.equal(r.affected_files, undefined, 'la lista cortada no se inventa');
+  assert.equal(r.salvaged, true);
+  assert.deepEqual(parseClassifierJson('```json\n{"type":"fix_bug","risk":"low"}\n```'), { type: 'fix_bug', risk: 'low' });
+  assert.deepEqual(parseClassifierJson('nada'), {});
+});

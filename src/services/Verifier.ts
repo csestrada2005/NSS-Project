@@ -18,6 +18,7 @@ import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, lintRepairMessage } from '../utils/directionLint.js';
+import { renameJsxTsFiles } from '../utils/jsxInTs.js';
 import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
 import type { VisualFinding } from './VisualReview';
@@ -117,6 +118,8 @@ export interface VerifyResult {
   success: boolean;
   error?: string;
   files: Map<string, string>;
+  /** Fallo definitivo: el proyecto con lo generado (no compila), para el borrador. */
+  draftFiles?: Map<string, string>;
   tokensInput?: number;
   tokensOutput?: number;
   /**
@@ -228,6 +231,14 @@ export class Verifier {
     for (const path of deletedPaths) {
       currentFiles.delete(path);
     }
+    // JSX en un .ts nuevo (2026-10-16, Raw Paw): se renombra a .tsx sin IA antes
+    // de compilar; la reparación con IA no puede cambiar extensiones.
+    const preJsx = renameJsxTsFiles(currentFiles, originalFiles);
+    if (preJsx.renamed.length > 0) {
+      currentFiles = preJsx.files;
+      console.log('[Verifier] JSX en .ts → .tsx (sin IA):', preJsx.renamed.map(([a, b]) => `${a} → ${b}`).join(', '));
+    }
+    let jsxFreeRetries = 0;
 
     // CAMBIO 2 — telemetría del batching, acumulada a lo largo de los intentos.
     let totalErrors = 0;
@@ -372,6 +383,17 @@ export class Verifier {
       console.log('[Verifier] attempt', attempt, '| errors:', errorList.length,
         '| first error file:', errorFile ?? 'UNKNOWN');
 
+      // Respaldo: el compilador se queja de JSX en un .ts nuevo → .tsx y se vuelve
+      // a compilar sin gastar un intento (como mucho 3 veces).
+      const jsxFix = renameJsxTsFiles(currentFiles, originalFiles, { errorFile, errorMessage: errorMsg });
+      if (jsxFix.renamed.length > 0 && jsxFreeRetries < 3) {
+        jsxFreeRetries++;
+        currentFiles = jsxFix.files;
+        console.log('[Verifier] JSX en .ts → .tsx (sin IA, tras el error):', jsxFix.renamed.map(([a, b]) => `${a} → ${b}`).join(', '));
+        attempt--;
+        continue;
+      }
+
       onRetry?.(attempt, errorMsg.slice(0, 200));
 
       if (attempt === MAX_RETRIES) {
@@ -384,6 +406,8 @@ export class Verifier {
           success: false,
           error: errorMsg,
           files: originalFiles,
+          // F2-A (2026-10-16): lo generado, para guardarlo como borrador sin aplicar.
+          draftFiles: currentFiles,
           errorFile,
           attempts: attempt,
           repairedFiles: [],

@@ -3,6 +3,7 @@ import type { ProjectMemory } from './ProjectMemoryService';
 import { PATTERN_SUMMARY } from './patterns/registry';
 import { promptNeedsServer } from '../utils/serverLogicSignals.js';
 import { cleanStatusLine } from '../utils/statusLine.js';
+import { parseClassifierJson } from '../utils/classifierJson.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -146,7 +147,9 @@ Additionally output these two fields in your JSON response:
     try {
       const response = await platformService.callForgeChat({
         model: 'claude-haiku-4-5-20251001',
-        max_tokens: 768,
+        // 2026-10-16 (Raw Paw): con 768 un pedido grande cortaba la respuesta a
+        // media lista de archivos y se perdía TODA la clasificación.
+        max_tokens: 1500,
         system: systemPrompt,
         messages: [{ role: 'user', content: userMessage }],
       }, signal);
@@ -159,8 +162,16 @@ Additionally output these two fields in your JSON response:
       }
 
       const text: string = data.content?.[0]?.text ?? '';
-      const cleaned = this.extractJson(text);
-      const parsed = JSON.parse(cleaned) as Partial<Intent>;
+      const parsed = parseClassifierJson(text) as Partial<Intent> & { salvaged?: boolean };
+      if (parsed.salvaged) {
+        // Sólo vale el rescate si llegaron completos el tipo Y el riesgo; si no,
+        // es una respuesta ilegible como antes ('parse_error').
+        if (!parsed.type || !parsed.risk) {
+          console.warn('[IntentClassifier] respuesta ilegible (sin tipo y riesgo completos) | raw text preview:', text.slice(0, 200));
+          return this.withServerBelt({ ...DEFAULT_INTENT, classifierDefault: 'parse_error' }, prompt);
+        }
+        console.warn('[IntentClassifier] respuesta cortada: se rescataron', Object.keys(parsed).filter((k) => k !== 'salvaged').join(', '));
+      }
 
       const VALID_TYPES = ['fix_bug', 'style_change', 'refactor', 'new_feature', 'modify_existing', 'add_page', 'database_change', 'question'];
       if (!parsed.type || !VALID_TYPES.includes(parsed.type)) {
@@ -205,19 +216,5 @@ Additionally output these two fields in your JSON response:
       needs_server: true,
       server_reason: intent.server_reason || 'deterministic signal',
     };
-  }
-
-  private static extractJson(text: string): string {
-    // 1. Try fenced code block first (```json ... ``` or ``` ... ```)
-    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-    if (fenced) return fenced[1].trim();
-
-    // 2. Try to find the outermost { } pair
-    const start = text.indexOf('{');
-    const end = text.lastIndexOf('}');
-    if (start !== -1 && end > start) return text.slice(start, end + 1);
-
-    // 3. Nothing found — return empty object so JSON.parse gives {} not throws
-    return '{}';
   }
 }

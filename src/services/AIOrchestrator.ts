@@ -138,6 +138,11 @@ export type PlanDecision = 'approved' | 'rejected' | { kind: 'edited'; text: str
 
 export interface OrchestratorResult {
   modifiedFiles: string[];
+  /**
+   * F2-A (2026-10-16): el verify falló en el plan lane. El proyecto con todo lo
+   * generado (no compila), para guardarlo como versión borrador sin aplicarlo.
+   */
+  draftFiles?: Map<string, string>;
   steps?: BuildStep[];
   outcome?: 'success' | 'failed' | 'cancelled';
   error?: string;
@@ -3079,6 +3084,9 @@ export class AIOrchestrator {
         steps,
         outcome: 'failed',
         error: honest,
+        // F2-A (2026-10-16): lo generado se guarda como borrador SIN aplicar, para
+        // no perder la construcción entera por un error que se puede reparar.
+        draftFiles: verifyResult.draftFiles,
       };
     }
   }

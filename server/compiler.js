@@ -220,6 +220,32 @@ function routerShimPlugin() {
   };
 }
 
+// Paquetes multi-archivo que se sirven desde node_modules CON sus subrutas
+// (2026-10-16, Raw Paw): `date-fns` caía al CDN y bajaba cada locale suelto
+// (453 descargas, ~9 s el primer compile). `date-fns`, `date-fns/locale`,
+// `date-fns/locale/es`, `date-fns/format` → el .js ESM del paquete instalado;
+// sus imports relativos internos los resuelve la guarda de procedencia de
+// virtualFilesPlugin. Si la subruta no existe en disco, sigue al CDN como antes.
+const LOCAL_MULTIFILE_PACKAGES = ['date-fns'];
+function localPackagesPlugin() {
+  const re = new RegExp(`^(${LOCAL_MULTIFILE_PACKAGES.map((p) => p.replace(/[-/]/g, '\\$&')).join('|')})(\\/[\\w./-]+)?$`);
+  return {
+    name: 'local-packages',
+    setup(build) {
+      build.onResolve({ filter: re }, (args) => {
+        const m = re.exec(args.path);
+        if (!m) return null;
+        const root = localModule(`../node_modules/${m[1]}`);
+        const file = m[2] ? path.join(root, m[2].replace(/\.js$/, '') + '.js') : path.join(root, 'index.js');
+        try {
+          if (fs.statSync(file).isFile()) return { path: file, sideEffects: false };
+        } catch { /* no está: al CDN */ }
+        return null;
+      });
+    },
+  };
+}
+
 // Plugin de virtual file system: hace que esbuild lea archivos desde el filesObj.
 // `oidMap` es un colector (slug → path completo) que se puebla por cada archivo
 // .tsx/.jsx del proyecto que se instrumenta con éxito (CAMBIO 1/2).
@@ -1090,7 +1116,7 @@ export async function compileFiles(filesObj, dbCredentials = null) {
       footer: {
         js: '})();'
       },
-      plugins: [facade.plugin, routerShimPlugin(), virtualFilesPlugin(filesObj, oidMap, oidLines), esmShResolverPlugin()],
+      plugins: [facade.plugin, routerShimPlugin(), virtualFilesPlugin(filesObj, oidMap, oidLines), localPackagesPlugin(), esmShResolverPlugin()],
       logLevel: 'silent'
     });
     const esbuildMs = Date.now() - startEsbuild;

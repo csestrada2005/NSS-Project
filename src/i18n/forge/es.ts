@@ -159,6 +159,8 @@ export const es: Record<ForgeKey, string> = {
   'studio.toast.reverted': 'El cambio rompió la compilación — revertido',
   'studio.snapshot.preRestore': 'Antes de restaurar',
   'studio.snapshot.visualEdit': 'Edición visual: {summary}',
+  'studio.snapshot.draft': 'Borrador sin compilar: {prompt}',
+  'studio.draft.saved': 'Guardé todo lo que se generó como una versión borrador en el historial (sin aplicarla): puedes restaurarla y pedirme que corrija el error, sin generar todo otra vez.',
   'studio.snapshot.created': 'Proyecto creado: {prompt}',
   'studio.restore.ok': 'Proyecto restaurado a la versión de {date}{label}.',
   'studio.restore.infra': 'El servidor tarda en responder — la versión se restauró; el preview se actualizará al terminar.',

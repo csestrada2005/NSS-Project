@@ -1182,13 +1182,14 @@ export function StudioEngine() {
   // -------------------------------------------------------------------------
   // Snapshot save to forge_snapshots (for HistoryDrawer)
   // -------------------------------------------------------------------------
-  const saveSnapshot = useCallback(async (trigger: string, label?: string) => {
+  const saveSnapshot = useCallback(async (trigger: string, label?: string, filesOverride?: Map<string, string>) => {
     if (!projectId) return;
     // Leemos por ref, no por el `files` del closure: cuando saveSnapshot corre al
     // cierre de una generación/fix, el `files` capturado en el render del handler
     // es anterior a las escrituras del AI. filesRef.current siempre refleja el
     // último estado comprometido, así que el snapshot captura lo recién escrito.
-    const currentFiles = filesRef.current;
+    // F2-A: un borrador trae sus propios archivos (no son los del proyecto).
+    const currentFiles = filesOverride ?? filesRef.current;
     if (currentFiles.size === 0) return;
     try {
       const supabase = SupabaseService.getInstance().client;
@@ -2006,6 +2007,14 @@ export function StudioEngine() {
         modeAtSend === 'chat',
         onPhase
       );
+      // F2-A (2026-10-16): la construcción no compiló. Lo generado queda como una
+      // versión borrador en el historial (sin aplicar): se puede restaurar y pedir
+      // que se corrija, en vez de generar todo otra vez.
+      let draftNote = '';
+      if (result.outcome === 'failed' && result.draftFiles && result.draftFiles.size > 0) {
+        await saveSnapshot('ai_action', t('studio.snapshot.draft', { prompt: truncateLabel(message, 60) }), result.draftFiles);
+        draftNote = ' ' + t('studio.draft.saved');
+      }
       if (result.modifiedFiles.length > 0) {
         const promptLabel = truncateLabel(message, 80);
         const snapshotLabel = isInitialGeneration
@@ -2034,7 +2043,7 @@ export function StudioEngine() {
         success,
         modifiedFiles: result.modifiedFiles,
         removedFiles: result.removedFiles ?? [],
-        error: result.error,
+        error: result.error ? result.error + draftNote : result.error,
         errorReason: result.errorReason,
         warning: result.warning,
         chatResponse: result.chatResponse,
