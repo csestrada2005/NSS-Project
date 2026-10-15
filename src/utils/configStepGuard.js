@@ -30,7 +30,8 @@ export function dropConfigSteps(steps, userRequest = '') {
   for (const s of steps ?? []) {
     const p = String(s.file_path ?? '').trim().replace(/^\.?\//, '');
     // src/kits/manifest.json (2026-10-14): sólo lo escribe Wyrd (kitMaterialize).
-    if (p === 'package.json' || p === 'src/kits/manifest.json' || (VITE_TS.test(p) && !asked)) {
+    // src/theme.css (2026-10-15): se genera desde DESIGN.md (withDesignTheme).
+    if (p === 'package.json' || p === 'src/kits/manifest.json' || p === 'src/theme.css' || (VITE_TS.test(p) && !asked)) {
       dropped.push(p);
       droppedOrders.add(s.order);
       continue;

@@ -9,7 +9,7 @@ import { PatternRetriever, type PatternSet } from './PatternRetriever';
 import { buildPatternRulesNote } from './patterns/planRules';
 import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalog.js';
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
-import { buildDirectionNote, extractThemeForPreview, THEME_START } from '../utils/directionTheme.js';
+import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 
 /** Rutas (sin extensión) de las piezas de kit: no se "construyen" como faltantes. */
 const KIT_PATH_BASES = new Set(KIT_PIECES.map((p) => p.path.replace(/\.(tsx?|jsx?)$/, '')));
@@ -493,16 +493,6 @@ function reinjectBrandBriefIfDropped(
     }
   }
 
-  // --- (d) tema de la dirección de arte (2026-10-14) -------------------------
-  // Lo genera Wyrd; los cambios pedidos van en DESIGN.md ("User overrides"). Si
-  // la IA lo borra o lo edita, se repone el original.
-  const originalTheme = extractThemeForPreview(originalCss).theme;
-  if (originalTheme && extractThemeForPreview(css).theme !== originalTheme) {
-    css = css.includes(THEME_START) ? extractThemeForPreview(css).rest.trimEnd() : css.trimEnd();
-    css = `${css}\n\n${originalTheme.trimEnd()}\n`;
-    restored.push('art direction theme');
-  }
-
   return { css, guarded: restored.length > 0, restored };
 }
 
@@ -623,6 +613,40 @@ export class AIOrchestrator {
    * manifiesto. Va en el mapa que se verifica, así que compila y se guarda con
    * lo demás. Lo personalizado y lo que está en conflicto no se toca.
    */
+  /**
+   * Una sola fuente de verdad (2026-10-15, check de Parkeame): con dirección
+   * fijada, DESIGN.md manda. Justo antes de verificar (los dos carriles):
+   *  - lo que la IA haya escrito en src/theme.css se descarta;
+   *  - index.css pierde variables de marca, @theme y bloques del tema;
+   *  - src/theme.css se regenera desde el DESIGN.md resultante (si la IA cambió
+   *    un color en la tabla, el tema y el texto sobre la marca lo siguen).
+   */
+  private static withDesignTheme(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
+    const designMd = modified.get('DESIGN.md') ?? original.get('DESIGN.md') ?? '';
+    if (!parseArtDirection(designMd)) return modified;
+    const out = new Map(modified);
+    if (out.has(THEME_FILE)) {
+      console.warn('[Tema] la IA escribió src/theme.css: descartado (se genera desde DESIGN.md)');
+      out.delete(THEME_FILE);
+    }
+    const css = out.get('src/index.css') ?? original.get('src/index.css');
+    if (typeof css === 'string') {
+      const cleaned = cleanIndexCss(css);
+      if (cleaned.css !== css) {
+        out.set('src/index.css', cleaned.css);
+        if (cleaned.removed.length > 0) console.warn(`[Tema] quitado de index.css: ${cleaned.removed.join(', ')}`);
+      }
+    }
+    const theme = buildThemeFile(designMd);
+    if (!theme) {
+      console.warn('[Tema] DESIGN.md sin paleta legible: src/theme.css se deja como estaba');
+    } else if (theme !== original.get(THEME_FILE)) {
+      out.set(THEME_FILE, theme);
+      console.log('[Tema] src/theme.css regenerado desde DESIGN.md');
+    }
+    return out;
+  }
+
   private static withKitPieces(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
     const merged = new Map([...original, ...modified]);
     const r = materializeKits(merged, KIT_PIECES, KIT_MANIFEST_PATH);
@@ -1997,7 +2021,9 @@ export class AIOrchestrator {
     // file is persisted. Font families are read from DESIGN.md. Runs before the
     // Verifier so the restored CSS is compile-checked like any other write.
     // ------------------------------------------------------------------
-    if (modifiedFilesMap.has('src/index.css')) {
+    // Con dirección fijada el tema vive en src/theme.css (withDesignTheme): este
+    // guardián es sólo para los proyectos viejos, con la marca en index.css.
+    if (modifiedFilesMap.has('src/index.css') && !parseArtDirection(files.get('DESIGN.md') ?? '')) {
       const { css: guardedCss, guarded, restored } = reinjectBrandBriefIfDropped(
         modifiedFilesMap.get('src/index.css')!,
         files.get('src/index.css'),
@@ -2035,7 +2061,7 @@ export class AIOrchestrator {
     try {
       this.emitPhase('checking');
       verifyResult = await Verifier.verify(
-        this.withKitPieces(modifiedFilesMap, files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+        this.withDesignTheme(this.withKitPieces(modifiedFilesMap, files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
       );
       timer.mark('verify');
     } catch (e) {
@@ -3082,7 +3108,7 @@ export class AIOrchestrator {
       // ----------------------------------------------------------------
       this.emitPhase('checking');
       const verifyResult = await Verifier.verify(
-        this.withKitPieces(new Map([[target.path, newContent]]), files),
+        this.withDesignTheme(this.withKitPieces(new Map([[target.path, newContent]]), files), files),
         files,
         undefined,
         signal,

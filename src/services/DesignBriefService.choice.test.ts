@@ -47,10 +47,12 @@ describe('DesignBriefService.applyChoice (2b)', () => {
     expect(platformService.callForgeChat).not.toHaveBeenCalled();
     expect(out.get('DESIGN.md')).toContain('- **Art direction:** minimal-swiss@1');
     expect(out.get('DESIGN.md')).toContain('Fisio Norte');
-    expect(out.get('src/index.css')).toContain('--radius-lg: 2px;');
-    expect(out.get('src/index.css')).toContain('--brand-primary: 12 70% 48%');
+    expect(out.get('src/theme.css')).toContain('--radius-lg: 2px;');
+    expect(out.get('src/index.css')!.startsWith("@import './theme.css';")).toBe(true);
+    expect(out.get('src/index.css')).not.toContain('--brand-');
+    expect(out.get('src/theme.css')).toContain('--brand-primary: 12 70% 48%');
     // La paleta del sitio es la de la miniatura.
-    for (const c of other.palette) expect(out.get('src/index.css')).toContain(`${c.var}: ${c.hsl}`);
+    for (const c of other.palette) expect(out.get('src/theme.css')).toContain(`${c.var}: ${c.hsl}`);
   });
 
   it('brief caído (R-A): un reintento con la dirección fija; avisa a la pantalla', async () => {
@@ -68,7 +70,7 @@ describe('DesignBriefService.applyChoice (2b)', () => {
     const md = out.get('DESIGN.md')!;
     expect(md).toContain('- **Art direction:** dark-cinematic@1');
     expect(md).toContain('Big Shoulders Display'); // la pareja de la miniatura (1), no la del reintento
-    expect(out.get('src/index.css')).toContain('--brand-primary: 12 70% 48%'); // ahora con la marca
+    expect(out.get('src/theme.css')).toContain('--brand-primary: 12 70% 48%'); // ahora con la marca
   });
 
   it('brief caído dos veces (R-B): la dirección elegida con colores neutros; no truena', async () => {
@@ -77,7 +79,33 @@ describe('DesignBriefService.applyChoice (2b)', () => {
     const geo = options.find((o) => o.id === 'bold-geometric')!;
     const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: null, options, pool: [] }, geo, undefined, () => {});
     expect(out.get('DESIGN.md')).toContain('- **Art direction:** bold-geometric@1');
-    expect(out.get('src/index.css')).toContain('design-direction:theme:start');
+    expect(out.get('src/theme.css')).toContain('design-direction:theme:start');
     expect(out.get('src/data/site.ts')).toBeTruthy();
+  });
+});
+
+import { applyPaletteHints } from './DesignBriefService';
+
+describe('colores de marca (check de Parkeame, 2026-10-15)', () => {
+  const fallbackPalette = [
+    { var: '--brand-bg', hsl: '0 0% 100%' }, { var: '--brand-fg', hsl: '0 0% 10%' },
+    { var: '--brand-primary', hsl: '221 83% 53%' }, { var: '--brand-accent', hsl: '0 72% 51%' },
+    { var: '--brand-muted', hsl: '0 0% 40%' },
+  ];
+  it('el pedido nombra colores ("verde neón"): la paleta de la base NO los pisa', () => {
+    const out = applyPaletteHints({ ...BRIEF, colors_from_description: true }, { fallbackPalette });
+    expect(out.palette.find((c) => c.var === '--brand-primary')!.hsl).toBe('12 70% 48%');
+  });
+  it('ni el usuario ni el pedido dan colores: principal y acento de la base de paletas', () => {
+    const out = applyPaletteHints({ ...BRIEF, colors_from_description: false }, { fallbackPalette });
+    expect(out.palette.find((c) => c.var === '--brand-primary')!.hsl).toBe('221 83% 53%');
+    expect(out.palette.find((c) => c.var === '--brand-accent')!.hsl).toBe('0 72% 51%');
+    expect(out.palette.find((c) => c.var === '--brand-bg')!.hsl).toBe('40 30% 96%');
+  });
+  it('"¿tu marca ya tiene colores?": los dos colores del usuario ganan a todo', () => {
+    const out = applyPaletteHints({ ...BRIEF, colors_from_description: false },
+      { pinnedPrimaryHsl: '142 100% 50%', pinnedAccentHsl: '0 0% 9%', fallbackPalette });
+    expect(out.palette.find((c) => c.var === '--brand-primary')!.hsl).toBe('142 100% 50%');
+    expect(out.palette.find((c) => c.var === '--brand-accent')!.hsl).toBe('0 0% 9%');
   });
 });

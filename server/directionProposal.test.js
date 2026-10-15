@@ -47,22 +47,38 @@ test('los colores de la marca nunca cambian; la cinematográfica lleva neutros o
   assert.ok(Number(color(cin, '--brand-bg').split(' ')[2].replace('%', '')) < 15);
 });
 
-test('fondo claro elegido A PROPÓSITO: la cinematográfica no va al frente, sí en las otras con la nota', () => {
-  const pinned = brandPalette;
+test('fondo claro PEDIDO en la descripción: la cinematográfica no va al frente, sí en las otras con la nota', () => {
   const opts = buildDirectionOptions({
-    palette: brandPalette, aiDirections: ai('dark-cinematic', 'editorial-serif'),
-    hints: { pinnedPalette: pinned, paletteExplicit: true },
+    palette: brandPalette, aiDirections: ai('dark-cinematic', 'editorial-serif'), background: 'light',
   });
-  assert.ok(!opts.slice(0, 2).some((o) => o.id === 'dark-cinematic'));
+  assert.ok(!opts.filter((o) => o.recommended).some((o) => o.id === 'dark-cinematic'));
   const cin = opts.find((o) => o.id === 'dark-cinematic');
-  assert.equal(cin.recommended, false);
   assert.equal(cin.darkNote, true);
   assert.equal(color(cin, '--brand-primary'), '12 70% 48%');
-  // La paleta preseleccionada (no tocada) no cuenta como señal.
-  const preset = buildDirectionOptions({
-    palette: brandPalette, aiDirections: ai('dark-cinematic', 'editorial-serif'), hints: { pinnedPalette: pinned },
+  // Sin fondo pedido (los colores de marca no dicen nada del fondo): la de la IA va al frente.
+  const none = buildDirectionOptions({ palette: brandPalette, aiDirections: ai('dark-cinematic', 'editorial-serif') });
+  assert.equal(none[0].id, 'dark-cinematic');
+  assert.equal(none[0].darkNote, false);
+});
+
+test('fondo oscuro PEDIDO ("estilo oscuro"): todas las opciones salen con fondo oscuro', () => {
+  const opts = buildDirectionOptions({ palette: brandPalette, aiDirections: ai('dark-cinematic', 'editorial-serif'), background: 'dark' });
+  for (const o of opts) {
+    assert.ok(Number(color(o, '--brand-bg').split(' ')[2].replace('%', '')) < 15, `${o.id}: ${color(o, '--brand-bg')}`);
+  }
+});
+
+test('Parkeame (premium, enérgico, oscuro): DOS recomendadas, cinematográfica + otra distinta que encaja con algo', () => {
+  const opts = buildDirectionOptions({
+    palette: brandPalette, aiDirections: ai('dark-cinematic'),
+    hints: { positioning: { price: 'premium' } }, energy: 'loud', background: 'dark',
   });
-  assert.equal(preset[0].id, 'dark-cinematic');
+  const rec = opts.filter((o) => o.recommended);
+  assert.equal(rec.length, 2);
+  assert.equal(rec[0].id, 'dark-cinematic');
+  assert.ok(distinctEnough(rec[0].id, rec[1].id));
+  assert.equal(rec[1].why, null, 'la IA no la propuso: frase fija');
+  assert.equal(opts.length - rec.length, 3);
 });
 
 test('azul marino sobre fondo oscuro: nunca como texto, sólo superficie con texto claro', () => {
@@ -81,32 +97,22 @@ test('brief caído: las 5 sin recomendada, con colores provisionales', () => {
   assert.ok(opts.every((o) => !o.recommended && o.why === null && o.provisionalColors));
 });
 
-test('sólo la cinematográfica propuesta y fondo claro a propósito: igual hay 2 recomendadas distintas', () => {
-  const opts = buildDirectionOptions({
-    palette: brandPalette, aiDirections: ai('dark-cinematic'), hints: { pinnedPalette: brandPalette, paletteExplicit: true },
-  });
-  const rec = opts.filter((o) => o.recommended);
-  assert.equal(rec.length, 2);
-  assert.ok(rec.every((o) => o.id !== 'dark-cinematic' && o.why === null));
-  assert.ok(distinctEnough(rec[0].id, rec[1].id));
-});
-
-test('encaje primero (Samuel 2026-10-15): fondo claro explícito, premium y calmado → editorial SOLA', () => {
+test('encaje primero (Samuel 2026-10-15): fondo claro pedido, premium y calmado → editorial SOLA', () => {
   const opts = buildDirectionOptions({
     palette: brandPalette,
     // La IA propone una segunda distinta pero que no encaja (geométrica: accesible y enérgica).
     aiDirections: ai('editorial-serif', 'bold-geometric'),
-    hints: { pinnedPalette: brandPalette, paletteExplicit: true, positioning: { price: 'premium' } },
+    hints: { positioning: { price: 'premium' } },
     energy: 'calm',
+    background: 'light',
   });
   const rec = opts.filter((o) => o.recommended);
   assert.deepEqual(ids(rec), ['editorial-serif']);
   assert.equal(rec[0].why, 'porqué de editorial-serif');
-  assert.equal(opts[0].id, 'editorial-serif');
-  // Las otras 4 quedan en "ver otras"; la geométrica NO va al frente.
   assert.equal(opts.length, 5);
   assert.equal(opts.find((o) => o.id === 'bold-geometric').recommended, false);
-  // Suiza encaja (premium, calmada) pero no es distinta de editorial; cinematográfica es distinta pero el fondo claro es a propósito.
+  // Suiza encaja pero se parece a editorial; orgánica encaja con "calmado" pero también se parece;
+  // la cinematográfica es distinta pero el fondo claro se pidió.
   assert.equal(opts.find((o) => o.id === 'minimal-swiss').recommended, false);
   assert.equal(opts.find((o) => o.id === 'dark-cinematic').recommended, false);
 });

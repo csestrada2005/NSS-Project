@@ -14,6 +14,8 @@ export interface DirectionVersion {
   axes: { price: string; tone: string; visitor: string; density: string };
   fonts: [FontPair, FontPair];
   theme: DirectionTheme;
+  /** Portada: UNA definición para la regla de la IA y para la miniatura (2b, 2026-10-15). */
+  hero: { layout: 'bottom-left-shifted' | 'center-scene' | 'split-soft-media' | 'color-block-uppercase' | 'grid-data'; rule: string };
   composition: string[];
   sections: Record<'nav' | 'services' | 'about' | 'testimonials' | 'pricing' | 'contact' | 'gallery' | 'footer', string>;
   never: string[];

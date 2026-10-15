@@ -22,3 +22,9 @@ export function buildThemeCss(direction: ResolvedDirection, pairIndex: number, c
 export function injectThemeCss(css: string, themeCss: string): string;
 export function extractThemeForPreview(css: string): { theme: string; rest: string };
 export function buildDirectionNote(files: Map<string, string>): string;
+export const THEME_FILE: string;
+export const THEME_IMPORT: string;
+export function parseDesignPalette(designMd: string): { var: string; hsl: string }[] | null;
+export function pairIndexFromDesign(designMd: string, spec: DirectionVersion): 0 | 1;
+export function buildThemeFile(designMd: string): string | null;
+export function cleanIndexCss(css: string): { css: string; removed: string[] };

@@ -888,4 +888,11 @@ export const es: Record<ForgeKey, string> = {
   'direction.pitch.soft-organic': 'Una alternativa distinta: cálida y cercana, con formas suaves y gente real.',
   'direction.pitch.bold-geometric': 'Una alternativa distinta: directa y contundente, bloques de color y letra grande.',
   'direction.pitch.minimal-swiss': 'Una alternativa distinta: precisa y ordenada, datos en una rejilla limpia.',
+  'newProject.brandColors': '¿Tu marca ya tiene colores?',
+  'newProject.brandColors.no': 'No',
+  'newProject.brandColorsHint': 'Si no, los sacamos de tu descripción.',
+  'newProject.primaryColor': 'Color principal',
+  'newProject.accentColor': 'Segundo color',
+  'newProject.addAccent': '+ Añadir un segundo color',
+  'direction.subtitleOne': 'Una propuesta para tu negocio. También puedes ver las demás.',
 };

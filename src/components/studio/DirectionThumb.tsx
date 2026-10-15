@@ -87,11 +87,14 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
   const body: CSSProperties = { fontFamily: `'${pair.body.family}', sans-serif`, fontWeight: pair.body.weights[0] };
   const monoStyle: CSSProperties = { fontFamily: `'${mono}', monospace`, fontSize: 9, letterSpacing: '0.08em', textTransform: 'uppercase' };
   const headline = brief.tagline || brief.brandName;
+  // Esquinas de la escala de la dirección (0 = xs … 7 = 4xl).
+  const radius = (i: number) => Object.values(spec.theme.radius)[i] ?? '0px';
   const photo = brief.photoUrl;
 
   let scene: ReactNode;
-  switch (option.id) {
-    case 'editorial-serif': {
+  // La portada sale de la MISMA definición que la regla para la IA (catálogo: hero.layout).
+  switch (spec.hero.layout) {
+    case 'bottom-left-shifted': {
       const lines = headlineLines(headline);
       const size = fitSize(headline, 46, W - 60);
       const ink = photo ? '#fff' : fg;
@@ -118,23 +121,28 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
       );
       break;
     }
-    case 'dark-cinematic': {
-      const size = fitSize(headline, 32, 250);
+    case 'center-scene': {
+      const size = fitSize(headline, 30, W - 80);
       scene = (
         <div style={{ position: 'absolute', inset: 0, background: bg, color: fg, overflow: 'hidden' }}>
           {photo && (
             <>
-              <img src={photo} alt="" style={{ position: 'absolute', right: 0, top: 0, width: '58%', height: '100%', objectFit: 'cover', opacity: 0.7 }} />
-              <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(90deg, ${bg} 42%, transparent 75%), radial-gradient(ellipse at 75% 50%, transparent 30%, ${bg} 85%)` }} />
+              <img src={photo} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.35 }} />
+              <div style={{ position: 'absolute', inset: 0, background: `radial-gradient(ellipse at 50% 40%, transparent 20%, ${bg} 80%)` }} />
             </>
           )}
-          <div style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 14, alignItems: 'center', padding: '6px 14px', borderRadius: 999, background: c('--brand-fg', 0.06), border: `1px solid ${c('--brand-fg', 0.12)}`, backdropFilter: 'blur(8px)', ...body, fontSize: 10 }}>
+          <div style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 14, alignItems: 'center', padding: '6px 14px', borderRadius: 999, background: c('--brand-fg', 0.06), border: `1px solid ${c('--brand-fg', 0.12)}`, backdropFilter: 'blur(8px)', ...body, fontSize: 10, zIndex: 2 }}>
             <span style={{ fontWeight: 600 }}>{brief.brandName}</span>
             <Bar /><Bar />
           </div>
-          <div style={{ position: 'absolute', left: 24, top: 82, width: 250 }}>
+          {/* El producto brilla al centro: luz difusa detrás, no un contorno. */}
+          <div style={{ position: 'absolute', left: '50%', top: 58, width: 200, height: 150, transform: 'translateX(-50%)', borderRadius: '50%', background: `radial-gradient(circle, ${c('--brand-primary', 0.45)}, transparent 70%)`, filter: 'blur(18px)' }} />
+          <div style={{ position: 'absolute', left: '50%', top: 56, width: 92, height: 150, transform: 'translateX(-50%)', borderRadius: radius(3), border: `1px solid ${c('--brand-fg', 0.15)}`, background: c('--brand-bg', 0.9), overflow: 'hidden', boxShadow: '0 20px 40px -12px rgba(0,0,0,0.8)' }}>
+            {photo && <img src={photo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.85 }} />}
+          </div>
+          <div style={{ position: 'absolute', left: 40, right: 40, top: 220, textAlign: 'center' }}>
             <h3 lang="es" style={{ ...display, fontSize: size, lineHeight: 0.95 }}>{headline}</h3>
-            <span style={{ display: 'inline-block', marginTop: 16, padding: '8px 16px', borderRadius: 999, background: primary, color: onPrimary, boxShadow: `0 0 24px ${c('--brand-primary', 0.45)}`, ...body, fontSize: 11, fontWeight: 600 }}>
+            <span style={{ display: 'inline-block', marginTop: 10, padding: '6px 16px', borderRadius: 999, background: primary, color: onPrimary, boxShadow: `0 0 20px ${c('--brand-primary', 0.45)}`, ...body, fontSize: 11, fontWeight: 600 }}>
               →
             </span>
           </div>
@@ -142,7 +150,7 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
       );
       break;
     }
-    case 'soft-organic': {
+    case 'split-soft-media': {
       const size = fitSize(headline, 28, 200);
       scene = (
         <div style={{ position: 'absolute', inset: 0, background: bg, color: fg }}>
@@ -164,7 +172,7 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
       );
       break;
     }
-    case 'bold-geometric': {
+    case 'color-block-uppercase': {
       const upper = headline.toLocaleUpperCase('es');
       const size = fitSize(upper, 54, W - 40, 0.5);
       scene = (
@@ -187,7 +195,7 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
       break;
     }
     default: {
-      // minimal-swiss
+      // grid-data
       const size = fitSize(headline, 28, 260);
       const data = [brief.phone, brief.city, brief.hours].filter(Boolean) as string[];
       scene = (
@@ -214,7 +222,7 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
   }
 
   return (
-    <div ref={ref} style={{ position: 'relative', width: '100%', aspectRatio: `${W} / ${H}`, overflow: 'hidden', borderRadius: 8 }}>
+    <div ref={ref} data-hero-layout={spec.hero.layout} style={{ position: 'relative', width: '100%', aspectRatio: `${W} / ${H}`, overflow: 'hidden', borderRadius: 8 }}>
       <div style={{ position: 'absolute', top: 0, left: 0, width: W, height: H, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
         {scene}
       </div>

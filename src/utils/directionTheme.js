@@ -233,6 +233,116 @@ export function extractThemeForPreview(css) {
   return { theme: block, rest: String(css).replace(THEME_RE, '') };
 }
 
+// ------------------------------------------- tema propio: src/theme.css
+//
+// Una sola fuente de verdad (Samuel, 2026-10-15): DESIGN.md manda. De ahí se
+// genera src/theme.css (variables de marca, texto sobre la marca, tema de
+// Tailwind 4 de la dirección y cableado de body/titulares). El constructor no
+// puede escribirlo y index.css no puede declarar variables de marca ni @theme:
+// para cambiar un color se cambia la tabla de DESIGN.md y el tema se regenera.
+
+export const THEME_FILE = 'src/theme.css';
+export const THEME_IMPORT = "@import './theme.css';";
+const BRAND_VARS = ['--brand-bg', '--brand-fg', '--brand-primary', '--brand-accent', '--brand-muted'];
+
+/** Paleta de la tabla de DESIGN.md (`| \`--brand-bg\` | \`221 30% 7%\` |`), o null si falta alguna. */
+export function parseDesignPalette(designMd) {
+  const found = new Map();
+  for (const m of String(designMd ?? '').matchAll(/\|\s*`?(--brand-[a-z]+)`?\s*\|\s*`?(-?[\d.]+\s+[\d.]+%\s+[\d.]+%)`?\s*\|/g)) {
+    if (!found.has(m[1])) found.set(m[1], m[2].trim());
+  }
+  if (!BRAND_VARS.every((v) => found.has(v))) return null;
+  return BRAND_VARS.map((v) => ({ var: v, hsl: found.get(v) }));
+}
+
+/** Índice de la pareja de letras de la dirección según "Headings:" de DESIGN.md (0 si no cuadra). */
+export function pairIndexFromDesign(designMd, spec) {
+  const heading = /\*\*Headings:\*\*\s*([^\n]+)/.exec(String(designMd ?? ''))?.[1]?.trim();
+  const i = spec.fonts.findIndex((p) => p.heading.family === heading);
+  return i === 1 ? 1 : 0;
+}
+
+/**
+ * Contenido de src/theme.css desde DESIGN.md, o null si DESIGN.md no tiene
+ * dirección fijada o su paleta no se puede leer (entonces no se toca nada).
+ */
+export function buildThemeFile(designMd) {
+  const direction = parseArtDirection(designMd);
+  const palette = parseDesignPalette(designMd);
+  if (!direction || !palette) return null;
+  const contrast = ensureContrast(palette);
+  const pairIndex = pairIndexFromDesign(designMd, direction.spec);
+  const pair = direction.spec.fonts[pairIndex];
+  const mono = pair.mono ?? LABEL_MONO;
+  return [
+    `/* Generado por Wyrd desde DESIGN.md (${direction.id}@${direction.version}). NO editar: para cambiar`,
+    '   un color, letra o esquina se cambia DESIGN.md y este archivo se regenera solo. */',
+    ':root {',
+    ...contrast.palette.map((c) => `  ${c.var}: ${c.hsl};`),
+    '}',
+    '@layer base {',
+    '  body {',
+    '    background-color: hsl(var(--brand-bg));',
+    '    color: hsl(var(--brand-fg));',
+    `    font-family: ${stack(pair.body.family, 'sans')};`,
+    '    -webkit-font-smoothing: antialiased;',
+    '  }',
+    `  code, kbd, pre, samp { font-family: ${stack(mono.family, 'mono')}; }`,
+    '}',
+    buildThemeCss(direction, pairIndex, contrast),
+    '',
+  ].join('\n');
+}
+
+/** Quita bloques `@theme {…}` contando llaves. */
+function stripThemeAtRules(css) {
+  let out = '';
+  let i = 0;
+  const src = String(css ?? '');
+  while (i < src.length) {
+    const at = src.indexOf('@theme', i);
+    if (at === -1) { out += src.slice(i); break; }
+    const open = src.indexOf('{', at);
+    if (open === -1) { out += src.slice(i); break; }
+    let depth = 0;
+    let end = open;
+    for (; end < src.length; end++) {
+      if (src[end] === '{') depth++;
+      else if (src[end] === '}' && --depth === 0) break;
+    }
+    out += src.slice(i, at);
+    i = end + 1;
+  }
+  return out;
+}
+
+/**
+ * index.css sin nada que le toque al tema: variables de marca, @theme,
+ * bloques marcados del brief y de la dirección; con el import de theme.css
+ * arriba. `removed` dice qué se quitó (para la consola).
+ */
+export function cleanIndexCss(css) {
+  const removed = [];
+  let out = String(css ?? '');
+  const before = out;
+  out = out.replace(THEME_RE, '');
+  out = out.replace(/\/\* design-brief:base:start \*\/[\s\S]*?\/\* design-brief:base:end \*\/\n?/g, '');
+  if (out !== before) removed.push('bloques del tema');
+  const noTheme = stripThemeAtRules(out);
+  if (noTheme !== out) removed.push('@theme');
+  out = noTheme;
+  const vars = out.match(/^[ \t]*--brand-[\w-]+\s*:[^;]*;[ \t]*(\/\*.*?\*\/)?[ \t]*\r?\n?/gm) ?? [];
+  if (vars.length > 0) {
+    removed.push(`${vars.length} variables de marca`);
+    out = out.replace(/^[ \t]*--brand-[\w-]+\s*:[^;]*;[ \t]*(\/\*.*?\*\/)?[ \t]*\r?\n?/gm, '');
+  }
+  // Selectores que quedaron vacíos (p. ej. `:root {}` sólo con marca).
+  out = out.replace(/:root\s*\{\s*\}\s*\n?/g, '');
+  out = out.replace(/^[ \t]*@import\s+['"]\.\/theme\.css['"];[ \t]*\r?\n?/gm, '');
+  out = `${THEME_IMPORT}\n${out.replace(/^\s*\n/, '').trimEnd()}\n`;
+  return { css: out, removed };
+}
+
 // ---------------------------------------------------------- reglas al pedido
 
 /** Cambios pedidos por el usuario, anotados en DESIGN.md (bloque 2c los escribe). */
@@ -252,6 +362,8 @@ export function buildDirectionNote(files) {
     `ART DIRECTION ${d.id}@${d.version} — the site's look is defined by this; follow it in EVERY section, not only the hero.`,
     'Tokens are already in the Tailwind theme (radius, shadows, fonts, easing): use the normal utilities (rounded-*, shadow-*, font-display, font-sans, font-mono, ease-[var(--ease-brand)]); never hard-code other radii, shadows, fonts or hex colors.',
     'Text on the brand colors uses hsl(var(--brand-on-primary)) / hsl(var(--brand-on-accent)).',
+    'Colors, fonts and radii live in src/theme.css, GENERATED from DESIGN.md: never write src/theme.css, never declare --brand-* variables or @theme in index.css, never hard-code colors. To change a brand color (e.g. the user asks for neon green), edit the Palette table in DESIGN.md and add the change under "User overrides"; the theme regenerates itself.',
+    `Hero: ${s.hero.rule}`,
     'Composition:', ...s.composition.map((x) => `- ${x}`),
     'Sections:', ...Object.entries(s.sections).map(([k, v]) => `- ${k}: ${v}`),
     'Never in this direction:', ...s.never.map((x) => `- ${x}`),

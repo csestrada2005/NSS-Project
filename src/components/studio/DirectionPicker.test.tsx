@@ -41,11 +41,12 @@ describe('Elegir la dirección', () => {
     setForgeLang('es');
     const options = buildDirectionOptions({
       palette, aiDirections: [{ id: 'editorial-serif', why: 'Calma.' }, { id: 'bold-geometric', why: 'no encaja' }],
-      hints: { pinnedPalette: palette, paletteExplicit: true, positioning: { price: 'premium' } }, energy: 'calm',
+      hints: { positioning: { price: 'premium' } }, energy: 'calm', background: 'light',
     });
     render(<DirectionPicker proposal={{ brief, options, pool: [] }} onChoose={() => {}} />);
     expect(screen.getAllByText('Recomendada')).toHaveLength(1);
     expect(screen.getByText('Ver otras 4')).toBeTruthy();
+    expect(screen.getByText('Una propuesta para tu negocio. También puedes ver las demás.')).toBeTruthy();
     expect(screen.queryByText('no encaja')).toBeNull();
   });
 
@@ -57,5 +58,20 @@ describe('Elegir la dirección', () => {
     expect(screen.queryByText(/^Ver otras/)).toBeNull();
     expect(screen.getAllByText('Colores provisionales')).toHaveLength(5);
     expect(screen.getByText('No pudimos preparar una propuesta, pero puedes elegir un estilo.')).toBeTruthy();
+  });
+});
+
+import { DirectionThumb } from './DirectionThumb';
+import { DIRECTIONS } from '@/services/design/directions.js';
+
+describe('Miniatura = regla de portada (una sola definición en el catálogo)', () => {
+  it('cada miniatura dibuja la portada que declara su dirección', () => {
+    const options = buildDirectionOptions({ palette });
+    for (const o of options) {
+      const { container, unmount } = render(<DirectionThumb option={o} brief={{ brandName: 'Parkeame', tagline: 'Entra. Sal.' }} />);
+      const el = container.querySelector('[data-hero-layout]');
+      expect(el?.getAttribute('data-hero-layout'), o.id).toBe(DIRECTIONS[o.id].versions[1].hero.layout);
+      unmount();
+    }
   });
 });

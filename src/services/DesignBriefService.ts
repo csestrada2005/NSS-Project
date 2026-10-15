@@ -1,6 +1,6 @@
 import { platformService } from './PlatformService';
 import { DIRECTIONS, CURRENT_VERSION } from './design/directions.js';
-import { currentDirection, buildThemeCss, injectThemeCss, directionFontHrefs } from '../utils/directionTheme.js';
+import { currentDirection, directionFontHrefs, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { buildDirectionOptions, type DirectionOption } from '../utils/directionProposal.js';
 
 /**
@@ -79,6 +79,10 @@ export interface DesignBrief {
   directions?: unknown[];
   /** 2b: carácter que la IA dedujo del pedido; decide qué direcciones encajan. */
   energy?: 'calm' | 'loud';
+  /** Fondo que el PEDIDO pide explícitamente ("estilo oscuro", "fondo blanco"); 'none' si no dice. */
+  background?: 'light' | 'dark' | 'none';
+  /** El pedido nombra colores de marca (si no, se usan los de la base de paletas). */
+  colors_from_description?: boolean;
   imagery: string;
   /**
    * 3–4 concrete, photographable English search terms derived from the domain
@@ -119,6 +123,14 @@ export interface DesignHints {
    * sobre `pinnedPrimaryHsl` si ambos llegan (no debería pasar desde la UI).
    */
   pinnedPalette?: BrandColor[];
+  /** Segundo color de marca del paso 3 ("¿tu marca ya tiene colores?"), 2026-10-15. */
+  pinnedAccentHsl?: string;
+  /**
+   * Paleta de la base (tabla `colors`) para el giro: SÓLO se usa si el usuario
+   * no dio colores y el pedido tampoco los nombra. Nunca se trata como elección
+   * del usuario (check de Parkeame, 2026-10-15).
+   */
+  fallbackPalette?: BrandColor[];
   /**
    * Un solo HSL fijado a mano — modo "Rueda de color". Sólo se conoce
    * --brand-primary; el resto de la paleta lo sigue decidiendo el modelo,
@@ -138,11 +150,21 @@ export function applyPaletteHints(brief: DesignBrief, hints?: DesignHints): Desi
   if (hints.pinnedPalette && hints.pinnedPalette.length === REQUIRED_BRAND_VARS.length) {
     return { ...brief, palette: hints.pinnedPalette };
   }
-  if (hints.pinnedPrimaryHsl) {
-    const pinned = hints.pinnedPrimaryHsl;
+  if (hints.pinnedPrimaryHsl || hints.pinnedAccentHsl) {
+    const { pinnedPrimaryHsl: p, pinnedAccentHsl: a } = hints;
     return {
       ...brief,
-      palette: brief.palette.map((c) => (c.var === '--brand-primary' ? { ...c, hsl: pinned } : c)),
+      palette: brief.palette.map((c) =>
+        c.var === '--brand-primary' && p ? { ...c, hsl: p } : c.var === '--brand-accent' && a ? { ...c, hsl: a } : c),
+    };
+  }
+  // Ni el usuario ni el pedido dieron colores: los de la base de paletas para el giro.
+  if (brief.colors_from_description === false && hints.fallbackPalette?.length === REQUIRED_BRAND_VARS.length) {
+    const fb = new Map(hints.fallbackPalette.map((c) => [c.var, c.hsl]));
+    return {
+      ...brief,
+      palette: brief.palette.map((c) =>
+        (c.var === '--brand-primary' || c.var === '--brand-accent') && fb.get(c.var) ? { ...c, hsl: fb.get(c.var)! } : c),
     };
   }
   return brief;
@@ -331,6 +353,8 @@ export class DesignBriefService {
       art_direction,
       directions,
       ...(o.energy === 'calm' || o.energy === 'loud' ? { energy: o.energy } : {}),
+      background: o.background === 'light' || o.background === 'dark' ? o.background : 'none',
+      ...(typeof o.colors_from_description === 'boolean' ? { colors_from_description: o.colors_from_description } : {}),
       imagery,
       imagery_keywords,
       facts,
@@ -369,11 +393,14 @@ export class DesignBriefService {
    * Returns null on any failure — the caller must fall back to no brief.
    */
   static async generate(prompt: string, hints?: DesignHints, fixedDirection?: string): Promise<DesignBrief | null> {
-    const pinnedPrimaryLine = hints?.pinnedPrimaryHsl
+    const pinnedPrimaryLine = (hints?.pinnedPrimaryHsl
       ? `\nThe --brand-primary color is ALREADY DECIDED by the user and MUST be ` +
         `exactly "${hints.pinnedPrimaryHsl}" (raw HSL channels) — build the rest ` +
         `of the palette coherently around it, but never change this one value.`
-      : '';
+      : '') + (hints?.pinnedAccentHsl
+      ? `\nThe --brand-accent color is ALREADY DECIDED by the user: exactly "${hints.pinnedAccentHsl}".`
+      : '') +
+      '\nColors named in the description (e.g. "neon green accent", "near-black green background") are the user\'s explicit request: the palette MUST follow them.';
     // 2b (2026-10-14): sin vibe. Posicionamiento + ejes de cada dirección.
     const pos = hints?.positioning ?? {};
     const VISITOR: Record<string, string> = {
@@ -404,6 +431,8 @@ export class DesignBriefService {
       '  "tagline": string,\n' +
       '  "tone": string,         // 1 line: how the copy should sound (deduce it from the description, price and visitor)\n' +
       '  "energy": "calm" | "loud",   // the character this business needs (calm: serene, quiet; loud: intense, forceful); both directions must suit it\n' +
+      '  "background": "light" | "dark" | "none",   // ONLY what the description explicitly asks for the background ("dark style", "white background"); "none" if it says nothing\n' +
+      '  "colors_from_description": boolean,   // true only if the description names brand colors\n' +
       '  "directions": [         // EXACTLY 2 DIFFERENT art directions from the list above, best first. They must differ clearly (light vs dark, serif vs sans, square vs rounded, calm vs loud), never two quiet light ones\n' +
       '    { "id": string, "font_pair": 0 | 1, "why": string,  // why: ONE short sentence for the user, in the language of the description, about THIS business (never generic)\n' +
       '      "neutrals": { "bg": "...", "fg": "...", "muted": "..." } }  // HSL neutrals for THIS direction (dark-cinematic: dark bg)\n' +
@@ -498,7 +527,9 @@ export class DesignBriefService {
       ``,
       `## Palette`,
       ``,
-      `All colors MUST be referenced through these CSS variables (defined in \`src/index.css\`).`,
+      brief.art_direction
+        ? `This table is the ONLY source of the brand colors: \`src/theme.css\` is generated from it. To change a color, edit this table (never index.css, never theme.css).`
+        : `All colors MUST be referenced through these CSS variables (defined in \`src/index.css\`).`,
       `Never hardcode hex/HSL values in components.`,
       ``,
       `| Variable | HSL |`,
@@ -982,6 +1013,7 @@ export class DesignBriefService {
       aiDirections: brief?.directions ?? [],
       hints,
       energy: brief?.energy,
+      background: brief?.background,
     });
     const rec = options.filter((o) => o.recommended);
     console.log(brief
@@ -1021,7 +1053,7 @@ export class DesignBriefService {
       }
       // Misma dirección y misma pareja de letras que la miniatura; los colores
       // ahora son los de la marca.
-      const fresh = buildDirectionOptions({ palette: brief.palette, aiDirections: brief.directions ?? [], hints, energy: brief.energy })
+      const fresh = buildDirectionOptions({ palette: brief.palette, aiDirections: brief.directions ?? [], hints, energy: brief.energy, background: brief.background })
         .find((o) => o.id === option.id);
       if (fresh) chosen = { ...fresh, fontPair: option.fontPair };
     }
@@ -1076,13 +1108,12 @@ export class DesignBriefService {
     }
     out.set('DESIGN.md', designMd);
 
+    // Una sola fuente de verdad (2026-10-15): el tema se genera desde DESIGN.md
+    // en src/theme.css; index.css sólo lo importa y no declara nada de marca.
+    const themeFile = buildThemeFile(designMd);
+    if (themeFile) out.set(THEME_FILE, themeFile);
     const css = files.get('src/index.css');
-    if (typeof css === 'string') {
-      // Vars first (into :root), then the body/headings wiring, then the direction's Tailwind theme.
-      const base = this.injectBaseCss(this.injectCssVars(css, brief), brief);
-      out.set('src/index.css', injectThemeCss(base,
-        buildThemeCss(currentDirection(option.id), option.fontPair, { onPrimary: option.onPrimary, onAccent: option.onAccent })));
-    }
+    if (typeof css === 'string') out.set('src/index.css', cleanIndexCss(css).css);
 
     const html = files.get('index.html');
     if (typeof html === 'string') {

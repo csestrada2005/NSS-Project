@@ -311,6 +311,43 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     **STOP:** F1 texto genérico con brief · F2 segunda llamada al brief al elegir · F3 genera sin elegir ·
     F4 al reabrir vacío o genera sin preguntar · F5 miniatura que promete algo que el sitio no trae · F6 dos
     generaciones/cobros · F7 truena o queda en blanco tras elegir con el brief caído.
+  - **Check de Parkeame `e887443b` (2026-10-15) → STOP.** OK: B4, B5, B7, A1, F3 (tema repuesto 1 vez), F6.
+    Fallaron: B2 (1 recomendada con texto "Dos propuestas"), B3/F5 (miniatura azul y con texto a la izquierda;
+    sitio verde neón centrado), A4 (DESIGN.md azul, la IA puso verde a mano en index.css; texto blanco sobre
+    neón), A2 (botón `rounded-none`). Causas: paleta preseleccionada del paso 3 tratada como elección; la IA
+    podía escribir variables de marca en index.css; la tabla de encaje casi nunca dejaba 2; la miniatura
+    cinematográfica contradecía su propia regla. Tiempo 17,7 min (implement 889 s, 35 pasos).
+  - **Bloque 1 de arreglos HECHO en código (2026-10-15), SIN check.** (1) Una sola fuente de verdad: DESIGN.md
+    manda; `src/theme.css` (variables de marca, texto sobre la marca, `@theme` de la dirección, body) se genera
+    de ahí en cada entrada a verificación de los dos carriles (`withDesignTheme`); la IA no puede escribirlo
+    (configStepGuard + se descarta) e `index.css` pierde `--brand-*`, `@theme` y bloques del tema (`cleanIndexCss`,
+    importa `./theme.css`). Para cambiar un color, la IA edita la tabla de DESIGN.md. (2) Paso 3 sin paleta
+    preseleccionada: "¿Tu marca ya tiene colores?" (1–2 colores, se fijan); si no, el brief los toma del pedido
+    (`colors_from_description`) y, si tampoco, de la base de paletas del giro (`fallbackPalette`). (3) Fondo
+    explícito sólo si el PEDIDO lo dice (`background` del brief): oscuro → todas con neutros oscuros; claro →
+    cinematográfica fuera del frente con nota. (4) R-A: 1.ª encaja con todo, 2.ª con al menos uno y distinta;
+    texto "Una/Dos propuestas". (5) Portada única en el catálogo (`hero.layout` + `hero.rule`): la regla para la
+    IA y la miniatura salen de ahí (prueba); cinematográfica = escena centrada con el producto brillando y
+    titular abajo al centro.
+    **Mundos (pedido 1, proyecto NUEVO, sin tocar colores en el paso 3):** C1 paso 3 sin paletas, con "¿Tu marca
+    ya tiene colores?" · C2 2 recomendadas (cinematográfica + otra) y "Ver otras 3", texto "Dos propuestas" ·
+    C3 miniatura cinematográfica VERDE neón y centrada (escena + titular abajo) · C4 DESIGN.md con primario verde;
+    `src/theme.css` existe con ese verde e `index.css` empieza con `@import './theme.css';` sin `--brand-` ·
+    C5 consola sin `Brief guard: restored`; si la IA tocó index.css: `[Tema] quitado de index.css…`; `[Tema]
+    src/theme.css regenerado` · C6 texto oscuro sobre los botones verde neón · C7 regresión: un proyecto viejo
+    (sin `@1`) se edita igual que antes. **STOP:** miniatura de otro color que el sitio; `--brand-` en index.css
+    tras generar; sitio sin estilos (el import de theme.css no llegó); 404 en el preview por `theme.css`.
+  - **Siguiente — bloque 2 (pantallas de Wyrd):** miniatura del panel vacía hasta la 1.ª generación completa (y
+    sin plantilla React en la 2.ª pestaña); búho con animación de éxito en cada paso y vuelve a volar; 404 con el
+    estilo del sitio (plantilla con colores/letras de marca dentro del Layout + regla para reescribirla).
+  - **Bloque 3 — 2c revisor por dirección:** forma de botón de la dirección (`rounded-none` en cinematográfica),
+    colores fijos en componentes (`hsl(221…)`), nada encima del menú fijo ni textos encimados, nunca dibujar
+    objetos con cajitas, una foto distinta por escena si el grupo alcanza.
+  - **Piezas firma (añadido 2026-10-15):** kit de maquetas `PhoneFrame` / `BrowserFrame` + pantallas de app de
+    base (como `mockups/PhoneFrame.tsx` de parkeame: proporción 9/19.5, notch, botones, sombra profunda, brillo
+    difuso detrás, flota, inclinación 3D, el MISMO teléfono de escena en escena). El teléfono y la pluma de
+    Parkeame se veían mal porque la IA los improvisó dentro de la escena.
+  - **Logo (L-A, después):** subir el logo → sacar sus colores en el navegador + usarlo en menú, pie y favicon.
   - **Pendiente (fuera de 2b):** cerrar la pestaña DURANTE la generación (después de elegir) también la pierde;
     la columna `pending_generation` (estado `elegida`) es la base para retomarla. Diseño en frío propio.
   - **Idea (sin hacer):** contar cuántos proyectos usan cada dirección (columna en `forge_projects`); hoy la

@@ -893,6 +893,13 @@ export const en = {
   'direction.pitch.soft-organic': 'A different option: warm and close, with soft shapes and real people.',
   'direction.pitch.bold-geometric': 'A different option: direct and loud, color blocks and big type.',
   'direction.pitch.minimal-swiss': 'A different option: precise and orderly, data on a clean grid.',
+  'newProject.brandColors': 'Does your brand already have colors?',
+  'newProject.brandColors.no': 'No',
+  'newProject.brandColorsHint': 'If not, we take them from your description.',
+  'newProject.primaryColor': 'Main color',
+  'newProject.accentColor': 'Second color',
+  'newProject.addAccent': '+ Add a second color',
+  'direction.subtitleOne': 'One proposal for your business. You can also see the others.',
 } as const;
 
 export type ForgeKey = keyof typeof en;

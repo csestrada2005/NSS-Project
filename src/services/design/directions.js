@@ -84,8 +84,11 @@ export const DIRECTIONS = {
           display: { size: 'clamp(3rem, 14vw, 14rem)', leading: 0.85, tracking: '-0.02em', uppercase: false },
           textWidth: '60ch',
         },
+        hero: {
+          layout: 'bottom-left-shifted',
+          rule: 'Giant headline in 2-3 lines, each shifted right, anchored bottom-left over a photo or video dimmed to 40-60%; mono labels in the corners; never centered.',
+        },
         composition: [
-          'Hero: giant headline in 2-3 shifted lines anchored bottom-left; photo or video dimmed to 40-60%; mono labels in the corners.',
           'Asymmetric grid: text in 5 columns, image in 7; never two equal columns.',
           'Tall, airy sections; one large sentence between sections as a "quote".',
         ],
@@ -120,8 +123,11 @@ export const DIRECTIONS = {
           display: { size: 'clamp(2.75rem, 8vw, 7.5rem)', leading: 0.95, tracking: '-0.03em', uppercase: false },
           textWidth: '48ch',
         },
+        hero: {
+          layout: 'center-scene',
+          rule: 'Full-screen dark scene: the product (or the core idea) glows at the CENTER, the headline sits low and centered under it, revealed by mask; floating glass nav on top; pill CTA with glow. Nothing overlaps the fixed nav. Skippable intro only on the home page.',
+        },
         composition: [
-          'Full-screen hero: a scene with the product or core idea, text revealed by mask; skippable intro only on the home page.',
           'Desktop only: the hero may advance in 3-5 scroll scenes (with a skip button).',
           'Full-width bands alternating media and text; transitions by mask, not "slide up".',
         ],
@@ -158,8 +164,11 @@ export const DIRECTIONS = {
           display: { size: 'clamp(2.5rem, 6vw, 5.5rem)', leading: 1.05, tracking: '-0.01em', uppercase: false },
           textWidth: '62ch',
         },
+        hero: {
+          layout: 'split-soft-media',
+          rule: 'Text on the left (headline, one line, pill CTA in the primary color); on the right a large photo in a soft rounded shape over a soft color field; never centered over a photo.',
+        },
         composition: [
-          'Hero: large image with a soft shape (rounded or organic crop) on one side, text on the other; never centered over a photo.',
           'Soft color backgrounds per section instead of rules; generous corners.',
           'Elements that "float" slightly on hover; nothing abrupt.',
         ],
@@ -195,8 +204,11 @@ export const DIRECTIONS = {
           display: { size: 'clamp(3.5rem, 12vw, 12rem)', leading: 0.95, tracking: '-0.01em', uppercase: true },
           textWidth: '40ch',
         },
+        hero: {
+          layout: 'color-block-uppercase',
+          rule: 'Solid nav bar; below it a block in the primary color with the uppercase headline almost the full width; the photo as a hard rectangle (no corners) overlapping the block; a marquee strip with the brand at the bottom.',
+        },
         composition: [
-          'Hero: uppercase headline almost the full width over a color block; photo cropped as a hard rectangle.',
           'Visible, hard grid; sections as alternating color blocks.',
           'A marquee between sections with the main message.',
         ],
@@ -231,8 +243,11 @@ export const DIRECTIONS = {
           display: { size: 'clamp(2.25rem, 5vw, 4.5rem)', leading: 1.05, tracking: '-0.02em', uppercase: false },
           textWidth: '66ch',
         },
+        hero: {
+          layout: 'grid-data',
+          rule: 'Headline aligned left over 7 of 12 grid columns; key data (phone, city, hours) in mono in a narrow right column separated by 1px rules; nav as one line with a small CTA in the signal color.',
+        },
         composition: [
-          'Hero: headline aligned left on a 12-column grid, with key data in columns beside it.',
           'Everything aligned to the grid; 1px rules separate; lots of white space.',
           'No entrance animations; only hover transitions.',
         ],

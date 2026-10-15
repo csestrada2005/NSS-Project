@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { X, Palette, Sparkles } from 'lucide-react';
+import { X } from 'lucide-react';
 import { SupabaseService } from '@/services/SupabaseService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,7 +9,6 @@ import { decideBusinessTypes } from '@/services/DesignContextService';
 import { hexToHslString } from '@/utils/colorConversion.js';
 import type { DesignHints, BrandColor } from '@/services/DesignBriefService';
 import { modalBackdropMotion, modalPanelMotion } from '@/components/ui/modalMotion';
-import NebuLoader from '../brand/NebuLoader';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
@@ -23,7 +22,6 @@ interface NewProjectModalProps {
 // elección de las miniaturas). Tres preguntas de un clic, opcionales.
 const PRICES = ['accessible', 'premium'] as const;
 const VISITORS = ['understand', 'explore', 'compare', 'contact'] as const;
-const WHEEL_PRESETS = ['#e63950', '#f4a340', '#2563eb', '#10b981', '#78350f', '#18181b'];
 
 /**
  * Onboarding de proyecto (bucket 5, ítem 2, mockup D confirmado con Samuel):
@@ -56,13 +54,14 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   const [price, setPrice] = useState<(typeof PRICES)[number] | null>(null);
   const [visitor, setVisitor] = useState<(typeof VISITORS)[number] | null>(null);
   const [hasMaterial, setHasMaterial] = useState<boolean | null>(null);
-  // La paleta preseleccionada no cuenta como señal; sólo la que el usuario toca.
-  const [paletteTouched, setPaletteTouched] = useState(false);
-  const [colorMode, setColorMode] = useState<'wheel' | 'suggested'>('suggested');
-  const [wheelHex, setWheelHex] = useState('#e63950');
+  // Colores de marca SÓLO si el usuario dice que ya los tiene (2026-10-15).
+  const [hasBrandColors, setHasBrandColors] = useState<boolean | null>(null);
+  const [primaryHex, setPrimaryHex] = useState('#e63950');
+  const [accentEnabled, setAccentEnabled] = useState(false);
+  const [accentHex, setAccentHex] = useState('#18181b');
+  // Paletas de la base para el giro: no se enseñan; la primera es el último
+  // recurso si ni el usuario ni el pedido dan colores.
   const [suggestedPalettes, setSuggestedPalettes] = useState<SuggestedPalette[]>([]);
-  const [selectedPaletteIndex, setSelectedPaletteIndex] = useState<number | null>(null);
-  const [isLoadingPalettes, setIsLoadingPalettes] = useState(false);
   const [palettesLoaded, setPalettesLoaded] = useState(false);
   // Giro decidido por la IA (K1, 2026-10-12): primera paleta sugerida y se
   // guarda en forge_projects.design_types al crear el proyecto (C1).
@@ -74,7 +73,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
 
   useEffect(() => {
     if (step !== 3 || palettesLoaded) return;
-    setIsLoadingPalettes(true);
     setPalettesLoaded(true);
     (async () => {
       try {
@@ -90,11 +88,8 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
         console.log('[NewProjectModal] giro decidido:', decided);
         const results = suggestPalettes(initialPrompt, products ?? [], colors ?? [], 3, { preferredType: decided?.product ?? null });
         setSuggestedPalettes(results);
-        if (results.length > 0) setSelectedPaletteIndex(0);
       } catch (e) {
-        console.warn('[NewProjectModal] palette suggestion failed, wheel still works:', e);
-      } finally {
-        setIsLoadingPalettes(false);
+        console.warn('[NewProjectModal] palette suggestion failed (the brief picks colors alone):', e);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,7 +126,9 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
 
       if (insertError || !data) throw insertError ?? new Error(t('newProject.createFailed'));
 
-      const selectedPalette = selectedPaletteIndex !== null ? suggestedPalettes[selectedPaletteIndex] : undefined;
+      const fallback = suggestedPalettes[0];
+      const primaryHsl = hasBrandColors ? hexToHslString(primaryHex) : null;
+      const accentHsl = hasBrandColors && accentEnabled ? hexToHslString(accentHex) : null;
       const designHints: DesignHints = {
         ...(price || visitor || hasMaterial !== null
           ? { positioning: {
@@ -140,12 +137,9 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
               ...(hasMaterial !== null ? { hasMaterial } : {}),
             } }
           : {}),
-        ...(colorMode === 'suggested' && selectedPalette
-          ? { pinnedPalette: toPinnedPalette(selectedPalette.colors), ...(paletteTouched ? { paletteExplicit: true } : {}) }
-          : {}),
-        ...(colorMode === 'wheel' && hexToHslString(wheelHex)
-          ? { pinnedPrimaryHsl: hexToHslString(wheelHex) as string }
-          : {}),
+        ...(primaryHsl ? { pinnedPrimaryHsl: primaryHsl } : {}),
+        ...(accentHsl ? { pinnedAccentHsl: accentHsl } : {}),
+        ...(fallback ? { fallbackPalette: toPinnedPalette(fallback.colors) } : {}),
       };
 
       onCreated(data.id, projectName.trim(), initialPrompt.trim(), designHints);
@@ -162,10 +156,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
         : 'border-border bg-muted text-muted-foreground hover:text-foreground'
     }`;
 
-  const tabClass = (active: boolean) =>
-    `px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-      active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-    }`;
 
   return (
     <motion.div
@@ -286,106 +276,51 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
               </div>
             </div>
 
+            {/* Colores (2026-10-15, check de Parkeame): sin paleta preseleccionada.
+                Sólo si la marca YA tiene colores; si no, salen del pedido y, si
+                tampoco, de la base de paletas para el giro (sin preguntar). */}
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-foreground">{t('newProject.color')}</span>
-                <div className="flex gap-0.5 bg-muted rounded-md p-0.5">
-                  <button
-                    type="button"
-                    className={`${tabClass(colorMode === 'wheel')} inline-flex items-center gap-1.5`}
-                    onClick={() => setColorMode('wheel')}
-                  >
-                    <Palette size={12} /> {t('newProject.colorWheel')}
+              <span className="text-sm font-medium text-foreground">
+                {t('newProject.brandColors')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {([true, false] as const).map((v) => (
+                  <button key={String(v)} type="button" className={pillClass(hasBrandColors === v)} onClick={() => setHasBrandColors(hasBrandColors === v ? null : v)}>
+                    {t(v ? 'newProject.material.yes' : 'newProject.brandColors.no')}
                   </button>
-                  <button
-                    type="button"
-                    className={`${tabClass(colorMode === 'suggested')} inline-flex items-center gap-1.5`}
-                    onClick={() => setColorMode('suggested')}
-                  >
-                    <Sparkles size={12} /> {t('newProject.suggested')}
-                  </button>
-                </div>
+                ))}
               </div>
-
-              {colorMode === 'wheel' && (
-                <div className="flex gap-5 items-center p-4 rounded-lg border border-border bg-background/60">
-                  <div
-                    className="w-24 h-24 rounded-full border-2 border-border shrink-0"
-                    style={{
-                      background:
-                        'conic-gradient(from 0deg,#ff0000,#ffbb00,#a3ff00,#00ffbb,#0077ff,#8800ff,#ff00aa,#ff0000)',
-                    }}
-                  />
-                  <div className="flex flex-col gap-2 flex-grow">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-md border border-border" style={{ background: wheelHex }} />
+              {hasBrandColors !== true && (
+                <span className="text-xs text-muted-foreground">{t('newProject.brandColorsHint')}</span>
+              )}
+              {hasBrandColors === true && (
+                <div className="flex flex-col gap-3 p-3 rounded-lg border border-border bg-background/60">
+                  {[
+                    { key: 'primary', value: primaryHex, set: setPrimaryHex, label: 'newProject.primaryColor' as ForgeKey },
+                    ...(accentEnabled ? [{ key: 'accent', value: accentHex, set: setAccentHex, label: 'newProject.accentColor' as ForgeKey }] : []),
+                  ].map(({ key, value, set, label }) => (
+                    <label key={key} className="flex items-center gap-3 text-xs text-foreground">
+                      <input
+                        type="color"
+                        value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'}
+                        onChange={(e) => set(e.target.value)}
+                        className="w-9 h-9 rounded-md border border-border bg-transparent cursor-pointer"
+                        aria-label={t(label)}
+                      />
+                      <span className="w-28">{t(label)}</span>
                       <input
                         type="text"
-                        value={wheelHex}
-                        onChange={(e) => setWheelHex(e.target.value)}
+                        value={value}
+                        onChange={(e) => set(e.target.value)}
                         className="flex-grow rounded-md border border-border bg-background px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                       />
-                    </div>
-                    <div className="flex gap-1.5">
-                      {WHEEL_PRESETS.map((hex) => (
-                        <button
-                          key={hex}
-                          type="button"
-                          onClick={() => setWheelHex(hex)}
-                          className={`w-6 h-6 rounded-md border ${wheelHex === hex ? 'border-foreground' : 'border-border'}`}
-                          style={{ background: hex }}
-                          aria-label={hex}
-                        />
-                      ))}
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      {t('newProject.wheelHint')}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {colorMode === 'suggested' && (
-                <div className="flex gap-3">
-                  {isLoadingPalettes && (
-                    <div className="flex-grow flex flex-col items-center justify-center py-6 text-muted-foreground text-xs gap-3">
-                      <NebuLoader size={64} /> {t('newProject.matching')}
-                    </div>
+                    </label>
+                  ))}
+                  {!accentEnabled && (
+                    <button type="button" onClick={() => setAccentEnabled(true)} className="self-start text-xs text-primary hover:underline">
+                      {t('newProject.addAccent')}
+                    </button>
                   )}
-                  {!isLoadingPalettes && suggestedPalettes.length === 0 && (
-                    <div className="flex-grow text-xs text-muted-foreground py-4">
-                      {t('newProject.noMatch')}
-                    </div>
-                  )}
-                  {!isLoadingPalettes &&
-                    suggestedPalettes.map((p, i) => {
-                      const active = selectedPaletteIndex === i;
-                      return (
-                        <button
-                          key={p.productType}
-                          type="button"
-                          onClick={() => { setSelectedPaletteIndex(i); setPaletteTouched(true); }}
-                          className={`flex-1 flex flex-col gap-2.5 text-left p-3 rounded-lg border transition-colors ${
-                            active ? 'border-primary bg-primary/5' : 'border-border bg-background/60'
-                          }`}
-                        >
-                          <div className="flex gap-1.5">
-                            {[p.colors.primary, p.colors.secondary, p.colors.accent, p.colors.background].map(
-                              (hex, j) => (
-                                <div key={j} className="w-4 h-4 rounded border border-border/60" style={{ background: hex }} />
-                              )
-                            )}
-                          </div>
-                          <span className="text-sm font-semibold text-foreground">{p.productType}</span>
-                          <div className="rounded-md bg-muted/50 border border-border/60 p-2">
-                            <div className="w-3/5 h-1.5 rounded-sm" style={{ background: p.colors.accent }} />
-                            <div className="w-4/5 h-1 rounded-sm bg-foreground/10 mt-2" />
-                            <div className="w-3/5 h-1 rounded-sm bg-foreground/10 mt-1" />
-                          </div>
-                          <span className="text-xs text-muted-foreground leading-snug mt-auto">{p.notes}</span>
-                        </button>
-                      );
-                    })}
                 </div>
               )}
             </div>

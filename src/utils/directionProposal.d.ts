@@ -12,7 +12,7 @@ export interface DirectionOption {
   primaryOnBg: boolean;
   accentOnBg: boolean;
   colorNotes: string[];
-  /** Colores de marca sobre los neutros oscuros de la cinematográfica. */
+  /** El pedido pidió fondo claro y esta dirección es oscura. */
   darkNote: boolean;
   /** Sin brief ni colores del usuario: la miniatura lo dice. */
   provisionalColors: boolean;
@@ -25,11 +25,12 @@ export function buildDirectionOptions(input: {
   palette: { var: string; hsl: string }[] | null;
   aiDirections?: unknown[];
   hints?: {
-    pinnedPalette?: { var: string; hsl: string }[];
     pinnedPrimaryHsl?: string;
-    paletteExplicit?: boolean;
+    pinnedAccentHsl?: string;
     positioning?: { hasMaterial?: boolean; price?: string };
   };
   /** Carácter que la IA dedujo del pedido. */
   energy?: 'calm' | 'loud';
+  /** Fondo que el PEDIDO pide explícitamente. */
+  background?: 'light' | 'dark' | 'none';
 }): DirectionOption[];

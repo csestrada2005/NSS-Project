@@ -161,3 +161,67 @@ test('el preview separa los bloques @theme del CSS normal', () => {
   assert.doesNotMatch(rest, /@theme/);
   assert.match(rest, /h1\{color:red\}/);
 });
+
+// ---------------------------------------------------------------------------
+// Una sola fuente de verdad (check de Parkeame, 2026-10-15): DESIGN.md manda y
+// src/theme.css se genera de ahí; index.css no declara nada de marca.
+import { buildThemeFile, cleanIndexCss, parseDesignPalette, THEME_IMPORT } from '../src/utils/directionTheme.js';
+import { toTailwindV4Css } from '../src/utils/deployTailwind.js';
+
+const designMd = (primary) => [
+  '- **Art direction:** dark-cinematic@1',
+  '- **Headings:** Big Shoulders Display',
+  '| Variable | HSL |', '| --- | --- |',
+  '| `--brand-bg` | `160 40% 5%` |', '| `--brand-fg` | `150 15% 93%` |',
+  `| \`--brand-primary\` | \`${primary}\` |`, '| `--brand-accent` | `0 72% 51%` |', '| `--brand-muted` | `150 12% 50%` |',
+].join('\n');
+
+test('theme.css sale de DESIGN.md: colores, texto sobre la marca recalculado y tema de la dirección', () => {
+  const blue = buildThemeFile(designMd('221 83% 53%'));
+  const neon = buildThemeFile(designMd('142 100% 50%'));
+  assert.match(neon, /--brand-primary: 142 100% 50%;/);
+  assert.match(neon, /@theme \{/);
+  assert.match(neon, /--font-display: 'Big Shoulders Display'/);
+  // Sobre verde neón, texto oscuro; sobre azul, claro: se recalcula al cambiar el color.
+  const onOf = (css) => css.match(/--brand-on-primary: ([^;]+);/)[1];
+  assert.ok(Number(onOf(neon).split(' ')[2].replace('%', '')) < 30, onOf(neon));
+  assert.ok(Number(onOf(blue).split(' ')[2].replace('%', '')) > 90, onOf(blue));
+  // Sin dirección fijada o sin paleta legible: no se genera (no se toca nada).
+  assert.equal(buildThemeFile('- **Design direction:** editorial-serif'), null);
+  assert.equal(buildThemeFile('- **Art direction:** editorial-serif@1\nsin tabla'), null);
+  assert.equal(parseDesignPalette(designMd('1 1% 1%')).length, 5);
+});
+
+test('index.css pierde variables de marca, @theme y bloques del tema; importa theme.css una vez', () => {
+  const dirty = [
+    '@tailwind base;',
+    ':root {', '  --brand-primary: 142 100% 50%;', '  --brand-on-primary: 160 40% 4%;', '  --background: 0 0% 100%;', '}',
+    '/* design-brief:base:start */', 'body { color: red; }', '/* design-brief:base:end */',
+    '@theme { --radius-lg: 0px; }',
+    'h1 { color: blue; }',
+  ].join('\n');
+  const { css, removed } = cleanIndexCss(dirty);
+  assert.doesNotMatch(css, /--brand-/);
+  assert.doesNotMatch(css, /@theme/);
+  assert.doesNotMatch(css, /design-brief:base/);
+  assert.match(css, /--background: 0 0% 100%/);
+  assert.match(css, /h1 \{ color: blue; \}/);
+  assert.equal(css.split(THEME_IMPORT).length - 1, 1);
+  assert.ok(css.startsWith(THEME_IMPORT));
+  assert.ok(removed.includes('2 variables de marca'));
+  assert.equal(cleanIndexCss(css).css, css, 'limpiar dos veces no cambia nada');
+  // Publicado: Tailwind 4 primero, luego el tema.
+  assert.ok(toTailwindV4Css(css).startsWith(`@import "tailwindcss";\n${THEME_IMPORT}`));
+});
+
+test('la portada de cada dirección es UNA definición: la regla para la IA la cita tal cual', () => {
+  for (const id of Object.keys(DIRECTIONS)) {
+    const v = DIRECTIONS[id].versions[1];
+    assert.ok(['bottom-left-shifted', 'center-scene', 'split-soft-media', 'color-block-uppercase', 'grid-data'].includes(v.hero.layout), id);
+    assert.doesNotMatch(v.composition.join(' '), /^Hero:|Full-screen hero/, `${id}: la portada sólo vive en hero`);
+    const note = buildDirectionNote(new Map([['DESIGN.md', `- **Art direction:** ${id}@1`]]));
+    assert.ok(note.includes(`Hero: ${v.hero.rule}`), id);
+    assert.match(note, /never write src\/theme\.css/);
+  }
+  assert.equal(DIRECTIONS['dark-cinematic'].versions[1].hero.layout, 'center-scene');
+});

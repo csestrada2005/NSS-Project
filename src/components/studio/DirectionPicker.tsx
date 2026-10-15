@@ -98,7 +98,7 @@ export function DirectionPicker({
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-foreground">{t('direction.title')}</h2>
             <p className="text-sm text-muted-foreground">
-              {proposal.brief ? t('direction.subtitle') : t('direction.subtitleNoBrief')}
+              {!proposal.brief ? t('direction.subtitleNoBrief') : recommended.length === 1 ? t('direction.subtitleOne') : t('direction.subtitle')}
             </p>
           </div>
         </div>
