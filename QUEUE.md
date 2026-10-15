@@ -353,13 +353,43 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     D3 destello pequeño por paso, giro al tener el plan y al terminar los pasos, celebración final; nunca gira
     sin parar · D4 ruta inexistente: 404 con colores/letras del sitio, en español, con menú y pie.
     **STOP:** panel vacío DESPUÉS de generar; búho girando sin volver a volar; la 404 rompe la compilación.
-  - **Bloque 3 — 2c revisor por dirección:** forma de botón de la dirección (`rounded-none` en cinematográfica),
-    colores fijos en componentes (`hsl(221…)`), nada encima del menú fijo ni textos encimados, nunca dibujar
-    objetos con cajitas, una foto distinta por escena si el grupo alcanza.
-  - **Piezas firma (añadido 2026-10-15):** kit de maquetas `PhoneFrame` / `BrowserFrame` + pantallas de app de
-    base (como `mockups/PhoneFrame.tsx` de parkeame: proporción 9/19.5, notch, botones, sombra profunda, brillo
-    difuso detrás, flota, inclinación 3D, el MISMO teléfono de escena en escena). El teléfono y la pluma de
-    Parkeame se veían mal porque la IA los improvisó dentro de la escena.
+  - **Bloque 3 (2c, revisor por dirección) HECHO en código (2026-10-15), SIN check.** Reglas leídas del
+    catálogo (`versions[n].lint` + `GLOBAL_LINT`, misma versión que la dirección): sombras (escala completa,
+    arbitraria, drop-shadow, boxShadow) y degradados (clase y style) donde la dirección no los usa; letras
+    prohibidas (index.html, @import CSS, fontFamily en config y código); emojis; titulares centrados (suiza,
+    editorial); clases de paleta de Tailwind; blanco/negro puros (sólo prohibidos en cinematográfica); colores
+    a mano (clase arbitraria, style, CSS; sin logos/íconos de marca ni `rgba(0,0,0,…)`); `Header` sin
+    `--header-h` y `absolute/fixed` arriba de la portada sin `var(--header-h)`; cajitas sólo aviso. Fuera:
+    `src/kits/`, `src/components/ui/`, `src/main.tsx`, `src/theme.css`. Botones desde la raíz: `theme.css` con
+    `--radius-button` / `--radius-icon-button` / `--header-h`; el Button de la plantilla los usa; arreglo SIN IA
+    (Button pierde el `rounded-*`; `<button>` y enlaces-botón → la variable; botones de ícono → la suya). Una vez
+    al final de la construcción (dos carriles): sin IA → UNA reparación en lote (sólo se parte por el tope de
+    seguridad de 6 archivos / 60k caracteres) → una pasada más. Métrica en `forge_lint_runs` (aplicada por
+    Samuel) + marca `[DIRECCIÓN:n->m]`. "User overrides" que el tema entiende: `- radius: 12px`, `- shadows: on|off`.
+    Sobre el Parkeame real encontró: top-8 del rótulo (ALERTA sobre el logo), rounded-none del botón (arreglado
+    sin IA), grises de la 404, `hsl(221…)` a mano, blancos puros, barrera de cajitas (aviso).
+    **Mundos:** E1 consola `[lint] <dir> · encontrado {…}` y `[lint] … sin IA n · reparado a/b`; en Render
+    `[lint] <proyecto> · …` (o "sin tabla de métricas") y una fila en `forge_lint_runs` · E2 botón principal de
+    la cinematográfica en pastilla, sin `rounded-none` · E3 sin clases de paleta ni colores a mano en
+    components/ y pages/ · E4 nada encima del logo · E5 pedir "esquinas de 12 px" → `- radius: 12px` en DESIGN.md
+    y botones a 12 px. **STOP:** el arreglo sin IA rompe la compilación; marca logos o kits; la reparación se
+    repite más de una vez.
+  - **CHECK CONJUNTO pendiente (bloques 1 + 2 + 3) en UNA generación completa:** mundos C1–C8, D1–D4, E1–E5.
+  - **Siguiente — bloque de OBJETOS VISUALES** (ocupa el lugar de "piezas firma" en la cola; las piezas firma —
+    grano, cursor, intro, titular gigante, etiqueta mono— SE QUEDAN). Paso nuevo: "¿cómo muestro este objeto?",
+    dentro de la MISMA llamada del planificador (plan de objetos). Medios como DATOS extensibles (prioridad,
+    direcciones donde aplica, costo de rendimiento, condiciones); orden: (1) foto real del objeto, (2) pantalla
+    real dentro de un marco, (3) contarlo sin mostrarlo (tipografía, un estado, un aviso — lo que hizo el
+    Parkeame original con la barrera), (4) ícono, (5) ilustración SVG como último recurso, (6) nunca cajitas.
+    Marco de dispositivo SÓLO con capturas reales del cliente o mostrando el propio sitio (inventar una interfaz =
+    testimonio inventado). Fotos por objeto con el tratamiento de la dirección (atenuado, duotono…) para que no
+    parezca collage, respetando los prohibidos (orgánica: nada de banco con personas) y con tope de búsquedas por
+    sitio. Kit de marcos y escenas (teléfono, tableta, laptop, navegador, reloj, tarjeta, ticket; capas con
+    profundidad; luz difusa detrás; el MISMO objeto continúa entre escenas). Medir: cajitas → 0 y nota de Samuel
+    sobre las ilustraciones (no cambiar un problema por otro). El 3D será una entrada más de la lista de medios;
+    al llegar a 3D, decidir primero: primitivas, biblioteca o generado.
+  - **Bloque con navegador (O-A, después):** medir la página pintada (textos encimados, p. ej. el titular sobre el
+    teléfono), A3 publicado = vista previa y el contraste real ya pintado. Misma infraestructura.
   - **Logo (L-A, después):** subir el logo → sacar sus colores en el navegador + usarlo en menú, pie y favicon.
   - **Pendiente (fuera de 2b):** cerrar la pestaña DURANTE la generación (después de elegir) también la pierde;
     la columna `pending_generation` (estado `elegida`) es la base para retomarla. Diseño en frío propio.
