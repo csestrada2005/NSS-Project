@@ -349,7 +349,7 @@ class PlatformService {
   }
 
   /** Compile project files server-side. */
-  async compileSrc(files: Record<string, string>, signal?: AbortSignal): Promise<{ html?: string; error?: string; errorDetail?: CompileErrorDetail | null; errorDetailList?: CompileErrorDetail[] | null }> {
+  async compileSrc(files: Record<string, string>, signal?: AbortSignal): Promise<{ html?: string; oidMap?: Record<string, string>; oidLines?: Record<string, (number | null)[]>; error?: string; errorDetail?: CompileErrorDetail | null; errorDetailList?: CompileErrorDetail[] | null }> {
     try {
       const send = async () => fetch('/api/compile', {
         method: 'POST',

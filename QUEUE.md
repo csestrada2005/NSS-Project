@@ -465,8 +465,47 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   - **Pendiente de medir en la próxima generación real (cualquier pedido cinematográfico):** consola `[Fotos]`;
     títulos de escena visibles a 1366×768; `[lint]` final sin hero-fit / photo-faded / simulated-data; ninguna
     llamada de reparación con `8192 out`.
-  - **Bloque con navegador (O-A, después):** medir la página pintada (textos encimados, p. ej. el titular sobre el
-    teléfono), A3 publicado = vista previa y el contraste real ya pintado. Misma infraestructura.
+  - **Bloque con navegador (O-A) HECHO (2026-10-15), SIN check.** Decisiones de Samuel: N-A (en el navegador de
+    quien genera) con sus 4 condiciones, mediciones ampliadas, V-A, A3 fuera, contraste sólo reporte.
+    (1) Se mide DESDE DENTRO: `src/utils/visualMeasure.js` inyecta en una copia de la vista previa (iframe sandbox
+    `allow-scripts`, invisible, 1366×768 y 390×844 una tras otra) un script que mide y avisa con postMessage
+    (`src/services/VisualReview.ts`). (2) Modo medición (`window.__WYRD_MEASURE__`, va antes del bundle; el srcdoc
+    no tiene URL para `?wyrd-measure=1`): sin transiciones ni animaciones CSS, framer-motion salta animaciones
+    (shim `server/previewShims/motion-utils-measure.mjs` → `MotionGlobalConfig.skipAnimations`), IntersectionObserver
+    que dice "a la vista" de inmediato (sin esto `whileInView` quedaba en opacidad 0: lo vimos en Chrome), sin la intro
+    del kit, imágenes sin carga diferida, espera fuentes e imágenes. (3) Celular: `pointer: coarse`/`hover: none`
+    forzados (ScrollScenes ya decide por ancho o puntero). (4) Pestaña oculta o que se oculta: se salta y se registra
+    (`[Visual] medición saltada: …`), sin error. Errores y rutas de las copias NO llegan al Studio (window.parent
+    reemplazado en la copia). Mide: primera pantalla (titular y botón), menú sin fondo con texto debajo (varias
+    posiciones de scroll), desborde lateral (reporta el culpable), texto cortado por un contenedor que recorta
+    (incluye el escenario de una película), texto sobre texto y sobre un visual que no es fondo, imágenes rotas;
+    contraste sólo reporte. Culpable: el `data-oid` que el compilador YA estampaba para el editor visual (ahora
+    también con su línea: `oidLines`), subiendo fuera de kits y primitivas. Reparación: una llamada por archivo,
+    con la medición en palabras; se mide una vez más y sólo se queda si compila y mejoró. Marca `[VISUAL:n->m]`.
+    **Evidencia (Chrome local, sitio de prueba escrito a mano, también con la versión minificada del build):**
+    atrapa menú encimado, texto encimado, desborde (600 px, se sale 242), imagen rota, contraste 1.59:1 y el título
+    cortado del ScrollScenes 1.0.0 (no con el 1.1.0); NO marca el texto truncado a propósito, el texto sobre la foto
+    de una tarjeta ni los titulares con interlineado .9. ~1.5-2.5 s por tamaño.
+    **Mundos (la próxima generación, cualquier pedido):** W1 `[Visual] laptop 1366×768 · celular 390×844 · n
+    hallazgos {…} · Xs` y una línea por hallazgo · W2 si hubo reparables: `fixBatch … class="Visual layout problem…"`
+    por archivo y `[Visual] reparado x/y` (o "no mejoró: se conserva lo anterior") · W3 el sitio igual o mejor ·
+    W4 +≤10 s sin reparaciones · W5 cambiar de pestaña durante la generación → `[Visual] medición saltada`, sin
+    error · W6 la vista previa normal no cambia (sin saltos de ruta ni avisos de error por las copias). **STOP:** se
+    cuelga o bloquea el guardado; repara algo que estaba bien; aparecen errores o rutas de las copias en el Studio;
+    más de 30 s.
+  - **Principios de estilo de Refero (notas de Samuel, 2026-10-15) — bloque propio, diseño en frío pendiente.**
+    8 estilos (Raycast, Resend, ORYZO, Superhuman, Structured, Brex, Notion, Composer). Lo que falta en el catálogo:
+    (1) rol del acento por dirección: "acción" (suiza: el acento es el botón) o "marca" (cinematográfica, editorial:
+    botón neutro, acento en logo/una palabra/arte) + lint (en cinematográfica, acento de fondo en un Button);
+    (2) titulares grandes de peso 400-500 en editorial/cinematográfica/suiza (geométrica exenta) + lint de
+    font-bold/extrabold en h1/h2; (3) lienzo ≠ blanco: tokens surface-0/1/2, "elevar" = subir un escalón, no sombra;
+    (4) neutros teñidos hacia el tono del lienzo y jerarquía de texto en 3-4 opacidades del color de tinta, generados
+    en theme.css; (5) vocabulario de radios de 2 valores (lint: más de 3 radios distintos); (6) un solo botón
+    relleno por sección (lint por sección); (7) en cinematográfica, brillo y atmósfera sólo en portada y CTA final;
+    (8) composiciones: "objeto al centro, texto a los lados" como plantilla de escena de ScrollScenes y "tarjeta
+    translúcida sobre foto real" (Notice sobre foto) como punto medio entre foto e ilustración. Opcionales: banda
+    oscura de borde a borde en sitios claros (editorial/suiza); resaltar una palabra del titular como pieza firma
+    opcional (no regla).
   - **Logo (L-A, después):** subir el logo → sacar sus colores en el navegador + usarlo en menú, pie y favicon.
   - **Pendiente (fuera de 2b):** cerrar la pestaña DURANTE la generación (después de elegir) también la pierde;
     la columna `pending_generation` (estado `elegida`) es la base para retomarla. Diseño en frío propio.

@@ -11,6 +11,7 @@ import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalo
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry } from '../utils/directionLint.js';
+import { visualTelemetry } from '../utils/visualMeasure.js';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole } from '../utils/clientPhotos.js';
 import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
@@ -2222,6 +2223,13 @@ export class AIOrchestrator {
         contractMark += directionTelemetry(lint.report);
         if (projectId) void platformService.postLintRun(projectId, { ...lint.report, lane: 'plan' });
       }
+
+      // Revisión visual (O-A, 2026-10-15): la página pintada, en laptop y celular.
+      const visual = await Verifier.reviewVisual(finalFiles, files, turnChanged, signal, designContext, blueprint);
+      for (const [p, c] of visual.files) {
+        if (finalFiles.get(p) !== c) { finalFiles.set(p, c); this.notifyFileUpdate(p, c); }
+      }
+      contractMark += visualTelemetry(visual.report);
     }
 
     if (verifyResult.success) {
@@ -3225,6 +3233,9 @@ export class AIOrchestrator {
         const lint = await Verifier.repairDirection(verifyResult.files, files, editChanged, signal, designContext);
         for (const [p, c] of lint.files) verifyResult.files.set(p, c);
         if (lint.report && projectId) void platformService.postLintRun(projectId, { ...lint.report, lane: 'edit' });
+        // Revisión visual: también en ediciones; sólo se repara lo que tocó el pedido.
+        const visual = await Verifier.reviewVisual(verifyResult.files, files, editChanged, signal, designContext);
+        for (const [p, c] of visual.files) verifyResult.files.set(p, c);
 
         // Diff real: cualquier path cuyo contenido difiera del original. El
         // Verifier pudo reparar un archivo DISTINTO al editado (un huérfano roto

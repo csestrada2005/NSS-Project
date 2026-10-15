@@ -1,0 +1,574 @@
+/**
+ * Revisión visual (bloque O-A, 2026-10-15). El revisor de código lee la receta;
+ * esto mira el pastel: Wyrd abre copias INVISIBLES de la vista previa (laptop
+ * 1366×768 y celular 390×844) en el navegador de quien genera, y un script que
+ * corre DENTRO de cada copia mide la página ya pintada y avisa con postMessage.
+ * La vista previa es un iframe sandbox sin allow-same-origin: desde fuera no se
+ * puede leer su DOM, por eso se mide desde dentro.
+ *
+ * Modo medición (window.__WYRD_MEASURE__, puesto ANTES del bundle): sin
+ * transiciones ni animaciones CSS, framer-motion salta sus animaciones (shim de
+ * motion-utils en el compilador), sin la intro del kit, imágenes sin carga
+ * diferida, y en el celular las consultas de puntero responden como en un
+ * teléfono (pointer: coarse). Los mensajes de la copia (errores, rutas) no
+ * llegan al Studio: sólo el resultado de la medición.
+ *
+ * Cada hallazgo trae el data-oid (archivo + elemento, lo estampa el compilador)
+ * del elemento del SITIO más cercano: si el elemento vive en un kit o en una
+ * primitiva de la plantilla, se sube hasta el código del sitio que lo usa.
+ */
+
+export const MEASURE_VIEWPORTS = {
+  laptop: { width: 1366, height: 768, label: 'laptop 1366×768', mobile: false },
+  mobile: { width: 390, height: 844, label: 'celular 390×844', mobile: true },
+};
+
+/** Tipos que se reparan solos (V-A). El contraste sólo se reporta. */
+export const REPAIRABLE = ['first-screen', 'header-overlap', 'overflow-x', 'text-clipped', 'text-overlap', 'text-on-media', 'broken-image'];
+
+/**
+ * Lo que corre DENTRO de la copia. Autocontenida: se inyecta con toString(),
+ * así que no puede usar nada de fuera de la función.
+ */
+function wyrdMeasure() {
+  var M = window.__WYRD_MEASURE__;
+  if (!M || M.started) return;
+  M.started = true;
+  var vw = window.innerWidth;
+  var vh = window.innerHeight;
+  var findings = [];
+  var seen = {};
+  var stats = { steps: 0, textBlocks: 0, hidden: 0, hiddenSample: [], photoTexts: 0, contrastChecked: 0 };
+  var IGNORE_SLUG = /^src\/kits\/firma\/(Cursor|Grain|Intro)(:|$)/;
+  var OWNED_ELSEWHERE = /^src\/(kits|components\/ui)\//;
+  var MEDIA_SLUG = /^src\/kits\/escena\/(ProductIllustration|DeviceFrame)(:|$)/;
+
+  function send(type, payload) { M.parent.postMessage({ type: type, id: M.id, payload: payload }, '*'); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function frames() {
+    return Promise.race([
+      new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }),
+      sleep(120),
+    ]);
+  }
+  function settle() { return frames().then(function () { return sleep(60); }); }
+
+  function slugOf(oid) { return oid ? oid.slice(0, oid.lastIndexOf(':')) : ''; }
+  function oidOf(el) { var o = el && el.closest ? el.closest('[data-oid]') : null; return o ? o.getAttribute('data-oid') : null; }
+  /** Elemento del SITIO más cercano: sube por fuera de kits y primitivas de la plantilla. */
+  function ownerOf(el) {
+    var cur = el;
+    while (cur && cur !== document.body) {
+      var oid = cur.getAttribute && cur.getAttribute('data-oid');
+      if (oid && !OWNED_ELSEWHERE.test(slugOf(oid))) return oid;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+  function ignored(el) {
+    for (var cur = el; cur && cur !== document.body; cur = cur.parentElement) {
+      if (cur.getAttribute) {
+        if (cur.getAttribute('aria-hidden') === 'true') return true;
+        var oid = cur.getAttribute('data-oid');
+        if (oid && IGNORE_SLUG.test(oid)) return true;
+      }
+    }
+    return false;
+  }
+  function opacityOf(el) {
+    var o = 1;
+    for (var cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+      var cs = getComputedStyle(cur);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
+      o *= parseFloat(cs.opacity || '1');
+      if (o < 0.05) return 0;
+    }
+    return o;
+  }
+  function inter(a, b) {
+    var w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    var h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+  function area(r) { return Math.max(0, r.width) * Math.max(0, r.height); }
+  function short(t) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > 60 ? t.slice(0, 57) + '…' : t; }
+  function add(f) {
+    // Un menú sin fondo es UN hallazgo, pase por debajo el texto que pase.
+    var key = f.kind === 'header-overlap' ? f.kind + '|' + (f.owner || '')
+      : f.kind + '|' + (f.owner || '') + '|' + (f.other || '') + '|' + (f.text || '');
+    if (seen[key]) { seen[key].count++; return; }
+    f.vp = M.vp;
+    f.count = 1;
+    seen[key] = f;
+    findings.push(f);
+  }
+
+  /** Bloques de texto: elementos con texto propio, con la caja real del texto (Range). */
+  function textBlocks() {
+    var map = new Map();
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var n;
+    while ((n = walker.nextNode())) {
+      if (!/\S/.test(n.nodeValue)) continue;
+      var el = n.parentElement;
+      if (!el || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION)$/.test(el.tagName)) continue;
+      var range = document.createRange();
+      range.selectNodeContents(n);
+      var r = range.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      var b = map.get(el);
+      if (!b) { b = { el: el, rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, text: '' }; map.set(el, b); }
+      else {
+        b.rect.left = Math.min(b.rect.left, r.left); b.rect.top = Math.min(b.rect.top, r.top);
+        b.rect.right = Math.max(b.rect.right, r.right); b.rect.bottom = Math.max(b.rect.bottom, r.bottom);
+      }
+      b.text += ' ' + n.nodeValue;
+    }
+    var out = [];
+    map.forEach(function (b) {
+      b.rect.width = b.rect.right - b.rect.left;
+      b.rect.height = b.rect.bottom - b.rect.top;
+      if (ignored(b.el)) return;
+      if (opacityOf(b.el) === 0) { stats.hidden++; if (stats.hiddenSample.length < 12 && stats.hiddenSample.indexOf(short(b.text)) === -1) stats.hiddenSample.push(short(b.text)); return; }
+      var cs = getComputedStyle(b.el);
+      b.fs = parseFloat(cs.fontSize) || 16;
+      var lh = cs.lineHeight === 'normal' ? b.fs * 1.2 : parseFloat(cs.lineHeight) || b.fs * 1.2;
+      // La caja del texto incluye el aire de la fuente: con interlineado apretado
+      // (titulares a .9) dos líneas vecinas se "tocan" sin encimarse de verdad.
+      var inset = Math.max(0, (b.fs * 1.15 - lh) / 2);
+      b.core = { left: b.rect.left, right: b.rect.right, top: b.rect.top + inset, bottom: Math.max(b.rect.top + inset + 1, b.rect.bottom - inset) };
+      b.core.width = b.core.right - b.core.left;
+      b.core.height = b.core.bottom - b.core.top;
+      out.push(b);
+    });
+    return out;
+  }
+  function inViewport(r) { return r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw; }
+
+  function findHeader() {
+    var best = null;
+    var all = document.body.querySelectorAll('header, nav, div, section');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      var cs = getComputedStyle(el);
+      if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+      var r = el.getBoundingClientRect();
+      if (r.top > 1 || r.width < vw * 0.8 || r.height < 24 || r.height > vh * 0.3) continue;
+      if (ignored(el)) continue;
+      if (!best || area(r) > area(best.getBoundingClientRect())) best = el;
+    }
+    return best;
+  }
+  function solidBehind(el) {
+    var r = el.getBoundingClientRect();
+    var nodes = [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
+    for (var i = 0; i < nodes.length; i++) {
+      var cs = getComputedStyle(nodes[i]);
+      var nr = nodes[i].getBoundingClientRect();
+      if (area(nr) < area(r) * 0.85) continue;
+      if ((cs.backdropFilter && cs.backdropFilter !== 'none') || (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none')) return true;
+      var m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor);
+      if (m) { var p = m[1].split(','); var a = p.length > 3 ? parseFloat(p[3]) : 1; if (a >= 0.6) return true; }
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+    }
+    return false;
+  }
+  function isMedia(el) {
+    if (/^(IMG|VIDEO|CANVAS)$/.test(el.tagName)) return true;
+    if (el.tagName === 'svg' || el.tagName === 'SVG') { var r = el.getBoundingClientRect(); return r.width >= 64 && r.height >= 64; }
+    var oid = el.getAttribute('data-oid');
+    if (oid && MEDIA_SLUG.test(oid)) {
+      var p = el.parentElement && el.parentElement.closest('[data-oid]');
+      return !(p && MEDIA_SLUG.test(p.getAttribute('data-oid')) && slugOf(p.getAttribute('data-oid')) === slugOf(oid));
+    }
+    return false;
+  }
+  /** ¿La foto es el fondo de su caja? (absoluta y del tamaño de su contenedor posicionado). */
+  function isBackdrop(el, r) {
+    if (area(r) >= vw * vh * 0.45) return true;
+    for (var cur = el; cur && cur !== document.body; cur = cur.parentElement) {
+      var cr = cur.getBoundingClientRect();
+      if (Math.abs(cr.width - r.width) > 2 || Math.abs(cr.height - r.height) > 2) break;
+      if (getComputedStyle(cur).position === 'absolute') return true;
+    }
+    return false;
+  }
+  function mediaBoxes(includeBackdrops) {
+    var out = [];
+    var all = document.body.querySelectorAll('img, video, canvas, svg, [data-oid^="src/kits/escena/ProductIllustration"], [data-oid^="src/kits/escena/DeviceFrame"]');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!isMedia(el) || ignored(el) || opacityOf(el) === 0) continue;
+      var r = el.getBoundingClientRect();
+      if (!inViewport(r)) continue;
+      // Fondo (foto a pantalla completa o que llena su caja): el texto encima es a propósito.
+      if (!includeBackdrops && isBackdrop(el, r)) continue;
+      out.push({ el: el, rect: r });
+    }
+    return out;
+  }
+
+  // ---- Contraste (sólo reporte) ----
+  function parseColor(s) {
+    var m = /rgba?\(([^)]+)\)/.exec(s || '');
+    if (!m) return null;
+    var p = m[1].split(/[ ,/]+/).filter(Boolean).map(parseFloat);
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+  }
+  function lum(c) {
+    var ch = [c.r, c.g, c.b].map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  }
+  function backgroundOf(el, rect, media) {
+    for (var i = 0; i < media.length; i++) {
+      if (!media[i].el.contains(el) && inter(media[i].rect, rect) > area(rect) * 0.3) return 'image';
+    }
+    var stack = [];
+    for (var cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+      var cs = getComputedStyle(cur);
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return 'image';
+      var c = parseColor(cs.backgroundColor);
+      if (c && c.a > 0) { stack.push(c); if (c.a >= 0.95) break; }
+    }
+    var base = { r: 255, g: 255, b: 255, a: 1 };
+    for (var j = stack.length - 1; j >= 0; j--) {
+      var t = stack[j];
+      base = { r: t.r * t.a + base.r * (1 - t.a), g: t.g * t.a + base.g * (1 - t.a), b: t.b * t.a + base.b * (1 - t.a), a: 1 };
+    }
+    return base;
+  }
+  function checkContrast(b, media) {
+    var bg = backgroundOf(b.el, b.rect, media);
+    if (bg === 'image') { stats.photoTexts++; return; }
+    var cs = getComputedStyle(b.el);
+    var fg = parseColor(cs.color);
+    if (!fg) return;
+    var op = opacityOf(b.el);
+    var a = fg.a * op;
+    var c = { r: fg.r * a + bg.r * (1 - a), g: fg.g * a + bg.g * (1 - a), b: fg.b * a + bg.b * (1 - a) };
+    var l1 = lum(c), l2 = lum(bg);
+    var ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    var size = parseFloat(cs.fontSize);
+    var large = size >= 24 || (size >= 18.66 && parseInt(cs.fontWeight, 10) >= 700);
+    stats.contrastChecked++;
+    if (ratio < (large ? 3 : 4.5)) {
+      add({ kind: 'contrast', owner: ownerOf(b.el), oid: oidOf(b.el), text: short(b.text), detail: { ratio: Math.round(ratio * 100) / 100, need: large ? 3 : 4.5 } });
+    }
+  }
+
+  // ---- Una posición de scroll ----
+  function measureHere(y, header) {
+    stats.steps++;
+    var blocks = textBlocks().filter(function (b) { return inViewport(b.rect); });
+    stats.textBlocks += blocks.length;
+    var media = mediaBoxes(false);
+    var behind = mediaBoxes(true);
+
+    // Menú encimado: textos que pasan por debajo de un menú sin fondo.
+    if (header && y > 0) {
+      var hr = header.getBoundingClientRect();
+      if (!solidBehind(header)) {
+        for (var i = 0; i < blocks.length; i++) {
+          var b = blocks[i];
+          if (header.contains(b.el)) continue;
+          if (inter(b.core, hr) > area(b.core) * 0.3) {
+            add({ kind: 'header-overlap', owner: ownerOf(header), oid: oidOf(header), other: ownerOf(b.el), text: short(b.text), detail: { headerHeight: Math.round(hr.height) } });
+            break;
+          }
+        }
+      }
+    }
+
+    // Texto sobre texto y texto sobre un medio (teléfono, ilustración, foto que no es fondo).
+    var free = blocks.filter(function (b) { return !(header && header.contains(b.el)); });
+    for (var a = 0; a < free.length; a++) {
+      for (var c = a + 1; c < free.length; c++) {
+        var A = free[a], B = free[c];
+        if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
+        var small = Math.min(area(A.core), area(B.core));
+        if (small < 100) continue;
+        if (inter(A.core, B.core) > small * 0.25) {
+          add({ kind: 'text-overlap', owner: ownerOf(A.el), oid: oidOf(A.el), other: ownerOf(B.el), text: short(A.text), detail: { otherText: short(B.text) } });
+        }
+      }
+      for (var m = 0; m < media.length; m++) {
+        var md = media[m];
+        if (md.el.contains(free[a].el)) continue;
+        if (inter(free[a].core, md.rect) > area(free[a].core) * 0.25) {
+          add({ kind: 'text-on-media', owner: ownerOf(free[a].el), oid: oidOf(free[a].el), other: ownerOf(md.el), text: short(free[a].text), detail: { media: md.el.tagName.toLowerCase() } });
+        }
+      }
+    }
+
+    // Texto cortado por un contenedor que recorta (overflow hidden/clip), incluido el escenario de una película.
+    for (var t = 0; t < blocks.length; t++) {
+      var bl = blocks[t];
+      var cs = getComputedStyle(bl.el);
+      if (cs.textOverflow === 'ellipsis' || (cs.webkitLineClamp && cs.webkitLineClamp !== 'none')) continue;
+      var own = cs.display === 'inline' ? bl.core : bl.el.getBoundingClientRect();
+      var tol = Math.max(4, bl.fs * 0.2);
+      for (var anc = bl.el.parentElement; anc && anc !== document.body && anc !== document.documentElement; anc = anc.parentElement) {
+        var as = getComputedStyle(anc);
+        var clipX = as.overflowX === 'hidden' || as.overflowX === 'clip';
+        var clipY = as.overflowY === 'hidden' || as.overflowY === 'clip';
+        if (!clipX && !clipY) continue;
+        if (anc.scrollWidth > anc.clientWidth * 1.8) break; // cinta (marquee): recorta a propósito
+        var ar = anc.getBoundingClientRect();
+        var outY = clipY ? Math.max(0, own.bottom - ar.bottom, ar.top - own.top) : 0;
+        var outX = clipX ? Math.max(0, own.right - ar.right, ar.left - own.left) : 0;
+        if (outY > tol || outX > tol) {
+          add({ kind: 'text-clipped', owner: ownerOf(bl.el), oid: oidOf(bl.el), other: ownerOf(anc), text: short(bl.text), detail: { px: Math.round(Math.max(outY, outX)), axis: outY >= outX ? 'y' : 'x', container: Math.round(outY >= outX ? ar.height : ar.width) } });
+        }
+        break;
+      }
+      checkContrast(bl, behind);
+    }
+  }
+
+  function firstScreen() {
+    var hs = document.body.querySelectorAll('h1, h2');
+    for (var i = 0; i < hs.length; i++) {
+      var h = hs[i];
+      if (ignored(h) || opacityOf(h) === 0) continue;
+      var r = h.getBoundingClientRect();
+      if (r.width < 2 || r.top > vh * 2) continue;
+      if (r.bottom > vh + 2) {
+        add({ kind: 'first-screen', owner: ownerOf(h), oid: oidOf(h), text: short(h.textContent), detail: { px: Math.round(r.bottom - vh), what: 'headline', viewport: vh } });
+      }
+      break;
+    }
+    var header = findHeader();
+    var btns = document.body.querySelectorAll('a, button');
+    for (var j = 0; j < btns.length; j++) {
+      var bt = btns[j];
+      if (header && header.contains(bt)) continue;
+      if (ignored(bt) || opacityOf(bt) === 0) continue;
+      var br = bt.getBoundingClientRect();
+      if (br.width < 2) continue;
+      if (br.top > vh * 1.5) break;
+      var bg = parseColor(getComputedStyle(bt).backgroundColor);
+      if (!bg || bg.a < 0.5) continue;
+      if (br.bottom > vh + 2) {
+        add({ kind: 'first-screen', owner: ownerOf(bt), oid: oidOf(bt), text: short(bt.textContent), detail: { px: Math.round(br.bottom - vh), what: 'action', viewport: vh } });
+      }
+      break;
+    }
+  }
+
+  function overflowX() {
+    if (document.documentElement.scrollWidth <= vw + 1) return;
+    var best = null, bestOut = 0;
+    var all = document.body.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      var r = el.getBoundingClientRect();
+      var out = Math.max(r.right - vw, -r.left);
+      if (out <= 1) continue;
+      var cs = getComputedStyle(el);
+      if (cs.position === 'fixed') continue;
+      var clipped = false;
+      for (var anc = el.parentElement; anc && anc !== document.body; anc = anc.parentElement) {
+        var ox = getComputedStyle(anc).overflowX;
+        if (ox !== 'visible') { clipped = true; break; }
+      }
+      if (clipped) continue;
+      // El culpable: el que más se sale; entre iguales, el más profundo.
+      if (out > bestOut + 0.5 || (best && Math.abs(out - bestOut) <= 0.5 && best.contains(el))) { best = el; bestOut = out; }
+    }
+    if (best) {
+      add({ kind: 'overflow-x', owner: ownerOf(best), oid: oidOf(best), text: short(best.textContent), detail: { px: Math.round(bestOut), width: Math.round(best.getBoundingClientRect().width), viewport: vw } });
+    }
+  }
+
+  function eagerImages() {
+    var imgs = document.images;
+    for (var i = 0; i < imgs.length; i++) if (imgs[i].loading === 'lazy') imgs[i].loading = 'eager';
+  }
+  function imagesLoaded(ms) {
+    var pending = Array.prototype.filter.call(document.images, function (im) { return im.getAttribute('src') && !im.complete; });
+    if (!pending.length) return Promise.resolve();
+    return Promise.race([
+      Promise.all(pending.map(function (im) { return new Promise(function (r) { im.addEventListener('load', r, { once: true }); im.addEventListener('error', r, { once: true }); }); })),
+      sleep(ms),
+    ]);
+  }
+  function brokenImages() {
+    var imgs = document.images;
+    for (var i = 0; i < imgs.length; i++) {
+      var im = imgs[i];
+      if (!im.getAttribute('src') || ignored(im)) continue;
+      if (im.complete && im.naturalWidth === 0) add({ kind: 'broken-image', owner: ownerOf(im), oid: oidOf(im), text: short(im.getAttribute('alt') || ''), detail: { src: String(im.currentSrc || im.src).slice(0, 160) } });
+    }
+  }
+
+  async function run() {
+    var t0 = Date.now();
+    // La app montada (hasta 10 s), fuentes listas e imágenes cargadas.
+    for (var w = 0; w < 100; w++) { var root = document.getElementById('root'); if (root && root.childElementCount) break; await sleep(100); }
+    try { await Promise.race([document.fonts.ready, sleep(5000)]); } catch (e) { /* sin API de fuentes */ }
+    eagerImages();
+    await imagesLoaded(5000);
+    window.scrollTo(0, 0);
+    await settle();
+    await settle();
+
+    firstScreen();
+    overflowX();
+    var header = findHeader();
+    var max = Math.max(0, document.documentElement.scrollHeight - vh);
+    var step = Math.round(vh * 0.8);
+    for (var y = 0, k = 0; k < 80; k++) {
+      window.scrollTo(0, y);
+      await settle();
+      measureHere(window.scrollY, header);
+      if (y >= max) break;
+      y = Math.min(max, y + step);
+      max = Math.max(0, document.documentElement.scrollHeight - vh);
+    }
+    eagerImages();
+    await imagesLoaded(3000);
+    brokenImages();
+    window.scrollTo(0, 0);
+    send('wyrd-measure-result', { findings: findings, stats: stats, ms: Date.now() - t0, viewport: { width: vw, height: vh } });
+  }
+  run().catch(function (e) { send('wyrd-measure-result', { error: String(e && e.message || e), findings: findings, stats: stats }); });
+}
+
+/** Lo que va PRIMERO en el <head> de la copia (antes del bundle). */
+export function measureHead(vp, id) {
+  const v = MEASURE_VIEWPORTS[vp];
+  const flag = JSON.stringify({ vp, id, mobile: v.mobile });
+  return '<script>(function(){' +
+    `var M=${flag};` +
+    // Sólo sale el resultado de la medición: errores y rutas de la copia no llegan al Studio.
+    'M.parent=window.parent;window.__WYRD_MEASURE__=M;' +
+    'try{window.parent={postMessage:function(){}};}catch(e){}' +
+    // Todo "a la vista" de inmediato: las entradas al hacer scroll (whileInView,
+    // carga diferida) quedan en su estado final aunque la copia sea invisible.
+    'function IO(cb){this.cb=cb;}IO.prototype.observe=function(el){var s=this;setTimeout(function(){var r=el.getBoundingClientRect();' +
+    's.cb([{target:el,isIntersecting:true,intersectionRatio:1,boundingClientRect:r,intersectionRect:r,rootBounds:null,time:performance.now()}],s);},0);};' +
+    'IO.prototype.unobserve=function(){};IO.prototype.disconnect=function(){};IO.prototype.takeRecords=function(){return[];};' +
+    'window.IntersectionObserver=IO;' +
+    (v.mobile
+      ? 'var mm=window.matchMedia.bind(window);window.matchMedia=function(q){var f=/pointer:\\s*coarse/.test(q)||/hover:\\s*none/.test(q)?true:(/pointer:\\s*fine/.test(q)||/hover:\\s*hover/.test(q)?false:null);' +
+        'if(f===null)return mm(q);return{matches:f,media:q,onchange:null,addListener:function(){},removeListener:function(){},addEventListener:function(){},removeEventListener:function(){},dispatchEvent:function(){return false;}};};'
+      : '') +
+    '})();</script>' +
+    '<style>*,*::before,*::after{transition:none!important;animation:none!important}html{scroll-behavior:auto!important}' +
+    '[data-oid^="src/kits/firma/Intro:"]{display:none!important}</style>';
+}
+
+/** Copia de la vista previa lista para medir. */
+export function injectMeasure(html, vp, id) {
+  const head = measureHead(vp, id);
+  const script = `<script>(${wyrdMeasure.toString()})();</script>`;
+  let out = String(html);
+  out = /<head[^>]*>/i.test(out) ? out.replace(/<head[^>]*>/i, (m) => m + head) : head + out;
+  out = /<\/body>/i.test(out) ? out.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `${script}</body>`) : out + script;
+  return out;
+}
+
+/** data-oid → { path, line } con el mapa del compilador. */
+export function locate(oid, oidMap, oidLines) {
+  if (!oid) return null;
+  const i = oid.lastIndexOf(':');
+  const slug = oid.slice(0, i);
+  const ordinal = Number(oid.slice(i + 1));
+  const path = oidMap?.[slug];
+  if (!path) return null;
+  const line = oidLines?.[slug]?.[ordinal] ?? null;
+  return { path, line };
+}
+
+const VP_EN = { laptop: 'On a 1366×768 laptop', mobile: 'On a 390×844 phone' };
+const VP_ES = { laptop: 'En laptop', mobile: 'En celular' };
+
+/** La medición en palabras: inglés para la reparación, español para la consola. */
+export function describeFinding(f) {
+  const d = f.detail ?? {};
+  const t = f.text ? `"${f.text}"` : 'this element';
+  const en = VP_EN[f.vp] ?? '';
+  const es = VP_ES[f.vp] ?? '';
+  switch (f.kind) {
+    case 'first-screen':
+      return {
+        en: `${en}, the ${d.what === 'action' ? 'main call to action' : 'headline'} ${t} ends ${d.px}px below the first screen (${d.viewport}px tall): it is not visible without scrolling. Make the first screen fit: size the visual against the viewport (max-h-[55svh]) or reduce the spacing above it; do not change the text.`,
+        es: `${es}: ${d.what === 'action' ? 'el botón principal' : 'el titular'} ${t} queda ${d.px} px debajo de la primera pantalla`,
+      };
+    case 'header-overlap':
+      return {
+        en: `${en}, when the page scrolls, content (e.g. ${t}) passes under the fixed header and shows through it: the header has no background. Give the header a background once the page scrolls (e.g. bg-[hsl(var(--brand-bg)/0.85)] with backdrop-blur), keeping the nav and the logo as they are.`,
+        es: `${es}: al bajar, ${t} pasa por debajo del menú y se ve a través (el menú no tiene fondo)`,
+      };
+    case 'overflow-x':
+      return {
+        en: `${en}, this element is ${d.width}px wide and goes ${d.px}px past the ${d.viewport}px screen, so the whole page scrolls sideways. Make it fit the width (max-w-full, w-full, wrap or a smaller fixed size); never hide the problem with overflow-x-hidden on the body.`,
+        es: `${es}: la página se mueve de lado; el culpable mide ${d.width} px y se sale ${d.px} px`,
+      };
+    case 'text-clipped':
+      return {
+        en: `${en}, the text ${t} is cut off: it goes ${d.px}px outside the container that clips it (overflow hidden${d.axis === 'y' ? `, ${d.container}px tall` : ''}). Make the text fit inside it (smaller visual, less padding or responsive size); do not remove the text.`,
+        es: `${es}: el texto ${t} queda cortado ${d.px} px fuera de su caja`,
+      };
+    case 'text-overlap':
+      return {
+        en: `${en}, the text ${t} is drawn on top of another text ("${d.otherText}"). Separate them (stack them, add spacing or change the layout at this size) so neither covers the other.`,
+        es: `${es}: el texto ${t} queda encima de "${d.otherText}"`,
+      };
+    case 'text-on-media':
+      return {
+        en: `${en}, the text ${t} sits on top of a ${d.media === 'img' ? 'photo' : 'visual (device / illustration)'} that is not a background, covering it. Move the text beside or below the visual at this size.`,
+        es: `${es}: el texto ${t} queda encima de ${d.media === 'img' ? 'una foto' : 'un visual'}`,
+      };
+    case 'broken-image':
+      return {
+        en: `This image does not load (${d.src}). Replace it with another image listed in DESIGN.md (stock pool or client photos), keeping its alt and size.`,
+        es: `imagen rota: ${d.src}`,
+      };
+    case 'contrast':
+      return { en: '', es: `${es}: contraste ${d.ratio}:1 en ${t} (mínimo ${d.need}:1)` };
+    default:
+      return { en: f.kind, es: f.kind };
+  }
+}
+
+/**
+ * Hallazgos reparables → detalles de reparación por archivo (del sitio, y de
+ * los archivos que tocó este pedido). Sin archivo conocido, no se repara.
+ */
+export function findingsToRepairs(findings, oidMap, oidLines, { onlyPaths = null, files = null } = {}) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const out = [];
+  const seen = new Set();
+  for (const f of findings ?? []) {
+    if (!REPAIRABLE.includes(f.kind)) continue;
+    const at = locate(f.owner, oidMap, oidLines);
+    if (!at || /^src\/(kits|components\/ui)\//.test(at.path)) continue;
+    if (only && !only.has(at.path)) continue;
+    // El mismo elemento en laptop y en celular: una sola petición (la primera medida).
+    const key = `${f.kind}|${at.path}|${at.line}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const msg = describeFinding(f).en;
+    out.push({
+      message: `Visual review (${f.kind}): ${msg}`,
+      file: at.path,
+      line: at.line,
+      lineText: at.line && files ? (files.get(at.path)?.split('\n')[at.line - 1] ?? null) : null,
+    });
+  }
+  return out;
+}
+
+/** Conteo por tipo. */
+export const findingCounts = (findings) =>
+  (findings ?? []).reduce((acc, f) => ({ ...acc, [f.kind]: (acc[f.kind] ?? 0) + 1 }), {});
+
+/** Marca para el log del pedido: ` [VISUAL:n->m]` (sin contraste) o ` [VISUAL:saltada]`. */
+export function visualTelemetry(report) {
+  if (!report) return '';
+  if (report.skipped) return ' [VISUAL:saltada]';
+  const sum = (o) => Object.entries(o ?? {}).filter(([k]) => REPAIRABLE.includes(k)).reduce((a, [, n]) => a + n, 0);
+  const before = sum(report.found);
+  return before ? ` [VISUAL:${before}->${sum(report.remaining)}]` : '';
+}

@@ -18,6 +18,9 @@ import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, lintRepairMessage } from '../utils/directionLint.js';
+import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE } from '../utils/visualMeasure.js';
+import { VisualReview } from './VisualReview';
+import type { VisualFinding } from './VisualReview';
 import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import type { PatternSet } from './PatternRetriever';
@@ -61,6 +64,21 @@ const TYPE_REPAIR_LABEL =
 const DIRECTION_REPAIR_LABEL =
   'Art direction rule (the code breaks a rule of the project\'s art direction: fix ONLY the cited spots with the ' +
   'theme tokens — hsl(var(--brand-*)), var(--header-h), font-display/font-sans — without changing content or layout)';
+
+/** Revisión visual (O-A, 2026-10-15): lo medido en la página pintada, en palabras. */
+const VISUAL_REPAIR_LABEL =
+  'Visual layout problem (measured on the RENDERED page at the stated screen size: fix ONLY the cited element so the ' +
+  'problem disappears at that size — spacing, sizing, stacking or a background — without changing the text, the ' +
+  'content or the rest of the layout)';
+
+/** Resultado de la revisión visual (consola + marca del pedido). */
+export interface VisualReviewReport {
+  skipped?: string;
+  found: Record<string, number>;
+  repaired: number;
+  remaining: Record<string, number>;
+  ms: number;
+}
 
 /** Resultado del revisor por dirección (también va a forge_lint_runs). */
 export interface DirectionLintReport {
@@ -609,6 +627,82 @@ export class Verifier {
     console.log(`[lint] ${report.direction} · sin IA ${report.autoFixed} · reparado ${report.repaired}/${toRepair.length}` +
       (last.length ? ` · queda ${JSON.stringify(remaining)}` : ''));
     return { files: current, report };
+  }
+
+  /**
+   * Revisión visual (O-A, 2026-10-15). Mide la página PINTADA en dos copias
+   * invisibles (laptop y celular). Se reparan solos, una llamada por archivo:
+   * primera pantalla, menú encimado, desborde lateral, texto cortado, texto
+   * encimado (sobre texto o sobre un visual) e imágenes rotas. El contraste
+   * sólo se reporta. Se mide UNA vez más; si no mejoró o no compila, se
+   * conserva lo anterior. Nunca en bucle.
+   */
+  static async reviewVisual(
+    files: Map<string, string>,
+    originalFiles: Map<string, string>,
+    changedPaths: string[],
+    signal?: AbortSignal,
+    designContext: string = '',
+    blueprint: string = '',
+  ): Promise<{ files: Map<string, string>; report: VisualReviewReport | null }> {
+    if (!VisualReview.available()) return { files, report: null };
+    const measure = async (current: Map<string, string>) => {
+      const compiled = await platformService.compileSrc(Object.fromEntries(current), signal);
+      if (compiled.error || !compiled.html) return null;
+      const m = await VisualReview.measure(compiled.html, signal);
+      return { m, oidMap: compiled.oidMap ?? {}, oidLines: compiled.oidLines ?? {} };
+    };
+    const repairable = (fs: VisualFinding[]) => fs.filter((f) => REPAIRABLE.includes(f.kind));
+    try {
+      const first = await measure(files);
+      if (!first) return { files, report: null };
+      const { m } = first;
+      if (m.skipped) {
+        console.log(`[Visual] medición saltada: ${m.skipped}`);
+        return { files, report: { skipped: m.skipped, found: {}, repaired: 0, remaining: {}, ms: m.ms } };
+      }
+      const found = findingCounts(m.findings);
+      console.log(`[Visual] laptop 1366×768 · celular 390×844 · ${m.findings.length} hallazgos ${JSON.stringify(found)} · ${(m.ms / 1000).toFixed(1)}s`);
+      for (const f of m.findings) console.log(`[Visual]   ${describeFinding(f).es}`);
+
+      const details: CompileErrorDetail[] = findingsToRepairs(m.findings, first.oidMap, first.oidLines, { onlyPaths: changedPaths, files });
+      const before = repairable(m.findings).length;
+      if (details.length === 0) {
+        return { files, report: { found, repaired: 0, remaining: findingCounts(repairable(m.findings)), ms: m.ms } };
+      }
+      // De a un archivo por llamada (como el revisor por dirección).
+      const batches = groupCompileErrors(details, (p) => files.get(p), {
+        classify: () => 'visual',
+        label: () => VISUAL_REPAIR_LABEL,
+        maxFiles: 1,
+      });
+      let repaired = files;
+      for (const batch of batches) {
+        const fixed = await this.fixBatch(batch, repaired, originalFiles, signal, designContext, blueprint);
+        if (fixed) repaired = fixed;
+      }
+      if (repaired === files) {
+        return { files, report: { found, repaired: 0, remaining: findingCounts(repairable(m.findings)), ms: m.ms } };
+      }
+      // Una sola medición más: se queda la reparación sólo si compila y mejoró.
+      const second = await measure(repaired);
+      if (!second || second.m.skipped) {
+        console.warn(`[Visual] la reparación no se pudo volver a medir${second?.m.skipped ? ` (${second.m.skipped})` : ' (no compiló)'}: se conserva lo anterior`);
+        return { files, report: { found, repaired: 0, remaining: findingCounts(repairable(m.findings)), ms: m.ms } };
+      }
+      const after = repairable(second.m.findings).length;
+      const remaining = findingCounts(repairable(second.m.findings));
+      if (after >= before) {
+        console.warn(`[Visual] la reparación no mejoró (${before} → ${after}): se conserva lo anterior`);
+        return { files, report: { found, repaired: 0, remaining: findingCounts(repairable(m.findings)), ms: m.ms + second.m.ms } };
+      }
+      console.log(`[Visual] reparado ${before - after}/${before}` + (after ? ` · queda ${JSON.stringify(remaining)}` : '') + ` · ${((m.ms + second.m.ms) / 1000).toFixed(1)}s de medición`);
+      return { files: repaired, report: { found, repaired: before - after, remaining, ms: m.ms + second.m.ms } };
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      console.error('[Visual] la revisión falló (se conserva lo anterior)', e);
+      return { files, report: null };
+    }
   }
 
   private static async typePhase(

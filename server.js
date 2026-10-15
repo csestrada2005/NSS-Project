@@ -1451,7 +1451,7 @@ app.post('/api/compile', async (req, res) => {
     }
     // CAMBIO 2 — oidMap (slug → path completo) viaja junto al html para que el
     // consumidor (PR-2) pueda resolver un data-oid del DOM a su archivo real.
-    const payload = { html: result.html, oidMap: result.oidMap ?? {} };
+    const payload = { html: result.html, oidMap: result.oidMap ?? {}, oidLines: result.oidLines ?? {} };
     compileCache.set(cacheKey, payload);
     res.json(payload);
   } catch (err) {

@@ -51,6 +51,9 @@ function instrumentSource(source, fileSlug) {
   // back-to-front so earlier offsets stay valid as we splice.
   const edits = [];
   let ordinal = 0;
+  // Revisión visual (2026-10-15): línea del fuente de cada oid, para que un
+  // hallazgo medido en la página pintada llegue al archivo y la línea exactos.
+  const lines = [];
 
   traverse(ast, {
     JSXOpeningElement(nodePath) {
@@ -65,6 +68,7 @@ function instrumentSource(source, fileSlug) {
 
       const oid = `${fileSlug}:${ordinal}`;
       ordinal += 1;
+      lines.push(nodePath.node.loc?.start.line ?? null);
 
       // The compiler is the single authority: a legacy residual data-oid on the
       // element is replaced, not duplicated.
@@ -88,14 +92,14 @@ function instrumentSource(source, fileSlug) {
     },
   });
 
-  if (edits.length === 0) return { code: source, count: 0 };
+  if (edits.length === 0) return { code: source, count: 0, lines };
 
   edits.sort((a, b) => b.start - a.start);
   let out = source;
   for (const e of edits) {
     out = out.slice(0, e.start) + e.text + out.slice(e.end);
   }
-  return { code: out, count: ordinal };
+  return { code: out, count: ordinal, lines };
 }
 
 // fileSlug = project path minus its extension. The oid encodes this slug; the
@@ -219,7 +223,7 @@ function routerShimPlugin() {
 // Plugin de virtual file system: hace que esbuild lea archivos desde el filesObj.
 // `oidMap` es un colector (slug → path completo) que se puebla por cada archivo
 // .tsx/.jsx del proyecto que se instrumenta con éxito (CAMBIO 1/2).
-function virtualFilesPlugin(files, oidMap) {
+function virtualFilesPlugin(files, oidMap, oidLines) {
   return {
     name: 'virtual-files',
     setup(build) {
@@ -329,9 +333,10 @@ function virtualFilesPlugin(files, oidMap) {
         if (ext === '.tsx' || ext === '.jsx') {
           const slug = fileSlugFor(args.path);
           try {
-            const { code, count } = instrumentSource(rawContents, slug);
+            const { code, count, lines } = instrumentSource(rawContents, slug);
             contents = code;
             if (count > 0 && oidMap) oidMap[slug] = args.path;
+            if (count > 0 && oidLines) oidLines[slug] = lines;
           } catch (err) {
             console.warn('[compiler] data-oid instrumentation skipped for',
               args.path, '—', err && err.message ? err.message : err);
@@ -410,7 +415,9 @@ const ALIAS = {
   // 'react/jsx-runtime' que importa internamente ya los cubre el alias local.
   'framer-motion': localModule('../node_modules/framer-motion/dist/es/index.mjs'),
   'motion-dom': localModule('../node_modules/motion-dom/dist/es/index.mjs'),
-  'motion-utils': localModule('../node_modules/motion-utils/dist/es/index.mjs'),
+  // Pasa por un shim que, sólo en las copias de la revisión visual, apaga las
+  // animaciones (MotionGlobalConfig.skipAnimations). Reexporta todo el paquete.
+  'motion-utils': localModule('./previewShims/motion-utils-measure.mjs'),
   'clsx': localModule('../node_modules/clsx/dist/clsx.mjs'),
   'tailwind-merge': localModule('../node_modules/tailwind-merge/dist/bundle-mjs.mjs'),
   // Cliente Supabase del preview. Su entry ESM reexporta, por bare specifier,
@@ -1042,6 +1049,8 @@ export async function compileFiles(filesObj, dbCredentials = null) {
   // por cada archivo .tsx/.jsx del proyecto instrumentado (slug → path completo)
   // y viaja en la respuesta de compile para el consumidor (PR-2).
   const oidMap = {};
+  // Revisión visual: slug → línea de cada ordinal.
+  const oidLines = {};
 
   // Desglose de tiempos: `total` cubre todo compileFiles (parseo del filesObj,
   // esbuild, generateHTML y armado de la respuesta); `esbuild` aísla el coste del
@@ -1081,7 +1090,7 @@ export async function compileFiles(filesObj, dbCredentials = null) {
       footer: {
         js: '})();'
       },
-      plugins: [facade.plugin, routerShimPlugin(), virtualFilesPlugin(filesObj, oidMap), esmShResolverPlugin()],
+      plugins: [facade.plugin, routerShimPlugin(), virtualFilesPlugin(filesObj, oidMap, oidLines), esmShResolverPlugin()],
       logLevel: 'silent'
     });
     const esbuildMs = Date.now() - startEsbuild;
@@ -1099,7 +1108,7 @@ export async function compileFiles(filesObj, dbCredentials = null) {
     const html = generateHTML(bundleJs, bundleCss, fontLinksFromIndexHtml(filesObj['index.html']));
     const totalMs = Date.now() - startTotal;
     console.log(`[compile] TIMING: esbuild=${esbuildMs}ms total=${totalMs}ms (files: ${fileCount})`);
-    return { html, oidMap };
+    return { html, oidMap, oidLines };
 
   } catch (err) {
     const errors = err.errors || [];
