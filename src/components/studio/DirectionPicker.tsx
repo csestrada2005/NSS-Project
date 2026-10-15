@@ -104,7 +104,8 @@ export function DirectionPicker({
         </div>
 
         <div
-          className={`grid gap-4 ${front.length > 2 ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2'} transition-opacity duration-300`}
+          // Una sola recomendada (ninguna otra encaja y es distinta): una tarjeta, sin hueco al lado.
+          className={`grid gap-4 ${front.length > 2 ? 'sm:grid-cols-2 lg:grid-cols-3' : front.length === 2 ? 'sm:grid-cols-2' : 'max-w-xl'} transition-opacity duration-300`}
           style={{ opacity: ready ? 1 : 0 }}
         >
           {front.map((o) => card(o, true))}

@@ -37,6 +37,18 @@ describe('Elegir la dirección', () => {
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ id: 'minimal-swiss', recommended: false }));
   });
 
+  it('una sola recomendada cuando ninguna otra encaja y es distinta: "Ver otras 4"', () => {
+    setForgeLang('es');
+    const options = buildDirectionOptions({
+      palette, aiDirections: [{ id: 'editorial-serif', why: 'Calma.' }, { id: 'bold-geometric', why: 'no encaja' }],
+      hints: { pinnedPalette: palette, paletteExplicit: true, positioning: { price: 'premium' } }, energy: 'calm',
+    });
+    render(<DirectionPicker proposal={{ brief, options, pool: [] }} onChoose={() => {}} />);
+    expect(screen.getAllByText('Recomendada')).toHaveLength(1);
+    expect(screen.getByText('Ver otras 4')).toBeTruthy();
+    expect(screen.queryByText('no encaja')).toBeNull();
+  });
+
   it('sin brief: las 5 al frente, sin recomendada, con colores provisionales', () => {
     setForgeLang('es');
     const options = buildDirectionOptions({ palette: null });

@@ -304,7 +304,11 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     B5 cerrar la pestaña en la pausa y reabrir → reaparece la elección · B6 regresión `ecd7929b` sin cambios ·
     B7 dos pestañas → una genera, la otra "ya se eligió" · B8 paleta completa clara tocada → cinematográfica
     fuera del frente con la nota · B9 marino en cinematográfica sólo en botones · B10 reemplazada con frase
-    fija. **STOP:** F1 texto genérico con brief · F2 segunda llamada al brief al elegir · F3 genera sin elegir ·
+    fija · **B11 (ajuste 2026-10-15, encaje primero):** con paleta clara tocada + premium y un pedido calmado
+    sale UNA recomendada (editorial esperable) y "Ver otras 4"; nunca la geométrica al frente. Consola
+    `[Dirección] propuestas <una sola>`. Encaje = no contradice el precio del usuario (`FITS_PRICE`) ni el
+    carácter que dedujo la IA (`energy` del brief: calm/loud); la 2.ª debe encajar Y diferir en 2 de 4.
+    **STOP:** F1 texto genérico con brief · F2 segunda llamada al brief al elegir · F3 genera sin elegir ·
     F4 al reabrir vacío o genera sin preguntar · F5 miniatura que promete algo que el sitio no trae · F6 dos
     generaciones/cobros · F7 truena o queda en blanco tras elegir con el brief caído.
   - **Pendiente (fuera de 2b):** cerrar la pestaña DURANTE la generación (después de elegir) también la pierde;

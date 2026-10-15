@@ -77,6 +77,8 @@ export interface DesignBrief {
   color_notes?: string[];
   /** 2b: los 2 bloques de dirección que propuso la IA (crudos; directionProposal los limpia). */
   directions?: unknown[];
+  /** 2b: carácter que la IA dedujo del pedido; decide qué direcciones encajan. */
+  energy?: 'calm' | 'loud';
   imagery: string;
   /**
    * 3–4 concrete, photographable English search terms derived from the domain
@@ -328,6 +330,7 @@ export class DesignBriefService {
       font_pair,
       art_direction,
       directions,
+      ...(o.energy === 'calm' || o.energy === 'loud' ? { energy: o.energy } : {}),
       imagery,
       imagery_keywords,
       facts,
@@ -400,6 +403,7 @@ export class DesignBriefService {
       '  "brand_name": string,   // coherent with the domain of the user prompt\n' +
       '  "tagline": string,\n' +
       '  "tone": string,         // 1 line: how the copy should sound (deduce it from the description, price and visitor)\n' +
+      '  "energy": "calm" | "loud",   // the character this business needs (calm: serene, quiet; loud: intense, forceful); both directions must suit it\n' +
       '  "directions": [         // EXACTLY 2 DIFFERENT art directions from the list above, best first. They must differ clearly (light vs dark, serif vs sans, square vs rounded, calm vs loud), never two quiet light ones\n' +
       '    { "id": string, "font_pair": 0 | 1, "why": string,  // why: ONE short sentence for the user, in the language of the description, about THIS business (never generic)\n' +
       '      "neutrals": { "bg": "...", "fg": "...", "muted": "..." } }  // HSL neutrals for THIS direction (dark-cinematic: dark bg)\n' +
@@ -977,6 +981,7 @@ export class DesignBriefService {
       palette: brief?.palette ?? null,
       aiDirections: brief?.directions ?? [],
       hints,
+      energy: brief?.energy,
     });
     const rec = options.filter((o) => o.recommended);
     console.log(brief
@@ -1016,7 +1021,7 @@ export class DesignBriefService {
       }
       // Misma dirección y misma pareja de letras que la miniatura; los colores
       // ahora son los de la marca.
-      const fresh = buildDirectionOptions({ palette: brief.palette, aiDirections: brief.directions ?? [], hints })
+      const fresh = buildDirectionOptions({ palette: brief.palette, aiDirections: brief.directions ?? [], hints, energy: brief.energy })
         .find((o) => o.id === option.id);
       if (fresh) chosen = { ...fresh, fontPair: option.fontPair };
     }

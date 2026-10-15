@@ -24,6 +24,7 @@ export interface DirectionVersion {
 }
 export const DIRECTIONS: Record<string, { label: string; versions: Record<string, DirectionVersion> }>;
 export const CURRENT_VERSION: number;
+export const FITS_PRICE: Record<string, string[]>;
 export const TRAITS: Record<string, { dark: boolean; serif: boolean; rounded: boolean; loud: boolean }>;
 export const LABEL_MONO: { family: string; weight: number };
 export const MONO_TEXT: string;

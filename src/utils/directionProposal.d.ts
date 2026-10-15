@@ -28,6 +28,8 @@ export function buildDirectionOptions(input: {
     pinnedPalette?: { var: string; hsl: string }[];
     pinnedPrimaryHsl?: string;
     paletteExplicit?: boolean;
-    positioning?: { hasMaterial?: boolean };
+    positioning?: { hasMaterial?: boolean; price?: string };
   };
+  /** Carácter que la IA dedujo del pedido. */
+  energy?: 'calm' | 'loud';
 }): DirectionOption[];

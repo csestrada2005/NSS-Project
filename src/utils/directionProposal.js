@@ -6,9 +6,13 @@
  * Aquí se arman las 5 opciones con su paleta FINAL: la miniatura y el sitio
  * usan exactamente la misma, así que elegir no vuelve a llamar a la IA.
  *
- *  - Dos recomendadas al frente, distintas en ≥2 de 4 rasgos (TRAITS). Si la
- *    IA propone dos parecidas, la segunda se cambia por la más distinta, con la
- *    frase fija de su dirección (`why: null`), nunca un porqué inventado.
+ *  - El ENCAJE va primero y la distinción después (Samuel, 2026-10-15): una
+ *    dirección encaja si no contradice el precio que dio el usuario ni el
+ *    carácter (calmado/enérgico) que la IA dedujo del pedido. La segunda
+ *    recomendada tiene que encajar Y diferir en ≥2 de 4 rasgos (TRAITS); si la
+ *    de la IA no cumple, se busca otra que sí (con la frase fija de su
+ *    dirección, `why: null`, nunca un porqué inventado). Si ninguna cumple las
+ *    dos cosas, se recomienda UNA sola y las otras 4 van a "ver otras".
  *  - Fondo claro elegido A PROPÓSITO (paleta completa tocada en el paso 3): la
  *    cinematográfica no va al frente; sigue en "otras 3" con sus neutros
  *    oscuros y `darkNote` ("tus colores sobre fondo oscuro").
@@ -16,7 +20,7 @@
  *    sí (cinematográfica = oscuros). El contraste lo resuelve ensureContrast.
  *  - Sin brief: las 5, sin recomendada, con colores provisionales.
  */
-import { DIRECTIONS, CURRENT_VERSION, TRAITS } from '../services/design/directions.js';
+import { DIRECTIONS, CURRENT_VERSION, TRAITS, FITS_PRICE } from '../services/design/directions.js';
 import { ensureContrast, hslLuminance } from './directionTheme.js';
 
 export const DIRECTION_IDS = Object.keys(DIRECTIONS);
@@ -61,10 +65,10 @@ function cleanAiDirections(aiDirections) {
 }
 
 /**
- * @param {{ palette: {var:string,hsl:string}[] | null, aiDirections?: any[], hints?: any }} input
- * @returns {Array<object>} 5 opciones; las recomendadas primero.
+ * @param {{ palette: {var:string,hsl:string}[] | null, aiDirections?: any[], hints?: any, energy?: 'calm'|'loud' }} input
+ * @returns {Array<object>} 5 opciones; las recomendadas primero (1 o 2; 0 sin brief).
  */
-export function buildDirectionOptions({ palette, aiDirections = [], hints = {} }) {
+export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, energy }) {
   const pinned = Array.isArray(hints.pinnedPalette) && hints.pinnedPalette.length === 5 ? hints.pinnedPalette : null;
   const base = pinned ?? palette ?? null;
   const provisionalColors = !base && !hints.pinnedPrimaryHsl;
@@ -78,21 +82,29 @@ export function buildDirectionOptions({ palette, aiDirections = [], hints = {} }
   const ai = cleanAiDirections(aiDirections).filter((d) => offerable.includes(d.id));
   const aiById = new Map(ai.map((d, i) => [d.id, { ...d, rank: i }]));
 
-  // ---- recomendadas
+  // ---- recomendadas: encaje primero, distinción después
+  const price = hints.positioning?.price;
+  const fits = (id) =>
+    !(explicitLight && TRAITS[id].dark) &&
+    (!price || FITS_PRICE[id].includes(price)) &&
+    (energy !== 'calm' || !TRAITS[id].loud) &&
+    (energy !== 'loud' || TRAITS[id].loud);
   let rec = [];
   if (ai.length > 0) {
-    rec = ai.filter((d) => !(explicitLight && TRAITS[d.id].dark)).slice(0, 2).map((d) => ({ id: d.id, why: d.why }));
-    if (rec.length === 2 && !distinctEnough(rec[0].id, rec[1].id)) rec = [rec[0]];
-    if (rec.length === 0) {
-      // La IA sólo propuso la cinematográfica y el fondo claro es a propósito.
-      const first = offerable.find((id) => !TRAITS[id].dark);
-      if (first) rec = [{ id: first, why: null }];
-    }
-    if (rec.length === 1) {
-      const pick = offerable
-        .filter((id) => id !== rec[0].id && !(explicitLight && TRAITS[id].dark))
-        .sort((a, b) => traitDistance(rec[0].id, b) - traitDistance(rec[0].id, a))[0];
-      if (pick) rec.push({ id: pick, why: null });
+    // 1.ª: la primera de la IA que encaja; si ninguna, la primera que encaje del catálogo.
+    const firstAi = ai.find((d) => fits(d.id));
+    const first = firstAi ? { id: firstAi.id, why: firstAi.why } : (() => {
+      const id = offerable.find(fits);
+      return id ? { id, why: null } : null;
+    })();
+    if (first) {
+      rec = [first];
+      // 2.ª: la siguiente de la IA que encaja y es distinta; si no, la más distinta que encaje.
+      const secondAi = ai.find((d) => d.id !== first.id && fits(d.id) && distinctEnough(first.id, d.id));
+      const secondId = secondAi?.id ?? offerable
+        .filter((id) => id !== first.id && fits(id) && distinctEnough(first.id, id))
+        .sort((a, b) => traitDistance(first.id, b) - traitDistance(first.id, a))[0];
+      if (secondId) rec.push({ id: secondId, why: secondAi?.why ?? null });
     }
   }
   const recIds = rec.map((r) => r.id);

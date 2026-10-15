@@ -261,6 +261,18 @@ export const CURRENT_VERSION = 1;
  * diferir en al menos 2 de los 4. Con 1 solo eje, editorial + suiza pasaban
  * (serif/sans) aunque las dos son claras, sobrias y rectas.
  */
+/**
+ * Precios con los que encaja cada dirección (2b, ajuste de Samuel 2026-10-15):
+ * el encaje va primero y la distinción después.
+ */
+export const FITS_PRICE = {
+  'editorial-serif': ['premium'],
+  'dark-cinematic': ['premium'],
+  'soft-organic': ['accessible'],
+  'bold-geometric': ['accessible'],
+  'minimal-swiss': ['premium'],
+};
+
 export const TRAITS = {
   'editorial-serif': { dark: false, serif: true, rounded: false, loud: false },
   'dark-cinematic': { dark: true, serif: false, rounded: true, loud: true },

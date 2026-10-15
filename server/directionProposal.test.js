@@ -91,6 +91,36 @@ test('sólo la cinematográfica propuesta y fondo claro a propósito: igual hay 
   assert.ok(distinctEnough(rec[0].id, rec[1].id));
 });
 
+test('encaje primero (Samuel 2026-10-15): fondo claro explícito, premium y calmado → editorial SOLA', () => {
+  const opts = buildDirectionOptions({
+    palette: brandPalette,
+    // La IA propone una segunda distinta pero que no encaja (geométrica: accesible y enérgica).
+    aiDirections: ai('editorial-serif', 'bold-geometric'),
+    hints: { pinnedPalette: brandPalette, paletteExplicit: true, positioning: { price: 'premium' } },
+    energy: 'calm',
+  });
+  const rec = opts.filter((o) => o.recommended);
+  assert.deepEqual(ids(rec), ['editorial-serif']);
+  assert.equal(rec[0].why, 'porqué de editorial-serif');
+  assert.equal(opts[0].id, 'editorial-serif');
+  // Las otras 4 quedan en "ver otras"; la geométrica NO va al frente.
+  assert.equal(opts.length, 5);
+  assert.equal(opts.find((o) => o.id === 'bold-geometric').recommended, false);
+  // Suiza encaja (premium, calmada) pero no es distinta de editorial; cinematográfica es distinta pero el fondo claro es a propósito.
+  assert.equal(opts.find((o) => o.id === 'minimal-swiss').recommended, false);
+  assert.equal(opts.find((o) => o.id === 'dark-cinematic').recommended, false);
+});
+
+test('encaje primero: si la 1.ª de la IA no encaja, va al frente la que sí', () => {
+  const opts = buildDirectionOptions({
+    palette: brandPalette, aiDirections: ai('bold-geometric', 'minimal-swiss'),
+    hints: { positioning: { price: 'premium' } }, energy: 'calm',
+  });
+  assert.equal(opts[0].id, 'minimal-swiss');
+  assert.equal(opts[0].why, 'porqué de minimal-swiss');
+  assert.ok(opts.filter((o) => o.recommended).every((o) => o.id !== 'bold-geometric'));
+});
+
 // ---------------------------------------------------------------- espera
 
 test('la espera exige pedido y propuesta; estado explícito', () => {
