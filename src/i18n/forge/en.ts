@@ -900,6 +900,9 @@ export const en = {
   'newProject.accentColor': 'Second color',
   'newProject.addAccent': '+ Add a second color',
   'direction.subtitleOne': 'One proposal for your business. You can also see the others.',
+  'direction.takenElsewhereTitle': 'The style was already chosen in another tab',
+  'direction.takenElsewhereBody': 'The site is being generated there. Reload to follow it from here.',
+  'direction.reload': 'Reload',
 } as const;
 
 export type ForgeKey = keyof typeof en;

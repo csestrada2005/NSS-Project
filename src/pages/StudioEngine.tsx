@@ -57,6 +57,7 @@ import { CodePanel } from '../components/studio/CodePanel';
 import { PreviewNavbar } from '../components/studio/PreviewNavbar';
 import NebuLoader from '../components/brand/NebuLoader';
 import { WyrdOwl } from '../components/brand/WyrdOwlLazy';
+import type { WyrdOwl3DHandle } from '../components/brand/WyrdOwl3D';
 import { PendingOwlNudge } from '../components/studio/PendingOwlNudge';
 import NebuLoadingCard from '../components/brand/NebuLoadingCard';
 import { StudioLoadOverlay, StudioProgressOverlay } from '../components/studio/StudioLoadOverlay';
@@ -226,6 +227,7 @@ export function StudioEngine() {
     { proposal: DirectionProposal; resolve: (o: DirectionOption) => void } | null
   >(null);
   const [briefRetrying, setBriefRetrying] = useState(false);
+  const [takenElsewhere, setTakenElsewhere] = useState(false);
   // Espera guardada en forge_projects.pending_generation (pestaña cerrada antes de elegir).
   const [resumePending, setResumePending] = useState<PendingGeneration | null>(null);
   const checkedPendingRef = useRef(false);
@@ -292,6 +294,19 @@ export function StudioEngine() {
   const [isMenuPanelOpen, setIsMenuPanelOpen] = useState(false);
   const [selectedElement, setSelectedElement] = useState<TargetElement | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+
+  // Búho de la generación (2026-10-15): un destello pequeño por paso (sin
+  // giro; si llega otro mientras anima, el motor lo ignora) y la celebración
+  // completa sólo en los hitos: plan listo, todos los pasos escritos y el final.
+  const genOwlRef = useRef<WyrdOwl3DHandle>(null);
+  const [owlCelebrating, setOwlCelebrating] = useState(false);
+  const owlCelebrateUntil = useRef(0);
+  const celebrateOwl = useCallback((ms: number) => {
+    if (Date.now() < owlCelebrateUntil.current) return; // ya celebra: no reiniciar
+    owlCelebrateUntil.current = Date.now() + ms;
+    setOwlCelebrating(true);
+    window.setTimeout(() => setOwlCelebrating(false), ms);
+  }, []);
   // CAMBIO 2 — cancelación de la generación en curso. El AbortController se crea
   // por run en handleSendMessage; su signal se propaga a TODAS las llamadas fetch
   // (chat-forge/compile) del pipeline. `isCancelling` deshabilita el botón
@@ -662,7 +677,9 @@ export function StudioEngine() {
   // cada uno. Debounce de 3s: varios compiles seguidos (p. ej. durante una
   // generación con varios pasos) sólo guardan la última versión asentada.
   useEffect(() => {
-    if (!hasValidPreview || !projectId || !compiledHtml || isReadOnly) return;
+    // 2026-10-15: sólo con construcción propia (hasBuiltProject): la plantilla de React
+    // también compila bien y antes acababa como miniatura en el panel.
+    if (!hasValidPreview || !hasBuiltProject || !projectId || !compiledHtml || isReadOnly) return;
     const timer = setTimeout(() => {
       const supabase = SupabaseService.getInstance().client;
       supabase
@@ -674,7 +691,7 @@ export function StudioEngine() {
         });
     }, 3000);
     return () => clearTimeout(timer);
-  }, [compiledHtml, hasValidPreview, projectId, isReadOnly]);
+  }, [compiledHtml, hasValidPreview, hasBuiltProject, projectId, isReadOnly]);
 
   // Lectura por ref para que la lógica del compile no re-cree callbacks ni
   // re-programe el debounce en cada cambio de este flag.
@@ -929,6 +946,32 @@ export function StudioEngine() {
     if (hasProcessedInitialPrompt.current) return;
     handleLoadTemplate('landing-page');
   }, [isProjectReady, isLoading, files.size]);
+
+  // -------------------------------------------------------------------------
+  // Búho de la generación: destello por paso, celebración en los hitos.
+  const lastOwlStep = useRef(0);
+  useEffect(() => {
+    const step = generationProgress?.step ?? 0;
+    if (step > lastOwlStep.current) genOwlRef.current?.pulse('step');
+    lastOwlStep.current = step;
+    // Hito: todos los pasos escritos (empieza la verificación).
+    if (generationProgress && generationProgress.step === generationProgress.total) celebrateOwl(1200);
+  }, [generationProgress, celebrateOwl]);
+  const hadPlan = useRef(false);
+  useEffect(() => {
+    // Hito: el plan está listo.
+    if (generationPlan && !hadPlan.current) celebrateOwl(1200);
+    hadPlan.current = !!generationPlan;
+  }, [generationPlan, celebrateOwl]);
+  const wasGenerating = useRef(false);
+  useEffect(() => {
+    // Final: la celebración larga (2,5 s) mientras llega la primera vista previa.
+    if (wasGenerating.current && !isGenerating) {
+      owlCelebrateUntil.current = 0;
+      celebrateOwl(2500);
+    }
+    wasGenerating.current = isGenerating;
+  }, [isGenerating, celebrateOwl]);
 
   // -------------------------------------------------------------------------
   // Clear stale element selection after the AI modifies files — the ordinals a
@@ -1396,9 +1439,9 @@ export function StudioEngine() {
       const claim = projectId ? await platformService.claimPendingGeneration(projectId) : 'unavailable';
       setDirectionChoice(null);
       if (claim === 'taken') {
+        // Ni búho (parecería que genera aquí) ni plantilla: un aviso con su botón.
         console.log('[Dirección] otra pestaña ya eligió: esta no genera');
-        toast.message(t('direction.takenElsewhere'));
-        window.setTimeout(() => window.location.reload(), 1500);
+        setTakenElsewhere(true);
         return null;
       }
       console.log(`[Dirección] elegida ${option.id}${option.recommended ? ' (recomendada)' : ''} · toma: ${claim}`);
@@ -2499,9 +2542,10 @@ export function StudioEngine() {
                     // 350 px (≈ 1/3 más, Samuel 2026-10-13) y aire debajo para los textos.
                     <div style={{ marginBottom: 28 }}>
                       <WyrdOwl
+                        ref={genOwlRef}
                         size={350}
                         title="Wyrd"
-                        state={briefRetrying ? 'reading' : !isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
+                        state={briefRetrying ? 'reading' : owlCelebrating ? 'success' : !isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
                       />
                     </div>
                   }
@@ -2539,6 +2583,21 @@ export function StudioEngine() {
 
               {/* 2b (2026-10-14): elección de la dirección de arte, encima del
                   overlay de generación (que queda debajo esperando). */}
+              {takenElsewhere && (
+                <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-background px-6 text-center">
+                  <WyrdOwl size={120} state="idle" title="Wyrd" />
+                  <div className="text-sm font-medium text-foreground">{t('direction.takenElsewhereTitle')}</div>
+                  <div className="text-xs text-muted-foreground max-w-sm">{t('direction.takenElsewhereBody')}</div>
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="mt-1 bg-primary text-white px-4 py-2 rounded-md hover:bg-primary/90 transition-colors text-sm"
+                  >
+                    {t('direction.reload')}
+                  </button>
+                </div>
+              )}
+
               {directionChoice && (
                 <DirectionPicker
                   proposal={directionChoice.proposal}

@@ -337,9 +337,22 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     src/theme.css regenerado` · C6 texto oscuro sobre los botones verde neón · C7 regresión: un proyecto viejo
     (sin `@1`) se edita igual que antes. **STOP:** miniatura de otro color que el sitio; `--brand-` en index.css
     tras generar; sitio sin estilos (el import de theme.css no llegó); 404 en el preview por `theme.css`.
-  - **Siguiente — bloque 2 (pantallas de Wyrd):** miniatura del panel vacía hasta la 1.ª generación completa (y
-    sin plantilla React en la 2.ª pestaña); búho con animación de éxito en cada paso y vuelve a volar; 404 con el
-    estilo del sitio (plantilla con colores/letras de marca dentro del Layout + regla para reescribirla).
+  - **Check del bloque 1 POSPUESTO por Samuel (2026-10-15):** se junta con los de los bloques 2 y 3 en UNA
+    generación completa (ahorra una). Cada bloque deja su línea de consola propia para separar causas.
+  - **Bloque 2 HECHO en código (2026-10-15), SIN check.** (1) Miniatura del panel sólo con construcción propia:
+    `preview_html` se guarda si `hasBuiltProject` (true sólo con historial en `forge_intent_log` o con el 1.er
+    compile tras una generación NO cancelada; la plantilla no lo activa). Proyectos de prueba ya guardados: sin
+    tocar. (2) Segunda pestaña: aviso "El estilo ya se eligió en otra pestaña" + botón Recargar (sin búho ni
+    plantilla, sin recarga sola). (3) Búho: destello pequeño de 0,7 s por paso (pulse "step", sin giro; si llega
+    otro mientras anima, se ignora); giro completo 1,2 s sólo en hitos (plan listo, todos los pasos escritos) y
+    2,5 s al final; una celebración en curso no se reinicia. (4) 404 N-C sin IA: `src/utils/notFoundPage.js`
+    con tokens del tema y texto es/en según el idioma del brief ("Esta página no existe", "Volver al inicio").
+    **Mundos:** D1 proyecto recién creado: ícono gris en el panel hasta terminar la 1.ª generación (recargar el
+    panel durante la elección también da ícono gris); después, su sitio · D1' un proyecto con generación
+    cancelada sí guarda miniatura (contenido de la IA, aceptado) · D2 segunda pestaña: aviso + botón Recargar ·
+    D3 destello pequeño por paso, giro al tener el plan y al terminar los pasos, celebración final; nunca gira
+    sin parar · D4 ruta inexistente: 404 con colores/letras del sitio, en español, con menú y pie.
+    **STOP:** panel vacío DESPUÉS de generar; búho girando sin volver a volar; la 404 rompe la compilación.
   - **Bloque 3 — 2c revisor por dirección:** forma de botón de la dirección (`rounded-none` en cinematográfica),
     colores fijos en componentes (`hsl(221…)`), nada encima del menú fijo ni textos encimados, nunca dibujar
     objetos con cajitas, una foto distinta por escena si el grupo alcanza.

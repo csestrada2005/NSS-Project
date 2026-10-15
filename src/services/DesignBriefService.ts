@@ -2,6 +2,7 @@ import { platformService } from './PlatformService';
 import { DIRECTIONS, CURRENT_VERSION } from './design/directions.js';
 import { currentDirection, directionFontHrefs, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { buildDirectionOptions, type DirectionOption } from '../utils/directionProposal.js';
+import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 
 /**
  * DesignBriefService — per-project design brief.
@@ -83,6 +84,8 @@ export interface DesignBrief {
   background?: 'light' | 'dark' | 'none';
   /** El pedido nombra colores de marca (si no, se usan los de la base de paletas). */
   colors_from_description?: boolean;
+  /** Idioma del sitio (es/en), para textos que Wyrd escribe sin IA (404). */
+  language?: 'es' | 'en';
   imagery: string;
   /**
    * 3–4 concrete, photographable English search terms derived from the domain
@@ -1044,7 +1047,7 @@ export class DesignBriefService {
       brief = await this.generate(prompt, hints, option.id);
       if (!brief) {
         console.warn('[Dirección] el reintento también falló: dirección + colores neutros, sin brief');
-        return this.scaffoldWith(this.fallbackBrief(), option, [], files);
+        return this.scaffoldWith({ ...this.fallbackBrief(), language: detectLanguage(prompt) }, option, [], files);
       }
       try {
         pool = await platformService.searchImages(brief.imagery_keywords);
@@ -1130,6 +1133,11 @@ export class DesignBriefService {
     const primaryHsl =
       brief.palette.find(c => c.var === '--brand-primary')?.hsl ?? this.SEO_FALLBACK.primaryHsl;
     out.set('public/favicon.svg', this.buildFaviconSvg(brief.brand_name, primaryHsl));
+
+    // 404 con los tokens del tema y en el idioma del sitio, sin IA (2026-10-15).
+    if (files.has('src/pages/NotFound.tsx')) {
+      out.set('src/pages/NotFound.tsx', notFoundPage(source.language ?? detectLanguage(`${source.tagline} ${source.tone}`)));
+    }
 
     // Single source of truth for the site's contact + brand data.
     out.set('src/data/site.ts', source.facts || source.palette.length > 0 ? this.toSiteTs(brief) : this.placeholderSiteTs());

@@ -30,7 +30,10 @@ export type OwlState =
   | "idle" | "listening" | "reading" | "speaking" | "flying"
   | "success" | "error" | "sleeping";
 
-export type OwlPulse = "key" | "token";
+/** "step": destello pequeño (sin giro) cuando avanza un paso de la generación. */
+export type OwlPulse = "key" | "token" | "step";
+/** Duración del destello de paso. */
+const STEP_FLASH_S = 0.7;
 
 export interface OwlColors {
   armor: string; // placas
@@ -515,7 +518,7 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
     nextBlink: 0, blinkT: -1, doubleBlink: false,
     beh: null as IdleBehavior | null, behT: 0, behDir: 1, nextBeh: 0,
     nextTwitch: 0, twitchT: -1,
-    keyT: -10, keySide: 1, tokT: -10, tokE: 0,
+    keyT: -10, keySide: 1, tokT: -10, tokE: 0, stepT: -10,
     tiltSide: 1, nextTiltFlip: 0, gestSide: 1, nextGest: 0,
     glitchUntil: -1, glitchX: 0,
   };
@@ -523,6 +526,11 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
 
   return {
     pulse(kind) {
+      if (kind === "step") {
+        // Un destello a la vez: si llega otro paso mientras anima, se ignora.
+        if (s.now - s.stepT >= STEP_FLASH_S) s.stepT = s.now;
+        return;
+      }
       if (kind === "key") {
         s.keyT = s.now;
         s.keySide *= -1;
@@ -839,16 +847,25 @@ export function createOwlAnimator(p: OwlParts): OwlAnimator {
       }
       p.fx.glitch.visible = glitchOn;
       const burstOn = state === "success" && e < 1.0;
-      p.fx.burst.visible = burstOn;
+      // Destello de paso (2026-10-15): sólo el anillo, más chico y sin giro ni
+      // partículas; la celebración completa queda para los hitos y el final.
+      const stepE = (t - s.stepT) / STEP_FLASH_S;
+      const stepOn = !burstOn && stepE >= 0 && stepE < 1;
+      p.fx.burst.visible = burstOn || stepOn;
       if (burstOn) {
         const k2 = easeOut(e);
         p.fx.burstRing.scale.setScalar(0.3 + 2.6 * k2);
         (p.fx.burstRing.material as THREE.MeshBasicMaterial).opacity = (1 - e) * 0.8;
         p.fx.burstParts.forEach((m) => {
+          m.visible = true;
           m.position.copy(m.userData.dir as THREE.Vector3).multiplyScalar(0.3 + 2.2 * k2);
           m.rotation.z = t * 6;
           (m.material as THREE.MeshBasicMaterial).opacity = 1 - e;
         });
+      } else if (stepOn) {
+        p.fx.burstRing.scale.setScalar(0.3 + 1.4 * easeOut(stepE));
+        (p.fx.burstRing.material as THREE.MeshBasicMaterial).opacity = (1 - stepE) * 0.55;
+        p.fx.burstParts.forEach((m) => { m.visible = false; });
       }
       p.fx.zzz.forEach((z, i) => {
         z.visible = F.zzz > 0.02;

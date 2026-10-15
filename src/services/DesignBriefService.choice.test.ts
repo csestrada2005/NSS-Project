@@ -109,3 +109,15 @@ describe('colores de marca (check de Parkeame, 2026-10-15)', () => {
     expect(out.palette.find((c) => c.var === '--brand-accent')!.hsl).toBe('0 0% 9%');
   });
 });
+
+describe('404 con el estilo del sitio (N-C, 2026-10-15)', () => {
+  it('el armado escribe la 404 en el idioma del brief, sin IA', async () => {
+    const files = new Map([...TEMPLATE, ['src/pages/NotFound.tsx', 'Oops! Page not found']]);
+    const options = buildDirectionOptions({ palette: BRIEF.palette, aiDirections: BRIEF.directions });
+    vi.mocked(platformService.callForgeChat).mockReset();
+    const out = await DesignBriefService.applyChoice('p', files, { brief: BRIEF, options, pool: [] }, options[0]);
+    expect(platformService.callForgeChat).not.toHaveBeenCalled();
+    expect(out.get('src/pages/NotFound.tsx')).toContain('Esta página no existe');
+    expect(out.get('src/pages/NotFound.tsx')).not.toContain('Oops');
+  });
+});

@@ -895,4 +895,7 @@ export const es: Record<ForgeKey, string> = {
   'newProject.accentColor': 'Segundo color',
   'newProject.addAccent': '+ Añadir un segundo color',
   'direction.subtitleOne': 'Una propuesta para tu negocio. También puedes ver las demás.',
+  'direction.takenElsewhereTitle': 'El estilo ya se eligió en otra pestaña',
+  'direction.takenElsewhereBody': 'El sitio se está generando allí. Recarga para seguirlo desde aquí.',
+  'direction.reload': 'Recargar',
 };
