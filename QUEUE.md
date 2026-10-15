@@ -375,19 +375,42 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     y botones a 12 px. **STOP:** el arreglo sin IA rompe la compilación; marca logos o kits; la reparación se
     repite más de una vez.
   - **CHECK CONJUNTO pendiente (bloques 1 + 2 + 3) en UNA generación completa:** mundos C1–C8, D1–D4, E1–E5.
-  - **Siguiente — bloque de OBJETOS VISUALES** (ocupa el lugar de "piezas firma" en la cola; las piezas firma —
-    grano, cursor, intro, titular gigante, etiqueta mono— SE QUEDAN). Paso nuevo: "¿cómo muestro este objeto?",
-    dentro de la MISMA llamada del planificador (plan de objetos). Medios como DATOS extensibles (prioridad,
-    direcciones donde aplica, costo de rendimiento, condiciones); orden: (1) foto real del objeto, (2) pantalla
-    real dentro de un marco, (3) contarlo sin mostrarlo (tipografía, un estado, un aviso — lo que hizo el
-    Parkeame original con la barrera), (4) ícono, (5) ilustración SVG como último recurso, (6) nunca cajitas.
-    Marco de dispositivo SÓLO con capturas reales del cliente o mostrando el propio sitio (inventar una interfaz =
-    testimonio inventado). Fotos por objeto con el tratamiento de la dirección (atenuado, duotono…) para que no
-    parezca collage, respetando los prohibidos (orgánica: nada de banco con personas) y con tope de búsquedas por
-    sitio. Kit de marcos y escenas (teléfono, tableta, laptop, navegador, reloj, tarjeta, ticket; capas con
-    profundidad; luz difusa detrás; el MISMO objeto continúa entre escenas). Medir: cajitas → 0 y nota de Samuel
-    sobre las ilustraciones (no cambiar un problema por otro). El 3D será una entrada más de la lista de medios;
-    al llegar a 3D, decidir primero: primitivas, biblioteca o generado.
+  - **Bloque de OBJETOS VISUALES HECHO en código (2026-10-15), SIN check** (entra al check conjunto: es parte del
+    pedido 1). Piezas firma SE QUEDAN; esto es un kit aparte. (1) Lista de medios como DATO
+    (`src/services/design/media.js`): foto → pantalla real en marco (sólo capturas del cliente) → contar sin
+    mostrar → ícono → SVG trazado (declarado, APAGADO: no existe el trazado en Wyrd; T-A) → ilustración SVG
+    (último recurso; no en suiza); nunca cajitas. El 3D será una fila más. (2) Plan de objetos en la MISMA
+    llamada del planificador (`objects` en su JSON); `src/utils/objectPlan.js` valida y baja de medio con su
+    línea; fotos de objeto con tope de 4 búsquedas en paralelo, aceptadas sólo si su descripción contiene las
+    palabras que da el planificador (si ninguna sirve, baja de medio: "ninguna foto correspondía"); orgánica
+    descarta personas sólo en fotos de BANCO. Quedan en DESIGN.md "## Object photos" (OBJETO: …) y entran al
+    aviso de Unsplash. (3) Tratamiento de foto desde el catálogo (`theme.photo`: geométrica = blanco y negro +
+    duotono de marca) → `--photo-filter` / `--photo-duotone` en theme.css. (4) Kit "escena": BrandPhoto, Notice,
+    GlowBehind (siempre) y DeviceFrame (sólo con capturas del cliente; SÓLO acepta una imagen, nunca contenido).
+    (5) Fotos del cliente en la pantalla de elección (U-A): "¿Tienes fotos relevantes?" para todos salvo quien dijo
+    "No" a material; chips Portada · Galería · Equipo · Producto · Lugar · Captura de pantalla · Logo + nota libre
+    + selección múltiple; aviso inmediato de Portada pequeña (<1600 px) o vertical; viven en
+    `pending_generation.uploads` (PATCH …/pending-generation/uploads) y sobreviven a cerrar la pestaña; la
+    elección no espera a las subidas pero la generación sí ("Subiendo n de m…"); DESIGN.md "## Client photos"
+    con papel y origen CLIENTE (pedido explícito; la Portada del cliente desplaza a la de banco; galería sólo con
+    ≥5). (6) V-A: las fotos sin chip ni nota se describen en UNA llamada (Haiku), en segundo plano durante la
+    pausa, tope 12; sólo describen y sugieren (la regla depende del chip). OJO: las llamadas sin pedido
+    (`x-forge-intent-id`) NO se cobran al usuario: esta lectura, como el brief, la paga Wyrd. (7) Revisor:
+    `<img>` sin BrandPhoto (salvo logos/íconos) y DeviceFrame con imagen que no es captura del cliente o con
+    contenido dentro. Logo: colores y uso completo siguen en L-A.
+    **Mundos (pedido 1, sin subir nada):** G1 consola `[Objetos] plan: …` (teléfono: device-frame → tell sin
+    capturas) y `[Objetos] fotos: n búsquedas · correspondían k · bajaron j` · G2 ninguna interfaz de app inventada ·
+    G3 cero avisos de cajitas en `[lint]` · G4 todas las fotos con BrandPhoto (filtro de la dirección) · G5 al
+    menos una escena con foto de objeto distinta de la del hero (si alguna correspondió) · G6 sólo unos segundos
+    más por las búsquedas, ningún paso extra. **Con fotos subidas:** G7 una "Captura de pantalla" sale en el hero
+    dentro de DeviceFrame · G8 la subida aparece si no contestaste material y se esconde si dijiste "No" · G9 6
+    fotos marcadas Galería de una vez + una Portada con nota · G10 elegir mientras sube: "Subiendo n de m…" y la
+    generación empieza al terminar · G11 subir 3 con chips, cerrar y volver: elección + fotos + papeles · G12
+    Portada pequeña o vertical avisa al subir · G13 DESIGN.md con "## Client photos" (papel, origen) y la Portada
+    del cliente en el hero · G14 objeto sin foto correspondiente baja de medio con su línea. **Medir:** cuántas
+    veces sale "ninguna foto correspondía" (si es la mayoría, usar etiquetas de la API o más resultados).
+    **STOP:** interfaz inventada; marco sin capturas que no baja de medio; más de 4 búsquedas; el planificador
+    deja de devolver `steps` válidos.
   - **Bloque con navegador (O-A, después):** medir la página pintada (textos encimados, p. ej. el titular sobre el
     teléfono), A3 publicado = vista previa y el contraste real ya pintado. Misma infraestructura.
   - **Logo (L-A, después):** subir el logo → sacar sus colores en el navegador + usarlo en menú, pie y favicon.

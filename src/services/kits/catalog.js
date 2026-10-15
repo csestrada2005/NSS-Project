@@ -15,6 +15,8 @@
  * (el manifiesto la sigue reconociendo como instalada).
  */
 
+import { ESCENA_PIECES } from './escena.js';
+
 const HOOK_REDUCED = [
   "import { useEffect, useState } from 'react';",
   '',
@@ -467,6 +469,8 @@ export const KIT_PIECES = [
       whenNot: 'When the site has no phone number.',
     },
   },
+  // Kit "escena" (objetos visuales, 2026-10-15): src/services/kits/escena.js.
+  ...ESCENA_PIECES,
 ];
 
 /**

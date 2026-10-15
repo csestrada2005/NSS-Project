@@ -903,6 +903,23 @@ export const en = {
   'direction.takenElsewhereTitle': 'The style was already chosen in another tab',
   'direction.takenElsewhereBody': 'The site is being generated there. Reload to follow it from here.',
   'direction.reload': 'Reload',
+  'photos.title': 'Do you have relevant photos?',
+  'photos.hint': 'Optional. Mark what each one is for; the generation waits for them. Photos without a mark are described automatically (no cost to you).',
+  'photos.add': 'Upload photos',
+  'photos.uploadFailed': 'Could not upload {name}.',
+  'photos.applyTo': 'Mark the {count} selected as:',
+  'photos.notePlaceholder': 'What is it for? (optional) e.g. "use it in the events section"',
+  'photos.role.hero': 'Cover',
+  'photos.role.gallery': 'Gallery',
+  'photos.role.team': 'Team',
+  'photos.role.product': 'Product',
+  'photos.role.place': 'Place',
+  'photos.role.screenshot': 'Screenshot',
+  'photos.role.logo': 'Logo',
+  'photos.hero.small': 'This photo is small for a full-screen cover (under 1600 px wide).',
+  'photos.hero.portrait': 'This photo is vertical: in a wide cover it will be cropped a lot.',
+  'photos.looksLikeScreenshot': 'It looks like a screenshot: mark it as "Screenshot" if it is.',
+  'direction.uploading': 'Uploading {done} of {total}… the generation starts when they finish',
 } as const;
 
 export type ForgeKey = keyof typeof en;

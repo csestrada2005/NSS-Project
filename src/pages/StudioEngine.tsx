@@ -51,6 +51,9 @@ import { ProjectMemoryService } from '../services/ProjectMemoryService';
 import { ChatPersistenceService } from '../services/ChatPersistenceService';
 import { DesignBriefService, type DesignHints, type DirectionProposal, type DirectionOption } from '../services/DesignBriefService';
 import { DirectionPicker } from '../components/studio/DirectionPicker';
+import { ClientPhotosPanel } from '../components/studio/ClientPhotosPanel';
+import { readUntaggedPhotos } from '../services/PhotoReader';
+import type { ClientUpload } from '../utils/clientPhotos.js';
 import type { PendingGeneration } from '../services/PlatformService';
 import { ShareProjectModal } from '../components/forge/ShareProjectModal';
 import { CodePanel } from '../components/studio/CodePanel';
@@ -228,6 +231,19 @@ export function StudioEngine() {
   >(null);
   const [briefRetrying, setBriefRetrying] = useState(false);
   const [takenElsewhere, setTakenElsewhere] = useState(false);
+  // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
+  // pending_generation (sobreviven a cerrar la pestaña). La generación espera a
+  // que terminen las subidas y la lectura de las que no tienen etiqueta.
+  const [clientUploads, setClientUploads] = useState<ClientUpload[]>([]);
+  const clientUploadsRef = useRef<ClientUpload[]>([]);
+  const [uploadProgress, setUploadProgress] = useState({ done: 0, total: 0 });
+  const uploadProgressRef = useRef({ done: 0, total: 0 });
+  const [screenshotHints, setScreenshotHints] = useState<Set<string>>(new Set());
+  const [showPhotos, setShowPhotos] = useState(true);
+  const photosPromptRef = useRef('');
+  const persistUploadsTimer = useRef<number | null>(null);
+  const readTimer = useRef<number | null>(null);
+  const readingRef = useRef<Promise<void> | null>(null);
   // Espera guardada en forge_projects.pending_generation (pestaña cerrada antes de elegir).
   const [resumePending, setResumePending] = useState<PendingGeneration | null>(null);
   const checkedPendingRef = useRef(false);
@@ -871,6 +887,7 @@ export function StudioEngine() {
           // ANTES de la primera generación, para que todos los carriles lo vean.
           const briefFiles = await chooseDirectionAndBrief(
             promptToRun, loadedFiles, hintsToUse, resumed?.proposal as DirectionProposal | undefined,
+            resumed?.uploads,
           );
           // Otra pestaña ya eligió: ésta no genera ni cobra (recarga sola).
           if (!briefFiles) return;
@@ -1423,19 +1440,72 @@ export function StudioEngine() {
   const askDirection = (proposal: DirectionProposal) =>
     new Promise<DirectionOption>((resolve) => setDirectionChoice({ proposal, resolve }));
 
+  const readPhotos = () => {
+    const run = (async () => {
+      const map = await readUntaggedPhotos(clientUploadsRef.current, photosPromptRef.current);
+      if (map.size === 0) return;
+      const next = clientUploadsRef.current.map((u) => (map.has(u.assetId) ? { ...u, reading: map.get(u.assetId)!.reading } : u));
+      const hinted = [...map].filter(([, r]) => r.suggestsScreenshot).map(([id]) => id);
+      if (hinted.length) setScreenshotHints((prev) => new Set([...prev, ...hinted]));
+      handleUploadsChange(next, false);
+    })();
+    readingRef.current = run;
+  };
+
+  function handleUploadsChange(next: ClientUpload[], scheduleRead = true) {
+    clientUploadsRef.current = next;
+    setClientUploads(next);
+    if (persistUploadsTimer.current) window.clearTimeout(persistUploadsTimer.current);
+    persistUploadsTimer.current = window.setTimeout(() => {
+      if (projectId) void platformService.savePendingUploads(projectId, clientUploadsRef.current);
+    }, 500);
+    // Lectura de las fotos sin etiqueta: en segundo plano durante la pausa.
+    if (scheduleRead) {
+      if (readTimer.current) window.clearTimeout(readTimer.current);
+      readTimer.current = window.setTimeout(readPhotos, 2500);
+    }
+  }
+
+  const handleUploadProgress = (p: { done: number; total: number }) => {
+    uploadProgressRef.current = p;
+    setUploadProgress(p);
+  };
+
+  /** La generación espera a las subidas y (máx. 20 s) a la lectura en curso. */
+  const waitForPhotos = async () => {
+    await new Promise<void>((resolve) => {
+      const tick = () => (uploadProgressRef.current.done >= uploadProgressRef.current.total ? resolve() : window.setTimeout(tick, 300));
+      tick();
+    });
+    if (readTimer.current) { window.clearTimeout(readTimer.current); readTimer.current = null; readPhotos(); }
+    if (persistUploadsTimer.current && projectId) {
+      window.clearTimeout(persistUploadsTimer.current);
+      persistUploadsTimer.current = null;
+      await platformService.savePendingUploads(projectId, clientUploadsRef.current);
+    }
+    if (readingRef.current) await Promise.race([readingRef.current, new Promise((r) => window.setTimeout(r, 20000))]);
+  };
+
   const chooseDirectionAndBrief = async (
     prompt: string,
     baseFiles: Map<string, string>,
     hints: DesignHints | undefined,
     existing?: DirectionProposal,
+    existingUploads?: ClientUpload[],
   ): Promise<Map<string, string> | null> => {
     try {
+      photosPromptRef.current = prompt;
+      clientUploadsRef.current = existingUploads ?? [];
+      setClientUploads(existingUploads ?? []);
+      // Se muestra a todos salvo a quien dijo "No" a material propio.
+      setShowPhotos(hints?.positioning?.hasMaterial !== false);
       const proposal = existing ?? (await DesignBriefService.propose(prompt, hints));
       if (!existing && projectId) {
         const saved = await platformService.savePendingGeneration(projectId, { prompt, hints: hints ?? {}, proposal });
         if (!saved) console.warn('[Dirección] no se pudo guardar la espera (¿falta la columna pending_generation?): si se cierra la pestaña no se podrá retomar');
       }
       const option = await askDirection(proposal);
+      await waitForPhotos();
       const claim = projectId ? await platformService.claimPendingGeneration(projectId) : 'unavailable';
       setDirectionChoice(null);
       if (claim === 'taken') {
@@ -1446,7 +1516,7 @@ export function StudioEngine() {
       }
       console.log(`[Dirección] elegida ${option.id}${option.recommended ? ' (recomendada)' : ''} · toma: ${claim}`);
       const briefFiles = await DesignBriefService.applyChoice(
-        prompt, baseFiles, proposal, option, hints, () => setBriefRetrying(true),
+        prompt, baseFiles, proposal, option, hints, () => setBriefRetrying(true), clientUploadsRef.current,
       );
       setBriefRetrying(false);
       const merged = new Map(baseFiles);
@@ -2602,6 +2672,16 @@ export function StudioEngine() {
                 <DirectionPicker
                   proposal={directionChoice.proposal}
                   onChoose={(o) => directionChoice.resolve(o)}
+                  uploadProgress={uploadProgress}
+                  photosPanel={showPhotos && projectId ? (
+                    <ClientPhotosPanel
+                      projectId={projectId}
+                      uploads={clientUploads}
+                      onUploadsChange={(next) => handleUploadsChange(next)}
+                      onProgress={handleUploadProgress}
+                      screenshotHints={screenshotHints}
+                    />
+                  ) : undefined}
                 />
               )}
 

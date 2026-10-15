@@ -121,3 +121,20 @@ describe('404 con el estilo del sitio (N-C, 2026-10-15)', () => {
     expect(out.get('src/pages/NotFound.tsx')).not.toContain('Oops');
   });
 });
+
+describe('fotos del cliente (objetos visuales, 2026-10-15)', () => {
+  it('quedan en DESIGN.md con papel y origen; su Portada desplaza a la de banco', async () => {
+    const options = buildDirectionOptions({ palette: BRIEF.palette, aiDirections: BRIEF.directions });
+    vi.mocked(platformService.callForgeChat).mockReset();
+    const pool = [
+      { url: 'https://images.unsplash.com/a', description: 'street', author_name: 'A', author_link: '' },
+      { url: 'https://images.unsplash.com/b', description: 'car', author_name: 'B', author_link: '' },
+    ];
+    const uploads = [{ assetId: '1', url: 'https://cdn/hero.jpg', name: 'hero.jpg', width: 2400, height: 1600, roles: ['hero' as const], note: 'portada' }];
+    const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: BRIEF, options, pool }, options[0], undefined, undefined, uploads);
+    const md = out.get('DESIGN.md')!;
+    expect(md).toContain('| https://cdn/hero.jpg | hero | portada | CLIENTE |');
+    expect(md).not.toContain('HERO (exclusive)');
+    expect(md).toContain('The CLIENT chose the hero photo');
+  });
+});

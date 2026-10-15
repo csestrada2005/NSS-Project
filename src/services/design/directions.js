@@ -85,6 +85,8 @@ export const DIRECTIONS = {
           textWidth: '60ch',
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '0px', iconButtonRadius: '9999px',
+          // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
+          photo: { filter: 'brightness(0.82) saturate(0.85) contrast(1.05)', duotone: 0 },
         },
         hero: {
           layout: 'bottom-left-shifted',
@@ -128,6 +130,8 @@ export const DIRECTIONS = {
           textWidth: '48ch',
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '9999px', iconButtonRadius: '9999px',
+          // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
+          photo: { filter: 'brightness(0.72) saturate(0.9) contrast(1.1)', duotone: 0 },
         },
         hero: {
           layout: 'center-scene',
@@ -173,6 +177,8 @@ export const DIRECTIONS = {
           textWidth: '62ch',
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '9999px', iconButtonRadius: '9999px',
+          // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
+          photo: { filter: 'saturate(1.05) sepia(0.08)', duotone: 0 },
         },
         hero: {
           layout: 'split-soft-media',
@@ -217,6 +223,8 @@ export const DIRECTIONS = {
           textWidth: '40ch',
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '0px', iconButtonRadius: '0px',
+          // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
+          photo: { filter: 'grayscale(1) contrast(1.15)', duotone: 0.85 },
         },
         hero: {
           layout: 'color-block-uppercase',
@@ -260,6 +268,8 @@ export const DIRECTIONS = {
           textWidth: '66ch',
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '2px', iconButtonRadius: '9999px',
+          // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
+          photo: { filter: 'none', duotone: 0 },
         },
         hero: {
           layout: 'grid-data',
@@ -305,6 +315,9 @@ export const GLOBAL_LINT = {
   handColors: true,
   headerTop: true,
   divDrawings: 'warn',
+  // Objetos visuales (2026-10-15): toda foto con BrandPhoto; DeviceFrame sólo con capturas del cliente.
+  photoTreatment: true,
+  deviceFrameScreenshots: true,
 };
 
 /**

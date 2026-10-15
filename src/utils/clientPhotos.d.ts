@@ -1,0 +1,22 @@
+/** Type surface for src/utils/clientPhotos.js (2026-10-15). */
+export type PhotoRole = 'hero' | 'gallery' | 'team' | 'product' | 'place' | 'screenshot' | 'logo';
+export interface ClientUpload {
+  assetId: string;
+  url: string;
+  name: string;
+  width: number | null;
+  height: number | null;
+  roles: PhotoRole[];
+  note: string;
+  /** Lo que la IA vio en una foto sin etiqueta (lectura en la pausa). */
+  reading?: string;
+}
+export const PHOTO_ROLES: PhotoRole[];
+export const HERO_MIN_WIDTH: number;
+export const MAX_UNTAGGED_READS: number;
+export const GALLERY_MIN: number;
+export function heroWarning(size: { width: number | null; height: number | null }): null | 'small' | 'portrait';
+export function rolesOf(u: { roles?: string[] }): string[];
+export function clientPhotosBlock(uploads: ClientUpload[] | undefined): string;
+export function parseClientPhotos(designMd: string): { url: string; roles: string[]; note: string }[];
+export function clientPhotosWithRole(designMd: string, role: string): { url: string; roles: string[]; note: string }[];

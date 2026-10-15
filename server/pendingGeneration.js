@@ -44,3 +44,32 @@ export async function claimPending({ read, updateIfWaiting }) {
   const changed = await updateIfWaiting(next);
   return changed === 1 ? { status: 'ok', pending: cur.pending } : { status: 'taken' };
 }
+
+const ROLES = new Set(['hero', 'gallery', 'team', 'product', 'place', 'screenshot', 'logo']);
+const MAX_UPLOADS = 60;
+
+/**
+ * Fotos del cliente subidas durante la pausa (2026-10-15): viven en la espera
+ * para sobrevivir a cerrar la pestaña. Se validan antes de guardarlas.
+ */
+export function buildUploads(body) {
+  const list = Array.isArray(body?.uploads) ? body.uploads : null;
+  if (!list || list.length > MAX_UPLOADS) return { error: 'bad_uploads' };
+  const uploads = [];
+  for (const u of list) {
+    if (!u || typeof u.assetId !== 'string' || !/^[\w-]{1,64}$/.test(u.assetId)) return { error: 'bad_uploads' };
+    if (typeof u.url !== 'string' || !/^https:\/\/\S{1,600}$/.test(u.url)) return { error: 'bad_uploads' };
+    const num = (n) => (Number.isInteger(n) && n > 0 && n < 100000 ? n : null);
+    uploads.push({
+      assetId: u.assetId,
+      url: u.url,
+      name: typeof u.name === 'string' ? u.name.slice(0, 120) : '',
+      width: num(u.width),
+      height: num(u.height),
+      roles: Array.isArray(u.roles) ? [...new Set(u.roles.filter((r) => ROLES.has(r)))] : [],
+      note: typeof u.note === 'string' ? u.note.slice(0, 300) : '',
+      ...(typeof u.reading === 'string' && u.reading ? { reading: u.reading.slice(0, 600) } : {}),
+    });
+  }
+  return { uploads };
+}

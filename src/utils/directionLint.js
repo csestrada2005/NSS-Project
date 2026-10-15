@@ -12,6 +12,7 @@
  */
 import { GLOBAL_LINT } from '../services/design/directions.js';
 import { parseArtDirection } from './directionTheme.js';
+import { clientPhotosWithRole } from './clientPhotos.js';
 
 const CODE_RE = /\.(tsx|jsx|ts|js)$/;
 // main.tsx: la pantalla de error de la plantilla de Wyrd, no código del sitio.
@@ -146,6 +147,7 @@ export function lintFiles(files, opts = {}) {
   const d = parseArtDirection(files.get('DESIGN.md') ?? '');
   if (!d) return { direction: null, violations: [] };
   const rules = d.spec.lint;
+  const screenshots = new Set(clientPhotosWithRole(files.get('DESIGN.md') ?? '', 'screenshot').map((p) => p.url));
   const only = opts.onlyPaths ? new Set(opts.onlyPaths) : null;
   const v = [];
   const add = (rule, path, src, index, text, extra = {}) =>
@@ -230,6 +232,17 @@ export function lintFiles(files, opts = {}) {
         const top = tokens.find((t) => /^(?:[\w-]+:)*top-(?!0$|auto$|full$|1\/2$)/.test(t));
         if (top && !/--header-h/.test(top)) add('header-top', path, src, tag.start, top);
       }
+      // Fotos (objetos visuales): toda foto pasa por BrandPhoto; logos e íconos no.
+      if (GLOBAL_LINT.photoTreatment && tag.name === 'img' && !brandArt && !/logo|icon|favicon/i.test(tag.attrs)) {
+        add('photo-treatment', path, src, tag.start, '<img> without BrandPhoto');
+      }
+      // DeviceFrame: sólo una captura del cliente, nunca contenido dentro.
+      if (GLOBAL_LINT.deviceFrameScreenshots && tag.name === 'DeviceFrame') {
+        const srcLit = /\bsrc=(?:"([^"]+)"|'([^']+)'|\{\s*["'`]([^"'`]+)["'`]\s*\})/.exec(tag.attrs);
+        const url = srcLit?.[1] ?? srcLit?.[2] ?? srcLit?.[3];
+        if (url && !screenshots.has(url)) add('device-frame-src', path, src, tag.start, url);
+        if (!tag.selfClosing && innerText(src, tag).trim()) add('device-frame-src', path, src, tag.start, 'DeviceFrame with children');
+      }
       // Cajitas: div vacío con ancho y alto fijos y color (sólo aviso).
       if (tag.name === 'div' && (tag.selfClosing || !innerText(src, tag).trim()) &&
           b.some((t) => /^w-(\d|\[)/.test(t)) && b.some((t) => /^h-(\d|\[)/.test(t)) &&
@@ -303,6 +316,8 @@ export function lintRepairMessage(v) {
     'hand-color': 'Hard-coded color: use hsl(var(--brand-*)) tokens; brand colors live in DESIGN.md.',
     'header-top': 'Elements at the top of the first section must clear the fixed nav: use top-[var(--header-h)] or top-[calc(var(--header-h)+1rem)].',
     'header-height': 'The site header must use h-[var(--header-h)] so the rest of the page can clear it.',
+    'photo-treatment': 'Every photo goes through BrandPhoto from @/kits/escena/BrandPhoto (the art direction treatment): replace this <img> (keep src and alt).',
+    'device-frame-src': 'DeviceFrame only shows a REAL screenshot the client uploaded (role "screenshot" in DESIGN.md) and has no children: if there is none, replace it with a Notice or big typography (tell it without showing it).',
   };
   return `Art direction rule (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;
 }

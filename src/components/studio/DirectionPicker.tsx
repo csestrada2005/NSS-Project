@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { WyrdOwl } from '../brand/WyrdOwlLazy';
 import { DirectionThumb, loadDirectionFonts, type ThumbBrief } from './DirectionThumb';
 import { currentDirection, directionFontHrefs } from '@/utils/directionTheme.js';
@@ -17,10 +17,16 @@ export function DirectionPicker({
   proposal,
   onChoose,
   busy = false,
+  photosPanel,
+  uploadProgress,
 }: {
   proposal: DirectionProposal;
   onChoose: (option: DirectionOption) => void;
   busy?: boolean;
+  /** "¿Tienes fotos relevantes?" (2026-10-15): debajo de las miniaturas. */
+  photosPanel?: ReactNode;
+  /** Subidas en curso: si eligen antes de que terminen, la generación espera. */
+  uploadProgress?: { done: number; total: number };
 }) {
   const { t } = useForgeLang();
   const recommended = proposal.options.filter((o) => o.recommended);
@@ -28,6 +34,8 @@ export function DirectionPicker({
   const front = recommended.length > 0 ? recommended : proposal.options;
   const rest = recommended.length > 0 ? others : [];
   const [ready, setReady] = useState(false);
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const uploading = !!uploadProgress && uploadProgress.done < uploadProgress.total;
   const [showOthers, setShowOthers] = useState(false);
 
   const fontHref = (o: DirectionOption) => directionFontHrefs(currentDirection(o.id).spec.fonts[o.fontPair]).main;
@@ -62,8 +70,8 @@ export function DirectionPicker({
     <button
       key={o.id}
       type="button"
-      disabled={busy}
-      onClick={() => onChoose(o)}
+      disabled={busy || !!chosenId}
+      onClick={() => { setChosenId(o.id); onChoose(o); }}
       className="group text-left rounded-xl border border-border bg-card p-3 hover:border-primary focus-visible:border-primary focus-visible:outline-none transition-colors disabled:opacity-60 disabled:cursor-wait"
     >
       <DirectionThumb option={o} brief={thumbBrief} />
@@ -84,9 +92,15 @@ export function DirectionPicker({
           {o.why ?? t(`direction.pitch.${o.id}` as ForgeKey)}
         </p>
       )}
-      <span className="mt-2 inline-block text-xs font-medium text-primary opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
-        {t('direction.choose')} →
-      </span>
+      {chosenId === o.id && uploading ? (
+        <span className="mt-2 inline-block text-xs font-medium text-primary">
+          {t('direction.uploading', { done: uploadProgress!.done, total: uploadProgress!.total })}
+        </span>
+      ) : (
+        <span className="mt-2 inline-block text-xs font-medium text-primary opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
+          {t('direction.choose')} →
+        </span>
+      )}
     </button>
   );
 
@@ -110,6 +124,8 @@ export function DirectionPicker({
         >
           {front.map((o) => card(o, true))}
         </div>
+
+        {photosPanel}
 
         {rest.length > 0 && (
           <div className="flex flex-col gap-3">

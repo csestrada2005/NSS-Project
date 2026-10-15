@@ -27,7 +27,10 @@ test('ninguna pieza carga scripts externos, usa HTML crudo, lee variables de ent
     assert.doesNotMatch(p.content, /createClient|supabase/i, p.id);
     assert.doesNotMatch(p.content, /\bfetch\(|XMLHttpRequest|eval\(|new Function/, p.id);
     for (const m of p.content.matchAll(/from\s+['"]([^'"]+)['"]/g)) {
-      assert.ok(['react', 'lucide-react'].includes(m[1]) || m[1].startsWith('./'), `${p.id} importa ${m[1]}`);
+      // Otra carpeta de kits sólo si esa pieza es una dependencia declarada (escena → firma, 2026-10-15).
+      const crossKit = /^\.\.\/([\w-]+\/[\w-]+)$/.exec(m[1])?.[1];
+      assert.ok(['react', 'lucide-react'].includes(m[1]) || m[1].startsWith('./') || (crossKit && p.requires.includes(crossKit)),
+        `${p.id} importa ${m[1]}`);
     }
   }
 });
@@ -55,9 +58,15 @@ test('un sitio que usa todas las piezas compila con el compilador real del previ
     "import { GiantHeadline } from '@/kits/firma/GiantHeadline';",
     "import { MonoLabel } from '@/kits/firma/MonoLabel';",
     "import { WhatsAppButton } from '@/kits/whatsapp/WhatsAppButton';",
+    "import { BrandPhoto } from '@/kits/escena/BrandPhoto';",
+    "import { DeviceFrame } from '@/kits/escena/DeviceFrame';",
+    "import { Notice } from '@/kits/escena/Notice';",
     'export default function App() {',
     '  return (<main><Grain /><Cursor variant="glow" /><Intro><p>Hola</p></Intro>',
     "    <GiantHeadline lines={['ESTUDIO', 'AGASTACHE']} /><MonoLabel>Scroll</MonoLabel>",
+    "    <BrandPhoto src='https://images.unsplash.com/photo-1?w=1080' alt='calle' className='aspect-video' />",
+    "    <DeviceFrame src='https://example.com/captura.png' alt='app' device='browser' tilt={[-8, 4]} />",
+    "    <Notice title='Barrera abriendo' detail='Nivel 2' />",
     '    <WhatsAppButton phone="+52 222 123 4567" /></main>);',
     '}',
     '',

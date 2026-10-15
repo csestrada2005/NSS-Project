@@ -116,6 +116,8 @@ export interface PendingGeneration {
   prompt: string;
   hints: Record<string, unknown>;
   proposal: { brief: unknown; options: unknown[]; pool?: unknown[] };
+  /** Fotos del cliente subidas en la pausa, con sus papeles (2026-10-15). */
+  uploads?: import('../utils/clientPhotos.js').ClientUpload[];
   createdAt: string;
 }
 
@@ -692,6 +694,20 @@ class PlatformService {
       return body?.status === 'ok' ? 'ok' : 'unavailable';
     } catch {
       return 'unavailable';
+    }
+  }
+
+  /** Fotos del cliente (con sus papeles) en la espera: sobreviven a cerrar la pestaña. */
+  async savePendingUploads(projectId: string, uploads: unknown[]): Promise<boolean> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-generation/uploads`, {
+        method: 'PATCH', headers, body: JSON.stringify({ uploads }),
+      });
+      this.handleAuthError(response);
+      return response.ok;
+    } catch {
+      return false;
     }
   }
 

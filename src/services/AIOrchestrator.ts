@@ -11,6 +11,8 @@ import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalo
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry } from '../utils/directionLint.js';
+import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
+import { clientPhotosWithRole } from '../utils/clientPhotos.js';
 
 /** Rutas (sin extensión) de las piezas de kit: no se "construyen" como faltantes. */
 const KIT_PATH_BASES = new Set(KIT_PIECES.map((p) => p.path.replace(/\.(tsx?|jsx?)$/, '')));
@@ -75,7 +77,7 @@ import {
   type IntentLogResult,
 } from '../utils/migrationIntent.js';
 import { cachedSystem, cachedSystemBlocks } from './promptCache';
-import { DesignBriefService } from './DesignBriefService';
+import { DesignBriefService, type PoolImage } from './DesignBriefService';
 import { isAbortError } from '../utils/abort';
 import { canEnterFastLane, isSimpleEditIntent, planModeRequiresPlanLane, isTypeFixRequest } from '../utils/laneRouting.js';
 import { withTypeErrorContext } from '../utils/typeErrorContext.js';
@@ -646,6 +648,44 @@ export class AIOrchestrator {
       console.log('[Tema] src/theme.css regenerado desde DESIGN.md');
     }
     return out;
+  }
+
+  /**
+   * Plan de objetos (2026-10-15). Sin dirección fijada o sin objetos: null.
+   * Las fotos se buscan en paralelo (tope MAX_OBJECT_SEARCHES) y sólo se
+   * aceptan las que su descripción confirma; si ninguna sirve, el objeto baja
+   * de medio. Cada decisión deja su línea en consola.
+   */
+  private static async resolveObjectPlan(
+    raw: unknown[] | undefined,
+    files: Map<string, string>,
+    signal?: AbortSignal,
+  ): Promise<{ note: string; designMd: string | null } | null> {
+    const designMd = files.get('DESIGN.md') ?? '';
+    const direction = parseArtDirection(designMd);
+    const objects = parseObjects(raw);
+    if (!direction || objects.length === 0) return null;
+    const ctx = { direction: direction.id, screenshots: clientPhotosWithRole(designMd, 'screenshot').length };
+    const { resolved, searches } = resolveObjects(objects, ctx);
+    const photosByName = new Map<string, PoolImage[]>();
+    let matched = 0;
+    await Promise.all(searches.map(async (o) => {
+      if (signal?.aborted) return;
+      const found = await platformService.searchImages([o.photoQuery]).catch(() => []);
+      const ok = matchPhotos(found, o.matchWords, direction.id);
+      if (ok.length > 0) { photosByName.set(o.name, ok); matched++; return; }
+      const to = nextMedium('photo', ctx);
+      Object.assign(o, { medium: to, downgradedFrom: 'photo', reason: found.length ? 'ninguna foto correspondía' : 'la búsqueda no trajo fotos' });
+    }));
+    console.log('[Objetos] plan: ' + resolved.map((o) =>
+      o.downgradedFrom ? `${o.name}: ${o.downgradedFrom} → ${o.medium} (${o.reason})` : `${o.name} → ${o.medium}`).join(' · '));
+    if (searches.length > 0) {
+      console.log(`[Objetos] fotos: ${searches.length} búsquedas · correspondían ${matched} · bajaron de medio ${searches.length - matched}`);
+    }
+    const entries = [...photosByName].map(([name, photos]) => ({ name, photos }));
+    DesignBriefService.addToImagePool(entries.flatMap((e) => e.photos));
+    const block = objectPhotosBlock(entries);
+    return { note: objectsNote(resolved, photosByName), designMd: block ? `${designMd.trimEnd()}\n\n${block}` : null };
   }
 
   private static withKitPieces(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
@@ -1636,12 +1676,12 @@ export class AIOrchestrator {
     // arte (+ WhatsApp si el pedido lo menciona) viajan con el contexto de
     // diseño, que leen el planificador, el constructor y el reparador.
     const kitNote = buildKitContractsNote(
-      offeredKitPieces({ direction: designDirectionOf(files), request: input, catalog: KIT_PIECES, byDirection: FIRMA_BY_DIRECTION }),
+      offeredKitPieces({ direction: designDirectionOf(files), request: input, catalog: KIT_PIECES, byDirection: FIRMA_BY_DIRECTION, designMd: files.get("DESIGN.md") }),
       files, KIT_MANIFEST_PATH, KIT_PIECES,
     );
     // Direcciones de arte (2026-10-14): reglas de la versión fijada en DESIGN.md.
     const directionNote = buildDirectionNote(files);
-    const designContext = [baseDesignContext, directionNote, kitNote].filter(Boolean).join('\n\n');
+    let designContext = [baseDesignContext, directionNote, kitNote].filter(Boolean).join('\n\n');
 
     const blueprint = generateBlueprintFromFiles(files);
     // El blueprint es una lista de PATHS: dice qué archivos hay, no quién usa a
@@ -1678,7 +1718,7 @@ export class AIOrchestrator {
     // autorización que no es la suya, y conservar los conteos del anterior
     // marcaría `[TRIMMED:N→M]` con el recorte de un plan que ya no existe.
     this.emitPhase('planning');
-    let { steps, truncated, deletionTargets } = await Architect.plan(
+    let { steps, truncated, deletionTargets, objects: plannedObjects } = await Architect.plan(
       input,
       memoryFormatted,
       intent,
@@ -1774,6 +1814,7 @@ export class AIOrchestrator {
         // que sí teníamos: nos quedamos con el primero y lo reparamos.
         if (repaired.steps.length > 0) {
           ({ steps, truncated, deletionTargets } = repaired);
+          plannedObjects = repaired.objects ?? plannedObjects;
         }
         const stillMissing = missingRequiredPaths(steps);
         if (stillMissing.length > 0) {
@@ -1896,6 +1937,13 @@ export class AIOrchestrator {
       : Promise.resolve(null);
 
     // ------------------------------------------------------------------
+    // PLAN DE OBJETOS (2026-10-15): validar el medio de cada objeto, buscar
+    // sus fotos (con tope) y pasar el plan decidido al constructor.
+    // ------------------------------------------------------------------
+    const objectPlan = await this.resolveObjectPlan(plannedObjects, files, signal);
+    if (objectPlan) designContext = `${designContext}\n\n${objectPlan.note}`;
+
+    // ------------------------------------------------------------------
     // LAYER 4 — Implementer: execute each step
     // ------------------------------------------------------------------
     const implResult = await Implementer.execute(
@@ -1920,6 +1968,10 @@ export class AIOrchestrator {
     );
     let modifiedFilesMap = implResult.files;
     const { failedSteps, skippedSteps, deletedPaths, rejectedDeletes } = implResult;
+    // Las fotos de objetos quedan registradas en DESIGN.md con su papel.
+    if (objectPlan?.designMd && !modifiedFilesMap.has('DESIGN.md')) {
+      modifiedFilesMap = new Map(modifiedFilesMap).set('DESIGN.md', objectPlan.designMd);
+    }
 
     // ------------------------------------------------------------------
     // CUARTOS SIN CONSTRUIR (2026-10-12, clínica dental ae73ed0b) — lo que el
@@ -2998,7 +3050,7 @@ export class AIOrchestrator {
     // fonts and anti-template rules. Non-blocking: getContext swallows failures.
     // Kits (2026-10-14): también aquí, p. ej. "añade un botón de WhatsApp".
     const simpleKitNote = buildKitContractsNote(
-      offeredKitPieces({ direction: designDirectionOf(files), request: input, catalog: KIT_PIECES, byDirection: FIRMA_BY_DIRECTION }),
+      offeredKitPieces({ direction: designDirectionOf(files), request: input, catalog: KIT_PIECES, byDirection: FIRMA_BY_DIRECTION, designMd: files.get("DESIGN.md") }),
       files, KIT_MANIFEST_PATH, KIT_PIECES,
     );
     const baseSimpleContext = await designContextPending;

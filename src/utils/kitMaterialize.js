@@ -17,6 +17,8 @@
  */
 import { extractSpecifiers } from './importGraph.js';
 import { candidatePathsFor } from './resolveModulePath.js';
+import { ESCENA_ALWAYS, ESCENA_WITH_SCREENSHOTS } from '../services/kits/escena.js';
+import { clientPhotosWithRole } from './clientPhotos.js';
 
 /** Huella estable del contenido (fin de línea normalizado). */
 export function kitHash(content) {
@@ -75,9 +77,15 @@ export function designDirectionOf(files) {
  * Piezas que se ofrecen en este pedido.
  * @param {{ direction: string | null, request: string, catalog: object[], byDirection: Record<string, string[]> }} p
  */
-export function offeredKitPieces({ direction, request, catalog, byDirection }) {
+export function offeredKitPieces({ direction, request, catalog, byDirection, designMd }) {
   const ids = new Set(byDirection[direction ?? ''] ?? []);
   if (/whats\s?app/i.test(request ?? '')) ids.add('whatsapp/WhatsAppButton');
+  // Kit "escena" (2026-10-15): con dirección fijada, siempre BrandPhoto/Notice/
+  // GlowBehind; el marco de dispositivo SÓLO si el cliente subió capturas.
+  if (/\*\*Art direction:\*\*/.test(designMd ?? '')) {
+    ESCENA_ALWAYS.forEach((id) => ids.add(id));
+    if (clientPhotosWithRole(designMd, 'screenshot').length > 0) ESCENA_WITH_SCREENSHOTS.forEach((id) => ids.add(id));
+  }
   return catalog.filter((p) => ids.has(p.id));
 }
 

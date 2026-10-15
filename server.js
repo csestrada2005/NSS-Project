@@ -26,7 +26,7 @@ import { pickProjectUrl } from './server/vercelDeployUrl.js';
 import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
 import { applyIgnored, buildIgnoreEntry, withEntry, withoutKey } from './server/securityIgnored.js';
-import { buildPending, claimPending, PENDING_STATUS } from './server/pendingGeneration.js';
+import { buildPending, claimPending, buildUploads, PENDING_STATUS } from './server/pendingGeneration.js';
 import { buildLintRun } from './server/lintRuns.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { readProjectOverview } from './server/dbOverview.js';
@@ -2501,6 +2501,27 @@ app.post('/api/projects/:projectId/pending-generation/claim', async (req, res) =
   console.log(`[Dirección] ${projectId} · toma de la elección: ${result.status}`);
   if (result.status === 'taken') return res.status(409).json({ error: 'already_claimed' });
   res.json({ status: result.status });
+});
+
+// Fotos del cliente durante la pausa (2026-10-15): sólo mientras siga en espera.
+app.patch('/api/projects/:projectId/pending-generation/uploads', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const { uploads, error } = buildUploads(req.body ?? {});
+  if (error) return res.status(400).json({ error });
+  const cur = await readPendingGeneration(projectId);
+  if (!cur.available) return res.status(503).json({ error: 'column_missing' });
+  if (cur.pending?.status !== PENDING_STATUS) return res.status(409).json({ error: 'not_waiting' });
+  const { data, error: saveErr } = await supabaseAdmin.from('forge_projects')
+    .update({ pending_generation: { ...cur.pending, uploads } })
+    .eq('id', projectId)
+    .eq('pending_generation->>status', PENDING_STATUS)
+    .select('id');
+  if (saveErr) return res.status(500).json({ error: 'save_failed' });
+  if (!data?.length) return res.status(409).json({ error: 'not_waiting' });
+  console.log(`[Fotos] ${projectId} · ${uploads.length} foto(s) del cliente en la espera`);
+  res.json({ ok: true });
 });
 
 app.delete('/api/projects/:projectId/pending-generation', async (req, res) => {

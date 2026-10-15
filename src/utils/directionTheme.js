@@ -15,6 +15,8 @@
 import {
   DIRECTIONS, CURRENT_VERSION, LABEL_MONO, MONO_TEXT, GLOBAL_NEVER, TEXT_NEVER, TYPE_RULES, PRECEDENCE, HEADER_H,
 } from '../services/design/directions.js';
+import { objectPlanInstruction } from './objectPlan.js';
+import { clientPhotosWithRole } from './clientPhotos.js';
 
 export const THEME_START = '/* design-direction:theme:start */';
 export const THEME_END = '/* design-direction:theme:end */';
@@ -206,6 +208,9 @@ export function buildThemeCss(direction, pairIndex, contrast) {
     `  --radius-button: ${t.buttonRadius};`,
     `  --radius-icon-button: ${t.iconButtonRadius};`,
     `  --header-h: ${HEADER_H};`,
+    // Tratamiento de foto de la dirección (catálogo): lo usa BrandPhoto.
+    `  --photo-filter: ${t.photo.filter};`,
+    `  --photo-duotone: ${t.photo.duotone};`,
     '}',
     '@layer base {',
     '  h1, h2, h3 {',
@@ -414,6 +419,8 @@ export function buildDirectionNote(files) {
     'The fixed header uses h-[var(--header-h)]; anything absolute/fixed near the top of the first section uses top-[var(--header-h)] (or calc(var(--header-h)+…)) so nothing covers the logo or the nav.',
     'User overrides the theme understands (under "## User overrides" in DESIGN.md): "- radius: 12px" and "- shadows: off" / "- shadows: on".',
     ...lintRulesForNote(s.lint),
+    'Photos: EVERY photo goes through BrandPhoto from @/kits/escena/BrandPhoto (direction treatment); never a bare <img> except logos.',
+    objectPlanInstruction(d.id, clientPhotosWithRole(designMd, 'screenshot').length),
     `Hero: ${s.hero.rule}`,
     'Composition:', ...s.composition.map((x) => `- ${x}`),
     'Sections:', ...Object.entries(s.sections).map(([k, v]) => `- ${k}: ${v}`),

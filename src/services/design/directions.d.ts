@@ -11,6 +11,7 @@ export interface DirectionTheme {
   textWidth: string;
   buttonRadius: string;
   iconButtonRadius: string;
+  photo: { filter: string; duotone: number };
 }
 export interface DirectionVersion {
   axes: { price: string; tone: string; visitor: string; density: string };
@@ -39,4 +40,4 @@ export const TEXT_NEVER: string[];
 export const TYPE_RULES: string[];
 export const PRECEDENCE: string;
 export const HEADER_H: string;
-export const GLOBAL_LINT: { forbiddenFonts: string[]; emojis: boolean; paletteClasses: boolean; handColors: boolean; headerTop: boolean; divDrawings: 'warn' };
+export const GLOBAL_LINT: { forbiddenFonts: string[]; emojis: boolean; paletteClasses: boolean; handColors: boolean; headerTop: boolean; divDrawings: 'warn'; photoTreatment: boolean; deviceFrameScreenshots: boolean };

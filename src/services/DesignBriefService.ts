@@ -3,6 +3,7 @@ import { DIRECTIONS, CURRENT_VERSION } from './design/directions.js';
 import { currentDirection, directionFontHrefs, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { buildDirectionOptions, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
+import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 
 /**
  * DesignBriefService — per-project design brief.
@@ -984,6 +985,12 @@ export class DesignBriefService {
    */
   private static lastImagePool: PoolImage[] = [];
 
+  /** Fotos de objetos (2026-10-15): entran al mismo aviso a Unsplash si el sitio las usa. */
+  static addToImagePool(images: PoolImage[]): void {
+    const known = new Set(this.lastImagePool.map((p) => p.url));
+    this.lastImagePool = [...this.lastImagePool, ...images.filter((p) => !known.has(p.url))];
+  }
+
   /** Devuelve el grupo del último scaffold y lo olvida (un aviso por proyecto). */
   static takeImagePool(): PoolImage[] {
     const pool = this.lastImagePool;
@@ -1036,7 +1043,8 @@ export class DesignBriefService {
     proposal: DirectionProposal,
     option: DirectionOption,
     hints?: DesignHints,
-    onRetry?: () => void
+    onRetry?: () => void,
+    uploads: ClientUpload[] = [],
   ): Promise<Map<string, string>> {
     let brief = proposal.brief;
     let chosen = option;
@@ -1047,7 +1055,7 @@ export class DesignBriefService {
       brief = await this.generate(prompt, hints, option.id);
       if (!brief) {
         console.warn('[Dirección] el reintento también falló: dirección + colores neutros, sin brief');
-        return this.scaffoldWith({ ...this.fallbackBrief(), language: detectLanguage(prompt) }, option, [], files);
+        return this.scaffoldWith({ ...this.fallbackBrief(), language: detectLanguage(prompt) }, option, [], files, uploads);
       }
       try {
         pool = await platformService.searchImages(brief.imagery_keywords);
@@ -1060,7 +1068,7 @@ export class DesignBriefService {
         .find((o) => o.id === option.id);
       if (fresh) chosen = { ...fresh, fontPair: option.fontPair };
     }
-    return this.scaffoldWith(brief, chosen, pool, files);
+    return this.scaffoldWith(brief, chosen, pool, files, uploads);
   }
 
   /** Brief mínimo para R-B: sin datos reales (site.ts queda de relleno, como hoy). */
@@ -1082,7 +1090,8 @@ export class DesignBriefService {
     source: DesignBrief,
     option: DirectionOption,
     pool: PoolImage[],
-    files: Map<string, string>
+    files: Map<string, string>,
+    uploads: ClientUpload[] = [],
   ): Map<string, string> {
     const pair = currentDirection(option.id).spec.fonts[option.fontPair === 1 ? 1 : 0];
     const colorNotes = [...option.colorNotes];
@@ -1108,6 +1117,19 @@ export class DesignBriefService {
       console.log(`[DesignBriefService] image pool: added ${pool.length} verified images to DESIGN.md`);
     } else {
       console.log('[DesignBriefService] image pool empty — DESIGN.md without pool (fallback)');
+    }
+    // Fotos del cliente (2026-10-15): pedido explícito, con su papel y origen.
+    // La portada del cliente desplaza a la de banco.
+    designMd = designMd.replace('Use ONLY these images.', 'Use ONLY these stock images, plus the client photos and object photos listed in this file.');
+    if (uploads.some((u) => u.roles.includes('hero'))) {
+      designMd = designMd
+        .replace('HERO (exclusive)', 'stock (the client chose the hero)')
+        .replace(/Row 1 is marked HERO[^\n]*/, 'The CLIENT chose the hero photo (see "Client photos"): no stock photo goes in the hero.');
+    }
+    const clientBlock = clientPhotosBlock(uploads);
+    if (clientBlock) {
+      designMd = `${designMd.trimEnd()}\n\n${clientBlock}`;
+      console.log(`[Fotos] DESIGN.md: ${uploads.length} foto(s) del cliente con su papel`);
     }
     out.set('DESIGN.md', designMd);
 

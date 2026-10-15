@@ -15,6 +15,7 @@ export function readKitManifest(files: Map<string, string>, manifestPath: string
 export function rebuildKitManifest(files: Map<string, string>, catalog: KitPiece[]): KitManifest;
 export function designDirectionOf(files: Map<string, string>): string | null;
 export function offeredKitPieces(p: {
+  designMd?: string;
   direction: string | null;
   request: string;
   catalog: KitPiece[];

@@ -104,6 +104,8 @@ export class Architect {
      * ella un plan sólo puede borrar lo que ya estaba huérfano ANTES de correr.
      */
     deletionTargets: string[];
+    /** Plan de objetos (2026-10-15): crudo; objectPlan.parseObjects lo limpia. */
+    objects?: unknown[];
   }> {
     console.log('[Architect] designContext chars:', designContext?.length ?? 0, '| preview:', designContext?.slice(0, 300)); // TODO: remove after RAG verification
     // Initial build of a brand-new project: the scaffold left the layout chrome
@@ -190,8 +192,8 @@ DELETION TARGETS — the field that AUTHORIZES a delete:
 - deletion_targets is NOT the list of your delete steps and NOT the list of files you are modifying. It is the answer to one question: which files did the user ask to remove? For a request with no removal in it, deletion_targets is [].
 - A delete step over a path that is neither in deletion_targets nor orphaned BEFORE this plan runs is refused downstream, whatever your steps do to unwire it first. Unwiring a file in an earlier step does not make it deletable: the check reads the project as it was before your plan.
 
-OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, no markdown fences, no explanation before or after:
-{"deletion_targets": ["src/pages/Menu.tsx"], "steps": [ ...the BuildStep objects... ]}${initialBuildRule}`;
+OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown fences, no explanation before or after:
+{"deletion_targets": ["src/pages/Menu.tsx"], "steps": [ ...the BuildStep objects... ], "objects": [ ...only when the design context has an OBJECT PLAN section, else omit... ]}${initialBuildRule}`;
 
     try {
       // CAMBIO 1 — el design brief y el blueprint viajan en el prefijo estático
@@ -275,8 +277,8 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
       // no se puede parsear entero; se rescatan los pasos completos. Los
       // targets de borrado se descartan (lado seguro: sólo huérfanas pre-plan).
       const truncated = data.stop_reason === 'max_tokens';
-      const { steps: rawSteps, deletionTargets } = truncated
-        ? { steps: salvageSteps(text) as unknown as BuildStep[], deletionTargets: [] as string[] }
+      const { steps: rawSteps, deletionTargets, objects } = truncated
+        ? { steps: salvageSteps(text) as unknown as BuildStep[], deletionTargets: [] as string[], objects: [] as unknown[] }
         : this.extractPlanPayload(text);
       const steps = rawSteps;
 
@@ -313,7 +315,7 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
         console.warn(`[Architect] pasos de configuración quitados (nadie los pidió): ${dropped.join(', ')}`);
       }
 
-      return { steps: guardedSteps, truncated, deletionTargets };
+      return { steps: guardedSteps, truncated, deletionTargets, objects };
     } catch (e) {
       console.error('[Architect] Failed to plan:', e);
       return { steps: [], truncated: false, deletionTargets: [] };
@@ -347,14 +349,14 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
    */
   private static extractPlanPayload(
     text: string
-  ): { steps: BuildStep[]; deletionTargets: string[] } {
+  ): { steps: BuildStep[]; deletionTargets: string[]; objects: unknown[] } {
     const parsed = JSON.parse(this.sanitizeJson(this.extractJsonBlock(text)));
 
     if (Array.isArray(parsed)) {
-      return { steps: parsed as BuildStep[], deletionTargets: [] };
+      return { steps: parsed as BuildStep[], deletionTargets: [], objects: [] };
     }
     if (parsed && typeof parsed === 'object') {
-      const obj = parsed as { steps?: unknown; deletion_targets?: unknown };
+      const obj = parsed as { steps?: unknown; deletion_targets?: unknown; objects?: unknown };
       const steps = Array.isArray(obj.steps) ? (obj.steps as BuildStep[]) : [];
       const targets = Array.isArray(obj.deletion_targets)
         ? obj.deletion_targets
@@ -362,8 +364,8 @@ OUTPUT FORMAT — return ONLY a valid JSON object with exactly these two keys, n
             .map(t => t.trim())
             .filter(t => t.length > 0)
         : [];
-      return { steps, deletionTargets: [...new Set(targets)] };
+      return { steps, deletionTargets: [...new Set(targets)], objects: Array.isArray(obj.objects) ? obj.objects : [] };
     }
-    return { steps: [], deletionTargets: [] };
+    return { steps: [], deletionTargets: [], objects: [] };
   }
 }
