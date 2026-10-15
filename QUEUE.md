@@ -146,6 +146,13 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   `signInWithPassword` y ningún `resetPasswordForEmail`, pide a la IA el enlace, `src/pages/ResetPassword.tsx` y la
   ruta (un intento). Fisio Norte 9ff6c2da no la tiene (LoginForm.tsx:39). Mundo P1 — APLAZADO por Samuel a la
   próxima generación completa con panel: `nebu-password-recovery` en `[PatternRetriever] direct:` y el sitio con enlace + /reset-password.
+- **BLOQUE DE MEJORA antes del CRM (Samuel, 2026-10-16): tiempos y calidad de la generación.** Va al final de los
+  testing y ANTES del rediseño del CRM. Raw Paw `2f991e80` tardó 54 min (`[Timing]` architect 139 s · implement
+  1771 s · save 1327 s). Palancas medidas: (1) pasos del Implementer en paralelo cuando no dependen entre sí (hoy 49
+  en fila); (2) reparaciones que EDITAN el punto (buscar/reemplazar) en vez de reescribir el archivo entero (una
+  reparación de 1 hallazgo costó 5075 tokens de salida); (3) colores de paleta de Tailwind → tokens del tema sin IA
+  cuando el mapeo es seguro (53 de 99 hallazgos de estilo); (4) contrato código↔base de a un archivo (5 lotes
+  cortados a 8192); (5) que el plan de la IA no pida 15 recetas para cada archivo. Meta a fijar en su diseño en frío.
 - **Rediseño COMPLETO del CRM (Nebu Studio), visual y funcional (Samuel, 2026-10-14; sin diseño):** incluye sus 7
   `<select>` nativos (ClientProjectPage, contacts/ContactForm, DealsPage, finance/PaymentForm, metrics/Forecast,
   MetricsPage, projects/ProjectForm). No se tocan sueltos: van con el rediseño. Wyrd y el CRM siguen separados.
@@ -534,6 +541,20 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     `[Verifier] JSX en .ts → .tsx (sin IA…)` · R2 compile sin `CDN fallback: date-fns` · R3 sin `Invalid or missing
     type` (o `respuesta cortada: se rescataron …`) · R4 si el verify falla: versión borrador en el historial + aviso
     en el chat · y los mundos de la revisión visual (W1-W6, V1-V4).
+  - **Re-corrida Raw Paw `2f991e80` (2026-10-16): STOP — el sitio entero cae.** R1 ✓ (el planificador ya puso
+    `CartContext.tsx`), R2 ✓ (sin CDN), R3 ✓ (clasificador sin cortar), R4 no aplica (el verify pasó). Raw: un paso
+    (`src/data/guides.ts`) falló con `HTTP 520` del servidor y sin reintento → se saltaron `BARFGuides.tsx` y
+    `App.tsx` (dependían de él) → `App.tsx` quedó como la plantilla: sin AuthProvider/CartProvider ni rutas →
+    "useAuth debe usarse dentro de <AuthProvider>" en el Header y NADA se ve. Además: `AdminLayout.tsx` importaba
+    `RequireRole` por default (no existe) y el verify no lo vio porque sólo compila lo alcanzable desde main.tsx
+    (las páginas sin ruta nunca se revisan). La revisión visual dijo "0 hallazgos · 4.9s" midiendo la pantalla de
+    error (las copias silencian los errores): falso OK. Contrato 50 → 23 (5 lotes cortados a 8192). Estilo: 99
+    hallazgos, 73 reparados de a un archivo (19 llamadas, reescritura completa). Tiempo total 54 min.
+    Arreglo manual dado a Samuel para verlo: App.tsx con providers y todas las rutas + `export default RequireRole`
+    (compilado contra el zip: OK). **Pendiente de diseño en frío (siguiente bloque):** A reintentar 5xx en el
+    Implementer; B un paso fallido no salta App.tsx/archivos de cableado (se escriben sin lo que falta); C el verify
+    compila TODO src/ (no sólo lo alcanzable); D la revisión visual detecta la pantalla de error (hallazgo grave) y
+    nunca reporta "0" sobre un sitio caído; E contrato de a un archivo.
   - **Aclarado (Samuel, 2026-10-16): la respuesta en inglés era correcta** (tenía la interfaz en inglés). Que no
     pudiera arreglar el sitio tras el fallo cae en el pendiente que ya estaba: mejorar la IA de reparación (no la
     generativa). Sin bloque nuevo.
