@@ -63,6 +63,11 @@ async function searchOneKeyword(keyword, { accessKey, fetchImpl, timeoutMs, perP
           // Prefer the human alt text, then the longer description, then the
           // keyword itself so the description column is never empty.
           description: r.alt_description ?? r.description ?? keyword,
+          // 2026-10-15: si la descripción es la palabra buscada, NO describe la
+          // foto (el filtro de objetos no puede fiarse de ella).
+          ...(r.alt_description == null && r.description == null ? { description_fallback: true } : {}),
+          // Color dominante: para que la foto encaje con el estilo, no sólo con el tema.
+          ...(typeof r.color === 'string' && /^#[0-9a-f]{6}$/i.test(r.color) ? { color: r.color } : {}),
           author_name: r.user?.name ?? 'Unknown',
           author_link: withUtmParams(r.user?.links?.html ?? ''),
           download_location: r.links?.download_location ?? '',

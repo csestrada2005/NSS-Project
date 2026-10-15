@@ -13,7 +13,7 @@ import { KIT_PIECES, FIRMA_BY_DIRECTION } from '../src/services/kits/catalog.js'
 const obj = (o) => ({ name: 'x', scene: '', medium: 'tell', photo_query: '', photo_match: [], ...o });
 
 test('la lista de medios es un dato: orden, condiciones, SVG trazado apagado, ilustración no en suiza', () => {
-  assert.deepEqual(MEDIA.map((m) => m.id), ['photo', 'device-frame', 'tell', 'icon', 'svg-trace', 'svg-illustration']);
+  assert.deepEqual(MEDIA.map((m) => m.id), ['photo', 'device-frame', 'product-illustration', 'tell', 'icon', 'svg-trace', 'svg-illustration']);
   assert.equal(MEDIA.find((m) => m.id === 'svg-trace').available, false);
   assert.ok(!mediaFor('minimal-swiss').some((m) => m.id === 'svg-illustration'));
   assert.ok(mediaFor('dark-cinematic').some((m) => m.id === 'svg-illustration'));
@@ -57,11 +57,11 @@ test('el plan decidido llega al constructor y las fotos de objeto quedan en DESI
   const note = objectsNote(resolved, new Map());
   assert.match(note, /barrera \(escena 4\): TELL/);
   assert.match(note, /CONTINUES across scenes/);
-  assert.match(note, /never invent an app interface/);
+  assert.match(note, /never present an invented interface as a screenshot/);
   assert.match(objectPhotosBlock([{ name: 'barrera', photos: [{ url: 'https://x/1', description: 'gate', author_name: 'Ana' }] }]), /\| https:\/\/x\/1 \| gate \| Ana \| OBJETO: barrera \|/);
   const instr = objectPlanInstruction('dark-cinematic', 0);
   assert.match(instr, /device-frame \(NOT available: the client uploaded no screenshots\)/);
-  assert.doesNotMatch(objectPlanInstruction('dark-cinematic', 1), /NOT available/);
+  assert.doesNotMatch(objectPlanInstruction('dark-cinematic', 1), /device-frame \(NOT available/);
 });
 
 test('portada: avisa si es pequeña o vertical (aunque mida más de 1600 px)', () => {

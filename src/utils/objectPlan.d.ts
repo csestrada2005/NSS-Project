@@ -6,14 +6,17 @@ export interface PlannedObject {
   photoQuery: string;
   matchWords: string[];
   persist: boolean;
+  context: 'scene' | 'section';
+  piece: '' | 'notification' | 'scan' | 'payment';
   downgradedFrom?: string;
   reason?: string;
 }
-export interface StockPhoto { url: string; description: string; author_name?: string; author_link?: string; download_location?: string }
+export interface StockPhoto { url: string; description: string; author_name?: string; author_link?: string; download_location?: string; color?: string; description_fallback?: boolean }
 export function parseObjects(raw: unknown): PlannedObject[];
-export function nextMedium(fromId: string, ctx: { direction: string; screenshots: number }): string;
-export function resolveObjects(objects: PlannedObject[], ctx: { direction: string; screenshots: number }): { resolved: PlannedObject[]; searches: PlannedObject[] };
+export interface ObjectCtx { direction: string; screenshots: number; digital?: boolean; features?: string[] }
+export function nextMedium(fromId: string, ctx: ObjectCtx, obj?: Partial<PlannedObject>): string;
+export function resolveObjects(objects: PlannedObject[], ctx: ObjectCtx): { resolved: PlannedObject[]; searches: PlannedObject[] };
 export function matchPhotos<T extends StockPhoto>(images: T[], words: string[], direction: string): T[];
 export function objectPhotosBlock(entries: { name: string; photos: StockPhoto[] }[]): string;
 export function objectsNote(resolved: PlannedObject[], photosByName: Map<string, StockPhoto[]>): string;
-export function objectPlanInstruction(direction: string, screenshots: number): string;
+export function objectPlanInstruction(direction: string, screenshots: number, facts?: { digital: boolean; features: string[] }): string;

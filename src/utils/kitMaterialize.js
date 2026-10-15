@@ -19,6 +19,7 @@ import { extractSpecifiers } from './importGraph.js';
 import { candidatePathsFor } from './resolveModulePath.js';
 import { ESCENA_ALWAYS, ESCENA_WITH_SCREENSHOTS } from '../services/kits/escena.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
+import { parseProductFacts } from './productFacts.js';
 
 /** Huella estable del contenido (fin de línea normalizado). */
 export function kitHash(content) {
@@ -85,6 +86,11 @@ export function offeredKitPieces({ direction, request, catalog, byDirection, des
   if (/\*\*Art direction:\*\*/.test(designMd ?? '')) {
     ESCENA_ALWAYS.forEach((id) => ids.add(id));
     if (clientPhotosWithRole(designMd, 'screenshot').length > 0) ESCENA_WITH_SCREENSHOTS.forEach((id) => ids.add(id));
+    // Película de escenas: siempre en la cinematográfica o si el pedido la describe.
+    if (direction === 'dark-cinematic' || /escenas?|pel[ií]cula|scroll|film|scenes?/i.test(request ?? '')) ids.add('escena/ScrollScenes');
+    // Ilustración de producto: sólo producto digital con funciones nombradas por el cliente.
+    const facts = parseProductFacts(designMd);
+    if (facts.digital && facts.features.length > 0) ids.add('escena/ProductIllustration');
   }
   return catalog.filter((p) => ids.has(p.id));
 }

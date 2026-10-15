@@ -11,7 +11,8 @@ export interface DirectionTheme {
   textWidth: string;
   buttonRadius: string;
   iconButtonRadius: string;
-  photo: { filter: string; duotone: number };
+  photo: { filter: string; duotone: number; mood: 'dark' | 'any' };
+  scrollbar: { width: string; thumb: 'primary' | 'fg'; radius: string };
 }
 export interface DirectionVersion {
   axes: { price: string; tone: string; visitor: string; density: string };
@@ -27,6 +28,8 @@ export interface DirectionVersion {
   mobile?: string;
   signature: string[];
   lint: { shadows: boolean; gradients: boolean; centeredHeadings: boolean; pureBW: boolean };
+  recipes: string[];
+  mediaOrder?: { scene?: string[] };
 }
 export const DIRECTIONS: Record<string, { label: string; versions: Record<string, DirectionVersion> }>;
 export const CURRENT_VERSION: number;
@@ -40,4 +43,4 @@ export const TEXT_NEVER: string[];
 export const TYPE_RULES: string[];
 export const PRECEDENCE: string;
 export const HEADER_H: string;
-export const GLOBAL_LINT: { forbiddenFonts: string[]; emojis: boolean; paletteClasses: boolean; handColors: boolean; headerTop: boolean; divDrawings: 'warn'; photoTreatment: boolean; deviceFrameScreenshots: boolean };
+export const GLOBAL_LINT: { forbiddenFonts: string[]; emojis: boolean; paletteClasses: boolean; handColors: boolean; headerTop: boolean; divDrawings: 'warn'; photoTreatment: boolean; deviceFrameScreenshots: boolean; fakeForms: boolean; sceneFixedLayer: boolean; simulatedData: boolean; illustrationFeatures: boolean };

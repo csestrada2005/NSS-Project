@@ -16,6 +16,7 @@
  */
 
 import { ESCENA_PIECES } from './escena.js';
+import { ESCENA2_PIECES } from './escena2.js';
 
 const HOOK_REDUCED = [
   "import { useEffect, useState } from 'react';",
@@ -471,6 +472,7 @@ export const KIT_PIECES = [
   },
   // Kit "escena" (objetos visuales, 2026-10-15): src/services/kits/escena.js.
   ...ESCENA_PIECES,
+  ...ESCENA2_PIECES,
 ];
 
 /**

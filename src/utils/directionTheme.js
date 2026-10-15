@@ -17,6 +17,7 @@ import {
 } from '../services/design/directions.js';
 import { objectPlanInstruction } from './objectPlan.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
+import { parseProductFacts } from './productFacts.js';
 
 export const THEME_START = '/* design-direction:theme:start */';
 export const THEME_END = '/* design-direction:theme:end */';
@@ -171,6 +172,20 @@ export function pairWeightCount(pair) {
 const stack = (family, kind) => `'${family}', ${kind === 'serif' ? 'ui-serif, Georgia, serif' : kind === 'mono' ? 'ui-monospace, monospace' : 'ui-sans-serif, system-ui, sans-serif'}`;
 const SERIF = /serif|garamond|lora|young/i;
 
+/** Barra de desplazamiento de la dirección. */
+function scrollbarCss(sb) {
+  if (!sb) return [];
+  const thumb = sb.thumb === 'primary' ? 'hsl(var(--brand-primary) / 0.75)' : 'hsl(var(--brand-fg) / 0.35)';
+  const hover = sb.thumb === 'primary' ? 'hsl(var(--brand-primary))' : 'hsl(var(--brand-fg) / 0.55)';
+  return [
+    `html { scrollbar-width: ${parseInt(sb.width, 10) <= 6 ? 'thin' : 'auto'}; scrollbar-color: ${thumb} hsl(var(--brand-bg)); }`,
+    `::-webkit-scrollbar { width: ${sb.width}; height: ${sb.width}; }`,
+    '::-webkit-scrollbar-track { background: hsl(var(--brand-bg)); }',
+    `::-webkit-scrollbar-thumb { background: ${thumb}; border-radius: ${sb.radius}; border: 2px solid hsl(var(--brand-bg)); }`,
+    `::-webkit-scrollbar-thumb:hover { background: ${hover}; }`,
+  ];
+}
+
 /** Bloque `@theme` + base para index.css. */
 export function buildThemeCss(direction, pairIndex, contrast) {
   const { spec, id, version } = direction;
@@ -225,6 +240,8 @@ export function buildThemeCss(direction, pairIndex, contrast) {
     '  :is(h1, h2, h3).uppercase, :is(h1, h2, h3)[class*="uppercase"] { line-height: 0.95; }',
     '  p { max-width: var(--direction-text-width); }',
     '}',
+    // Barra de desplazamiento con el estilo del sitio (Chrome/Edge/Safari y Firefox).
+    ...scrollbarCss(t.scrollbar),
     THEME_END,
   ].filter((l) => l !== '').join('\n');
 }
@@ -420,8 +437,9 @@ export function buildDirectionNote(files) {
     'User overrides the theme understands (under "## User overrides" in DESIGN.md): "- radius: 12px" and "- shadows: off" / "- shadows: on".',
     ...lintRulesForNote(s.lint),
     'Photos: EVERY photo goes through BrandPhoto from @/kits/escena/BrandPhoto (direction treatment); never a bare <img> except logos.',
-    objectPlanInstruction(d.id, clientPhotosWithRole(designMd, 'screenshot').length),
+    objectPlanInstruction(d.id, clientPhotosWithRole(designMd, 'screenshot').length, parseProductFacts(designMd)),
     `Hero: ${s.hero.rule}`,
+    'Hero rules describe a STATIC hero; inside a ScrollScenes film they apply to EACH scene (its own title, its own visual), never as one layer pinned over all scenes.',
     'Composition:', ...s.composition.map((x) => `- ${x}`),
     'Sections:', ...Object.entries(s.sections).map(([k, v]) => `- ${k}: ${v}`),
     'Never in this direction:', ...s.never.map((x) => `- ${x}`),

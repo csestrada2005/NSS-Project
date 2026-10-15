@@ -4,6 +4,7 @@ import { currentDirection, directionFontHrefs, buildThemeFile, cleanIndexCss, TH
 import { buildDirectionOptions, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
+import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 
 /**
  * DesignBriefService — per-project design brief.
@@ -87,6 +88,10 @@ export interface DesignBrief {
   colors_from_description?: boolean;
   /** Idioma del sitio (es/en), para textos que Wyrd escribe sin IA (404). */
   language?: 'es' | 'en';
+  /** El producto es digital (app, web, sistema) según el pedido (ilustración de producto). */
+  digital_product?: boolean;
+  /** Funciones del producto que el PEDIDO nombra (notifications | scan | payments). Nunca agregadas por la IA. */
+  product_features?: string[];
   imagery: string;
   /**
    * 3–4 concrete, photographable English search terms derived from the domain
@@ -182,6 +187,10 @@ export interface PoolImage {
   author_link: string;
   /** Dirección de "download" de Unsplash: se avisa sólo si la foto se usa. */
   download_location?: string;
+  /** Color dominante (Unsplash), para que la foto encaje con el estilo. */
+  color?: string;
+  /** La descripción es la palabra buscada: no describe la foto. */
+  description_fallback?: boolean;
 }
 
 /** The 5 brand CSS variables the brief must define, in order. */
@@ -358,6 +367,10 @@ export class DesignBriefService {
       directions,
       ...(o.energy === 'calm' || o.energy === 'loud' ? { energy: o.energy } : {}),
       background: o.background === 'light' || o.background === 'dark' ? o.background : 'none',
+      digital_product: o.digital_product === true,
+      product_features: Array.isArray(o.product_features)
+        ? [...new Set(o.product_features.filter((f): f is string => typeof f === 'string' && PRODUCT_FEATURES.includes(f)))]
+        : [],
       ...(typeof o.colors_from_description === 'boolean' ? { colors_from_description: o.colors_from_description } : {}),
       imagery,
       imagery_keywords,
@@ -437,6 +450,8 @@ export class DesignBriefService {
       '  "energy": "calm" | "loud",   // the character this business needs (calm: serene, quiet; loud: intense, forceful); both directions must suit it\n' +
       '  "background": "light" | "dark" | "none",   // ONLY what the description explicitly asks for the background ("dark style", "white background"); "none" if it says nothing\n' +
       '  "colors_from_description": boolean,   // true only if the description names brand colors\n' +
+      '  "digital_product": boolean,   // true only if what the business sells/offers is an app, website or software\n' +
+      '  "product_features": [],   // ONLY features the description itself names, from: "notifications", "scan" (QR/scanning), "payments" (paying in the app). Never add one the text does not say\n' +
       '  "directions": [         // EXACTLY 2 DIFFERENT art directions from the list above, best first. They must differ clearly (light vs dark, serif vs sans, square vs rounded, calm vs loud), never two quiet light ones\n' +
       '    { "id": string, "font_pair": 0 | 1, "why": string,  // why: ONE short sentence for the user, in the language of the description, about THIS business (never generic)\n' +
       '      "neutrals": { "bg": "...", "fg": "...", "muted": "..." } }  // HSL neutrals for THIS direction (dark-cinematic: dark bg)\n' +
@@ -493,6 +508,9 @@ export class DesignBriefService {
         return null;
       }
       brief = applyPaletteHints(brief, hints);
+      // Candado (2026-10-15): una función del producto sólo queda si el texto del
+      // pedido la respalda; la IA del brief no puede agregar funciones.
+      brief.product_features = featuresStatedIn(prompt, brief.product_features);
       // Fallback: guarantee at least one search keyword for the image pool.
       if (brief.imagery_keywords.length === 0) {
         brief.imagery_keywords = [this.deriveFallbackKeyword(prompt)];
@@ -528,6 +546,7 @@ export class DesignBriefService {
       `- **Tone of copy:** ${brief.tone}`,
       `- **Design direction:** ${brief.design_direction}`,
       ...(brief.art_direction ? [`- **Art direction:** ${brief.art_direction}`] : []),
+      ...(brief.art_direction ? [productFactsLine({ digital: !!brief.digital_product, features: brief.product_features })] : []),
       ``,
       `## Palette`,
       ``,

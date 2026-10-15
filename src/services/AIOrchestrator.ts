@@ -13,6 +13,8 @@ import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, T
 import { directionTelemetry } from '../utils/directionLint.js';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole } from '../utils/clientPhotos.js';
+import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
+import { parseProductFacts } from '../utils/productFacts.js';
 
 /** Rutas (sin extensión) de las piezas de kit: no se "construyen" como faltantes. */
 const KIT_PATH_BASES = new Set(KIT_PIECES.map((p) => p.path.replace(/\.(tsx?|jsx?)$/, '')));
@@ -629,7 +631,10 @@ export class AIOrchestrator {
     if (!parseArtDirection(designMd)) return modified;
     const out = new Map(modified);
     if (out.has(THEME_FILE)) {
-      console.warn('[Tema] la IA escribió src/theme.css: descartado (se genera desde DESIGN.md)');
+      // El mapa trae TODOS los archivos: sólo es un intento de la IA si cambió algo.
+      if (out.get(THEME_FILE) !== original.get(THEME_FILE)) {
+        console.warn('[Tema] la IA escribió src/theme.css: descartado (se genera desde DESIGN.md)');
+      }
       out.delete(THEME_FILE);
     }
     const css = out.get('src/index.css') ?? original.get('src/index.css');
@@ -665,7 +670,8 @@ export class AIOrchestrator {
     const direction = parseArtDirection(designMd);
     const objects = parseObjects(raw);
     if (!direction || objects.length === 0) return null;
-    const ctx = { direction: direction.id, screenshots: clientPhotosWithRole(designMd, 'screenshot').length };
+    const facts = parseProductFacts(designMd);
+    const ctx = { direction: direction.id, screenshots: clientPhotosWithRole(designMd, 'screenshot').length, digital: facts.digital, features: facts.features };
     const { resolved, searches } = resolveObjects(objects, ctx);
     const photosByName = new Map<string, PoolImage[]>();
     let matched = 0;
@@ -674,7 +680,7 @@ export class AIOrchestrator {
       const found = await platformService.searchImages([o.photoQuery]).catch(() => []);
       const ok = matchPhotos(found, o.matchWords, direction.id);
       if (ok.length > 0) { photosByName.set(o.name, ok); matched++; return; }
-      const to = nextMedium('photo', ctx);
+      const to = nextMedium('photo', ctx, o);
       Object.assign(o, { medium: to, downgradedFrom: 'photo', reason: found.length ? 'ninguna foto correspondía' : 'la búsqueda no trajo fotos' });
     }));
     console.log('[Objetos] plan: ' + resolved.map((o) =>
@@ -1661,7 +1667,13 @@ export class AIOrchestrator {
       // pattern IDs / prefixes). The classifier-requested pattern IDs come from
       // the same catalog the classifier sees (patterns/registry.ts, P4); each
       // Implementer step takes only the ones for its file (T3).
-      patterns = await PatternRetriever.retrieve(input, intent.requiredPatternIds ?? []);
+      // Recetas obligatorias (2026-10-15): de la dirección y de las secciones que
+      // nombra el pedido; el clasificador sólo agrega, nunca quita.
+      const required = requiredRecipes({ request: input, designMd: files.get('DESIGN.md') });
+      const fromClassifier = (intent.requiredPatternIds ?? []).filter((id) => !required.ids.includes(id));
+      console.log(`[Recetas] obligatorias: ${required.ids.map((id) => `${id} (${required.reasons[id]})`).join(', ') || '—'}` +
+        ` · el clasificador añadió: ${fromClassifier.join(', ') || '—'}`);
+      patterns = await PatternRetriever.retrieve(input, mergeRecipes(required.ids, intent.requiredPatternIds));
       if (patterns.blocks.length === 0) {
         console.warn('[AIOrchestrator] PatternRetriever returned no patterns');
       }
@@ -1828,6 +1840,28 @@ export class AIOrchestrator {
     // Fusible del plan sin tope (2026-10-12): la respuesta del Architect se
     // cortó por largo y sólo quedaron los pasos completos. Se calcula DESPUÉS
     // del guard porque su reintento puede haber sustituido el plan entero.
+    // Formularios que de verdad guardan (F-A, 2026-10-15): el pedido nombra un
+    // formulario y el plan no escribe migración → UN reintento con esa nota.
+    // Sólo al construir el sitio, o al CREAR algo en un proyecto aún sin base
+    // (no en "cambia el texto de contacto").
+    const createsWithoutDb = /\b(agrega|añade|crea|pon|incluye|add|create|include)\b/i.test(input) &&
+      ![...files.keys()].some((p) => p.startsWith('supabase/migrations/'));
+    const formsNote = isInitialBuild || createsWithoutDb ? formsWithoutStorage(input, steps) : null;
+    if (formsNote && !signal?.aborted) {
+      console.warn('[Recetas] el pedido tiene formulario y el plan no guarda nada: un reintento del plan');
+      const replan = await Architect.plan(
+        input, memoryFormatted, intent, designContext, blueprint, importedByBlock, isInitialBuild, signal, formsNote, migrationNote
+      );
+      if (signal?.aborted) {
+        return await this.finalizeCancelled({ input, intent, writtenPaths: [], projectId, creditUserId, startTime });
+      }
+      if (replan.steps.length > 0 && missingRequiredPaths(replan.steps).length === 0) {
+        ({ steps, truncated, deletionTargets } = replan);
+        plannedObjects = replan.objects ?? plannedObjects;
+      }
+      console.log(`[Recetas] formulario tras el reintento: ${formsWithoutStorage(input, steps) ? 'SIGUE sin guardar' : 'con migración'}`);
+    }
+
     const truncatedMark = planTruncatedTelemetry(truncated, steps.length);
 
     // El plan final (post-trim, post-guard) se notifica a la UI antes de ejecutar; punto de anclaje del gate.

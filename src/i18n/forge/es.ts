@@ -853,7 +853,7 @@ export const es: Record<ForgeKey, string> = {
   'favicon.uploading': 'Subiendo…',
   'favicon.reset': 'Volver al automático',
   'favicon.failed': 'No se pudo cambiar el ícono: {message}',
-  'newProject.step3.title': 'Tu negocio y color',
+  'newProject.step3.title': 'Tu negocio',
   'newProject.price': 'Precio',
   'newProject.price.accessible': 'Accesible',
   'newProject.price.premium': 'Premium',

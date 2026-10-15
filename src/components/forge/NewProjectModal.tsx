@@ -54,11 +54,8 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   const [price, setPrice] = useState<(typeof PRICES)[number] | null>(null);
   const [visitor, setVisitor] = useState<(typeof VISITORS)[number] | null>(null);
   const [hasMaterial, setHasMaterial] = useState<boolean | null>(null);
-  // Colores de marca SÓLO si el usuario dice que ya los tiene (2026-10-15).
-  const [hasBrandColors, setHasBrandColors] = useState<boolean | null>(null);
-  const [primaryHex, setPrimaryHex] = useState('#e63950');
-  const [accentEnabled, setAccentEnabled] = useState(false);
-  const [accentHex, setAccentHex] = useState('#18181b');
+  // Sin pregunta de colores (Samuel, 2026-10-15): salen del pedido y, si no,
+  // de la base de paletas para el giro.
   // Paletas de la base para el giro: no se enseñan; la primera es el último
   // recurso si ni el usuario ni el pedido dan colores.
   const [suggestedPalettes, setSuggestedPalettes] = useState<SuggestedPalette[]>([]);
@@ -127,8 +124,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
       if (insertError || !data) throw insertError ?? new Error(t('newProject.createFailed'));
 
       const fallback = suggestedPalettes[0];
-      const primaryHsl = hasBrandColors ? hexToHslString(primaryHex) : null;
-      const accentHsl = hasBrandColors && accentEnabled ? hexToHslString(accentHex) : null;
       const designHints: DesignHints = {
         ...(price || visitor || hasMaterial !== null
           ? { positioning: {
@@ -137,8 +132,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
               ...(hasMaterial !== null ? { hasMaterial } : {}),
             } }
           : {}),
-        ...(primaryHsl ? { pinnedPrimaryHsl: primaryHsl } : {}),
-        ...(accentHsl ? { pinnedAccentHsl: accentHsl } : {}),
         ...(fallback ? { fallbackPalette: toPinnedPalette(fallback.colors) } : {}),
       };
 
@@ -274,55 +267,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
                   </button>
                 ))}
               </div>
-            </div>
-
-            {/* Colores (2026-10-15, check de Parkeame): sin paleta preseleccionada.
-                Sólo si la marca YA tiene colores; si no, salen del pedido y, si
-                tampoco, de la base de paletas para el giro (sin preguntar). */}
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-foreground">
-                {t('newProject.brandColors')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {([true, false] as const).map((v) => (
-                  <button key={String(v)} type="button" className={pillClass(hasBrandColors === v)} onClick={() => setHasBrandColors(hasBrandColors === v ? null : v)}>
-                    {t(v ? 'newProject.material.yes' : 'newProject.brandColors.no')}
-                  </button>
-                ))}
-              </div>
-              {hasBrandColors !== true && (
-                <span className="text-xs text-muted-foreground">{t('newProject.brandColorsHint')}</span>
-              )}
-              {hasBrandColors === true && (
-                <div className="flex flex-col gap-3 p-3 rounded-lg border border-border bg-background/60">
-                  {[
-                    { key: 'primary', value: primaryHex, set: setPrimaryHex, label: 'newProject.primaryColor' as ForgeKey },
-                    ...(accentEnabled ? [{ key: 'accent', value: accentHex, set: setAccentHex, label: 'newProject.accentColor' as ForgeKey }] : []),
-                  ].map(({ key, value, set, label }) => (
-                    <label key={key} className="flex items-center gap-3 text-xs text-foreground">
-                      <input
-                        type="color"
-                        value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'}
-                        onChange={(e) => set(e.target.value)}
-                        className="w-9 h-9 rounded-md border border-border bg-transparent cursor-pointer"
-                        aria-label={t(label)}
-                      />
-                      <span className="w-28">{t(label)}</span>
-                      <input
-                        type="text"
-                        value={value}
-                        onChange={(e) => set(e.target.value)}
-                        className="flex-grow rounded-md border border-border bg-background px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                      />
-                    </label>
-                  ))}
-                  {!accentEnabled && (
-                    <button type="button" onClick={() => setAccentEnabled(true)} className="self-start text-xs text-primary hover:underline">
-                      {t('newProject.addAccent')}
-                    </button>
-                  )}
-                </div>
-              )}
             </div>
 
             {error && <p className="text-destructive text-sm">{error}</p>}

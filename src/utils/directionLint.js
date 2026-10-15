@@ -13,6 +13,10 @@
 import { GLOBAL_LINT } from '../services/design/directions.js';
 import { parseArtDirection } from './directionTheme.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
+import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
+
+// Datos que parecen reales dentro de una ilustración o un aviso: tarjeta, montos exactos.
+const SIMULATED_RE = /(?:···|\.{3}|\*{2,}|•{2,})\s?\d{4}|\b\d{4}\s\d{4}\b|[$€£]\s?\d+(?:[.,]\d{2})?|\b\d+[.,]\d{2}\s?(?:MXN|USD|EUR|COP|ARS)\b/;
 
 const CODE_RE = /\.(tsx|jsx|ts|js)$/;
 // main.tsx: la pantalla de error de la plantilla de Wyrd, no código del sitio.
@@ -148,6 +152,7 @@ export function lintFiles(files, opts = {}) {
   if (!d) return { direction: null, violations: [] };
   const rules = d.spec.lint;
   const screenshots = new Set(clientPhotosWithRole(files.get('DESIGN.md') ?? '', 'screenshot').map((p) => p.url));
+  const product = parseProductFacts(files.get('DESIGN.md') ?? '');
   const only = opts.onlyPaths ? new Set(opts.onlyPaths) : null;
   const v = [];
   const add = (rule, path, src, index, text, extra = {}) =>
@@ -182,6 +187,15 @@ export function lintFiles(files, opts = {}) {
     }
     if (isHeaderFile(path) && GLOBAL_LINT.headerTop && !/--header-h/.test(src)) {
       add('header-height', path, src, 0, 'Header without h-[var(--header-h)]');
+    }
+
+    // Formulario que finge enviar: un <form> que pide datos de contacto (correo,
+    // teléfono o mensaje) y no los guarda en ningún lado. Un buscador o un
+    // filtro no piden correo: no cuentan.
+    if (GLOBAL_LINT.fakeForms && /\bonSubmit=/.test(src) &&
+        /type=["']email["']|type=["']tel["']|<textarea\b|name=["'](email|correo|phone|telefono|message|mensaje)["']/.test(src) &&
+        !/\bsupabase\b|fetch\(|functions\.invoke|\.insert\(|\.rpc\(|action=["'](https?|mailto):/.test(src)) {
+      add('fake-form', path, src, src.search(/\bonSubmit=/), 'form that collects contact data and saves nothing');
     }
 
     let drawn = 0;
@@ -242,6 +256,23 @@ export function lintFiles(files, opts = {}) {
         const url = srcLit?.[1] ?? srcLit?.[2] ?? srcLit?.[3];
         if (url && !screenshots.has(url)) add('device-frame-src', path, src, tag.start, url);
         if (!tag.selfClosing && innerText(src, tag).trim()) add('device-frame-src', path, src, tag.start, 'DeviceFrame with children');
+      }
+      // Escenas: viven dentro de su sección (sticky), nunca en una capa fija que tapa lo que sigue.
+      if (GLOBAL_LINT.sceneFixedLayer && isHeroFile(path) && b.includes('fixed') && (b.includes('inset-0') || b.includes('inset-x-0'))) {
+        add('scene-fixed', path, src, tag.start, 'fixed full-screen layer in the hero');
+      }
+      // Ilustración de producto y avisos: estilizados, sin datos que parezcan reales.
+      if (GLOBAL_LINT.simulatedData && (tag.name === 'ProductIllustration' || tag.name === 'Notice')) {
+        const m = SIMULATED_RE.exec(tag.attrs + ' ' + innerText(src, tag));
+        if (m) add('simulated-data', path, src, tag.start, m[0]);
+      }
+      // Sólo funciones que el cliente nombró, y sólo si el producto es digital.
+      if (GLOBAL_LINT.illustrationFeatures && tag.name === 'ProductIllustration') {
+        const piece = /\bpiece=["']([a-z]+)["']/.exec(tag.attrs)?.[1];
+        const need = piece ? ILLUSTRATION_FEATURE[piece] : null;
+        if (!product.digital || (need && !product.features.includes(need))) {
+          add('illustration-feature', path, src, tag.start, `piece=${piece ?? '?'} · cliente: ${product.digital ? product.features.join(', ') || 'sin funciones' : 'no es producto digital'}`);
+        }
       }
       // Cajitas: div vacío con ancho y alto fijos y color (sólo aviso).
       if (tag.name === 'div' && (tag.selfClosing || !innerText(src, tag).trim()) &&
@@ -316,6 +347,10 @@ export function lintRepairMessage(v) {
     'hand-color': 'Hard-coded color: use hsl(var(--brand-*)) tokens; brand colors live in DESIGN.md.',
     'header-top': 'Elements at the top of the first section must clear the fixed nav: use top-[var(--header-h)] or top-[calc(var(--header-h)+1rem)].',
     'header-height': 'The site header must use h-[var(--header-h)] so the rest of the page can clear it.',
+    'simulated-data': 'Illustrations and notices are STYLIZED: remove realistic data (card digits, exact amounts, names); use a short generic line instead.',
+    'illustration-feature': 'This ProductIllustration shows a feature the client did not state (or the product is not digital): remove it or tell the moment with typography / a Notice.',
+    'fake-form': 'This form only pretends to send: insert the data into its table with supabase (the migration of this request) and show the real result; never setTimeout.',
+    'scene-fixed': 'Scenes live INSIDE their section (ScrollScenes / position sticky), never in a position:fixed full-screen layer that covers the rest of the page after the hero.',
     'photo-treatment': 'Every photo goes through BrandPhoto from @/kits/escena/BrandPhoto (the art direction treatment): replace this <img> (keep src and alt).',
     'device-frame-src': 'DeviceFrame only shows a REAL screenshot the client uploaded (role "screenshot" in DESIGN.md) and has no children: if there is none, replace it with a Notice or big typography (tell it without showing it).',
   };

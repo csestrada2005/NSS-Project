@@ -858,7 +858,7 @@ export const en = {
   'favicon.uploading': 'Uploading…',
   'favicon.reset': 'Back to automatic',
   'favicon.failed': 'Could not change the icon: {message}',
-  'newProject.step3.title': 'Your business and color',
+  'newProject.step3.title': 'Your business',
   'newProject.price': 'Price',
   'newProject.price.accessible': 'Accessible',
   'newProject.price.premium': 'Premium',

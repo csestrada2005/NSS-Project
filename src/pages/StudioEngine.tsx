@@ -969,7 +969,8 @@ export function StudioEngine() {
   const lastOwlStep = useRef(0);
   useEffect(() => {
     const step = generationProgress?.step ?? 0;
-    if (step > lastOwlStep.current) genOwlRef.current?.pulse('step');
+    // Cada paso: giro + destello (Samuel, 2026-10-15). Si aún celebra, no se reinicia.
+    if (step > lastOwlStep.current) celebrateOwl(1200);
     lastOwlStep.current = step;
     // Hito: todos los pasos escritos (empieza la verificación).
     if (generationProgress && generationProgress.step === generationProgress.total) celebrateOwl(1200);

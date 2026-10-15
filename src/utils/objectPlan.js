@@ -11,6 +11,8 @@
  *  - en orgánica se descartan fotos DE BANCO con personas (las del cliente no).
  */
 import { MEDIA, mediaFor, MAX_OBJECT_SEARCHES, PHOTOS_PER_OBJECT, NEVER_MEDIUM } from '../services/design/media.js';
+import { DIRECTIONS, CURRENT_VERSION } from '../services/design/directions.js';
+import { ILLUSTRATION_FEATURE } from './productFacts.js';
 
 const MAX_OBJECTS = 12;
 const PEOPLE_RE = /\b(person|people|man|men|woman|women|girl|boy|child|kid|smil\w*|portrait|face|crowd|couple)\b/i;
@@ -26,24 +28,40 @@ export function parseObjects(raw) {
     photoQuery: str(o?.photo_query, 60),
     matchWords: Array.isArray(o?.photo_match) ? o.photo_match.map((w) => str(w, 30).toLowerCase()).filter(Boolean).slice(0, 5) : [],
     persist: o?.persist === true,
+    // 2026-10-15: dentro de una película de escenas o en una sección normal.
+    context: o?.context === 'scene' ? 'scene' : 'section',
+    // Para ilustración de producto: qué pieza (notification | scan | payment).
+    piece: ['notification', 'scan', 'payment'].includes(o?.piece) ? o.piece : '',
   })).filter((o) => o.name);
 }
 
-/** ¿Se puede usar este medio aquí? */
-function allowed(mediumId, ctx) {
-  const m = mediaFor(ctx.direction).find((x) => x.id === mediumId);
+/** ¿Se puede usar este medio para este objeto? */
+function allowed(mediumId, ctx, obj = {}) {
+  const m = mediaFor(ctx.direction, obj.context).find((x) => x.id === mediumId);
   if (!m) return false;
   if (m.needs === 'screenshots' && !(ctx.screenshots > 0)) return false;
+  if (m.needs === 'digital-product') {
+    // Sólo producto digital según el brief y sólo funciones que el cliente nombró.
+    if (!ctx.digital) return false;
+    const need = ILLUSTRATION_FEATURE[obj.piece];
+    if (!need || !(ctx.features ?? []).includes(need)) return false;
+  }
   return true;
 }
 
-/** Siguiente medio permitido después de `fromId` (por prioridad). */
-export function nextMedium(fromId, ctx) {
-  const from = MEDIA.find((m) => m.id === fromId)?.priority ?? 0;
-  return mediaFor(ctx.direction).find((m) => m.priority > from && allowed(m.id, ctx) && m.id !== 'photo')?.id ?? 'tell';
+/** Siguiente medio permitido después de `fromId`, en el orden de la dirección para ese contexto. */
+export function nextMedium(fromId, ctx, obj = {}) {
+  const list = mediaFor(ctx.direction, obj.context);
+  const from = list.findIndex((m) => m.id === fromId);
+  return list.slice(from + 1).find((m) => m.id !== 'photo' && allowed(m.id, ctx, obj))?.id ?? 'tell';
 }
 
-const REASONS = { 'device-frame': 'sin capturas del cliente', photo: 'sin búsqueda de foto', other: 'no aplica en esta dirección' };
+const REASONS = {
+  'device-frame': 'sin capturas del cliente',
+  'product-illustration': 'no es producto digital o el cliente no nombró esa función',
+  photo: 'sin búsqueda de foto',
+  other: 'no aplica en esta dirección',
+};
 
 /**
  * Valida el medio de cada objeto. Las fotos piden búsqueda (hasta el tope);
@@ -58,24 +76,45 @@ export function resolveObjects(objects, ctx) {
     let reason = null;
     if (medium === 'photo' && (!o.photoQuery || o.matchWords.length === 0)) reason = REASONS.photo;
     else if (medium === 'photo' && searches >= MAX_OBJECT_SEARCHES) reason = `tope de ${MAX_OBJECT_SEARCHES} búsquedas`;
-    else if (!allowed(medium, ctx)) reason = REASONS[medium] ?? REASONS.other;
+    else if (!allowed(medium, ctx, o)) reason = REASONS[medium] ?? REASONS.other;
     if (reason) {
-      const to = nextMedium(medium, ctx);
+      const to = nextMedium(medium, ctx, o);
       resolved.push({ ...o, medium: to, downgradedFrom: medium, reason });
       continue;
     }
     if (medium === 'photo') searches++;
     resolved.push({ ...o, medium });
   }
+  // Un solo lenguaje visual por película: si una escena usa ilustración de
+  // producto, las fotos de banco de las escenas bajan de medio.
+  if (resolved.some((o) => o.context === 'scene' && o.medium === 'product-illustration')) {
+    for (const o of resolved) {
+      if (o.context === 'scene' && o.medium === 'photo') {
+        Object.assign(o, { medium: nextMedium('photo', ctx, o), downgradedFrom: 'photo', reason: 'un solo lenguaje visual en la película' });
+      }
+    }
+  }
   return { resolved, searches: resolved.filter((o) => o.medium === 'photo') };
 }
 
-/** Fotos de banco que su descripción confirma como el objeto. */
+const luminanceOfHex = (hex) => {
+  const n = parseInt(String(hex).slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+};
+
+/**
+ * Fotos de banco que su descripción confirma como el objeto y que encajan con
+ * el ánimo de la dirección (cinematográfica: color dominante oscuro). Una
+ * descripción que sólo repite la palabra buscada no confirma nada.
+ */
 export function matchPhotos(images, words, direction) {
   const ws = words.map((w) => w.toLowerCase());
+  const mood = DIRECTIONS[direction]?.versions[CURRENT_VERSION]?.theme.photo?.mood ?? 'any';
   return (images ?? []).filter((img) => {
     const d = String(img?.description ?? '').toLowerCase();
-    if (!d) return false;
+    if (!d || img?.description_fallback) return false;
+    if (mood === 'dark' && img?.color && luminanceOfHex(img.color) > 0.12) return false;
     if (direction === 'soft-organic' && PEOPLE_RE.test(d)) return false;
     return ws.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(d));
   }).slice(0, PHOTOS_PER_OBJECT);
@@ -107,13 +146,23 @@ export function objectsNote(resolved, photosByName) {
 }
 
 /** Instrucción para el planificador (va en las reglas de la dirección). */
-export function objectPlanInstruction(direction, screenshots) {
-  const list = mediaFor(direction)
-    .map((m) => `${m.priority}. ${m.id}${m.needs === 'screenshots' && !screenshots ? ' (NOT available: the client uploaded no screenshots)' : ''}: ${m.rule}`);
+export function objectPlanInstruction(direction, screenshots, facts = { digital: false, features: [] }) {
+  const pieces = Object.entries(ILLUSTRATION_FEATURE).filter(([, f]) => (facts.features ?? []).includes(f)).map(([piece]) => piece);
+  const availability = (m) => {
+    if (m.needs === 'screenshots' && !screenshots) return ' (NOT available: the client uploaded no screenshots)';
+    if (m.needs === 'digital-product') {
+      if (!facts.digital) return ' (NOT available: the product is not digital)';
+      return pieces.length ? ` (allowed pieces: ${pieces.join(', ')} — only these, the client stated them)` : ' (NOT available: the client stated no product features)';
+    }
+    return '';
+  };
+  const list = mediaFor(direction).map((m) => `${m.priority}. ${m.id}${availability(m)}: ${m.rule}`);
+  const sceneOrder = DIRECTIONS[direction]?.versions[CURRENT_VERSION]?.mediaOrder?.scene;
+  if (sceneOrder) list.push(`Inside SCENES this direction prefers: ${sceneOrder.join(' > ')}. One visual language per film: never mix stock photos with product illustrations in the same film.`);
   return [
     'OBJECT PLAN (planner): before writing scenes, decide HOW each concrete object you will show is shown. Add to your JSON',
-    '"objects": [{ "name": "parking barrier", "scene": "hero scene 4", "medium": "<id>", "photo_query": "parking gate barrier", "photo_match": ["barrier", "gate"], "persist": false }]',
-    '(photo_query and photo_match only for "photo": English search terms and 2-3 words that MUST appear in a matching photo description; persist = the same object continues across scenes). Media, in order of preference:',
+    '"objects": [{ "name": "parking barrier", "scene": "hero scene 4", "context": "scene" | "section", "medium": "<id>", "piece": "notification" | "scan" | "payment", "photo_query": "parking gate barrier", "photo_match": ["barrier", "gate"], "persist": false }]',
+    '(context "scene" = inside a scroll film of scenes; piece only for product-illustration; photo_query and photo_match only for "photo": English search terms and 2-3 words that MUST appear in a matching photo description; persist = the same object continues across scenes). Media, in order of preference (inside scenes this direction may prefer another order, below):',
     ...list,
     NEVER_MEDIUM,
   ].join('\n');

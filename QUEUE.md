@@ -411,6 +411,39 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     veces sale "ninguna foto correspondía" (si es la mayoría, usar etiquetas de la API o más resultados).
     **STOP:** interfaz inventada; marco sin capturas que no baja de medio; más de 4 búsquedas; el planificador
     deja de devolver `steps` válidos.
+  - **Check conjunto en Parkeame `c3eb58e4` (2026-10-15).** OK: C3, C4, C5, C7 (publicado = preview), D1, D2,
+    D3, D4, E1, E2, E4, G1, G2, G3, G4, G6 (13,3 min vs 17,7), B5. STOP: (1) GRAVE — lista de espera y contacto
+    FALSOS (sin migraciones, `db: no`): el clasificador no pidió `nebu-public-form-safe` esta vez; (2) escenas en
+    capa `fixed` que tapan la sección siguiente; (3) aviso falso `[Tema] la IA escribió src/theme.css`. Análisis
+    con Samuel (la corrida e887443b gustó más): mi regla de portada fijó "PARKEAME" sobre todas las escenas; la
+    regla "nada inventado" quitó el teléfono/QR/pago dibujados; la foto de banco (estudio blanco) no encajaba con
+    el estilo; la mecánica de scroll quedó a la suerte (tampoco llegó `high-fidelity-motion-system`).
+  - **Arreglos del check HECHOS (2026-10-15), SIN check.** (a) RECETAS OBLIGATORIAS (`src/utils/requiredRecipes.js`):
+    cada dirección las declara en el catálogo (`recipes`; cinematográfica: high-fidelity-motion-system,
+    scroll-reveal-interaction, framer-motion-hero-entrance) y cada tipo de sección que nombra el pedido
+    (formulario → nebu-public-form-safe + rhf-zod-validation); el clasificador sólo AGREGA. Prueba de VARIANZA (3
+    corridas del clasificador → mismas obligatorias). F-A: formulario sin migración → un reintento del plan (sólo
+    al construir o al crear algo en un proyecto sin base). (b) Kit `ScrollScenes` (sticky dentro de su sección,
+    scroll real, título por escena, saltar, apiladas en móvil/reducir movimiento; nunca `fixed`). (c) Medio nuevo
+    "ilustración de producto" + kit `ProductIllustration` (notificación / marco de escaneo / pago, estilizadas,
+    barras en vez de datos): sólo si el brief dice producto digital y sólo con funciones que el PEDIDO respalda
+    (palabras: QR/escanear, pagar, notificación; `featuresStatedIn`). DeviceFrame sigue aceptando sólo `src`.
+    (d) Orden de medios por dirección y contexto (`mediaOrder.scene` en cinematográfica: captura real >
+    ilustración > contar > ícono > foto); un solo lenguaje visual por película. (e) Fotos: color dominante de
+    Unsplash (cinematográfica sólo oscuras) y descripción de relleno = no confirma. (f) Regla de portada para
+    películas (cada escena su título). (g) Revisor: `fake-form`, `scene-fixed`, `simulated-data`,
+    `illustration-feature`. (h) Aviso de [Tema] sólo si cambió; sin "¿tu marca ya tiene colores?"; búho gira con
+    cada paso; barra de desplazamiento por dirección (catálogo `scrollbar`). 404 de Wyrd con radio del tema.
+    **Mundos (pedido 1, proyecto NUEVO):** I1 consola `[Recetas] obligatorias: high-fidelity-motion-system
+    (dirección dark-cinematic) … nebu-public-form-safe (sección form)` · I2 plan con migraciones, `creando la base
+    de datos`, enviar la lista de espera guarda una fila (H1) · I3 hero con `escena/ScrollScenes` copiada, cada
+    escena con su título, al terminar la película la página sigue sin capas encima (H2) · I4 DESIGN.md
+    `Digital product: yes · Product features: notifications, scan, payments`; ilustraciones de esas tres y ninguna
+    otra · I5 ninguna foto de banco dentro de la película; sin "···4521" ni montos exactos · I6 `[lint]` sin
+    fake-form / scene-fixed / simulated-data al final · H3 sin aviso falso de [Tema] · H4 paso 3 sin colores ·
+    H5 búho gira con cada paso · H6 barra de desplazamiento verde, pastilla, 8 px. **STOP:** ilustración de una
+    función no nombrada; capa fixed; formulario falso; plan sin migración tras el reintento; la película no
+    avanza con el scroll de la página.
   - **Bloque con navegador (O-A, después):** medir la página pintada (textos encimados, p. ej. el titular sobre el
     teléfono), A3 publicado = vista previa y el contraste real ya pintado. Misma infraestructura.
   - **Logo (L-A, después):** subir el logo → sacar sus colores en el navegador + usarlo en menú, pie y favicon.

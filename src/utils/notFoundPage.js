@@ -34,7 +34,7 @@ const NotFound = () => {
       <p className="mt-4 max-w-md text-[hsl(var(--brand-muted))]">${t.body}</p>
       <Link
         to="/"
-        className="mt-8 inline-block rounded-lg px-6 py-3 font-medium bg-[hsl(var(--brand-primary))] text-[hsl(var(--brand-on-primary))] transition-opacity hover:opacity-90"
+        className="mt-8 inline-block rounded-[var(--radius-button)] px-6 py-3 font-medium bg-[hsl(var(--brand-primary))] text-[hsl(var(--brand-on-primary))] transition-opacity hover:opacity-90"
       >
         ${t.back}
       </Link>

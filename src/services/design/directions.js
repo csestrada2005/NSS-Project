@@ -86,7 +86,9 @@ export const DIRECTIONS = {
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '0px', iconButtonRadius: '9999px',
           // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
-          photo: { filter: 'brightness(0.82) saturate(0.85) contrast(1.05)', duotone: 0 },
+          photo: { filter: 'brightness(0.82) saturate(0.85) contrast(1.05)', duotone: 0, mood: 'any' },
+          // Barra de desplazamiento del sitio (2026-10-15): ancho, color y forma de la dirección.
+          scrollbar: { width: '8px', thumb: 'fg', radius: '0px' },
         },
         hero: {
           layout: 'bottom-left-shifted',
@@ -111,6 +113,8 @@ export const DIRECTIONS = {
         signature: ['firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: false, gradients: true, centeredHeadings: false, pureBW: true },
+        // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
+        recipes: ['framer-motion-hero-entrance', 'scroll-reveal-interaction'],
       },
     },
   },
@@ -131,11 +135,13 @@ export const DIRECTIONS = {
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '9999px', iconButtonRadius: '9999px',
           // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
-          photo: { filter: 'brightness(0.72) saturate(0.9) contrast(1.1)', duotone: 0 },
+          photo: { filter: 'brightness(0.72) saturate(0.9) contrast(1.1)', duotone: 0, mood: 'dark' },
+          // Barra de desplazamiento del sitio (2026-10-15): ancho, color y forma de la dirección.
+          scrollbar: { width: '8px', thumb: 'primary', radius: '9999px' },
         },
         hero: {
           layout: 'center-scene',
-          rule: 'Full-screen dark scene: the product (or the core idea) glows at the CENTER, the headline sits low and centered under it, revealed by mask; floating glass nav on top; pill CTA with glow. Nothing overlaps the fixed nav. Skippable intro only on the home page.',
+          rule: 'Full-screen dark scene: the product (or the core idea) glows at the CENTER, the headline sits low and centered under it, revealed by mask; floating glass nav on top; pill CTA with glow. Nothing overlaps the fixed nav. Skippable intro only on the home page. If the hero is a SEQUENCE of scenes, use ScrollScenes: each scene carries its own title under its own visual; never one headline pinned over every scene.',
         },
         composition: [
           'Desktop only: the hero may advance in 3-5 scroll scenes (with a skip button).',
@@ -158,6 +164,10 @@ export const DIRECTIONS = {
         signature: ['firma/Intro', 'firma/Cursor', 'firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: true, gradients: true, centeredHeadings: true, pureBW: false },
+        // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
+        recipes: ['high-fidelity-motion-system', 'scroll-reveal-interaction', 'framer-motion-hero-entrance'],
+        // Orden de medios DENTRO de escenas (película de producto): ilustración antes que foto de banco.
+        mediaOrder: { scene: ['device-frame', 'product-illustration', 'tell', 'icon', 'photo', 'svg-illustration'] },
       },
     },
   },
@@ -178,7 +188,9 @@ export const DIRECTIONS = {
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '9999px', iconButtonRadius: '9999px',
           // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
-          photo: { filter: 'saturate(1.05) sepia(0.08)', duotone: 0 },
+          photo: { filter: 'saturate(1.05) sepia(0.08)', duotone: 0, mood: 'any' },
+          // Barra de desplazamiento del sitio (2026-10-15): ancho, color y forma de la dirección.
+          scrollbar: { width: '10px', thumb: 'primary', radius: '9999px' },
         },
         hero: {
           layout: 'split-soft-media',
@@ -203,6 +215,8 @@ export const DIRECTIONS = {
         signature: ['firma/Cursor', 'firma/Grain', 'firma/MonoLabel'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: true, gradients: true, centeredHeadings: true, pureBW: true },
+        // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
+        recipes: ['scroll-reveal-interaction'],
       },
     },
   },
@@ -224,7 +238,9 @@ export const DIRECTIONS = {
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '0px', iconButtonRadius: '0px',
           // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
-          photo: { filter: 'grayscale(1) contrast(1.15)', duotone: 0.85 },
+          photo: { filter: 'grayscale(1) contrast(1.15)', duotone: 0.85, mood: 'any' },
+          // Barra de desplazamiento del sitio (2026-10-15): ancho, color y forma de la dirección.
+          scrollbar: { width: '12px', thumb: 'fg', radius: '0px' },
         },
         hero: {
           layout: 'color-block-uppercase',
@@ -249,6 +265,8 @@ export const DIRECTIONS = {
         signature: ['firma/GiantHeadline', 'firma/MonoLabel', 'firma/Cursor'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: false, gradients: false, centeredHeadings: true, pureBW: true },
+        // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
+        recipes: ['scroll-reveal-interaction'],
       },
     },
   },
@@ -269,7 +287,9 @@ export const DIRECTIONS = {
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '2px', iconButtonRadius: '9999px',
           // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
-          photo: { filter: 'none', duotone: 0 },
+          photo: { filter: 'none', duotone: 0, mood: 'any' },
+          // Barra de desplazamiento del sitio (2026-10-15): ancho, color y forma de la dirección.
+          scrollbar: { width: '6px', thumb: 'fg', radius: '0px' },
         },
         hero: {
           layout: 'grid-data',
@@ -294,6 +314,8 @@ export const DIRECTIONS = {
         signature: ['firma/MonoLabel', 'firma/GiantHeadline'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: false, gradients: false, centeredHeadings: false, pureBW: true },
+        // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
+        recipes: [],
       },
     },
   },
@@ -318,6 +340,12 @@ export const GLOBAL_LINT = {
   // Objetos visuales (2026-10-15): toda foto con BrandPhoto; DeviceFrame sólo con capturas del cliente.
   photoTreatment: true,
   deviceFrameScreenshots: true,
+  // 2026-10-15 (check de Parkeame c3eb58e4): formularios que fingen enviar y escenas en capa fija.
+  fakeForms: true,
+  sceneFixedLayer: true,
+  // Ilustración de producto: estilizada (sin datos que parezcan reales) y sólo con funciones del cliente.
+  simulatedData: true,
+  illustrationFeatures: true,
 };
 
 /**
