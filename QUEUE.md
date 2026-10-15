@@ -146,8 +146,11 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
   `signInWithPassword` y ningún `resetPasswordForEmail`, pide a la IA el enlace, `src/pages/ResetPassword.tsx` y la
   ruta (un intento). Fisio Norte 9ff6c2da no la tiene (LoginForm.tsx:39). Mundo P1 — APLAZADO por Samuel a la
   próxima generación completa con panel: `nebu-password-recovery` en `[PatternRetriever] direct:` y el sitio con enlace + /reset-password.
-- **BLOQUE DE MEJORA antes del CRM (Samuel, 2026-10-16): tiempos y calidad de la generación.** Va al final de los
-  testing y ANTES del rediseño del CRM. Raw Paw `2f991e80` tardó 54 min (`[Timing]` architect 139 s · implement
+- **BLOQUE DE TIEMPO Y CALIDAD (Samuel, 2026-10-16): va INMEDIATAMENTE después de A–F, antes que cualquier otra
+  cosa de la cola** (cambió: ya no "antes del CRM"). PRIMER punto: config de Tailwind restringida por dirección
+  (colores sólo de tokens, sin gray-*/blue-*; boxShadow vacío donde la dirección lo prohíbe; la escala de
+  borderRadius de la dirección) → las clases prohibidas no hacen nada y su reparación es quitar la clase, sin IA ni
+  reescribir el archivo (error imposible por construcción, como DeviceFrame). Raw Paw `2f991e80` tardó 54 min (`[Timing]` architect 139 s · implement
   1771 s · save 1327 s). Palancas medidas: (1) pasos del Implementer en paralelo cuando no dependen entre sí (hoy 49
   en fila); (2) reparaciones que EDITAN el punto (buscar/reemplazar) en vez de reescribir el archivo entero (una
   reparación de 1 hallazgo costó 5075 tokens de salida); (3) colores de paleta de Tailwind → tokens del tema sin IA
@@ -560,6 +563,19 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     vista previa un almacenamiento en memoria antes del bundle (probar en Chrome que se puede reemplazar dentro del
     sandbox); plan B: regla del revisor que envuelve ese uso en try/catch sin IA. Con los 3 arreglos manuales
     (App.tsx, `export default RequireRole`, try/catch del carrito) el sitio se vio; Samuel borró el proyecto.
+  - **Decisiones de Samuel sobre A–F (2026-10-16) — diseño aprobado, orden: A → B → D → C → F → E.**
+    A: 2-3 reintentos con espera creciente, para 5xx Y 529 (sobrecarga). B (cambia el enfoque): `App.tsx` lo genera
+    Wyrd de forma DETERMINISTA, sin IA (router, providers incl. AuthProvider/CartProvider y layout, derivados de las
+    páginas del plan); sale un paso de la fila y su punto de falla. Página que falla tras reintentar: sin ruta ni
+    enlace en el menú, y aviso en el chat ("La página Guías no se pudo generar. ¿Reintentar?"); nunca en silencio ni
+    página "en construcción". D (la más importante): en la copia de medición se capturan window.onerror, rechazos
+    sin manejar, #root vacío o error boundary pintado → resultado "sitio caído" (nunca "0") y el error, con su archivo
+    vía sourcemap, entra a la reparación. C: compilar todo src/ + reportar páginas huérfanas (generadas y sin
+    conectar) como error aunque compilen. F: almacenamiento en memoria SÓLO en vista previa y copias de medición,
+    nunca en el build publicado (prueba que lo confirme); cubre localStorage y sessionStorage y sólo entra si el
+    acceso real falla. E: contrato de a un archivo, descartando el archivo si la respuesta llega cortada.
+    **Después del bloque de tiempo: check con otro proyecto** (recomendado: pedido 3 "Clínica SER"). Raw Paw:
+    Samuel lo vio con los arreglos manuales y visualmente le gusta.
   - **Migraciones de esa corrida (las pegó Samuel, 2026-10-16) — hallazgos para el bloque A-F o el de mejora:**
     (1) `delivery_proofs` se crea DOS veces con columnas distintas: la 0000 (delivery_schedule_id, photo_path,
     delivery_token) y la 0002 (`create table if not exists` con order_id, token, storage_path) → la segunda se salta
