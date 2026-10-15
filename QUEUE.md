@@ -554,7 +554,29 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     (compilado contra el zip: OK). **Pendiente de diseño en frío (siguiente bloque):** A reintentar 5xx en el
     Implementer; B un paso fallido no salta App.tsx/archivos de cableado (se escriben sin lo que falta); C el verify
     compila TODO src/ (no sólo lo alcanzable); D la revisión visual detecta la pantalla de error (hallazgo grave) y
-    nunca reporta "0" sobre un sitio caído; E contrato de a un archivo.
+    nunca reporta "0" sobre un sitio caído; E contrato de a un archivo; F la vista previa (iframe sandbox sin
+    allow-same-origin) no tiene localStorage: tras el arreglo manual cayó "Something went wrong in CartProvider —
+    Failed to read the 'localStorage' property" (el catch del carrito volvía a llamar a localStorage). Darle a la
+    vista previa un almacenamiento en memoria antes del bundle (probar en Chrome que se puede reemplazar dentro del
+    sandbox); plan B: regla del revisor que envuelve ese uso en try/catch sin IA. Con los 3 arreglos manuales
+    (App.tsx, `export default RequireRole`, try/catch del carrito) el sitio se vio; Samuel borró el proyecto.
+  - **Migraciones de esa corrida (las pegó Samuel, 2026-10-16) — hallazgos para el bloque A-F o el de mejora:**
+    (1) `delivery_proofs` se crea DOS veces con columnas distintas: la 0000 (delivery_schedule_id, photo_path,
+    delivery_token) y la 0002 (`create table if not exists` con order_id, token, storage_path) → la segunda se salta
+    en silencio y su política "client reads own" usa `order_id`, que no existe → la migración 0002 FALLA al
+    aplicarse. Falta un revisor de migraciones del mismo lote: misma tabla creada dos veces / columnas usadas en
+    políticas que la tabla no tiene. (2) Las tablas están en inglés (name, weight, age, price) y el código mezcla
+    español (nombre, peso_kg, edad_meses, precio): el contrato encontró 50 diferencias. Fijar UN idioma de columnas
+    para plan, migración y código. (3) El guard quitó "user updates own profile/dogs" y "user deletes own dogs"
+    como políticas peligrosas y no dejó reemplazo: el cliente no puede editar su perfil ni sus perros. Si el
+    guard quita una política de dueño, que proponga la versión segura (con `with check`) en vez de dejar la
+    función rota. (4) `cliente_de()` se define y no se usa (las políticas van por user_id): ruido, no error.
+- **Notas de Samuel (2026-10-16), sin diseño:**
+  - Editor de código manual: si hay cambios sin guardar y se intenta salir del archivo, pop-up "Guarda o descarta
+    los cambios primero".
+  - Si sale la caja "Falta una llave para que esto funcione", el búho va ARRIBA de esa caja (no encimado/atrás).
+  - Nada de indicadores "[ SCROLL ]" (etiqueta + línea bajo el hero, screenshot 2026-10-16 020731) en NINGUNA
+    generación: va a "Nunca en ningún sitio" del catálogo + regla del revisor.
   - **Aclarado (Samuel, 2026-10-16): la respuesta en inglés era correcta** (tenía la interfaz en inglés). Que no
     pudiera arreglar el sitio tras el fallo cae en el pendiente que ya estaba: mejorar la IA de reparación (no la
     generativa). Sin bloque nuevo.
