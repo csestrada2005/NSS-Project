@@ -38,7 +38,7 @@ function wyrdMeasure() {
   var vh = window.innerHeight;
   var findings = [];
   var seen = {};
-  var stats = { steps: 0, textBlocks: 0, hidden: 0, hiddenSample: [], photoTexts: 0, contrastChecked: 0 };
+  var stats = { steps: 0, textBlocks: 0, hidden: 0, hiddenSample: [], photoTexts: 0, contrastChecked: 0, mediaRewritten: 0 };
   var IGNORE_SLUG = /^src\/kits\/firma\/(Cursor|Grain|Intro)(:|$)/;
   var OWNED_ELSEWHERE = /^src\/(kits|components\/ui)\//;
   var MEDIA_SLUG = /^src\/kits\/escena\/(ProductIllustration|DeviceFrame)(:|$)/;
@@ -69,6 +69,10 @@ function wyrdMeasure() {
     for (var cur = el; cur && cur !== document.body; cur = cur.parentElement) {
       if (cur.getAttribute) {
         if (cur.getAttribute('aria-hidden') === 'true') return true;
+        // Paneles inactivos a propósito: pestañas, acordeones, carruseles, modales.
+        if (cur.hasAttribute('hidden') || cur.hasAttribute('inert')) return true;
+        var st = cur.getAttribute('data-state');
+        if (st === 'inactive' || st === 'closed') return true;
         var oid = cur.getAttribute('data-oid');
         if (oid && IGNORE_SLUG.test(oid)) return true;
       }
@@ -92,6 +96,12 @@ function wyrdMeasure() {
   }
   function area(r) { return Math.max(0, r.width) * Math.max(0, r.height); }
   function short(t) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > 60 ? t.slice(0, 57) + '…' : t; }
+  /** Pieza de kit donde nace el hallazgo ('escena/ScrollScenes'), o null. */
+  function kitOf(el) {
+    var oid = oidOf(el);
+    var slug = slugOf(oid || '');
+    return /^src\/kits\//.test(slug) ? slug.slice('src/kits/'.length) : null;
+  }
   function add(f) {
     // Un menú sin fondo es UN hallazgo, pase por debajo el texto que pase.
     var key = f.kind === 'header-overlap' ? f.kind + '|' + (f.owner || '')
@@ -252,7 +262,7 @@ function wyrdMeasure() {
     var large = size >= 24 || (size >= 18.66 && parseInt(cs.fontWeight, 10) >= 700);
     stats.contrastChecked++;
     if (ratio < (large ? 3 : 4.5)) {
-      add({ kind: 'contrast', owner: ownerOf(b.el), oid: oidOf(b.el), text: short(b.text), detail: { ratio: Math.round(ratio * 100) / 100, need: large ? 3 : 4.5 } });
+      add({ kind: 'contrast', owner: ownerOf(b.el), oid: oidOf(b.el), kit: kitOf(b.el), text: short(b.text), detail: { ratio: Math.round(ratio * 100) / 100, need: large ? 3 : 4.5 } });
     }
   }
 
@@ -272,7 +282,7 @@ function wyrdMeasure() {
           var b = blocks[i];
           if (header.contains(b.el)) continue;
           if (inter(b.core, hr) > area(b.core) * 0.3) {
-            add({ kind: 'header-overlap', owner: ownerOf(header), oid: oidOf(header), other: ownerOf(b.el), text: short(b.text), detail: { headerHeight: Math.round(hr.height) } });
+            add({ kind: 'header-overlap', owner: ownerOf(header), oid: oidOf(header), kit: kitOf(header), other: ownerOf(b.el), text: short(b.text), detail: { headerHeight: Math.round(hr.height) } });
             break;
           }
         }
@@ -288,14 +298,14 @@ function wyrdMeasure() {
         var small = Math.min(area(A.core), area(B.core));
         if (small < 100) continue;
         if (inter(A.core, B.core) > small * 0.25) {
-          add({ kind: 'text-overlap', owner: ownerOf(A.el), oid: oidOf(A.el), other: ownerOf(B.el), text: short(A.text), detail: { otherText: short(B.text) } });
+          add({ kind: 'text-overlap', owner: ownerOf(A.el), oid: oidOf(A.el), kit: kitOf(A.el) && kitOf(B.el) ? kitOf(A.el) : null, other: ownerOf(B.el), text: short(A.text), detail: { otherText: short(B.text) } });
         }
       }
       for (var m = 0; m < media.length; m++) {
         var md = media[m];
         if (md.el.contains(free[a].el)) continue;
         if (inter(free[a].core, md.rect) > area(free[a].core) * 0.25) {
-          add({ kind: 'text-on-media', owner: ownerOf(free[a].el), oid: oidOf(free[a].el), other: ownerOf(md.el), text: short(free[a].text), detail: { media: md.el.tagName.toLowerCase() } });
+          add({ kind: 'text-on-media', owner: ownerOf(free[a].el), oid: oidOf(free[a].el), kit: kitOf(free[a].el) && kitOf(md.el) ? kitOf(free[a].el) : null, other: ownerOf(md.el), text: short(free[a].text), detail: { media: md.el.tagName.toLowerCase() } });
         }
       }
     }
@@ -314,10 +324,17 @@ function wyrdMeasure() {
         if (!clipX && !clipY) continue;
         if (anc.scrollWidth > anc.clientWidth * 1.8) break; // cinta (marquee): recorta a propósito
         var ar = anc.getBoundingClientRect();
+        if (ar.height < 2 || ar.width < 2) break; // contenedor colapsado (acordeón cerrado)
+        // Entero fuera HACIA UN LADO: diapositiva de carrusel (a propósito). Entero
+        // fuera hacia ABAJO en una caja abierta sí es texto perdido (el título
+        // de una escena que no cabe en el escenario).
+        if (inter(own, ar) < 1 && (own.right <= ar.left || own.left >= ar.right)) break;
         var outY = clipY ? Math.max(0, own.bottom - ar.bottom, ar.top - own.top) : 0;
         var outX = clipX ? Math.max(0, own.right - ar.right, ar.left - own.left) : 0;
         if (outY > tol || outX > tol) {
-          add({ kind: 'text-clipped', owner: ownerOf(bl.el), oid: oidOf(bl.el), other: ownerOf(anc), text: short(bl.text), detail: { px: Math.round(Math.max(outY, outX)), axis: outY >= outX ? 'y' : 'x', container: Math.round(outY >= outX ? ar.height : ar.width) } });
+          var axisY = outY >= outX;
+          add({ kind: 'text-clipped', owner: ownerOf(bl.el), oid: oidOf(bl.el), other: ownerOf(anc), kit: kitOf(bl.el) || kitOf(anc), text: short(bl.text),
+            detail: { px: Math.round(Math.max(outY, outX)), axis: axisY ? 'y' : 'x', container: Math.round(axisY ? ar.height : ar.width), size: Math.round(axisY ? own.bottom - own.top : own.right - own.left) } });
         }
         break;
       }
@@ -333,7 +350,7 @@ function wyrdMeasure() {
       var r = h.getBoundingClientRect();
       if (r.width < 2 || r.top > vh * 2) continue;
       if (r.bottom > vh + 2) {
-        add({ kind: 'first-screen', owner: ownerOf(h), oid: oidOf(h), text: short(h.textContent), detail: { px: Math.round(r.bottom - vh), what: 'headline', viewport: vh } });
+        add({ kind: 'first-screen', owner: ownerOf(h), oid: oidOf(h), kit: kitOf(h), text: short(h.textContent), detail: { px: Math.round(r.bottom - vh), what: 'headline', viewport: vh } });
       }
       break;
     }
@@ -349,7 +366,7 @@ function wyrdMeasure() {
       var bg = parseColor(getComputedStyle(bt).backgroundColor);
       if (!bg || bg.a < 0.5) continue;
       if (br.bottom > vh + 2) {
-        add({ kind: 'first-screen', owner: ownerOf(bt), oid: oidOf(bt), text: short(bt.textContent), detail: { px: Math.round(br.bottom - vh), what: 'action', viewport: vh } });
+        add({ kind: 'first-screen', owner: ownerOf(bt), oid: oidOf(bt), kit: kitOf(bt), text: short(bt.textContent), detail: { px: Math.round(br.bottom - vh), what: 'action', viewport: vh } });
       }
       break;
     }
@@ -376,7 +393,7 @@ function wyrdMeasure() {
       if (out > bestOut + 0.5 || (best && Math.abs(out - bestOut) <= 0.5 && best.contains(el))) { best = el; bestOut = out; }
     }
     if (best) {
-      add({ kind: 'overflow-x', owner: ownerOf(best), oid: oidOf(best), text: short(best.textContent), detail: { px: Math.round(bestOut), width: Math.round(best.getBoundingClientRect().width), viewport: vw } });
+      add({ kind: 'overflow-x', owner: ownerOf(best), oid: oidOf(best), kit: kitOf(best), text: short(best.textContent), detail: { px: Math.round(bestOut), width: Math.round(best.getBoundingClientRect().width), viewport: vw } });
     }
   }
 
@@ -397,7 +414,35 @@ function wyrdMeasure() {
     for (var i = 0; i < imgs.length; i++) {
       var im = imgs[i];
       if (!im.getAttribute('src') || ignored(im)) continue;
-      if (im.complete && im.naturalWidth === 0) add({ kind: 'broken-image', owner: ownerOf(im), oid: oidOf(im), text: short(im.getAttribute('alt') || ''), detail: { src: String(im.currentSrc || im.src).slice(0, 160) } });
+      if (im.complete && im.naturalWidth === 0) add({ kind: 'broken-image', owner: ownerOf(im), oid: oidOf(im), kit: kitOf(im), text: short(im.getAttribute('alt') || ''), detail: { src: String(im.currentSrc || im.src).slice(0, 160) } });
+    }
+  }
+
+  /** En la copia de celular: @media (pointer|any-pointer|hover|any-hover) como en un teléfono. */
+  function phoneMedia() {
+    if (!M.mobile) return;
+    var TRUE = '(min-width: 0px)';
+    var FALSE = '(max-width: -1px)';
+    var swap = function (text) {
+      return text.replace(/\(\s*(any-)?(pointer|hover)\s*:\s*([a-z]+)\s*\)/gi, function (m, any, feat, val) {
+        var v = val.toLowerCase();
+        var on = feat.toLowerCase() === 'pointer' ? v === 'coarse' : v === 'none';
+        return on ? TRUE : FALSE;
+      });
+    };
+    var walk = function (rules) {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (r.media && /pointer|hover/i.test(r.media.mediaText)) {
+          try { r.media.mediaText = swap(r.media.mediaText); stats.mediaRewritten++; } catch (e) { /* regla de solo lectura */ }
+        }
+        if (r.cssRules) walk(r.cssRules);
+      }
+    };
+    for (var s = 0; s < document.styleSheets.length; s++) {
+      var rules = null;
+      try { rules = document.styleSheets[s].cssRules; } catch (e) { continue; } // hoja de otro origen (fuentes)
+      if (rules) walk(rules);
     }
   }
 
@@ -408,6 +453,7 @@ function wyrdMeasure() {
     try { await Promise.race([document.fonts.ready, sleep(5000)]); } catch (e) { /* sin API de fuentes */ }
     eagerImages();
     await imagesLoaded(5000);
+    phoneMedia();
     window.scrollTo(0, 0);
     await settle();
     await settle();
@@ -420,6 +466,7 @@ function wyrdMeasure() {
     for (var y = 0, k = 0; k < 80; k++) {
       window.scrollTo(0, y);
       await settle();
+      phoneMedia(); // Tailwind agrega reglas al aparecer clases nuevas
       measureHere(window.scrollY, header);
       if (y >= max) break;
       y = Math.min(max, y + step);
@@ -533,8 +580,33 @@ export function describeFinding(f) {
 }
 
 /**
+ * Hallazgo grave: el contenido queda inaccesible. Texto cortado que ya no se
+ * puede leer (le falta al menos un tercio) o el botón principal fuera de la
+ * primera pantalla. Con origen en un kit, sólo estos se reparan en el sitio.
+ */
+export function isSevere(f) {
+  const d = f.detail ?? {};
+  if (f.kind === 'text-clipped') return Number(d.size) > 0 && Number(d.px) >= Number(d.size) / 3;
+  if (f.kind === 'first-screen') return d.what === 'action';
+  return false;
+}
+
+/**
+ * Hallazgos con origen en un kit → clave de métrica con la versión instalada
+ * (`kit-escena-scrollscenes-1.1.0`), desde el manifiesto del proyecto. Si un
+ * mismo hallazgo de kit se repite entre generaciones, el arreglo va en el kit.
+ */
+export function kitMetricKey(f, manifest) {
+  if (!f.kit) return null;
+  const v = manifest?.pieces?.[f.kit];
+  const version = v?.status === 'installed' ? v.version : v?.status === 'customized' ? 'custom' : 'unknown';
+  return `kit-${f.kit.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${version}`;
+}
+
+/**
  * Hallazgos reparables → detalles de reparación por archivo (del sitio, y de
- * los archivos que tocó este pedido). Sin archivo conocido, no se repara.
+ * los archivos que tocó este pedido). Sin archivo conocido, no se repara. Con
+ * origen en un kit sólo se repara en el sitio si es grave (se registra igual).
  */
 export function findingsToRepairs(findings, oidMap, oidLines, { onlyPaths = null, files = null } = {}) {
   const only = onlyPaths ? new Set(onlyPaths) : null;
@@ -542,6 +614,7 @@ export function findingsToRepairs(findings, oidMap, oidLines, { onlyPaths = null
   const seen = new Set();
   for (const f of findings ?? []) {
     if (!REPAIRABLE.includes(f.kind)) continue;
+    if (f.kit && !isSevere(f)) continue;
     const at = locate(f.owner, oidMap, oidLines);
     if (!at || /^src\/(kits|components\/ui)\//.test(at.path)) continue;
     if (only && !only.has(at.path)) continue;
@@ -560,13 +633,46 @@ export function findingsToRepairs(findings, oidMap, oidLines, { onlyPaths = null
   return out;
 }
 
+/** ¿El código del proyecto sigue igual que al terminar la generación? (sólo src/) */
+export function sameCode(snapshot, current) {
+  const src = (m) => [...m.keys()].filter((p) => p.startsWith('src/'));
+  const a = src(snapshot);
+  const b = src(current);
+  if (a.length !== b.length) return false;
+  return a.every((p) => current.get(p) === snapshot.get(p));
+}
+
 /** Conteo por tipo. */
 export const findingCounts = (findings) =>
   (findings ?? []).reduce((acc, f) => ({ ...acc, [f.kind]: (acc[f.kind] ?? 0) + 1 }), {});
 
+/**
+ * ¿La reparación mejoró? Se cuenta por (tipo, pantalla, archivo), sin buscar
+ * elemento por elemento: si CUALQUIER grupo sube, se descarta; y tiene que
+ * haber al menos un hallazgo reparable menos. El contraste entra en la
+ * comparación (no puede empeorar) aunque no se repare.
+ */
+export function compareMeasurements(before, after, locateBefore, locateAfter) {
+  const group = (fs, loc) => {
+    const g = new Map();
+    for (const f of fs ?? []) {
+      const key = `${f.kind}|${f.vp}|${loc(f)?.path ?? '?'}`;
+      g.set(key, (g.get(key) ?? 0) + 1);
+    }
+    return g;
+  };
+  const b = group(before, locateBefore);
+  const a = group(after, locateAfter);
+  const worse = [...a].filter(([k, n]) => n > (b.get(k) ?? 0)).map(([k, n]) => `${k} ${b.get(k) ?? 0}→${n}`);
+  const count = (fs) => (fs ?? []).filter((f) => REPAIRABLE.includes(f.kind)).length;
+  const fewer = count(after) < count(before);
+  return { improved: worse.length === 0 && fewer, worse, before: count(before), after: count(after) };
+}
+
 /** Marca para el log del pedido: ` [VISUAL:n->m]` (sin contraste) o ` [VISUAL:saltada]`. */
 export function visualTelemetry(report) {
   if (!report) return '';
+  if (report.deferred) return ' [VISUAL:pendiente]';
   if (report.skipped) return ' [VISUAL:saltada]';
   const sum = (o) => Object.entries(o ?? {}).filter(([k]) => REPAIRABLE.includes(k)).reduce((a, [, n]) => a + n, 0);
   const before = sum(report.found);

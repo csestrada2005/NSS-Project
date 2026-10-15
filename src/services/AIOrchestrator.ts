@@ -12,6 +12,8 @@ import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirecti
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
+import { VisualReview, sameCode } from './VisualReview';
+import type { VisualReviewReport } from './Verifier';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole } from '../utils/clientPhotos.js';
 import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
@@ -607,6 +609,96 @@ export class AIOrchestrator {
 
   static setFileUpdateCallback(cb: (path: string, content: string) => void) {
     this.fileUpdateCallback = cb;
+  }
+
+  /**
+   * Revisión visual (O-A): métrica en forge_lint_runs (lane 'visual') y, si la
+   * pestaña estaba oculta, la revisión queda pendiente para cuando vuelva (D1-A:
+   * cobrada a esta misma generación).
+   */
+  private static afterVisualReview(
+    report: VisualReviewReport | null,
+    projectId: string | undefined,
+    files: Map<string, string>,
+    changedPaths: string[],
+    designContext: string,
+    blueprint: string,
+    lane: 'plan' | 'edit',
+  ) {
+    if (!report || !projectId) return;
+    if (report.deferred) {
+      VisualReview.setPending({
+        projectId,
+        intent: platformService.currentIntentSnapshot(),
+        snapshot: new Map([...files].filter(([p]) => p.startsWith('src/'))),
+        changedPaths,
+        designContext,
+        blueprint,
+        lane,
+      });
+      console.log('[Visual] pendiente: la pestaña no está visible; correrá al volver a ella');
+      return;
+    }
+    if (!report.skipped) this.postVisualRun(projectId, files, report);
+  }
+
+  private static postVisualRun(projectId: string, files: Map<string, string>, report: VisualReviewReport) {
+    const d = parseArtDirection(files.get('DESIGN.md') ?? '');
+    void platformService.postLintRun(projectId, {
+      direction: d ? `${d.id}@${d.version}` : 'none@0',
+      lane: 'visual',
+      found: { ...report.found, ...report.kits },
+      autoFixed: 0,
+      repaired: report.repaired,
+      remaining: report.remaining,
+    });
+  }
+
+  /**
+   * Revisión visual diferida (D1-A): corre al volver a la pestaña, sobre el
+   * código actual, SÓLO si nadie lo tocó desde que terminó la generación y no
+   * hay otra generación en curso. Se cobra a la generación original (mismo
+   * intent). Devuelve cuántas cosas reparó (null si no corrió).
+   */
+  static async runDeferredVisualReview(projectId: string, getFiles: () => Map<string, string>): Promise<{ repaired: number } | null> {
+    const p = VisualReview.takePending(projectId);
+    const currentFiles = getFiles();
+    if (!p) return null;
+    if (platformService.currentIntentSnapshot()) {
+      // Otra generación en curso: se descarta (su propia revisión mide el resultado nuevo).
+      console.log('[Visual] diferida descartada: hay otra generación en curso');
+      return null;
+    }
+    if (!sameCode(p.snapshot, currentFiles)) {
+      console.log('[Visual] diferida descartada: el código cambió desde que terminó la generación');
+      return null;
+    }
+    console.log('[Visual] diferida: la pestaña volvió a estar visible, midiendo');
+    if (p.intent) platformService.resumeIntent(p.intent);
+    try {
+      const visual = await Verifier.reviewVisual(currentFiles, currentFiles, p.changedPaths, undefined, p.designContext, p.blueprint);
+      if (visual.report?.deferred) {
+        // Se volvió a ocultar a medio camino: queda pendiente otra vez.
+        VisualReview.setPending(p);
+        console.log('[Visual] la pestaña se ocultó otra vez: sigue pendiente');
+        return null;
+      }
+      // Mientras medía y reparaba pudo empezar otra generación o cambiar el código: entonces no se aplica nada.
+      const ours = !p.intent || platformService.currentIntentSnapshot()?.id === p.intent.id;
+      if (!ours || !sameCode(p.snapshot, getFiles())) {
+        console.log('[Visual] diferida descartada al aplicar: el proyecto cambió mientras se revisaba');
+        return null;
+      }
+      let changed = 0;
+      for (const [path, c] of visual.files) {
+        if (currentFiles.get(path) !== c) { this.notifyFileUpdate(path, c); changed++; }
+      }
+      if (visual.report && !visual.report.skipped) this.postVisualRun(projectId, visual.files, visual.report);
+      return { repaired: changed > 0 ? visual.report?.repaired ?? 0 : 0 };
+    } finally {
+      // Sólo se cierra el intent si sigue siendo el de esta revisión (no el de una generación nueva).
+      if (p.intent && platformService.currentIntentSnapshot()?.id === p.intent.id) void platformService.closeIntent();
+    }
   }
 
   private static notifyFileUpdate(path: string, content: string) {
@@ -2230,6 +2322,7 @@ export class AIOrchestrator {
         if (finalFiles.get(p) !== c) { finalFiles.set(p, c); this.notifyFileUpdate(p, c); }
       }
       contractMark += visualTelemetry(visual.report);
+      this.afterVisualReview(visual.report, projectId, finalFiles, turnChanged, designContext, blueprint, 'plan');
     }
 
     if (verifyResult.success) {
@@ -3236,6 +3329,7 @@ export class AIOrchestrator {
         // Revisión visual: también en ediciones; sólo se repara lo que tocó el pedido.
         const visual = await Verifier.reviewVisual(verifyResult.files, files, editChanged, signal, designContext);
         for (const [p, c] of visual.files) verifyResult.files.set(p, c);
+        this.afterVisualReview(visual.report, projectId, verifyResult.files, editChanged, designContext, '', 'edit');
 
         // Diff real: cualquier path cuyo contenido difiera del original. El
         // Verifier pudo reparar un archivo DISTINTO al editado (un huérfano roto

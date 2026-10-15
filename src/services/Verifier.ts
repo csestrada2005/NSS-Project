@@ -18,7 +18,7 @@ import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, lintRepairMessage } from '../utils/directionLint.js';
-import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE } from '../utils/visualMeasure.js';
+import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
 import type { VisualFinding } from './VisualReview';
 import { cachedSystemBlocks } from './promptCache';
@@ -74,7 +74,11 @@ const VISUAL_REPAIR_LABEL =
 /** Resultado de la revisión visual (consola + marca del pedido). */
 export interface VisualReviewReport {
   skipped?: string;
+  /** La pestaña estaba oculta: la revisión corre al volver (StudioEngine). */
+  deferred?: boolean;
   found: Record<string, number>;
+  /** Hallazgos con origen en un kit, por pieza y versión (kit-escena-scrollscenes-1.1.0). */
+  kits: Record<string, number>;
   repaired: number;
   remaining: Record<string, number>;
   ms: number;
@@ -634,8 +638,11 @@ export class Verifier {
    * invisibles (laptop y celular). Se reparan solos, una llamada por archivo:
    * primera pantalla, menú encimado, desborde lateral, texto cortado, texto
    * encimado (sobre texto o sobre un visual) e imágenes rotas. El contraste
-   * sólo se reporta. Se mide UNA vez más; si no mejoró o no compila, se
-   * conserva lo anterior. Nunca en bucle.
+   * sólo se reporta. Con origen en un kit sólo se repara en el sitio lo grave
+   * (contenido inaccesible); el resto se registra con la versión del kit. Se
+   * mide UNA vez más y la reparación se queda sólo si ningún grupo (tipo,
+   * pantalla, archivo) subió y hay al menos un hallazgo menos. Pestaña oculta:
+   * `deferred` (la corre StudioEngine al volver). Nunca en bucle.
    */
   static async reviewVisual(
     files: Map<string, string>,
@@ -646,29 +653,49 @@ export class Verifier {
     blueprint: string = '',
   ): Promise<{ files: Map<string, string>; report: VisualReviewReport | null }> {
     if (!VisualReview.available()) return { files, report: null };
+    if (document.visibilityState !== 'visible') {
+      return { files, report: { deferred: true, found: {}, kits: {}, repaired: 0, remaining: {}, ms: 0 } };
+    }
     const measure = async (current: Map<string, string>) => {
       const compiled = await platformService.compileSrc(Object.fromEntries(current), signal);
       if (compiled.error || !compiled.html) return null;
       const m = await VisualReview.measure(compiled.html, signal);
-      return { m, oidMap: compiled.oidMap ?? {}, oidLines: compiled.oidLines ?? {} };
+      const oidMap = compiled.oidMap ?? {};
+      const oidLines = compiled.oidLines ?? {};
+      return { m, oidMap, oidLines, at: (f: { owner: string | null }) => locate(f.owner, oidMap, oidLines) };
     };
     const repairable = (fs: VisualFinding[]) => fs.filter((f) => REPAIRABLE.includes(f.kind));
+    let manifest: { pieces?: Record<string, { status: string; version?: string }> } | null = null;
+    try { manifest = JSON.parse(files.get('src/kits/manifest.json') ?? 'null'); } catch { manifest = null; }
+    const kitsOf = (fs: VisualFinding[]) => {
+      const out: Record<string, number> = {};
+      for (const f of fs) {
+        const k = kitMetricKey(f, manifest);
+        if (k) out[k] = (out[k] ?? 0) + 1;
+      }
+      return out;
+    };
     try {
       const first = await measure(files);
       if (!first) return { files, report: null };
       const { m } = first;
       if (m.skipped) {
+        if (m.hidden) return { files, report: { deferred: true, found: {}, kits: {}, repaired: 0, remaining: {}, ms: m.ms } };
         console.log(`[Visual] medición saltada: ${m.skipped}`);
-        return { files, report: { skipped: m.skipped, found: {}, repaired: 0, remaining: {}, ms: m.ms } };
+        return { files, report: { skipped: m.skipped, found: {}, kits: {}, repaired: 0, remaining: {}, ms: m.ms } };
       }
       const found = findingCounts(m.findings);
+      const kits = kitsOf(m.findings);
       console.log(`[Visual] laptop 1366×768 · celular 390×844 · ${m.findings.length} hallazgos ${JSON.stringify(found)} · ${(m.ms / 1000).toFixed(1)}s`);
-      for (const f of m.findings) console.log(`[Visual]   ${describeFinding(f).es}`);
+      for (const f of m.findings) {
+        const origin = f.kit ? ` · origen: kit (${f.kit})${REPAIRABLE.includes(f.kind) ? (isSevere(f) ? ' · grave: se repara en el sitio' : ' · se registra, no se repara') : ''}` : '';
+        console.log(`[Visual]   ${describeFinding(f).es}${origin}`);
+      }
 
       const details: CompileErrorDetail[] = findingsToRepairs(m.findings, first.oidMap, first.oidLines, { onlyPaths: changedPaths, files });
-      const before = repairable(m.findings).length;
+      const base = { found, kits, ms: m.ms };
       if (details.length === 0) {
-        return { files, report: { found, repaired: 0, remaining: findingCounts(repairable(m.findings)), ms: m.ms } };
+        return { files, report: { ...base, repaired: 0, remaining: findingCounts(repairable(m.findings)) } };
       }
       // De a un archivo por llamada (como el revisor por dirección).
       const batches = groupCompileErrors(details, (p) => files.get(p), {
@@ -681,23 +708,24 @@ export class Verifier {
         const fixed = await this.fixBatch(batch, repaired, originalFiles, signal, designContext, blueprint);
         if (fixed) repaired = fixed;
       }
-      if (repaired === files) {
-        return { files, report: { found, repaired: 0, remaining: findingCounts(repairable(m.findings)), ms: m.ms } };
-      }
-      // Una sola medición más: se queda la reparación sólo si compila y mejoró.
+      const keep = { files, report: { ...base, repaired: 0, remaining: findingCounts(repairable(m.findings)) } };
+      if (repaired === files) return keep;
+      // Una sola medición más.
       const second = await measure(repaired);
       if (!second || second.m.skipped) {
         console.warn(`[Visual] la reparación no se pudo volver a medir${second?.m.skipped ? ` (${second.m.skipped})` : ' (no compiló)'}: se conserva lo anterior`);
-        return { files, report: { found, repaired: 0, remaining: findingCounts(repairable(m.findings)), ms: m.ms } };
+        return keep;
       }
-      const after = repairable(second.m.findings).length;
+      const cmp = compareMeasurements(m.findings, second.m.findings, first.at, second.at);
+      if (!cmp.improved) {
+        console.warn(cmp.worse.length
+          ? `[Visual] la reparación empeoró ${cmp.worse.join(', ')}: se conserva lo anterior`
+          : `[Visual] la reparación no mejoró (${cmp.before} → ${cmp.after}): se conserva lo anterior`);
+        return { files, report: { ...keep.report, ms: m.ms + second.m.ms } };
+      }
       const remaining = findingCounts(repairable(second.m.findings));
-      if (after >= before) {
-        console.warn(`[Visual] la reparación no mejoró (${before} → ${after}): se conserva lo anterior`);
-        return { files, report: { found, repaired: 0, remaining: findingCounts(repairable(m.findings)), ms: m.ms + second.m.ms } };
-      }
-      console.log(`[Visual] reparado ${before - after}/${before}` + (after ? ` · queda ${JSON.stringify(remaining)}` : '') + ` · ${((m.ms + second.m.ms) / 1000).toFixed(1)}s de medición`);
-      return { files: repaired, report: { found, repaired: before - after, remaining, ms: m.ms + second.m.ms } };
+      console.log(`[Visual] reparado ${cmp.before - cmp.after}/${cmp.before}` + (cmp.after ? ` · queda ${JSON.stringify(remaining)}` : '') + ` · ${((m.ms + second.m.ms) / 1000).toFixed(1)}s de medición`);
+      return { files: repaired, report: { ...base, repaired: cmp.before - cmp.after, remaining, ms: m.ms + second.m.ms } };
     } catch (e) {
       if (isAbortError(e)) throw e;
       console.error('[Visual] la revisión falló (se conserva lo anterior)', e);

@@ -493,6 +493,36 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     error · W6 la vista previa normal no cambia (sin saltos de ruta ni avisos de error por las copias). **STOP:** se
     cuelga o bloquea el guardado; repara algo que estaba bien; aparecen errores o rutas de las copias en el Studio;
     más de 30 s.
+  - **Ajustes de Samuel a la revisión visual HECHOS (2026-10-15), SIN check.** (1) DIFERIR, no saltar (D1-A): pestaña
+    oculta al terminar → se guarda como siempre y la revisión queda pendiente (`[Visual] pendiente…`); al volver a la
+    pestaña corre sobre el código actual SÓLO si src/ no cambió y no hay otra generación, cobrada a la misma
+    generación (mismo intent reabierto; el servidor lo cobra como un cargo más); si repara: versión "Revisión visual" en
+    el historial + aviso en el chat. Si al aplicar el proyecto cambió o empezó otra generación, no aplica nada ni cierra
+    el intent ajeno. (2) Paneles ocultos a propósito fuera: `hidden`, `inert`, `data-state="inactive|closed"`, caja
+    colapsada; "cortado" no cuenta lo que queda entero fuera HACIA UN LADO (carrusel) pero sí lo que queda entero
+    fuera hacia abajo (el título de una escena). La película se mide escena por escena (sigue el scroll real; las
+    inactivas tienen opacidad 0 y aria-hidden). (3) Celular también en CSS: se reescriben las reglas
+    `@media (pointer|any-pointer|hover|any-hover)` de las hojas del sitio (incluida la de Tailwind) como en un teléfono.
+    (4) "Mejoró" = ningún grupo (tipo, pantalla, archivo) sube y al menos un hallazgo reparable menos (el contraste
+    tampoco puede subir). (5) Origen kit (D2 de Samuel): se registra con pieza y versión del manifiesto
+    (`kit-escena-scrollscenes-1.1.0`) en `forge_lint_runs` (lane `visual`) y NO se repara en el sitio, salvo lo
+    grave (texto cortado al que le falta ≥ 1/3, o botón principal fuera de la primera pantalla).
+    **Evidencia Chrome (también minificado):** CSS de teléfono (2 reglas reescritas; "TÁCTIL" en celular, "MOUSE" en
+    laptop); pestañas ocultas, acordeones cerrados y diapositivas de carrusel sin alarma; título de escena del kit viejo
+    `KIT escena/ScrollScenes (grave)` → se repara en el sitio; con el kit nuevo no aparece.
+    **Mundos (próxima generación):** V1 cambiar de pestaña antes de que termine → `[Visual] pendiente…` y al volver
+    `[Visual] diferida: …` (+ aviso en el chat si reparó) · V2 sin alarmas de escena contra escena ni de pestañas,
+    acordeones o carruseles · V3 un hallazgo de kit sale como `origen: kit (…) · se registra, no se repara` (salvo
+    grave) · V4 una reparación que trae algo nuevo: `[Visual] la reparación empeoró …: se conserva lo anterior`.
+    **STOP:** la diferida pisa cambios posteriores; corre sobre otro proyecto; repara algo que estaba bien.
+  - **"Actualizar kit" (Samuel, 2026-10-15) — bloque propio, diseño en frío pendiente.** Un hallazgo de origen kit
+    avisa; se saca la versión corregida y "Actualizar kit" la aplica a los proyectos con la versión afectada que NO
+    estén personalizados (manifiesto + huellas ya existen; el botón/flujo no). Consulta guía: filas de
+    `forge_lint_runs` con lane `visual` y claves `kit-…` repetidas entre generaciones.
+  - **Wyrd en móvil (M-A, Samuel, 2026-10-15) — SIGUIENTE bloque.** Pantalla de aviso en el Studio (construir), no en
+    toda la app; ver sitios ya generados sigue funcionando en el celular. Detección: ancho JUNTO con
+    `any-pointer: fine` (un iPad con teclado y trackpad sí entra; una tableta en horizontal puede pasar de 1024 px);
+    probar con un iPad antes de darlo por bueno. Aviso útil: botón "Mándame el enlace para seguir en la computadora".
   - **Principios de estilo de Refero (notas de Samuel, 2026-10-15) — bloque propio, diseño en frío pendiente.**
     8 estilos (Raycast, Resend, ORYZO, Superhuman, Structured, Brex, Notion, Composer). Lo que falta en el catálogo:
     (1) rol del acento por dirección: "acción" (suiza: el acento es el botón) o "marca" (cinematográfica, editorial:

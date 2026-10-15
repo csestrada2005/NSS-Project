@@ -86,3 +86,56 @@ test('marca del pedido: [VISUAL:n->m], saltada, y nada si no hubo hallazgos repa
   assert.equal(visualTelemetry(null), '');
   assert.deepEqual(findingCounts([{ kind: 'a' }, { kind: 'a' }, { kind: 'b' }]), { a: 2, b: 1 });
 });
+
+// Ajustes de Samuel (2026-10-15): kits, gravedad, "mejoró" por grupos, diferida y métrica.
+import { isSevere, kitMetricKey, compareMeasurements, sameCode } from '../src/utils/visualMeasure.js';
+import { buildLintRun } from './lintRuns.js';
+
+test('origen kit: se registra y NO se repara en el sitio, salvo lo grave (contenido inaccesible)', () => {
+  const leve = { kind: 'text-overlap', vp: 'laptop', owner: 'src/components/sections/Hero:0', kit: 'escena/ScrollScenes', text: 'a', detail: { otherText: 'b' } };
+  const grave = { kind: 'text-clipped', vp: 'laptop', owner: 'src/components/sections/Hero:1', kit: 'escena/ScrollScenes', text: 'Escanea y entra', detail: { px: 140, size: 70, axis: 'y', container: 778 } };
+  const pocoCortado = { ...grave, detail: { px: 10, size: 70, axis: 'y', container: 778 } };
+  const boton = { kind: 'first-screen', vp: 'mobile', owner: 'src/components/sections/Hero:2', kit: 'escena/DeviceFrame', text: 'Descargar', detail: { px: 30, what: 'action', viewport: 844 } };
+  assert.equal(isSevere(grave), true);
+  assert.equal(isSevere(pocoCortado), false, 'le falta menos de un tercio: se lee');
+  assert.equal(isSevere(boton), true);
+  assert.equal(isSevere({ ...boton, detail: { ...boton.detail, what: 'headline' } }), false, 'el titular bajo el pliegue se ve al bajar');
+  const reps = findingsToRepairs([leve, grave, pocoCortado, boton], oidMap, oidLines);
+  assert.deepEqual(reps.map((r) => r.file + ':' + r.line), ['src/components/sections/Hero.tsx:14', 'src/components/sections/Hero.tsx:22']);
+  const manifest = { pieces: { 'escena/ScrollScenes': { status: 'installed', version: '1.1.0' }, 'escena/DeviceFrame': { status: 'customized' } } };
+  assert.equal(kitMetricKey(grave, manifest), 'kit-escena-scrollscenes-1.1.0');
+  assert.equal(kitMetricKey(boton, manifest), 'kit-escena-deviceframe-custom');
+  assert.equal(kitMetricKey({ ...grave, kit: 'firma/GiantHeadline' }, manifest), 'kit-firma-giantheadline-unknown');
+  assert.equal(kitMetricKey({ ...grave, kit: null }, manifest), null);
+});
+
+test('"mejoró" = ningún grupo (tipo, pantalla, archivo) sube y al menos un hallazgo menos', () => {
+  const at = (f) => ({ path: f.file });
+  const f = (kind, vp, file) => ({ kind, vp, file, owner: null });
+  const antes = [f('overflow-x', 'mobile', 'A.tsx'), f('overflow-x', 'mobile', 'A.tsx'), f('text-clipped', 'laptop', 'B.tsx')];
+  // Arregla dos desbordes pero mete un texto encimado: NO es mejora.
+  const mezcla = compareMeasurements(antes, [f('text-clipped', 'laptop', 'B.tsx'), f('text-overlap', 'mobile', 'A.tsx')], at, at);
+  assert.equal(mezcla.improved, false);
+  assert.deepEqual(mezcla.worse, ['text-overlap|mobile|A.tsx 0→1']);
+  assert.equal(compareMeasurements(antes, [f('text-clipped', 'laptop', 'B.tsx')], at, at).improved, true);
+  assert.equal(compareMeasurements(antes, antes, at, at).improved, false, 'igual no es mejora');
+  // El contraste no se repara, pero tampoco puede empeorar.
+  assert.equal(compareMeasurements(antes, [f('contrast', 'laptop', 'A.tsx')], at, at).improved, false);
+});
+
+test('diferida: sólo si el código (src/) sigue igual; la marca dice "pendiente"', () => {
+  const snap = new Map([['src/App.tsx', 'a'], ['src/x.ts', 'b']]);
+  assert.equal(sameCode(snap, new Map([['src/App.tsx', 'a'], ['src/x.ts', 'b'], ['supabase/migrations/1.sql', 'z']])), true, 'migraciones renombradas no cuentan');
+  assert.equal(sameCode(snap, new Map([['src/App.tsx', 'a'], ['src/x.ts', 'CAMBIÓ']])), false);
+  assert.equal(sameCode(snap, new Map([['src/App.tsx', 'a']])), false);
+  assert.equal(sameCode(snap, new Map([...snap, ['src/nuevo.tsx', 'n']])), false);
+  assert.equal(visualTelemetry({ deferred: true, found: {}, remaining: {} }), ' [VISUAL:pendiente]');
+});
+
+test('métrica: forge_lint_runs acepta la fila visual con las piezas de kit y su versión', () => {
+  const r = buildLintRun('p1', { direction: 'dark-cinematic@1', lane: 'visual', found: { 'text-clipped': 1, 'kit-escena-scrollscenes-1.1.0': 1 }, autoFixed: 0, repaired: 1, remaining: {} });
+  assert.equal(r.error, undefined);
+  assert.equal(r.row.lane, 'visual');
+  assert.equal(buildLintRun('p1', { direction: 'none@0', lane: 'otra', found: {}, autoFixed: 0, repaired: 0, remaining: {} }).error, 'bad_direction_or_lane');
+  assert.equal(buildLintRun('p1', { direction: 'none@0', lane: 'visual', found: { 'MAL DATO': 1 }, autoFixed: 0, repaired: 0, remaining: {} }).error, 'bad_counts');
+});

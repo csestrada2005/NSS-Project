@@ -167,6 +167,20 @@ class PlatformService {
     return id;
   }
 
+  /** Copia del intent abierto (null si no hay): para cobrar después a la misma generación. */
+  currentIntentSnapshot(): { id: string; projectId?: string; intentType?: string } | null {
+    return this.currentIntent ? { ...this.currentIntent } : null;
+  }
+
+  /**
+   * Reabre un intent ya cerrado (revisión visual diferida, D1-A): las llamadas
+   * nuevas se cobran a la misma generación. El servidor acumula y cobra lo nuevo
+   * como un cargo más de ese intent (el cerrado ya se cobró y se olvidó).
+   */
+  resumeIntent(intent: { id: string; projectId?: string; intentType?: string }): void {
+    this.currentIntent = { ...intent };
+  }
+
   /** Tag the open intent with its classified type (best-effort audit metadata). */
   setIntentType(intentType: string): void {
     if (this.currentIntent) this.currentIntent.intentType = intentType;
@@ -722,7 +736,7 @@ class PlatformService {
 
   /** Métrica del revisor por dirección (forge_lint_runs). Best-effort: nunca rompe la generación. */
   async postLintRun(projectId: string, body: {
-    direction: string; lane: 'plan' | 'edit'; found: Record<string, number>;
+    direction: string; lane: 'plan' | 'edit' | 'visual'; found: Record<string, number>;
     autoFixed: number; repaired: number; remaining: Record<string, number>;
   }): Promise<void> {
     try {

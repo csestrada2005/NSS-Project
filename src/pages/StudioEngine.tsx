@@ -21,6 +21,7 @@ import '../App.css';
 import { ChatInterface, EMPTY_CHAT_LIVE, type ChatLiveProgress, type ChatPlanStep, type Message } from '../components/ChatInterface';
 import { PropertyPanel } from '../components/studio/PropertyPanel';
 import { AIOrchestrator, type PhaseCallback, type PlanDecision } from '../services/AIOrchestrator';
+import { VisualReview } from '../services/VisualReview';
 import { platformService } from '../services/PlatformService';
 import type { TypeIssue, ProjectAsset } from '../services/PlatformService';
 import { SupabaseService } from '../services/SupabaseService';
@@ -1251,6 +1252,38 @@ export function StudioEngine() {
       console.error('[saveSnapshot] Error:', e);
     }
   }, [projectId, flushPendingWrites]);
+
+  // Revisión visual diferida (O-A, D1-A): si la pestaña estaba oculta cuando
+  // terminó la generación, la revisión corre al volver a ella (o al terminar la
+  // generación si ya se volvió). Si repara algo: versión en el historial y aviso
+  // en el chat. El orquestador la descarta si el código cambió entretanto.
+  useEffect(() => {
+    if (!projectId || isReadOnly || isGenerating) return;
+    let busy = false;
+    const run = async () => {
+      if (busy || document.visibilityState !== 'visible' || !VisualReview.hasPending(projectId)) return;
+      busy = true;
+      try {
+        const r = await AIOrchestrator.runDeferredVisualReview(projectId, () => filesRef.current);
+        if (r && r.repaired > 0) {
+          await saveSnapshot('ai_action', t('studio.visual.snapshot'));
+          const content = tn('studio.visual.repaired', r.repaired);
+          setChatHistory((prev) => [...prev, { role: 'assistant', content } as Message].slice(-30));
+          persistChatMessage('assistant', content);
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    // Al terminar la generación con la pestaña visible: un respiro para que el
+    // estado del Studio tenga las últimas escrituras antes de comparar.
+    const timer = window.setTimeout(run, 1500);
+    document.addEventListener('visibilitychange', run);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', run);
+    };
+  }, [projectId, isReadOnly, isGenerating, saveSnapshot, persistChatMessage, t, tn]);
 
   // Reintento con backoff tras un veredicto 'infra' del restore (servidor lento /
   // 5xx / red / sesión). compileWithMeta ya agotó SU backoff interno; esto vuelve
