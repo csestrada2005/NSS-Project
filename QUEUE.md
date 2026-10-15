@@ -522,7 +522,7 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     guardó nada: se perdieron los 49 archivos (el proyecto quedó en la plantilla). Además: `date-fns` por CDN (453
     descargas, esbuild 8.7 s); el clasificador se cortó en su tope de 768 tokens (lista larga de archivos) y se
     perdió toda la clasificación; y a "Mira el screenshot… ¿lo puedes arreglar?" (en español) Wyrd respondió en
-    INGLÉS prometiendo "I'll build it all now" sin construir nada (pendiente abajo).
+    inglés (correcto: la interfaz estaba en inglés) prometiendo "I'll build it all now" sin construir nada.
   - **Arreglos HECHOS (2026-10-16), SIN check.** F1: un .ts NUEVO con JSX se renombra a .tsx sin IA antes de compilar
     (`src/utils/jsxInTs.js`) y, de respaldo, tras un error de JSX del compilador (sin gastar intento); regla en el
     planificador ("todo archivo con JSX, incluidos los Provider, va en .tsx"). F2-A: si el verify falla en el plan
@@ -534,9 +534,9 @@ nebu-referencias/fisio-norte; logs de consola perdidos):**
     `[Verifier] JSX en .ts → .tsx (sin IA…)` · R2 compile sin `CDN fallback: date-fns` · R3 sin `Invalid or missing
     type` (o `respuesta cortada: se rescataron …`) · R4 si el verify falla: versión borrador en el historial + aviso
     en el chat · y los mundos de la revisión visual (W1-W6, V1-V4).
-  - **Pendiente (Samuel, 2026-10-16): Wyrd responde en inglés a un pedido en español** y promete construir sin
-    hacerlo (respuesta a "Mira el screenshot… ¿lo puedes arreglar?" tras el fallo de Raw Paw). Revisar qué carril
-    contestó (pregunta/chat) y su idioma; diseño en frío propio.
+  - **Aclarado (Samuel, 2026-10-16): la respuesta en inglés era correcta** (tenía la interfaz en inglés). Que no
+    pudiera arreglar el sitio tras el fallo cae en el pendiente que ya estaba: mejorar la IA de reparación (no la
+    generativa). Sin bloque nuevo.
   - **"Actualizar kit" (Samuel, 2026-10-15) — bloque propio, diseño en frío pendiente.** Un hallazgo de origen kit
     avisa; se saca la versión corregida y "Actualizar kit" la aplica a los proyectos con la versión afectada que NO
     estén personalizados (manifiesto + huellas ya existen; el botón/flujo no). Consulta guía: filas de
