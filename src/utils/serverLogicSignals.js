@@ -17,13 +17,17 @@
  * cubre los casos obvios incluso cuando el LLM no respondió nada útil.
  */
 
+// 2026-10-16: frases, no palabras sueltas. 'roles' casaba con "roles de canela",
+// 'permiso' con "permisos de construcción", 'dar de baja' con "date de baja
+// cuando quieras" — y cada una planeaba una función de servidor y una base.
+// Además el candado de infraestructura (infraLock.js) exige una cita del pedido.
 const TRIGGERS = [
   // (1) roles/permisos/administración de usuarios
-  'rol', 'roles', 'role',
-  'admin', 'administrador',
-  'permiso', 'permission',
-  'invitar usuario', 'invite user',
-  'dar de baja', 'deshabilitar', 'disable user',
+  'asignar roles', 'asignar rol', 'rol de administrador', 'roles de usuario', 'user roles', 'assign roles',
+  'panel de administrador', 'panel de admin', 'panel de administración', 'admin panel', 'admin dashboard',
+  'permisos de usuario', 'permiso de administrador', 'user permissions', 'permission check', 'change user roles',
+  'invitar usuario', 'invitar usuarios', 'invite user', 'invite users',
+  'dar de baja usuarios', 'dar de baja a un usuario', 'deshabilitar usuarios', 'deshabilitar la cuenta', 'disable user', 'disable users',
   // (2) API keys de terceros
   'api key', 'clave de api',
   // (3) envío de email/notificaciones

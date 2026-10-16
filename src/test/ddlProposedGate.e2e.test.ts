@@ -137,6 +137,8 @@ function installRig(intentType: string, planSteps: BuildStep[]): Rig {
               requiredPatternIds: [],
               domain: 'data',
               needs_server: false,
+              // Candado de infraestructura (2026-10-16): el clasificador real cita la frase que pide la tabla.
+              infra: [{ kind: 'data', quote: 'tabla de pedidos' }],
             })
           )
         );

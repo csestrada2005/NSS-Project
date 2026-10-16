@@ -41,6 +41,7 @@ import {
 } from '../utils/planGuard.js';
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
 import { withSiteData } from '../utils/siteData.js';
+import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
 import { planNeedsDatabase } from '../utils/planDatabase.js';
 import {
@@ -137,6 +138,30 @@ export type PhaseCallback = (phase: ForgePhase, detail?: string) => void;
 /** Lo que contesta el usuario al plan: construir, rechazar o su versión editada (Revisar). */
 export type PlanDecision = 'approved' | 'rejected' | { kind: 'edited'; text: string };
 
+/** La pregunta del final: base retenida (primero) o una sugerencia no pedida. */
+function infraOffer(input: {
+  holdDatabase: boolean;
+  suggestion?: { kind: string; feature: string } | null;
+  allowed: Set<string>;
+  lang: string;
+}): OrchestratorResult['offer'] {
+  const es = input.lang !== 'en';
+  if (input.holdDatabase) {
+    return es
+      ? { text: 'Este cambio necesita una base de datos para guardar información. No la creé porque no la pediste. ¿La creo?',
+          action: 'Sí, crea la base de datos para guardar la información de este cambio', label: 'Sí, crear la base de datos' }
+      : { text: 'This change needs a database to save information. I did not create it because you did not ask for one. Should I?',
+          action: 'Yes, create the database to save the information of this change', label: 'Yes, create the database' };
+  }
+  const s = input.suggestion;
+  if (!s || input.allowed.has(s.kind)) return undefined;
+  return es
+    ? { text: `¿Quieres que tus clientes puedan ${s.feature}? Eso agrega una base de datos al proyecto.`,
+        action: `Sí, quiero que mis clientes puedan ${s.feature}`, label: 'Sí, agregarlo' }
+    : { text: `Would you like your visitors to be able to ${s.feature}? That adds a database to the project.`,
+        action: `Yes, I want my visitors to be able to ${s.feature}`, label: 'Yes, add it' };
+}
+
 export interface OrchestratorResult {
   modifiedFiles: string[];
   /**
@@ -178,6 +203,12 @@ export interface OrchestratorResult {
   typeErrors?: TypeIssue[];
   /** Archivos que el turno BORRÓ (plan lane). */
   removedFiles?: string[];
+  /**
+   * Pregunta al final (2026-10-16, candado de infraestructura): la base que no
+   * se creó porque nadie la pidió, o algo útil que no se pidió. El botón manda
+   * `action` como mensaje del usuario (la cita que el candado necesitará).
+   */
+  offer?: { text: string; action: string; label: string };
   /** Sufijo ' [TYPE_ERRORS:n]' / ' [TYPECHECK_OFF]' para forge_intent_log (simple lane). */
   typeCheckMark?: string;
   tokensInput?: number;
@@ -1594,6 +1625,20 @@ export class AIOrchestrator {
     }
     if (intent.status_line) this.emitPhase('headline', intent.status_line);
 
+    // CANDADO DE INFRAESTRUCTURA (2026-10-16): base, cuentas, pagos, archivos,
+    // IA y correo sólo con una cita literal del pedido o si el proyecto ya los
+    // tiene. Sin eso, ni recetas de infraestructura ni lógica de servidor.
+    const infraVerdict = allowedInfra({ claims: intent.infraClaims, request: input, files });
+    if (infraVerdict.quoted.length > 0 || infraVerdict.rejected.length > 0) {
+      console.log('[Infra] pedido: ' + (infraVerdict.quoted.map((c) => `${c.kind} ("${c.quote}")`).join(', ') || '—') +
+        (infraVerdict.rejected.length ? ' · cita que NO está en el pedido (no cuenta): ' +
+          infraVerdict.rejected.map((c) => `${c.kind} ("${c.quote}")`).join(', ') : ''));
+    }
+    if (intent.needs_server && infraVerdict.allowed.size === 0) {
+      console.warn(`[Infra] lógica de servidor sin pedirla ("${intent.server_reason}"): no se planea`);
+      intent = { ...intent, needs_server: false, server_reason: '' };
+    }
+
     // Tag the open intent with its classified type so the server records it on
     // the credit transaction (audit metadata only — billing derives userId and
     // tokens server-side, never from the client).
@@ -1807,7 +1852,11 @@ export class AIOrchestrator {
       const fromClassifier = (intent.requiredPatternIds ?? []).filter((id) => !required.ids.includes(id));
       console.log(`[Recetas] obligatorias: ${required.ids.map((id) => `${id} (${required.reasons[id]})`).join(', ') || '—'}` +
         ` · el clasificador añadió: ${fromClassifier.join(', ') || '—'}`);
-      patterns = await PatternRetriever.retrieve(input, mergeRecipes(required.ids, intent.requiredPatternIds));
+      const infraFiltered = filterPatterns(mergeRecipes(required.ids, intent.requiredPatternIds), infraVerdict.allowed);
+      if (infraFiltered.removed.length > 0) {
+        console.warn('[Infra] sin pedirlo: quitado ' + infraFiltered.removed.map((r) => `${r.id} (${KIND_LABEL.es[r.kind as keyof typeof KIND_LABEL.es]})`).join(', '));
+      }
+      patterns = await PatternRetriever.retrieve(input, infraFiltered.kept);
       if (patterns.blocks.length === 0) {
         console.warn('[AIOrchestrator] PatternRetriever returned no patterns');
       }
@@ -2005,7 +2054,8 @@ export class AIOrchestrator {
     // (no en "cambia el texto de contacto").
     const createsWithoutDb = /\b(agrega|añade|crea|pon|incluye|add|create|include)\b/i.test(input) &&
       ![...files.keys()].some((p) => p.startsWith('supabase/migrations/'));
-    const formsNote = isInitialBuild || createsWithoutDb ? formsWithoutStorage(input, steps) : null;
+    const formsNote = (isInitialBuild || createsWithoutDb) && infraVerdict.allowed.has('data')
+      ? formsWithoutStorage(input, steps) : null;
     if (formsNote && !signal?.aborted) {
       console.warn('[Recetas] el pedido tiene formulario y el plan no guarda nada: un reintento del plan');
       const replan = await Architect.plan(
@@ -2019,6 +2069,34 @@ export class AIOrchestrator {
         plannedObjects = replan.objects ?? plannedObjects;
       }
       console.log(`[Recetas] formulario tras el reintento: ${formsWithoutStorage(input, steps) ? 'SIGUE sin guardar' : 'con migración'}`);
+    }
+
+    // Infraestructura que nadie pidió en el plan (2026-10-16): UN reintento con
+    // la nota; si insiste, se construye SIN crear la base y se pregunta en el chat.
+    let infraUnrequestedMark = '';
+    let holdDatabase = false;
+    if (infraVerdict.allowed.size === 0 && planInfraPaths(steps).length > 0 && !signal?.aborted) {
+      const firstPaths = planInfraPaths(steps);
+      console.warn(`[Infra] el plan trae infraestructura que nadie pidió (${firstPaths.join(', ')}): un reintento`);
+      const replan = await Architect.plan(
+        input, memoryFormatted, intent, designContext, blueprint, importedByBlock, isInitialBuild, signal,
+        unrequestedInfraNote(firstPaths), migrationNote
+      );
+      if (signal?.aborted) {
+        return await this.finalizeCancelled({ input, intent, writtenPaths: [], projectId, creditUserId, startTime });
+      }
+      if (replan.steps.length > 0 && (!isInitialBuild || missingRequiredPaths(replan.steps).length === 0)) {
+        ({ steps, truncated, deletionTargets } = replan);
+        plannedObjects = replan.objects ?? plannedObjects;
+      }
+      const stillPaths = planInfraPaths(steps);
+      if (stillPaths.length > 0) {
+        holdDatabase = true;
+        infraUnrequestedMark = infraUnrequestedTelemetry(stillPaths);
+        console.warn(`[Infra] el plan insiste (${stillPaths.join(', ')}): no se crea la base; se pregunta al usuario`);
+      } else {
+        console.log('[Infra] el reintento quitó la infraestructura no pedida');
+      }
     }
 
     const truncatedMark = planTruncatedTelemetry(truncated, steps.length);
@@ -2125,7 +2203,7 @@ export class AIOrchestrator {
     // el proyecto no tiene base, se crea EN PARALELO al build (1–3 min, tapado
     // por los ~6 min de construcción). Se espera antes de desplegar funciones.
     // Nunca lanza: un fallo se dice en el chat y deja el proyecto sin base.
-    const databaseJob = projectId && planNeedsDatabase(steps)
+    const databaseJob = projectId && planNeedsDatabase(steps) && !holdDatabase
       ? this.ensureProjectDatabase(projectId)
       : Promise.resolve(null);
 
@@ -2658,6 +2736,21 @@ export class AIOrchestrator {
       const knownPii = piiTablesInProject(files, isMigrationPath);
       const piiWarnings: string[] = [];
       const strippedTables: string[] = [];
+      // Políticas que llaman a has_role()/cliente_de() sin que ningún SQL del
+      // proyecto las defina (Pan de Casa: la migración habría fallado).
+      {
+        const allSql = [...files].filter(([p]) => isMigrationPath(p)).map(([, sql]) => sql)
+          .concat([...rlsSourceByTarget.values()].map((src) => finalFiles.get(src) ?? files.get(src) ?? ''));
+        for (const [target, source] of rlsSourceByTarget) {
+          const current = finalFiles.get(source) ?? files.get(source);
+          if (typeof current !== 'string') continue;
+          const fixed = dropPoliciesWithUndefinedRoleFns(current, allSql);
+          if (fixed.removed.length === 0) continue;
+          finalFiles.set(source, fixed.sql);
+          this.notifyFileUpdate(target, fixed.sql);
+          console.warn(`[Infra] política quitada (usa una función de roles que el proyecto no tiene) en ${target}: ${fixed.removed.join(', ')}`);
+        }
+      }
       for (const [target, source] of rlsSourceByTarget) {
         const current = finalFiles.get(source) ?? files.get(source);
         if (typeof current !== 'string') continue;
@@ -2979,7 +3072,7 @@ export class AIOrchestrator {
           // [CLARIFY_ASKED], sufijo en el prompt, sin tocar columnas ni enums.
           prompt: (hasPartial ? `${input} [PARTIAL:${partialOrders.join(',')}]` : input) +
             targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark +
-            ddlMisplacedMark + planUnreadableMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
+            ddlMisplacedMark + planUnreadableMark + infraUnrequestedMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
             functionDeployFailedMark + rlsPolicyBlockedMark + rlsEnabledMark + rlsUnreadableMark +
             clientSecretMark + clientRoleWriteMark + typeCheckMark + contractMark,
           intentType: intent.type,
@@ -3091,6 +3184,7 @@ export class AIOrchestrator {
           rlsFixPrompt(rlsVerdict.findings, getForgeLang()),
         ].filter(Boolean).join('\n\n') || undefined),
         typeErrors: verifyResult.typeErrors ?? [],
+        offer: infraOffer({ holdDatabase, suggestion: isInitialBuild ? intent.infraSuggestion : null, allowed: infraVerdict.allowed, lang: getForgeLang() }),
       };
     } else {
       // ----------------------------------------------------------------
@@ -3122,7 +3216,7 @@ export class AIOrchestrator {
           // falla el verify sería invisible — y son justamente los planes
           // recortados los que más probablemente fallan.
           prompt: input + targetsMark + rejectedDeleteMark + restoredMark + danglingMark +
-            planUnreadableMark + planRepairedMark + truncatedMark + missingBuiltMark,
+            planUnreadableMark + infraUnrequestedMark + planRepairedMark + truncatedMark + missingBuiltMark,
           intentType: intent.type,
           intentRisk: intent.risk,
           planSteps: steps,

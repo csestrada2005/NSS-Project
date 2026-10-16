@@ -98,3 +98,20 @@ describe('[BRIEF_FAILED] (2026-10-16)', () => {
     expect(firstGenerationFailure({ error: 'BRIEF_FAILED' }, 'brief')).toEqual({ messageKey: 'chat.error.briefFailed', errorType: 'generic', retry: 'restart' });
   });
 });
+
+describe('Pregunta del final (candado de infraestructura)', () => {
+  it('muestra la pregunta y el botón manda la respuesta una sola vez', async () => {
+    setForgeLang('es');
+    const onSend = vi.fn().mockReturnValue(new Promise(() => {}));
+    render(<Host onSend={onSend} initial={[
+      { role: 'user', content: 'Una panadería' },
+      { role: 'assistant', content: 'Listo.', filesModifiedCount: 3,
+        offer: { text: '¿Quieres que tus clientes puedan hacer pedidos en línea? Eso agrega una base de datos al proyecto.',
+          action: 'Sí, quiero que mis clientes puedan hacer pedidos en línea', label: 'Sí, agregarlo' } },
+    ]} />);
+    expect(screen.getByText(/Eso agrega una base de datos/)).toBeTruthy();
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Sí, agregarlo' }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    expect(onSend.mock.calls[0][0]).toBe('Sí, quiero que mis clientes puedan hacer pedidos en línea');
+  });
+});

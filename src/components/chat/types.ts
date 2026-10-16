@@ -57,6 +57,11 @@ export interface Message {
    * 'restart' vuelve a correr el brief con el mismo pedido.
    */
   retry?: 'chat' | 'first-generation' | 'restart';
+  /**
+   * Pregunta del final (2026-10-16, candado de infraestructura): "¿La creo?" /
+   * "¿Quieres que tus clientes puedan reservar en línea?". El botón manda `action`.
+   */
+  offer?: { text: string; action: string; label: string };
   errorDetail?: string;
   suggestedAction?: string;
   // Etiqueta corta opcional para el botón de acción. Cuando está presente, el

@@ -36,9 +36,18 @@ siempre que se pueda.
   También en K2: "Contacto" por defecto = SiteFact (teléfono, WhatsApp, correo), SIN formulario ni base salvo que se
   pida formulario; revisar qué otras reglas crean infraestructura no pedida (auth, pagos, almacenamiento). MonoLabel: los
   corchetes los pone sólo el componente (hoy sale `[ [ SCROLL ↓ ] ]`) y el lint marca corchetes dentro de su texto.
+- **Candado de infraestructura — HECHO (2026-10-16, sin check):** el clasificador cita la frase EXACTA del pedido por cada
+  infraestructura (data/auth/payments/files/ai/email) y infraLock.js verifica la cita (o que el proyecto ya la tenga);
+  sin cita: recetas de infra fuera (`[Infra] sin pedirlo: quitado …`) y sin lógica de servidor; cinturón de servidor con
+  frases (ya no "roles", "permiso", "dar de baja"); plan con migración/función no pedida → un reintento; si insiste, NO
+  se crea la base y se pregunta ("¿La creo?", `[INFRA_UNREQUESTED:…]`); sugerencia útil no pedida sólo en la primera
+  generación ("¿Quieres que tus clientes puedan …? Eso agrega una base de datos"); regla 9 condicional y políticas con
+  has_role()/cliente_de() sin definir se quitan; acción sin infraestructura ("Reservar") → contacto con SiteFact.
 - **K3:** aviso antes de publicar ("Tu sitio tiene N datos pendientes" · Llenarlos / Publicar de todas formas),
   formulario sin IA con "No aplica", mensaje final "Dámelos y los lleno" + botón; datos dichos en el chat pasan por
-  el candado (sólo si aparecen literales en el mensaje). Sitios viejos: aviso por valores de ejemplo conocidos.
+  el candado: la IA PROPONE el dato, el candado verifica que aparezca literal en CUALQUIER mensaje del usuario del
+  proyecto (no sólo el pedido inicial) y Wyrd lo escribe en site.json (Samuel: hoy "mi teléfono es 222 123 4567" en el
+  chat se descarta → callejón sin salida hasta K3). Sitios viejos: aviso por valores de ejemplo conocidos.
 - **Justo después de K2/K3:** las reparaciones visuales NO se tiran si la 2.ª medición no puede correr (pestaña
   oculta): quedan en espera como la medición diferida (Pan de Casa: 3 reparaciones pagadas y descartadas).
 - **Cobro (errores de medición, no de precio):** contar caché (lectura y escritura, con sus tarifas) y cobrar el

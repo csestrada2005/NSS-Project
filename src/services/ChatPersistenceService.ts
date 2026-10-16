@@ -24,7 +24,7 @@ import type { Message } from '../components/chat/types';
 const META_KEYS = [
   'warning', 'typeErrors', 'reply', 'errorType', 'errorDetail', 'suggestedAction',
   'actionLabel', 'filesModifiedCount', 'durationSeconds', 'cancelled',
-  'stepsSnapshot', 'stepsCompletedSnapshot', 'retry',
+  'stepsSnapshot', 'stepsCompletedSnapshot', 'retry', 'offer',
 ] as const;
 export type PersistedMeta = Partial<Pick<Message, typeof META_KEYS[number]>>;
 

@@ -968,8 +968,9 @@ export function StudioEngine() {
       // errores de tipos viajan en el mensaje para que el chat muestre el
       // aviso "Aún no se puede publicar" también aquí.
       const typeErrors = result.typeErrors;
-      setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors }]);
-      persistChatMessage('assistant', content, { typeErrors });
+      const offer = result.offer;
+      setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors, offer }]);
+      persistChatMessage('assistant', content, { typeErrors, offer });
     }
   };
 
@@ -1991,7 +1992,7 @@ export function StudioEngine() {
     attachments: ProjectAsset[] = [],
     // Etapas para la tarjeta de progreso (2026-10-08, P2).
     onPhase?: PhaseCallback
-  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[] }> => {
+  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string } }> => {
     if (isReadOnly) return { success: false, modifiedFiles: [] };
 
     // Persistencia del mensaje del usuario: embudo común de TODOS los envíos.
@@ -2134,6 +2135,8 @@ export function StudioEngine() {
         suggestedAction: result.suggestedAction,
         // Bucket 6 — errores de tipos que quedaron (no publicable todavía).
         typeErrors: result.typeErrors,
+        // Candado de infraestructura (2026-10-16): la pregunta del final.
+        offer: result.offer,
         // CIRUGÍA B1 — el plan que el Implementer ejecutó ya viajaba en
         // OrchestratorResult.steps y moría aquí. Se cablea al chat para que el
         // mensaje del asistente pueda mostrarlo; es informativo y efímero (no se

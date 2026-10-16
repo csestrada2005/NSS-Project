@@ -56,8 +56,18 @@ export function ResumenCard({
   steps,
   completedCount,
   onOpenHistory,
-}: StepsProps & { text?: string; filesCount: number; durationSeconds: number; onOpenHistory: () => void }) {
+  offer,
+  isLoading = false,
+  onOffer,
+}: StepsProps & {
+  text?: string; filesCount: number; durationSeconds: number; onOpenHistory: () => void;
+  /** Pregunta del final (candado de infraestructura): la decisión es del usuario. */
+  offer?: { text: string; action: string; label: string };
+  isLoading?: boolean;
+  onOffer?: (action: string) => void;
+}) {
   const { t, tn } = useForgeLang();
+  const [offerSent, setOfferSent] = useState(false);
   return (
     <div className="fc-pieza">
       <div className="fc-resumen">
@@ -70,6 +80,22 @@ export function ResumenCard({
         </div>
         <button type="button" className="fc-pill" onClick={onOpenHistory}>{t('chat.card.fullHistory')}</button>
       </div>
+      {offer && onOffer && (
+        <>
+          <div className="fc-sep" />
+          <div className="fc-resumen-texto" style={{ marginBottom: 8 }}>{offer.text}</div>
+          <div className="fc-accion-fila">
+            <button
+              type="button"
+              className="fc-accion-btn"
+              disabled={isLoading || offerSent}
+              onClick={() => { setOfferSent(true); onOffer(offer.action); }}
+            >
+              {offer.label}
+            </button>
+          </div>
+        </>
+      )}
       {steps.length > 0 && (
         <>
           <div className="fc-sep" />

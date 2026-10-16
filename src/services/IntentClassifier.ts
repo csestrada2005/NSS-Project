@@ -49,6 +49,14 @@ export interface Intent {
   needs_server: boolean;
   /** Una frase corta con el disparador que aplica, o '' si needs_server es false. */
   server_reason: string;
+  /**
+   * Candado de infraestructura (2026-10-16): por cada infraestructura que el
+   * usuario PIDE, la frase exacta de su mensaje que lo pide. utils/infraLock.js
+   * verifica que la cita esté tal cual; sin cita válida no se construye.
+   */
+  infraClaims?: { kind: string; quote: string }[];
+  /** Infraestructura útil que el usuario NO pidió: se ofrece al final, nunca se construye sola. */
+  infraSuggestion?: { kind: string; feature: string } | null;
 }
 
 const DEFAULT_INTENT: Intent = {
@@ -62,6 +70,23 @@ const DEFAULT_INTENT: Intent = {
   needs_server: false,
   server_reason: '',
 };
+
+/** `infra` del clasificador, con forma válida (el candado verifica las citas después). */
+function readInfraClaims(raw: unknown): { kind: string; quote: string }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((c): c is { kind: string; quote: string } =>
+      !!c && typeof c === 'object' && typeof (c as { kind?: unknown }).kind === 'string' && typeof (c as { quote?: unknown }).quote === 'string')
+    .map((c) => ({ kind: c.kind, quote: c.quote.slice(0, 200) }));
+}
+
+function readInfraSuggestion(raw: unknown): { kind: string; feature: string } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { kind, feature } = raw as { kind?: unknown; feature?: unknown };
+  return typeof kind === 'string' && typeof feature === 'string' && feature.trim()
+    ? { kind, feature: feature.trim().slice(0, 80) }
+    : null;
+}
 
 // ---------------------------------------------------------------------------
 // IntentClassifier — single fast Haiku call
@@ -130,6 +155,8 @@ AVAILABLE ARCHITECTURE PATTERNS: ${PATTERN_SUMMARY}
 Additionally output these two fields in your JSON response:
 * requiredPatternIds: string[] — select EVERY pattern ID from the list above whose code this request will need (up to 8; each build step receives only the ones for its own file). If none apply, return an empty array. Only use IDs exactly as listed above. Do not invent IDs.
 * domain: one of 'auth' | 'payments' | 'realtime' | 'forms' | 'data' | 'ui' | 'general'
+* infra: array of { "kind": "data" | "auth" | "payments" | "files" | "ai" | "email", "quote": string } — ONLY infrastructure the USER PROMPT ASKS FOR: data = forms or bookings that must be saved, online orders, a database; auth = login, user accounts, an admin or client panel; payments = online payments, cart, checkout; files = users uploading or downloading documents; ai = an AI feature (chatbot, generated text); email = the site sending emails. "quote" is the EXACT words copied from the USER PROMPT that ask for it (3+ words when possible), never paraphrased. Words used in another sense are NOT a request: "paneles solares", "cuenta con 20 años", "registro sanitario", "asistente dental", "roles de canela", "aceptamos tarjeta" (a fact about the shop, not online payments). If the prompt asks for none, return [].
+* suggest: { "kind": same kinds, "feature": string } or null — ONE piece of infrastructure the user did NOT ask for but that this business would clearly benefit from (bookings for a restaurant or clinic, online orders for a bakery). "feature" is 2-6 words in ${replyLanguage} naming what the visitors could do online (e.g. "reservar mesa en línea"). null when nothing clearly fits or it was already asked for.
 * status_line: string — a short progress phrase (max 9 words) in ${replyLanguage} saying what Wyrd is doing with THIS request, starting with a gerund, shown to the user while it works. It MUST name the concrete subject of the request (which section, which photo, which data, which theme) using the user's own words. Write your own phrase — never reuse the format examples. Format examples only (unrelated topics): "Comparando los horarios del gimnasio con el calendario", "Quitando el banner de rebajas del encabezado". No quotes, no trailing punctuation, no file names.`;
 
     const userMessage =
@@ -195,6 +222,8 @@ Additionally output these two fields in your JSON response:
         domain: parsed.domain ?? 'general',
         needs_server: parsed.needs_server === true,
         server_reason: typeof parsed.server_reason === 'string' ? parsed.server_reason : '',
+        infraClaims: readInfraClaims((parsed as { infra?: unknown }).infra),
+        infraSuggestion: readInfraSuggestion((parsed as { suggest?: unknown }).suggest),
       }, prompt);
     } catch (e) {
       console.warn('[IntentClassifier] Failed to classify:', e);

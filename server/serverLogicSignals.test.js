@@ -13,7 +13,7 @@ import { promptNeedsServer } from '../src/utils/serverLogicSignals.js';
 test('español: menciones de rol/permiso disparan needs_server', () => {
   assert.equal(promptNeedsServer('quiero poder asignar roles a los usuarios'), true);
   assert.equal(promptNeedsServer('agrega un permiso de administrador'), true);
-  assert.equal(promptNeedsServer('el admin debe poder ver todo'), true);
+  assert.equal(promptNeedsServer('el panel de admin debe poder ver todo'), true);
 });
 
 test('español: invitar/dar de baja usuarios dispara needs_server', () => {
@@ -179,3 +179,13 @@ for (const probe of HARNESS_TYPE_PROBES) {
     assert.equal(promptNeedsServer(probe.prompt), false);
   });
 }
+
+// 2026-10-16: palabras con otro significado ya no disparan (antes sí, y cada
+// una planeaba una función de servidor y una base de datos).
+test('negativos: roles de canela, permisos de construcción, date de baja, panel solar', () => {
+  assert.equal(promptNeedsServer('panadería que vende roles de canela y conchas'), false);
+  assert.equal(promptNeedsServer('tramitamos permisos de construcción en Monterrey'), false);
+  assert.equal(promptNeedsServer('gimnasio sin contrato: date de baja cuando quieras'), false);
+  assert.equal(promptNeedsServer('empresa de paneles solares para casas'), false);
+  assert.equal(promptNeedsServer('el administrador del edificio atiende de 9 a 6'), false);
+});

@@ -288,7 +288,8 @@ export function ChatInterface({
     suggestedAction?: string;
     planSteps?: ChatPlanStep[];
     typeErrors?: TypeIssue[];
-  }): { content: string; warning?: string; errorType?: 'insufficient_credits' | 'compile_error' | 'generic'; retry?: Message['retry']; errorDetail?: string; suggestedAction?: string; planSteps?: ChatPlanStep[]; typeErrors?: TypeIssue[] } => {
+    offer?: Message['offer'];
+  }): { content: string; warning?: string; errorType?: 'insufficient_credits' | 'compile_error' | 'generic'; retry?: Message['retry']; offer?: Message['offer']; errorDetail?: string; suggestedAction?: string; planSteps?: ChatPlanStep[]; typeErrors?: TypeIssue[] } => {
     if (!result.success) {
       if (result.error === 'ATTACHMENT_READ_FAILED') {
         return { content: tNow('chat.error.attachmentRead', { name: result.errorReason ?? '' }), errorType: 'generic' };
@@ -320,7 +321,7 @@ export function ChatInterface({
       return { content: result.chatResponse, warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors };
     }
     if (result.modifiedFiles.length > 0) {
-      return { content: tnNow('chat.done.changed', result.modifiedFiles.length, { names: changedNames(result.modifiedFiles) }), warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors };
+      return { content: tnNow('chat.done.changed', result.modifiedFiles.length, { names: changedNames(result.modifiedFiles) }), warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors, offer: result.offer };
     }
     return { content: tNow('chat.done.none'), warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors };
   };
@@ -496,7 +497,7 @@ export function ChatInterface({
         return;
       }
 
-      const { content, warning, errorType, retry, errorDetail, suggestedAction, planSteps, typeErrors } = buildAssistantMessage(result);
+      const { content, warning, errorType, retry, offer, errorDetail, suggestedAction, planSteps, typeErrors } = buildAssistantMessage(result);
       // La propuesta del turno INCLUYE la pendiente (se aplican juntas) y no
       // ofrece lo que el turno borró. Si el turno borró la pendiente, queda
       // registrada como descartada (2026-10-01).
@@ -515,6 +516,7 @@ export function ChatInterface({
         warning,
         errorType,
         retry,
+        offer,
         errorDetail,
         suggestedAction,
         planSteps,
@@ -932,6 +934,10 @@ export function ChatInterface({
               />
             ) : lastAssistant ? (
               <ResumenCard
+                key={lastAssistantIndex}
+                offer={lastAssistant.offer}
+                isLoading={isLoading}
+                onOffer={action => sendToBuild(action)}
                 text={stripDdlMarks(lastAssistant.content)}
                 filesCount={lastAssistant.filesModifiedCount ?? 0}
                 durationSeconds={lastAssistant.durationSeconds ?? 0}

@@ -19,6 +19,8 @@ export interface FakeFetchControl {
    * texto; `status` + `error` = respuesta de error de la IA.
    */
   architectRaw: Array<{ text?: string; status?: number; error?: unknown }>;
+  /** Campos extra en la respuesta del clasificador (2026-10-16: infra, suggest, recetas, needs_server). */
+  classifierExtra: Record<string, unknown>;
   restore: () => void;
 }
 
@@ -93,7 +95,7 @@ export function installFakeFetch(): FakeFetchControl {
   const calls: string[] = [];
   const forgeBodies: Record<string, unknown>[] = [];
   const readings = new Map<string, { text: string; truncated: boolean }>();
-  const control = { failAttachmentReads: false, assets: [] as unknown[], intentType: 'new_feature', planQueue: [] as unknown[][], architectRaw: [] as Array<{ text?: string; status?: number; error?: unknown }> };
+  const control = { failAttachmentReads: false, assets: [] as unknown[], intentType: 'new_feature', planQueue: [] as unknown[][], architectRaw: [] as Array<{ text?: string; status?: number; error?: unknown }>, classifierExtra: {} as Record<string, unknown> };
 
   globalThis.fetch = (async (input: string | Request | URL, init?: RequestInit) => {
     const url = toUrlString(input);
@@ -185,6 +187,7 @@ export function installFakeFetch(): FakeFetchControl {
               status_line: 'agregando las secciones de demostración',
               requiredPatternIds: [],
               domain: 'ui',
+              ...control.classifierExtra,
             })
           )
         );
@@ -237,6 +240,8 @@ export function installFakeFetch(): FakeFetchControl {
     get planQueue() { return control.planQueue; },
     set planQueue(v: unknown[][]) { control.planQueue = v; },
     get architectRaw() { return control.architectRaw; },
+    get classifierExtra() { return control.classifierExtra; },
+    set classifierExtra(v: Record<string, unknown>) { control.classifierExtra = v; },
     set architectRaw(v: Array<{ text?: string; status?: number; error?: unknown }>) { control.architectRaw = v; },
     set intentType(v: string) { control.intentType = v; },
     restore: () => {
