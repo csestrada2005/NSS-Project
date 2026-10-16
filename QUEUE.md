@@ -13,6 +13,43 @@ siempre que se pueda.
 
 ## 1. AHORA
 
+**SESIÓN 2026-10-16 (tarde) — EN CURSO.** Hecho y en main (sin check en vivo salvo lo dicho):
+- Bloque A (reintentos), en este orden: `cbbf8b1`+`8e69b6b` carril viejo (runHeavyLane) BORRADO — plan ilegible →
+  un reintento con el motivo; si no, mensaje sin construir (`[PLAN_UNREADABLE:recovered|failed]`,
+  `[ARCHITECT_UNAVAILABLE:…]`). Revertir = `git revert 8e69b6b cbbf8b1` (el 1.º commit salió sin el resto por un
+  `git add` fallido). `9281420` forgeRetry.ts compartido (Implementer + Architect; Verifier todavía NO): 429/500/502–504/
+  520–524/529 y red; cortacircuito por llamadas con /api/health y /api/health/ai (una comprobación compartida 5 s).
+  `bc22db3` comprobación sana tras 3 fallos → un último intento. `a56402f` primera generación: todo fallo deja mensaje;
+  "Reintentar" / "Empezar de nuevo" con toma atómica (pending_generation `reintento_disponible`). `4aff384` K1: brief
+  con forgeRetry, ilegible → un reintento, si no se detiene (R-A/R-B borrados), `[BRIEF_FAILED:…:recovered|stopped]`.
+- Check Pan de Casa `7aee7aa7` (borrado): K1 ✓, A sin 5xx (no medible), C1 saldo 50 → 47.6 (falta ver la fila spend).
+  site.ts con calle/teléfono/correo/horario INVENTADOS y redes + WhatsApp `wa.me/523312345678` añadidos por la IA.
+- **AHORA: K2 (datos reales o pendientes)** — diseño aprobado por Samuel: `src/data/site.json` sólo lo escribe Wyrd
+  (site.ts y SiteFact.tsx se regeneran de él; pasos del plan sobre ellos se descartan); `<SiteFact field>` muestra el dato
+  real con su enlace o `[Tu teléfono]` SIN enlace (idioma del sitio); "No aplica" por campo (K3, formulario); el mapa
+  depende de la dirección real; candado sin IA (dato sólo si está en el pedido); nombre = nombre del proyecto salvo
+  que el pedido traiga otro; nombre genérico ("Prueba 3", "Mi sitio") → pendiente; eslogan sí lo genera la IA (reglas
+  anti-frase genérica); lint: patrón ESPECÍFICO de pendiente (`[Tu …]`/`[Your …]`, no cualquier corchete), valores
+  falsos (555, example.com, 1234 5678), tel:/mailto:/wa.me a mano. Placeholders para lo que todo negocio tiene
+  (teléfono, correo, dirección, horario, redes, WhatsApp, logo); sección omitida para lo opcional. Logo L1: sin logo
+  el menú muestra el nombre en texto (cuenta como pendiente, sin `[Tu logo]` visible).
+  También en K2: "Contacto" por defecto = SiteFact (teléfono, WhatsApp, correo), SIN formulario ni base salvo que se
+  pida formulario; revisar qué otras reglas crean infraestructura no pedida (auth, pagos, almacenamiento). MonoLabel: los
+  corchetes los pone sólo el componente (hoy sale `[ [ SCROLL ↓ ] ]`) y el lint marca corchetes dentro de su texto.
+- **K3:** aviso antes de publicar ("Tu sitio tiene N datos pendientes" · Llenarlos / Publicar de todas formas),
+  formulario sin IA con "No aplica", mensaje final "Dámelos y los lleno" + botón; datos dichos en el chat pasan por
+  el candado (sólo si aparecen literales en el mensaje). Sitios viejos: aviso por valores de ejemplo conocidos.
+- **Justo después de K2/K3:** las reparaciones visuales NO se tiran si la 2.ª medición no puede correr (pestaña
+  oculta): quedan en espera como la medición diferida (Pan de Casa: 3 reparaciones pagadas y descartadas).
+- **Cobro (errores de medición, no de precio):** contar caché (lectura y escritura, con sus tarifas) y cobrar el
+  brief como parte de la generación. **Margen 0 hoy + compra de créditos ("Próximamente"; el webhook de Stripe ya
+  existe) = bloqueantes para lanzar**, bloque aparte.
+- Cola nueva: galería con huecos (grid 3 col con 2×2+1+1+2; la revisión visual no tiene regla de huecos); `save
+  274.7s` ≈ implement en Pan de Casa (al bloque de tiempo); 50–100 variantes de diseño mostrando 2 (bloque propio de
+  diseño en frío, después de K2/K3, junto a Refero); detección de "construir desde cero" por `'App Name'` en el Header
+  es frágil → usar hasBuiltProject; Architect sin streaming: límite 10 min por intento (con streaming: por inactividad
+  ~90 s); detrás de todo esto siguen B → D → C → F → E del bloque A–F y luego el bloque de tiempo.
+
 Próxima sesión (Samuel, 2026-10-14): UNA generación de prueba con base de datos (un sitio con formulario de
 contacto + panel de cliente con citas, SIN pedir testimonios/estadísticas/galería). Cierra los checks aplazados
 y los 3 bloques de Calidad de la IA del 2026-10-13. Después: **pestaña "Roles"** (sección 2), con ese proyecto
