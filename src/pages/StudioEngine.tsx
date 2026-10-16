@@ -27,6 +27,7 @@ import type { TypeIssue, ProjectAsset } from '../services/PlatformService';
 import { SupabaseService } from '../services/SupabaseService';
 import { compileWithMeta, classifyCompileResult, isPreviewError, type OidMap } from '../services/BrowserCompiler';
 import { isAbortError } from '../utils/abort';
+import { firstGenerationBuildsDirectly, firstGenerationFailure } from '../utils/firstGeneration';
 import { ddlProposedMark, findExecutableProposal, unappliedMigrationPaths, nextProposalPaths } from '../utils/ddlProposalState.js';
 import { appendModeMark, type ChatSendMode } from '../utils/chatModeMark.js';
 import { updateCode, type TargetElement } from '../utils/ast';
@@ -867,66 +868,7 @@ export function StudioEngine() {
       );
 
       try {
-        let result;
-        if (files.size > 0 && !resumed) {
-          // CIRUGÍA B3 — `allowPlanGate: false`. Este camino corre bajo el
-          // overlay "Generando tu proyecto…", que se pinta desde el montaje y
-          // tapa la pantalla: los botones de aprobar/rechazar quedarían detrás
-          // y el run esperaría una respuesta que nadie puede dar.
-          result = await handleSendMessage(promptToRun, undefined, undefined, undefined, undefined, false);
-        } else {
-          let loadedFiles: Map<string, string>;
-          if (resumed) {
-            // La plantilla ya se guardó antes de la pausa.
-            loadedFiles = new Map(files);
-          } else {
-            isAutoLoadingTemplate.current = true;
-            loadedFiles = await handleLoadTemplate('landing-page');
-          }
-          // New-project scaffold (2b): el brief propone, el usuario elige la
-          // dirección y se persisten DESIGN.md + CSS (paleta + tema) + fuentes
-          // ANTES de la primera generación, para que todos los carriles lo vean.
-          const briefFiles = await chooseDirectionAndBrief(
-            promptToRun, loadedFiles, hintsToUse, resumed?.proposal as DirectionProposal | undefined,
-            resumed?.uploads,
-          );
-          // Otra pestaña ya eligió: ésta no genera ni cobra (recarga sola).
-          if (!briefFiles) return;
-          // Sin gate, igual que la rama de arriba y por el mismo motivo.
-          result = await handleSendMessage(promptToRun, undefined, undefined, undefined, briefFiles, false);
-          // Unsplash (2026-10-08): "download" sólo por las fotos que el sitio
-          // usa; el servidor lo comprueba en los archivos guardados.
-          const pool = DesignBriefService.takeImagePool();
-          if (result?.success && projectId && pool.length > 0) {
-            void platformService.reportUsedImages(projectId, pool);
-          }
-        }
-
-        // CAMBIO 5 — mensaje de cierre determinista (sin LLM). El flujo del prompt
-        // inicial no pasa por ChatInterface, así que sin esto la primera
-        // generación cerraría SIN respuesta del asistente en el chat. Resume las
-        // secciones/páginas generadas, lo eleva a chatHistory (render en vivo) y lo
-        // persiste (rehidratación al re-entrar).
-        if (result?.success) {
-          const summary = buildGenerationSummary(result.modifiedFiles);
-          // CIRUGÍA 2 — la marca de propuesta de DDL también aquí. Este camino
-          // NO pasa por ChatInterface, así que una migración generada por el
-          // prompt inicial se quedaría sin botón de aprobación: el archivo
-          // escrito y ningún modo de aplicarlo, que es exactamente el silencio
-          // que estas cirugías vienen a romper. Y si el resumen sale vacío
-          // (nada que resumir salvo la migración), el mensaje se escribe
-          // igualmente: sin mensaje no hay dónde colgar el botón.
-          const proposedMark = ddlProposedMark(result.modifiedFiles);
-          const body = summary ?? (proposedMark ? 'Proyecto generado.' : null);
-          if (body) {
-            const content = `${body}${proposedMark}`;
-            // Bucket 6 — la primera generación no pasa por ChatInterface: los
-            // errores de tipos viajan en el mensaje para que el chat muestre el
-            // aviso "Aún no se puede publicar" también aquí.
-            setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors: result.typeErrors }]);
-            persistChatMessage('assistant', content, { typeErrors: result.typeErrors });
-          }
-        }
+        await runFirstGeneration({ prompt: promptToRun, hints: hintsToUse, resumed, mode: 'auto' });
       } finally {
         // CAMBIO 3 — la generación inicial ya arrancó y terminó (isGenerating y
         // awaitingFirstBuildCompile toman el relevo del overlay si corresponde);
@@ -935,6 +877,143 @@ export function StudioEngine() {
       }
     })();
   }, [isProjectReady, isLoading, resumePending]);
+
+  // -------------------------------------------------------------------------
+  // Primera generación (extraída 2026-10-16): el arranque y "Reintentar" /
+  // "Empezar de nuevo" corren lo mismo. mode 'auto' = como siempre; 'build' =
+  // el brief ya está en los archivos, sólo construir; 'brief' = volver a
+  // correr el brief con el mismo pedido. Todo fallo deja un mensaje en el chat.
+  // -------------------------------------------------------------------------
+  const runFirstGeneration = async (opts: {
+    prompt: string;
+    hints?: DesignHints;
+    resumed?: PendingGeneration | null;
+    mode: 'auto' | 'build' | 'brief';
+    isRetry?: boolean;
+  }) => {
+    const { prompt, hints, resumed } = opts;
+    let stage: 'brief' | 'build' = 'build';
+    let result: Awaited<ReturnType<typeof handleSendMessage>> | undefined;
+    try {
+      if (firstGenerationBuildsDirectly(opts.mode, files.size, !!resumed)) {
+        // CIRUGÍA B3 — `allowPlanGate: false`. Este camino corre bajo el
+        // overlay "Generando tu proyecto…", que se pinta desde el montaje y
+        // tapa la pantalla: los botones de aprobar/rechazar quedarían detrás
+        // y el run esperaría una respuesta que nadie puede dar.
+        result = await handleSendMessage(prompt, undefined, undefined, undefined, undefined, false);
+      } else {
+        stage = 'brief';
+        let loadedFiles: Map<string, string>;
+        if (resumed || files.size > 0) {
+          // La plantilla ya se guardó antes de la pausa (o antes del fallo).
+          loadedFiles = new Map(files);
+        } else {
+          isAutoLoadingTemplate.current = true;
+          loadedFiles = await handleLoadTemplate('landing-page');
+        }
+        // New-project scaffold (2b): el brief propone, el usuario elige la
+        // dirección y se persisten DESIGN.md + CSS (paleta + tema) + fuentes
+        // ANTES de la primera generación, para que todos los carriles lo vean.
+        const briefFiles = await chooseDirectionAndBrief(
+          prompt, loadedFiles, hints, resumed?.proposal as DirectionProposal | undefined,
+          resumed?.uploads,
+        );
+        // Otra pestaña ya eligió: ésta no genera ni cobra (recarga sola).
+        if (!briefFiles) return;
+        stage = 'build';
+        // Sin gate, igual que la rama de arriba y por el mismo motivo.
+        result = await handleSendMessage(prompt, undefined, undefined, undefined, briefFiles, false);
+        // Unsplash (2026-10-08): "download" sólo por las fotos que el sitio
+        // usa; el servidor lo comprueba en los archivos guardados.
+        const pool = DesignBriefService.takeImagePool();
+        if (result?.success && projectId && pool.length > 0) {
+          void platformService.reportUsedImages(projectId, pool);
+        }
+      }
+    } catch (e) {
+      if (isAbortError(e)) return;
+      console.error(`[StudioEngine] primera generación falló (${stage}):`, e);
+      reportFirstGenerationFailure({ error: 'UNEXPECTED' }, stage, prompt, hints);
+      return;
+    }
+
+    if (result?.cancelled) return;
+    if (!result?.success) {
+      reportFirstGenerationFailure(result ?? {}, stage, prompt, hints);
+      return;
+    }
+    if (opts.isRetry && projectId) void platformService.clearPendingGeneration(projectId);
+
+    // CAMBIO 5 — mensaje de cierre determinista (sin LLM). El flujo del prompt
+    // inicial no pasa por ChatInterface, así que sin esto la primera
+    // generación cerraría SIN respuesta del asistente en el chat. Resume las
+    // secciones/páginas generadas, lo eleva a chatHistory (render en vivo) y lo
+    // persiste (rehidratación al re-entrar).
+    const summary = buildGenerationSummary(result.modifiedFiles);
+    // CIRUGÍA 2 — la marca de propuesta de DDL también aquí. Este camino
+    // NO pasa por ChatInterface, así que una migración generada por el
+    // prompt inicial se quedaría sin botón de aprobación: el archivo
+    // escrito y ningún modo de aplicarlo, que es exactamente el silencio
+    // que estas cirugías vienen a romper. Y si el resumen sale vacío
+    // (nada que resumir salvo la migración), el mensaje se escribe
+    // igualmente: sin mensaje no hay dónde colgar el botón.
+    const proposedMark = ddlProposedMark(result.modifiedFiles);
+    const body = summary ?? (proposedMark ? 'Proyecto generado.' : null);
+    if (body) {
+      const content = `${body}${proposedMark}`;
+      // Bucket 6 — la primera generación no pasa por ChatInterface: los
+      // errores de tipos viajan en el mensaje para que el chat muestre el
+      // aviso "Aún no se puede publicar" también aquí.
+      const typeErrors = result.typeErrors;
+      setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors }]);
+      persistChatMessage('assistant', content, { typeErrors });
+    }
+  };
+
+  /**
+   * Primera generación fallida: mensaje en el chat SIEMPRE (antes callaba) y,
+   * salvo falta de créditos, el pedido guardado en el servidor para
+   * "Reintentar" (brief ya guardado) o "Empezar de nuevo" (falló el brief).
+   */
+  const reportFirstGenerationFailure = (
+    err: { error?: string; errorReason?: string },
+    stage: 'brief' | 'build',
+    prompt: string,
+    hints?: DesignHints,
+  ) => {
+    const { messageKey, errorType, retry } = firstGenerationFailure(err, stage);
+    const content = t(messageKey as Parameters<typeof t>[0]);
+    const message: Message = { role: 'assistant', content, errorType, retry };
+    console.warn(`[StudioEngine] primera generación sin terminar (${stage}: ${err.error ?? 'sin motivo'}) → mensaje en el chat`);
+    setChatHistory(prev => [...prev, message]);
+    persistChatMessage('assistant', content, { errorType: message.errorType, retry });
+    if (retry && projectId) {
+      void platformService.markGenerationFailed(projectId, {
+        prompt, stage, reason: err.error ?? 'UNEXPECTED', hints: hints ?? {},
+      });
+    }
+  };
+
+  /** "Reintentar" / "Empezar de nuevo": toma atómica en el servidor y la misma primera generación. */
+  const retryFirstGeneration = async () => {
+    if (!projectId || isGenerating) return;
+    const claim = await platformService.claimGenerationRetry(projectId);
+    if (claim.status !== 'ok') {
+      console.warn(`[StudioEngine] reintento no tomado: ${claim.status}`);
+      if (claim.status === 'taken') toast.message(t('chat.retry.taken'));
+      else toast.error(t('chat.error.generic'));
+      return;
+    }
+    const { prompt, stage, hints } = claim.pending;
+    console.log(`[StudioEngine] reintento de la primera generación (${stage})`);
+    await runFirstGeneration({
+      prompt,
+      hints: hints as DesignHints | undefined,
+      resumed: null,
+      mode: stage === 'brief' ? 'brief' : 'build',
+      isRetry: true,
+    });
+  };
 
   // 2b: ¿quedó una elección de dirección esperando? (pestaña cerrada antes de
   // elegir). Estado explícito en forge_projects.pending_generation, nunca
@@ -1565,8 +1644,11 @@ export function StudioEngine() {
     } catch (e) {
       setDirectionChoice(null);
       setBriefRetrying(false);
-      console.error('[StudioEngine] direction choice failed, continuing without brief:', e);
-      return baseFiles;
+      // 2026-10-16: antes seguía SIN brief (sitio sin DESIGN.md ni dirección, en
+      // silencio). Ahora el fallo sube: la primera generación se detiene y el
+      // chat ofrece "Empezar de nuevo" con el mismo pedido.
+      console.error('[StudioEngine] direction choice failed: no se construye sin brief', e);
+      throw e;
     }
   };
 
@@ -2770,6 +2852,7 @@ export function StudioEngine() {
         {isCommandModalOpen && (
           <CommandModal>
             <ChatInterface
+              onRetryFirstGeneration={retryFirstGeneration}
               isLoading={isGenerating}
               onSendMessage={(message, onProgress, onRetry, onPlanReady, attachments, onPhase) =>
                 handleSendMessage(message, onProgress, onRetry, onPlanReady, undefined, true, attachments, onPhase)}

@@ -725,6 +725,43 @@ class PlatformService {
     }
   }
 
+  /**
+   * Primera generación fallida (2026-10-16): guarda el pedido para "Reintentar"
+   * (stage 'build') o "Empezar de nuevo" (stage 'brief'). Best-effort.
+   */
+  async markGenerationFailed(projectId: string, body: { prompt: string; stage: 'build' | 'brief'; reason: string; hints?: unknown }): Promise<boolean> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-generation/failed`, {
+        method: 'PUT', headers, body: JSON.stringify(body),
+      });
+      this.handleAuthError(response);
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Toma atómica del reintento: 'ok' con el pedido guardado (esta pestaña
+   * genera), 'taken' (otro clic u otra pestaña ya lo tomó) o 'unavailable'.
+   */
+  async claimGenerationRetry(projectId: string): Promise<
+    { status: 'ok'; pending: { prompt: string; stage: 'build' | 'brief'; hints?: unknown } } | { status: 'taken' | 'unavailable' }
+  > {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-generation/retry-claim`, { method: 'POST', headers });
+      this.handleAuthError(response);
+      if (response.status === 409) return { status: 'taken' };
+      if (!response.ok) return { status: 'unavailable' };
+      const body = await response.json().catch(() => ({}));
+      return body?.status === 'ok' && body.pending ? { status: 'ok', pending: body.pending } : { status: 'unavailable' };
+    } catch {
+      return { status: 'unavailable' };
+    }
+  }
+
   async clearPendingGeneration(projectId: string): Promise<void> {
     try {
       const headers = await this.getHeaders();

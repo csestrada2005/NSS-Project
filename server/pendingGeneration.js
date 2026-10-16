@@ -73,3 +73,52 @@ export function buildUploads(body) {
   }
   return { uploads };
 }
+
+// --- Reintento de la primera generación (2026-10-16) ------------------------
+// Cuando la primera generación falla, la misma columna guarda el pedido para
+// "Reintentar" (stage 'build': brief ya guardado en los archivos) o "Empezar de
+// nuevo" (stage 'brief': falló antes de guardar el brief). La toma es atómica
+// como la de la elección: de dos clics, sólo uno genera y cobra.
+export const RETRY_STATUS = 'reintento_disponible';
+export const RETRYING_STATUS = 'reintentando';
+/** Un 'reintentando' más viejo que esto se considera abandonado (pestaña cerrada a mitad). */
+export const RETRY_STALE_MS = 30 * 60_000;
+
+/** La espera visible para retomar la elección: sólo 'esperando_eleccion'. */
+export function waitingOnly(pending) {
+  return pending?.status === PENDING_STATUS ? pending : null;
+}
+
+/** Valida el fallo que manda el navegador antes de guardarlo. */
+export function buildFailedRetry(body, nowIso = new Date().toISOString()) {
+  const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+  if (!prompt) return { error: 'prompt_required' };
+  const stage = body?.stage === 'brief' ? 'brief' : body?.stage === 'build' ? 'build' : null;
+  if (!stage) return { error: 'stage_required' };
+  const retry = {
+    status: RETRY_STATUS,
+    prompt,
+    stage,
+    reason: typeof body?.reason === 'string' ? body.reason.slice(0, 120) : '',
+    hints: body?.hints && typeof body.hints === 'object' ? body.hints : {},
+    failedAt: nowIso,
+  };
+  if (JSON.stringify(retry).length > MAX_BYTES) return { error: 'too_large' };
+  return { retry };
+}
+
+/**
+ * Toma atómica del reintento. `updateIf(next, expected)` → nº de filas
+ * cambiadas por un UPDATE condicionado a `status = expected.status` (y, para un
+ * 'reintentando' abandonado, también a su `claimedAt`).
+ */
+export async function claimRetry({ read, updateIf, now = () => Date.now() }) {
+  const cur = await read();
+  if (!cur.available) return { status: 'unavailable' };
+  const p = cur.pending;
+  const stale = p?.status === RETRYING_STATUS && p.claimedAt && now() - Date.parse(p.claimedAt) > RETRY_STALE_MS;
+  if (!p || (p.status !== RETRY_STATUS && !stale)) return { status: 'taken' };
+  const next = { ...p, status: RETRYING_STATUS, claimedAt: new Date(now()).toISOString() };
+  const changed = await updateIf(next, { status: p.status, claimedAt: stale ? p.claimedAt : null });
+  return changed === 1 ? { status: 'ok', pending: p } : { status: 'taken' };
+}

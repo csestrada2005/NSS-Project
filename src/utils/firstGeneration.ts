@@ -1,0 +1,37 @@
+/**
+ * Primera generación (2026-10-16): decisiones puras de StudioEngine, aparte
+ * para poder probarlas sin montar el Studio.
+ */
+
+export type FirstGenMode = 'auto' | 'build' | 'brief';
+
+/**
+ * ¿Se construye directo (el brief ya está en los archivos) o se corre el brief?
+ * 'auto' = el arranque de siempre; 'build' = "Reintentar" (nunca vuelve a
+ * llamar al brief ni pide la dirección); 'brief' = "Empezar de nuevo".
+ */
+export function firstGenerationBuildsDirectly(mode: FirstGenMode, filesCount: number, resumed: boolean): boolean {
+  if (mode === 'build') return true;
+  if (mode === 'brief') return false;
+  return filesCount > 0 && !resumed;
+}
+
+/** Clave del mensaje y botón de la tarjeta cuando la primera generación no termina. */
+export function firstGenerationFailure(
+  err: { error?: string; errorReason?: string },
+  stage: 'brief' | 'build',
+): { messageKey: string; errorType: 'insufficient_credits' | 'generic'; retry?: 'first-generation' | 'restart' } {
+  if (err.error === 'INSUFFICIENT_CREDITS') {
+    return {
+      messageKey: err.errorReason === 'FREE_PROMPT_SPENT' ? 'chat.error.freeSpent' : 'chat.error.noCredits',
+      errorType: 'insufficient_credits',
+    };
+  }
+  if (stage === 'brief') return { messageKey: 'chat.error.briefFailed', errorType: 'generic', retry: 'restart' };
+  const messageKey =
+    err.error === 'ARCHITECT_UNAVAILABLE' ? 'chat.error.planUnavailable'
+      : err.error === 'PLAN_UNREADABLE' ? 'chat.error.planUnreadable'
+      : err.error && err.error !== 'UNEXPECTED' ? 'chat.error.firstBuildFailed'
+      : 'chat.error.generic';
+  return { messageKey, errorType: 'generic', retry: 'first-generation' };
+}

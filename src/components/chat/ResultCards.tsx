@@ -597,6 +597,8 @@ export function CanceladoCard({ steps, completedCount, onResume }: StepsProps & 
 // ---------------------------------------------------------------------------
 export function ErrorCard({
   text,
+  retryLabel,
+  onRetry,
   errorDetail,
   suggestedAction,
   actionLabel,
@@ -604,6 +606,9 @@ export function ErrorCard({
   onSuggestedAction,
 }: {
   text: string;
+  /** "Reintentar" / "Empezar de nuevo" (2026-10-16): se desactiva al primer clic. */
+  retryLabel?: string;
+  onRetry?: () => void;
   errorDetail?: string;
   suggestedAction?: string;
   actionLabel?: string;
@@ -611,6 +616,7 @@ export function ErrorCard({
   onSuggestedAction: (action: string) => void;
 }) {
   const [showDetail, setShowDetail] = useState(false);
+  const [retried, setRetried] = useState(false);
   const { t } = useForgeLang();
   return (
     <div className="fc-pieza fc-neutra">
@@ -629,6 +635,18 @@ export function ErrorCard({
         <pre className="fc-accion-cuerpo" style={{ whiteSpace: 'pre-wrap', overflowX: 'auto', fontFamily: 'var(--fc-mono)', fontSize: 11 }}>
           {errorDetail}
         </pre>
+      )}
+      {retryLabel && onRetry && (
+        <div className="fc-accion-fila">
+          <button
+            type="button"
+            className="fc-accion-btn"
+            disabled={isLoading || retried}
+            onClick={() => { setRetried(true); onRetry(); }}
+          >
+            {retryLabel}
+          </button>
+        </div>
       )}
       {suggestedAction && (
         <div className="fc-accion-fila">

@@ -26,7 +26,7 @@ import { pickProjectUrl } from './server/vercelDeployUrl.js';
 import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
 import { applyIgnored, buildIgnoreEntry, withEntry, withoutKey } from './server/securityIgnored.js';
-import { buildPending, claimPending, buildUploads, PENDING_STATUS } from './server/pendingGeneration.js';
+import { buildPending, claimPending, buildUploads, PENDING_STATUS, waitingOnly, buildFailedRetry, claimRetry } from './server/pendingGeneration.js';
 import { buildLintRun } from './server/lintRuns.js';
 import { createAiHealth, anthropicProbe } from './server/aiHealth.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
@@ -2482,7 +2482,7 @@ app.get('/api/projects/:projectId/pending-generation', async (req, res) => {
   if (!(await requireProjectOwnership(req, res, projectId))) return;
   if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
   const cur = await readPendingGeneration(projectId);
-  res.json({ available: cur.available, pending: cur.pending?.status === PENDING_STATUS ? cur.pending : null });
+  res.json({ available: cur.available, pending: waitingOnly(cur.pending) });
 });
 
 app.put('/api/projects/:projectId/pending-generation', async (req, res) => {
@@ -2516,6 +2516,47 @@ app.post('/api/projects/:projectId/pending-generation/claim', async (req, res) =
   console.log(`[Dirección] ${projectId} · toma de la elección: ${result.status}`);
   if (result.status === 'taken') return res.status(409).json({ error: 'already_claimed' });
   res.json({ status: result.status });
+});
+
+// Primera generación fallida (2026-10-16): se guarda el pedido para "Reintentar"
+// o "Empezar de nuevo". No pisa una espera de elección (ésa se retoma sola).
+app.put('/api/projects/:projectId/pending-generation/failed', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const { retry, error } = buildFailedRetry(req.body ?? {});
+  if (error) return res.status(400).json({ error });
+  const cur = await readPendingGeneration(projectId);
+  if (!cur.available) return res.status(503).json({ error: 'column_missing' });
+  if (cur.pending?.status === PENDING_STATUS) return res.status(409).json({ error: 'waiting_choice' });
+  const { error: saveErr } = await supabaseAdmin.from('forge_projects')
+    .update({ pending_generation: retry }).eq('id', projectId);
+  if (saveErr) return res.status(500).json({ error: 'save_failed' });
+  console.log(`[Reintento] ${projectId} · primera generación fallida (${retry.stage}: ${retry.reason || 'sin motivo'})`);
+  res.json({ ok: true });
+});
+
+// Toma atómica del reintento: de dos clics, sólo uno genera y cobra.
+app.post('/api/projects/:projectId/pending-generation/retry-claim', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const result = await claimRetry({
+    read: () => readPendingGeneration(projectId),
+    updateIf: async (next, expected) => {
+      let q = supabaseAdmin.from('forge_projects')
+        .update({ pending_generation: next })
+        .eq('id', projectId)
+        .eq('pending_generation->>status', expected.status);
+      if (expected.claimedAt) q = q.eq('pending_generation->>claimedAt', expected.claimedAt);
+      const { data, error } = await q.select('id');
+      return error ? 0 : (data?.length ?? 0);
+    },
+  });
+  console.log(`[Reintento] ${projectId} · toma: ${result.status}`);
+  if (result.status === 'taken') return res.status(409).json({ error: 'already_claimed' });
+  if (result.status !== 'ok') return res.status(503).json({ error: result.status });
+  res.json({ status: 'ok', pending: result.pending });
 });
 
 // Fotos del cliente durante la pausa (2026-10-15): sólo mientras siga en espera.

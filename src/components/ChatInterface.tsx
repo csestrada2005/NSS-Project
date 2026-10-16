@@ -131,11 +131,14 @@ interface ChatInterfaceProps {
   /** Progreso en vivo guardado fuera del modal (ver ChatLiveProgress). Sin él, estado local. */
   liveProgress?: ChatLiveProgress;
   onLiveProgressChange?: Dispatch<SetStateAction<ChatLiveProgress>>;
+  /** "Reintentar" / "Empezar de nuevo" de una primera generación fallida (2026-10-16). */
+  onRetryFirstGeneration?: () => Promise<void>;
 }
 
 export function ChatInterface({
   isLoading,
   onSendMessage,
+  onRetryFirstGeneration,
   selectedElement,
   chatHistory = [],
   onHistoryUpdate,
@@ -285,7 +288,7 @@ export function ChatInterface({
     suggestedAction?: string;
     planSteps?: ChatPlanStep[];
     typeErrors?: TypeIssue[];
-  }): { content: string; warning?: string; errorType?: 'insufficient_credits' | 'compile_error' | 'generic'; errorDetail?: string; suggestedAction?: string; planSteps?: ChatPlanStep[]; typeErrors?: TypeIssue[] } => {
+  }): { content: string; warning?: string; errorType?: 'insufficient_credits' | 'compile_error' | 'generic'; retry?: Message['retry']; errorDetail?: string; suggestedAction?: string; planSteps?: ChatPlanStep[]; typeErrors?: TypeIssue[] } => {
     if (!result.success) {
       if (result.error === 'ATTACHMENT_READ_FAILED') {
         return { content: tNow('chat.error.attachmentRead', { name: result.errorReason ?? '' }), errorType: 'generic' };
@@ -299,10 +302,10 @@ export function ChatInterface({
       }
       // 2026-10-16: el Architect no dio plan (sin respuesta, o ilegible dos veces).
       if (result.error === 'ARCHITECT_UNAVAILABLE') {
-        return { content: tNow('chat.error.planUnavailable'), errorType: 'generic' };
+        return { content: tNow('chat.error.planUnavailable'), errorType: 'generic', retry: 'chat' };
       }
       if (result.error === 'PLAN_UNREADABLE') {
-        return { content: tNow('chat.error.planUnreadable'), errorType: 'generic' };
+        return { content: tNow('chat.error.planUnreadable'), errorType: 'generic', retry: 'chat' };
       }
       if (result.error && result.error.length > 0) {
         return {
@@ -334,6 +337,7 @@ export function ChatInterface({
     // `onSendMessage` de abajo sigue mandando `userMessage` pelado.
     appendMessage({ role: 'user', content: appendModeMark(userMessage, sentMode) });
     setLastSentText(userMessage);
+    lastSentRef.current = { text: userMessage, chips: sentChips, mode: sentMode };
 
     startTimeRef.current = Date.now();
     setOwlPhase('reading');
@@ -492,7 +496,7 @@ export function ChatInterface({
         return;
       }
 
-      const { content, warning, errorType, errorDetail, suggestedAction, planSteps, typeErrors } = buildAssistantMessage(result);
+      const { content, warning, errorType, retry, errorDetail, suggestedAction, planSteps, typeErrors } = buildAssistantMessage(result);
       // La propuesta del turno INCLUYE la pendiente (se aplican juntas) y no
       // ofrece lo que el turno borró. Si el turno borró la pendiente, queda
       // registrada como descartada (2026-10-01).
@@ -510,6 +514,7 @@ export function ChatInterface({
         content: `${content}${proposedMark}`,
         warning,
         errorType,
+        retry,
         errorDetail,
         suggestedAction,
         planSteps,
@@ -647,6 +652,26 @@ export function ChatInterface({
   const lastAssistant = lastAssistantIndex >= 0 ? messages[lastAssistantIndex] : null;
   // "Retomar desde aquí" (2026-10-12): el pedido del turno cancelado sale del
   // historial, con el modo con que se mandó, así que también sirve tras recargar.
+  // Lo último enviado en esta sesión, con sus adjuntos: "Reintentar" lo
+  // reenvía igual. Tras recargar sólo queda el texto (resumeRequest).
+  const lastSentRef = useRef<{ text: string; chips: AttachmentChip[]; mode: ChatSendMode } | null>(null);
+  // Un clic por tarjeta: el segundo clic (antes de que isLoading cambie) no reenvía.
+  const retriedIndexRef = useRef<number | null>(null);
+  const handleRetry = async () => {
+    if (isLoading || retriedIndexRef.current === lastAssistantIndex) return;
+    retriedIndexRef.current = lastAssistantIndex;
+    const kind = lastAssistant?.retry;
+    if (kind === 'first-generation' || kind === 'restart') {
+      await onRetryFirstGeneration?.();
+      return;
+    }
+    const last = lastSentRef.current;
+    if (last && resumeRequest && last.text === resumeRequest.text) {
+      sendMessage(last.text, last.chips, last.mode);
+    } else if (resumeRequest) {
+      sendMessage(resumeRequest.text, [], resumeRequest.mode);
+    }
+  };
   const resumeRequest = (() => {
     for (let i = lastAssistantIndex - 1; i >= 0; i--) {
       if (messages[i].role !== 'user') continue;
@@ -873,7 +898,12 @@ export function ChatInterface({
               />
             ) : lastAssistant?.errorType ? (
               <ErrorCard
+                key={lastAssistantIndex}
                 text={lastAssistant.content}
+                retryLabel={lastAssistant.retry
+                  ? t(lastAssistant.retry === 'restart' ? 'chat.restart.button' : 'chat.retry.button')
+                  : undefined}
+                onRetry={lastAssistant.retry ? () => { void handleRetry(); } : undefined}
                 errorDetail={lastAssistant.errorDetail}
                 suggestedAction={lastAssistant.suggestedAction}
                 actionLabel={lastAssistant.actionLabel}

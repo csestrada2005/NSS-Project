@@ -51,6 +51,12 @@ export interface Message {
    */
   reply?: boolean;
   errorType?: 'insufficient_credits' | 'compile_error' | 'generic';
+  /**
+   * Botón de la tarjeta de error (2026-10-16): 'chat' reenvía el mismo pedido;
+   * 'first-generation' reintenta la primera generación con el brief guardado;
+   * 'restart' vuelve a correr el brief con el mismo pedido.
+   */
+  retry?: 'chat' | 'first-generation' | 'restart';
   errorDetail?: string;
   suggestedAction?: string;
   // Etiqueta corta opcional para el botón de acción. Cuando está presente, el
