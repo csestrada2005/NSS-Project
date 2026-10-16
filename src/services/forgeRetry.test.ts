@@ -104,7 +104,7 @@ describe('callWithRetry', () => {
     const s = scripted([serverError()]);
     const r = await run(h, s.doCall);
     expect(r).toEqual({ finalError: 'HTTP 500' });
-    expect(s.calls()).toBe(3);
+    expect(s.calls()).toBe(4); // 3 + un último intento tras la comprobación sana
     expect(h.probes.server + h.probes.ai).toBeLessThanOrEqual(2); // ambiguo: servidor y luego IA, una vez cada uno
     expect(h.probes.server).toBe(1);
     // sin pausa: sólo las dos esperas entre intentos
@@ -118,6 +118,15 @@ describe('callWithRetry', () => {
     expect(r).toEqual({ finalError: 'HTTP 529' });
     expect(s.calls()).toBe(6); // 3 antes de la pausa + 3 después
     expect(h.probes.ai).toBe(2); // una al disparar + una durante la pausa; el 2.º disparo no comprueba
+  });
+
+  it('caída de 25 s que termina justo antes de la comprobación → el paso se salva', async () => {
+    const h = harness(); // la comprobación ya responde
+    const s = scripted([htmlError(502), htmlError(502), htmlError(502), ok()]);
+    const r = await run(h, s.doCall);
+    expect('data' in r).toBe(true);
+    expect(s.calls()).toBe(4);
+    expect(h.sleeps).toEqual([3000, 9000]); // sin pausa
   });
 
   it('A-8: sigue caído tras 5 min → falla y las llamadas siguientes fallan al instante', async () => {
@@ -161,6 +170,7 @@ describe('callWithRetry', () => {
     const r = await run(h, s.doCall);
     expect(r).toEqual({ finalError: 'HTTP 520' });
     expect(h.probes).toEqual({ server: 1, ai: 1 });
+    expect(s.calls()).toBe(4);
   });
 
   it('401: renueva una vez sin gastar intento; sin renovación, falla', async () => {

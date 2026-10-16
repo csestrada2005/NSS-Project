@@ -11,8 +11,9 @@
  * - 4 intentos; esperas base ~3 / 9 / 20 s ± 50 % al azar, o el Retry-After
  *   del servidor (máx. 30 s).
  * - Cortacircuito: 3 llamadas seguidas con error de servidor (sin un éxito
- *   entre medias) → se comprueba el origen. Si ya responde, el problema es la
- *   petición: falla sin pausa. Si no, pausa hasta que vuelva (máx. 5 min) y el
+ *   entre medias) → se comprueba el origen. Si ya responde, UN último intento
+ *   sin pausa (la caída pudo terminar justo antes); si también falla, el
+ *   problema es la petición y el paso falla. Si no, pausa hasta que vuelva (máx. 5 min) y el
  *   paso se repite UNA vez; un segundo disparo es fallo del paso.
  */
 import { withTimeout, isAbortError } from '../utils/abort';
@@ -154,7 +155,7 @@ export class CircuitBreaker {
   async handleTrip(origin: FailOrigin, label: string, signal?: AbortSignal): Promise<TripOutcome> {
     const down = await this.firstDown(origin);
     if (down === null) {
-      console.warn(`[Retry] cortacircuito en ${label}: 3 fallos seguidos (${ORIGIN_LABEL[origin]}), pero responde → el problema es esta petición, sin pausa`);
+      console.warn(`[Retry] cortacircuito en ${label}: 3 fallos seguidos (${ORIGIN_LABEL[origin]}), pero ya responde → un último intento sin pausa`);
       return 'request';
     }
     const who = down === 'server' ? 'servidor' : 'IA';
@@ -245,6 +246,9 @@ export async function callWithRetry(opts: RetryOptions): Promise<{ data: any } |
   let attempt = 0;
   let authRenewed = false;
   let recoveredOnce = false;
+  // La comprobación salió bien justo tras 3 fallos: o la caída acaba de
+  // terminar, o la petición está mal. Un último intento sin pausa lo decide.
+  let lastChance = false;
   let lastReason = 'unknown error';
 
   while (true) {
@@ -284,6 +288,10 @@ export async function callWithRetry(opts: RetryOptions): Promise<{ data: any } |
 
     lastReason = result.reason;
     if (!result.retryable) return { finalError: lastReason };
+    if (lastChance) {
+      console.warn(`${label}: el último intento también falla (${lastReason}) → es esta petición, fallo del paso`);
+      return { finalError: lastReason };
+    }
 
     if (breaker.recordFailure(lastReason)) {
       // Tras una recuperación el paso se repite UNA vez: un segundo disparo es
@@ -294,7 +302,10 @@ export async function callWithRetry(opts: RetryOptions): Promise<{ data: any } |
       }
       const outcome = await breaker.handleTrip(result.origin, label, signal);
       if (outcome === 'cancelled') return { finalError: 'cancelled' };
-      if (outcome === 'request') return { finalError: lastReason };
+      if (outcome === 'request') {
+        lastChance = true;
+        continue;
+      }
       if (outcome === 'down') return { finalError: breaker.downReason ?? lastReason };
       recoveredOnce = true;
       attempt = 0;
