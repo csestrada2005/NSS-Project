@@ -27,7 +27,7 @@ import type { TypeIssue, ProjectAsset } from '../services/PlatformService';
 import { SupabaseService } from '../services/SupabaseService';
 import { compileWithMeta, classifyCompileResult, isPreviewError, type OidMap } from '../services/BrowserCompiler';
 import { isAbortError } from '../utils/abort';
-import { firstGenerationBuildsDirectly, firstGenerationFailure } from '../utils/firstGeneration';
+import { firstGenerationBuildsDirectly, firstGenerationFailure, briefFailedTelemetry } from '../utils/firstGeneration';
 import { ddlProposedMark, findExecutableProposal, unappliedMigrationPaths, nextProposalPaths } from '../utils/ddlProposalState.js';
 import { appendModeMark, type ChatSendMode } from '../utils/chatModeMark.js';
 import { updateCode, type TargetElement } from '../utils/ast';
@@ -51,7 +51,7 @@ import { CommandModal } from '../components/CommandModal';
 import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
 import { ChatPersistenceService } from '../services/ChatPersistenceService';
-import { DesignBriefService, type DesignHints, type DirectionProposal, type DirectionOption } from '../services/DesignBriefService';
+import { DesignBriefService, BriefFailedError, type DesignHints, type DirectionProposal, type DirectionOption } from '../services/DesignBriefService';
 import { DirectionPicker } from '../components/studio/DirectionPicker';
 import { ClientPhotosPanel } from '../components/studio/ClientPhotosPanel';
 import { readUntaggedPhotos } from '../services/PhotoReader';
@@ -231,7 +231,6 @@ export function StudioEngine() {
   const [directionChoice, setDirectionChoice] = useState<
     { proposal: DirectionProposal; resolve: (o: DirectionOption) => void } | null
   >(null);
-  const [briefRetrying, setBriefRetrying] = useState(false);
   const [takenElsewhere, setTakenElsewhere] = useState(false);
   // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
   // pending_generation (sobreviven a cerrar la pestaña). La generación espera a
@@ -933,7 +932,11 @@ export function StudioEngine() {
     } catch (e) {
       if (isAbortError(e)) return;
       console.error(`[StudioEngine] primera generación falló (${stage}):`, e);
-      reportFirstGenerationFailure({ error: 'UNEXPECTED' }, stage, prompt, hints);
+      if (stage === 'brief' && projectId) {
+        const reason = e instanceof BriefFailedError ? `${e.kind}_${e.reason}` : 'UNEXPECTED';
+        void AIOrchestrator.logStandaloneFailure(projectId, prompt, briefFailedTelemetry(reason, 'stopped'), 'BRIEF_FAILED');
+      }
+      reportFirstGenerationFailure({ error: e instanceof BriefFailedError ? 'BRIEF_FAILED' : 'UNEXPECTED' }, stage, prompt, hints);
       return;
     }
 
@@ -1614,6 +1617,9 @@ export function StudioEngine() {
       // Se muestra a todos salvo a quien dijo "No" a material propio.
       setShowPhotos(hints?.positioning?.hasMaterial !== false);
       const proposal = existing ?? (await DesignBriefService.propose(prompt, hints));
+      if (proposal.briefRecoveredFrom) {
+        AIOrchestrator.addNextIntentMark(briefFailedTelemetry(proposal.briefRecoveredFrom, 'recovered'));
+      }
       if (!existing && projectId) {
         const saved = await platformService.savePendingGeneration(projectId, { prompt, hints: hints ?? {}, proposal });
         if (!saved) console.warn('[Dirección] no se pudo guardar la espera (¿falta la columna pending_generation?): si se cierra la pestaña no se podrá retomar');
@@ -1629,10 +1635,7 @@ export function StudioEngine() {
         return null;
       }
       console.log(`[Dirección] elegida ${option.id}${option.recommended ? ' (recomendada)' : ''} · toma: ${claim}`);
-      const briefFiles = await DesignBriefService.applyChoice(
-        prompt, baseFiles, proposal, option, hints, () => setBriefRetrying(true), clientUploadsRef.current,
-      );
-      setBriefRetrying(false);
+      const briefFiles = await DesignBriefService.applyChoice(baseFiles, proposal, option, clientUploadsRef.current);
       const merged = new Map(baseFiles);
       for (const [path, content] of briefFiles) {
         updateLocalFile(path, content);
@@ -1643,7 +1646,6 @@ export function StudioEngine() {
       return merged;
     } catch (e) {
       setDirectionChoice(null);
-      setBriefRetrying(false);
       // 2026-10-16: antes seguía SIN brief (sitio sin DESIGN.md ni dirección, en
       // silencio). Ahora el fallo sube: la primera generación se detiene y el
       // chat ofrece "Empezar de nuevo" con el mismo pedido.
@@ -2726,9 +2728,7 @@ export function StudioEngine() {
                     isGenerating,
                     awaitingInitialGeneration,
                   })}
-                  // R-A (2b): el brief cayó y se reintenta con la dirección fija;
-                  // el búho lo dice para que no parezca congelado.
-                  title={briefRetrying ? t('direction.retrying') : t('studio.generating')}
+                  title={t('studio.generating')}
                   showPercent={false}
                   // Búho de Wyrd (2026-10-13): lee mientras planea, aletea en
                   // su sitio mientras construye y "responde" al terminar,
@@ -2740,14 +2740,12 @@ export function StudioEngine() {
                         ref={genOwlRef}
                         size={350}
                         title="Wyrd"
-                        state={briefRetrying ? 'reading' : owlCelebrating ? 'success' : !isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
+                        state={owlCelebrating ? 'success' : !isGenerating ? 'speaking' : generationProgress ? 'flying' : 'reading'}
                       />
                     </div>
                   }
                   detail={
-                    briefRetrying
-                      ? t('direction.retryingDetail')
-                      : generationProgress
+                    generationProgress
                       ? generationPlan
                         ? t('studio.generatingStep', { step: generationProgress.step, total: generationProgress.total })
                         : `${t('studio.generatingStep', { step: generationProgress.step, total: generationProgress.total })} · ${generationProgress.file}`

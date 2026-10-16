@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { ChatInterface, EMPTY_CHAT_LIVE, type ChatLiveProgress, type Message } from '../ChatInterface';
 import { setForgeLang } from '@/i18n/forge/lang';
-import { firstGenerationBuildsDirectly, firstGenerationFailure } from '@/utils/firstGeneration';
+import { firstGenerationBuildsDirectly, firstGenerationFailure, briefFailedTelemetry } from '@/utils/firstGeneration';
 
 // "Reintentar" (2026-10-16): el Architect sin plan deja una tarjeta con botón
 // que reenvía el MISMO pedido; un doble clic no manda dos.
@@ -88,5 +88,13 @@ describe('primera generación: decisiones', () => {
     expect(firstGenerationFailure({ error: 'UNEXPECTED' }, 'brief').retry).toBe('restart');
     expect(firstGenerationFailure({ error: 'PLAN_UNREADABLE' }, 'build').messageKey).toBe('chat.error.planUnreadable');
     expect(firstGenerationFailure({ error: 'Build failed: x' }, 'build').messageKey).toBe('chat.error.firstBuildFailed');
+  });
+});
+
+describe('[BRIEF_FAILED] (2026-10-16)', () => {
+  it('marca limpia para forge_intent_log y el brief detenido ofrece Empezar de nuevo', () => {
+    expect(briefFailedTelemetry('unreadable_Unexpected token: x', 'stopped')).toBe('[BRIEF_FAILED:unreadable_Unexpected_token_x:stopped]');
+    expect(briefFailedTelemetry('respuesta vacía', 'recovered')).toBe('[BRIEF_FAILED:respuesta_vacía:recovered]');
+    expect(firstGenerationFailure({ error: 'BRIEF_FAILED' }, 'brief')).toEqual({ messageKey: 'chat.error.briefFailed', errorType: 'generic', retry: 'restart' });
   });
 });

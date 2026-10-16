@@ -893,8 +893,6 @@ export const en = {
   'direction.darkNote': 'Your colors over a dark background',
   'direction.provisional': 'Provisional colors',
   'direction.takenElsewhere': 'This style was already chosen in another tab. Reloading…',
-  'direction.retrying': 'Retrying the design of your site…',
-  'direction.retryingDetail': 'The first attempt failed; trying again with your style.',
   'direction.label.editorial-serif': 'Editorial',
   'direction.label.dark-cinematic': 'Cinematic',
   'direction.label.soft-organic': 'Organic',

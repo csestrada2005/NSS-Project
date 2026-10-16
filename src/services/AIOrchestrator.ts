@@ -941,6 +941,27 @@ export class AIOrchestrator {
     }
   }
 
+  /**
+   * Marcas de algo que pasó ANTES del intent (2026-10-16, brief de la primera
+   * generación): se añaden al prompt del siguiente registro en forge_intent_log.
+   */
+  private static nextIntentMarks = '';
+  static addNextIntentMark(mark: string): void {
+    this.nextIntentMarks += mark;
+  }
+
+  /** Fila propia en forge_intent_log para un fallo sin intent (el brief se detuvo). */
+  static async logStandaloneFailure(projectId: string, prompt: string, mark: string, errorMessage: string): Promise<void> {
+    await this.logIntent({
+      projectId,
+      prompt: prompt + mark,
+      modifiedFiles: [],
+      outcome: 'failed',
+      errorMessage,
+      durationMs: 0,
+    });
+  }
+
   private static async logIntent(params: {
     projectId: string;
     prompt: string;
@@ -974,11 +995,14 @@ export class AIOrchestrator {
       const user = await SupabaseService.getInstance().getSessionUser();
       if (!user) return intentLogResult('no_session');
 
+      // Marcas de antes del intent (p. ej. [BRIEF_FAILED:…:recovered]): van al primero que se registre.
+      const extraMarks = this.nextIntentMarks;
+      this.nextIntentMarks = '';
       const { error } = await supabase.from('forge_intent_log').insert({
         project_id: params.projectId,
         user_id: user.id,
         // Bloque 3: la nota de adjuntos (un PDF entero) no va al log, sólo su conteo.
-        user_prompt: compactAttachmentsNote(params.prompt),
+        user_prompt: compactAttachmentsNote(params.prompt) + extraMarks,
         intent_type: params.intentType,
         intent_risk: params.intentRisk,
         // Telemetría cableada: escribimos las columnas jsonb que la app lee de

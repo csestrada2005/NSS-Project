@@ -1,4 +1,6 @@
 import { platformService } from './PlatformService';
+import { SupabaseService } from './SupabaseService';
+import { callWithRetry, CircuitBreaker, healthProbes, takeChaosHeader } from './forgeRetry';
 import { DIRECTIONS, CURRENT_VERSION } from './design/directions.js';
 import { currentDirection, directionFontHrefs, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { buildDirectionOptions, type DirectionOption } from '../utils/directionProposal.js';
@@ -408,9 +410,11 @@ export class DesignBriefService {
 
   /**
    * Ask the model for a design brief coherent with the user's prompt domain.
-   * Returns null on any failure — the caller must fall back to no brief.
+   * 2026-10-16: sin respaldos. La llamada pasa por forgeRetry ('api' si la IA
+   * no responde); si responde pero no se puede leer, UN reintento con el
+   * motivo ('unreadable' si vuelve a fallar). El llamador se detiene.
    */
-  static async generate(prompt: string, hints?: DesignHints, fixedDirection?: string): Promise<DesignBrief | null> {
+  static async generate(prompt: string, hints?: DesignHints, fixedDirection?: string): Promise<BriefResult> {
     const pinnedPrimaryLine = (hints?.pinnedPrimaryHsl
       ? `\nThe --brand-primary color is ALREADY DECIDED by the user and MUST be ` +
         `exactly "${hints.pinnedPrimaryHsl}" (raw HSL channels) — build the rest ` +
@@ -485,29 +489,51 @@ export class DesignBriefService {
       'must be internally consistent: the city and country in the address, the ' +
       'phone country code and the email domain must all belong to the same brand.';
 
-    try {
-      const response = await platformService.callForgeChat({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 1600,
-        system,
-        messages: [{ role: 'user', content: `PRODUCT DESCRIPTION:\n${prompt}` }],
+    const userContent = `PRODUCT DESCRIPTION:\n${prompt}`;
+    let note = '';
+    let firstReason: string | undefined;
+    for (let round = 1; round <= 2; round++) {
+      const call = await callWithRetry({
+        label: '[DesignBriefService] brief',
+        breaker: new CircuitBreaker(
+          healthProbes(async () => (await SupabaseService.getInstance().getAuthHeader()).Authorization)
+        ),
+        timeoutMs: 120_000,
+        doCall: (attemptSignal) => platformService.callForgeChat({
+          model: 'claude-sonnet-4-6',
+          max_tokens: 1600,
+          system,
+          messages: [{ role: 'user', content: userContent + note }],
+        }, attemptSignal, takeChaosHeader()),
       });
-
-      const data = await response.json();
-      if (data.error) {
-        console.warn('[DesignBriefService] API error:', data.error);
-        return null;
+      if ('finalError' in call) {
+        console.warn(`[DesignBriefService] la IA no respondió al brief (${call.finalError}): se detiene`);
+        return { brief: null, failure: { kind: 'api', reason: call.finalError } };
       }
+      const read = this.readBrief(call.data, prompt, hints);
+      if (read.brief) return { brief: read.brief, recoveredFrom: firstReason };
+      firstReason ??= read.reason;
+      console.warn(`[DesignBriefService] brief ilegible (${read.reason})${round === 1 ? ' → un reintento' : ': se detiene'}`);
+      note =
+        `\n\nYOUR PREVIOUS RESPONSE COULD NOT BE USED (${read.reason}). Respond ONLY with the raw JSON ` +
+        'object of the exact shape described: no prose, no code fences, no trailing commas, every string closed.';
+    }
+    return { brief: null, failure: { kind: 'unreadable', reason: firstReason ?? 'brief ilegible' } };
+  }
 
-      const text: string = data.content?.[0]?.text ?? '';
-      if (!text) return null;
+  /** Lee y valida la respuesta del brief: el brief listo, o el motivo por el que no sirve. */
+  private static readBrief(
+    data: any,
+    prompt: string,
+    hints?: DesignHints,
+  ): { brief: DesignBrief; reason?: undefined } | { brief: null; reason: string } {
+    try {
+      const text: string = data?.content?.[0]?.text ?? '';
+      if (!text) return { brief: null, reason: 'respuesta vacía' };
 
       const parsed = JSON.parse(this.sanitizeJson(this.extractJsonObject(text)));
       let brief = this.validate(parsed);
-      if (!brief) {
-        console.warn('[DesignBriefService] Brief JSON failed validation, skipping.');
-        return null;
-      }
+      if (!brief) return { brief: null, reason: 'el JSON no tiene la forma del brief' };
       brief = applyPaletteHints(brief, hints);
       // Candado (2026-10-15): una función del producto sólo queda si el texto del
       // pedido la respalda; la IA del brief no puede agregar funciones.
@@ -517,10 +543,9 @@ export class DesignBriefService {
         brief.imagery_keywords = [this.deriveFallbackKeyword(prompt)];
         console.warn('[DesignBriefService] imagery_keywords missing, derived fallback:', brief.imagery_keywords);
       }
-      return brief;
+      return { brief };
     } catch (e) {
-      console.warn('[DesignBriefService] generate() failed, continuing without brief:', e);
-      return null;
+      return { brief: null, reason: e instanceof Error ? e.message.slice(0, 120) : 'JSON ilegible' };
     }
   }
 
@@ -1029,14 +1054,16 @@ export class DesignBriefService {
    * miniatura puede enseñar una foto real. Sin brief: las 5 sin recomendada.
    */
   static async propose(prompt: string, hints?: DesignHints): Promise<DirectionProposal> {
-    const brief = await this.generate(prompt, hints);
+    const result = await this.generate(prompt, hints);
+    // 2026-10-16: sin brief no se muestran direcciones ni se construye (antes:
+    // las 5 sin recomendada y luego colores neutros con datos de relleno).
+    if (!result.brief) throw new BriefFailedError(result.failure);
+    const brief = result.brief;
     let pool: PoolImage[] = [];
-    if (brief) {
-      try {
-        pool = await platformService.searchImages(brief.imagery_keywords);
-      } catch (e) {
-        console.warn('[DesignBriefService] image search failed — proposal without pool:', e);
-      }
+    try {
+      pool = await platformService.searchImages(brief.imagery_keywords);
+    } catch (e) {
+      console.warn('[DesignBriefService] image search failed — proposal without pool:', e);
     }
     const options = buildDirectionOptions({
       palette: brief?.palette ?? null,
@@ -1046,63 +1073,26 @@ export class DesignBriefService {
       background: brief?.background,
     });
     const rec = options.filter((o) => o.recommended);
-    console.log(brief
-      ? `[Dirección] propuestas ${rec.map((o) => `${o.id}${o.why ? '' : ' (frase fija)'}`).join(', ')} · fotos: ${pool.length}`
-      : '[Dirección] el brief falló: se ofrecen las 5 sin recomendada');
-    return { brief, options, pool };
+    console.log(`[Dirección] propuestas ${rec.map((o) => `${o.id}${o.why ? '' : ' (frase fija)'}`).join(', ')} · fotos: ${pool.length}`);
+    return { brief, options, pool, ...(result.recoveredFrom ? { briefRecoveredFrom: result.recoveredFrom } : {}) };
   }
 
   /**
-   * Arma el proyecto con la opción elegida. Sin brief (R-A): un reintento con
-   * la dirección ya fija (`onRetry` avisa a la pantalla); si vuelve a fallar
-   * (R-B), se arma igual con la dirección y colores neutros.
+   * Arma el proyecto con la opción elegida. 2026-10-16: R-A/R-B quitados — una
+   * propuesta sin brief (sólo de una espera guardada antes de este cambio) ya
+   * no se arma con colores neutros y datos de relleno: se detiene.
    */
   static async applyChoice(
-    prompt: string,
     files: Map<string, string>,
     proposal: DirectionProposal,
     option: DirectionOption,
-    hints?: DesignHints,
-    onRetry?: () => void,
     uploads: ClientUpload[] = [],
   ): Promise<Map<string, string>> {
-    let brief = proposal.brief;
-    let chosen = option;
-    let pool = proposal.pool ?? [];
+    const brief = proposal.brief;
     if (!brief) {
-      onRetry?.();
-      console.log(`[Dirección] reintento del brief con ${option.id} fija`);
-      brief = await this.generate(prompt, hints, option.id);
-      if (!brief) {
-        console.warn('[Dirección] el reintento también falló: dirección + colores neutros, sin brief');
-        return this.scaffoldWith({ ...this.fallbackBrief(), language: detectLanguage(prompt) }, option, [], files, uploads);
-      }
-      try {
-        pool = await platformService.searchImages(brief.imagery_keywords);
-      } catch {
-        pool = [];
-      }
-      // Misma dirección y misma pareja de letras que la miniatura; los colores
-      // ahora son los de la marca.
-      const fresh = buildDirectionOptions({ palette: brief.palette, aiDirections: brief.directions ?? [], hints, energy: brief.energy, background: brief.background })
-        .find((o) => o.id === option.id);
-      if (fresh) chosen = { ...fresh, fontPair: option.fontPair };
+      throw new BriefFailedError({ kind: 'unreadable', reason: 'propuesta guardada sin brief' });
     }
-    return this.scaffoldWith(brief, chosen, pool, files, uploads);
-  }
-
-  /** Brief mínimo para R-B: sin datos reales (site.ts queda de relleno, como hoy). */
-  private static fallbackBrief(): DesignBrief {
-    return {
-      brand_name: this.SEO_FALLBACK.title,
-      tagline: this.SEO_FALLBACK.description,
-      tone: 'Clear, direct and warm.',
-      design_direction: 'minimal-swiss',
-      palette: [],
-      fonts: { heading: '', body: '' },
-      imagery: 'Real photos of the business, never generic stock.',
-      imagery_keywords: [],
-    };
+    return this.scaffoldWith(brief, option, proposal.pool ?? [], files, uploads);
   }
 
   /** Escribe DESIGN.md, CSS (paleta + tema), fuentes, SEO y site.ts con la opción elegida. */
@@ -1204,17 +1194,41 @@ export class DesignBriefService {
     files: Map<string, string>,
     hints?: DesignHints
   ): Promise<Map<string, string> | null> {
-    const proposal = await this.propose(prompt, hints);
-    if (!proposal.brief) return null;
-    return this.applyChoice(prompt, files, proposal, proposal.options[0], hints);
+    try {
+      const proposal = await this.propose(prompt, hints);
+      return this.applyChoice(files, proposal, proposal.options[0]);
+    } catch (e) {
+      if (e instanceof BriefFailedError) return null;
+      throw e;
+    }
   }
 }
 
 /** Lo que ve la pantalla de elección (y se guarda en la espera, para retomar). */
 export interface DirectionProposal {
+  /** null sólo en esperas guardadas antes del 2026-10-16. */
   brief: DesignBrief | null;
   options: DirectionOption[];
   pool: PoolImage[];
+  /** El brief salió al segundo intento: motivo del primero (marca [BRIEF_FAILED:…:recovered]). */
+  briefRecoveredFrom?: string;
+}
+
+/** Resultado del brief: listo (quizá al segundo intento) o el motivo por el que se detiene. */
+export type BriefResult =
+  | { brief: DesignBrief; recoveredFrom?: string }
+  | { brief: null; failure: { kind: 'api' | 'unreadable'; reason: string } };
+
+/** El brief no salió: la primera generación se detiene con "Empezar de nuevo". */
+export class BriefFailedError extends Error {
+  readonly kind: 'api' | 'unreadable';
+  readonly reason: string;
+  constructor(failure: { kind: 'api' | 'unreadable'; reason: string }) {
+    super(`brief ${failure.kind}: ${failure.reason}`);
+    this.name = 'BriefFailedError';
+    this.kind = failure.kind;
+    this.reason = failure.reason;
+  }
 }
 
 export type { DirectionOption };

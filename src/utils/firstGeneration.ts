@@ -35,3 +35,12 @@ export function firstGenerationFailure(
       : 'chat.error.generic';
   return { messageKey, errorType: 'generic', retry: 'first-generation' };
 }
+
+/**
+ * `[BRIEF_FAILED:<motivo>:recovered|stopped]` para forge_intent_log (2026-10-16):
+ * recovered = el reintento del brief lo salvó; stopped = la generación se detuvo.
+ */
+export function briefFailedTelemetry(reason: string, outcome: 'recovered' | 'stopped'): string {
+  const clean = String(reason || 'unknown').replace(/[\[\]:\s]+/g, '_').slice(0, 60);
+  return `[BRIEF_FAILED:${clean}:${outcome}]`;
+}

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Bloque 2b (2026-10-14): elegir la dirección arma el proyecto sin otra llamada
-// a la IA; con el brief caído, un reintento con la dirección fija (R-A) y, si
-// vuelve a caer, la dirección con colores neutros (R-B).
+// a la IA. 2026-10-16: sin brief NO se construye (R-A/R-B quitados): la IA sin
+// respuesta pasa por forgeRetry; un brief ilegible se reintenta UNA vez con el
+// motivo; si no sale, se detiene (BriefFailedError → "Empezar de nuevo").
 vi.mock('./PlatformService', () => ({
   platformService: {
     callForgeChat: vi.fn(),
@@ -10,7 +11,7 @@ vi.mock('./PlatformService', () => ({
   },
 }));
 
-import { DesignBriefService, type DesignBrief } from './DesignBriefService';
+import { DesignBriefService, BriefFailedError, type DesignBrief } from './DesignBriefService';
 import { platformService } from './PlatformService';
 import { buildDirectionOptions } from '../utils/directionProposal.js';
 
@@ -35,7 +36,8 @@ const BRIEF: DesignBrief = {
   imagery_keywords: ['physiotherapy'],
 };
 
-const briefResponse = (brief: unknown) => ({ json: async () => ({ content: [{ text: JSON.stringify(brief) }] }) });
+const briefResponse = (brief: unknown) => new Response(JSON.stringify({ content: [{ text: JSON.stringify(brief) }] }), { status: 200 });
+const textResponse = (text: string) => new Response(JSON.stringify({ content: [{ text }] }), { status: 200 });
 
 describe('DesignBriefService.applyChoice (2b)', () => {
   beforeEach(() => vi.mocked(platformService.callForgeChat).mockReset());
@@ -43,7 +45,7 @@ describe('DesignBriefService.applyChoice (2b)', () => {
   it('con brief: elegir la NO recomendada no vuelve a llamar a la IA y fija esa dirección', async () => {
     const options = buildDirectionOptions({ palette: BRIEF.palette, aiDirections: BRIEF.directions });
     const other = options.find((o) => o.id === 'minimal-swiss')!;
-    const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: BRIEF, options, pool: [] }, other);
+    const out = await DesignBriefService.applyChoice(TEMPLATE, { brief: BRIEF, options, pool: [] }, other);
     expect(platformService.callForgeChat).not.toHaveBeenCalled();
     expect(out.get('DESIGN.md')).toContain('- **Art direction:** minimal-swiss@1');
     expect(out.get('DESIGN.md')).toContain('Fisio Norte');
@@ -55,32 +57,11 @@ describe('DesignBriefService.applyChoice (2b)', () => {
     for (const c of other.palette) expect(out.get('src/theme.css')).toContain(`${c.var}: ${c.hsl}`);
   });
 
-  it('brief caído (R-A): un reintento con la dirección fija; avisa a la pantalla', async () => {
-    vi.mocked(platformService.callForgeChat).mockResolvedValueOnce(briefResponse({
-      ...BRIEF, directions: [{ id: 'dark-cinematic', font_pair: 0, why: 'x' }], fonts: undefined,
-    }) as never);
+  it('propuesta guardada sin brief (espera vieja): se detiene, no arma con colores neutros', async () => {
     const options = buildDirectionOptions({ palette: null });
-    const cin = options.find((o) => o.id === 'dark-cinematic')!;
-    const onRetry = vi.fn();
-    const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: null, options, pool: [] }, { ...cin, fontPair: 1 }, undefined, onRetry);
-    expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(platformService.callForgeChat).toHaveBeenCalledTimes(1);
-    const system = vi.mocked(platformService.callForgeChat).mock.calls[0][0].system as string;
-    expect(system).toContain('ALREADY CHOSEN by the user: "dark-cinematic"');
-    const md = out.get('DESIGN.md')!;
-    expect(md).toContain('- **Art direction:** dark-cinematic@1');
-    expect(md).toContain('Big Shoulders Display'); // la pareja de la miniatura (1), no la del reintento
-    expect(out.get('src/theme.css')).toContain('--brand-primary: 12 70% 48%'); // ahora con la marca
-  });
-
-  it('brief caído dos veces (R-B): la dirección elegida con colores neutros; no truena', async () => {
-    vi.mocked(platformService.callForgeChat).mockResolvedValueOnce({ json: async () => ({ error: 'boom' }) } as never);
-    const options = buildDirectionOptions({ palette: null });
-    const geo = options.find((o) => o.id === 'bold-geometric')!;
-    const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: null, options, pool: [] }, geo, undefined, () => {});
-    expect(out.get('DESIGN.md')).toContain('- **Art direction:** bold-geometric@1');
-    expect(out.get('src/theme.css')).toContain('design-direction:theme:start');
-    expect(out.get('src/data/site.ts')).toBeTruthy();
+    await expect(DesignBriefService.applyChoice(TEMPLATE, { brief: null, options, pool: [] }, options[0]))
+      .rejects.toBeInstanceOf(BriefFailedError);
+    expect(platformService.callForgeChat).not.toHaveBeenCalled();
   });
 });
 
@@ -115,7 +96,7 @@ describe('404 con el estilo del sitio (N-C, 2026-10-15)', () => {
     const files = new Map([...TEMPLATE, ['src/pages/NotFound.tsx', 'Oops! Page not found']]);
     const options = buildDirectionOptions({ palette: BRIEF.palette, aiDirections: BRIEF.directions });
     vi.mocked(platformService.callForgeChat).mockReset();
-    const out = await DesignBriefService.applyChoice('p', files, { brief: BRIEF, options, pool: [] }, options[0]);
+    const out = await DesignBriefService.applyChoice(files, { brief: BRIEF, options, pool: [] }, options[0]);
     expect(platformService.callForgeChat).not.toHaveBeenCalled();
     expect(out.get('src/pages/NotFound.tsx')).toContain('Esta página no existe');
     expect(out.get('src/pages/NotFound.tsx')).not.toContain('Oops');
@@ -131,10 +112,63 @@ describe('fotos del cliente (objetos visuales, 2026-10-15)', () => {
       { url: 'https://images.unsplash.com/b', description: 'car', author_name: 'B', author_link: '' },
     ];
     const uploads = [{ assetId: '1', url: 'https://cdn/hero.jpg', name: 'hero.jpg', width: 2400, height: 1600, roles: ['hero' as const], note: 'portada' }];
-    const out = await DesignBriefService.applyChoice('p', TEMPLATE, { brief: BRIEF, options, pool }, options[0], undefined, undefined, uploads);
+    const out = await DesignBriefService.applyChoice(TEMPLATE, { brief: BRIEF, options, pool }, options[0], uploads);
     const md = out.get('DESIGN.md')!;
     expect(md).toContain('| https://cdn/hero.jpg | hero | portada | CLIENTE |');
     expect(md).not.toContain('HERO (exclusive)');
     expect(md).toContain('The CLIENT chose the hero photo');
+  });
+});
+
+describe('brief sin respaldos (2026-10-16)', () => {
+  beforeEach(() => {
+    vi.mocked(platformService.callForgeChat).mockReset();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('B-1: un 520 y luego un brief bueno → sale bien, sin respaldo', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(platformService.callForgeChat)
+        .mockResolvedValueOnce(new Response('<html>520</html>', { status: 520 }) as never)
+        .mockResolvedValueOnce(briefResponse(BRIEF) as never);
+      const pending = DesignBriefService.generate('Clínica de fisioterapia en Monterrey');
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await pending;
+      expect(result.brief?.brand_name).toBe('Fisio Norte');
+      expect(platformService.callForgeChat).toHaveBeenCalledTimes(2);
+      const warned = vi.mocked(console.warn).mock.calls.map((c) => String(c[0]));
+      expect(warned.some((w) => w.startsWith('[DesignBriefService] brief: reintento 1/3 tras HTTP 520'))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('B-2: ilegible una vez → reintento con el motivo → sale bien y dice de qué se recuperó', async () => {
+    vi.mocked(platformService.callForgeChat)
+      .mockResolvedValueOnce(textResponse('Claro, aquí va: {"brand_name": ') as never)
+      .mockResolvedValueOnce(briefResponse(BRIEF) as never);
+    const result = await DesignBriefService.generate('Clínica de fisioterapia');
+    expect(result.brief).toBeTruthy();
+    expect('recoveredFrom' in result && result.recoveredFrom).toBeTruthy();
+    const retryMsg = vi.mocked(platformService.callForgeChat).mock.calls[1][0].messages[0].content as string;
+    expect(retryMsg).toContain('YOUR PREVIOUS RESPONSE COULD NOT BE USED');
+  });
+
+  it('B-2b: ilegible dos veces → falla como unreadable y propose se detiene', async () => {
+    vi.mocked(platformService.callForgeChat).mockImplementation(async () => textResponse('no es json') as never);
+    const result = await DesignBriefService.generate('Clínica de fisioterapia');
+    expect(result).toMatchObject({ brief: null, failure: { kind: 'unreadable' } });
+    expect(platformService.callForgeChat).toHaveBeenCalledTimes(2);
+    await expect(DesignBriefService.propose('Clínica de fisioterapia')).rejects.toBeInstanceOf(BriefFailedError);
+  });
+
+  it('B-3: la IA rechaza la petición (400) → falla como api, sin reintento de lectura', async () => {
+    vi.mocked(platformService.callForgeChat).mockResolvedValue(
+      new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error' } }), { status: 400 }) as never,
+    );
+    const result = await DesignBriefService.generate('Clínica de fisioterapia');
+    expect(result).toMatchObject({ brief: null, failure: { kind: 'api', reason: 'HTTP 400' } });
+    expect(platformService.callForgeChat).toHaveBeenCalledTimes(1);
   });
 });

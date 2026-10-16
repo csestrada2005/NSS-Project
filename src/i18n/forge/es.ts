@@ -888,8 +888,6 @@ export const es: Record<ForgeKey, string> = {
   'direction.darkNote': 'Tus colores sobre fondo oscuro',
   'direction.provisional': 'Colores provisionales',
   'direction.takenElsewhere': 'Este estilo ya se eligió en otra pestaña. Recargando…',
-  'direction.retrying': 'Reintentando el diseño de tu sitio…',
-  'direction.retryingDetail': 'El primer intento falló; lo intento de nuevo con tu estilo.',
   'direction.label.editorial-serif': 'Editorial',
   'direction.label.dark-cinematic': 'Cinematográfica',
   'direction.label.soft-organic': 'Orgánica',
