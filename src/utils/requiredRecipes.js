@@ -16,7 +16,10 @@ import { parseArtDirection } from './directionTheme.js';
 export const SECTION_RECIPES = [
   {
     id: 'form',
-    match: /\b(formularios?|forms?|lista de espera|waitlist|contacto|contact|suscr[ií]b\w*|newsletter|reserv(a|ar|aciones?)|cotiza\w*|inscr[ií]b\w*|registr(o|ate|arse)|con correo|sign ?up)\b/i,
+    // 2026-10-16 (Pan de Casa): "contacto" a secas ya NO es un formulario (era
+    // una base de datos entera para una sección de teléfono y correo). Sólo
+    // cuando el pedido pide el formulario ("formulario de contacto", "contact form").
+    match: /\b(formularios?|forms?|lista de espera|waitlist|suscr[ií]b\w*|newsletter|reserv(a|ar|aciones?)|cotiza\w*|inscr[ií]b\w*|registr(o|ate|arse)|con correo|sign ?up)\b/i,
     recipes: ['nebu-public-form-safe', 'rhf-zod-validation'],
   },
 ];

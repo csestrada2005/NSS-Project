@@ -40,6 +40,7 @@ import {
   buildPlanRepairNote,
 } from '../utils/planGuard.js';
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
+import { withSiteData } from '../utils/siteData.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
 import { planNeedsDatabase } from '../utils/planDatabase.js';
 import {
@@ -724,6 +725,17 @@ export class AIOrchestrator {
    *  - src/theme.css se regenera desde el DESIGN.md resultante (si la IA cambió
    *    un color en la tabla, el tema y el texto sobre la marca lo siguen).
    */
+  /**
+   * Datos del negocio (K2, 2026-10-16): site.json sólo lo escribe Wyrd; lo que
+   * la IA haya escrito en site.json / site.ts / SiteFact.tsx se descarta y los
+   * dos últimos se regeneran desde site.json. Proyecto sin site.json: no se toca.
+   */
+  private static withSiteData(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
+    const { files, discarded } = withSiteData(modified, original);
+    if (discarded.length > 0) console.warn(`[Datos] la IA escribió ${discarded.join(', ')}: descartado (lo genera Wyrd desde site.json)`);
+    return files;
+  }
+
   private static withDesignTheme(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
     const designMd = modified.get('DESIGN.md') ?? original.get('DESIGN.md') ?? '';
     if (!parseArtDirection(designMd)) return modified;
@@ -2295,7 +2307,7 @@ export class AIOrchestrator {
     try {
       this.emitPhase('checking');
       verifyResult = await Verifier.verify(
-        this.withDesignTheme(this.withKitPieces(modifiedFilesMap, files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+        this.withSiteData(this.withDesignTheme(this.withKitPieces(modifiedFilesMap, files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
       );
       timer.mark('verify');
     } catch (e) {
@@ -3363,7 +3375,7 @@ export class AIOrchestrator {
       // ----------------------------------------------------------------
       this.emitPhase('checking');
       const verifyResult = await Verifier.verify(
-        this.withDesignTheme(this.withKitPieces(new Map([[target.path, newContent]]), files), files),
+        this.withSiteData(this.withDesignTheme(this.withKitPieces(new Map([[target.path, newContent]]), files), files), files),
         files,
         undefined,
         signal,

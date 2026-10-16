@@ -163,7 +163,7 @@ export function stepForMissing(missing, order) {
     missing.usage.length > 0 ? `It is used as: ${missing.usage.join(' | ')}.` : '',
     'Export every imported name with the same shape (default vs named) and accept the props used there.',
     isPage ? 'End the file with export default ' + name + ';' : '',
-    'Build the complete, real implementation the user asked for in this request, consuming siteInfo from src/data/site.ts for any brand or contact fact.',
+    'Build the complete, real implementation the user asked for in this request, rendering any brand or contact fact with SiteFact from @/components/SiteFact (never invented, never a literal).',
   ];
   return {
     order,

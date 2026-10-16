@@ -351,6 +351,10 @@ export const GLOBAL_LINT = {
   // del hero tan altos que empujan el título fuera de la pantalla.
   fadedPhotos: true,
   heroFit: true,
+  // K2 (2026-10-16): datos del negocio reales o pendientes — pendientes a mano,
+  // valores de ejemplo, enlaces de contacto a mano, corchetes en MonoLabel y
+  // indicadores de scroll.
+  siteFacts: true,
 };
 
 /**

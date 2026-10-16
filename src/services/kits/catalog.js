@@ -316,7 +316,40 @@ const GIANT_HEADLINE_V1_1 = [
   '',
 ].join('\n');
 
+// 1.1.0 (2026-10-16): los corchetes los pone SÓLO el componente — si el texto ya
+// los trae ("[ SCROLL ↓ ]") se quitan al pintar; antes salía [ [ SCROLL ↓ ] ].
 const MONO_LABEL = [
+  "import type { ReactNode } from 'react';",
+  '',
+  'interface MonoLabelProps {',
+  '  children: ReactNode;',
+  '  /** Texto en vertical (para el borde de una sección). Default false. */',
+  '  vertical?: boolean;',
+  '  /** Entre corchetes: [ TEXTO ]. Default true. El texto va SIN corchetes. */',
+  '  brackets?: boolean;',
+  '  className?: string;',
+  '}',
+  '',
+  '/** Quita los corchetes que el texto ya traiga: los pone el componente. */',
+  "const bare = (c: ReactNode) => (typeof c === 'string' ? c.replace(/^\\s*\\[\\s*/, '').replace(/\\s*\\]\\s*$/, '') : c);",
+  '',
+  '/** Etiqueta de "ficha técnica": mono, pequeña, mayúsculas espaciadas. */',
+  "export function MonoLabel({ children, vertical = false, brackets = true, className = '' }: MonoLabelProps) {",
+  '  return (',
+  '    <span',
+  '      className={"font-mono text-[10px] uppercase tracking-[0.2em] opacity-60 " + className}',
+  "      style={vertical ? { writingMode: 'vertical-rl' } : undefined}",
+  '    >',
+  "      {brackets ? '[ ' : ''}{bare(children)}{brackets ? ' ]' : ''}",
+  '    </span>',
+  '  );',
+  '}',
+  '',
+  'export default MonoLabel;',
+  '',
+].join('\n');
+
+const MONO_LABEL_V1_0 = [
   "import type { ReactNode } from 'react';",
   '',
   'interface MonoLabelProps {',
@@ -344,7 +377,43 @@ const MONO_LABEL = [
   '',
 ].join('\n');
 
+// 1.1.0 (2026-10-16): sin número real (pendiente) no se pinta nada.
 const WHATSAPP = [
+  "import { MessageCircle } from 'lucide-react';",
+  '',
+  'interface WhatsAppButtonProps {',
+  "  /** Número con lada (siteInfo.whatsapp). null = pendiente: no se pinta. */",
+  '  phone: string | null | undefined;',
+  '  /** Mensaje con el que se abre el chat. */',
+  '  message?: string;',
+  "  /** Texto para lectores de pantalla. Default 'Escríbenos por WhatsApp'. */",
+  '  label?: string;',
+  '}',
+  '',
+  '/** Botón flotante de WhatsApp, abajo a la derecha. */',
+  "export function WhatsAppButton({ phone, message = '', label = 'Escríbenos por WhatsApp' }: WhatsAppButtonProps) {",
+  "  const digits = (phone ?? '').replace(/\\D/g, '');",
+  '  if (!digits) return null;',
+  "  const href = 'https://wa.me/' + digits + (message ? '?text=' + encodeURIComponent(message) : '');",
+  '  return (',
+  '    <a',
+  '      href={href}',
+  '      target="_blank"',
+  '      rel="noopener noreferrer"',
+  '      aria-label={label}',
+  '      className="fixed bottom-5 right-5 z-50 grid h-14 w-14 place-items-center rounded-full shadow-lg transition-transform hover:scale-105"',
+  "      style={{ background: '#25D366', color: '#fff' }}",
+  '    >',
+  '      <MessageCircle size={26} />',
+  '    </a>',
+  '  );',
+  '}',
+  '',
+  'export default WhatsAppButton;',
+  '',
+].join('\n');
+
+const WHATSAPP_V1_0 = [
   "import { MessageCircle } from 'lucide-react';",
   '',
   'interface WhatsAppButtonProps {',
@@ -452,22 +521,40 @@ export const KIT_PIECES = [
   },
   {
     id: 'firma/MonoLabel', kit: 'firma', path: 'src/kits/firma/MonoLabel.tsx', importPath: '@/kits/firma/MonoLabel',
-    version: '1.0.0', content: MONO_LABEL, requires: [], history: [],
+    version: '1.1.0', content: MONO_LABEL, requires: [],
+    history: [{
+      version: '1.0.0', content: MONO_LABEL_V1_0,
+      contract: {
+        what: 'Small monospaced "spec sheet" label, uppercase and tracked, optionally [ BRACKETED ] or vertical.',
+        props: '<MonoLabel vertical?={false} brackets?={true} className?>TEXT</MonoLabel>',
+        where: 'Hero corners, section eyebrows, scroll hints ([ SCROLL ↓ ]), vertical text on a section edge.',
+        whenNot: 'Body text or anything longer than ~6 words.',
+      },
+    }],
     contract: {
-      what: 'Small monospaced "spec sheet" label, uppercase and tracked, optionally [ BRACKETED ] or vertical.',
-      props: '<MonoLabel vertical?={false} brackets?={true} className?>TEXT</MonoLabel>',
-      where: 'Hero corners, section eyebrows, scroll hints ([ SCROLL ↓ ]), vertical text on a section edge.',
-      whenNot: 'Body text or anything longer than ~6 words.',
+      what: 'Small monospaced "spec sheet" label, uppercase and tracked, optionally bracketed (the component adds the brackets) or vertical.',
+      props: '<MonoLabel vertical?={false} brackets?={true} className?>TEXT WITHOUT BRACKETS</MonoLabel>',
+      where: 'Hero corners, section eyebrows, vertical text on a section edge.',
+      whenNot: 'Body text or anything longer than ~6 words. Never a scroll indicator ("SCROLL ↓").',
     },
   },
   {
     id: 'whatsapp/WhatsAppButton', kit: 'whatsapp', path: 'src/kits/whatsapp/WhatsAppButton.tsx', importPath: '@/kits/whatsapp/WhatsAppButton',
-    version: '1.0.0', content: WHATSAPP, requires: [], history: [],
+    version: '1.1.0', content: WHATSAPP, requires: [],
+    history: [{
+      version: '1.0.0', content: WHATSAPP_V1_0,
+      contract: {
+        what: 'Floating WhatsApp button, bottom-right, opening a chat with an optional message.',
+        props: "<WhatsAppButton phone={siteInfo.phone} message?='Hola, quiero información' label? />",
+        where: 'Once, in Layout.tsx. Use the WhatsApp number from the request if it gives one, otherwise siteInfo.phone.',
+        whenNot: 'When the site has no phone number.',
+      },
+    }],
     contract: {
-      what: 'Floating WhatsApp button, bottom-right, opening a chat with an optional message.',
-      props: "<WhatsAppButton phone={siteInfo.phone} message?='Hola, quiero información' label? />",
-      where: 'Once, in Layout.tsx. Use the WhatsApp number from the request if it gives one, otherwise siteInfo.phone.',
-      whenNot: 'When the site has no phone number.',
+      what: 'Floating WhatsApp button, bottom-right, opening a chat with an optional message. Renders nothing while the number is pending.',
+      props: "<WhatsAppButton phone={siteInfo.whatsapp} message?='Hola, quiero información' label? />",
+      where: 'Once, in Layout.tsx, ALWAYS with siteInfo.whatsapp from @/data/site (never a number written in code).',
+      whenNot: 'Never pass a number that is not siteInfo.whatsapp.',
     },
   },
   // Kit "escena" (objetos visuales, 2026-10-15): src/services/kits/escena.js.

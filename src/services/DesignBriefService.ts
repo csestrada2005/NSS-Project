@@ -8,6 +8,7 @@ import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 import { fitsPhotoMood } from '../utils/objectPlan.js';
+import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
 
 /**
  * DesignBriefService — per-project design brief.
@@ -39,33 +40,10 @@ export interface SiteHours {
 }
 
 /**
- * Single source of truth for the site's contact/business facts. Produced by the
- * brief so no component invents its own (which used to yield a Santiago address
- * in Contact and a Madrid address in Footer for the same project).
- *
- * The SHAPE here is deterministic (code, not the brief). The brief only supplies
- * values; anything that does not match this shape is rejected in validate() so a
- * consumer never receives, say, `hours` as a string and crashes on `.map()`.
+ * Datos del negocio del brief (K2, 2026-10-16): SÓLO lo que el pedido dice
+ * (candado factsStatedIn de utils/siteData.js); lo demás null = pendiente.
  */
-export interface SiteFacts {
-  address: { street: string; city: string; country: string }; // coherent with each other and the domain
-  phone: string;         // formatted for the chosen country
-  email: string;         // domain derived from the brand name
-  hours: SiteHours[];    // ALWAYS a non-empty array of {days, open, close}
-}
-
-/**
- * The exact, fixed shape written into src/data/site.ts. Matches the template in
- * renderSiteTs one-to-one so every produced site.ts compiles against it.
- */
-export interface SiteInfoShape {
-  name: string;
-  tagline: string;
-  address: { street: string; city: string; country: string };
-  phone: string;
-  email: string;
-  hours: SiteHours[];
-}
+export type SiteFacts = StatedFacts;
 
 export interface DesignBrief {
   brand_name: string;
@@ -103,6 +81,8 @@ export interface DesignBrief {
    */
   imagery_keywords: string[];
   facts?: SiteFacts;
+  /** Lo que la IA devolvió en `facts`, antes del candado (sólo dentro de readBrief). */
+  facts_raw?: unknown;
 }
 
 /**
@@ -115,6 +95,8 @@ export interface DesignBrief {
  * confiando en que el modelo lo haya respetado al pie de la letra.
  */
 export interface DesignHints {
+  /** Nombre del proyecto (paso 1 del asistente): la marca, salvo que el pedido escriba otra (K2). */
+  projectName?: string;
   /** Vibe del wizard: QUITADO en 2b (2026-10-14). Se ignora si llega de un estado viejo. */
   tone?: string;
   /**
@@ -280,7 +262,7 @@ export class DesignBriefService {
     const firstDir = directions[0] as Record<string, unknown> | undefined;
     let design_direction = str(firstDir?.id) ?? str(o.design_direction);
 
-    if (!brand_name || !tagline || !tone || !imagery || !design_direction) return null;
+    if (!tagline || !tone || !imagery || !design_direction) return null;
     if (!VALID_DIRECTIONS.has(design_direction)) {
       // Keep the pipeline resilient to a slightly off value — fall back to a
       // safe default rather than discarding the whole brief.
@@ -314,38 +296,9 @@ export class DesignBriefService {
       palette.push({ var: v, hsl });
     }
 
-    // Facts are best-effort: a valid brief without a usable facts block still
-    // scaffolds (site.ts falls back to a placeholder). Only attach facts when
-    // the WHOLE shape validates — address as {street,city,country}, and hours as
-    // a non-empty array of {days,open,close}. A partial/mistyped facts block is
-    // discarded so site.ts never gets written with a shape a consumer can't use.
-    let facts: SiteFacts | undefined;
-    const factsRaw = o.facts as Record<string, unknown> | undefined;
-    if (factsRaw && typeof factsRaw === 'object') {
-      const addrRaw = factsRaw.address as Record<string, unknown> | undefined;
-      const street = addrRaw && typeof addrRaw === 'object' ? str(addrRaw.street) : null;
-      const city = addrRaw && typeof addrRaw === 'object' ? str(addrRaw.city) : null;
-      const country = addrRaw && typeof addrRaw === 'object' ? str(addrRaw.country) : null;
-
-      const phone = str(factsRaw.phone);
-      const email = str(factsRaw.email);
-
-      const hours: SiteHours[] = [];
-      if (Array.isArray(factsRaw.hours)) {
-        for (const entry of factsRaw.hours) {
-          if (!entry || typeof entry !== 'object') continue;
-          const e = entry as Record<string, unknown>;
-          const days = str(e.days);
-          const open = str(e.open);
-          const close = str(e.close);
-          if (days && open && close) hours.push({ days, open, close });
-        }
-      }
-
-      if (street && city && country && phone && email && hours.length > 0) {
-        facts = { address: { street, city, country }, phone, email, hours };
-      }
-    }
+    // Datos del negocio: crudos aquí; readBrief les pasa el candado con el
+    // pedido (sólo queda lo que el usuario escribió).
+    const facts_raw = o.facts && typeof o.facts === 'object' ? o.facts : undefined;
 
     // imagery_keywords: same shape discipline as the rest of the brief
     // (Array.isArray + non-empty strings). A missing/invalid field is not fatal
@@ -359,7 +312,7 @@ export class DesignBriefService {
     }
 
     return {
-      brand_name,
+      brand_name: brand_name ?? '',
       tagline,
       tone,
       design_direction,
@@ -377,7 +330,7 @@ export class DesignBriefService {
       ...(typeof o.colors_from_description === 'boolean' ? { colors_from_description: o.colors_from_description } : {}),
       imagery,
       imagery_keywords,
-      facts,
+      ...(facts_raw ? { facts_raw } : {}),
     };
   }
 
@@ -449,7 +402,7 @@ export class DesignBriefService {
       'domain. Respond with ONLY a raw JSON object (no markdown, no code fences, ' +
       `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${positioningLine}${fixedLine}${axesLine}\n` +
       '{\n' +
-      '  "brand_name": string,   // coherent with the domain of the user prompt\n' +
+      '  "brand_name": string | null,   // the business name ONLY if the description writes it; otherwise null (never invent a name)\n' +
       '  "tagline": string,\n' +
       '  "tone": string,         // 1 line: how the copy should sound (deduce it from the description, price and visitor)\n' +
       '  "energy": "calm" | "loud",   // the character this business needs (calm: serene, quiet; loud: intense, forceful); both directions must suit it\n' +
@@ -470,24 +423,20 @@ export class DesignBriefService {
       '  ],\n' +
       '  "imagery": string,      // 1 line: photographic style for the domain\n' +
       '  "imagery_keywords": [string, string, string],  // 3-4 CONCRETE, photographable English search terms derived from the domain and imagery (e.g. bakery: ["artisan bread", "bakery interior", "pastry closeup", "baker hands dough"])\n' +
-      '  "facts": {              // the site\'s real-sounding contact data — ONE coherent set\n' +
-      '    "address": {          // an OBJECT with these three string fields\n' +
-      '      "street": string,   // street line, e.g. "123 Market St"\n' +
-      '      "city": string,     // city\n' +
-      '      "country": string   // country — coherent with the city and phone code\n' +
-      '    },\n' +
-      '    "phone": string,      // formatted for the chosen country\n' +
-      '    "email": string,      // domain derived from the brand name (e.g. hello@brandname.com)\n' +
-      '    "hours": [            // an ARRAY with AT LEAST ONE object (never a string)\n' +
-      '      { "days": string, "open": string, "close": string }  // e.g. { "days": "Mon–Fri", "open": "9:00", "close": "18:00" }\n' +
-      '    ]\n' +
+      '  "facts": {              // ONLY contact data WRITTEN in the description. Anything it does not say is null — NEVER invent a phone, address, email, hours or social account\n' +
+      '    "address": { "street": string | null, "city": string | null, "country": string | null },\n' +
+      '    "phone": string | null,\n' +
+      '    "whatsapp": string | null,\n' +
+      '    "email": string | null,\n' +
+      '    "hours": [ { "days": string, "open": string, "close": string } ] | null,   // only if the description gives hours\n' +
+      '    "social": { "instagram": string | null, "facebook": string | null, "tiktok": string | null }\n' +
       '  }\n' +
       '}\n' +
       'The hsl values must be raw HSL channels WITHOUT the hsl() wrapper (e.g. ' +
       '"210 40% 96%"), so they can be dropped straight into CSS variables. ' +
-      'Ensure --brand-fg has strong contrast against --brand-bg. The facts block ' +
-      'must be internally consistent: the city and country in the address, the ' +
-      'phone country code and the email domain must all belong to the same brand.';
+      'Ensure --brand-fg has strong contrast against --brand-bg. The tagline is ' +
+      'marketing copy you may write, but specific to THIS business: no generic ' +
+      'phrases ("take your business to the next level", "quality and service").';
 
     const userContent = `PRODUCT DESCRIPTION:\n${prompt}`;
     let note = '';
@@ -527,6 +476,7 @@ export class DesignBriefService {
     prompt: string,
     hints?: DesignHints,
   ): { brief: DesignBrief; reason?: undefined } | { brief: null; reason: string } {
+    // K2 (2026-10-16): candado de datos y nombre — lo que el pedido no dice no existe.
     try {
       const text: string = data?.content?.[0]?.text ?? '';
       if (!text) return { brief: null, reason: 'respuesta vacía' };
@@ -535,6 +485,13 @@ export class DesignBriefService {
       let brief = this.validate(parsed);
       if (!brief) return { brief: null, reason: 'el JSON no tiene la forma del brief' };
       brief = applyPaletteHints(brief, hints);
+      const facts = factsStatedIn(prompt, brief.facts_raw);
+      const dropped = droppedFacts(brief.facts_raw, facts);
+      if (dropped.length > 0) console.warn(`[Datos] el candado quitó (no estaban en el pedido): ${dropped.join(', ')}`);
+      const name = brandNameFor({ prompt, aiName: brief.brand_name, projectName: hints?.projectName });
+      if (!name) console.warn('[Datos] sin nombre de marca en el pedido y el del proyecto es genérico: queda pendiente');
+      brief = { ...brief, brand_name: name ?? '', facts, language: detectLanguage(prompt) };
+      delete brief.facts_raw;
       // Candado (2026-10-15): una función del producto sólo queda si el texto del
       // pedido la respalda; la IA del brief no puede agregar funciones.
       brief.product_features = featuresStatedIn(prompt, brief.product_features);
@@ -567,7 +524,7 @@ export class DesignBriefService {
       ``,
       `## Brand`,
       ``,
-      `- **Name:** ${brief.brand_name}`,
+      `- **Name:** ${brief.brand_name || '(pending — the owner has not given it yet: render it with <SiteFact field="name" />, never invent one)'}`,
       `- **Tagline:** ${brief.tagline}`,
       `- **Tone of copy:** ${brief.tone}`,
       `- **Design direction:** ${brief.design_direction}`,
@@ -770,7 +727,7 @@ export class DesignBriefService {
 
   /** `<title>` text: "{brand} — {tagline}". */
   static buildSeoTitle(brandName: string, tagline: string): string {
-    return `${brandName} — ${tagline}`;
+    return brandName ? `${brandName} — ${tagline}` : tagline;
   }
 
   /**
@@ -909,108 +866,6 @@ export class DesignBriefService {
   // -------------------------------------------------------------------------
   // Single-source site data — src/data/site.ts
   // -------------------------------------------------------------------------
-
-  private static tsLiteral(value: string): string {
-    return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-  }
-
-  /**
-   * The deterministic fallback values for site.ts. Every field is already the
-   * exact shape the fixed template expects, so rendering these ALWAYS compiles.
-   */
-  private static readonly SITE_FALLBACK: SiteInfoShape = {
-    name: 'Your Company',
-    tagline: 'Your tagline goes here',
-    address: {
-      street: 'Set your address in src/data/site.ts',
-      city: 'Your City',
-      country: 'Your Country',
-    },
-    phone: '+1 (555) 000-0000',
-    email: 'hello@example.com',
-    hours: [{ days: 'Mon–Fri', open: '9:00', close: '18:00' }],
-  };
-
-  /**
-   * Coerce a brief into the fixed site.ts shape, applying the fallback field by
-   * field so the result NEVER violates the template. `validate()` already
-   * guarantees `brief.facts` (when present) matches the shape via typeof checks
-   * and Array.isArray, but we re-guard here so toSiteTs can never emit a site.ts
-   * that fails to compile — the schema is code, not the brief.
-   */
-  private static coerceSiteInfo(brief: DesignBrief): SiteInfoShape {
-    const fb = this.SITE_FALLBACK;
-    const f = brief.facts;
-    const validHours =
-      f && Array.isArray(f.hours) && f.hours.length > 0 &&
-      f.hours.every(
-        h => h && typeof h.days === 'string' && typeof h.open === 'string' && typeof h.close === 'string'
-      );
-    const validAddress =
-      f && f.address && typeof f.address === 'object' &&
-      typeof f.address.street === 'string' &&
-      typeof f.address.city === 'string' &&
-      typeof f.address.country === 'string';
-
-    return {
-      name: typeof brief.brand_name === 'string' && brief.brand_name ? brief.brand_name : fb.name,
-      tagline: typeof brief.tagline === 'string' && brief.tagline ? brief.tagline : fb.tagline,
-      address: validAddress ? f!.address : fb.address,
-      phone: f && typeof f.phone === 'string' && f.phone ? f.phone : fb.phone,
-      email: f && typeof f.email === 'string' && f.email ? f.email : fb.email,
-      hours: validHours ? f!.hours : fb.hours,
-    };
-  }
-
-  /** src/data/site.ts built from the brief (facts + brand identity). */
-  static toSiteTs(brief: DesignBrief): string {
-    return this.renderSiteTs(this.coerceSiteInfo(brief));
-  }
-
-  /**
-   * Minimal placeholder site.ts for when no brief could be produced. Keeps the
-   * single-source contract intact so components always have siteInfo to import.
-   */
-  static placeholderSiteTs(): string {
-    return this.renderSiteTs(this.SITE_FALLBACK);
-  }
-
-  /**
-   * Render the FIXED site.ts template. The schema (field names, address object,
-   * hours array) is hardcoded here — the brief only fills in the string values —
-   * so a consumer can rely on `siteInfo.hours.map(...)` never crashing.
-   */
-  private static renderSiteTs(info: SiteInfoShape): string {
-    const hoursRows = info.hours
-      .map(
-        h =>
-          `  { days: ${this.tsLiteral(h.days)}, open: ${this.tsLiteral(h.open)}, close: ${this.tsLiteral(h.close)} },`
-      )
-      .join('\n');
-
-    return [
-      '// Single source of truth for the site\'s contact and brand data.',
-      '// Every component MUST import contact/brand facts from here — never inline them.',
-      '// SHAPE IS FIXED: address is an object, hours is an array of {days, open, close}.',
-      'export const siteInfo = {',
-      `  name: ${this.tsLiteral(info.name)},`,
-      `  tagline: ${this.tsLiteral(info.tagline)},`,
-      '  address: {',
-      `    street: ${this.tsLiteral(info.address.street)},`,
-      `    city: ${this.tsLiteral(info.address.city)},`,
-      `    country: ${this.tsLiteral(info.address.country)},`,
-      '  },',
-      `  phone: ${this.tsLiteral(info.phone)},`,
-      `  email: ${this.tsLiteral(info.email)},`,
-      '  hours: [',
-      hoursRows,
-      '  ],',
-      '} as const;',
-      '',
-      'export type SiteInfo = typeof siteInfo;',
-      '',
-    ].join('\n');
-  }
 
   // -------------------------------------------------------------------------
   // Scaffold orchestration
@@ -1170,7 +1025,7 @@ export class DesignBriefService {
     out.set('public/robots.txt', this.robotsTxt());
     const primaryHsl =
       brief.palette.find(c => c.var === '--brand-primary')?.hsl ?? this.SEO_FALLBACK.primaryHsl;
-    out.set('public/favicon.svg', this.buildFaviconSvg(brief.brand_name, primaryHsl));
+    out.set('public/favicon.svg', this.buildFaviconSvg(brief.brand_name || brief.tagline, primaryHsl));
 
     // 404 con los tokens del tema y en el idioma del sitio, sin IA (2026-10-15).
     if (files.has('src/pages/NotFound.tsx')) {
@@ -1178,13 +1033,20 @@ export class DesignBriefService {
     }
 
     // Single source of truth for the site's contact + brand data.
-    out.set('src/data/site.ts', source.facts || source.palette.length > 0 ? this.toSiteTs(brief) : this.placeholderSiteTs());
+    // K2: datos del negocio = site.json (sólo Wyrd) + site.ts y SiteFact.tsx generados.
+    const siteData = buildSiteData({
+      name: brief.brand_name || null,
+      tagline: brief.tagline,
+      facts: brief.facts,
+      lang: brief.language,
+    });
+    for (const [path, content] of siteDataFiles(siteData)) out.set(path, content);
 
     console.log(`[Dirección] ${brief.art_direction} · letras ${brief.fonts.heading} + ${brief.fonts.body}` +
       (colorNotes.length ? ` · avisos de color: ${colorNotes.length}` : ''));
     console.log('[DesignBriefService] scaffold produced files:', [...out.keys()],
       '| brand:', brief.brand_name, '| direction:', brief.art_direction,
-      '| facts:', brief.facts ? 'from brief' : 'placeholder');
+      '| datos del pedido:', brief.facts ? Object.entries(brief.facts).filter(([, v]) => v && (typeof v !== 'object' || Object.values(v).some(Boolean))).map(([k]) => k).join(', ') || 'ninguno' : 'ninguno');
     return out;
   }
 

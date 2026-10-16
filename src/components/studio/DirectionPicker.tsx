@@ -60,8 +60,8 @@ export function DirectionPicker({
       brandName: b?.brand_name ?? '',
       tagline: b?.tagline ?? '',
       photoUrl: proposal.pool?.[0]?.url,
-      city: facts?.address?.city,
-      phone: facts?.phone,
+      city: facts?.address?.city ?? undefined,
+      phone: facts?.phone ?? undefined,
       hours: hours ? `${hours.days} ${hours.open}–${hours.close}` : undefined,
     };
   }, [proposal]);

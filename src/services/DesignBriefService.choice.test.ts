@@ -132,7 +132,7 @@ describe('brief sin respaldos (2026-10-16)', () => {
       vi.mocked(platformService.callForgeChat)
         .mockResolvedValueOnce(new Response('<html>520</html>', { status: 520 }) as never)
         .mockResolvedValueOnce(briefResponse(BRIEF) as never);
-      const pending = DesignBriefService.generate('Clínica de fisioterapia en Monterrey');
+      const pending = DesignBriefService.generate('Clínica de fisioterapia en Monterrey', { projectName: 'Fisio Norte' });
       await vi.advanceTimersByTimeAsync(10_000);
       const result = await pending;
       expect(result.brief?.brand_name).toBe('Fisio Norte');
@@ -170,5 +170,46 @@ describe('brief sin respaldos (2026-10-16)', () => {
     const result = await DesignBriefService.generate('Clínica de fisioterapia');
     expect(result).toMatchObject({ brief: null, failure: { kind: 'api', reason: 'HTTP 400' } });
     expect(platformService.callForgeChat).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('K2: el brief no inventa datos del negocio (2026-10-16)', () => {
+  beforeEach(() => {
+    vi.mocked(platformService.callForgeChat).mockReset();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('la IA inventa teléfono, calle y nombre → el candado los quita; nombre del proyecto; site.json sin inventos', async () => {
+    vi.mocked(platformService.callForgeChat).mockImplementation(async () => briefResponse({
+      ...BRIEF,
+      brand_name: 'Migajas Doradas',
+      facts: {
+        address: { street: 'Calle Libertad 348', city: 'Guadalajara', country: 'México' },
+        phone: '+52 33 1234 5678', email: 'hola@migajas.mx',
+        hours: [{ days: 'Lun–Vie', open: '7:00', close: '20:00' }],
+      },
+    }) as never);
+    const result = await DesignBriefService.generate('Una panadería artesanal en Guadalajara', { projectName: 'Pan de Casa' });
+    expect(result.brief?.brand_name).toBe('Pan de Casa');
+    expect(result.brief?.facts?.phone).toBeNull();
+    expect(result.brief?.facts?.address.street).toBeNull();
+    expect(result.brief?.facts?.address.city).toBe('Guadalajara');
+    expect(result.brief?.facts?.hours).toBeNull();
+    const options = buildDirectionOptions({ palette: BRIEF.palette, aiDirections: BRIEF.directions });
+    const out = await DesignBriefService.applyChoice(TEMPLATE, { brief: result.brief, options, pool: [] }, options[0]);
+    const json = JSON.parse(out.get('src/data/site.json')!);
+    expect(json).toMatchObject({ name: 'Pan de Casa', phone: null, email: null, lang: 'es' });
+    expect(out.get('src/data/site.ts')).not.toMatch(/1234 5678|Libertad|migajas/i);
+    expect(out.get('src/components/SiteFact.tsx')).toContain('[Tu teléfono]');
+  });
+
+  it('proyecto con nombre genérico y pedido sin nombre → el nombre queda pendiente', async () => {
+    vi.mocked(platformService.callForgeChat).mockImplementation(async () => briefResponse({ ...BRIEF, brand_name: 'Migajas' }) as never);
+    const result = await DesignBriefService.generate('Una panadería artesanal', { projectName: 'Prueba 3' });
+    expect(result.brief?.brand_name).toBe('');
+    const options = buildDirectionOptions({ palette: BRIEF.palette, aiDirections: BRIEF.directions });
+    const out = await DesignBriefService.applyChoice(TEMPLATE, { brief: result.brief, options, pool: [] }, options[0]);
+    expect(JSON.parse(out.get('src/data/site.json')!).name).toBeNull();
+    expect(out.get('DESIGN.md')).toContain('(pending');
   });
 });

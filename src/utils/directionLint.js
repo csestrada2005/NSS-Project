@@ -31,8 +31,15 @@ const TALL_PX = 600;
 const tallClass = (t) => { const m = /^(?:min-)?h-\[(\d+)px\]$/.exec(t); return m ? Number(m[1]) >= TALL_PX : false; };
 
 const CODE_RE = /\.(tsx|jsx|ts|js)$/;
+// Datos del negocio (K2, 2026-10-16). El pendiente tiene una forma ESPECÍFICA
+// ([Tu teléfono] / [Your phone]); una etiqueta mono como [ SCROLL ] no lo es.
+const PENDING_LITERAL_RE = /\[\s*(?:Tu|Tus|Your)\s+[^\]\n]{2,40}\]/;
+// Valores de ejemplo que parecen reales: (555) 000-0000, example.com, 1234 5678…
+const FAKE_CONTACT_RE = /\(\s*555\s*\)|\b555[\s.-]\d{3}[\s.-]?\d{4}\b|@?\bexample\.(?:com|org|net)\b|\bYour Company\b|\blorem ipsum\b|\b1234[\s.-]?5678\b|\b000[\s.-]0000\b/i;
+// Enlaces de contacto escritos a mano (con SiteFact, los pone el componente).
+const CONTACT_LINK_RE = /["'`](?:tel:|mailto:|https?:\/\/(?:wa\.me|api\.whatsapp\.com)\/)/;
 // main.tsx: la pantalla de error de la plantilla de Wyrd, no código del sitio.
-const SKIP_RE = /^src\/(kits\/|theme\.css$|components\/ui\/|main\.tsx$)|\.test\.|\.d\.ts$/;
+const SKIP_RE = /^src\/(kits\/|theme\.css$|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
 const BRAND_ART_RE = /(logo|icon|brand|favicon)/i;
 const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
 const PALETTE_RE = new RegExp(`^(bg|text|border|from|to|via|ring|fill|stroke|outline|divide|placeholder|decoration|accent|caret|shadow)-(${PALETTE})-(50|[1-9]00|950)(\\/\\d+)?$`);
@@ -197,6 +204,16 @@ export function lintFiles(files, opts = {}) {
     if (GLOBAL_LINT.emojis) {
       for (const m of src.matchAll(/\p{Emoji_Presentation}/gu)) add('emoji', path, src, m.index, m[0]);
     }
+    if (GLOBAL_LINT.siteFacts) {
+      const pend = PENDING_LITERAL_RE.exec(src);
+      if (pend) add('pending-literal', path, src, pend.index, pend[0]);
+      const fake = FAKE_CONTACT_RE.exec(src);
+      if (fake) add('fake-contact', path, src, fake.index, fake[0]);
+      if (files.has('src/components/SiteFact.tsx')) {
+        const link = CONTACT_LINK_RE.exec(src);
+        if (link) add('contact-link', path, src, link.index, src.slice(link.index, link.index + 40));
+      }
+    }
     if (isHeaderFile(path) && GLOBAL_LINT.headerTop && !/--header-h/.test(src)) {
       add('header-height', path, src, 0, 'Header without h-[var(--header-h)]');
     }
@@ -257,6 +274,13 @@ export function lintFiles(files, opts = {}) {
       if (GLOBAL_LINT.headerTop && isHeroFile(path) && (b.includes('absolute') || b.includes('fixed')) && !b.includes('inset-0')) {
         const top = tokens.find((t) => /^(?:[\w-]+:)*top-(?!0$|auto$|full$|1\/2$)/.test(t));
         if (top && !/--header-h/.test(top)) add('header-top', path, src, tag.start, top);
+      }
+      // MonoLabel pone sus corchetes: dentro de su texto sobran ([ [ SCROLL ] ]).
+      // El kit 1.1.0 ya los quita al pintar: sólo aviso. Y nunca un indicador de scroll.
+      if (GLOBAL_LINT.siteFacts && tag.name === 'MonoLabel' && !tag.selfClosing) {
+        const text = innerText(src, tag).trim();
+        if (/^\[|\]$/.test(text)) add('mono-brackets', path, src, tag.start, text, { warn: true });
+        if (/\bscroll\b/i.test(text)) add('scroll-hint', path, src, tag.start, text);
       }
       // Fotos (objetos visuales): toda foto pasa por BrandPhoto; logos e íconos no.
       if (GLOBAL_LINT.photoTreatment && tag.name === 'img' && !brandArt && !/logo|icon|favicon/i.test(tag.attrs)) {
@@ -415,8 +439,14 @@ export function lintRepairMessage(v) {
     'scene-fixed': 'Scenes live INSIDE their section (ScrollScenes / position sticky), never in a position:fixed full-screen layer that covers the rest of the page after the hero.',
     'photo-treatment': 'Every photo goes through BrandPhoto from @/kits/escena/BrandPhoto (the art direction treatment): replace this <img> (keep src and alt).',
     'device-frame-src': 'DeviceFrame only shows a REAL screenshot the client uploaded (role "screenshot" in DESIGN.md) and has no children: if there is none, replace it with a Notice or big typography (tell it without showing it).',
+    'pending-literal': 'A pending business fact written by hand: replace it with <SiteFact field="…" /> from @/components/SiteFact (it shows the placeholder itself, in the site language).',
+    'fake-contact': 'Example/fake contact data (555 numbers, example.com, Your Company, lorem ipsum): remove it; business facts come ONLY from <SiteFact field="…" />, never invented.',
+    'contact-link': 'Hand-written tel:/mailto:/WhatsApp link: render it with <SiteFact field="phone"|"email"|"whatsapp" label="…" /> from @/components/SiteFact instead (no link while the fact is pending).',
+    'mono-brackets': 'MonoLabel adds its own brackets: write its text without [ ].',
+    'scroll-hint': 'No scroll indicators ("SCROLL ↓") anywhere on the site: remove this element.',
   };
-  return `Art direction rule (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;
+  const kind = ['pending-literal', 'fake-contact', 'contact-link'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
+  return `${kind} (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;
 }
 
 /** Marca para el log del pedido: ` [DIRECCIÓN:n->m]` (sin contar avisos). '' si no hubo nada. */

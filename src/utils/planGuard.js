@@ -87,10 +87,10 @@ const INJECTED_DESCRIPTIONS = Object.freeze({
     'nav links whose anchors and routes point only to sections this plan creates, ' +
     'and the primary CTA, replacing the scaffold placeholder chrome.',
   'src/components/layout/Footer.tsx':
-    'Site footer that carries the brand name and tagline from siteInfo in ' +
-    'src/data/site.ts, the same anchors and links as this plan navigation contract, ' +
-    'and the contact data (address, phone, email, business hours) consumed from ' +
-    'siteInfo, never written as literals.',
+    'Site footer that carries the brand name and tagline and the contact data ' +
+    '(address, phone, email, business hours, social) rendered with SiteFact from ' +
+    '@/components/SiteFact, never written as literals, and the same anchors and ' +
+    'links as this plan navigation contract.',
   'src/pages/Index.tsx':
     'Home page at the route / that imports and renders the section components ' +
     'this plan creates, in the order the design brief sets, so no created ' +

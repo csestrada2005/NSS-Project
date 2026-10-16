@@ -14,6 +14,8 @@
  * Los `requires_steps` que apuntaban a un paso quitado se limpian.
  */
 
+import { SITE_DATA_FILES } from './siteData.js';
+
 const VITE_TS = /^(vite\.config\.(ts|js|mjs)|tsconfig(\.[\w-]+)?\.json)$/;
 const ASKED_FOR_CONFIG = /(vite|tsconfig|typescript config|build config|configuraci[oó]n del build)/i;
 
@@ -22,7 +24,7 @@ const ASKED_FOR_CONFIG = /(vite|tsconfig|typescript config|build config|configur
  * @param {string} userRequest
  * @returns {{ steps: any[], dropped: string[] }}
  */
-export function dropConfigSteps(steps, userRequest = '') {
+export function dropConfigSteps(steps, userRequest = '', opts = {}) {
   const asked = ASKED_FOR_CONFIG.test(String(userRequest ?? ''));
   const dropped = [];
   const droppedOrders = new Set();
@@ -31,7 +33,10 @@ export function dropConfigSteps(steps, userRequest = '') {
     const p = String(s.file_path ?? '').trim().replace(/^\.?\//, '');
     // src/kits/manifest.json (2026-10-14): sólo lo escribe Wyrd (kitMaterialize).
     // src/theme.css (2026-10-15): se genera desde DESIGN.md (withDesignTheme).
-    if (p === 'package.json' || p === 'src/kits/manifest.json' || p === 'src/theme.css' || (VITE_TS.test(p) && !asked)) {
+    // Datos del negocio (K2, 2026-10-16): site.json lo escribe Wyrd; site.ts y
+    // SiteFact.tsx se generan de él (withSiteData). Sólo en proyectos con site.json.
+    if (p === 'package.json' || p === 'src/kits/manifest.json' || p === 'src/theme.css' ||
+        (opts.siteData && SITE_DATA_FILES.includes(p)) || (VITE_TS.test(p) && !asked)) {
       dropped.push(p);
       droppedOrders.add(s.order);
       continue;

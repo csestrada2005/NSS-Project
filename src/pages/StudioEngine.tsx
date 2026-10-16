@@ -1616,7 +1616,7 @@ export function StudioEngine() {
       setClientUploads(existingUploads ?? []);
       // Se muestra a todos salvo a quien dijo "No" a material propio.
       setShowPhotos(hints?.positioning?.hasMaterial !== false);
-      const proposal = existing ?? (await DesignBriefService.propose(prompt, hints));
+      const proposal = existing ?? (await DesignBriefService.propose(prompt, { ...hints, projectName: currentProjectName || undefined }));
       if (proposal.briefRecoveredFrom) {
         AIOrchestrator.addNextIntentMark(briefFailedTelemetry(proposal.briefRecoveredFrom, 'recovered'));
       }

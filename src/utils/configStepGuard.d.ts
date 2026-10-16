@@ -2,4 +2,5 @@
 export function dropConfigSteps<T extends { order: number; file_path: string; requires_steps: number[] }>(
   steps: T[],
   userRequest?: string,
+  opts?: { siteData?: boolean },
 ): { steps: T[]; dropped: string[] };

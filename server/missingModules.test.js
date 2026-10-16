@@ -109,7 +109,7 @@ test('el paso dice cómo lo importan y lo usan, en texto plano de una línea', (
   assert.match(step.description, /import LoginPage from '\.\/pages\/auth\/LoginPage'/);
   assert.match(step.description, /<LoginPage onDone=/);
   assert.match(step.description, /export default LoginPage;/);
-  assert.match(step.description, /siteInfo from src\/data\/site\.ts/);
+  assert.match(step.description, /SiteFact from @\/components\/SiteFact \(never invented, never a literal\)/);
   assert.ok(!/[\n`]/.test(step.description));
 });
 
