@@ -14,7 +14,8 @@ import {
   deleteVerdict,
   NOT_TARGETED_STILL_IMPORTED,
 } from '../utils/deletionGuard.js';
-import { withTimeout, isAbortError } from '../utils/abort';
+import { callWithRetry, CircuitBreaker, healthProbes, takeChaosHeader } from './forgeRetry';
+import { getForgeLang } from '../i18n/forge/lang';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -274,6 +275,14 @@ export class Implementer {
     // deleteVerdict).
     const rejectedDeletes: RejectedDelete[] = [];
     const sorted = [...plan].sort((a, b) => a.order - b.order);
+    // Cortacircuito de esta corrida (2026-10-16): en una pausa el progreso lo dice.
+    let currentPath = '';
+    this.runBreaker = this.newBreaker(() => {
+      onProgress?.(completed.size + 1, sorted.length, currentPath,
+        getForgeLang() === 'es'
+          ? 'El servidor no responde; espero para seguir…'
+          : 'The server is not responding; waiting to continue…');
+    });
     // Todo lo que ESTE plan borra — el complemento son los supervivientes contra
     // los que el guard de huérfanas mide "¿alguien lo sigue importando?". Un
     // delete rechazado sale del conjunto: el archivo SIGUE en el proyecto, así
@@ -400,6 +409,7 @@ export class Implementer {
         }));
 
         this.lastApiFailure = null;
+        currentPath = step.file_path;
         const newContent = await this.executeStep(step, modifiedFiles, memory, planFiles, patterns, designContext, signal, blueprint, unappliedMigrations, attachmentsNote);
 
         // El step en vuelo se abortó: se descarta (no se escribe un archivo a
@@ -441,6 +451,10 @@ export class Implementer {
       console.warn('[Implementer] SKIPPED STEPS (cascade):',
         skippedSteps.map(s => ({ order: s.order, file: s.file_path })));
     }
+
+    const retrySummary = this.runBreaker?.summary();
+    if (retrySummary) console.warn(`[Implementer] ${retrySummary}`);
+    this.runBreaker = null;
 
     console.log('[Implementer] FINAL FILE KEYS:', [...modifiedFiles.keys()]);
 
@@ -658,7 +672,7 @@ export class Implementer {
       // /api/chat-forge para que la línea [chat-forge] del server lo loguee junto
       // a output_tokens/cache_read. Una petición diff-attempt es 'diff'; un
       // create/modify-vacío es 'full'; el rewrite de respaldo (abajo) es 'fallback'.
-    }, signal, isModifyExisting ? 'diff' : 'full');
+    }, signal, isModifyExisting ? 'diff' : 'full', `[Implementer] paso ${step.order}`);
 
     if ('finalError' in result) {
       console.error(
@@ -706,7 +720,7 @@ export class Implementer {
               `\nWrite the complete updated content for ${step.file_path}:`
             ),
         }],
-      }, signal, 'fallback');
+      }, signal, 'fallback', `[Implementer] paso ${step.order} (archivo completo)`);
 
       if ('finalError' in fallback) {
         console.error(
@@ -745,17 +759,11 @@ export class Implementer {
   }
 
   // -------------------------------------------------------------------------
-  // Resilient step call — retry with exponential backoff + jitter.
-  //
-  // Anthropic 529 (overloaded) and transient network/timeout errors during a
-  // single step used to kill it silently. This helper retries the step's chat
-  // call up to 3 times before giving up, and returns a structured result so the
-  // caller can record WHY a step failed instead of dropping it on the floor.
-  //
-  // NOTE: this does its own fetch to /api/chat-forge (rather than going through
-  // PlatformService.callForgeChat) for two reasons: (1) it needs a per-attempt
-  // AbortSignal.timeout on the fetch, and (2) it must attach the chaos-testing
-  // header ONLY here — never on the global PlatformService path.
+  // Llamada de un step con reintentos (2026-10-16): la lista de errores, las
+  // esperas y el cortacircuito viven en forgeRetry.ts (compartidos con el
+  // Architect). Aquí sólo queda el fetch propio del Implementer: hace su propio
+  // fetch a /api/chat-forge (no PlatformService.callForgeChat) porque adjunta
+  // el header de chaos y x-forge-step-mode sólo en este camino.
   // -------------------------------------------------------------------------
   private static async callStepWithRetry(
     body: object,
@@ -763,35 +771,21 @@ export class Implementer {
     // CAMBIO 2 — modo del step (diff|full|fallback). Se adjunta como header
     // x-forge-step-mode para que server.js lo loguee en Render; ausente en
     // cualquier caller que no lo pase.
-    stepMode?: string
+    stepMode?: string,
+    label = '[Implementer] paso'
   ): Promise<{ data: any } | { finalError: string }> {
-    const MAX_ATTEMPTS = 3;
-    const RETRYABLE_STATUS = new Set([429, 500, 503, 529]);
-    const NON_RETRYABLE_STATUS = new Set([400, 401, 403, 413]);
-    const NON_RETRYABLE_ERROR_TYPES = new Set([
-      'invalid_request_error',
-      'authentication_error',
-    ]);
-    const RETRYABLE_ERROR_TYPES = new Set(['overloaded_error', 'api_error']);
-
-    let lastReason = 'unknown error';
-    // 401 = sesión caducada a mitad de una generación larga (2026-10-13): se
-    // renueva UNA vez y se repite la llamada sin gastar un intento.
-    let authRenewed = false;
-
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      // Cancelación: no arrancar (ni reintentar) una llamada de un run abortado.
-      // Esto es lo que hace que un retry 529 EN CURSO también respete la señal —
-      // tras el backoff volvemos aquí y salimos sin relanzar el fetch.
-      if (signal?.aborted) return { finalError: 'cancelled' };
-
-      let retryable = false;
-
-      // Cada intento combina la señal externa (cancelación) con su propio
-      // timeout de 90s, sin pisar una con la otra.
-      const { signal: attemptSignal, cleanup } = withTimeout(signal, 90_000);
-
-      try {
+    return callWithRetry({
+      label,
+      breaker: this.runBreaker ?? this.newBreaker(),
+      signal,
+      // Cada intento combina la cancelación con su propio timeout de 90 s.
+      timeoutMs: 90_000,
+      // 401 = sesión caducada a mitad de una generación larga (2026-10-13): se
+      // renueva UNA vez y se repite la llamada sin gastar un intento.
+      onAuthExpired: async () => {
+        await SupabaseService.getInstance().getAuthHeader({ forceRefresh: true });
+      },
+      doCall: async (attemptSignal) => {
         const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -801,103 +795,27 @@ export class Implementer {
           // attach the intent-correlation headers itself — otherwise the server
           // never accumulates the Implementer's (often largest) token spend.
           ...platformService.getForgeIntentHeaders(),
+          ...takeChaosHeader(),
         };
         if (stepMode) headers['x-forge-step-mode'] = stepMode;
-
-        // --- Chaos hook (PIEZA 4) -------------------------------------------
-        // Double lock: the server only honors the header when FORGE_CHAOS_ENABLED
-        // is set (see server.js). Client side, we only attach it while
-        // localStorage 'forge_chaos_529' holds a positive counter, decrementing
-        // once per call it's attached to — so a value of N kills exactly the
-        // next N step calls (N=3 kills all 3 attempts of the first step).
-        try {
-          const raw = localStorage.getItem('forge_chaos_529');
-          const remaining = raw ? parseInt(raw, 10) : 0;
-          if (Number.isFinite(remaining) && remaining > 0) {
-            headers['x-forge-chaos'] = 'overloaded';
-            localStorage.setItem('forge_chaos_529', String(remaining - 1));
-            console.log('[Chaos] header x-forge-chaos adjuntado. Restantes:', remaining - 1);
-          }
-          // Diagnostic guard: the counter is present and positive, yet the header
-          // did NOT end up on this request for whatever branch — surface it so a
-          // silent decrement-without-attach (H1) can't hide.
-          if (remaining > 0 && headers['x-forge-chaos'] !== 'overloaded') {
-            console.warn('[Chaos] contador activo pero header NO adjuntado en esta llamada');
-          }
-        } catch {
-          // no localStorage (SSR/tests) — chaos simply inert
-        }
-
-        const response = await fetch('/api/chat-forge', {
+        return fetch('/api/chat-forge', {
           method: 'POST',
           headers,
           body: JSON.stringify(body),
           signal: attemptSignal,
         });
+      },
+    });
+  }
 
-        if (!response.ok) {
-          const status = response.status;
-          lastReason = `HTTP ${status}`;
-          if (status === 401 && !authRenewed) {
-            authRenewed = true;
-            console.warn('[Implementer] sesión caducada (401): renuevo y repito el paso');
-            await SupabaseService.getInstance().getAuthHeader({ forceRefresh: true });
-            attempt -= 1;
-            continue;
-          }
-          if (NON_RETRYABLE_STATUS.has(status)) {
-            return { finalError: lastReason };
-          }
-          if (!RETRYABLE_STATUS.has(status)) {
-            // Unlisted status — treat as non-retryable to fail fast.
-            return { finalError: lastReason };
-          }
-          retryable = true; // 429/500/503/529
-        } else {
-          const data = await response.json();
-          if (data.error) {
-            const type: string = data.error.type ?? 'unknown';
-            lastReason = `error:${type}`;
-            if (NON_RETRYABLE_ERROR_TYPES.has(type)) {
-              return { finalError: lastReason };
-            }
-            if (RETRYABLE_ERROR_TYPES.has(type)) {
-              retryable = true;
-            } else {
-              // Unknown error type — fail fast rather than burn retries.
-              return { finalError: lastReason };
-            }
-          } else {
-            return { data };
-          }
-        }
-      } catch (e: any) {
-        // Cancelación externa: el run fue abortado. No es un timeout retryable —
-        // salimos de inmediato sin consumir más reintentos.
-        if (signal?.aborted || isAbortError(e)) {
-          return { finalError: 'cancelled' }; // finally cleanup() runs on return.
-        }
-        // fetch throw (network / TypeError) or per-call timeout — retryable.
-        const isTimeout = e?.name === 'TimeoutError';
-        lastReason = isTimeout ? 'timeout' : `network:${e?.message ?? 'fetch failed'}`;
-        retryable = true;
-      } finally {
-        cleanup();
-      }
+  /** Cortacircuito de la corrida en curso (uno por execute()). */
+  private static runBreaker: CircuitBreaker | null = null;
 
-      if (retryable && attempt < MAX_ATTEMPTS) {
-        console.warn(`[Implementer] Step retry ${attempt}/3 tras ${lastReason}`);
-        const backoff = 1500 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
-        // Backoff abortable: una cancelación durante la espera del retry corta el
-        // sleep de inmediato; el chequeo al inicio del loop devuelve 'cancelled'.
-        await new Promise<void>(resolve => {
-          const t = setTimeout(resolve, backoff);
-          signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
-        });
-      }
-    }
-
-    return { finalError: lastReason };
+  private static newBreaker(onPause?: () => void): CircuitBreaker {
+    return new CircuitBreaker({
+      ...healthProbes(async () => (await SupabaseService.getInstance().getAuthHeader()).Authorization),
+      onPause,
+    });
   }
 
   // Look up the files that the given source imports from — provides LLM with

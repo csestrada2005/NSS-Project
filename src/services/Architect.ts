@@ -1,4 +1,6 @@
 import { platformService } from './PlatformService';
+import { SupabaseService } from './SupabaseService';
+import { callWithRetry, CircuitBreaker, healthProbes, takeChaosHeader } from './forgeRetry';
 import { cachedSystemBlocks, prefixHash } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import type { Intent } from './IntentClassifier';
@@ -255,11 +257,21 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
         `USER-FACING LANGUAGE (only for each step's "summary"): ${getForgeLang() === 'es' ? 'Spanish' : 'English'}\n\n` +
         `Plan the implementation as a JSON array of BuildStep objects:`;
 
-      // La llamada y su lectura van aparte del análisis del plan: un fallo aquí
-      // (red, página de error no-JSON, error de la IA) es 'api', no 'unreadable'.
-      let data: any;
-      try {
-        const response = await platformService.callForgeChat({
+      // La llamada va aparte del análisis del plan: lo que falle aquí (red,
+      // página de error no-JSON, error de la IA) tras los reintentos de
+      // forgeRetry (2026-10-16, compartidos con el Implementer) es 'api', no
+      // 'unreadable'.
+      const breaker = new CircuitBreaker(
+        healthProbes(async () => (await SupabaseService.getInstance().getAuthHeader()).Authorization)
+      );
+      const call = await callWithRetry({
+        label: '[Architect] plan',
+        breaker,
+        signal,
+        // Sin tope de pasos el plan puede tardar minutos: el timeout sólo corta
+        // una conexión colgada.
+        timeoutMs: 600_000,
+        doCall: (attemptSignal) => platformService.callForgeChat({
           model: 'claude-sonnet-4-6',
           // Sin tope de pasos: el largo de la respuesta alcanza para ~60 pasos.
           max_tokens: 16000,
@@ -270,20 +282,18 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
           // el bloque de rol sin romper el prefijo compartido.
           system: cachedSystemBlocks(stablePrefix, blueprintBlock, systemPrompt),
           messages: [{ role: 'user', content: userMessage }],
-        }, signal);
-        data = await response.json();
-        if (!response.ok && !data?.error) data = { error: { type: `HTTP ${response.status}` } };
-      } catch (e: any) {
-        if (signal?.aborted) throw e;
-        console.error('[Architect] API error:', e);
-        return { steps: [], truncated: false, deletionTargets: [], failure: { kind: 'api', reason: e?.message ?? 'fetch failed' } };
+        }, attemptSignal, takeChaosHeader()),
+      });
+      const retrySummary = breaker.summary();
+      if (retrySummary) console.warn(`[Architect] ${retrySummary}`);
+      if ('finalError' in call) {
+        if (signal?.aborted || call.finalError === 'cancelled') {
+          return { steps: [], truncated: false, deletionTargets: [] };
+        }
+        console.error('[Architect] API error:', call.finalError);
+        return { steps: [], truncated: false, deletionTargets: [], failure: { kind: 'api', reason: call.finalError } };
       }
-
-      if (data.error) {
-        console.error('[Architect] API error:', data.error);
-        const reason = typeof data.error === 'string' ? data.error : (data.error.type ?? 'unknown');
-        return { steps: [], truncated: false, deletionTargets: [], failure: { kind: 'api', reason } };
-      }
+      const data = call.data;
 
       const text: string = data.content?.[0]?.text ?? '';
       // El plan viaja ahora como objeto {deletion_targets, steps}. El array

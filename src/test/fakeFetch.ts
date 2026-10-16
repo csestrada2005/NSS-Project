@@ -99,6 +99,11 @@ export function installFakeFetch(): FakeFetchControl {
     const url = toUrlString(input);
     calls.push(url);
 
+    // --- /api/health y /api/health/ai — el cortacircuito de forgeRetry (2026-10-16) ---
+    if (url.endsWith('/api/health') || url.endsWith('/api/health/ai')) {
+      return jsonResponse({ ok: true });
+    }
+
     // --- /api/compile — siempre compila limpio; el Verifier no necesita reparar ---
     if (url.includes('/api/compile')) {
       return jsonResponse(COMPILE_FIXTURE);

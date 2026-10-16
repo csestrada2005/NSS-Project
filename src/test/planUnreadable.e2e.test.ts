@@ -52,8 +52,10 @@ describe('plan vacío sin carril viejo (2026-10-16)', () => {
     expect(warned.some((w) => w.startsWith('[Architect] plan ilegible ('))).toBe(true);
   }, 15000);
 
+  // Error de la IA que no se reintenta (los reintentos de red se prueban en
+  // forgeRetry.test.ts con reloj falso): el orquestador no vuelve a planear.
   it('A-16: la IA no responde al planear → ARCHITECT_UNAVAILABLE, sin reintento de plan ni carril viejo', async () => {
-    control.architectRaw = [{ status: 529, error: { type: 'overloaded_error' } }];
+    control.architectRaw = [{ status: 400, error: { type: 'invalid_request_error' } }];
     const result = await run();
     expect(result.outcome).toBe('failed');
     expect(result.error).toBe('ARCHITECT_UNAVAILABLE');
@@ -62,6 +64,20 @@ describe('plan vacío sin carril viejo (2026-10-16)', () => {
     // Ninguna otra llamada de generación tras el Architect (el carril viejo era una).
     const afterPlan = control.forgeBodies.slice(control.forgeBodies.indexOf(callsTo(ARCHITECT)[0]) + 1);
     expect(afterPlan).toHaveLength(0);
+  }, 15000);
+});
+
+describe('Architect con reintentos compartidos (forgeRetry)', () => {
+  beforeEach(() => { control = installFakeFetch(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { control.restore(); vi.restoreAllMocks(); });
+
+  it('A-10: el Architect recibe un 529 y luego el plan → la generación sale normal', async () => {
+    control.architectRaw = [{ status: 529, error: { type: 'overloaded_error' } }];
+    const result = await run();
+    expect(result.outcome).toBe('success');
+    expect(callsTo(ARCHITECT)).toHaveLength(2);
+    const warned = (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]));
+    expect(warned.some((w) => w.startsWith('[Architect] plan: reintento 1/3 tras HTTP 529 (IA)'))).toBe(true);
   }, 15000);
 });
 

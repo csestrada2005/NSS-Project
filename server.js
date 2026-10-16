@@ -28,6 +28,7 @@ import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js
 import { applyIgnored, buildIgnoreEntry, withEntry, withoutKey } from './server/securityIgnored.js';
 import { buildPending, claimPending, buildUploads, PENDING_STATUS } from './server/pendingGeneration.js';
 import { buildLintRun } from './server/lintRuns.js';
+import { createAiHealth, anthropicProbe } from './server/aiHealth.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
@@ -403,6 +404,20 @@ app.post('/api/admin/bootstrap-db/:projectRef', async (req, res) => {
 
 // Apply auth middleware to all /api/* routes
 app.use("/api/", requireAuth);
+
+// ¿Responde la IA? (2026-10-16) — lo consulta el cortacircuito de los reintentos
+// (src/services/forgeRetry.ts) durante una pausa. Con sesión (va después de
+// requireAuth) y una sola comprobación compartida por todos cada 5 s. El costo
+// (1 token) es de la plataforma: no lleva intent, no se le cobra al usuario.
+const aiHealth = createAiHealth({
+  probe: anthropicProbe({ apiKey: ANTHROPIC_API_KEY, model: 'claude-sonnet-4-6' }),
+});
+app.get('/api/health/ai', async (req, res) => {
+  if (!ANTHROPIC_API_KEY) return res.status(503).json({ ok: false, origin: 'ai', status: 0 });
+  const result = await aiHealth.check();
+  if (!result.cached) console.log(`[health/ai] la IA ${result.ok ? 'responde' : 'NO responde'} (status ${result.status})`);
+  res.status(result.ok ? 200 : 503).json({ ok: result.ok, origin: 'ai', status: result.status });
+});
 
 // ---------------------------------------------------------------------------
 // Aprobación de roles de la plataforma (bucket 5, 2026-09-29). `role` y
