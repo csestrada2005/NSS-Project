@@ -38,6 +38,11 @@ const PENDING_LITERAL_RE = /\[\s*(?:Tu|Tus|Your)\s+[^\]\n]{2,40}\]/;
 const FAKE_CONTACT_RE = /\(\s*555\s*\)|\b555[\s.-]\d{3}[\s.-]?\d{4}\b|@?\bexample\.(?:com|org|net)\b|\bYour Company\b|\blorem ipsum\b|\b1234[\s.-]?5678\b|\b000[\s.-]0000\b/i;
 // Enlaces de contacto escritos a mano (con SiteFact, los pone el componente).
 const CONTACT_LINK_RE = /["'`](?:tel:|mailto:|https?:\/\/(?:wa\.me|api\.whatsapp\.com)\/)/;
+// Indicador de scroll por construcción (íconos de lucide, flecha/chevron en SVG, texto).
+const DOWN_ICONS = new Set(['ArrowDown', 'ArrowDownCircle', 'ArrowDownToLine', 'ChevronDown', 'ChevronsDown', 'MoveDown', 'Mouse', 'MouseIcon']);
+const DOWN_POLYLINES = /points=["'{`]*\s*(19 12 12 19 5 12|6 9 12 15 18 9|7 13 12 18 17 13|7 6 12 11 17 6)\b/;
+const DOWN_PATHS = /\bd=["'{`]*\s*(m6 9 6 6 6-6|M12 5v14m7-7-7 7-7-7|m7 6 5 5 5-5)/i;
+const SCROLL_WORD_RE = /\b(scroll|desliza|deslizar|despl[aá]zate|scroll down)\b/i;
 // main.tsx: la pantalla de error de la plantilla de Wyrd, no código del sitio.
 const SKIP_RE = /^src\/(kits\/|theme\.css$|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
 const BRAND_ART_RE = /(logo|icon|brand|favicon)/i;
@@ -280,7 +285,28 @@ export function lintFiles(files, opts = {}) {
       if (GLOBAL_LINT.siteFacts && tag.name === 'MonoLabel' && !tag.selfClosing) {
         const text = innerText(src, tag).trim();
         if (/^\[|\]$/.test(text)) add('mono-brackets', path, src, tag.start, text, { warn: true });
-        if (/\bscroll\b/i.test(text)) add('scroll-hint', path, src, tag.start, text);
+      }
+      // Indicador de scroll (2026-10-16, Pan de Casa): se reconoce por CÓMO está
+      // hecho, no por lo que dice — algo que rebota sin fin, una flecha/chevron
+      // hacia abajo en el hero, o el texto "scroll"/"desliza". El enlace a la
+      // sección puede quedarse: sobra el indicador.
+      if (GLOBAL_LINT.noScrollHint) {
+        const bounce = isHeroFile(path) && (b.includes('animate-bounce') ||
+          (/repeat\s*:\s*Infinity/.test(tag.attrs) && /\by\s*:\s*\[/.test(tag.attrs)));
+        const heroArrow = isHeroFile(path) && (DOWN_ICONS.has(tag.name) ||
+          (tag.name === 'polyline' && DOWN_POLYLINES.test(tag.attrs)) ||
+          (tag.name === 'path' && DOWN_PATHS.test(tag.attrs)));
+        const hintText = isHeroFile(path) && !tag.selfClosing && /^(MonoLabel|span|p|a|div|small|motion\.\w+)$/.test(tag.name) &&
+          SCROLL_WORD_RE.test(innerText(src, tag).replace(/<[^>]+>/g, ' '));
+        if (bounce || heroArrow || hintText) {
+          add('scroll-hint', path, src, tag.start, bounce ? 'infinite bounce' : heroArrow ? `${tag.name} (down arrow)` : innerText(src, tag).trim());
+        }
+      }
+      if (GLOBAL_LINT.photoVeil && isHeroFile(path) && tag.name === 'BrandPhoto' &&
+          (b.includes('absolute') || b.includes('inset-0') || b.includes('fixed') ||
+            (b.includes('w-full') && b.includes('h-full') && /absolute inset-0|inset-0 absolute/.test(src))) &&
+          !/\bveil=/.test(tag.attrs)) {
+        add('photo-veil', path, src, tag.start, '<BrandPhoto> behind hero text without veil');
       }
       // Fotos (objetos visuales): toda foto pasa por BrandPhoto; logos e íconos no.
       if (GLOBAL_LINT.photoTreatment && tag.name === 'img' && !brandArt && !/logo|icon|favicon/i.test(tag.attrs)) {
@@ -443,7 +469,8 @@ export function lintRepairMessage(v) {
     'fake-contact': 'Example/fake contact data (555 numbers, example.com, Your Company, lorem ipsum): remove it; business facts come ONLY from <SiteFact field="…" />, never invented.',
     'contact-link': 'Hand-written tel:/mailto:/WhatsApp link: render it with <SiteFact field="phone"|"email"|"whatsapp" label="…" /> from @/components/SiteFact instead (no link while the fact is pending).',
     'mono-brackets': 'MonoLabel adds its own brackets: write its text without [ ].',
-    'scroll-hint': 'No scroll indicators ("SCROLL ↓") anywhere on the site: remove this element.',
+    'scroll-hint': 'No scroll indicators anywhere on the site (bouncing arrows or chevrons, mouse icons, "scroll"/"desliza" text): remove the indicator (arrow, chevron, bounce animation, scroll text). If it was a link to a section that also serves as navigation, keep the link with its text, without the arrow or the animation.',
+    'photo-veil': 'Text sits on this photo: pass veil to BrandPhoto on the side where the text is (veil="left" | "bottom" | "full") and color the text over it hsl(var(--on-veil)), labels included.',
   };
   const kind = ['pending-literal', 'fake-contact', 'contact-link'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
   return `${kind} (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;

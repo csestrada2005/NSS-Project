@@ -251,8 +251,12 @@ export function renderSiteTs(data) {
 /** src/components/SiteFact.tsx: el único sitio que muestra datos de contacto. */
 export const SITE_FACT_TSX = `// GENERADO POR WYRD — no se edita. Muestra un dato del negocio: el real con su
 // enlace, o un pendiente visible ([Tu teléfono]) SIN enlace. "No aplica" → nada.
-import type { ReactNode } from 'react';
+// Un botón (label) con el dato pendiente: en la vista previa se ve con su texto,
+// borde punteado y "Falta tu WhatsApp"; en el sitio publicado NO se muestra.
+import type { CSSProperties, ReactNode } from 'react';
 import { siteInfo, siteLang, siteNotApplicable } from '@/data/site';
+import { buttonVariants } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 export type SiteFactField =
   | 'name' | 'tagline' | 'phone' | 'whatsapp' | 'email' | 'address' | 'city' | 'hours'
@@ -290,11 +294,43 @@ export function siteFactIsReal(field: SiteFactField): boolean {
   }
 }
 
-const pendingStyle = { borderBottom: '1px dashed currentColor', opacity: 0.7, fontStyle: 'italic' } as const;
+// Sin opacidad: el pendiente se lee con el mismo contraste que el texto de alrededor.
+const pendingStyle: CSSProperties = { borderBottom: '1px dashed currentColor', fontStyle: 'italic' };
+const pendingCtaStyle: CSSProperties = { outline: '1px dashed currentColor', outlineOffset: 3, cursor: 'help' };
+const MISSING: Record<'es' | 'en', Record<string, string>> = ${JSON.stringify({
+  es: { phone: 'Falta tu teléfono', whatsapp: 'Falta tu WhatsApp', email: 'Falta tu correo', social: 'Falta esta red social' },
+  en: { phone: 'Your phone is missing', whatsapp: 'Your WhatsApp is missing', email: 'Your email is missing', social: 'This social account is missing' },
+})};
+
+/** La vista previa de Wyrd (iframe srcdoc) y sus copias de medición; el sitio publicado no. */
+const IN_PREVIEW = typeof window !== 'undefined' && window.location.protocol === 'about:';
 
 function Pending({ field, className }: { field: string; className?: string }) {
   const key = GROUP[field] === 'social' ? 'social' : field;
   return <span data-pending={key} className={className} style={pendingStyle}>{PENDING[siteLang][key] ?? '[…]'}</span>;
+}
+
+/**
+ * Teléfono, WhatsApp, correo o red social: enlace real; si falta, el pendiente.
+ * Con label es un botón/CTA: pendiente → vista previa con su texto y borde
+ * punteado; publicado → nada (un botón muerto parece un sitio roto).
+ */
+function ContactLink({ field, href, value, label, variant, buttonVariant, className, external }: {
+  field: string; href: string; value: string | null; label?: ReactNode; variant?: 'text' | 'button';
+  buttonVariant?: 'default' | 'outline' | 'secondary'; className?: string; external?: boolean;
+}) {
+  const cls = cn(variant === 'button' && buttonVariants({ variant: buttonVariant ?? 'default' }), className);
+  if (value) {
+    return external
+      ? <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>{label ?? value}</a>
+      : <a href={href} className={cls}>{label ?? value}</a>;
+  }
+  const key = GROUP[field] === 'social' ? 'social' : field;
+  if (label !== undefined && label !== null) {
+    if (!IN_PREVIEW) return null;
+    return <span data-pending={key} title={MISSING[siteLang][key] ?? PENDING[siteLang][key]} className={cls} style={pendingCtaStyle}>{label}</span>;
+  }
+  return <Pending field={field} className={className} />;
 }
 
 const networkHref = (net: string, value: string) =>
@@ -303,11 +339,15 @@ const networkHref = (net: string, value: string) =>
 export interface SiteFactProps {
   field: SiteFactField;
   className?: string;
-  /** Texto del enlace cuando el dato es real (p. ej. "Escríbenos por WhatsApp"). Con dato pendiente se ignora. */
+  /** Texto del enlace o botón (p. ej. "Hacer un pedido"). Con label, un dato pendiente no se publica. */
   label?: ReactNode;
+  /** 'button': el estilo de botón del tema (Button de la plantilla), sin pasar clases. */
+  variant?: 'text' | 'button';
+  buttonVariant?: 'default' | 'outline' | 'secondary';
 }
 
-export function SiteFact({ field, className, label }: SiteFactProps) {
+export function SiteFact({ field, className, label, variant, buttonVariant }: SiteFactProps) {
+  const link = { label, variant, buttonVariant, className };
   if (!siteFactApplies(field)) return null;
   const s = siteInfo;
   switch (field) {
@@ -320,17 +360,11 @@ export function SiteFact({ field, className, label }: SiteFactProps) {
       if (s.logo) return <img src={s.logo} alt={s.name ?? ''} className={className} />;
       return s.name ? <span className={className}>{s.name}</span> : <Pending field="name" className={className} />;
     case 'phone':
-      return s.phone
-        ? <a href={'tel:' + s.phone.replace(/[^\\d+]/g, '')} className={className}>{label ?? s.phone}</a>
-        : <Pending field="phone" className={className} />;
+      return <ContactLink field="phone" value={s.phone} href={'tel:' + (s.phone ?? '').replace(/[^\\d+]/g, '')} {...link} />;
     case 'whatsapp':
-      return s.whatsapp
-        ? <a href={'https://wa.me/' + s.whatsapp.replace(/\\D/g, '')} target="_blank" rel="noopener noreferrer" className={className}>{label ?? s.whatsapp}</a>
-        : <Pending field="whatsapp" className={className} />;
+      return <ContactLink field="whatsapp" value={s.whatsapp} href={'https://wa.me/' + (s.whatsapp ?? '').replace(/\\D/g, '')} external {...link} />;
     case 'email':
-      return s.email
-        ? <a href={'mailto:' + s.email} className={className}>{label ?? s.email}</a>
-        : <Pending field="email" className={className} />;
+      return <ContactLink field="email" value={s.email} href={'mailto:' + (s.email ?? '')} {...link} />;
     case 'city':
       return s.address.city ? <span className={className}>{s.address.city}</span> : null;
     case 'address': {
@@ -376,9 +410,8 @@ export function SiteFact({ field, className, label }: SiteFactProps) {
     }
     default: {
       const value = s.social[field as (typeof NETWORKS)[number]];
-      return value
-        ? <a href={networkHref(field, value)} target="_blank" rel="noopener noreferrer" className={className}>{label ?? NETWORK_LABEL[field]}</a>
-        : <Pending field={field} className={className} />;
+      return <ContactLink field={field} value={value ? (label === undefined ? NETWORK_LABEL[field] : value) : null}
+        href={value ? networkHref(field, value) : ''} external {...link} />;
     }
   }
 }

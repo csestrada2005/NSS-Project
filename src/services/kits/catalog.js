@@ -316,9 +316,44 @@ const GIANT_HEADLINE_V1_1 = [
   '',
 ].join('\n');
 
-// 1.1.0 (2026-10-16): los corchetes los pone SÓLO el componente — si el texto ya
+// 1.2.0 (2026-10-16, Pan de Casa): sin opacity-60 — bajaba el contraste a 2.3:1
+// en todos los sitios; el color lo da el texto (o hsl(var(--on-veil)) sobre foto).
+// 1.1.0: los corchetes los pone SÓLO el componente — si el texto ya
 // los trae ("[ SCROLL ↓ ]") se quitan al pintar; antes salía [ [ SCROLL ↓ ] ].
 const MONO_LABEL = [
+  "import type { ReactNode } from 'react';",
+  '',
+  'interface MonoLabelProps {',
+  '  children: ReactNode;',
+  '  /** Texto en vertical (para el borde de una sección). Default false. */',
+  '  vertical?: boolean;',
+  '  /** Entre corchetes: [ TEXTO ]. Default true. El texto va SIN corchetes. */',
+  '  brackets?: boolean;',
+  '  className?: string;',
+  '}',
+  '',
+  '/** Quita los corchetes que el texto ya traiga: los pone el componente. */',
+  "const bare = (c: ReactNode) => (typeof c === 'string' ? c.replace(/^\\s*\\[\\s*/, '').replace(/\\s*\\]\\s*$/, '') : c);",
+  '',
+  '/** Etiqueta de "ficha técnica": mono, pequeña, mayúsculas espaciadas. */',
+  "export function MonoLabel({ children, vertical = false, brackets = true, className = '' }: MonoLabelProps) {",
+  '  return (',
+  '    <span',
+  '      className={"font-mono text-[10px] uppercase tracking-[0.2em] " + className}',
+  "      style={vertical ? { writingMode: 'vertical-rl' } : undefined}",
+  '    >',
+  "      {brackets ? '[ ' : ''}{bare(children)}{brackets ? ' ]' : ''}",
+  '    </span>',
+  '  );',
+  '}',
+  '',
+  'export default MonoLabel;',
+  '',
+].join('\n');
+
+// 1.1.0 (2026-10-16): los corchetes los pone SÓLO el componente — si el texto ya
+// los trae ("[ SCROLL ↓ ]") se quitan al pintar; antes salía [ [ SCROLL ↓ ] ].
+const MONO_LABEL_V1_1 = [
   "import type { ReactNode } from 'react';",
   '',
   'interface MonoLabelProps {',
@@ -521,8 +556,16 @@ export const KIT_PIECES = [
   },
   {
     id: 'firma/MonoLabel', kit: 'firma', path: 'src/kits/firma/MonoLabel.tsx', importPath: '@/kits/firma/MonoLabel',
-    version: '1.1.0', content: MONO_LABEL, requires: [],
+    version: '1.2.0', content: MONO_LABEL, requires: [],
     history: [{
+      version: '1.1.0', content: MONO_LABEL_V1_1,
+      contract: {
+        what: 'Small monospaced "spec sheet" label, uppercase and tracked, optionally bracketed (the component adds the brackets) or vertical.',
+        props: '<MonoLabel vertical?={false} brackets?={true} className?>TEXT WITHOUT BRACKETS</MonoLabel>',
+        where: 'Hero corners, section eyebrows, vertical text on a section edge.',
+        whenNot: 'Body text or anything longer than ~6 words. Never a scroll indicator ("SCROLL ↓").',
+      },
+    }, {
       version: '1.0.0', content: MONO_LABEL_V1_0,
       contract: {
         what: 'Small monospaced "spec sheet" label, uppercase and tracked, optionally [ BRACKETED ] or vertical.',

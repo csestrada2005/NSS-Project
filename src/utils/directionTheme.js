@@ -13,7 +13,7 @@
  *  - Reglas no medibles para el pedido, de la versión fijada.
  */
 import {
-  DIRECTIONS, CURRENT_VERSION, LABEL_MONO, MONO_TEXT, GLOBAL_NEVER, TEXT_NEVER, TYPE_RULES, PRECEDENCE, HEADER_H,
+  DIRECTIONS, CURRENT_VERSION, LABEL_MONO, MONO_TEXT, GLOBAL_NEVER, TEXT_NEVER, TYPE_RULES, PRECEDENCE, HEADER_H, TRAITS,
 } from '../services/design/directions.js';
 import { objectPlanInstruction } from './objectPlan.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
@@ -226,6 +226,12 @@ export function buildThemeCss(direction, pairIndex, contrast) {
     // Tratamiento de foto de la dirección (catálogo): lo usa BrandPhoto.
     `  --photo-filter: ${t.photo.filter};`,
     `  --photo-duotone: ${t.photo.duotone};`,
+    // Velo (2026-10-16): fondo controlado detrás del texto sobre foto, para que
+    // el contraste no dependa de la foto. Velo = el tono oscuro de la marca;
+    // el texto encima, el claro (en una dirección oscura, al revés).
+    `  --veil-color: var(--brand-${TRAITS[id]?.dark ? 'bg' : 'fg'});`,
+    `  --on-veil: var(--brand-${TRAITS[id]?.dark ? 'fg' : 'bg'});`,
+    `  --veil-strength: ${t.photo.veil ?? 0.62};`,
     '}',
     '@layer base {',
     '  h1, h2, h3 {',

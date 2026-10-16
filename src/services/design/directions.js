@@ -355,6 +355,10 @@ export const GLOBAL_LINT = {
   // valores de ejemplo, enlaces de contacto a mano, corchetes en MonoLabel y
   // indicadores de scroll.
   siteFacts: true,
+  // 2026-10-16 (Pan de Casa): indicador de scroll por construcción (rebote,
+  // flecha/chevron hacia abajo, texto "scroll") y velo en el hero con foto.
+  noScrollHint: true,
+  photoVeil: true,
 };
 
 /**
