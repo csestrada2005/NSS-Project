@@ -6,7 +6,7 @@
  * ---------------
  * El patrón `path.startsWith('supabase/functions/') && path.endsWith('index.ts')`
  * con `parts.length === 4` vivía duplicado en dos sitios de AIOrchestrator.ts
- * (executeNextStep y runHeavyLane) y ninguno de los dos validaba el slug. Un
+ * (executeNextStep y el carril viejo runHeavyLane, borrado el 2026-10-16) y ninguno de los dos validaba el slug. Un
  * solo bug en la detección — o en la validación de slug que el servidor exige
  * antes de llamar a la Management API de Supabase — había que arreglarlo dos
  * veces, y las dos podían divergir sin que nada lo avisara.

@@ -1,6 +1,5 @@
 import { updateCode } from '../utils/ast';
 import { sanitizeFileContent } from '../utils/sanitizeFileContent';
-import { contextService } from './ContextService';
 import { SupabaseService } from './SupabaseService';
 import { platformService } from './PlatformService';
 import { projectDBService } from './ProjectDBService';
@@ -29,7 +28,7 @@ import { Architect, type BuildStep } from './Architect';
 import { Implementer, type ProgressCallback } from './Implementer';
 import { Verifier, type RetryCallback } from './Verifier';
 import { CreditService } from './CreditService';
-import { REACT_TAILWIND_RULES, BACKEND_RULES, buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
+import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import { buildImportedByBlock } from '../utils/importGraph.js';
 import { deletionTargetsTelemetry } from '../utils/deletionGuard.js';
 import { danglingRefsTelemetry } from '../utils/danglingRefs.js';
@@ -41,6 +40,7 @@ import {
   buildPlanRepairNote,
 } from '../utils/planGuard.js';
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
+import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
 import { planNeedsDatabase } from '../utils/planDatabase.js';
 import {
   findMissingModules,
@@ -541,8 +541,8 @@ const AVAILABLE_RUNTIME_CONTEXT =
   '  transitions, and micro-interactions.';
 
 // REACT_TAILWIND_RULES and BACKEND_RULES are imported from ./promptRules —
-// the single shared constants used by every generation lane (plan, simple,
-// heavy, and the per-step Implementer), including the anti-template / brand
+// the single shared constants used by every generation lane (plan, simple
+// and the per-step Implementer), including the anti-template / brand
 // rules.
 
 // ---------------------------------------------------------------------------
@@ -1828,7 +1828,7 @@ export class AIOrchestrator {
     // autorización que no es la suya, y conservar los conteos del anterior
     // marcaría `[TRIMMED:N→M]` con el recorte de un plan que ya no existe.
     this.emitPhase('planning');
-    let { steps, truncated, deletionTargets, objects: plannedObjects } = await Architect.plan(
+    let { steps, truncated, deletionTargets, objects: plannedObjects, failure: planFailure } = await Architect.plan(
       input,
       memoryFormatted,
       intent,
@@ -1844,28 +1844,49 @@ export class AIOrchestrator {
 
     // Cancelación durante la clasificación/planificación: nada se escribió aún.
     // Cerramos el intent como cancelado (0 archivos) y evitamos que un plan
-    // vacío por abort caiga al heavy lane.
+    // vacío por abort se lea como plan ilegible.
     if (signal?.aborted) {
       return await this.finalizeCancelled({
         input, intent, writtenPaths: [], projectId, creditUserId, startTime,
       });
     }
 
-    if (steps.length === 0) {
-      // Architect returned nothing — fall back to the legacy heavy lane
-      const result = await this.runHeavyLane(inputWithAttachments, files, selectedElement, projectId, intent, signal);
-      if (result.outcome === 'success' && creditUserId) {
-        await this.settleCredits(intent.type, result.tokensInput ?? 0, result.tokensOutput ?? 0, projectId);
+    // Plan vacío (2026-10-16). Antes caía al carril viejo (una sola llamada,
+    // sin plan, sin Verifier ni guards); ahora: plan ilegible → UN reintento
+    // con el motivo; sin respuesta de la IA o ilegible dos veces → mensaje en
+    // el chat y nada escrito.
+    let planUnreadableMark = '';
+    if (steps.length === 0 && planFailure?.kind !== 'api') {
+      const reason = planFailure?.reason ?? 'plan sin pasos';
+      console.warn(`[Architect] plan ilegible (${reason}) → un reintento`);
+      const replan = await Architect.plan(
+        input, memoryFormatted, intent, designContext, blueprint, importedByBlock,
+        isInitialBuild, signal, planUnreadableNote(reason), migrationNote
+      );
+      if (signal?.aborted) {
+        return await this.finalizeCancelled({
+          input, intent, writtenPaths: [], projectId, creditUserId, startTime,
+        });
       }
+      ({ steps, truncated, deletionTargets, objects: plannedObjects, failure: planFailure } = replan);
+      planUnreadableMark = planUnreadableTelemetry(true, steps.length > 0);
+      if (steps.length === 0) {
+        console.warn(`[Architect] plan ilegible otra vez (${planFailure?.reason ?? 'plan sin pasos'}): no se construye nada`);
+      }
+    }
+
+    if (steps.length === 0) {
+      const unavailable = planFailure?.kind === 'api';
       if (projectId) {
         await this.logIntent({
           projectId,
-          prompt: input + (result.functionDeployFailedMark ?? ''),
+          prompt: input + (unavailable ? architectUnavailableTelemetry(planFailure?.reason) : planUnreadableMark),
           intentType: intent.type,
           intentRisk: intent.risk,
-          modifiedFiles: result.modifiedFiles,
+          modifiedFiles: [],
           affectedFiles: intent.affected_files,
-          outcome: result.outcome || 'success',
+          outcome: 'failed',
+          errorMessage: unavailable ? PLAN_ERROR.UNAVAILABLE : PLAN_ERROR.UNREADABLE,
           durationMs: Date.now() - startTime,
           requiredPatternIds: intent.requiredPatternIds,
           domain: intent.domain,
@@ -1873,7 +1894,11 @@ export class AIOrchestrator {
           needsServer: intent.needs_server,
         });
       }
-      return result;
+      return {
+        modifiedFiles: [],
+        outcome: 'failed',
+        error: unavailable ? PLAN_ERROR.UNAVAILABLE : PLAN_ERROR.UNREADABLE,
+      };
     }
 
     // ------------------------------------------------------------------
@@ -2918,7 +2943,7 @@ export class AIOrchestrator {
           // [CLARIFY_ASKED], sufijo en el prompt, sin tocar columnas ni enums.
           prompt: (hasPartial ? `${input} [PARTIAL:${partialOrders.join(',')}]` : input) +
             targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark +
-            ddlMisplacedMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
+            ddlMisplacedMark + planUnreadableMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
             functionDeployFailedMark + rlsPolicyBlockedMark + rlsEnabledMark + rlsUnreadableMark +
             clientSecretMark + clientRoleWriteMark + typeCheckMark + contractMark,
           intentType: intent.type,
@@ -3061,7 +3086,7 @@ export class AIOrchestrator {
           // falla el verify sería invisible — y son justamente los planes
           // recortados los que más probablemente fallan.
           prompt: input + targetsMark + rejectedDeleteMark + restoredMark + danglingMark +
-            planRepairedMark + truncatedMark + missingBuiltMark,
+            planUnreadableMark + planRepairedMark + truncatedMark + missingBuiltMark,
           intentType: intent.type,
           intentRisk: intent.risk,
           planSteps: steps,
@@ -3852,135 +3877,6 @@ export class AIOrchestrator {
       }
       console.error('[AIOrchestrator] Question lane error:', e);
       return { modifiedFiles: [], outcome: 'failed' };
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Heavy lane — legacy single-call path (fallback when Architect returns nothing)
-  // -------------------------------------------------------------------------
-
-  private static async runHeavyLane(
-    input: string,
-    files: Map<string, string>,
-    selectedElement: { tagName: string; className?: string } | null,
-    projectId?: string,
-    intent?: Intent,
-    signal?: AbortSignal
-  ): Promise<OrchestratorResult> {
-    // CAMBIO 1 — the classifier's affected_files are the TARGET files this edit
-    // will touch; they reach the model with their COMPLETE content (no 3000-char
-    // slice), which is exactly what the "código incompleto" bug needed.
-    const relevantFiles = selectRelevantFiles(input, files, intent?.affected_files ?? []);
-    const blueprint = generateBlueprintFromFiles(files);
-
-    let relevantContext = '';
-    for (const f of relevantFiles) {
-      relevantContext += `--- START ${f.path} ---\n${f.content}\n--- END ${f.path} ---\n`;
-    }
-
-    let projectDbContext = '';
-    if (projectId) {
-      try {
-        const creds = await projectDBService.getCredentials(projectId);
-        if (creds.projectUrl && creds.anonKey) {
-          projectDbContext =
-            `\n\nPROJECT DATABASE: This project has its own Supabase instance.\n` +
-            `SUPABASE_URL: ${creds.projectUrl}\n` +
-            `SUPABASE_ANON_KEY: ${creds.anonKey}\n` +
-            `Use these values when generating Supabase client code for this project.\n`;
-        }
-      } catch {
-        // non-critical
-      }
-    }
-
-    let emailContext = '';
-    if (projectId) {
-      emailContext =
-        `\n\nEMAIL: To send email in this project, call POST /api/email/${projectId}/send ` +
-        `with { to, templateName, variables }. Do not use any third-party email SDK directly.\n`;
-    }
-
-    const systemPrompt =
-      projectDbContext + emailContext + '\n\n' +
-      'You are an expert Senior React Engineer.\n' +
-      FORMAT_INSTRUCTION + '\n' +
-      REACT_TAILWIND_RULES + '\n' +
-      BACKEND_RULES;
-
-    let userMessage = '';
-
-    // External documentation fetching
-    const readUrlRegex = /Read \[(.*?)\]/g;
-    let match: RegExpExecArray | null;
-    const urlsToFetch: string[] = [];
-    while ((match = readUrlRegex.exec(input)) !== null) {
-      urlsToFetch.push(match[1]);
-    }
-
-    if (urlsToFetch.length > 0) {
-      userMessage += 'EXTERNAL DOCUMENTATION:\n';
-      for (const url of urlsToFetch) {
-        try {
-          const content = await contextService.fetchDocumentation(url);
-          userMessage += `--- START CONTENT FROM ${url} ---\n${content}\n--- END CONTENT FROM ${url} ---\n\n`;
-        } catch {
-          userMessage += `Failed to fetch ${url}.\n`;
-        }
-      }
-    }
-
-    if (selectedElement) {
-      userMessage += `CONTEXT: The user has selected this HTML element: <${selectedElement.tagName} className='${selectedElement.className || ''}' />. If their request is ambiguous, apply it to this element.\n\n`;
-    }
-
-    userMessage +=
-      `PROJECT BLUEPRINT (File Structure):\n${blueprint}\n\n` +
-      `RELEVANT FILE CONTEXT:\n${relevantContext}\n\n` +
-      `USER REQUEST:\n${input}`;
-
-    try {
-      const rawResponse = await this.callLLMWithUsage(userMessage, systemPrompt, [], signal);
-      const cleanJson = this.cleanJsonOutput(rawResponse.text);
-      const response: LLMResponse = JSON.parse(cleanJson);
-
-      const modifiedPaths: string[] = [];
-      const modifiedContents = new Map<string, string>();
-      for (const file of response.modifiedFiles) {
-        const content = this.stripCodeFences(file.newContent);
-        this.notifyFileUpdate(file.path, content);
-        modifiedPaths.push(file.path);
-        modifiedContents.set(file.path, content);
-      }
-
-      this.lastModifiedFiles = modifiedPaths;
-
-      if (projectId && modifiedPaths.length > 0) {
-        trackAICall(projectId);
-      }
-
-      // Deploy DESPUÉS de confirmar que los archivos ya se persistieron
-      // (los notifyFileUpdate de arriba) — nunca antes.
-      const { failed } = await this.deployGeneratedFunctions(
-        modifiedPaths,
-        (p) => modifiedContents.get(p),
-        projectId
-      );
-
-      return {
-        modifiedFiles: modifiedPaths,
-        outcome: 'success',
-        warning: this.functionDeployFailureWarning(failed),
-        tokensInput: rawResponse.tokensInput,
-        tokensOutput: rawResponse.tokensOutput,
-        // El caller (parseUserCommand) lee esto para completar la marca de
-        // forge_intent_log — mismo patrón que el resto de sufijos telemétricos.
-        functionDeployFailedMark: this.functionDeployFailedTelemetry(failed),
-      };
-    } catch (error) {
-      if (isAbortError(error)) return { modifiedFiles: [], outcome: 'cancelled' };
-      console.error('[AIOrchestrator] Heavy lane error:', error);
-      return { modifiedFiles: [] };
     }
   }
 

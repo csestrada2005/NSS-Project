@@ -11,7 +11,7 @@ import {
 // edgeFunctionPath — Bloque 1 (A+B). El patrón de detección
 // `path.startsWith('supabase/functions/') && path.endsWith('index.ts')` con
 // `split('/').length === 4` vivía duplicado en dos sitios de
-// AIOrchestrator.ts (executeNextStep y runHeavyLane) y ninguno validaba el
+// AIOrchestrator.ts (executeNextStep y el carril viejo runHeavyLane, borrado el 2026-10-16) y ninguno validaba el
 // slug. Un solo helper, un solo sitio donde arreglarlo.
 // ---------------------------------------------------------------------------
 

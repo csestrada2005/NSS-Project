@@ -106,6 +106,12 @@ export class Architect {
     deletionTargets: string[];
     /** Plan de objetos (2026-10-15): crudo; objectPlan.parseObjects lo limpia. */
     objects?: unknown[];
+    /**
+     * Por qué `steps` llegó vacío (2026-10-16): 'api' = la IA no respondió
+     * (error de la llamada); 'unreadable' = respondió, pero el plan no se pudo
+     * leer. El orquestador reintenta sólo el segundo, con `reason` en la nota.
+     */
+    failure?: { kind: 'api' | 'unreadable'; reason: string };
   }> {
     console.log('[Architect] designContext chars:', designContext?.length ?? 0, '| preview:', designContext?.slice(0, 300)); // TODO: remove after RAG verification
     // Initial build of a brand-new project: the scaffold left the layout chrome
@@ -249,24 +255,34 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
         `USER-FACING LANGUAGE (only for each step's "summary"): ${getForgeLang() === 'es' ? 'Spanish' : 'English'}\n\n` +
         `Plan the implementation as a JSON array of BuildStep objects:`;
 
-      const response = await platformService.callForgeChat({
-        model: 'claude-sonnet-4-6',
-        // Sin tope de pasos: el largo de la respuesta alcanza para ~60 pasos.
-        max_tokens: 16000,
-        // system = [ stablePrefix (reglas + brief, cacheado y estable ENTRE
-        // intents), blueprintBlock (mutable, cacheado sólo dentro del intent),
-        // reglas de planificación del Architect (cacheado por-lane) ]. La
-        // initial-build rule es estática dentro de la generación, así que va en
-        // el bloque de rol sin romper el prefijo compartido.
-        system: cachedSystemBlocks(stablePrefix, blueprintBlock, systemPrompt),
-        messages: [{ role: 'user', content: userMessage }],
-      }, signal);
-
-      const data = await response.json();
+      // La llamada y su lectura van aparte del análisis del plan: un fallo aquí
+      // (red, página de error no-JSON, error de la IA) es 'api', no 'unreadable'.
+      let data: any;
+      try {
+        const response = await platformService.callForgeChat({
+          model: 'claude-sonnet-4-6',
+          // Sin tope de pasos: el largo de la respuesta alcanza para ~60 pasos.
+          max_tokens: 16000,
+          // system = [ stablePrefix (reglas + brief, cacheado y estable ENTRE
+          // intents), blueprintBlock (mutable, cacheado sólo dentro del intent),
+          // reglas de planificación del Architect (cacheado por-lane) ]. La
+          // initial-build rule es estática dentro de la generación, así que va en
+          // el bloque de rol sin romper el prefijo compartido.
+          system: cachedSystemBlocks(stablePrefix, blueprintBlock, systemPrompt),
+          messages: [{ role: 'user', content: userMessage }],
+        }, signal);
+        data = await response.json();
+        if (!response.ok && !data?.error) data = { error: { type: `HTTP ${response.status}` } };
+      } catch (e: any) {
+        if (signal?.aborted) throw e;
+        console.error('[Architect] API error:', e);
+        return { steps: [], truncated: false, deletionTargets: [], failure: { kind: 'api', reason: e?.message ?? 'fetch failed' } };
+      }
 
       if (data.error) {
         console.error('[Architect] API error:', data.error);
-        return { steps: [], truncated: false, deletionTargets: [] };
+        const reason = typeof data.error === 'string' ? data.error : (data.error.type ?? 'unknown');
+        return { steps: [], truncated: false, deletionTargets: [], failure: { kind: 'api', reason } };
       }
 
       const text: string = data.content?.[0]?.text ?? '';
@@ -283,7 +299,7 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
         : this.extractPlanPayload(text);
       const steps = rawSteps;
 
-      if (!Array.isArray(steps)) return { steps: [], truncated: false, deletionTargets: [] };
+      if (!Array.isArray(steps)) return { steps: [], truncated: false, deletionTargets: [], failure: { kind: 'unreadable', reason: 'steps no es una lista' } };
       if (truncated) {
         console.warn(`[Architect] respuesta cortada por largo: se rescatan ${steps.length} pasos completos`);
       }
@@ -319,7 +335,7 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
       return { steps: guardedSteps, truncated, deletionTargets, objects };
     } catch (e) {
       console.error('[Architect] Failed to plan:', e);
-      return { steps: [], truncated: false, deletionTargets: [] };
+      return { steps: [], truncated: false, deletionTargets: [], failure: { kind: 'unreadable', reason: e instanceof Error ? e.message : String(e) } };
     }
   }
 

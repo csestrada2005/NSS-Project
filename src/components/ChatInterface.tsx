@@ -297,6 +297,13 @@ export function ChatInterface({
           errorType: 'insufficient_credits',
         };
       }
+      // 2026-10-16: el Architect no dio plan (sin respuesta, o ilegible dos veces).
+      if (result.error === 'ARCHITECT_UNAVAILABLE') {
+        return { content: tNow('chat.error.planUnavailable'), errorType: 'generic' };
+      }
+      if (result.error === 'PLAN_UNREADABLE') {
+        return { content: tNow('chat.error.planUnreadable'), errorType: 'generic' };
+      }
       if (result.error && result.error.length > 0) {
         return {
           content: tNow('chat.error.compile'),

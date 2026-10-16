@@ -277,6 +277,8 @@ export const en = {
   'chat.error.freeSpent': "You've used your free build. Top up credits to continue building.",
   'chat.error.noCredits': 'Not enough credits — top up to continue.',
   'chat.error.compile': "The AI couldn't fix the compile error after 3 attempts. Your last working version is preserved.",
+  'chat.error.planUnavailable': "I couldn't plan your request: the AI service didn't respond. Nothing was written to your project.",
+  'chat.error.planUnreadable': "I couldn't plan your request: the AI answered twice with a plan that couldn't be read. Nothing was written to your project.",
   'chat.error.generic': 'Sorry, something went wrong processing your request.',
   'chat.error.unexpected': 'Sorry, an unexpected error occurred.',
   'chat.done.modified': 'Done. Modified: {files}',

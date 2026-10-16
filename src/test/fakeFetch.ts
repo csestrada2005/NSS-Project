@@ -13,6 +13,12 @@ export interface FakeFetchControl {
   intentType: string;
   /** Planes del Architect, uno por llamada (2026-10-08, Revisar); vacío → PLAN_STEPS. */
   planQueue: unknown[][];
+  /**
+   * Respuestas crudas del Architect (2026-10-16, plan ilegible / IA sin
+   * respuesta): se consumen antes que planQueue. `text` = respuesta 200 con ese
+   * texto; `status` + `error` = respuesta de error de la IA.
+   */
+  architectRaw: Array<{ text?: string; status?: number; error?: unknown }>;
   restore: () => void;
 }
 
@@ -87,7 +93,7 @@ export function installFakeFetch(): FakeFetchControl {
   const calls: string[] = [];
   const forgeBodies: Record<string, unknown>[] = [];
   const readings = new Map<string, { text: string; truncated: boolean }>();
-  const control = { failAttachmentReads: false, assets: [] as unknown[], intentType: 'new_feature', planQueue: [] as unknown[][] };
+  const control = { failAttachmentReads: false, assets: [] as unknown[], intentType: 'new_feature', planQueue: [] as unknown[][], architectRaw: [] as Array<{ text?: string; status?: number; error?: unknown }> };
 
   globalThis.fetch = (async (input: string | Request | URL, init?: RequestInit) => {
     const url = toUrlString(input);
@@ -186,6 +192,12 @@ export function installFakeFetch(): FakeFetchControl {
 
       // Escalón 2: Architect.plan pide el plan de pasos.
       if (systemText.includes('software architect for a React + TypeScript + Tailwind web builder')) {
+        const raw = control.architectRaw.shift();
+        if (raw) {
+          return raw.status
+            ? jsonResponse({ type: 'error', error: raw.error ?? { type: 'api_error' } }, raw.status)
+            : jsonResponse(claudeTextResponse(raw.text ?? ''));
+        }
         return jsonResponse(
           claudeTextResponse(JSON.stringify({ deletion_targets: [], steps: control.planQueue.shift() ?? PLAN_STEPS }))
         );
@@ -219,6 +231,8 @@ export function installFakeFetch(): FakeFetchControl {
     get intentType() { return control.intentType; },
     get planQueue() { return control.planQueue; },
     set planQueue(v: unknown[][]) { control.planQueue = v; },
+    get architectRaw() { return control.architectRaw; },
+    set architectRaw(v: Array<{ text?: string; status?: number; error?: unknown }>) { control.architectRaw = v; },
     set intentType(v: string) { control.intentType = v; },
     restore: () => {
       globalThis.fetch = originalFetch;

@@ -272,6 +272,8 @@ export const es: Record<ForgeKey, string> = {
   'chat.error.freeSpent': 'Ya usaste tu construcción gratis. Recarga créditos para seguir construyendo.',
   'chat.error.noCredits': 'Saldo insuficiente — recarga créditos para continuar.',
   'chat.error.compile': 'La IA no pudo arreglar el error de compilación tras 3 intentos. Tu última versión que funcionaba se conservó.',
+  'chat.error.planUnavailable': 'No pude planear tu pedido: el servicio de IA no respondió. No se escribió nada en tu proyecto.',
+  'chat.error.planUnreadable': 'No pude planear tu pedido: la IA respondió dos veces con un plan que no se pudo leer. No se escribió nada en tu proyecto.',
   'chat.error.generic': 'Perdón, algo salió mal al procesar tu pedido.',
   'chat.error.unexpected': 'Perdón, ocurrió un error inesperado.',
   'chat.done.modified': 'Listo. Modificado: {files}',
