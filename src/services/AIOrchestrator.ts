@@ -40,7 +40,11 @@ import {
   buildPlanRepairNote,
 } from '../utils/planGuard.js';
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
-import { withSiteData } from '../utils/siteData.js';
+import {
+  withSiteData, parseSiteData, verifiedChatFacts, applyFacts, siteDataFiles, pendingFields,
+  SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, type SavedFact,
+} from '../utils/siteData.js';
+import { savedFactsReply } from '../utils/siteFactsText';
 import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
 import { planNeedsDatabase } from '../utils/planDatabase.js';
@@ -211,6 +215,11 @@ export interface OrchestratorResult {
   offer?: { text: string; action: string; label: string };
   /** Sufijo ' [TYPE_ERRORS:n]' / ' [TYPECHECK_OFF]' para forge_intent_log (simple lane). */
   typeCheckMark?: string;
+  /**
+   * K3 (2026-10-17): datos del negocio que Wyrd guardó en site.json desde ESTE
+   * mensaje (verificados contra él), con su valor anterior para "Deshacer".
+   */
+  siteSaved?: SavedFact[];
   tokensInput?: number;
   tokensOutput?: number;
   chatResponse?: string;
@@ -635,6 +644,14 @@ async function trackAICall(projectId: string): Promise<void> {
 // ---------------------------------------------------------------------------
 // AIOrchestrator — wires all 5 layers + legacy plan/step commands
 // ---------------------------------------------------------------------------
+
+/** Las piezas que el clasificador propuso (para la consola: cuáles rechazó el candado). */
+function proposedFactKeys(raw: Record<string, unknown> | null | undefined): string[] {
+  if (!raw) return [];
+  const has = (v: unknown) => (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0);
+  const social = raw.social && typeof raw.social === 'object' ? (raw.social as Record<string, unknown>) : {};
+  return CHAT_FACT_KEYS.filter((k) => ((SOCIAL_NETWORKS as string[]).includes(k) ? has(social[k]) : has(raw[k])));
+}
 
 export class AIOrchestrator {
   private static lastModifiedFiles: string[] = [];
@@ -1402,6 +1419,8 @@ export class AIOrchestrator {
   // se suma al resultado sea cual sea el carril que termine. Estado por run,
   // como retryCount: el navegador corre un pedido a la vez.
   private static attachmentWarning: string | null = null;
+  /** K3: lo que este pedido guardó en site.json; se suma al resultado sea cual sea el carril. */
+  private static siteSaved: SavedFact[] | null = null;
 
   /**
    * Etapas para la tarjeta de progreso (2026-10-08, P2): quien llama recibe
@@ -1423,6 +1442,7 @@ export class AIOrchestrator {
     ...args: Parameters<typeof AIOrchestrator.runUserCommand>
   ): Promise<OrchestratorResult> {
     this.attachmentWarning = null;
+    this.siteSaved = null;
     this.phaseCallback = args[15] ?? null;
     let result: OrchestratorResult;
     try {
@@ -1432,6 +1452,9 @@ export class AIOrchestrator {
     }
     const extra = this.attachmentWarning;
     this.attachmentWarning = null;
+    const siteSaved = this.siteSaved;
+    this.siteSaved = null;
+    if (siteSaved && !result.siteSaved) result = { ...result, siteSaved };
     if (!extra) return result;
     return { ...result, warning: result.warning ? `${result.warning}\n${extra}` : extra };
   }
@@ -1637,6 +1660,55 @@ export class AIOrchestrator {
     if (intent.needs_server && infraVerdict.allowed.size === 0) {
       console.warn(`[Infra] lógica de servidor sin pedirla ("${intent.server_reason}"): no se planea`);
       intent = { ...intent, needs_server: false, server_reason: '' };
+    }
+
+    // K3 (2026-10-17): datos del negocio dichos en el chat. El clasificador sólo
+    // los PROPONE; el candado (el mismo del brief) los verifica contra ESTE
+    // mensaje y Wyrd escribe site.json — la IA nunca escribe el archivo. Se
+    // guardan antes de cualquier generación, que así ya los ve.
+    const siteData = parseSiteData(files.get(SITE_JSON));
+    if (siteData && (intent.siteFacts || intent.factsOnly) && !chatOnly) {
+      const facts = verifiedChatFacts(input, intent.siteFacts);
+      const proposed = proposedFactKeys(intent.siteFacts);
+      const rejected = proposed.filter((k) => !facts.some((f) => f.field === k));
+      if (rejected.length > 0) {
+        console.warn('[Datos] propuesto por la IA y NO está en el mensaje (no se guarda): ' + rejected.join(', '));
+      }
+      const { data: nextData, saved } = applyFacts(siteData, facts);
+      if (saved.length > 0) {
+        files = new Map(files);
+        for (const [path, content] of siteDataFiles(nextData)) {
+          if (files.get(path) === content) continue;
+          files.set(path, content);
+          this.notifyFileUpdate(path, content);
+        }
+        this.siteSaved = saved;
+        console.log('[Datos] guardado desde el chat: ' + saved.map((s) => s.field).join(', '));
+      }
+      if (intent.factsOnly) {
+        // Sólo datos: nada que construir. Cuesta sólo el clasificador.
+        const reply = saved.length > 0
+          ? savedFactsReply(saved, pendingFields(nextData))
+          : facts.length > 0 ? tr('facts.alreadySaved') : tr('facts.notFound');
+        if (projectId) {
+          await this.logIntent({
+            projectId,
+            prompt: `${input} [SITE_FACTS:${saved.map((s) => s.field).join(',') || 'none'}]`,
+            intentType: intent.type,
+            intentRisk: intent.risk,
+            modifiedFiles: saved.length > 0 ? [SITE_JSON] : [],
+            affectedFiles: [],
+            outcome: 'success',
+            compileAttempts: 0,
+            durationMs: Date.now() - startTime,
+            requiredPatternIds: intent.requiredPatternIds,
+            domain: intent.domain,
+            classifierDefault: intent.classifierDefault,
+            needsServer: false,
+          });
+        }
+        return { modifiedFiles: [], outcome: 'success', chatResponse: reply };
+      }
     }
 
     // Tag the open intent with its classified type so the server records it on

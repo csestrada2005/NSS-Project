@@ -35,6 +35,8 @@ export function socialStated(value: string, prompt: string): boolean;
 export function streetStated(value: string, prompt: string): boolean;
 export function placeStated(value: string, prompt: string): boolean;
 export function hoursStated(prompt: string): boolean;
+export function timeStated(value: string, prompt: string): boolean;
+export function daysStated(value: string, prompt: string): boolean;
 export function isGenericName(name: string | null | undefined): boolean;
 export function brandNameFor(input: { prompt: string; aiName?: string | null; projectName?: string | null }): string | null;
 export function factsStatedIn(prompt: string, raw: unknown): StatedFacts;
@@ -48,3 +50,31 @@ export function withSiteData(
   original: Map<string, string>,
 ): { files: Map<string, string>; discarded: string[] };
 export function siteDataFiles(data: SiteData): Map<string, string>;
+
+// K3 (2026-10-17)
+export type ChatFactKey = 'phone' | 'whatsapp' | 'email' | 'street' | 'city' | 'country' | 'hours'
+  | 'instagram' | 'facebook' | 'tiktok' | 'x' | 'linkedin' | 'youtube';
+export interface ChatFact { field: ChatFactKey; value: string | SiteHours[] }
+export interface SavedFact extends ChatFact { previous: string | SiteHours[] | null; wasNotApplicable: boolean }
+export interface WeekDay { closed: boolean; open: string; close: string }
+export type PrePublish =
+  | { kind: 'pending'; fields: string[]; noContact: boolean }
+  | { kind: 'examples'; samples: string[] }
+  | null;
+
+export const CONTACT_FIELDS: string[];
+export const NOT_APPLICABLE_FIELDS: string[];
+export const CHAT_FACT_KEYS: ChatFactKey[];
+export function noContactLeft(data: SiteData | null): boolean;
+export function validateFact(kind: 'phone' | 'email' | 'social', value: string | null | undefined): 'phone' | 'email' | 'social' | null;
+export function cleanSiteData(data: SiteData): SiteData;
+export function siteDataChanges(before: SiteData | null, after: SiteData): { filled: string[]; notApplicable: string[] };
+export function verifiedChatFacts(message: string, raw: unknown): ChatFact[];
+export function applyFacts(data: SiteData, facts: ChatFact[]): { data: SiteData; saved: SavedFact[] };
+export function undoFacts(data: SiteData, saved: SavedFact[]): { data: SiteData; restored: string[]; skipped: string[] };
+export function weekdayNames(lang: string): string[];
+export function toInputTime(value: string | null | undefined): string | null;
+export function hoursToWeek(hours: SiteHours[] | null): WeekDay[] | null;
+export function weekToHours(week: WeekDay[], lang: string): SiteHours[] | null;
+export function exampleValuesIn(files: Map<string, string>): string[];
+export function prePublishCheck(files: Map<string, string>): PrePublish;

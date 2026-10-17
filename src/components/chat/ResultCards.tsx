@@ -14,6 +14,8 @@ import { useTypewriter } from './useTypewriter';
 import { markdownPreview } from '../../utils/markdownPreview.js';
 import { planAsEditableText } from '../../utils/planEdit.js';
 import { wyrdPrompt } from '@/components/ui/wyrdDialog';
+import type { SavedFact } from '../../utils/siteData.js';
+import { savedFactsList, pendingFieldsList } from '../../utils/siteFactsText';
 
 /** La respuesta de la IA se escribe sola (2026-10-01); el formato se aplica sobre lo ya escrito. */
 function TypedMarkdown({ text }: { text: string }) {
@@ -100,6 +102,59 @@ export function ResumenCard({
         <>
           <div className="fc-sep" />
           <StepsCollapse steps={steps} completedCount={completedCount} />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DATOS DEL NEGOCIO (K3, 2026-10-17) — debajo de la tarjeta del turno:
+//  - lo que se guardó desde el mensaje, SIEMPRE con qué y dónde, y "Deshacer";
+//  - los pendientes que quedan tras la primera generación, con "Llenar datos".
+// ---------------------------------------------------------------------------
+export function SiteFactsCard({ saved, showSavedText, pending, isLoading = false, onUndo, onFill }: {
+  saved?: SavedFact[];
+  /** false cuando la respuesta del turno ya dice qué se guardó (sólo datos). */
+  showSavedText: boolean;
+  pending?: string[];
+  isLoading?: boolean;
+  onUndo?: () => Promise<void>;
+  onFill?: () => void;
+}) {
+  const { t, tn } = useForgeLang();
+  const [undoing, setUndoing] = useState(false);
+  const hasSaved = !!saved && saved.length > 0 && !!onUndo;
+  const hasPending = !!pending && pending.length > 0 && !!onFill;
+  if (!hasSaved && !hasPending) return null;
+  return (
+    <div className="fc-pieza">
+      {hasSaved && (
+        <>
+          {showSavedText && <div className="fc-resumen-texto" style={{ marginBottom: 8 }}>{t('facts.savedNote', { list: savedFactsList(saved!) })}</div>}
+          <div className="fc-accion-fila">
+            <button
+              type="button"
+              className="fc-accion-btn"
+              disabled={isLoading || undoing}
+              onClick={async () => { setUndoing(true); try { await onUndo!(); } finally { setUndoing(false); } }}
+            >
+              {t('facts.undo')}
+            </button>
+          </div>
+        </>
+      )}
+      {hasSaved && hasPending && <div className="fc-sep" />}
+      {hasPending && (
+        <>
+          <div className="fc-resumen-texto" style={{ marginBottom: 8 }}>
+            {tn('facts.pendingAfterBuild', pending!.length, { list: pendingFieldsList(pending!) })}
+          </div>
+          <div className="fc-accion-fila">
+            <button type="button" className="fc-accion-btn" disabled={isLoading} onClick={onFill}>
+              {t('facts.fill')}
+            </button>
+          </div>
         </>
       )}
     </div>

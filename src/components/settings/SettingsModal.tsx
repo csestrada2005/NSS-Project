@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Store } from 'lucide-react';
 import { DeployManager } from '../deploy/DeployManager';
 import { gitHubService } from '../../services/GitHubService';
 import type { FileSystemTree } from '@webcontainer/api';
@@ -17,6 +17,7 @@ import { TopPagesTable } from './analytics/TopPagesTable';
 import { DomainsPanel } from './DomainsPanel';
 import { EmailPanel } from './EmailPanel';
 import { SecurityPanel } from './SecurityPanel';
+import { BusinessDataPanel } from './BusinessDataPanel';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow } from '@/i18n/forge/lang';
@@ -37,9 +38,11 @@ interface SettingsModalProps {
   onFixSecurity?: React.ComponentProps<typeof SecurityPanel>['onFix'];
   /** La migración pendiente del chat, para aplicarla desde Seguridad. */
   securityDdl?: React.ComponentProps<typeof SecurityPanel>['ddl'];
+  /** K3: guarda los datos del negocio (site.json) sin IA. */
+  onSaveSiteData?: React.ComponentProps<typeof BusinessDataPanel>['onSave'];
 }
 
-export type MainTab = 'secrets' | 'github' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics';
+export type MainTab = 'secrets' | 'github' | 'business' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics';
 type DbSubTab = 'overview' | 'schema' | 'sql' | 'roles' | 'secrets' | 'edge-functions' | 'logs' | 'usage';
 
 // Panel Cloud (bucket 5, ítem 1): overview/edge-functions/logs/usage/users
@@ -58,8 +61,10 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'usage', label: 'settings.db.usage' },
 ];
 
-export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', onFixTypeErrors, onFixSecurity, securityDdl }: SettingsModalProps) {
+export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', onFixTypeErrors, onFixSecurity, securityDdl, onSaveSiteData }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
+  // Ya abierto, "Llenar datos" del chat lo vuelve a pedir con otra pestaña.
+  useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
   const { t } = useForgeLang();
   const [dbSubTab, setDbSubTab] = useState<DbSubTab>('schema');
 
@@ -139,6 +144,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
         <div className="flex gap-1 mb-6 border-b border-border pb-1 overflow-x-auto">
           {TAB_BUTTON('secrets', t('settings.tab.secrets'), Lock)}
           {TAB_BUTTON('github', 'GitHub', Github)}
+          {TAB_BUTTON('business', t('settings.tab.business'), Store)}
           {TAB_BUTTON('deploy', t('settings.tab.deploy'), Rocket)}
           {TAB_BUTTON('security', t('settings.tab.security'), ShieldCheck)}
           {TAB_BUTTON('domains', t('hub.tab.domains'), Globe)}
@@ -195,6 +201,11 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
             </div>
           )}
 
+          {/* Datos del negocio (K3) */}
+          {activeTab === 'business' && (
+            <BusinessDataPanel files={files} projectId={projectId} onSave={onSaveSiteData} />
+          )}
+
           {/* Deploy tab */}
           {activeTab === 'deploy' && (
             <DeployManager
@@ -202,6 +213,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
               projectId={projectId}
               onFixTypeErrors={onFixTypeErrors}
               onOpenSecurity={() => setActiveTab('security')}
+              onOpenBusinessData={() => setActiveTab('business')}
             />
           )}
 

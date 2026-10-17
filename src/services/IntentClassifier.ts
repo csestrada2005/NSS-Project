@@ -57,6 +57,14 @@ export interface Intent {
   infraClaims?: { kind: string; quote: string }[];
   /** Infraestructura útil que el usuario NO pidió: se ofrece al final, nunca se construye sola. */
   infraSuggestion?: { kind: string; feature: string } | null;
+  /**
+   * K3 (2026-10-17): datos de SU negocio que el mensaje da (teléfono, correo…),
+   * copiados tal cual. Sólo una propuesta: el candado de utils/siteData.js
+   * (verifiedChatFacts) los verifica contra el mensaje y Wyrd escribe site.json.
+   */
+  siteFacts?: Record<string, unknown> | null;
+  /** El mensaje SÓLO da datos del negocio (no pide ningún otro cambio). */
+  factsOnly?: boolean;
 }
 
 const DEFAULT_INTENT: Intent = {
@@ -78,6 +86,12 @@ function readInfraClaims(raw: unknown): { kind: string; quote: string }[] {
     .filter((c): c is { kind: string; quote: string } =>
       !!c && typeof c === 'object' && typeof (c as { kind?: unknown }).kind === 'string' && typeof (c as { quote?: unknown }).quote === 'string')
     .map((c) => ({ kind: c.kind, quote: c.quote.slice(0, 200) }));
+}
+
+function readSiteFacts(raw: unknown): Record<string, unknown> | null {
+  return raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length > 0
+    ? (raw as Record<string, unknown>)
+    : null;
 }
 
 function readInfraSuggestion(raw: unknown): { kind: string; feature: string } | null {
@@ -157,6 +171,8 @@ Additionally output these two fields in your JSON response:
 * domain: one of 'auth' | 'payments' | 'realtime' | 'forms' | 'data' | 'ui' | 'general'
 * infra: array of { "kind": "data" | "auth" | "payments" | "files" | "ai" | "email", "quote": string } — ONLY infrastructure the USER PROMPT ASKS FOR: data = forms or bookings that must be saved, online orders, a database; auth = login, user accounts, an admin or client panel; payments = online payments, cart, checkout; files = users uploading or downloading documents; ai = an AI feature (chatbot, generated text); email = the site sending emails. "quote" is the EXACT words copied from the USER PROMPT that ask for it (3+ words when possible), never paraphrased. Words used in another sense are NOT a request: "paneles solares", "cuenta con 20 años", "registro sanitario", "asistente dental", "roles de canela", "aceptamos tarjeta" (a fact about the shop, not online payments). If the prompt asks for none, return [].
 * suggest: { "kind": same kinds, "feature": string } or null — ONE piece of infrastructure the user did NOT ask for but that this business would clearly benefit from (bookings for a restaurant or clinic, online orders for a bakery). "feature" is 2-6 words in ${replyLanguage} naming what the visitors could do online (e.g. "reservar mesa en línea"). null when nothing clearly fits or it was already asked for.
+* facts: object or null — contact data of THE USER'S OWN BUSINESS that the USER PROMPT gives, each value copied EXACTLY as written: { "phone"?, "whatsapp"?, "email"?, "street"?, "city"?, "country"?, "hours"?: [{ "days", "open", "close" }], "social"?: { "instagram"?, "facebook"?, "tiktok"?, "x"?, "linkedin"?, "youtube"? } }. Only keys the prompt states; never guess or complete a value. "whatsapp" only when the prompt says WhatsApp. A correction ("no, es 222 765 4321") refers to the field the RECENT CHAT HISTORY just saved. Numbers that belong to someone else (a supplier, a friend, an example) are NOT the business's: leave them out. null when the prompt gives none.
+* facts_only: boolean — true when the prompt ONLY gives business data like that and asks for no other change to the site.
 * status_line: string — a short progress phrase (max 9 words) in ${replyLanguage} saying what Wyrd is doing with THIS request, starting with a gerund, shown to the user while it works. It MUST name the concrete subject of the request (which section, which photo, which data, which theme) using the user's own words. Write your own phrase — never reuse the format examples. Format examples only (unrelated topics): "Comparando los horarios del gimnasio con el calendario", "Quitando el banner de rebajas del encabezado". No quotes, no trailing punctuation, no file names.`;
 
     const userMessage =
@@ -224,6 +240,8 @@ Additionally output these two fields in your JSON response:
         server_reason: typeof parsed.server_reason === 'string' ? parsed.server_reason : '',
         infraClaims: readInfraClaims((parsed as { infra?: unknown }).infra),
         infraSuggestion: readInfraSuggestion((parsed as { suggest?: unknown }).suggest),
+        siteFacts: readSiteFacts((parsed as { facts?: unknown }).facts),
+        factsOnly: (parsed as { facts_only?: unknown }).facts_only === true,
       }, prompt);
     } catch (e) {
       console.warn('[IntentClassifier] Failed to classify:', e);

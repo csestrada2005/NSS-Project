@@ -1,0 +1,37 @@
+/**
+ * Textos de los datos del negocio (K3, 2026-10-17): qué guardó Wyrd desde el
+ * chat ("Guardé tu teléfono: 222 123 4567") y qué falta ("teléfono, correo y
+ * redes"). En el idioma de la interfaz; los valores, tal cual se guardaron.
+ */
+import { t, getForgeLang } from '../i18n/forge/lang';
+import type { ForgeKey } from '../i18n/forge/en';
+import type { SavedFact, SiteHours } from './siteData.js';
+
+function joinList(items: string[]): string {
+  if (items.length <= 1) return items.join('');
+  const and = getForgeLang() === 'en' ? ' and ' : ' y ';
+  return `${items.slice(0, -1).join(', ')}${and}${items[items.length - 1]}`;
+}
+
+function formatValue(value: SavedFact['value'] | null): string {
+  if (Array.isArray(value)) {
+    return (value as SiteHours[]).map((h) => `${h.days ? `${h.days} ` : ''}${h.open}–${h.close}`).join('; ');
+  }
+  return String(value ?? '');
+}
+
+/** "tu teléfono: 222 123 4567 y tu horario: 9–18". */
+export function savedFactsList(saved: SavedFact[]): string {
+  return joinList(saved.map((s) => `${t(`facts.your.${s.field}` as ForgeKey)}: ${formatValue(s.value)}`));
+}
+
+/** "teléfono, correo y redes" — los pendientes de site.json, por nombre. */
+export function pendingFieldsList(fields: string[]): string {
+  return joinList(fields.map((f) => t(`facts.field.${f}` as ForgeKey)));
+}
+
+/** La respuesta del chat cuando el mensaje sólo daba datos. */
+export function savedFactsReply(saved: SavedFact[], stillPending: string[]): string {
+  const base = t('facts.saved', { list: savedFactsList(saved) });
+  return stillPending.length > 0 ? `${base} ${t('facts.stillPending', { list: pendingFieldsList(stillPending) })}` : base;
+}

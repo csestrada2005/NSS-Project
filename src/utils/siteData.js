@@ -86,9 +86,30 @@ export function placeStated(value, prompt) {
   return v.length >= 3 && norm(prompt).includes(v);
 }
 
-/** Horario: el pedido trae al menos una hora ("9:00", "9 am", "10 a 18 h"). */
+/** Horario: el pedido trae al menos una hora ("9:00", "9 am", "10 a 18 h", "de 9 a 6"). */
 export function hoursStated(prompt) {
-  return /\b\d{1,2}(:\d{2})\b|\b\d{1,2}\s?(am|pm|a\.m\.|p\.m\.|hrs?|h)\b/i.test(String(prompt ?? ''));
+  return /\b\d{1,2}(:\d{2})\b|\b\d{1,2}\s?(am|pm|a\.m\.|p\.m\.|hrs?|h)\b|\b(de|from)\s+\d{1,2}\s+(a|to)\s+\d{1,2}\b/i.test(String(prompt ?? ''));
+}
+
+/** Una hora del horario ("18:00"): su número está en el pedido ("a las 6" vale por 18). */
+export function timeStated(value, prompt) {
+  const m = /^\s*(\d{1,2})/.exec(String(value ?? ''));
+  if (!m) return false;
+  const h = Number(m[1]);
+  const alts = new Set([h, h > 12 ? h - 12 : h + 12]);
+  return [...alts].some((n) => new RegExp(`(^|\\D)0?${n}(\\D|$)`).test(String(prompt ?? '')));
+}
+
+const DAY_TOKEN_RE = /\b(lun|mar|mie|jue|vie|sab|dom|mon|tue|wed|thu|fri|sat|sun|diario|daily|todos los dias|every ?day|entre semana|weekdays?|fines? de semana|weekends?)/g;
+
+/** Los días del horario: cada día que nombra está en el pedido (si no, el horario va sin días). */
+export function daysStated(value, prompt) {
+  const v = norm(value).trim();
+  if (!v) return false;
+  const p = norm(prompt);
+  const tokens = v.match(DAY_TOKEN_RE) ?? [];
+  if (tokens.length === 0) return p.includes(v);
+  return tokens.every((tok) => (tok.length <= 3 ? new RegExp(`\\b${tok}`).test(p) : p.includes(tok)));
 }
 
 /** Nombres de proyecto que no son una marca. */
@@ -118,9 +139,11 @@ export function factsStatedIn(prompt, raw) {
   const str = (x) => (typeof x === 'string' && x.trim() ? x.trim() : null);
   const keep = (x, ok) => (str(x) && ok(str(x)) ? str(x) : null);
   const addr = f.address && typeof f.address === 'object' ? f.address : {};
+  // Las horas deben estar en el pedido; días que el pedido no nombra → sin días
+  // ("Abrimos de 8 a 19" no dice "Lun–Sáb": eso lo inventaría la IA).
   const hours = Array.isArray(f.hours) && hoursStated(prompt)
-    ? f.hours.filter((h) => h && str(h.days) && str(h.open) && str(h.close))
-      .map((h) => ({ days: str(h.days), open: str(h.open), close: str(h.close) }))
+    ? f.hours.filter((h) => h && str(h.open) && str(h.close) && timeStated(h.open, prompt) && timeStated(h.close, prompt))
+      .map((h) => ({ days: str(h.days) && daysStated(h.days, prompt) ? str(h.days) : '', open: str(h.open), close: str(h.close) }))
     : [];
   const social = {};
   const rawSocial = f.social && typeof f.social === 'object' ? f.social : {};
@@ -450,4 +473,290 @@ export function siteDataFiles(data) {
     [SITE_TS, renderSiteTs(data)],
     [SITE_FACT, SITE_FACT_TSX],
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// K3 (2026-10-17): llenar los pendientes — formulario, chat y aviso al publicar.
+// Wyrd escribe site.json; la IA a lo más PROPONE un dato del chat y el candado
+// lo verifica contra el mensaje.
+// ---------------------------------------------------------------------------
+
+/** Formas de contacto: si TODAS quedan "No aplica", el sitio no tiene cómo contactar al negocio. */
+export const CONTACT_FIELDS = ['phone', 'whatsapp', 'email', 'address', 'social'];
+/** Lo que se puede marcar "No aplica": todo menos el nombre (un sitio sin nombre no tiene sentido). */
+export const NOT_APPLICABLE_FIELDS = PENDING_FIELDS.filter((f) => f !== 'name');
+
+export function noContactLeft(data) {
+  const na = new Set(data?.notApplicable ?? []);
+  return CONTACT_FIELDS.every((f) => na.has(f));
+}
+
+/** Validación simple del formulario: null si está bien (o vacío = pendiente). */
+export function validateFact(kind, value) {
+  const v = String(value ?? '').trim();
+  if (!v) return null;
+  if (kind === 'phone') {
+    const d = onlyDigits(v);
+    return d.length >= 7 && d.length <= 15 && /^[\d\s+().-]+$/.test(v) ? null : 'phone';
+  }
+  if (kind === 'email') return /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v) ? null : 'email';
+  if (kind === 'social') return /^@?[\w.-]{2,}$/.test(v) || /^https?:\/\/\S+\.\S+/i.test(v) ? null : 'social';
+  return null;
+}
+
+const blank = (v) => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  return s ? s : null;
+};
+
+/** site.json limpio: textos recortados, vacío = pendiente, "No aplica" sólo donde se permite. */
+export function cleanSiteData(data) {
+  const hours = Array.isArray(data.hours)
+    ? data.hours.filter((h) => h && blank(h.open) && blank(h.close))
+      .map((h) => ({ days: blank(h.days) ?? '', open: blank(h.open), close: blank(h.close) }))
+    : [];
+  return {
+    version: 1,
+    lang: data.lang === 'en' ? 'en' : 'es',
+    name: blank(data.name),
+    tagline: blank(data.tagline),
+    phone: blank(data.phone),
+    whatsapp: blank(data.whatsapp),
+    email: blank(data.email),
+    address: { street: blank(data.address?.street), city: blank(data.address?.city), country: blank(data.address?.country) },
+    hours: hours.length > 0 ? hours : null,
+    social: Object.fromEntries(SOCIAL_NETWORKS.map((n) => [n, blank(data.social?.[n])])),
+    logo: blank(data.logo),
+    notApplicable: [...new Set((data.notApplicable ?? []).filter((f) => NOT_APPLICABLE_FIELDS.includes(f)))],
+  };
+}
+
+/** Qué cambió entre dos site.json (para la consola): campos llenados/cambiados y "No aplica" nuevos. */
+export function siteDataChanges(before, after) {
+  const filled = [];
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  for (const f of ['name', 'tagline', 'phone', 'whatsapp', 'email', 'logo']) if (!same(before?.[f], after[f])) filled.push(f);
+  if (!same(before?.address, after.address)) filled.push('address');
+  if (!same(before?.hours, after.hours)) filled.push('hours');
+  if (!same(before?.social, after.social)) filled.push('social');
+  const na = after.notApplicable.filter((f) => !(before?.notApplicable ?? []).includes(f));
+  return { filled, notApplicable: na };
+}
+
+// --- Datos dichos en el chat -------------------------------------------------
+
+/** Las piezas que el chat puede llenar, en orden fijo. */
+export const CHAT_FACT_KEYS = ['phone', 'whatsapp', 'email', 'street', 'city', 'country', 'hours', ...SOCIAL_NETWORKS];
+const FACT_GROUP = Object.fromEntries([
+  ['street', 'address'], ['city', 'address'], ['country', 'address'], ...SOCIAL_NETWORKS.map((n) => [n, 'social']),
+]);
+
+function getFact(data, key) {
+  if (key === 'street' || key === 'city' || key === 'country') return data.address?.[key] ?? null;
+  if (SOCIAL_NETWORKS.includes(key)) return data.social?.[key] ?? null;
+  return data[key] ?? null;
+}
+
+function setFact(data, key, value) {
+  if (key === 'street' || key === 'city' || key === 'country') return { ...data, address: { ...data.address, [key]: value } };
+  if (SOCIAL_NETWORKS.includes(key)) return { ...data, social: { ...data.social, [key]: value } };
+  return { ...data, [key]: value };
+}
+
+const sameFact = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * Lo que el clasificador propuso del mensaje (forma plana: street/city/country
+ * sueltos), pasado por el MISMO candado que el brief contra ESE mensaje.
+ * @returns {{ field: string, value: unknown }[]}
+ */
+export function verifiedChatFacts(message, raw) {
+  const f = raw && typeof raw === 'object' ? raw : {};
+  const kept = factsStatedIn(message, {
+    phone: f.phone, whatsapp: f.whatsapp, email: f.email,
+    address: { street: f.street, city: f.city, country: f.country },
+    hours: f.hours, social: f.social,
+  });
+  const flat = { ...kept, street: kept.address.street, city: kept.address.city, country: kept.address.country, ...kept.social };
+  return CHAT_FACT_KEYS.filter((k) => flat[k] !== null && flat[k] !== undefined).map((k) => ({ field: k, value: flat[k] }));
+}
+
+/**
+ * Escribe los datos en site.json. Un dato dado quita su "No aplica". Devuelve lo
+ * guardado con su valor anterior (para Deshacer); lo que ya era igual no cuenta.
+ */
+export function applyFacts(data, facts) {
+  let next = { ...data, notApplicable: [...(data.notApplicable ?? [])] };
+  const saved = [];
+  for (const { field, value } of facts) {
+    const previous = getFact(next, field);
+    const group = FACT_GROUP[field] ?? field;
+    const wasNotApplicable = next.notApplicable.includes(group);
+    if (sameFact(previous, value) && !wasNotApplicable) continue;
+    next = setFact(next, field, value);
+    if (wasNotApplicable) next.notApplicable = next.notApplicable.filter((g) => g !== group);
+    saved.push({ field, value, previous, wasNotApplicable });
+  }
+  return { data: next, saved };
+}
+
+/**
+ * Deshacer lo que guardó un mensaje: cada dato vuelve a su valor anterior sólo si
+ * sigue siendo el que se guardó (si después se cambió, no se pisa).
+ */
+export function undoFacts(data, saved) {
+  let next = { ...data, notApplicable: [...(data.notApplicable ?? [])] };
+  const restored = [];
+  const skipped = [];
+  for (const s of saved) {
+    if (!sameFact(getFact(next, s.field), s.value)) { skipped.push(s.field); continue; }
+    next = setFact(next, s.field, s.previous ?? null);
+    const group = FACT_GROUP[s.field] ?? s.field;
+    if (s.wasNotApplicable && !next.notApplicable.includes(group)) next.notApplicable.push(group);
+    restored.push(s.field);
+  }
+  return { data: next, restored, skipped };
+}
+
+// --- Horario por días (formulario) ---------------------------------------------
+
+const WEEKDAYS = {
+  es: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'],
+  en: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+};
+const DAY_PREFIX = [['lun', 'mon'], ['mar', 'tue'], ['mie', 'wed'], ['jue', 'thu'], ['vie', 'fri'], ['sab', 'sat'], ['dom', 'sun']];
+
+export function weekdayNames(lang) {
+  return WEEKDAYS[lang === 'en' ? 'en' : 'es'];
+}
+
+/** "9:00", "09:00", "9 am", "6pm" → "09:00" (para <input type=time>); null si no se entiende. */
+export function toInputTime(value) {
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?/i.exec(String(value ?? ''));
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = m[2] ?? '00';
+  const ap = (m[3] ?? '').toLowerCase().replace(/\./g, '');
+  if (ap === 'pm' && h < 12) h += 12;
+  if (ap === 'am' && h === 12) h = 0;
+  if (h > 24 || Number(min) > 59) return null;
+  return `${String(h).padStart(2, '0')}:${min}`;
+}
+
+const fromInputTime = (v) => String(v).replace(/^0(\d)/, '$1');
+
+function dayIndexOf(token) {
+  const t = norm(token).trim();
+  return DAY_PREFIX.findIndex((pair) => pair.some((p) => t.startsWith(p)));
+}
+
+/**
+ * El horario guardado → siete días (lunes a domingo) para el formulario.
+ * null si algún renglón no se entiende (el formulario lo muestra tal cual).
+ */
+export function hoursToWeek(hours) {
+  const week = Array.from({ length: 7 }, () => ({ closed: true, open: '09:00', close: '18:00' }));
+  if (!hours || hours.length === 0) return week;
+  for (const h of hours) {
+    const open = toInputTime(h.open);
+    const close = toInputTime(h.close);
+    if (!open || !close) return null;
+    const days = norm(h.days).trim();
+    const idx = [];
+    if (/^(diario|daily|todos los dias|every ?day)$/.test(days)) idx.push(0, 1, 2, 3, 4, 5, 6);
+    else {
+      for (const part of days.split(/\s*(?:,|\by\b|\band\b|&)\s*/)) {
+        if (!part) continue;
+        const range = part.split(/\s*(?:\ba\b|\bto\b|-|–|—)\s*/).filter(Boolean);
+        if (range.length === 2) {
+          const a = dayIndexOf(range[0]);
+          const b = dayIndexOf(range[1]);
+          if (a < 0 || b < 0 || b < a) return null;
+          for (let i = a; i <= b; i++) idx.push(i);
+        } else if (range.length === 1) {
+          const a = dayIndexOf(range[0]);
+          if (a < 0) return null;
+          idx.push(a);
+        } else return null;
+      }
+    }
+    if (idx.length === 0) return null;
+    for (const i of idx) week[i] = { closed: false, open, close };
+  }
+  return week;
+}
+
+/**
+ * Siete días → el horario que se guarda, juntando días seguidos iguales
+ * ("Lunes a viernes 9:00–18:00", "Sábado 10:00–14:00"). Días cerrados no salen.
+ */
+export function weekToHours(week, lang) {
+  const en = lang === 'en';
+  const names = weekdayNames(lang);
+  const out = [];
+  let i = 0;
+  while (i < 7) {
+    const d = week[i];
+    if (d.closed || !d.open || !d.close) { i++; continue; }
+    let j = i;
+    while (j + 1 < 7 && !week[j + 1].closed && week[j + 1].open === d.open && week[j + 1].close === d.close) j++;
+    const last = en ? names[j] : names[j].toLowerCase();
+    const days = j === i ? names[i]
+      : j === i + 1 ? `${names[i]} ${en ? 'and' : 'y'} ${last}`
+      : `${names[i]} ${en ? 'to' : 'a'} ${last}`;
+    out.push({ days, open: fromInputTime(d.open), close: fromInputTime(d.close) });
+    i = j + 1;
+  }
+  return out.length > 0 ? out : null;
+}
+
+// --- Antes de publicar ----------------------------------------------------------
+
+/** Valores de ejemplo conocidos (proyectos de antes de site.json). */
+const EXAMPLE_PATTERNS = [
+  /(?<!\d)(?:\+?1[\s.-]?)?\(?555\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g,
+  /(?<!\d)\(?000\)?[\s.-]?000[\s.-]?0000(?!\d)/g,
+  /[\w.+-]+@(?:example|ejemplo|yourcompany|yourdomain|yourbusiness|tuempresa|tudominio|tunegocio|company|empresa|domain|dominio)\.(?:com|org|net|mx)\b/gi,
+  /\b123 Main St(?:reet)?\b/gi,
+  /\bCalle (?:Falsa|Principal|Ejemplo) 123\b/gi,
+  /\bLorem ipsum\b/gi,
+  /\b(?:Your Company|Tu Empresa|Your Business|Tu Negocio|Company Name|Nombre de (?:la empresa|tu negocio))\b/g,
+];
+const EXAMPLE_SCAN_RE = /^(src\/.*\.(tsx|ts|jsx|js)|index\.html)$/;
+const EXAMPLE_SKIP_RE = /^src\/components\/ui\/|^src\/data\/site\.ts$|^src\/components\/SiteFact\.tsx$|\.test\.|\.d\.ts$/;
+
+/** Los valores de ejemplo que aparecen en el código (máx. 5, sin repetir). */
+export function exampleValuesIn(files) {
+  // Un mismo teléfono en el enlace (tel:+15550000000) y en el texto cuenta una vez.
+  const found = new Map();
+  for (const [path, content] of files) {
+    if (!EXAMPLE_SCAN_RE.test(path) || EXAMPLE_SKIP_RE.test(path) || typeof content !== 'string') continue;
+    for (const re of EXAMPLE_PATTERNS) {
+      re.lastIndex = 0;
+      for (const m of content.matchAll(re)) {
+        const sample = m[0].trim();
+        const key = /^[\d\s+().-]+$/.test(sample) ? sample.replace(/\D/g, '') : sample.toLowerCase();
+        if (!found.has(key)) found.set(key, sample);
+        if (found.size >= 5) return [...found.values()];
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+/**
+ * Lo que el aviso de Publicar muestra (sólo avisa; no bloquea):
+ *  - 'pending': site.json con datos pendientes (y si ya no queda forma de contacto);
+ *  - 'examples': proyecto viejo (sin site.json) con valores de ejemplo;
+ *  - null: nada que avisar.
+ */
+export function prePublishCheck(files) {
+  const data = parseSiteData(files.get(SITE_JSON));
+  if (data) {
+    const fields = pendingFields(data);
+    const noContact = noContactLeft(data);
+    return fields.length > 0 || noContact ? { kind: 'pending', fields, noContact } : null;
+  }
+  const samples = exampleValuesIn(files);
+  return samples.length > 0 ? { kind: 'examples', samples } : null;
 }

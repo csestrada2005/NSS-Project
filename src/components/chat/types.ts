@@ -9,6 +9,7 @@
  */
 
 import type { TypeIssue } from '../../services/PlatformService';
+import type { SavedFact } from '../../utils/siteData.js';
 
 /**
  * CIRUGÍA B1 — forma de un paso del plan tal como lo consume el chat.
@@ -62,6 +63,15 @@ export interface Message {
    * "¿Quieres que tus clientes puedan reservar en línea?". El botón manda `action`.
    */
   offer?: { text: string; action: string; label: string };
+  /**
+   * K3 (2026-10-17): datos del negocio que este turno guardó en site.json desde
+   * el mensaje (con su valor anterior: "Deshacer").
+   */
+  siteSaved?: SavedFact[];
+  /** Este mensaje deshizo lo guardado del turno (la tarjeta ya no ofrece Deshacer). */
+  siteUndone?: boolean;
+  /** Primera generación: los datos que quedaron pendientes ("Llenar datos"). */
+  pendingData?: string[];
   errorDetail?: string;
   suggestedAction?: string;
   // Etiqueta corta opcional para el botón de acción. Cuando está presente, el

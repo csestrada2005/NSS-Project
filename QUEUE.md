@@ -43,11 +43,17 @@ siempre que se pueda.
   se crea la base y se pregunta ("¿La creo?", `[INFRA_UNREQUESTED:…]`); sugerencia útil no pedida sólo en la primera
   generación ("¿Quieres que tus clientes puedan …? Eso agrega una base de datos"); regla 9 condicional y políticas con
   has_role()/cliente_de() sin definir se quitan; acción sin infraestructura ("Reservar") → contacto con SiteFact.
-- **K3:** aviso antes de publicar ("Tu sitio tiene N datos pendientes" · Llenarlos / Publicar de todas formas),
-  formulario sin IA con "No aplica", mensaje final "Dámelos y los lleno" + botón; datos dichos en el chat pasan por
-  el candado: la IA PROPONE el dato, el candado verifica que aparezca literal en CUALQUIER mensaje del usuario del
-  proyecto (no sólo el pedido inicial) y Wyrd lo escribe en site.json (Samuel: hoy "mi teléfono es 222 123 4567" en el
-  chat se descarta → callejón sin salida hasta K3). Sitios viejos: aviso por valores de ejemplo conocidos.
+- **K3 — en main, ESPERA CHECK MANUAL (2026-10-17):** Ajustes → pestaña "Datos del negocio" (sin IA: pendientes
+  primero, "No aplica" en todo menos el nombre, aviso si TODO el contacto queda "No aplica", "Es el mismo que mi
+  teléfono", "Mismo horario de lunes a viernes", logo: subir ahí mismo con el botón de Archivos o elegir imagen).
+  Publicar avisa con pendientes (Llenarlos / Publicar de todas formas) o, en sitios viejos, con valores de ejemplo
+  (Publicar de todas formas / Cancelar); sólo avisa. Primera generación: tarjeta "Además, tu sitio tiene N datos
+  pendientes… [Llenar datos]" debajo de la migración si la hay (cuenta los pendientes de HOY). Chat: el clasificador
+  PROPONE `facts`; el candado los verifica contra ESE mensaje (no contra todos los mensajes del proyecto, como decía
+  esta cola: la corrección "no, es 222 765 4321" trae el número en el mismo mensaje); Wyrd escribe site.json y la
+  respuesta dice qué y dónde ("Guardé tu teléfono: …") con Deshacer (no pisa lo cambiado después). Sólo datos →
+  sin generación. De paso: el candado de horario acepta "de 9 a 6" y ya no guarda días que el mensaje no nombra.
+  Mundos K3-1, K3-1b, K3-2 … K3-6 y STOP en la conversación del 2026-10-17.
 - **Hecho y en main (2026-10-16/17, check Pan de Casa 40f9bd3d):** flecha de scroll detectada por construcción (H1 ✓),
   velo por dirección + BrandPhoto 1.1.0 + MonoLabel 1.2.0 sin opacidad (H2 ✓, hallazgos de contraste 55 → 31), SiteFact
   variant="button" con dato pendiente: vista previa con borde punteado (ahora DENTRO del botón), publicado oculto (H4 sin

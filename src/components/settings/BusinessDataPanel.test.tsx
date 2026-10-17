@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { BusinessDataPanel } from './BusinessDataPanel';
+import { platformService } from '../../services/PlatformService';
+import { setForgeLang } from '@/i18n/forge/lang';
+import { buildSiteData, siteDataFiles, type SiteData } from '@/utils/siteData.js';
+
+// Datos del negocio (K3, 2026-10-17): el dueño llena sus pendientes sin IA.
+const files = (data?: Partial<SiteData>) =>
+  siteDataFiles({ ...buildSiteData({ name: 'Pan de Casa', tagline: 'Pan de verdad', lang: 'es' }), ...data });
+const section = (container: HTMLElement, id: string) => container.querySelector(`[data-section="${id}"]`) as HTMLElement;
+
+describe('BusinessDataPanel', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('K3-2: teléfono + "No aplica" en dirección y horario → onSave con eso, sin IA', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
+    // Pendientes primero; el nombre (ya lleno) al final.
+    const ids = [...container.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section'));
+    expect(ids).toEqual(['phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo', 'name']);
+    await userEvent.type(within(section(container, 'phone')).getByPlaceholderText('222 123 4567'), '222 123 4567');
+    await userEvent.click(within(section(container, 'address')).getByRole('checkbox', { name: 'No aplica' }));
+    await userEvent.click(within(section(container, 'hours')).getByRole('checkbox', { name: 'No aplica' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const saved = onSave.mock.calls[0][0] as SiteData;
+    expect(saved.phone).toBe('222 123 4567');
+    expect(saved.notApplicable).toEqual(['address', 'hours']);
+    expect(await screen.findByText('Guardado. Ya aparece en tu vista previa.')).toBeInTheDocument();
+  });
+
+  it('el nombre no tiene "No aplica"; todo el contacto "No aplica" → aviso (pero deja guardar)', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
+    expect(within(section(container, 'name')).queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/ninguna forma de contacto/)).toBeNull();
+    for (const id of ['phone', 'whatsapp', 'email', 'address', 'social']) {
+      await userEvent.click(within(section(container, id)).getByRole('checkbox', { name: 'No aplica' }));
+    }
+    expect(screen.getByText(/Tu sitio no tiene ninguna forma de contacto/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Es el mismo que mi teléfono" copia el número al WhatsApp', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
+    await userEvent.type(within(section(container, 'phone')).getByPlaceholderText('222 123 4567'), '33 1234 5678');
+    await userEvent.click(within(section(container, 'whatsapp')).getByRole('checkbox', { name: 'Es el mismo que mi teléfono' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((onSave.mock.calls[0][0] as SiteData).whatsapp).toBe('33 1234 5678');
+  });
+
+  it('"Mismo horario de lunes a viernes" (activo con el horario vacío): una fila para los cinco días', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
+    const hours = section(container, 'hours');
+    const shortcut = within(hours).getByRole('checkbox', { name: 'Mismo horario de lunes a viernes' });
+    expect(shortcut).toBeChecked();
+    await userEvent.click(shortcut);
+    expect(within(hours).getAllByRole('checkbox', { name: 'Cerrado' })).toHaveLength(7);
+    await userEvent.click(shortcut);
+    const closed = within(hours).getAllByRole('checkbox', { name: 'Cerrado' });
+    expect(closed).toHaveLength(3); // Lunes a viernes, Sábado, Domingo
+    await userEvent.click(closed[0]); // abre de lunes a viernes, 9:00–18:00 por defecto
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((onSave.mock.calls[0][0] as SiteData).hours).toEqual([{ days: 'Lunes a viernes', open: '9:00', close: '18:00' }]);
+  });
+
+  it('un teléfono inválido no deja guardar y dice por qué', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn();
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
+    await userEvent.type(within(section(container, 'phone')).getByPlaceholderText('222 123 4567'), '12345');
+    expect(screen.getByText('Necesita al menos 7 dígitos.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+  });
+
+  it('logo: se puede subir ahí mismo (el botón de Archivos) o elegir una imagen ya subida', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([{
+      id: 'a1', kind: 'image', public_url: 'https://x/logo.webp', mime_type: 'image/webp', size_bytes: 1, original_size: 1,
+      original_name: 'logo.png', width: 100, height: 100, created_at: '2026-10-17T10:00:00Z',
+    }]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
+    const logo = section(container, 'logo');
+    expect(within(logo).getByRole('button', { name: 'Subir logo' })).toBeInTheDocument();
+    await userEvent.click(await within(logo).findByTitle('logo.png'));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((onSave.mock.calls[0][0] as SiteData).logo).toBe('https://x/logo.webp');
+  });
+
+  it('proyecto viejo (sin site.json): explica que sus datos viven en el código', () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    render(<BusinessDataPanel files={new Map()} projectId="p" />);
+    expect(screen.getByText(/es de antes de "Datos del negocio"/)).toBeInTheDocument();
+  });
+});

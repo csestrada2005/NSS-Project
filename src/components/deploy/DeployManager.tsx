@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Rocket, ExternalLink, Copy, RefreshCw, CheckCircle, Wrench, ShieldAlert } from 'lucide-react';
+import { Rocket, ExternalLink, Copy, RefreshCw, CheckCircle, Wrench, ShieldAlert, AlertTriangle, Store } from 'lucide-react';
 import { platformService } from '../../services/PlatformService';
 import LoadingSquares from '../brand/LoadingSquares';
 import { FaviconPicker } from './FaviconPicker';
@@ -11,6 +11,8 @@ import { buildTypeFixPrompt } from '../chat/ResultCards';
 import { saveSecurityResult } from '../settings/SecurityPanel';
 import type { SecurityFinding } from '../../services/PlatformService';
 import { useBusy } from '@/utils/busyRegistry';
+import { prePublishCheck, type PrePublish } from '@/utils/siteData.js';
+import { pendingFieldsList } from '@/utils/siteFactsText';
 
 export interface TypeFixProgress {
   step: number;
@@ -32,6 +34,8 @@ interface DeployManagerProps {
   ) => Promise<{ success: boolean; changed: number }>;
   /** S3: "Ir a Seguridad" cuando la publicación se bloquea por hallazgos graves. */
   onOpenSecurity?: () => void;
+  /** K3: "Llenarlos" del aviso de datos pendientes. */
+  onOpenBusinessData?: () => void;
 }
 
 // Lo último que se supo de la publicación de cada proyecto, por sesión del
@@ -65,10 +69,10 @@ const STAGE_MESSAGES: Partial<Record<DeployStage, ForgeKey>> = {
   live: 'deploy.stage.live',
 };
 
-export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors, onOpenSecurity }: DeployManagerProps) {
+export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors, onOpenSecurity, onOpenBusinessData }: DeployManagerProps) {
   const [stage, setStage] = useState<DeployStage>('idle');
   useBusy('publish', ['fixing', 'packaging', 'uploading', 'building'].includes(stage));
-  const { t, lang } = useForgeLang();
+  const { t, tn, lang } = useForgeLang();
   const stageMessage = STAGE_MESSAGES[stage] ? t(STAGE_MESSAGES[stage]!) : '';
   const projectId = propProjectId ?? sessionStorage.getItem('forge_project_id');
   const [saved] = useState(() => readSavedStatus(projectId));
@@ -78,6 +82,10 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
   const [securityBlock, setSecurityBlock] = useState<SecurityFinding[]>([]);
   const [fixProgress, setFixProgress] = useState<TypeFixProgress | null>(null);
   const [copied, setCopied] = useState(false);
+  // K3: aviso de datos pendientes / de ejemplo antes de publicar. Sólo avisa:
+  // "Publicar de todas formas" sigue (lo grave de seguridad sí bloquea, aparte).
+  const [prePublish, setPrePublish] = useState<PrePublish>(null);
+  const warnedRef = useRef(false);
   // Última publicación guardada (forge_projects): si existe, el botón es
   // "Actualizar" y la URL publicada se ve desde que se abre la pestaña.
   const [lastDeployedAt, setLastDeployedAt] = useState<string | null>(saved?.lastDeployedAt ?? null);
@@ -107,12 +115,21 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
     return () => { cancelled = true; };
   }, [projectId]);
 
-  const handleDeploy = async () => {
+  const handleDeploy = async (confirmed = false) => {
     if (!projectId) {
       setErrorMessage(t('deploy.noProject'));
       setStage('error');
       return;
     }
+    if (!confirmed && !warnedRef.current) {
+      const check = prePublishCheck(filesRef.current ?? new Map());
+      if (check) {
+        setPrePublish(check);
+        return;
+      }
+    }
+    warnedRef.current = true;
+    setPrePublish(null);
 
     setStage('packaging');
     setErrorMessage(null);
@@ -220,6 +237,56 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
           </div>
         )}
 
+        {prePublish && !isBusy && (
+          <div className="mb-4 p-3 bg-amber-950/40 border border-amber-700/40 rounded-lg text-sm text-amber-200 space-y-2">
+            <p className="flex items-start gap-2">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-400" />
+              <span>
+                {prePublish.kind === 'examples'
+                  ? t('deploy.examples', { samples: prePublish.samples.join(', ') })
+                  : [
+                      prePublish.fields.length > 0
+                        ? tn('deploy.pending', prePublish.fields.length, { list: pendingFieldsList(prePublish.fields) })
+                        : '',
+                      prePublish.noContact ? t('deploy.noContact') : '',
+                    ].filter(Boolean).join(' ')}
+              </span>
+            </p>
+            {prePublish.kind === 'pending' && prePublish.fields.length > 0 && (
+              <p className="text-xs text-amber-200/80">{t('deploy.pendingHint')}</p>
+            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              {prePublish.kind === 'pending' && onOpenBusinessData && (
+                <button
+                  type="button"
+                  onClick={onOpenBusinessData}
+                  className="nebu-cta inline-flex items-center gap-2 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium"
+                >
+                  <Store size={12} />
+                  {t('deploy.fillThem')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => { void handleDeploy(true); }}
+                className="inline-flex items-center gap-2 px-3 py-1.5 bg-muted hover:bg-accent text-foreground rounded text-xs font-medium border border-border"
+              >
+                <Rocket size={12} />
+                {t('deploy.publishAnyway')}
+              </button>
+              {prePublish.kind === 'examples' && (
+                <button
+                  type="button"
+                  onClick={() => setPrePublish(null)}
+                  className="px-3 py-1.5 text-muted-foreground hover:text-foreground text-xs font-medium"
+                >
+                  {t('common.cancel')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {stage === 'live' && deploymentUrl && (
           <div className="mb-4 flex items-center gap-3 p-3 bg-emerald-950/60 border border-emerald-800/40 rounded-lg">
             <CheckCircle size={16} className="text-emerald-400 shrink-0" />
@@ -280,7 +347,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
 
         <div className="flex items-center gap-3 flex-wrap">
           <button
-            onClick={handleDeploy}
+            onClick={() => { void handleDeploy(); }}
             disabled={isBusy || !statusKnown}
             className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
           >

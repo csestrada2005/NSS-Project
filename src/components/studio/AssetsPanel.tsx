@@ -1,18 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { Upload, Copy, Check, Trash2, FileText, Lock, Globe, ExternalLink } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Copy, Check, Trash2, FileText, Lock, Globe, ExternalLink } from 'lucide-react';
 import { platformService, type ProjectAsset } from '../../services/PlatformService';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
-import { useBusy } from '@/utils/busyRegistry';
+import { AssetUploadButton } from './AssetUploadButton';
 
 /**
  * Archivos del proyecto en la pestaña de Código (bloque 1, 2026-10-05): subir
  * fotos y documentos SIN IA (no gasta créditos), ver cuánto ahorró el
  * transformador a WebP y copiar la dirección para usarla en el código.
  */
-const ACCEPT = 'image/jpeg,image/png,image/webp,image/svg+xml,application/pdf';
-
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
@@ -32,12 +30,9 @@ export function AssetsPanel({ projectId }: { projectId?: string | null }) {
   const { t } = useForgeLang();
   const [assets, setAssets] = useState<ProjectAsset[]>([]);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  useBusy('upload', uploading);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [changingId, setChangingId] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!projectId) { setLoading(false); return; }
@@ -48,24 +43,6 @@ export function AssetsPanel({ projectId }: { projectId?: string | null }) {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [projectId]);
-
-  const upload = async (files: FileList | null) => {
-    if (!projectId || !files || files.length === 0) return;
-    setUploading(true);
-    setError(null);
-    try {
-      for (const file of Array.from(files)) {
-        const data = await readAsBase64(file);
-        const asset = await platformService.uploadAsset(projectId, { name: file.name, type: file.type, data });
-        setAssets((prev) => [asset, ...prev]);
-      }
-    } catch (e) {
-      setError(t('assets.uploadFailed', { message: e instanceof Error ? e.message : String(e) }));
-    } finally {
-      setUploading(false);
-      if (inputRef.current) inputRef.current.value = '';
-    }
-  };
 
   const copy = async (asset: ProjectAsset) => {
     try {
@@ -120,16 +97,12 @@ export function AssetsPanel({ projectId }: { projectId?: string | null }) {
     <div className="flex-1 flex flex-col h-full overflow-hidden">
       <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
         <p className="text-xs text-muted-foreground max-w-xl">{t('assets.intro')}</p>
-        <input ref={inputRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => upload(e.target.files)} />
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          disabled={!projectId || uploading}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs rounded disabled:opacity-50"
-        >
-          {uploading ? <LoadingSquares size={13} /> : <Upload size={13} />}
-          {uploading ? t('assets.uploading') : t('assets.upload')}
-        </button>
+        <AssetUploadButton
+          projectId={projectId}
+          onStart={() => setError(null)}
+          onUploaded={(asset) => setAssets((prev) => [asset, ...prev])}
+          onError={(message) => setError(t('assets.uploadFailed', { message }))}
+        />
       </div>
       {error && <p className="px-4 pt-3 text-xs text-red-400">{error}</p>}
       <div className="flex-1 overflow-y-auto p-4">

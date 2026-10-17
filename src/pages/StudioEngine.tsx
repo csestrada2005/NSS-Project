@@ -73,6 +73,10 @@ import LoadingSquares from '../components/brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow, tn as tnNow, getForgeLang } from '@/i18n/forge/lang';
 import { changedNames } from '../utils/changedNames';
+import {
+  parseSiteData, siteDataFiles, pendingFields, undoFacts, siteDataChanges, SITE_JSON,
+  type SiteData, type SavedFact,
+} from '../utils/siteData.js';
 
 // Navbar del preview (bucket 5 ítem 3, 2026-09-20): Visual/Código/Navegar se
 // promovieron a PreviewNavbar, persistente arriba del preview en vez de una
@@ -969,8 +973,12 @@ export function StudioEngine() {
       // aviso "Aún no se puede publicar" también aquí.
       const typeErrors = result.typeErrors;
       const offer = result.offer;
-      setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors, offer }]);
-      persistChatMessage('assistant', content, { typeErrors, offer });
+      // K3 (2026-10-17): "Además, tu sitio tiene N datos pendientes… [Llenar
+      // datos]" en el MISMO mensaje, debajo de la migración si la hay.
+      const pending = pendingFields(parseSiteData(filesRef.current.get(SITE_JSON)));
+      const pendingData = pending.length > 0 ? pending : undefined;
+      setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors, offer, pendingData }]);
+      persistChatMessage('assistant', content, { typeErrors, offer, pendingData });
     }
   };
 
@@ -1675,6 +1683,40 @@ export function StudioEngine() {
 
   const [isSaving, setIsSaving] = useState(false);
 
+  // K3 (2026-10-17): datos del negocio SIN IA — el formulario de Ajustes y el
+  // "Deshacer" del chat escriben site.json (y regeneran site.ts) por el camino
+  // normal de guardado; el compile automático actualiza la vista previa.
+  const writeSiteData = useCallback(async (data: SiteData) => {
+    if (isReadOnly || !projectId) throw new Error(tNow('chat.error.generic'));
+    lastChangeSource.current = 'user';
+    for (const [path, content] of siteDataFiles(data)) {
+      if (filesRef.current.get(path) === content) continue;
+      updateLocalFile(path, content);
+      await saveFile(path, content);
+    }
+  }, [isReadOnly, projectId, updateLocalFile, saveFile]);
+
+  const saveSiteDataFromForm = useCallback(async (data: SiteData) => {
+    const before = parseSiteData(filesRef.current.get(SITE_JSON));
+    await writeSiteData(data);
+    const { filled, notApplicable } = siteDataChanges(before, data);
+    console.log(`[Datos] guardado desde el formulario: ${filled.join(', ') || '—'}` +
+      (notApplicable.length ? ` · no aplica: ${notApplicable.join(', ')}` : ''));
+  }, [writeSiteData]);
+
+  const undoSiteFacts = useCallback(async (saved: SavedFact[]) => {
+    const current = parseSiteData(filesRef.current.get(SITE_JSON));
+    if (!current) return { restored: [] as string[], skipped: saved.map((s) => s.field as string) };
+    const { data, restored, skipped } = undoFacts(current, saved);
+    if (restored.length > 0) await writeSiteData(data);
+    console.log(`[Datos] deshecho desde el chat: ${restored.join(', ') || '—'}` +
+      (skipped.length ? ` · cambiado después (no se toca): ${skipped.join(', ')}` : ''));
+    return { restored, skipped };
+  }, [writeSiteData]);
+
+  const openBusinessData = () =>
+    guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('business'); setPanelMode('settings'); });
+
   const saveAndRun = async () => {
     if (!selectedFilePath) return;
     setIsSaving(true);
@@ -1992,7 +2034,7 @@ export function StudioEngine() {
     attachments: ProjectAsset[] = [],
     // Etapas para la tarjeta de progreso (2026-10-08, P2).
     onPhase?: PhaseCallback
-  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string } }> => {
+  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string }; siteSaved?: SavedFact[] }> => {
     if (isReadOnly) return { success: false, modifiedFiles: [] };
 
     // Persistencia del mensaje del usuario: embudo común de TODOS los envíos.
@@ -2137,6 +2179,8 @@ export function StudioEngine() {
         typeErrors: result.typeErrors,
         // Candado de infraestructura (2026-10-16): la pregunta del final.
         offer: result.offer,
+        // K3: datos del negocio guardados desde este mensaje (con Deshacer).
+        siteSaved: result.siteSaved,
         // CIRUGÍA B1 — el plan que el Implementer ejecutó ya viajaba en
         // OrchestratorResult.steps y moría aquí. Se cablea al chat para que el
         // mensaje del asistente pueda mostrarlo; es informativo y efímero (no se
@@ -2590,6 +2634,7 @@ export function StudioEngine() {
                       initialTab={settingsInitialTab}
                       onFixTypeErrors={runSettingsFix}
                       onFixSecurity={runSettingsFix}
+                      onSaveSiteData={saveSiteDataFromForm}
                       securityDdl={{
                         proposal: findExecutableProposal(chatHistory),
                         getMessages: () => chatHistoryRef.current,
@@ -2854,6 +2899,9 @@ export function StudioEngine() {
           <CommandModal>
             <ChatInterface
               onRetryFirstGeneration={retryFirstGeneration}
+              sitePending={pendingFields(parseSiteData(files.get(SITE_JSON)))}
+              onOpenBusinessData={openBusinessData}
+              onUndoSiteFacts={undoSiteFacts}
               isLoading={isGenerating}
               onSendMessage={(message, onProgress, onRetry, onPlanReady, attachments, onPhase) =>
                 handleSendMessage(message, onProgress, onRetry, onPlanReady, undefined, true, attachments, onPhase)}
