@@ -48,6 +48,14 @@ siempre que se pueda.
   el candado: la IA PROPONE el dato, el candado verifica que aparezca literal en CUALQUIER mensaje del usuario del
   proyecto (no sólo el pedido inicial) y Wyrd lo escribe en site.json (Samuel: hoy "mi teléfono es 222 123 4567" en el
   chat se descarta → callejón sin salida hasta K3). Sitios viejos: aviso por valores de ejemplo conocidos.
+- **Hecho y en main (2026-10-16/17, check Pan de Casa 40f9bd3d):** flecha de scroll detectada por construcción (H1 ✓),
+  velo por dirección + BrandPhoto 1.1.0 + MonoLabel 1.2.0 sin opacidad (H2 ✓, hallazgos de contraste 55 → 31), SiteFact
+  variant="button" con dato pendiente: vista previa con borde punteado (ahora DENTRO del botón), publicado oculto (H4 sin
+  medir). P1: theme.css conecta --primary/--primary-foreground/--ring de shadcn a la marca (todos los <Button> salían azul
+  marino); en proyectos viejos el cambio se ve en su siguiente edición con IA. Sin check (Samuel: seguir con K3).
+- **Bloque GALERÍA (Samuel, 2026-10-17), junto a la reparación visual tras K3:** las cuadrículas "bento" dejan huecos
+  (Pan de Casa: 7 tarjetas en 3 columnas 2+1/1+2/1+1/3; tarjeta 2×2 con texto corto y un hueco blanco enorme). Anchos y
+  altos calculados por Wyrd según el número de tarjetas (no por la IA) + regla del revisor para huecos en la cuadrícula.
 - **Justo después de K2/K3:** las reparaciones visuales NO se tiran si la 2.ª medición no puede correr (pestaña
   oculta): quedan en espera como la medición diferida (Pan de Casa: 3 reparaciones pagadas y descartadas).
 - **Cobro (errores de medición, no de precio):** contar caché (lectura y escritura, con sus tarifas) y cobrar el

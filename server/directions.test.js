@@ -225,3 +225,15 @@ test('la portada de cada dirección es UNA definición: la regla para la IA la c
   }
   assert.equal(DIRECTIONS['dark-cinematic'].versions[1].hero.layout, 'center-scene');
 });
+
+// P1 (2026-10-17, Pan de Casa): el Button de la plantilla salía azul marino
+// (--primary de shadcn); el tema lo conecta a la marca y gana al :root de index.css.
+// Y el velo para texto sobre foto: tono oscuro de la marca, texto encima el claro.
+test('theme.css: --primary es la marca y define el velo', () => {
+  const theme = buildThemeFile(designMd('221 83% 53%').replace('dark-cinematic@1', 'soft-organic@1')) ?? '';
+  assert.match(theme, /:root:root \{\n  --primary: var\(--brand-primary\);\n  --primary-foreground: var\(--brand-on-primary\);/);
+  assert.match(theme, /--veil-color: var\(--brand-fg\);/);
+  assert.match(theme, /--on-veil: var\(--brand-bg\);/);
+  const dark = buildThemeFile(designMd('221 83% 53%')) ?? '';
+  assert.match(dark, /--veil-color: var\(--brand-bg\);/);
+});

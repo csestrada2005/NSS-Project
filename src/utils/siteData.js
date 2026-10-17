@@ -296,7 +296,8 @@ export function siteFactIsReal(field: SiteFactField): boolean {
 
 // Sin opacidad: el pendiente se lee con el mismo contraste que el texto de alrededor.
 const pendingStyle: CSSProperties = { borderBottom: '1px dashed currentColor', fontStyle: 'italic' };
-const pendingCtaStyle: CSSProperties = { outline: '1px dashed currentColor', outlineOffset: 3, cursor: 'help' };
+// El aviso va DENTRO del botón (borde del color de su texto): se ve igual sobre fondo claro, oscuro o foto.
+const pendingCtaStyle: CSSProperties = { outline: '1.5px dashed currentColor', outlineOffset: -5, cursor: 'help' };
 const MISSING: Record<'es' | 'en', Record<string, string>> = ${JSON.stringify({
   es: { phone: 'Falta tu teléfono', whatsapp: 'Falta tu WhatsApp', email: 'Falta tu correo', social: 'Falta esta red social' },
   en: { phone: 'Your phone is missing', whatsapp: 'Your WhatsApp is missing', email: 'Your email is missing', social: 'This social account is missing' },

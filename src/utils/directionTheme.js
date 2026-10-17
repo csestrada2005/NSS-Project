@@ -233,6 +233,14 @@ export function buildThemeCss(direction, pairIndex, contrast) {
     `  --on-veil: var(--brand-${TRAITS[id]?.dark ? 'fg' : 'bg'});`,
     `  --veil-strength: ${t.photo.veil ?? 0.62};`,
     '}',
+    // P1 (2026-10-17, Pan de Casa): el Button de la plantilla pinta con los colores
+    // de shadcn (--primary = azul marino por defecto); aquí pasan a ser la marca.
+    // :root:root gana al :root de index.css.
+    ':root:root {',
+    '  --primary: var(--brand-primary);',
+    '  --primary-foreground: var(--brand-on-primary);',
+    '  --ring: var(--brand-primary);',
+    '}',
     '@layer base {',
     '  h1, h2, h3 {',
     '    font-family: var(--font-display);',
