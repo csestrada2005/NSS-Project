@@ -27,6 +27,9 @@ const INPUT = 'w-full bg-muted border border-border rounded px-3 py-2 text-sm te
 
 const digits = (s: string | null | undefined) => String(s ?? '').replace(/\D/g, '');
 
+/** 'hoursDays' va en Horario; 'country' / 'waCode' (el enlace de WhatsApp), en WhatsApp. */
+const sectionOf = (f: string) => (f === 'hoursDays' ? 'hours' : f === 'country' || f === 'waCode' ? 'whatsapp' : f);
+
 const weekdaysEqual = (week: WeekDay[]) =>
   week.slice(1, 5).every((d) => d.closed === week[0].closed && d.open === week[0].open && d.close === week[0].close);
 
@@ -41,7 +44,7 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
   const [draft, setDraft] = useState<SiteData | null>(stored);
   // Los pendientes primero, en el orden de cuando se abrió (no salta mientras se escribe).
   const [order] = useState<Section[]>(() => {
-    const pending = new Set(pendingFields(stored).map((f) => (f === 'hoursDays' ? 'hours' : f === 'waCountry' ? 'whatsapp' : f)));
+    const pending = new Set(pendingFields(stored).map(sectionOf));
     return [...SECTIONS.filter((s) => pending.has(s)), ...SECTIONS.filter((s) => !pending.has(s))];
   });
   const [week, setWeek] = useState<WeekDay[] | null>(() => hoursToWeek(stored?.hours ?? null));
@@ -56,6 +59,9 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [images, setImages] = useState<ProjectAsset[]>([]);
+  // El campo País de la sección WhatsApp no desaparece a media escritura ("M"
+  // aún no es un país): una vez visible, se queda hasta guardar.
+  const [countryShown, setCountryShown] = useState(false);
 
   useEffect(() => {
     if (!projectId) return;
@@ -96,8 +102,10 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
   });
   const composed = compose();
   const pendingList = pendingFields(composed);
-  // 'hoursDays' / 'waCountry' se muestran en su sección (horario / WhatsApp).
-  const pending = new Set(pendingList.map((f) => (f === 'hoursDays' ? 'hours' : f === 'waCountry' ? 'whatsapp' : f)));
+  const pending = new Set(pendingList.map(sectionOf));
+  const countryPending = pendingList.includes('country');
+  const waCodePending = pendingList.includes('waCode');
+  if ((countryPending || waCodePending) && !countryShown) setCountryShown(true);
   const errors: Record<string, string | null> = {
     phone: na('phone') ? null : validateFact('phone', draft.phone),
     whatsapp: na('whatsapp') || sameAsPhone ? null : validateFact('phone', draft.whatsapp),
@@ -114,6 +122,7 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
       await onSave(composed);
       setDraft(composed);
       setDirty(false);
+      setCountryShown(false);
       setStatus('saved');
     } catch (e) {
       setStatus('error');
@@ -194,7 +203,23 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
         <input className={INPUT} inputMode="tel" placeholder="33 1234 5678" disabled={sameAsPhone}
           value={(sameAsPhone ? draft.phone : draft.whatsapp) ?? ''} onChange={(e) => change({ whatsapp: e.target.value })} />
         {errorText('whatsapp')}
-        {pendingList.includes('waCountry') && <p className="mt-1 text-xs text-amber-400">{t('business.waCountryMissing')}</p>}
+        {(countryPending || waCodePending || countryShown) && (
+          // El país con nombre propio (2026-10-17, Samuel): el mismo dato que País en Dirección.
+          <div data-field="wa-country">
+            <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground mt-2 mb-1">
+              {t('business.country')}
+              {countryPending && (
+                <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">{t('business.pending')}</span>
+              )}
+            </label>
+            <input className={INPUT} placeholder={t('business.country')} value={draft.address.country ?? ''}
+              onChange={(e) => change({ address: { ...draft.address, country: e.target.value } })} />
+            {countryPending && <p className="mt-1 text-xs text-amber-400">{t('business.countryMissing')}</p>}
+            {waCodePending && (
+              <p className="mt-1 text-xs text-amber-400">{t('business.waCodeMissing', { country: draft.address.country ?? '' })}</p>
+            )}
+          </div>
+        )}
       </>
     )),
     email: () => section('email', t('business.email'), (
@@ -210,7 +235,7 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
           onChange={(e) => change({ address: { ...draft.address, street: e.target.value } })} />
         <input className={INPUT} placeholder={t('business.city')} value={draft.address.city ?? ''}
           onChange={(e) => change({ address: { ...draft.address, city: e.target.value } })} />
-        <input className={INPUT} placeholder={t('business.country')} value={draft.address.country ?? ''}
+        <input className={`${INPUT} ${countryPending ? 'border-amber-500/60' : ''}`} placeholder={t('business.country')} value={draft.address.country ?? ''}
           onChange={(e) => change({ address: { ...draft.address, country: e.target.value } })} />
       </div>
     )),

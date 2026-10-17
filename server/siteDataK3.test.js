@@ -147,17 +147,18 @@ test('enlace de WhatsApp: código de país desde la dirección, al generar (el n
   assert.equal(whatsappNumber('222 123 4567', 'Narnia'), null);
   assert.equal(whatsappNumber('612 345 678', 'España'), '34612345678');
   const data = { ...base(), whatsapp: '222 123 4567' };
-  assert.ok(pendingFields(data).includes('waCountry'));
+  assert.ok(pendingFields(data).includes('country'));
+  assert.ok(pendingFields({ ...data, address: { street: null, city: null, country: 'Narnia' } }).includes('waCode'));
   assert.match(renderSiteTs(data), /whatsapp: null as string \| null,\n\};/);
   const withCountry = { ...data, address: { street: null, city: null, country: 'México' } };
-  assert.ok(!pendingFields(withCountry).includes('waCountry'));
+  assert.ok(!pendingFields(withCountry).some((f) => f === 'country' || f === 'waCode'));
   assert.match(renderSiteTs(withCountry), /whatsapp: "https:\/\/wa\.me\/522221234567" as string \| null/);
   assert.match(renderSiteTs(withCountry), /whatsapp: "222 123 4567" as string \| null/); // se muestra como lo escribió
-  assert.ok(!pendingFields({ ...data, notApplicable: ['whatsapp'] }).includes('waCountry'));
+  assert.ok(!pendingFields({ ...data, notApplicable: ['whatsapp'] }).includes('country'));
 });
 
 test('SiteFact: WhatsApp sin enlace → texto sin enlace; botón pendiente "Falta tu país…"; horario sin días → [Qué días abres]', () => {
-  assert.match(SITE_FACT_TSX, /noLinkReason=\{s\.whatsapp && !siteLinks\.whatsapp \? 'waCountry' : undefined\}/);
+  assert.match(SITE_FACT_TSX, /noLinkReason=\{s\.whatsapp && !siteLinks\.whatsapp \? \(s\.address\.country \? 'waCode' : 'country'\) : undefined\}/);
   assert.match(SITE_FACT_TSX, /Falta tu país para el enlace de WhatsApp/);
   assert.match(SITE_FACT_TSX, /<Pending field="hoursDays" \/>/);
   assert.match(SITE_FACT_TSX, /"hoursDays":"\[Qué días abres\]"/);

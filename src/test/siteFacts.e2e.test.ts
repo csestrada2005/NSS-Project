@@ -34,7 +34,7 @@ describe('datos del negocio desde el chat (e2e)', () => {
     expect(planCalls()).toHaveLength(0);
     expect(parseSiteData(written.get(SITE_JSON))?.whatsapp).toBe('33 1234 5678');
     expect(written.get('src/data/site.ts')).toContain("whatsapp: \"33 1234 5678\"");
-    expect(result.chatResponse).toBe('Listo: guardé tu WhatsApp: 33 1234 5678. Ya aparece en tu sitio. Aún faltan: teléfono, país para el enlace de WhatsApp, correo, dirección, horario, redes sociales y logo.');
+    expect(result.chatResponse).toBe('Listo: guardé tu WhatsApp: 33 1234 5678. Ya aparece en tu sitio. Aún faltan: teléfono, país, correo, dirección, horario, redes sociales y logo.');
     expect(result.siteSaved).toEqual([{ field: 'whatsapp', value: '33 1234 5678', previous: null, wasNotApplicable: false }]);
     expect(logged('log')).toContain('[Datos] guardado desde el chat: whatsapp');
   }, 15000);

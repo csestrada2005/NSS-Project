@@ -137,12 +137,27 @@ describe('BusinessDataPanel', () => {
     expect((onSave.mock.calls[0][0] as SiteData).hours).toEqual([{ days: 'Lunes a viernes', open: '9:00', close: '18:00' }]);
   });
 
-  it('WhatsApp sin país: avisa que falta el país para el enlace; con país, ya no', async () => {
+  it('WhatsApp sin país: "País" pendiente con nombre propio en la sección de WhatsApp; al llenarlo, desaparece', async () => {
     setForgeLang('es');
     vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
     const { container } = render(<BusinessDataPanel files={files({ whatsapp: '222 123 4567' })} projectId="p" onSave={vi.fn()} />);
-    expect(within(section(container, 'whatsapp')).getByText(/Falta tu país para el enlace de WhatsApp/)).toBeInTheDocument();
-    await userEvent.type(within(section(container, 'address')).getByPlaceholderText('País'), 'México');
+    const country = container.querySelector('[data-field="wa-country"]') as HTMLElement;
+    expect(within(country).getByText('País')).toBeInTheDocument();
+    expect(within(country).getByText('Pendiente')).toBeInTheDocument();
+    expect(within(country).getByText(/Falta tu país: sin él, tu WhatsApp no tiene enlace/)).toBeInTheDocument();
+    // Se escribe completo: el campo no desaparece con "M" (aún no es un país).
+    await userEvent.type(within(country).getByPlaceholderText('País'), 'México');
+    expect(within(country).queryByText('Pendiente')).toBeNull();
+    expect(within(country).queryByText(/Falta tu país|No reconozco/)).toBeNull();
+    expect((within(section(container, 'address')).getByPlaceholderText('País') as HTMLInputElement).value).toBe('México');
+  });
+
+  it('país que no se reconoce → pide el número con +código (no "falta tu país")', () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const { container } = render(<BusinessDataPanel projectId="p" onSave={vi.fn()}
+      files={files({ whatsapp: '0151 2345 6789', address: { street: null, city: null, country: 'Alemania' } })} />);
+    expect(within(section(container, 'whatsapp')).getByText(/No reconozco el país "Alemania"/)).toBeInTheDocument();
     expect(within(section(container, 'whatsapp')).queryByText(/Falta tu país/)).toBeNull();
   });
 });

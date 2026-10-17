@@ -60,6 +60,9 @@ siempre que se pueda.
   campo, dice "también/mismo/igual…" y no trae otro número); enlace de WhatsApp con código de país tomado de la
   dirección, armado al generar site.ts (`siteLinks.whatsapp`), el número se muestra como se escribió; sin país (ni
   "+código") el botón queda pendiente ("Falta tu país para el enlace de WhatsApp").
+  "País" es pendiente con nombre propio (aviso de Publicar: "pendientes: …, país, …" + "Sin tu país, los botones de
+  WhatsApp no tienen enlace"; formulario: campo País en la sección WhatsApp); país escrito pero no reconocido →
+  pendiente "código de país de tu WhatsApp" (+código).
   Mundos K3-1 … K3-8c y STOP en la conversación del 2026-10-17.
 - **Hecho y en main (2026-10-16/17, check Pan de Casa 40f9bd3d):** flecha de scroll detectada por construcción (H1 ✓),
   velo por dirección + BrandPhoto 1.1.0 + MonoLabel 1.2.0 sin opacidad (H2 ✓, hallazgos de contraste 55 → 31), SiteFact

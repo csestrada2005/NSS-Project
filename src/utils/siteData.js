@@ -27,12 +27,12 @@ const PENDING_LABELS = {
   es: {
     name: 'Nombre de tu negocio', phone: 'Tu teléfono', whatsapp: 'Tu WhatsApp', email: 'Tu correo',
     address: 'Tu dirección', hours: 'Tu horario', social: 'Tus redes sociales', logo: 'Tu logo',
-    hoursDays: 'Qué días abres', waCountry: 'Tu país para el enlace de WhatsApp',
+    hoursDays: 'Qué días abres', country: 'Tu país', waCode: 'El código de país de tu WhatsApp',
   },
   en: {
     name: 'Your business name', phone: 'Your phone', whatsapp: 'Your WhatsApp', email: 'Your email',
     address: 'Your address', hours: 'Your hours', social: 'Your social media', logo: 'Your logo',
-    hoursDays: 'Which days you open', waCountry: 'Your country for the WhatsApp link',
+    hoursDays: 'Which days you open', country: 'Your country', waCode: 'Your WhatsApp country code',
   },
 };
 
@@ -246,23 +246,27 @@ export function parseSiteData(json) {
 }
 
 /**
- * Pendientes en orden. Además de los campos: 'waCountry' (hay WhatsApp pero sin
- * país no se puede armar el enlace) y 'hoursDays' (hay hora pero no qué días):
- * son parte de su campo para "No aplica".
+ * Pendientes en orden. Además de los campos: 'hoursDays' (hay hora pero no qué
+ * días) y, cuando el WhatsApp no puede tener enlace, 'country' (falta el país —
+ * pendiente con nombre propio, 2026-10-17 Samuel) o 'waCode' (hay país pero no
+ * se reconoce: hay que escribir el número con +código). Son parte de su campo
+ * para "No aplica".
  */
-const PENDING_ORDER = ['name', 'phone', 'whatsapp', 'waCountry', 'email', 'address', 'hours', 'hoursDays', 'social', 'logo'];
-const PENDING_GROUP = { waCountry: 'whatsapp', hoursDays: 'hours' };
+const PENDING_ORDER = ['name', 'phone', 'whatsapp', 'country', 'waCode', 'email', 'address', 'hours', 'hoursDays', 'social', 'logo'];
+const PENDING_GROUP = { country: 'whatsapp', waCode: 'whatsapp', hoursDays: 'hours' };
 
 /** Datos pendientes (sin los marcados "No aplica"). */
 export function pendingFields(data) {
   if (!data) return [];
   const na = new Set(data.notApplicable ?? []);
   const hasHours = !!data.hours && data.hours.length > 0;
+  const needsCode = !!data.whatsapp && !whatsappNumber(data.whatsapp, data.address?.country);
   const missing = {
     name: !data.name,
     phone: !data.phone,
     whatsapp: !data.whatsapp,
-    waCountry: !!data.whatsapp && !whatsappNumber(data.whatsapp, data.address?.country),
+    country: needsCode && !String(data.address?.country ?? '').trim(),
+    waCode: needsCode && !!String(data.address?.country ?? '').trim(),
     email: !data.email,
     address: !data.address?.street,
     hours: !hasHours,
@@ -373,8 +377,8 @@ const pendingStyle: CSSProperties = { borderBottom: '1px dashed currentColor', f
 // El aviso va DENTRO del botón (borde del color de su texto): se ve igual sobre fondo claro, oscuro o foto.
 const pendingCtaStyle: CSSProperties = { outline: '1.5px dashed currentColor', outlineOffset: -5, cursor: 'help' };
 const MISSING: Record<'es' | 'en', Record<string, string>> = ${JSON.stringify({
-  es: { phone: 'Falta tu teléfono', whatsapp: 'Falta tu WhatsApp', waCountry: 'Falta tu país para el enlace de WhatsApp', email: 'Falta tu correo', social: 'Falta esta red social' },
-  en: { phone: 'Your phone is missing', whatsapp: 'Your WhatsApp is missing', waCountry: 'Your country for the WhatsApp link is missing', email: 'Your email is missing', social: 'This social account is missing' },
+  es: { phone: 'Falta tu teléfono', whatsapp: 'Falta tu WhatsApp', country: 'Falta tu país para el enlace de WhatsApp', waCode: 'Falta el código de país de tu WhatsApp', email: 'Falta tu correo', social: 'Falta esta red social' },
+  en: { phone: 'Your phone is missing', whatsapp: 'Your WhatsApp is missing', country: 'Your country for the WhatsApp link is missing', waCode: 'Your WhatsApp country code is missing', email: 'Your email is missing', social: 'This social account is missing' },
 })};
 
 /** La vista previa de Wyrd (iframe srcdoc) y sus copias de medición; el sitio publicado no. */
@@ -445,7 +449,7 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
       return <ContactLink field="phone" value={s.phone} href={'tel:' + (s.phone ?? '').replace(/[^\\d+]/g, '')} {...link} />;
     case 'whatsapp':
       return <ContactLink field="whatsapp" value={s.whatsapp} href={siteLinks.whatsapp ?? ''}
-        noLinkReason={s.whatsapp && !siteLinks.whatsapp ? 'waCountry' : undefined} external {...link} />;
+        noLinkReason={s.whatsapp && !siteLinks.whatsapp ? (s.address.country ? 'waCode' : 'country') : undefined} external {...link} />;
     case 'email':
       return <ContactLink field="email" value={s.email} href={'mailto:' + (s.email ?? '')} {...link} />;
     case 'city':

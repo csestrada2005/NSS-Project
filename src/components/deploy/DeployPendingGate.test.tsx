@@ -32,6 +32,13 @@ describe('DeployManager — aviso de datos pendientes', () => {
     expect(deploy).toHaveBeenCalledTimes(1);
   });
 
+  it('WhatsApp sin país → "país" aparece por su nombre en el aviso, con por qué importa', async () => {
+    setup(siteDataFiles({ ...buildSiteData({ name: 'Pan de Casa', tagline: 't', lang: 'es' }), whatsapp: '222 123 4567' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    expect(screen.getByText(/pendientes: teléfono, país, correo/)).toBeInTheDocument();
+    expect(screen.getByText('Sin tu país, los botones de WhatsApp no tienen enlace.')).toBeInTheDocument();
+  });
+
   it('proyecto viejo con datos de ejemplo → aviso con Cancelar', async () => {
     const { deploy } = setup(new Map([['src/components/Footer.tsx', '<p>hello@example.com</p>']]));
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));

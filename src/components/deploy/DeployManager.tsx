@@ -252,6 +252,12 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
                     ].filter(Boolean).join(' ')}
               </span>
             </p>
+            {prePublish.kind === 'pending' && prePublish.fields.includes('country') && (
+              <p className="text-xs text-amber-200/80">{t('deploy.countryHint')}</p>
+            )}
+            {prePublish.kind === 'pending' && prePublish.fields.includes('waCode') && (
+              <p className="text-xs text-amber-200/80">{t('deploy.waCodeHint')}</p>
+            )}
             {prePublish.kind === 'pending' && prePublish.fields.length > 0 && (
               <p className="text-xs text-amber-200/80">{t('deploy.pendingHint')}</p>
             )}
