@@ -975,6 +975,7 @@ export const es: Record<ForgeKey, string> = {
   'deploy.draftStory': '«{label}»',
   'deploy.claims': 'Tu sitio afirma cosas que no nos dijiste: {list}. Revísalas antes de publicar.',
   'deploy.reviewDrafts': 'Revisarlos',
+  'deploy.typesUnchecked': 'No pude revisar los tipos de tu código: si algo está mal, aparecerá al publicar.',
   'facts.sameAs': '(el mismo que {source})',
   'facts.copyMissing': 'No guardé nada: aún no tengo {source}. Escríbelo o llénalo en Ajustes → Datos del negocio.',
   'facts.hoursRange': '{open} a {close}',

@@ -141,8 +141,9 @@ test('reglas al pedido sólo con versión fijada; incluyen secciones, prohibidos
 import { KIT_PIECES } from '../src/services/kits/catalog.js';
 test('titular gigante 1.1.0: ODONTOLOGÍA cabe a 360 px; mayúsculas con interlínea .95', () => {
   const piece = KIT_PIECES.find((p) => p.id === 'firma/GiantHeadline');
-  assert.equal(piece.version, '1.1.0');
-  assert.equal(piece.history[0].version, '1.0.0');
+  // 1.2.0 (2026-10-18): + atributos nativos de <h1>; el ajuste de tamaño es el de 1.1.0.
+  assert.equal(piece.version, '1.2.0');
+  assert.deepEqual(piece.history.map((h) => h.version), ['1.1.0', '1.0.0']);
   assert.match(piece.content, /lineHeight: uppercase \? 0\.95 : 0\.85/);
   assert.match(piece.content, /hyphens: 'manual'/);
   // Misma cuenta que la pieza: min(clamp, (100vw - 2.5rem) / (largo × 0.62)).

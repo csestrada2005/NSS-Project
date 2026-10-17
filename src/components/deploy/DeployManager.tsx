@@ -87,6 +87,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
   // K3: aviso de datos pendientes / de ejemplo antes de publicar. Sólo avisa:
   // "Publicar de todas formas" sigue (lo grave de seguridad sí bloquea, aparte).
   const [prePublish, setPrePublish] = useState<PrePublish>(null);
+  const [typesUnchecked, setTypesUnchecked] = useState(false);
   const warnedRef = useRef(false);
   // Última publicación guardada (forge_projects): si existe, el botón es
   // "Actualizar" y la URL publicada se ve desde que se abre la pestaña.
@@ -125,8 +126,12 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
     }
     if (!confirmed && !warnedRef.current) {
       const check = prePublishCheck(filesRef.current ?? new Map());
-      if (check) {
-        setPrePublish(check);
+      // La última generación no pudo revisar los tipos: se avisa (nunca en silencio).
+      let unchecked = false;
+      try { unchecked = sessionStorage.getItem('wyrd_types_unchecked:' + projectId) === '1'; } catch { /* sin almacenamiento */ }
+      if (check || unchecked) {
+        setTypesUnchecked(unchecked);
+        setPrePublish(check ?? { kind: 'pending', fields: [], noContact: false, drafts: [], claims: [] });
         return;
       }
     }
@@ -265,6 +270,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
             {prePublish.kind === 'pending' && prePublish.fields.length > 0 && (
               <p className="text-xs text-amber-200/80">{t('deploy.pendingHint')}</p>
             )}
+            {typesUnchecked && <p>{t('deploy.typesUnchecked')}</p>}
             {prePublish.kind === 'pending' && prePublish.drafts.length > 0 && (
               <p>{tn('deploy.drafts', prePublish.drafts.length, {
                 list: joinList(prePublish.drafts.map((d) => d.kind === 'catalog' && d.items

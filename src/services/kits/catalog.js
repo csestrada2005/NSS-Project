@@ -17,6 +17,7 @@
 
 import { ESCENA_PIECES } from './escena.js';
 import { ESCENA2_PIECES } from './escena2.js';
+import { NATIVE_ROOT } from './nativeProps.js';
 
 const HOOK_REDUCED = [
   "import { useEffect, useState } from 'react';",
@@ -604,6 +605,29 @@ export const KIT_PIECES = [
   ...ESCENA_PIECES,
   ...ESCENA2_PIECES,
 ];
+
+// 2026-10-18 (K3c, Samuel): cada kit acepta los atributos nativos de su
+// elemento raíz (style, id, aria-*…) y los pasa con {...rest}; MonoLabel suma
+// tone="on-veil". La versión anterior queda en la historia (se reconoce y se
+// actualiza en los proyectos que la tienen). Ver nativeProps.js.
+for (const piece of KIT_PIECES) {
+  const up = NATIVE_ROOT[piece.id];
+  if (!up) continue;
+  const [version, content, root] = up;
+  piece.history = [{ version: piece.version, content: piece.content, contract: piece.contract }, ...(piece.history ?? [])];
+  piece.content = typeof content === 'function' ? content(piece.content) : content;
+  piece.version = version;
+  piece.contract = {
+    ...piece.contract,
+    props: `${piece.contract.props}  (+ any native <${root}> attribute: style, id, aria-*, data-*)`,
+  };
+}
+const monoLabel = KIT_PIECES.find((p) => p.id === 'firma/MonoLabel');
+monoLabel.contract = {
+  ...monoLabel.contract,
+  props: `<MonoLabel vertical?={false} brackets?={true} tone?='inherit'|'on-veil' className?>TEXT WITHOUT BRACKETS</MonoLabel>  (+ any native <span> attribute)`,
+  where: `${monoLabel.contract.where} Over a photo with a veil, use tone="on-veil" (never a hand-written color).`,
+};
 
 /**
  * Piezas "firma" que ofrece cada dirección de arte del brief (DESIGN.md).

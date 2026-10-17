@@ -84,6 +84,25 @@ siempre que se pueda.
   otra vez); Publicar lista los borradores. Testimonios / equipo / preguntas sin contenido del usuario: se omiten
   (lint `invented-section` + arreglo sin IA que deja el componente en `return null`).
   Mundos K3b-1 … K3b-7 y STOP en la conversación del 2026-10-18.
+  **Check K3b (305c013a): STOP ×3.** Datos del chat ✓ (cinturón atajó al clasificador), "No aplica" ✓, borradores ✓,
+  preguntas frecuentes omitidas ✓ (pero se pagó su generación). ✗ El lint no vio "Pedir por WhatsApp", "te avisamos
+  cuándo estará listo", "durante 18 horas", "al 70%" (huecos de la lista). ✗ Título del hero invisible (contraste 1:1):
+  BrandPhoto forzaba `relative` y pisaba el `absolute` de la página. ✗ Publicar 422: TS2322, la IA pasó `style` a
+  MonoLabel (el kit no lo aceptaba); llegó a Publicar porque TODAS las generaciones dicen [TYPECHECK_OFF].
+- **K3c — en main, ESPERA CHECK MANUAL (2026-10-18):** nivel 1 con pedidos ("pedir…", "te avisamos cuándo está
+  listo"; entregas respaldan pedidos), cifras generales (N horas, N %; "24 horas" sólo con "24 horas"/"24/7" dichos),
+  años escritos como evidencia; BrandPhoto 1.2.0 respeta la posición; huella de borrador = texto visible (el diseño
+  no deshace "Es correcto"; restaurar una versión trae sus confirmaciones, es lo correcto); el plan descarta
+  preguntas / testimonios / equipo sin contenido ANTES de construir ("No agregué…"); catálogo de ejemplo máx. 4
+  productos (recorte sin IA); la franja dice qué es ("Borrador · Catálogo (4 productos de ejemplo) · «…»").
+  G: TODOS los kits extienden las props nativas de su elemento raíz y pasan {...rest} (style se mezcla);
+  MonoLabel 1.3.0 `tone="on-veil"`; server/kitNativeProps.test.js lo comprueba con TypeScript para cada kit (un kit
+  nuevo sin su uso mínimo rompe la prueba). Tipos no revisados: `[Tipos] NO se pudo revisar…` en consola y "No pude
+  revisar los tipos de tu código" en Publicar.
+- **H — LO SIGUIENTE tras el check de K3c, antes de cualquier otra cosa (Samuel, 2026-10-18):** investigar por qué
+  la revisión de tipos dice `unavailable` en todas las generaciones ([TYPECHECK_OFF] en forge_intent_log) y
+  arreglarla, como bloque propio. Mismo patrón que el carril viejo: una red apagada en silencio; hoy cualquier error
+  de tipos llega hasta Publicar/producción.
 - **Notas del check K3 (2026-10-17, para después):** el búho tapa el inicio del texto de la tarjeta del chat;
   ejemplos grises del formulario parecen datos ya llenos ("222 123 4567") → "Ej.: …"; tutorial: "los bordes
   punteados son datos o botones que aún no funcionan: no se ven al publicar y desaparecen al completar el dato; no es

@@ -69,6 +69,16 @@ describe('DeployManager — aviso de datos pendientes', () => {
     expect(deploy).not.toHaveBeenCalled();
   });
 
+  it('la última generación no pudo revisar los tipos → Publicar lo avisa (nunca en silencio)', async () => {
+    const { deploy } = setup(new Map([['src/App.tsx', 'export default () => null;']]));
+    sessionStorage.setItem('wyrd_types_unchecked:p', '1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    expect(screen.getByText('No pude revisar los tipos de tu código: si algo está mal, aparecerá al publicar.')).toBeInTheDocument();
+    expect(deploy).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Publicar de todas formas' }));
+    expect(deploy).toHaveBeenCalledTimes(1);
+  });
+
   it('sin nada que avisar → publica directo', async () => {
     const { deploy } = setup(new Map([['src/App.tsx', 'export default () => null;']]));
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));

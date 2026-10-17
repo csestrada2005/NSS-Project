@@ -980,6 +980,7 @@ export const en = {
   'deploy.draftStory': '"{label}"',
   'deploy.claims': 'Your site claims things you never told us: {list}. Review them before publishing.',
   'deploy.reviewDrafts': 'Review them',
+  'deploy.typesUnchecked': 'I could not check the types of your code: if something is wrong, it will show up when publishing.',
   'facts.sameAs': '(the same as {source})',
   'facts.copyMissing': 'I saved nothing: I do not have {source} yet. Write it out or fill it in Settings → Business info.',
   'facts.hoursRange': '{open} to {close}',

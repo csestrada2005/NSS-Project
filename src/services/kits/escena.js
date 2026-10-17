@@ -156,9 +156,10 @@ const BRAND_PHOTO_V1_1 = [
 // (theme.css: --veil-color / --veil-strength), para que el contraste no dependa
 // de la foto. El texto encima usa hsl(var(--on-veil)).
 const BRAND_PHOTO = [
-  "import type { ImgHTMLAttributes } from 'react';",
+  "import type { ComponentPropsWithoutRef } from 'react';",
   "",
-  "interface BrandPhotoProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'className'> {",
+  "/** Los atributos nativos de <img> (style, id, aria-*…) van a la foto; className, al contenedor. */",
+  "interface BrandPhotoProps extends Omit<ComponentPropsWithoutRef<'img'>, 'src' | 'alt' | 'className'> {",
   "  src: string;",
   "  /** Obligatorio: qué se ve en la foto. */",
   "  alt: string;",
@@ -188,7 +189,7 @@ const BRAND_PHOTO = [
   " * Foto con el tratamiento de la dirección de arte (filtro y duotono del color",
   " * de marca, definidos en theme.css), srcset, carga diferida y velo opcional.",
   " */",
-  "export function BrandPhoto({ src, alt, className = '', widths = [640, 1200, 1920], loading = 'lazy', veil = 'none', ...rest }: BrandPhotoProps) {",
+  "export function BrandPhoto({ src, alt, className = '', widths = [640, 1200, 1920], loading = 'lazy', veil = 'none', style, ...rest }: BrandPhotoProps) {",
   "  const srcSet = src.includes('images.unsplash.com') ? widths.map((w) => withWidth(src, w) + ' ' + w + 'w').join(', ') : undefined;",
   "  return (",
   "    <span className={(POSITIONED.test(className) ? '' : 'relative ') + 'block overflow-hidden ' + className}>",
@@ -200,8 +201,8 @@ const BRAND_PHOTO = [
   "        loading={loading}",
   "        decoding=\"async\"",
   "        className=\"h-full w-full object-cover\"",
-  "        style={{ filter: 'var(--photo-filter, none)' }}",
   "        {...rest}",
+  "        style={{ filter: 'var(--photo-filter, none)', ...style }}",
   "      />",
   "      <span",
   "        aria-hidden=\"true\"",
@@ -392,7 +393,7 @@ export const ESCENA_PIECES = [
     contract: {
       what: 'EVERY photo of the site: the art direction\'s photo treatment (filter + brand duotone), srcset, lazy loading, and an optional VEIL behind text that sits on the photo.',
       props: "<BrandPhoto src='…' alt='what is in the photo' className='aspect-[4/5] w-full' loading?='eager' veil?='left'|'right'|'bottom'|'top'|'full' />",
-      where: 'Any photo. When text sits ON the photo (a photo hero, a banner), ALWAYS pass veil on the side where the text is, and color that text hsl(var(--on-veil)) (labels included). Use loading="eager" only for the hero.',
+      where: 'Any photo. When text sits ON the photo (a photo hero, a banner), ALWAYS pass veil on the side where the text is, and color that text hsl(var(--on-veil)) — a MonoLabel there takes tone="on-veil". Use loading="eager" only for the hero. To use it as a background, pass the position in className (absolute inset-0 …): the kit keeps it.',
       whenNot: 'Logos and icons (they keep their real colors); screenshots inside DeviceFrame.',
     },
   },

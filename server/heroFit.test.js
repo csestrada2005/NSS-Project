@@ -13,20 +13,22 @@ const CINE = '- **Art direction:** dark-cinematic@1\n- **Digital product:** yes 
 
 test('primera pantalla: la película ajusta cada visual al escenario; teléfonos y marcos se miden contra el alto', () => {
   const ss = piece('escena/ScrollScenes');
-  assert.equal(ss.version, '1.1.0');
+  // 1.2.0 (2026-10-18): + atributos nativos de <section>; FitVisual es de 1.1.0.
+  assert.equal(ss.version, '1.2.0');
   assert.match(ss.content, /function FitVisual/);
   assert.match(ss.content, /<FitVisual>\{visualOf\(s, on \? local/);
   assert.match(ss.content, /maxHeight: '55svh' \}\}><FitVisual>\{visualOf\(s, 1\)\}/);
   assert.match(ss.content, /Math\.min\(1, b\.clientHeight \/ h, b\.clientWidth \/ w\)/, 'sólo encoge, nunca agranda');
-  assert.equal(ss.history[0].version, '1.0.0');
-  assert.doesNotMatch(ss.history[0].content, /FitVisual/);
+  const v10 = ss.history.find((h) => h.version === '1.0.0');
+  assert.ok(v10);
+  assert.doesNotMatch(v10.content, /FitVisual/);
 
   assert.match(piece('escena/ProductIllustration').content, /calc\(55svh \* 9 \/ 19\)/);
   assert.doesNotMatch(piece('escena/ProductIllustration').contract.props, /\d'/, 'el ejemplo del contrato ya no enseña "Nivel 2"');
   const df = piece('escena/DeviceFrame');
   assert.equal((df.content.match(/calc\(55svh/g) ?? []).length, 4);
   for (const id of ['escena/ScrollScenes', 'escena/ProductIllustration', 'escena/DeviceFrame']) {
-    assert.equal(piece(id).history.length, 1, `${id}: los proyectos con 1.0.0 siguen reconociendo su versión`);
+    assert.ok(piece(id).history.some((h) => h.version === '1.0.0'), `${id}: los proyectos con 1.0.0 siguen reconociendo su versión`);
   }
 });
 

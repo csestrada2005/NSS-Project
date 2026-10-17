@@ -18,7 +18,7 @@ test('sólo se copia lo que el código importa, con sus dependencias en cadena',
   assert.ok(!r.files.has('src/kits/firma/Intro.tsx'));
   const m = readKitManifest(r.files, KIT_MANIFEST_PATH);
   assert.equal(m.pieces['firma/Grain'].status, 'installed');
-  assert.equal(m.pieces['firma/Grain'].version, '1.0.0');
+  assert.equal(m.pieces['firma/Grain'].version, piece('firma/Grain').version);
 });
 
 test('imports relativos, dinámicos y de sólo tipos también cuentan', () => {
@@ -88,7 +88,7 @@ test('contratos: opcionales; instalada → su versión; personalizada → el arc
   const offered = [piece('firma/Grain'), piece('firma/Intro'), piece('firma/MonoLabel')];
   const fresh = buildKitContractsNote(offered, new Map(), KIT_MANIFEST_PATH, KIT_PIECES);
   assert.match(fresh, /OPTIONAL: use only the ones the brief and the request justify/);
-  assert.match(fresh, /import \{ Intro \} from '@\/kits\/firma\/Intro' \(v1\.0\.0\)/);
+  assert.match(fresh, /import \{ Intro \} from '@\/kits\/firma\/Intro' \(v1\.1\.0\)/);
   assert.match(fresh, /Do NOT use: Local businesses/);
 
   const custom = 'export function Grain() { return null } // mío';

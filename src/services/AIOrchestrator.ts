@@ -219,6 +219,11 @@ export interface OrchestratorResult {
   /** Sufijo ' [TYPE_ERRORS:n]' / ' [TYPECHECK_OFF]' para forge_intent_log (simple lane). */
   typeCheckMark?: string;
   /**
+   * Segunda puerta (tipos): 'unavailable' = no se pudo revisar. Nunca en
+   * silencio (2026-10-18, Samuel): consola + aviso en Publicar.
+   */
+  typeCheck?: 'clean' | 'errors' | 'unavailable';
+  /**
    * K3 (2026-10-17): datos del negocio que Wyrd guardó en site.json desde ESTE
    * mensaje (verificados contra él), con su valor anterior para "Deshacer".
    */
@@ -649,6 +654,17 @@ async function trackAICall(projectId: string): Promise<void> {
 // ---------------------------------------------------------------------------
 // AIOrchestrator — wires all 5 layers + legacy plan/step commands
 // ---------------------------------------------------------------------------
+
+/**
+ * La revisión de tipos NO puede estar apagada en silencio (2026-10-18, Samuel:
+ * todas las generaciones decían [TYPECHECK_OFF] y nadie lo vio hasta que
+ * Publicar falló). Línea visible en consola; Publicar avisa aparte.
+ */
+function warnIfTypesUnchecked(status: string | undefined) {
+  if (status === 'unavailable') {
+    console.warn('[Tipos] NO se pudo revisar los tipos de este cambio: un error de tipos llegaría hasta Publicar.');
+  }
+}
 
 /** Las piezas que el clasificador propuso (para la consola: cuáles rechazó el candado). */
 function proposedFactKeys(raw: Record<string, unknown> | null | undefined): string[] {
@@ -2586,6 +2602,7 @@ export class AIOrchestrator {
     const danglingMark = danglingRefsTelemetry(verifyResult.danglingRefs ?? []);
     // Bucket 6 — segunda puerta: ¿quedaron errores de tipos (no publicable)?
     const typeCheckMark = typeCheckTelemetry(verifyResult.typeCheck, verifyResult.typeErrors?.length ?? 0);
+    warnIfTypesUnchecked(verifyResult.typeCheck);
 
     // Contrato código ↔ base (2026-10-13, Fisio Norte): columnas o tablas que
     // el código de ESTE pedido usa y las migraciones no crean → un intento de
@@ -3337,6 +3354,7 @@ export class AIOrchestrator {
           rlsFixPrompt(rlsVerdict.findings, getForgeLang()),
         ].filter(Boolean).join('\n\n') || undefined),
         typeErrors: verifyResult.typeErrors ?? [],
+        typeCheck: verifyResult.typeCheck,
         offer: infraOffer({ holdDatabase, suggestion: isInitialBuild ? intent.infraSuggestion : null, allowed: infraVerdict.allowed, lang: getForgeLang() }),
       };
     } else {
@@ -3678,6 +3696,7 @@ export class AIOrchestrator {
               .map((p) => ({ path: p, content: verifyResult.files.get(p) }))
           ).findings
         );
+        warnIfTypesUnchecked(verifyResult.typeCheck);
         return {
           modifiedFiles: diffPaths,
           outcome: 'success',
@@ -3690,6 +3709,7 @@ export class AIOrchestrator {
           clientSecretMark,
           typeErrors: verifyResult.typeErrors ?? [],
           typeCheckMark: typeCheckTelemetry(verifyResult.typeCheck, verifyResult.typeErrors?.length ?? 0),
+          typeCheck: verifyResult.typeCheck,
         };
       }
 
