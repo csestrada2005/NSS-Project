@@ -54,7 +54,7 @@ export function siteDataFiles(data: SiteData): Map<string, string>;
 // K3 (2026-10-17)
 export type ChatFactKey = 'phone' | 'whatsapp' | 'email' | 'street' | 'city' | 'country' | 'hours'
   | 'instagram' | 'facebook' | 'tiktok' | 'x' | 'linkedin' | 'youtube';
-export interface ChatFact { field: ChatFactKey; value: string | SiteHours[] }
+export interface ChatFact { field: ChatFactKey; value: string | SiteHours[]; copiedFrom?: 'phone' | 'whatsapp' }
 export interface SavedFact extends ChatFact { previous: string | SiteHours[] | null; wasNotApplicable: boolean }
 export interface WeekDay { closed: boolean; open: string; close: string }
 export type PrePublish =
@@ -69,7 +69,9 @@ export function noContactLeft(data: SiteData | null): boolean;
 export function validateFact(kind: 'phone' | 'email' | 'social', value: string | null | undefined): 'phone' | 'email' | 'social' | null;
 export function cleanSiteData(data: SiteData): SiteData;
 export function siteDataChanges(before: SiteData | null, after: SiteData): { filled: string[]; notApplicable: string[] };
-export function verifiedChatFacts(message: string, raw: unknown): ChatFact[];
+export function verifiedChatFacts(message: string, raw: unknown, current?: SiteData | null): ChatFact[];
+export function missingCopySources(message: string, raw: unknown, current: SiteData | null): string[];
+export function whatsappNumber(raw: string | null | undefined, country: string | null | undefined): string | null;
 export function applyFacts(data: SiteData, facts: ChatFact[]): { data: SiteData; saved: SavedFact[] };
 export function undoFacts(data: SiteData, saved: SavedFact[]): { data: SiteData; restored: string[]; skipped: string[] };
 export function weekdayNames(lang: string): string[];

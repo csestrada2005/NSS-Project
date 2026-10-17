@@ -41,10 +41,10 @@ import {
 } from '../utils/planGuard.js';
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
 import {
-  withSiteData, parseSiteData, verifiedChatFacts, applyFacts, siteDataFiles, pendingFields,
+  withSiteData, parseSiteData, verifiedChatFacts, missingCopySources, applyFacts, siteDataFiles, pendingFields,
   SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, type SavedFact,
 } from '../utils/siteData.js';
-import { savedFactsReply } from '../utils/siteFactsText';
+import { savedFactsReply, copyMissingReply } from '../utils/siteFactsText';
 import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
 import { planNeedsDatabase } from '../utils/planDatabase.js';
@@ -648,7 +648,8 @@ async function trackAICall(projectId: string): Promise<void> {
 /** Las piezas que el clasificador propuso (para la consola: cuáles rechazó el candado). */
 function proposedFactKeys(raw: Record<string, unknown> | null | undefined): string[] {
   if (!raw) return [];
-  const has = (v: unknown) => (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0);
+  const has = (v: unknown) => (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0) ||
+    (!!v && typeof v === 'object' && 'same_as' in v);
   const social = raw.social && typeof raw.social === 'object' ? (raw.social as Record<string, unknown>) : {};
   return CHAT_FACT_KEYS.filter((k) => ((SOCIAL_NETWORKS as string[]).includes(k) ? has(social[k]) : has(raw[k])));
 }
@@ -1668,7 +1669,8 @@ export class AIOrchestrator {
     // guardan antes de cualquier generación, que así ya los ve.
     const siteData = parseSiteData(files.get(SITE_JSON));
     if (siteData && (intent.siteFacts || intent.factsOnly) && !chatOnly) {
-      const facts = verifiedChatFacts(input, intent.siteFacts);
+      const facts = verifiedChatFacts(input, intent.siteFacts, siteData);
+      const missingSources = missingCopySources(input, intent.siteFacts, siteData);
       const proposed = proposedFactKeys(intent.siteFacts);
       const rejected = proposed.filter((k) => !facts.some((f) => f.field === k));
       if (rejected.length > 0) {
@@ -1683,13 +1685,16 @@ export class AIOrchestrator {
           this.notifyFileUpdate(path, content);
         }
         this.siteSaved = saved;
-        console.log('[Datos] guardado desde el chat: ' + saved.map((s) => s.field).join(', '));
+        console.log('[Datos] guardado desde el chat: ' +
+          saved.map((s) => (s.copiedFrom ? `${s.field} (copia de ${s.copiedFrom})` : s.field)).join(', '));
       }
       if (intent.factsOnly) {
         // Sólo datos: nada que construir. Cuesta sólo el clasificador.
         const reply = saved.length > 0
           ? savedFactsReply(saved, pendingFields(nextData))
-          : facts.length > 0 ? tr('facts.alreadySaved') : tr('facts.notFound');
+          : facts.length > 0 ? tr('facts.alreadySaved')
+          : missingSources.length > 0 ? copyMissingReply(missingSources[0])
+          : tr('facts.notFound');
         if (projectId) {
           await this.logIntent({
             projectId,

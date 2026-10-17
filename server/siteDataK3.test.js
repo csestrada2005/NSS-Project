@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildSiteData, factsStatedIn, verifiedChatFacts, applyFacts, undoFacts, validateFact, cleanSiteData,
   noContactLeft, hoursToWeek, weekToHours, exampleValuesIn, prePublishCheck, siteDataFiles, siteDataChanges,
-  SITE_JSON,
+  SITE_JSON, SITE_FACT_TSX, whatsappNumber, pendingFields, renderSiteTs, missingCopySources,
 } from '../src/utils/siteData.js';
 
 // K3 (2026-10-17): llenar los pendientes. La IA a lo más PROPONE un dato del
@@ -134,4 +134,64 @@ test('K3-5: con site.json, el aviso de Publicar lista los pendientes; sin pendie
   const sinContacto = cleanSiteData({ ...full, notApplicable: ['phone', 'whatsapp', 'email', 'address', 'social', 'logo'] });
   assert.deepEqual(prePublishCheck(siteDataFiles(sinContacto)), { kind: 'pending', fields: [], noContact: true });
   assert.ok(files.has(SITE_JSON));
+});
+
+// --- 2026-10-17 (Samuel): horario sin días, copia teléfono → WhatsApp, enlace con país
+
+test('enlace de WhatsApp: código de país desde la dirección, al generar (el número se guarda como se escribió)', () => {
+  assert.equal(whatsappNumber('222 123 4567', 'México'), '522221234567');
+  assert.equal(whatsappNumber('222 123 4567', 'Mexico'), '522221234567');
+  assert.equal(whatsappNumber('52 222 123 4567', 'México'), '522221234567');
+  assert.equal(whatsappNumber('+52 1 222 123 4567', null), '5212221234567'); // con "+": tal cual
+  assert.equal(whatsappNumber('222 123 4567', null), null); // sin país → sin enlace
+  assert.equal(whatsappNumber('222 123 4567', 'Narnia'), null);
+  assert.equal(whatsappNumber('612 345 678', 'España'), '34612345678');
+  const data = { ...base(), whatsapp: '222 123 4567' };
+  assert.ok(pendingFields(data).includes('waCountry'));
+  assert.match(renderSiteTs(data), /whatsapp: null as string \| null,\n\};/);
+  const withCountry = { ...data, address: { street: null, city: null, country: 'México' } };
+  assert.ok(!pendingFields(withCountry).includes('waCountry'));
+  assert.match(renderSiteTs(withCountry), /whatsapp: "https:\/\/wa\.me\/522221234567" as string \| null/);
+  assert.match(renderSiteTs(withCountry), /whatsapp: "222 123 4567" as string \| null/); // se muestra como lo escribió
+  assert.ok(!pendingFields({ ...data, notApplicable: ['whatsapp'] }).includes('waCountry'));
+});
+
+test('SiteFact: WhatsApp sin enlace → texto sin enlace; botón pendiente "Falta tu país…"; horario sin días → [Qué días abres]', () => {
+  assert.match(SITE_FACT_TSX, /noLinkReason=\{s\.whatsapp && !siteLinks\.whatsapp \? 'waCountry' : undefined\}/);
+  assert.match(SITE_FACT_TSX, /Falta tu país para el enlace de WhatsApp/);
+  assert.match(SITE_FACT_TSX, /<Pending field="hoursDays" \/>/);
+  assert.match(SITE_FACT_TSX, /"hoursDays":"\[Qué días abres\]"/);
+  assert.doesNotMatch(SITE_FACT_TSX, /wa\.me\/' \+/); // el enlace ya no se arma aquí
+});
+
+test('horario sin días: la hora se guarda, los días quedan pendientes ("qué días abres")', () => {
+  const facts = verifiedChatFacts('abrimos de 9 a 6', { hours: [{ days: 'Lunes a sábado', open: '9:00', close: '18:00' }] });
+  const { data } = applyFacts(base(), facts);
+  assert.deepEqual(data.hours, [{ days: '', open: '9:00', close: '18:00' }]);
+  const pending = pendingFields(data);
+  assert.ok(pending.includes('hoursDays') && !pending.includes('hours'));
+  assert.ok(!pendingFields({ ...data, notApplicable: ['hours'] }).includes('hoursDays'));
+  // En el formulario: las horas puestas y todos los días cerrados; sin días abiertos no hay horario.
+  const week = hoursToWeek(data.hours);
+  assert.ok(week.every((d) => d.closed && d.open === '09:00' && d.close === '18:00'));
+  assert.equal(weekToHours(week, 'es'), null);
+});
+
+test('K3-8: "también es mi WhatsApp" copia el teléfono guardado (con de dónde salió)', () => {
+  const current = { ...base(), phone: '222 123 4567' };
+  const facts = verifiedChatFacts('también es mi WhatsApp', { whatsapp: { same_as: 'phone' } }, current);
+  assert.deepEqual(facts, [{ field: 'whatsapp', value: '222 123 4567', copiedFrom: 'phone' }]);
+  const { saved } = applyFacts(current, facts);
+  assert.deepEqual(saved, [{ field: 'whatsapp', value: '222 123 4567', previous: null, wasNotApplicable: false, copiedFrom: 'phone' }]);
+});
+
+test('K3-8b/8c: sin teléfono guardado no copia (y lo dice); sin nombrar el campo, sin "también/mismo" o con otro número, no copia', () => {
+  const copy = { whatsapp: { same_as: 'phone' } };
+  assert.deepEqual(verifiedChatFacts('también es mi WhatsApp', copy, base()), []);
+  assert.deepEqual(missingCopySources('también es mi WhatsApp', copy, base()), ['phone']);
+  const current = { ...base(), phone: '222 123 4567' };
+  assert.deepEqual(verifiedChatFacts('mi WhatsApp es otro', copy, current), []);
+  assert.deepEqual(verifiedChatFacts('también es el mismo', copy, current), []); // no nombra WhatsApp
+  assert.deepEqual(verifiedChatFacts('también es mi WhatsApp: 33 1234 5678', copy, current), []); // trae su número: camino normal
+  assert.deepEqual(verifiedChatFacts('también es mi WhatsApp', { whatsapp: { same_as: 'email' } }, current), []); // par no permitido
 });

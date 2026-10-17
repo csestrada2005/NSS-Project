@@ -53,7 +53,14 @@ siempre que se pueda.
   esta cola: la corrección "no, es 222 765 4321" trae el número en el mismo mensaje); Wyrd escribe site.json y la
   respuesta dice qué y dónde ("Guardé tu teléfono: …") con Deshacer (no pisa lo cambiado después). Sólo datos →
   sin generación. De paso: el candado de horario acepta "de 9 a 6" y ya no guarda días que el mensaje no nombra.
-  Mundos K3-1, K3-1b, K3-2 … K3-6 y STOP en la conversación del 2026-10-17.
+  Ajustes de Samuel (mismo bloque, antes del check): hora sin días → se guarda la hora y "qué días abres" queda
+  pendiente (`[Qué días abres] 9:00–18:00`, aviso de Publicar, formulario con las horas puestas y los días cerrados;
+  sin ningún día abierto NO se guarda "cerrado todos los días": sigue pendiente); confirmación explícita ("9:00 a
+  18:00"); "también es mi WhatsApp" copia el teléfono YA guardado (sólo teléfono ↔ WhatsApp; el mensaje nombra el
+  campo, dice "también/mismo/igual…" y no trae otro número); enlace de WhatsApp con código de país tomado de la
+  dirección, armado al generar site.ts (`siteLinks.whatsapp`), el número se muestra como se escribió; sin país (ni
+  "+código") el botón queda pendiente ("Falta tu país para el enlace de WhatsApp").
+  Mundos K3-1 … K3-8c y STOP en la conversación del 2026-10-17.
 - **Hecho y en main (2026-10-16/17, check Pan de Casa 40f9bd3d):** flecha de scroll detectada por construcción (H1 ✓),
   velo por dirección + BrandPhoto 1.1.0 + MonoLabel 1.2.0 sin opacidad (H2 ✓, hallazgos de contraste 55 → 31), SiteFact
   variant="button" con dato pendiente: vista previa con borde punteado (ahora DENTRO del botón), publicado oculto (H4 sin

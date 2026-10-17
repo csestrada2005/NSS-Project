@@ -13,16 +13,36 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(', ')}${and}${items[items.length - 1]}`;
 }
 
+/**
+ * El horario como se interpretó, explícito: "lunes a viernes, 9:00 a 18:00";
+ * sin días: "9:00 a 18:00 (falta qué días abres)" (2026-10-17, Samuel).
+ */
+function formatHours(rows: SiteHours[]): string {
+  const es = getForgeLang() !== 'en';
+  return rows.map((h) => {
+    const range = t('facts.hoursRange', { open: h.open, close: h.close });
+    if (!h.days) return `${range} ${t('facts.hoursNoDays')}`;
+    const days = es ? h.days.charAt(0).toLowerCase() + h.days.slice(1) : h.days;
+    return `${days}, ${range}`;
+  }).join('; ');
+}
+
 function formatValue(value: SavedFact['value'] | null): string {
-  if (Array.isArray(value)) {
-    return (value as SiteHours[]).map((h) => `${h.days ? `${h.days} ` : ''}${h.open}–${h.close}`).join('; ');
-  }
+  if (Array.isArray(value)) return formatHours(value as SiteHours[]);
   return String(value ?? '');
 }
 
-/** "tu teléfono: 222 123 4567 y tu horario: 9–18". */
+/** "tu teléfono: 222 123 4567 y tu WhatsApp: 222 123 4567 (el mismo que tu teléfono)". */
 export function savedFactsList(saved: SavedFact[]): string {
-  return joinList(saved.map((s) => `${t(`facts.your.${s.field}` as ForgeKey)}: ${formatValue(s.value)}`));
+  return joinList(saved.map((s) => {
+    const item = `${t(`facts.your.${s.field}` as ForgeKey)}: ${formatValue(s.value)}`;
+    return s.copiedFrom ? `${item} ${t('facts.sameAs', { source: t(`facts.your.${s.copiedFrom}` as ForgeKey) })}` : item;
+  }));
+}
+
+/** "No guardé nada: aún no tengo tu teléfono…" (copia pedida sin el dato de origen). */
+export function copyMissingReply(source: string): string {
+  return t('facts.copyMissing', { source: t(`facts.your.${source}` as ForgeKey) });
 }
 
 /** "teléfono, correo y redes" — los pendientes de site.json, por nombre. */

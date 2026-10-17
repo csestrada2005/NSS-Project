@@ -41,7 +41,7 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
   const [draft, setDraft] = useState<SiteData | null>(stored);
   // Los pendientes primero, en el orden de cuando se abrió (no salta mientras se escribe).
   const [order] = useState<Section[]>(() => {
-    const pending = new Set(pendingFields(stored));
+    const pending = new Set(pendingFields(stored).map((f) => (f === 'hoursDays' ? 'hours' : f === 'waCountry' ? 'whatsapp' : f)));
     return [...SECTIONS.filter((s) => pending.has(s)), ...SECTIONS.filter((s) => !pending.has(s))];
   });
   const [week, setWeek] = useState<WeekDay[] | null>(() => hoursToWeek(stored?.hours ?? null));
@@ -85,13 +85,19 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
     change({ notApplicable: na(field) ? draft.notApplicable.filter((f) => f !== field) : [...draft.notApplicable, field] });
 
   const effectiveWeek = (w: WeekDay[]) => (sameWeekdays ? w.map((d, i) => (i >= 1 && i <= 4 ? { ...w[0] } : d)) : w);
+  // Sin ningún día abierto NO se guarda "cerrado todos los días" (sería falso):
+  // el horario se queda como estaba, pendiente (2026-10-17, Samuel).
+  const editedHours = hoursTouched && week ? weekToHours(effectiveWeek(week), lang) : null;
+  const noOpenDay = hoursTouched && !!week && !editedHours && !na('hours');
   const compose = (): SiteData => cleanSiteData({
     ...draft,
     whatsapp: sameAsPhone ? draft.phone : draft.whatsapp,
-    hours: hoursTouched && week ? weekToHours(effectiveWeek(week), lang) : draft.hours,
+    hours: editedHours ?? draft.hours,
   });
   const composed = compose();
-  const pending = new Set(pendingFields(composed));
+  const pendingList = pendingFields(composed);
+  // 'hoursDays' / 'waCountry' se muestran en su sección (horario / WhatsApp).
+  const pending = new Set(pendingList.map((f) => (f === 'hoursDays' ? 'hours' : f === 'waCountry' ? 'whatsapp' : f)));
   const errors: Record<string, string | null> = {
     phone: na('phone') ? null : validateFact('phone', draft.phone),
     whatsapp: na('whatsapp') || sameAsPhone ? null : validateFact('phone', draft.whatsapp),
@@ -188,6 +194,7 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
         <input className={INPUT} inputMode="tel" placeholder="33 1234 5678" disabled={sameAsPhone}
           value={(sameAsPhone ? draft.phone : draft.whatsapp) ?? ''} onChange={(e) => change({ whatsapp: e.target.value })} />
         {errorText('whatsapp')}
+        {pendingList.includes('waCountry') && <p className="mt-1 text-xs text-amber-400">{t('business.waCountryMissing')}</p>}
       </>
     )),
     email: () => section('email', t('business.email'), (
@@ -209,6 +216,8 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
     )),
     hours: () => section('hours', t('business.hours'), (
       <>
+        {pendingList.includes('hoursDays') && !noOpenDay && <p className="text-xs text-amber-400">{t('business.missingDays')}</p>}
+        {noOpenDay && <p className="text-xs text-amber-400">{t('business.noOpenDay')}</p>}
         {!week && !hoursTouched && draft.hours && (
           <p className="text-xs text-muted-foreground">
             {t('business.hoursCurrent', { hours: draft.hours.map((h) => `${h.days ? `${h.days} ` : ''}${h.open}–${h.close}`).join('; ') })}

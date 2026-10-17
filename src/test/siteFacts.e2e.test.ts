@@ -34,7 +34,7 @@ describe('datos del negocio desde el chat (e2e)', () => {
     expect(planCalls()).toHaveLength(0);
     expect(parseSiteData(written.get(SITE_JSON))?.whatsapp).toBe('33 1234 5678');
     expect(written.get('src/data/site.ts')).toContain("whatsapp: \"33 1234 5678\"");
-    expect(result.chatResponse).toBe('Listo: guardé tu WhatsApp: 33 1234 5678. Ya aparece en tu sitio. Aún faltan: teléfono, correo, dirección, horario, redes sociales y logo.');
+    expect(result.chatResponse).toBe('Listo: guardé tu WhatsApp: 33 1234 5678. Ya aparece en tu sitio. Aún faltan: teléfono, país para el enlace de WhatsApp, correo, dirección, horario, redes sociales y logo.');
     expect(result.siteSaved).toEqual([{ field: 'whatsapp', value: '33 1234 5678', previous: null, wasNotApplicable: false }]);
     expect(logged('log')).toContain('[Datos] guardado desde el chat: whatsapp');
   }, 15000);
@@ -62,5 +62,29 @@ describe('datos del negocio desde el chat (e2e)', () => {
     const result = await AIOrchestrator.parseUserCommand('mi teléfono es 222 123 4567', new Map(), null, 'k3-test');
     expect(written.has(SITE_JSON)).toBe(false);
     expect(result.siteSaved).toBeUndefined();
+  }, 15000);
+
+  it('K3-7: "abrimos de 9 a 6" → la confirmación dice cómo se interpretó y que faltan los días', async () => {
+    control.classifierExtra = { facts: { hours: [{ days: 'Lunes a sábado', open: '9:00', close: '18:00' }] }, facts_only: true };
+    const result = await AIOrchestrator.parseUserCommand('abrimos de 9 a 6', project(), null, 'k3-test');
+    expect(parseSiteData(written.get(SITE_JSON))?.hours).toEqual([{ days: '', open: '9:00', close: '18:00' }]);
+    expect(result.chatResponse).toContain('guardé tu horario: 9:00 a 18:00 (falta qué días abres).');
+  }, 15000);
+
+  it('K3-8: "también es mi WhatsApp" con el teléfono guardado → copia, dice de dónde salió', async () => {
+    control.classifierExtra = { facts: { whatsapp: { same_as: 'phone' } }, facts_only: true };
+    const files = siteDataFiles({ ...buildSiteData({ name: 'Pan de Casa', tagline: 't', lang: 'es' }), phone: '222 123 4567' });
+    const result = await AIOrchestrator.parseUserCommand('también es mi WhatsApp', files, null, 'k3-test');
+    expect(parseSiteData(written.get(SITE_JSON))?.whatsapp).toBe('222 123 4567');
+    expect(result.chatResponse).toContain('guardé tu WhatsApp: 222 123 4567 (el mismo que tu teléfono).');
+    expect(logged('log')).toContain('[Datos] guardado desde el chat: whatsapp (copia de phone)');
+    expect(planCalls()).toHaveLength(0);
+  }, 15000);
+
+  it('K3-8b: sin teléfono guardado → "aún no tengo tu teléfono", nada se escribe', async () => {
+    control.classifierExtra = { facts: { whatsapp: { same_as: 'phone' } }, facts_only: true };
+    const result = await AIOrchestrator.parseUserCommand('también es mi WhatsApp', project(), null, 'k3-test');
+    expect(written.size).toBe(0);
+    expect(result.chatResponse).toMatch(/^No guardé nada: aún no tengo tu teléfono/);
   }, 15000);
 });

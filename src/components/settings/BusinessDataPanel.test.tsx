@@ -108,4 +108,41 @@ describe('BusinessDataPanel', () => {
     render(<BusinessDataPanel files={new Map()} projectId="p" />);
     expect(screen.getByText(/es de antes de "Datos del negocio"/)).toBeInTheDocument();
   });
+
+  it('horario con hora y sin días: "Falta: qué días abres"; guardar sin marcar ningún día lo deja pendiente', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files({ hours: [{ days: '', open: '9:00', close: '18:00' }] })} projectId="p" onSave={onSave} />);
+    const hours = section(container, 'hours');
+    expect(within(hours).getByText(/Falta: qué días abres/)).toBeInTheDocument();
+    const [weekdays] = within(hours).getAllByRole('checkbox', { name: 'Cerrado' });
+    expect(weekdays).toBeChecked(); // horas puestas, días cerrados: el dueño marca los que abre
+    await userEvent.click(weekdays);
+    await userEvent.click(weekdays); // vuelve a cerrar: ningún día abierto
+    expect(within(hours).getByText(/Marca al menos un día abierto/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((onSave.mock.calls[0][0] as SiteData).hours).toEqual([{ days: '', open: '9:00', close: '18:00' }]);
+  });
+
+  it('K3-7b: marcar lunes a viernes quita el pendiente y guarda "Lunes a viernes 9:00–18:00"', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files({ hours: [{ days: '', open: '9:00', close: '18:00' }] })} projectId="p" onSave={onSave} />);
+    const hours = section(container, 'hours');
+    await userEvent.click(within(hours).getAllByRole('checkbox', { name: 'Cerrado' })[0]);
+    expect(within(hours).queryByText(/Falta: qué días abres/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((onSave.mock.calls[0][0] as SiteData).hours).toEqual([{ days: 'Lunes a viernes', open: '9:00', close: '18:00' }]);
+  });
+
+  it('WhatsApp sin país: avisa que falta el país para el enlace; con país, ya no', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const { container } = render(<BusinessDataPanel files={files({ whatsapp: '222 123 4567' })} projectId="p" onSave={vi.fn()} />);
+    expect(within(section(container, 'whatsapp')).getByText(/Falta tu país para el enlace de WhatsApp/)).toBeInTheDocument();
+    await userEvent.type(within(section(container, 'address')).getByPlaceholderText('País'), 'México');
+    expect(within(section(container, 'whatsapp')).queryByText(/Falta tu país/)).toBeNull();
+  });
 });

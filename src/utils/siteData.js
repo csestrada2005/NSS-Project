@@ -27,10 +27,12 @@ const PENDING_LABELS = {
   es: {
     name: 'Nombre de tu negocio', phone: 'Tu teléfono', whatsapp: 'Tu WhatsApp', email: 'Tu correo',
     address: 'Tu dirección', hours: 'Tu horario', social: 'Tus redes sociales', logo: 'Tu logo',
+    hoursDays: 'Qué días abres', waCountry: 'Tu país para el enlace de WhatsApp',
   },
   en: {
     name: 'Your business name', phone: 'Your phone', whatsapp: 'Your WhatsApp', email: 'Your email',
     address: 'Your address', hours: 'Your hours', social: 'Your social media', logo: 'Your logo',
+    hoursDays: 'Which days you open', waCountry: 'Your country for the WhatsApp link',
   },
 };
 
@@ -177,6 +179,39 @@ export function droppedFacts(raw, kept) {
 }
 
 // ---------------------------------------------------------------------------
+// Enlace de WhatsApp (2026-10-17, Samuel): wa.me necesita el código de país.
+// Se normaliza al GENERAR el enlace (site.ts), no al guardar: el número se sigue
+// mostrando como el usuario lo escribió. Sin país (y sin "+código") → no hay
+// enlace: el botón cuenta como pendiente, nunca un enlace roto.
+// ---------------------------------------------------------------------------
+
+/** País (como lo escriba el usuario, sin acentos) → [código, dígitos del número nacional]. */
+const COUNTRY_DIAL = {
+  mexico: ['52', 10], mx: ['52', 10],
+  'estados unidos': ['1', 10], eeuu: ['1', 10], 'ee uu': ['1', 10], usa: ['1', 10], us: ['1', 10], 'united states': ['1', 10],
+  canada: ['1', 10], 'puerto rico': ['1', 10], 'republica dominicana': ['1', 10], 'dominican republic': ['1', 10],
+  espana: ['34', 9], spain: ['34', 9], argentina: ['54', 10], colombia: ['57', 10], chile: ['56', 9], peru: ['51', 9],
+  ecuador: ['593', 9], venezuela: ['58', 10], uruguay: ['598', 8], paraguay: ['595', 9], bolivia: ['591', 8],
+  guatemala: ['502', 8], 'el salvador': ['503', 8], honduras: ['504', 8], nicaragua: ['505', 8], 'costa rica': ['506', 8],
+  panama: ['507', 8], cuba: ['53', 8],
+};
+
+/** Los dígitos para wa.me (con código de país), o null si no se puede saber. */
+export function whatsappNumber(raw, country) {
+  const text = String(raw ?? '').trim();
+  const d = onlyDigits(text);
+  if (d.length < 7) return null;
+  if (text.startsWith('+')) return d;
+  if (text.startsWith('00')) return d.slice(2);
+  const dial = COUNTRY_DIAL[norm(country).replace(/[.]/g, '').trim()];
+  if (!dial) return null;
+  const [code, national] = dial;
+  if (d.length === national) return code + d;
+  if (d.length === code.length + national && d.startsWith(code)) return d;
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // site.json
 // ---------------------------------------------------------------------------
 
@@ -210,21 +245,32 @@ export function parseSiteData(json) {
   }
 }
 
-/** Datos pendientes (sin los marcados "No aplica"), en el orden de PENDING_FIELDS. */
+/**
+ * Pendientes en orden. Además de los campos: 'waCountry' (hay WhatsApp pero sin
+ * país no se puede armar el enlace) y 'hoursDays' (hay hora pero no qué días):
+ * son parte de su campo para "No aplica".
+ */
+const PENDING_ORDER = ['name', 'phone', 'whatsapp', 'waCountry', 'email', 'address', 'hours', 'hoursDays', 'social', 'logo'];
+const PENDING_GROUP = { waCountry: 'whatsapp', hoursDays: 'hours' };
+
+/** Datos pendientes (sin los marcados "No aplica"). */
 export function pendingFields(data) {
   if (!data) return [];
   const na = new Set(data.notApplicable ?? []);
+  const hasHours = !!data.hours && data.hours.length > 0;
   const missing = {
     name: !data.name,
     phone: !data.phone,
     whatsapp: !data.whatsapp,
+    waCountry: !!data.whatsapp && !whatsappNumber(data.whatsapp, data.address?.country),
     email: !data.email,
     address: !data.address?.street,
-    hours: !data.hours || data.hours.length === 0,
+    hours: !hasHours,
+    hoursDays: hasHours && data.hours.some((h) => !String(h.days ?? '').trim()),
     social: !SOCIAL_NETWORKS.some((n) => data.social?.[n]),
     logo: !data.logo,
   };
-  return PENDING_FIELDS.filter((f) => missing[f] && !na.has(f));
+  return PENDING_ORDER.filter((f) => missing[f] && !na.has(PENDING_GROUP[f] ?? f));
 }
 
 // ---------------------------------------------------------------------------
@@ -262,6 +308,11 @@ export function renderSiteTs(data) {
     `  logo: ${lit(data.logo)} as string | null,`,
     '};',
     '',
+    '/** Enlaces armados por Wyrd (WhatsApp con código de país); null = no se puede armar. */',
+    'export const siteLinks = {',
+    `  whatsapp: ${lit(data.whatsapp && whatsappNumber(data.whatsapp, data.address?.country) ? 'https://wa.me/' + whatsappNumber(data.whatsapp, data.address?.country) : null)} as string | null,`,
+    '};',
+    '',
     `export const siteLang: 'es' | 'en' = ${lit(data.lang === 'en' ? 'en' : 'es')};`,
     `export const siteNotApplicable: readonly string[] = ${JSON.stringify(data.notApplicable ?? [])};`,
     `export const sitePending: readonly string[] = ${JSON.stringify(pendingFields(data))};`,
@@ -277,7 +328,7 @@ export const SITE_FACT_TSX = `// GENERADO POR WYRD — no se edita. Muestra un d
 // Un botón (label) con el dato pendiente: en la vista previa se ve con su texto,
 // borde punteado y "Falta tu WhatsApp"; en el sitio publicado NO se muestra.
 import type { CSSProperties, ReactNode } from 'react';
-import { siteInfo, siteLang, siteNotApplicable } from '@/data/site';
+import { siteInfo, siteLang, siteNotApplicable, siteLinks } from '@/data/site';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -322,8 +373,8 @@ const pendingStyle: CSSProperties = { borderBottom: '1px dashed currentColor', f
 // El aviso va DENTRO del botón (borde del color de su texto): se ve igual sobre fondo claro, oscuro o foto.
 const pendingCtaStyle: CSSProperties = { outline: '1.5px dashed currentColor', outlineOffset: -5, cursor: 'help' };
 const MISSING: Record<'es' | 'en', Record<string, string>> = ${JSON.stringify({
-  es: { phone: 'Falta tu teléfono', whatsapp: 'Falta tu WhatsApp', email: 'Falta tu correo', social: 'Falta esta red social' },
-  en: { phone: 'Your phone is missing', whatsapp: 'Your WhatsApp is missing', email: 'Your email is missing', social: 'This social account is missing' },
+  es: { phone: 'Falta tu teléfono', whatsapp: 'Falta tu WhatsApp', waCountry: 'Falta tu país para el enlace de WhatsApp', email: 'Falta tu correo', social: 'Falta esta red social' },
+  en: { phone: 'Your phone is missing', whatsapp: 'Your WhatsApp is missing', waCountry: 'Your country for the WhatsApp link is missing', email: 'Your email is missing', social: 'This social account is missing' },
 })};
 
 /** La vista previa de Wyrd (iframe srcdoc) y sus copias de medición; el sitio publicado no. */
@@ -339,11 +390,18 @@ function Pending({ field, className }: { field: string; className?: string }) {
  * Con label es un botón/CTA: pendiente → vista previa con su texto y borde
  * punteado; publicado → nada (un botón muerto parece un sitio roto).
  */
-function ContactLink({ field, href, value, label, variant, buttonVariant, className, external }: {
+function ContactLink({ field, href, value, label, variant, buttonVariant, className, external, noLinkReason }: {
   field: string; href: string; value: string | null; label?: ReactNode; variant?: 'text' | 'button';
   buttonVariant?: 'default' | 'outline' | 'secondary'; className?: string; external?: boolean;
+  /** Hay dato pero no se puede armar el enlace (WhatsApp sin país): texto sin enlace; botón pendiente. */
+  noLinkReason?: string;
 }) {
   const cls = cn(variant === 'button' && buttonVariants({ variant: buttonVariant ?? 'default' }), className);
+  if (value && noLinkReason) {
+    if (label === undefined || label === null) return <span className={className}>{value}</span>;
+    if (!IN_PREVIEW) return null;
+    return <span data-pending={noLinkReason} title={MISSING[siteLang][noLinkReason]} className={cls} style={pendingCtaStyle}>{label}</span>;
+  }
   if (value) {
     return external
       ? <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>{label ?? value}</a>
@@ -386,7 +444,8 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
     case 'phone':
       return <ContactLink field="phone" value={s.phone} href={'tel:' + (s.phone ?? '').replace(/[^\\d+]/g, '')} {...link} />;
     case 'whatsapp':
-      return <ContactLink field="whatsapp" value={s.whatsapp} href={'https://wa.me/' + (s.whatsapp ?? '').replace(/\\D/g, '')} external {...link} />;
+      return <ContactLink field="whatsapp" value={s.whatsapp} href={siteLinks.whatsapp ?? ''}
+        noLinkReason={s.whatsapp && !siteLinks.whatsapp ? 'waCountry' : undefined} external {...link} />;
     case 'email':
       return <ContactLink field="email" value={s.email} href={'mailto:' + (s.email ?? '')} {...link} />;
     case 'city':
@@ -416,7 +475,9 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
       if (!s.hours || s.hours.length === 0) return <Pending field="hours" className={className} />;
       return (
         <ul className={className}>
-          {s.hours.map((h) => <li key={h.days}><span>{h.days}</span> <span>{h.open} – {h.close}</span></li>)}
+          {s.hours.map((h, i) => (
+            <li key={i}>{h.days ? <span>{h.days}</span> : <Pending field="hoursDays" />} <span>{h.open} – {h.close}</span></li>
+          ))}
         </ul>
       );
     case 'social': {
@@ -565,20 +626,57 @@ function setFact(data, key, value) {
 
 const sameFact = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+// "También es mi WhatsApp" (2026-10-17, Samuel): copiar un dato YA guardado a
+// otro campo no es inventar. Sólo teléfono ↔ WhatsApp, y el mensaje debe nombrar
+// el campo destino, referirse al dato ("también", "mismo"…) y no traer otro número.
+const COPY_PAIRS = { whatsapp: 'phone', phone: 'whatsapp' };
+const FIELD_NAMED = {
+  whatsapp: /whats|\bwa\b|wasap|guasap/,
+  phone: /telefono|\btel\b|llamar|\bphone\b|\bcall\b/,
+};
+const REFERS_RE = /\b(tambien|mismo|misma|igual|ese|esa|same|also|too|that)\b/;
+const hasOwnNumber = (message) =>
+  (String(message ?? '').match(/\d[\d\s().-]{5,}\d/g) ?? []).some((r) => onlyDigits(r).length >= 7);
+
+/** La copia que pide el clasificador ({ same_as: 'phone' }), si el mensaje la respalda. */
+function copyRequests(message, raw) {
+  const f = raw && typeof raw === 'object' ? raw : {};
+  const m = norm(message);
+  const out = [];
+  for (const [target, source] of Object.entries(COPY_PAIRS)) {
+    const v = f[target];
+    if (!v || typeof v !== 'object' || v.same_as !== source) continue;
+    if (!FIELD_NAMED[target].test(m) || !REFERS_RE.test(m) || hasOwnNumber(message)) continue;
+    out.push({ target, source });
+  }
+  return out;
+}
+
 /**
  * Lo que el clasificador propuso del mensaje (forma plana: street/city/country
- * sueltos), pasado por el MISMO candado que el brief contra ESE mensaje.
- * @returns {{ field: string, value: unknown }[]}
+ * sueltos), pasado por el MISMO candado que el brief contra ESE mensaje. Con
+ * `current` (el site.json de hoy), también la copia teléfono ↔ WhatsApp.
+ * @returns {{ field: string, value: unknown, copiedFrom?: string }[]}
  */
-export function verifiedChatFacts(message, raw) {
+export function verifiedChatFacts(message, raw, current = null) {
   const f = raw && typeof raw === 'object' ? raw : {};
   const kept = factsStatedIn(message, {
-    phone: f.phone, whatsapp: f.whatsapp, email: f.email,
+    phone: typeof f.phone === 'string' ? f.phone : null, whatsapp: typeof f.whatsapp === 'string' ? f.whatsapp : null, email: f.email,
     address: { street: f.street, city: f.city, country: f.country },
     hours: f.hours, social: f.social,
   });
   const flat = { ...kept, street: kept.address.street, city: kept.address.city, country: kept.address.country, ...kept.social };
-  return CHAT_FACT_KEYS.filter((k) => flat[k] !== null && flat[k] !== undefined).map((k) => ({ field: k, value: flat[k] }));
+  const facts = CHAT_FACT_KEYS.filter((k) => flat[k] !== null && flat[k] !== undefined).map((k) => ({ field: k, value: flat[k] }));
+  for (const { target, source } of copyRequests(message, raw)) {
+    const value = current?.[source];
+    if (value && !facts.some((x) => x.field === target)) facts.push({ field: target, value, copiedFrom: source });
+  }
+  return facts;
+}
+
+/** Copias respaldadas por el mensaje cuyo dato de origen aún no está guardado ("aún no tengo tu teléfono"). */
+export function missingCopySources(message, raw, current) {
+  return copyRequests(message, raw).filter(({ source }) => !current?.[source]).map(({ source }) => source);
 }
 
 /**
@@ -588,14 +686,15 @@ export function verifiedChatFacts(message, raw) {
 export function applyFacts(data, facts) {
   let next = { ...data, notApplicable: [...(data.notApplicable ?? [])] };
   const saved = [];
-  for (const { field, value } of facts) {
+  for (const fact of facts) {
+    const { field, value } = fact;
     const previous = getFact(next, field);
     const group = FACT_GROUP[field] ?? field;
     const wasNotApplicable = next.notApplicable.includes(group);
     if (sameFact(previous, value) && !wasNotApplicable) continue;
     next = setFact(next, field, value);
     if (wasNotApplicable) next.notApplicable = next.notApplicable.filter((g) => g !== group);
-    saved.push({ field, value, previous, wasNotApplicable });
+    saved.push({ field, value, previous, wasNotApplicable, ...(fact.copiedFrom ? { copiedFrom: fact.copiedFrom } : {}) });
   }
   return { data: next, saved };
 }
@@ -662,6 +761,12 @@ export function hoursToWeek(hours) {
     const close = toInputTime(h.close);
     if (!open || !close) return null;
     const days = norm(h.days).trim();
+    // Hora sin días (pendiente "qué días abres"): las horas puestas, los días
+    // cerrados — el dueño marca los que abre.
+    if (!days) {
+      for (const d of week) if (d.closed) { d.open = open; d.close = close; }
+      continue;
+    }
     const idx = [];
     if (/^(diario|daily|todos los dias|every ?day)$/.test(days)) idx.push(0, 1, 2, 3, 4, 5, 6);
     else {
