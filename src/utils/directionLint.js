@@ -14,6 +14,8 @@ import { GLOBAL_LINT } from '../services/design/directions.js';
 import { parseArtDirection } from './directionTheme.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
+import { parseSiteData, SITE_JSON, BLOCK_FIELDS } from './siteData.js';
+import { unstatedClaims, visibleTexts, contentSections, OMITTED_KINDS } from './siteContent.js';
 
 // Datos que parecen reales dentro de una ilustración o un aviso: tarjeta, montos exactos.
 const SIMULATED_RE = /(?:···|\.{3}|\*{2,}|•{2,})\s?\d{4}|\b\d{4}\s\d{4}\b|[$€£]\s?\d+(?:[.,]\d{2})?|\b\d+[.,]\d{2}\s?(?:MXN|USD|EUR|COP|ARS)\b/;
@@ -164,6 +166,121 @@ const isButtonLike = (name, tokens) => {
 };
 
 const isHeroFile = (path) => /hero/i.test(path.split('/').pop() ?? '');
+
+// ---------------------------------------------------------------------------
+// K3b (2026-10-18): la línea de un dato, datos a mano y afirmaciones.
+// ---------------------------------------------------------------------------
+
+/**
+ * Árbol JSX ligero: cada etiqueta con su padre, hijos y texto DIRECTO (el que
+ * no está dentro de un hijo). El código entre llaves no cuenta como texto.
+ */
+export function jsxTree(src) {
+  const opens = scanTags(src).map((t) => ({ ...t, kind: 'open' }));
+  const closes = [...src.matchAll(/<\/([A-Za-z][\w.]*)\s*>/g)].map((m) => ({ name: m[1], start: m.index, end: m.index + m[0].length, kind: 'close' }));
+  const events = [...opens, ...closes].sort((a, b) => a.start - b.start);
+  const root = { name: '#root', attrs: '', start: 0, children: [], text: '', parent: null };
+  const stack = [root];
+  let last = 0;
+  const addText = (node, raw) => {
+    let t = raw;
+    let prev;
+    do { prev = t; t = t.replace(/\{[^{}]*\}/g, ' '); } while (t !== prev);
+    if (/[{}]/.test(t)) return; // código, no texto
+    node.text += ' ' + t;
+  };
+  for (const e of events) {
+    if (e.start < last) continue; // dentro de los atributos de otra etiqueta
+    addText(stack[stack.length - 1], src.slice(last, e.start));
+    if (e.kind === 'close') {
+      let i = stack.length - 1;
+      while (i > 0 && stack[i].name !== e.name) i--;
+      if (i > 0) stack.length = i;
+    } else {
+      const node = { name: e.name, attrs: e.attrs, start: e.start, children: [], text: '', parent: stack[stack.length - 1] };
+      stack[stack.length - 1].children.push(node);
+      if (!e.selfClosing) stack.push(node);
+    }
+    last = e.end;
+  }
+  return root;
+}
+
+const walk = (node, fn) => { fn(node); node.children.forEach((c) => walk(c, fn)); };
+const hasLetters = (s) => /\p{L}/u.test(String(s ?? '').replace(/&\w+;/g, ' '));
+const subtreeHas = (node, pred) => { let found = false; walk(node, (n) => { if (pred(n)) found = true; }); return found; };
+const subtreeText = (node) => { let t = ''; walk(node, (n) => { t += ' ' + n.text; }); return t; };
+const factFieldOf = (attrs) => /\bfield=["']([\w]+)["']/.exec(attrs)?.[1] ?? null;
+
+/**
+ * Un dato que puede ser "No aplica" sin <SiteFactBlock> alrededor, y un bloque
+ * que deja algo afuera: texto en su misma línea, o una etiqueta hermana en un
+ * contenedor chico ("Dirección" arriba del dato).
+ */
+function factBlockViolations(src) {
+  const out = [];
+  walk(jsxTree(src), (n) => {
+    if (n.name === 'SiteFact') {
+      const field = factFieldOf(n.attrs);
+      if (!field || !BLOCK_FIELDS.includes(field)) return;
+      let a = n.parent;
+      while (a && a.name !== 'SiteFactBlock') a = a.parent;
+      if (!a) out.push({ rule: 'fact-block', index: n.start, text: `<SiteFact field="${field}"> without <SiteFactBlock>` });
+      return;
+    }
+    if (n.name !== 'SiteFactBlock' || !n.parent || n.parent.name === '#root') return;
+    const p = n.parent;
+    if (hasLetters(p.text)) {
+      out.push({ rule: 'fact-block-loose', index: n.start, text: `text next to the block: "${p.text.replace(/\s+/g, ' ').trim().slice(0, 60)}"` });
+      return;
+    }
+    if (p.children.length <= 3) {
+      const label = p.children.find((c) => c !== n && c.name !== 'SiteFactBlock' &&
+        !subtreeHas(c, (x) => x.name === 'SiteFact' || x.name === 'SiteFactBlock') && hasLetters(subtreeText(c)));
+      if (label) out.push({ rule: 'fact-block-loose', index: n.start, text: `label outside the block: "${subtreeText(label).replace(/\s+/g, ' ').trim().slice(0, 60)}"` });
+    }
+  });
+  return out;
+}
+
+const PHONE_LIT_RE = /(?<![\w#./-])\+?\(?\d[\d\s().-]{5,}\d(?![\w/-])/g;
+const EMAIL_LIT_RE = /[\w.+-]+@[\w-]+\.[a-z]{2,}(?:\.[a-z]{2,})?/gi;
+const STREET_LIT_RE = /\b(?:calle|av\.|avenida|blvd\.?|boulevard|calzada|street|avenue|ave\.)\s+[^\n,;]{2,40}?\s#?\d{1,5}\b/gi;
+const COUNTRY_LIT_RE = /\b(m[eé]xico|espa[nñ]a|colombia|argentina|chile|per[uú]|estados unidos|ee\.?\s?uu\.?|usa|guatemala|costa rica|ecuador|venezuela|uruguay|paraguay|bolivia|honduras|el salvador|nicaragua|panam[aá]|cuba|rep[uú]blica dominicana|puerto rico|canad[aá])\b/gi;
+const normLit = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+/** Lugares estructurales: donde una ciudad o un país escrito a mano es un dato, no prosa. */
+const isStructuralFile = (path) => /(^|\/)(Footer|Contact\w*|Contacto\w*)\.(tsx|jsx)$/.test(path);
+
+/** Datos de contacto escritos a mano: los de site.json (usa SiteFact) o inventados (nivel 1). */
+function contactLiteralViolations(path, src, site) {
+  const out = [];
+  const phones = [site.phone, site.whatsapp].filter(Boolean).map((p) => p.replace(/\D/g, ''));
+  const known = {
+    email: [site.email].filter(Boolean).map(normLit),
+    street: [site.address?.street].filter(Boolean).map(normLit),
+    country: [site.address?.country].filter(Boolean).map(normLit),
+  };
+  const push = (inSite, index, value, what) => out.push({
+    rule: inSite ? 'contact-literal' : 'invented-contact', index, text: `${what}: ${value}`,
+  });
+  for (const { text, index } of visibleTexts(src)) {
+    for (const m of text.matchAll(PHONE_LIT_RE)) {
+      const d = m[0].replace(/\D/g, '');
+      if (d.length < 7 || d.length > 15) continue;
+      push(phones.some((p) => p.endsWith(d.slice(-8)) || d.endsWith(p.slice(-8))), index, m[0].trim(), 'phone');
+    }
+    for (const m of text.matchAll(EMAIL_LIT_RE)) push(known.email.includes(normLit(m[0])), index, m[0], 'email');
+    for (const m of text.matchAll(STREET_LIT_RE)) push(known.street.some((s) => s.includes(normLit(m[0])) || normLit(m[0]).includes(s)), index, m[0], 'street');
+    // Ciudad y país sólo en una LÍNEA de datos (footer, línea de contacto); en un
+    // párrafo ("visítanos en Guadalajara") son prosa legítima.
+    if (isStructuralFile(path) && text.trim().split(/\s+/).length <= 5) {
+      for (const m of text.matchAll(COUNTRY_LIT_RE)) push(known.country.includes(normLit(m[0])), index, m[0], 'country');
+      const city = site.address?.city;
+      if (city && normLit(text).split(/[\s,·|—–-]+/).join(' ').includes(normLit(city))) out.push({ rule: 'contact-literal', index, text: `city: ${city}` });
+    }
+  }
+  return out;
+}
 const isHeaderFile = (path) => /(^|\/)Header\.(tsx|jsx)$/.test(path);
 
 /**
@@ -181,6 +298,24 @@ export function lintFiles(files, opts = {}) {
   const v = [];
   const add = (rule, path, src, index, text, extra = {}) =>
     v.push({ rule, path, line: lineOf(src, index), text: String(text).slice(0, 140), ...extra });
+  // K3b: con site.json (proyectos desde K2) se revisan la línea de cada dato, los
+  // datos a mano, las afirmaciones de nivel 1 y las secciones que se omiten.
+  const site = GLOBAL_LINT.siteFacts ? parseSiteData(files.get(SITE_JSON)) : null;
+  if (site) {
+    for (const s of contentSections(files)) {
+      if (!OMITTED_KINDS.includes(s.kind) || site.content?.[s.kind]) continue;
+      if (only && !only.has(s.file)) continue;
+      const src = files.get(s.file) ?? '';
+      const single = (src.match(/<section(?=[\s>])/g) ?? []).length === 1;
+      add('invented-section', s.file, src, src.search(/<section(?=[\s>])/), `${s.kind}: "${s.label}"`, single ? { fix: 'auto' } : {});
+    }
+    const html = files.get('index.html');
+    if (html && (!only || only.has('index.html'))) {
+      for (const m of html.matchAll(/<meta[^>]+content="([^"]*)"/g)) {
+        for (const c of unstatedClaims(m[1], site.stated)) add('unrequested-claim', 'index.html', html, m.index, `"${c.match}" (${c.label.en})`);
+      }
+    }
+  }
 
   for (const [path, raw] of files) {
     if (only && !only.has(path)) continue;
@@ -217,6 +352,18 @@ export function lintFiles(files, opts = {}) {
       if (files.has('src/components/SiteFact.tsx')) {
         const link = CONTACT_LINK_RE.exec(src);
         if (link) add('contact-link', path, src, link.index, src.slice(link.index, link.index + 40));
+      }
+      if (site) {
+        for (const x of factBlockViolations(src)) add(x.rule, path, src, x.index, x.text);
+        for (const x of contactLiteralViolations(path, src, site)) add(x.rule, path, src, x.index, x.text);
+        const seen = new Set();
+        for (const { text, index } of visibleTexts(src)) {
+          for (const c of unstatedClaims(text, site.stated)) {
+            if (seen.has(`${c.key}|${index}`)) continue;
+            seen.add(`${c.key}|${index}`);
+            add('unrequested-claim', path, src, index, `"${c.match}" (${c.label.en}) in: "${text.replace(/\s+/g, ' ').slice(0, 80)}"`);
+          }
+        }
       }
     }
     if (isHeaderFile(path) && GLOBAL_LINT.headerTop && !/--header-h/.test(src)) {
@@ -412,6 +559,34 @@ export function autoFixButtons(files, onlyPaths) {
 }
 
 /**
+ * Arreglo sin IA (K3b): testimonios / equipo / preguntas frecuentes inventados
+ * que viven solos en su archivo → el componente no pinta nada (mismas
+ * exportaciones, así quien lo usa sigue compilando).
+ */
+export function autoFixOmittedSections(files, onlyPaths) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const out = new Map(files);
+  let fixed = 0;
+  const site = parseSiteData(files.get(SITE_JSON));
+  if (!site) return { files: out, fixed };
+  for (const s of contentSections(files)) {
+    if (!OMITTED_KINDS.includes(s.kind) || site.content?.[s.kind]) continue;
+    if (only && !only.has(s.file)) continue;
+    const src = files.get(s.file) ?? '';
+    if ((src.match(/<section(?=[\s>])/g) ?? []).length !== 1) continue;
+    const names = [...src.matchAll(/export\s+(?:default\s+)?(?:function|const)\s+(\w+)/g)].map((m) => m[1]);
+    const hasDefault = /export\s+default\b/.test(src);
+    if (names.length === 0) continue;
+    const lines = [`// Wyrd: sección de ${s.kind} sin contenido del usuario — se omite (K3b).`];
+    for (const n of new Set(names)) lines.push(`export function ${n}() {\n  return null;\n}`);
+    if (hasDefault) lines.push(`export default ${names[0]};`);
+    out.set(s.file, lines.join('\n\n') + '\n');
+    fixed++;
+  }
+  return { files: out, fixed };
+}
+
+/**
  * Arreglo sin IA de las fotos apagadas (2026-10-15): se quita la clase de
  * opacidad menor a 50 % de <BrandPhoto>/<img>; el tema ya trata la foto.
  */
@@ -471,8 +646,15 @@ export function lintRepairMessage(v) {
     'mono-brackets': 'MonoLabel adds its own brackets: write its text without [ ].',
     'scroll-hint': 'No scroll indicators anywhere on the site (bouncing arrows or chevrons, mouse icons, "scroll"/"desliza" text): remove the indicator (arrow, chevron, bounce animation, scroll text). If it was a link to a section that also serves as navigation, keep the link with its text, without the arrow or the animation.',
     'photo-veil': 'Text sits on this photo: pass veil to BrandPhoto on the side where the text is (veil="left" | "bottom" | "full") and color the text over it hsl(var(--on-veil)), labels included.',
+    'fact-block': 'The owner can mark this business fact "not applicable": wrap its WHOLE line — icon, label, the <SiteFact> and any text next to it — in <SiteFactBlock field="…"> from @/components/SiteFact (same field), so everything disappears together.',
+    'fact-block-loose': 'Something stays outside this <SiteFactBlock> (a label or text in the same line): move the block up so it wraps the whole line — icon, label, fact and accompanying text. With the fact removed nothing may dangle.',
+    'contact-literal': 'A business fact written by hand: render it with <SiteFact field="…" /> (phone, whatsapp, email, address, city, country come only from the business data).',
+    'invented-contact': 'Contact data that does not exist in the business data (src/data/site.json): it is invented — remove it. Contact facts only come from <SiteFact field="…" />.',
+    'unrequested-claim': 'A claim the client never stated (a service, a health/diet/regulatory property, a figure, a price or a guarantee): rewrite ONLY this sentence without that claim, keeping its tone and length. Do not replace it with another factual claim (no other service, ingredient property, number or promise). Warm wording is fine.',
+    'invented-section': 'This section shows testimonials, team members or FAQ answers the client never gave (invented people or policies): remove the whole section and every place that renders it. Never fill it with examples.',
   };
-  const kind = ['pending-literal', 'fake-contact', 'contact-link'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
+  const kind = ['pending-literal', 'fake-contact', 'contact-link', 'fact-block', 'fact-block-loose', 'contact-literal',
+    'invented-contact', 'unrequested-claim', 'invented-section'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
   return `${kind} (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;
 }
 

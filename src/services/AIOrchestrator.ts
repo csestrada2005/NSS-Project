@@ -42,8 +42,11 @@ import {
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
 import {
   withSiteData, parseSiteData, verifiedChatFacts, missingCopySources, applyFacts, siteDataFiles, pendingFields,
-  SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, type SavedFact,
+  SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, withStated, type SavedFact,
 } from '../utils/siteData.js';
+import {
+  factsOnlyMessage, statedClaimKeys, verifiedContentKinds, contentSections, confirmSections,
+} from '../utils/siteContent.js';
 import { savedFactsReply, copyMissingReply } from '../utils/siteFactsText';
 import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
@@ -757,7 +760,29 @@ export class AIOrchestrator {
   }
 
   private static notifyFileUpdate(path: string, content: string) {
+    this.runWrites.set(path, content);
     this.fileUpdateCallback?.(path, content);
+  }
+
+  /**
+   * K3b: al final del pedido, las secciones de catálogo / historia que se
+   * escribieron con contenido del usuario (cita verificada) quedan confirmadas
+   * con la huella de su texto: no son borrador. Otra reescritura sin contenido
+   * vuelve a serlo.
+   */
+  private static confirmUserContent(baseFiles: Map<string, string>) {
+    const kinds: string[] = this.contentKinds.filter((k) => k === 'catalog' || k === 'story');
+    if (kinds.length === 0) return;
+    const merged = new Map([...baseFiles, ...this.runWrites]);
+    const data = parseSiteData(merged.get(SITE_JSON));
+    if (!data) return;
+    const sections = contentSections(merged).filter((s) => kinds.includes(s.kind));
+    if (sections.length === 0) return;
+    const next = confirmSections(data, sections);
+    const json = siteDataFiles(next).get(SITE_JSON)!;
+    if (json === merged.get(SITE_JSON)) return;
+    this.notifyFileUpdate(SITE_JSON, json);
+    console.log('[Contenido] con contenido del usuario (no es borrador): ' + sections.map((s) => `${s.kind} ${s.file}`).join(', '));
   }
 
   /**
@@ -1422,6 +1447,10 @@ export class AIOrchestrator {
   private static attachmentWarning: string | null = null;
   /** K3: lo que este pedido guardó en site.json; se suma al resultado sea cual sea el carril. */
   private static siteSaved: SavedFact[] | null = null;
+  /** K3b: catálogo / historia que ESTE pedido llenó con contenido del usuario (cita verificada). */
+  private static contentKinds: string[] = [];
+  /** K3b: lo que este pedido escribió (para confirmar al final las secciones con contenido del usuario). */
+  private static runWrites: Map<string, string> = new Map();
 
   /**
    * Etapas para la tarjeta de progreso (2026-10-08, P2): quien llama recibe
@@ -1444,10 +1473,13 @@ export class AIOrchestrator {
   ): Promise<OrchestratorResult> {
     this.attachmentWarning = null;
     this.siteSaved = null;
+    this.contentKinds = [];
+    this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
     let result: OrchestratorResult;
     try {
       result = await this.runUserCommand(...args);
+      if (result.outcome !== 'failed' && result.outcome !== 'cancelled') this.confirmUserContent(args[1]);
     } finally {
       this.phaseCallback = null;
     }
@@ -1668,7 +1700,20 @@ export class AIOrchestrator {
     // mensaje y Wyrd escribe site.json — la IA nunca escribe el archivo. Se
     // guardan antes de cualquier generación, que así ya los ve.
     const siteData = parseSiteData(files.get(SITE_JSON));
-    if (siteData && (intent.siteFacts || intent.factsOnly) && !chatOnly) {
+    // K3b: además, lo que el usuario AFIRMA (servicios, salud, cifras…) queda como
+    // evidencia en site.json (claves, nunca su texto), y el contenido real que da
+    // para una sección (cita verificada) evita que sea borrador u omitida.
+    const userMessage = siteData && !chatOnly && !isFixButtonRequest(input);
+    const contentKinds = userMessage ? verifiedContentKinds(input, intent.contentClaims) : [];
+    this.contentKinds = contentKinds;
+    if (contentKinds.length > 0) console.log('[Contenido] el usuario da contenido para: ' + contentKinds.join(', '));
+    // Cinturón sin IA (K3b): un mensaje con forma de dato y sin nada que construir
+    // es sólo datos aunque el clasificador diga otra cosa (se equivoca hacia construir).
+    const factsOnly = !!userMessage && (intent.factsOnly === true || factsOnlyMessage(input));
+    if (siteData && userMessage) {
+      const withEvidence = withStated(siteData, statedClaimKeys(input), contentKinds);
+      const added = (withEvidence.stated ?? []).filter((k) => !(siteData.stated ?? []).includes(k));
+      if (added.length > 0) console.log('[Datos] el usuario afirma: ' + added.join(', '));
       const facts = verifiedChatFacts(input, intent.siteFacts, siteData);
       const missingSources = missingCopySources(input, intent.siteFacts, siteData);
       const proposed = proposedFactKeys(intent.siteFacts);
@@ -1676,19 +1721,27 @@ export class AIOrchestrator {
       if (rejected.length > 0) {
         console.warn('[Datos] propuesto por la IA y NO está en el mensaje (no se guarda): ' + rejected.join(', '));
       }
-      const { data: nextData, saved } = applyFacts(siteData, facts);
-      if (saved.length > 0) {
+      const { data: nextData, saved } = applyFacts(withEvidence, facts);
+      if (saved.length > 0 || withEvidence !== siteData) {
         files = new Map(files);
         for (const [path, content] of siteDataFiles(nextData)) {
           if (files.get(path) === content) continue;
           files.set(path, content);
           this.notifyFileUpdate(path, content);
         }
+      }
+      if (saved.length > 0) {
         this.siteSaved = saved;
         console.log('[Datos] guardado desde el chat: ' +
           saved.map((s) => (s.copiedFrom ? `${s.field} (copia de ${s.copiedFrom})` : s.field)).join(', '));
+        if (!factsOnly) {
+          // Mensaje mixto: la generación sigue, sabiendo que esos datos ya están guardados.
+          input += `\n\n(Wyrd: the business data in this message is ALREADY saved and shown through <SiteFact>: ` +
+            `${saved.map((s) => s.field).join(', ')}. Do NOT write these values in the code.)`;
+        }
       }
-      if (intent.factsOnly) {
+      if (factsOnly) {
+        if (!intent.factsOnly) console.log('[Datos] sólo datos (cinturón sin IA): no se genera');
         // Sólo datos: nada que construir. Cuesta sólo el clasificador.
         const reply = saved.length > 0
           ? savedFactsReply(saved, pendingFields(nextData))

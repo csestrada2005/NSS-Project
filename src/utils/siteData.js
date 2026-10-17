@@ -13,9 +13,15 @@
  *    `[Tu teléfono]` sin enlace, en el idioma del sitio. "No aplica" lo quita.
  */
 
+import { openDrafts, unstatedClaims, visibleTexts } from './siteContent.js';
+
 export const SITE_JSON = 'src/data/site.json';
 export const SITE_TS = 'src/data/site.ts';
 export const SITE_FACT = 'src/components/SiteFact.tsx';
+/** Datos que el dueño puede marcar "No aplica": su línea va dentro de <SiteFactBlock>. */
+export const BLOCK_FIELDS = ['phone', 'whatsapp', 'email', 'address', 'city', 'map', 'hours', 'social',
+  'instagram', 'facebook', 'tiktok', 'x', 'linkedin', 'youtube'];
+
 /** Archivos que la IA no escribe (el plan los descarta; se regeneran). */
 export const SITE_DATA_FILES = [SITE_JSON, SITE_TS, SITE_FACT];
 
@@ -505,6 +511,14 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
   }
 }
 
+/**
+ * La LÍNEA entera de un dato (ícono, etiqueta, dato y texto que lo acompaña):
+ * si el dueño marcó "No aplica", desaparece completa — nada queda colgando.
+ */
+export function SiteFactBlock({ field, children }: { field: SiteFactField; children: ReactNode }) {
+  return siteFactApplies(field) ? <>{children}</> : null;
+}
+
 export default SiteFact;
 `;
 
@@ -593,7 +607,22 @@ export function cleanSiteData(data) {
     social: Object.fromEntries(SOCIAL_NETWORKS.map((n) => [n, blank(data.social?.[n])])),
     logo: blank(data.logo),
     notApplicable: [...new Set((data.notApplicable ?? []).filter((f) => NOT_APPLICABLE_FIELDS.includes(f)))],
+    // K3b: no son del formulario; se conservan tal cual.
+    ...(data.stated ? { stated: data.stated } : {}),
+    ...(data.confirmed ? { confirmed: data.confirmed } : {}),
+    ...(data.content ? { content: data.content } : {}),
   };
+}
+
+/** K3b: lo que el usuario dijo (claves de afirmaciones) y el contenido que dio, sumado a site.json. */
+export function withStated(data, keys, contentKinds = []) {
+  const stated = [...new Set([...(data.stated ?? []), ...keys])].sort();
+  const content = { ...(data.content ?? {}) };
+  for (const k of contentKinds) if (k === 'testimonials' || k === 'team' || k === 'faq') content[k] = true;
+  const sameStated = JSON.stringify(stated) === JSON.stringify([...(data.stated ?? [])].sort());
+  const sameContent = JSON.stringify(content) === JSON.stringify(data.content ?? {});
+  if (sameStated && sameContent) return data;
+  return { ...data, stated, ...(Object.keys(content).length ? { content } : {}) };
 }
 
 /** Qué cambió entre dos site.json (para la consola): campos llenados/cambiados y "No aplica" nuevos. */
@@ -853,6 +882,21 @@ export function exampleValuesIn(files) {
   return [...found.values()];
 }
 
+const CLAIM_SCAN_SKIP_RE = /^src\/(kits\/|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
+
+/** Afirmaciones de nivel 1 sin evidencia que siguen en el sitio (frases, sin repetir). */
+export function publishedClaims(files, data) {
+  const out = new Set();
+  for (const [path, src] of files) {
+    if (typeof src !== 'string') continue;
+    const texts = path === 'index.html'
+      ? [...src.matchAll(/<meta[^>]+content="([^"]*)"/g)].map((m) => m[1])
+      : /^src\/.*\.(tsx|jsx|ts|js)$/.test(path) && !CLAIM_SCAN_SKIP_RE.test(path) ? visibleTexts(src).map((t) => t.text) : [];
+    for (const t of texts) for (const c of unstatedClaims(t, data.stated)) out.add(c.match);
+  }
+  return [...out].slice(0, 8);
+}
+
 /**
  * Lo que el aviso de Publicar muestra (sólo avisa; no bloquea):
  *  - 'pending': site.json con datos pendientes (y si ya no queda forma de contacto);
@@ -864,7 +908,12 @@ export function prePublishCheck(files) {
   if (data) {
     const fields = pendingFields(data);
     const noContact = noContactLeft(data);
-    return fields.length > 0 || noContact ? { kind: 'pending', fields, noContact } : null;
+    // K3b: borradores sin confirmar y afirmaciones de nivel 1 que la reparación no quitó.
+    const drafts = openDrafts(files, data).map(({ kind, label, items }) => ({ kind, label, items: items ?? null }));
+    const claims = publishedClaims(files, data);
+    return fields.length > 0 || noContact || drafts.length > 0 || claims.length > 0
+      ? { kind: 'pending', fields, noContact, drafts, claims }
+      : null;
   }
   const samples = exampleValuesIn(files);
   return samples.length > 0 ? { kind: 'examples', samples } : null;

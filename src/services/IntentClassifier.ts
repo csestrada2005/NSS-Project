@@ -65,6 +65,13 @@ export interface Intent {
   siteFacts?: Record<string, unknown> | null;
   /** El mensaje SÓLO da datos del negocio (no pide ningún otro cambio). */
   factsOnly?: boolean;
+  /**
+   * K3b (2026-10-18): contenido REAL que el mensaje da para una sección
+   * (productos, historia, testimonios, equipo, preguntas frecuentes), citado
+   * tal cual. utils/siteContent.js verifica la cita; sin cita válida, catálogo
+   * e historia son borrador y testimonios/equipo/preguntas se omiten.
+   */
+  contentClaims?: { kind: string; quote: string }[];
 }
 
 const DEFAULT_INTENT: Intent = {
@@ -86,6 +93,14 @@ function readInfraClaims(raw: unknown): { kind: string; quote: string }[] {
     .filter((c): c is { kind: string; quote: string } =>
       !!c && typeof c === 'object' && typeof (c as { kind?: unknown }).kind === 'string' && typeof (c as { quote?: unknown }).quote === 'string')
     .map((c) => ({ kind: c.kind, quote: c.quote.slice(0, 200) }));
+}
+
+function readContentClaims(raw: unknown): { kind: string; quote: string }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((c): c is { kind: string; quote: string } =>
+      !!c && typeof c === 'object' && typeof (c as { kind?: unknown }).kind === 'string' && typeof (c as { quote?: unknown }).quote === 'string')
+    .map((c) => ({ kind: c.kind, quote: c.quote.slice(0, 400) }));
 }
 
 function readSiteFacts(raw: unknown): Record<string, unknown> | null {
@@ -173,6 +188,7 @@ Additionally output these two fields in your JSON response:
 * suggest: { "kind": same kinds, "feature": string } or null — ONE piece of infrastructure the user did NOT ask for but that this business would clearly benefit from (bookings for a restaurant or clinic, online orders for a bakery). "feature" is 2-6 words in ${replyLanguage} naming what the visitors could do online (e.g. "reservar mesa en línea"). null when nothing clearly fits or it was already asked for.
 * facts: object or null — contact data of THE USER'S OWN BUSINESS that the USER PROMPT gives, each value copied EXACTLY as written: { "phone"?, "whatsapp"?, "email"?, "street"?, "city"?, "country"?, "hours"?: [{ "days", "open", "close" }], "social"?: { "instagram"?, "facebook"?, "tiktok"?, "x"?, "linkedin"?, "youtube"? } }. Only keys the prompt states; never guess or complete a value. "whatsapp" only when the prompt says WhatsApp. A correction ("no, es 222 765 4321") refers to the field the RECENT CHAT HISTORY just saved. Numbers that belong to someone else (a supplier, a friend, an example) are NOT the business's: leave them out. When the prompt says the WhatsApp is the same number as the phone without writing it ("también es mi WhatsApp", "my WhatsApp is the same"), output "whatsapp": { "same_as": "phone" } (or "phone": { "same_as": "whatsapp" } the other way round). null when the prompt gives none.
 * facts_only: boolean — true when the prompt ONLY gives business data like that and asks for no other change to the site.
+* content: array of { "kind": "catalog" | "story" | "testimonials" | "team" | "faq", "quote": string } — ONLY when the USER PROMPT itself gives the REAL content of that section: the actual products ("vendemos bolillo, concha y telera"), the business's own history ("abrimos en 1998 con la receta de mi abuela"), real reviews with who said them, real team members, real questions with their answers. "quote" is the EXACT words copied from the prompt (the part with the content). Asking for the section without its content ("agrega testimonios", "una sección de productos") is NOT content: return []. If none, return [].
 * status_line: string — a short progress phrase (max 9 words) in ${replyLanguage} saying what Wyrd is doing with THIS request, starting with a gerund, shown to the user while it works. It MUST name the concrete subject of the request (which section, which photo, which data, which theme) using the user's own words. Write your own phrase — never reuse the format examples. Format examples only (unrelated topics): "Comparando los horarios del gimnasio con el calendario", "Quitando el banner de rebajas del encabezado". No quotes, no trailing punctuation, no file names.`;
 
     const userMessage =
@@ -242,6 +258,7 @@ Additionally output these two fields in your JSON response:
         infraSuggestion: readInfraSuggestion((parsed as { suggest?: unknown }).suggest),
         siteFacts: readSiteFacts((parsed as { facts?: unknown }).facts),
         factsOnly: (parsed as { facts_only?: unknown }).facts_only === true,
+        contentClaims: readContentClaims((parsed as { content?: unknown }).content),
       }, prompt);
     } catch (e) {
       console.warn('[IntentClassifier] Failed to classify:', e);

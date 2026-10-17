@@ -9,7 +9,7 @@
  * - Phase 4 fixes: stale data-oid clear, initial prompt race condition guard
  */
 
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Panel, Group } from 'react-resizable-panels';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
@@ -77,6 +77,7 @@ import {
   parseSiteData, siteDataFiles, pendingFields, undoFacts, siteDataChanges, SITE_JSON,
   type SiteData, type SavedFact,
 } from '../utils/siteData.js';
+import { openDrafts, confirmSections } from '../utils/siteContent.js';
 
 // Navbar del preview (bucket 5 ítem 3, 2026-09-20): Visual/Código/Navegar se
 // promovieron a PreviewNavbar, persistente arriba del preview en vez de una
@@ -1714,6 +1715,41 @@ export function StudioEngine() {
     return { restored, skipped };
   }, [writeSiteData]);
 
+  // K3b (2026-10-18): franjas "Borrador" del catálogo / historia en la vista
+  // previa (nunca en el sitio publicado) y "Es correcto", que guarda la huella
+  // de ESA sección en site.json: regenerar otra parte no la vuelve a marcar;
+  // si la IA la reescribe, vuelve a ser borrador.
+  const siteDrafts = useMemo(() => openDrafts(files, parseSiteData(files.get(SITE_JSON))), [files]);
+  const siteDraftsRef = useRef(siteDrafts);
+  siteDraftsRef.current = siteDrafts;
+  useEffect(() => {
+    const payload = isReadOnly ? [] : siteDrafts.map((d) => ({
+      id: `${d.kind}|${d.file}|${d.section}`,
+      slug: d.slug,
+      section: d.section,
+      text: t('drafts.badge', { label: d.label }),
+      confirm: t('drafts.confirm'),
+    }));
+    const send = () => iframeRef.current?.contentWindow?.postMessage({ type: 'wyrd-drafts', drafts: payload }, '*');
+    send();
+    const interval = setInterval(send, 1000);
+    return () => clearInterval(interval);
+  }, [siteDrafts, isReadOnly, t]);
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      const data = event.data as { type?: string; id?: string } | null;
+      if (data?.type !== 'wyrd-draft-confirm' || isReadOnly) return;
+      const draft = siteDraftsRef.current.find((d) => `${d.kind}|${d.file}|${d.section}` === data.id);
+      const current = parseSiteData(filesRef.current.get(SITE_JSON));
+      if (!draft || !current) return;
+      void writeSiteData(confirmSections(current, [draft])).then(() => {
+        console.log(`[Contenido] confirmado por el usuario: ${draft.kind} ${draft.file}`);
+      });
+    };
+    window.addEventListener('message', handler);
+    return () => window.removeEventListener('message', handler);
+  }, [isReadOnly, writeSiteData]);
+
   const openBusinessData = () =>
     guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('business'); setPanelMode('settings'); });
 
@@ -2635,6 +2671,7 @@ export function StudioEngine() {
                       onFixTypeErrors={runSettingsFix}
                       onFixSecurity={runSettingsFix}
                       onSaveSiteData={saveSiteDataFromForm}
+                      onReviewDrafts={() => guardBusy(() => setPanelMode('preview'))}
                       securityDdl={{
                         proposal: findExecutableProposal(chatHistory),
                         getMessages: () => chatHistoryRef.current,

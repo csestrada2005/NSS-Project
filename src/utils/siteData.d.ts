@@ -18,12 +18,20 @@ export interface SiteData extends StatedFacts {
   tagline: string | null;
   logo: string | null;
   notApplicable: string[];
+  /** K3b: claves de lo que el usuario afirmó (servicios, salud, cifras…), nunca su texto. */
+  stated?: string[];
+  /** K3b: secciones borrador que el usuario confirmó, con la huella de su texto. */
+  confirmed?: { kind: string; file: string; section: number; hash: string }[];
+  /** K3b: testimonios / equipo / preguntas frecuentes que el usuario sí dio. */
+  content?: Partial<Record<'testimonials' | 'team' | 'faq', boolean>>;
 }
 
 export const SITE_JSON: string;
 export const SITE_TS: string;
 export const SITE_FACT: string;
 export const SITE_DATA_FILES: string[];
+export const BLOCK_FIELDS: string[];
+export function withStated(data: SiteData, keys: string[], contentKinds?: string[]): SiteData;
 export const SOCIAL_NETWORKS: string[];
 export const PENDING_FIELDS: string[];
 export const SITE_FACT_TSX: string;
@@ -58,7 +66,11 @@ export interface ChatFact { field: ChatFactKey; value: string | SiteHours[]; cop
 export interface SavedFact extends ChatFact { previous: string | SiteHours[] | null; wasNotApplicable: boolean }
 export interface WeekDay { closed: boolean; open: string; close: string }
 export type PrePublish =
-  | { kind: 'pending'; fields: string[]; noContact: boolean }
+  | {
+      kind: 'pending'; fields: string[]; noContact: boolean;
+      drafts: { kind: string; label: string; items: number | null }[];
+      claims: string[];
+    }
   | { kind: 'examples'; samples: string[] }
   | null;
 
@@ -80,3 +92,4 @@ export function hoursToWeek(hours: SiteHours[] | null): WeekDay[] | null;
 export function weekToHours(week: WeekDay[], lang: string): SiteHours[] | null;
 export function exampleValuesIn(files: Map<string, string>): string[];
 export function prePublishCheck(files: Map<string, string>): PrePublish;
+export function publishedClaims(files: Map<string, string>, data: SiteData): string[];

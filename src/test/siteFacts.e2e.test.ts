@@ -87,4 +87,39 @@ describe('datos del negocio desde el chat (e2e)', () => {
     expect(written.size).toBe(0);
     expect(result.chatResponse).toMatch(/^No guardé nada: aún no tengo tu teléfono/);
   }, 15000);
+
+  // K3b (2026-10-18, check aa560f0c): Haiku dijo "no es sólo datos" y se generó 4 veces.
+  it('K3b-1: el clasificador dice que NO es sólo datos, pero el cinturón sin IA lo ataja: cero generación', async () => {
+    control.classifierExtra = { facts: { phone: '222 123 4567' }, facts_only: false };
+    const result = await AIOrchestrator.parseUserCommand('mi teléfono es 222 123 4567', project(), null, 'k3-test');
+    expect(planCalls()).toHaveLength(0);
+    expect(parseSiteData(written.get(SITE_JSON))?.phone).toBe('222 123 4567');
+    expect(result.chatResponse).toMatch(/^Listo: guardé tu teléfono: 222 123 4567/);
+    expect(logged('log')).toContain('[Datos] sólo datos (cinturón sin IA): no se genera');
+  }, 15000);
+
+  it('K3b-2: "mi WhatsApp es otro" (nada verificable) → "No guardé nada", sin IA de construcción', async () => {
+    control.classifierExtra = { facts: { whatsapp: '33 1234 5678' }, facts_only: false };
+    const result = await AIOrchestrator.parseUserCommand('mi WhatsApp es otro', project(), null, 'k3-test');
+    expect(planCalls()).toHaveLength(0);
+    expect(written.size).toBe(0);
+    expect(result.chatResponse).toMatch(/^No guardé nada/);
+  }, 15000);
+
+  it('K3b-3: mensaje mixto → el dato se guarda primero y el Architect sabe que ya está guardado', async () => {
+    control.classifierExtra = { facts: { email: 'hola@pandecasa.mx' }, facts_only: false };
+    const result = await AIOrchestrator.parseUserCommand('mi correo es hola@pandecasa.mx y agrega una sección de preguntas frecuentes', project(), null, 'k3-test');
+    expect(parseSiteData(written.get(SITE_JSON))?.email).toBe('hola@pandecasa.mx');
+    expect(result.siteSaved?.map((s) => s.field)).toEqual(['email']);
+    expect(planCalls().length).toBeGreaterThan(0);
+    expect(JSON.stringify(planCalls()[0].messages)).toContain('ALREADY saved');
+  }, 15000);
+
+  it('K3b-6: lo que el usuario afirma queda como evidencia (claves, nunca su texto)', async () => {
+    control.classifierExtra = { facts: null, facts_only: false };
+    await AIOrchestrator.parseUserCommand('hacemos entregas a domicilio, agrega una sección que lo diga', project(), null, 'k3-test');
+    const saved = parseSiteData(written.get(SITE_JSON));
+    expect(saved?.stated).toEqual(['delivery']);
+    expect(written.get(SITE_JSON)).not.toContain('agrega una sección');
+  }, 15000);
 });

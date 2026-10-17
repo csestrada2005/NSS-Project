@@ -12,7 +12,7 @@ import { saveSecurityResult } from '../settings/SecurityPanel';
 import type { SecurityFinding } from '../../services/PlatformService';
 import { useBusy } from '@/utils/busyRegistry';
 import { prePublishCheck, type PrePublish } from '@/utils/siteData.js';
-import { pendingFieldsList } from '@/utils/siteFactsText';
+import { pendingFieldsList, joinList } from '@/utils/siteFactsText';
 
 export interface TypeFixProgress {
   step: number;
@@ -36,6 +36,8 @@ interface DeployManagerProps {
   onOpenSecurity?: () => void;
   /** K3: "Llenarlos" del aviso de datos pendientes. */
   onOpenBusinessData?: () => void;
+  /** K3b: "Revisarlos" — vuelve a la vista previa, donde están las franjas de borrador. */
+  onReviewDrafts?: () => void;
 }
 
 // Lo último que se supo de la publicación de cada proyecto, por sesión del
@@ -69,7 +71,7 @@ const STAGE_MESSAGES: Partial<Record<DeployStage, ForgeKey>> = {
   live: 'deploy.stage.live',
 };
 
-export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors, onOpenSecurity, onOpenBusinessData }: DeployManagerProps) {
+export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors, onOpenSecurity, onOpenBusinessData, onReviewDrafts }: DeployManagerProps) {
   const [stage, setStage] = useState<DeployStage>('idle');
   useBusy('publish', ['fixing', 'packaging', 'uploading', 'building'].includes(stage));
   const { t, tn, lang } = useForgeLang();
@@ -244,6 +246,8 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
               <span>
                 {prePublish.kind === 'examples'
                   ? t('deploy.examples', { samples: prePublish.samples.join(', ') })
+                  : prePublish.fields.length === 0 && !prePublish.noContact
+                  ? null
                   : [
                       prePublish.fields.length > 0
                         ? tn('deploy.pending', prePublish.fields.length, { list: pendingFieldsList(prePublish.fields) })
@@ -261,8 +265,27 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
             {prePublish.kind === 'pending' && prePublish.fields.length > 0 && (
               <p className="text-xs text-amber-200/80">{t('deploy.pendingHint')}</p>
             )}
+            {prePublish.kind === 'pending' && prePublish.drafts.length > 0 && (
+              <p>{tn('deploy.drafts', prePublish.drafts.length, {
+                list: joinList(prePublish.drafts.map((d) => d.kind === 'catalog' && d.items
+                  ? t('deploy.draftCatalog', { label: d.label, count: d.items })
+                  : t('deploy.draftStory', { label: d.label }))),
+              })}</p>
+            )}
+            {prePublish.kind === 'pending' && prePublish.claims.length > 0 && (
+              <p>{t('deploy.claims', { list: prePublish.claims.map((c) => `"${c}"`).join(', ') })}</p>
+            )}
             <div className="flex items-center gap-2 flex-wrap">
-              {prePublish.kind === 'pending' && onOpenBusinessData && (
+              {prePublish.kind === 'pending' && prePublish.drafts.length > 0 && onReviewDrafts && (
+                <button
+                  type="button"
+                  onClick={onReviewDrafts}
+                  className="nebu-cta inline-flex items-center gap-2 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium"
+                >
+                  {t('deploy.reviewDrafts')}
+                </button>
+              )}
+              {prePublish.kind === 'pending' && prePublish.fields.length > 0 && onOpenBusinessData && (
                 <button
                   type="button"
                   onClick={onOpenBusinessData}

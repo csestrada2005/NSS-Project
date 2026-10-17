@@ -64,6 +64,34 @@ siempre que se pueda.
   WhatsApp no tienen enlace"; formulario: campo País en la sección WhatsApp); país escrito pero no reconocido →
   pendiente "código de país de tu WhatsApp" (+código).
   Mundos K3-1 … K3-8c y STOP en la conversación del 2026-10-17.
+  **Check K3 (aa560f0c, 2026-10-17): STOP ×2.** (1) 4 de 6 mensajes de sólo datos generaron (Haiku dijo "no es sólo
+  datos"); no ensuciaron datos (ContactSection sin literales). (2) "No aplica" en Dirección dejó la etiqueta
+  "Dirección" vacía y "— entrega local y pedidos especiales" colgando (la IA no usó siteFactApplies). Auditoría del ZIP:
+  negocio de ficción — entregas, pedidos especiales, "respondemos en minutos", "sin conservadores", "18 horas", historia
+  familiar y 4 panes inventados. Lo demás de K3 coincidió.
+- **K3b — en main, ESPERA CHECK MANUAL (2026-10-18), diseño de Samuel en dos niveles:**
+  (1) cinturón sin IA de "sólo datos" (`factsOnlyMessage`, se equivoca hacia construir); mixto: datos primero + nota
+  "ALREADY saved" al Architect. (2) `<SiteFactBlock field>` envuelve la línea entera; lint `fact-block` (dato sin
+  bloque) y `fact-block-loose` (texto en la línea o etiqueta hermana fuera). Lint `contact-literal` (valor de site.json
+  a mano) / `invented-contact` (teléfono, correo, calle o país que no existe en site.json; ciudad/país sólo en líneas
+  cortas de Footer/Contact). (3) NIVEL 1 (`src/utils/siteContent.js` CLAIMS: servicios, salud/dieta/regulación,
+  cifras con su número, precios, formas de pago, garantías, premios): frases, no verbos sueltos; evidencia =
+  `site.json.stated` (claves de lo que el usuario escribió, nunca su texto); lint `unrequested-claim` → reparación
+  frase por frase; lo que quede, en el aviso de Publicar. CTA neutro "Escríbenos por WhatsApp". (4) NIVEL 2: catálogo
+  e historia = borrador por omisión salvo contenido citado por el clasificador (`content`, cita verificada);
+  franja "Borrador: revisa que sea cierto" en la vista previa por data-oid (archivo + número de <section>, nunca el
+  archivo entero), "Es correcto" guarda la huella de esa sección en `site.json.confirmed` (reescritura → borrador
+  otra vez); Publicar lista los borradores. Testimonios / equipo / preguntas sin contenido del usuario: se omiten
+  (lint `invented-section` + arreglo sin IA que deja el componente en `return null`).
+  Mundos K3b-1 … K3b-7 y STOP en la conversación del 2026-10-18.
+- **Notas del check K3 (2026-10-17, para después):** el búho tapa el inicio del texto de la tarjeta del chat;
+  ejemplos grises del formulario parecen datos ya llenos ("222 123 4567") → "Ej.: …"; tutorial: "los bordes
+  punteados son datos o botones que aún no funcionan: no se ven al publicar y desaparecen al completar el dato; no es
+  diseño"; WhatsApp con mensaje por defecto (`wa.me/…?text=`), decidir quién lo escribe; tarjetas de sugerencia sólo
+  para errores (con el bloque de "arreglar errores"); al pulsar una sugerencia salió `[IntentClassifier] Failed to
+  classify: AbortError` (posible envío doble); "también es mi WhatsApp" hecho en K3.
+- **K4 (después de K3b):** productos en Datos del negocio (nombre, descripción, foto, sin IA) y "mis panes son…" desde
+  el chat con el mismo candado: así el borrador del catálogo se vuelve contenido real.
 - **Hecho y en main (2026-10-16/17, check Pan de Casa 40f9bd3d):** flecha de scroll detectada por construcción (H1 ✓),
   velo por dirección + BrandPhoto 1.1.0 + MonoLabel 1.2.0 sin opacidad (H2 ✓, hallazgos de contraste 55 → 31), SiteFact
   variant="button" con dato pendiente: vista previa con borde punteado (ahora DENTRO del botón), publicado oculto (H4 sin

@@ -40,6 +40,8 @@ interface SettingsModalProps {
   securityDdl?: React.ComponentProps<typeof SecurityPanel>['ddl'];
   /** K3: guarda los datos del negocio (site.json) sin IA. */
   onSaveSiteData?: React.ComponentProps<typeof BusinessDataPanel>['onSave'];
+  /** K3b: "Revisarlos" en Publicar → la vista previa con las franjas de borrador. */
+  onReviewDrafts?: () => void;
 }
 
 export type MainTab = 'secrets' | 'github' | 'business' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics';
@@ -61,7 +63,7 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'usage', label: 'settings.db.usage' },
 ];
 
-export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', onFixTypeErrors, onFixSecurity, securityDdl, onSaveSiteData }: SettingsModalProps) {
+export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', onFixTypeErrors, onFixSecurity, securityDdl, onSaveSiteData, onReviewDrafts }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
   // Ya abierto, "Llenar datos" del chat lo vuelve a pedir con otra pestaña.
   useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
@@ -214,6 +216,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
               onFixTypeErrors={onFixTypeErrors}
               onOpenSecurity={() => setActiveTab('security')}
               onOpenBusinessData={() => setActiveTab('business')}
+              onReviewDrafts={onReviewDrafts}
             />
           )}
 

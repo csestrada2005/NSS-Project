@@ -7,7 +7,7 @@ import { t, getForgeLang } from '../i18n/forge/lang';
 import type { ForgeKey } from '../i18n/forge/en';
 import type { SavedFact, SiteHours } from './siteData.js';
 
-function joinList(items: string[]): string {
+export function joinList(items: string[]): string {
   if (items.length <= 1) return items.join('');
   const and = getForgeLang() === 'en' ? ' and ' : ' y ';
   return `${items.slice(0, -1).join(', ')}${and}${items[items.length - 1]}`;

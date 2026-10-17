@@ -1,0 +1,34 @@
+/** Type surface for src/utils/siteContent.js (K3b, 2026-10-18). */
+import type { SiteData } from './siteData.js';
+
+export interface ClaimDef {
+  key: string;
+  kind: 'service' | 'health' | 'number' | 'price';
+  label: { es: string; en: string };
+  claim: RegExp;
+  said: RegExp;
+}
+export interface UnstatedClaim { key: string; kind: string; label: { es: string; en: string }; match: string }
+export type ContentKind = 'catalog' | 'story' | 'testimonials' | 'team' | 'faq';
+export interface ContentSection {
+  kind: ContentKind;
+  file: string;
+  slug: string;
+  section: number;
+  label: string;
+  items?: number;
+  hash: string;
+}
+
+export const CLAIMS: ClaimDef[];
+export const OMITTED_KINDS: ContentKind[];
+export function factsOnlyMessage(message: string): boolean;
+export function statedClaimKeys(message: string): string[];
+export function unstatedClaims(text: string, stated: string[] | undefined): UnstatedClaim[];
+export function visibleTexts(src: string): { text: string; index: number }[];
+export function sectionsOf(src: string): { start: number; end: number; id: string; heading: string; body: string }[];
+export function hashText(s: string): string;
+export function contentSections(files: Map<string, string>): ContentSection[];
+export function openDrafts(files: Map<string, string>, data: SiteData | null): ContentSection[];
+export function confirmSections(data: SiteData, sections: ContentSection[]): SiteData;
+export function verifiedContentKinds(message: string, claims: unknown): ContentKind[];
