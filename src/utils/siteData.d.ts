@@ -23,7 +23,7 @@ export interface SiteData extends StatedFacts {
   /** K3b: secciones borrador que el usuario confirmó, con la huella de su texto. */
   confirmed?: { kind: string; file: string; section: number; hash: string }[];
   /** K3b: testimonios / equipo / preguntas frecuentes que el usuario sí dio. */
-  content?: Partial<Record<'testimonials' | 'team' | 'faq', boolean>>;
+  content?: Partial<Record<'testimonials' | 'team' | 'faq' | 'catalog', boolean>>;
 }
 
 export const SITE_JSON: string;

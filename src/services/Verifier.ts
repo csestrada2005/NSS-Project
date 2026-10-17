@@ -17,7 +17,7 @@ import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
-import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, lintRepairMessage } from '../utils/directionLint.js';
+import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, lintRepairMessage } from '../utils/directionLint.js';
 import { renameJsxTsFiles } from '../utils/jsxInTs.js';
 import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
@@ -612,7 +612,9 @@ export class Verifier {
     const photos = autoFixFadedPhotos(buttons.files, changedPaths);
     // K3b: testimonios / equipo / preguntas frecuentes sin contenido del usuario → no se pintan.
     const omitted = autoFixOmittedSections(photos.files, changedPaths);
-    const auto = { files: omitted.files, fixed: buttons.fixed + photos.fixed + omitted.fixed };
+    // K3c: catálogo de ejemplo con más de 4 productos → los primeros 4.
+    const catalog = autoFixDraftCatalog(omitted.files, changedPaths);
+    const auto = { files: catalog.files, fixed: buttons.fixed + photos.fixed + omitted.fixed + catalog.fixed };
     let current = auto.files;
     const afterAuto = lintFiles(current, opts).violations;
     const toRepair = afterAuto.filter((v) => !v.warn);

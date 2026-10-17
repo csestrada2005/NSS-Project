@@ -62,8 +62,8 @@ export const CLAIMS = [
     claim: /\b(entregas?\s+(a domicilio|local(es)?|gratis|en toda|el mismo dia)|hacemos entregas|servicio de entrega|(la|tu|su) entrega\b|a domicilio|envios?\b|enviamos|te lo llevamos|llevamos tu pedido|home delivery|we deliver|free delivery|shipping|we ship)/,
     said: /entrega|domicilio|envio|enviamos|llevamos|deliver|shipping|ship\b/ },
   { key: 'orders', kind: 'service', label: { es: 'pedidos', en: 'orders' },
-    claim: /\b(hacer (un|tu) pedido|haz tu pedido|pedidos?\s+(especiales|personalizados|por whatsapp|en linea|anticipados?|por encargo)|tomamos pedidos|recibimos pedidos|por encargo|encargos?\b|ordena (ya|ahora|en linea)|place an order|order (now|online)|custom orders?)/,
-    said: /pedido|encargo|ordenar|ordena\b|order/ },
+    claim: /\b(hacer (un|tu) pedido|haz tu pedido|pedidos?\s+(especiales|personalizados|por whatsapp|en linea|anticipados?|por encargo)|tomamos pedidos|recibimos pedidos|por encargo|encargos?\b|ordena (ya|ahora|en linea)|pedir (por|tu|el|la|un|una|su|a domicilio)\b|para pedir\b|list[oa] para pedir|te avisamos cuando (este|estara|esta) list[oa]|aparta (tu|el|la|un|una)\b|apartar (tu|el|la|un|una)\b|encarga (tu|el|la|un|una|ya)\b|place an order|order (now|online)|custom orders?)/,
+    said: /pedido|encargo|encarga|ordenar|ordena\b|order|pedir|aparta/ },
   { key: 'reservations', kind: 'service', label: { es: 'reservaciones', en: 'reservations' },
     claim: /\b(reserva (tu|una)|reservaciones|haz tu reserva|reservar mesa|book (a|your) table|reservations?)\b/,
     said: /reserva|book|reservation/ },
@@ -79,7 +79,7 @@ export const CLAIMS = [
     claim: /\b((te )?(respondemos|contestamos) en (minutos|menos de|\d+)|respuesta inmediata|we (reply|respond) (within|in) (minutes|\d+))/,
     said: /respond|contest|reply|minutos|minutes/ },
   { key: 'allday', kind: 'service', label: { es: '24 horas', en: '24 hours' },
-    claim: /\b(24\/7|24 horas|abierto todo el dia|open 24)/, said: /24/ },
+    claim: /\b(24\/7|24 horas|abierto todo el dia|open 24)/, said: /\b24\s*(horas|hrs|h\b|hours|\/\s*7)|todo el dia|all day|around the clock/ },
   { key: 'payment-methods', kind: 'price', label: { es: 'formas de pago', en: 'payment methods' },
     claim: /\b(aceptamos (tarjeta|transferencia|efectivo|pagos)|pago con tarjeta|we accept (cards|cash|card))/,
     said: /tarjeta|transferencia|efectivo|card|cash/ },
@@ -115,8 +115,11 @@ const NUMBER_CLAIMS = [
     re: /\b(?:mas de |over |more than )?(\d{1,3})\s+(?:anos|years)\b|\b(?:desde|since)\s+((?:19|20)\d\d)\b/g },
   { kind: 'count', label: { es: 'clientes', en: 'customers' },
     re: /\+?\s?(\d[\d,.]*)\s*(?:clientes|clients|customers|familias|families|pedidos entregados|orders delivered)\b/g },
-  { kind: 'duration', label: { es: 'horas del proceso', en: 'process hours' },
-    re: /\b(\d{1,3})\s*(?:horas|hours|hrs)\s+de\s+(?:fermentacion|reposo|horneado|coccion)|\b(?:fermentacion|reposo)\s+(?:larga\s+)?de\s+(\d{1,3})\s*(?:horas|hrs)\b|\b(\d{1,3})[- ]hour (?:fermentation|proof)/g },
+  // Cualquier "N horas" (24 horas tiene su propia regla: servicio de 24 horas).
+  { kind: 'duration', label: { es: 'horas', en: 'hours' },
+    re: /\b(?!24\b)(\d{1,3})\s*(?:horas|hours|hrs)\b|\b(?!24\b)(\d{1,3})[- ]hour\b/g },
+  { kind: 'percent', label: { es: 'porcentajes', en: 'percentages' },
+    re: /\b(\d{1,3})\s?%/g },
   { kind: 'price', label: { es: 'precios', en: 'prices' },
     re: /[$€]\s?(\d[\d,.]*)|\b(\d[\d,.]*)\s?(?:mxn|pesos|usd|dolares|dollars|eur|euros)\b/g },
 ];
@@ -133,8 +136,11 @@ export function statedClaimKeys(message) {
       const num = x.slice(1).find(Boolean);
       if (num) keys.add(numberKey(n.kind, num));
     }
-    // Un número suelto también respalda cifras ("tenemos 20 años" ya cae arriba; "desde 1998" también).
   }
+  // Un año que el usuario escriba ("abrimos en 2006") respalda "desde 2006".
+  for (const y of m.matchAll(/\b((?:19|20)\d\d)\b/g)) keys.add(numberKey('years', y[1]));
+  // Quien hace entregas recibe pedidos.
+  if (keys.has('delivery')) keys.add('orders');
   return [...keys];
 }
 
@@ -229,6 +235,15 @@ export function sectionsOf(src) {
   return out;
 }
 
+/**
+ * Huella del CONTENIDO de una sección: sólo su texto visible (clases, espaciado
+ * y estructura no cuentan). Un arreglo de diseño no deshace "Es correcto"; una
+ * reescritura del texto sí.
+ */
+export function contentHash(src) {
+  return hashText(visibleTexts(src).map((t) => t.text.replace(/\s+/g, ' ').trim()).join('|'));
+}
+
 /** Hash corto y estable (djb2) para saber si una sección se reescribió. */
 export function hashText(s) {
   let h = 5381;
@@ -277,11 +292,11 @@ export function contentSections(files) {
       const label = s.heading || file.replace(/Section$/, '');
       const cat = imported.find((c) => s.body.includes(c.ident) || /\.map\(/.test(s.body));
       if (cat) {
-        out.push({ kind: 'catalog', file: path, slug: slugOf(path), section: index, label, items: cat.items, hash: hashText(s.body + cat.content) });
+        out.push({ kind: 'catalog', file: path, slug: slugOf(path), section: index, label, items: cat.items, data: cat.path, hash: contentHash(s.body + '\n' + cat.content) });
         return;
       }
       const kind = kindOfSection(`${s.id} ${s.heading} ${sections.length === 1 ? file : ''}`);
-      if (kind) out.push({ kind, file: path, slug: slugOf(path), section: index, label, hash: hashText(s.body) });
+      if (kind) out.push({ kind, file: path, slug: slugOf(path), section: index, label, hash: contentHash(s.body) });
     });
   }
   return out;
@@ -317,4 +332,85 @@ export function verifiedContentKinds(message, claims) {
     .filter((c) => ['catalog', 'story', ...OMITTED_KINDS].includes(c.kind))
     .filter((c) => norm(c.quote).trim().length >= 12 && m.includes(norm(c.quote).trim()))
     .map((c) => c.kind);
+}
+
+// ---------------------------------------------------------------------------
+// K3c (2026-10-18): el PLAN no construye testimonios / equipo / preguntas sin
+// contenido del usuario (antes se construían y el lint los apagaba: se pagaban).
+// ---------------------------------------------------------------------------
+
+const componentOf = (path) => String(path).split('/').pop().replace(/\.[^.]+$/, '');
+
+/**
+ * Quita del plan los pasos que crean o reescriben una sección que se omite y
+ * avisa a los demás pasos que no la usen. Si no queda nada que construir,
+ * `nothingLeft` (Wyrd contesta en el chat que necesita el contenido real).
+ * @returns {{ steps: object[], dropped: { file: string, kind: string }[], nothingLeft: boolean }}
+ */
+export function dropOmittedSteps(steps, allowedKinds = []) {
+  const dropped = [];
+  const kept = [];
+  for (const step of steps ?? []) {
+    const name = norm(componentOf(step.file_path));
+    const kind = step.action !== 'delete' && /^src\/(components|sections|pages)\//.test(step.file_path)
+      ? OMITTED_KINDS.find((k) => OMITTED_RE[k].test(name) && !allowedKinds.includes(k)) : null;
+    if (kind) dropped.push({ file: step.file_path, kind, order: step.order });
+    else kept.push(step);
+  }
+  if (dropped.length === 0) return { steps: steps ?? [], dropped, nothingLeft: false };
+  const names = dropped.map((d) => componentOf(d.file));
+  const droppedOrders = new Set(dropped.map((d) => d.order));
+  const mentions = (st) => names.some((n) => String(st.description ?? '').includes(n) || String(st.description ?? '').includes(n.replace(/Section$/, '')));
+  const nothingLeft = kept.length === 0 || kept.every(mentions);
+  const out = nothingLeft ? [] : kept.map((st) => ({
+    ...st,
+    requires_steps: (st.requires_steps ?? []).filter((o) => !droppedOrders.has(o)),
+    description: mentions(st)
+      ? `${st.description} Do NOT import or render ${names.join(', ')}: that section was removed from the plan because the user gave no real content for it.`
+      : st.description,
+  }));
+  return { steps: out, dropped: dropped.map(({ file, kind }) => ({ file, kind })), nothingLeft };
+}
+
+// ---------------------------------------------------------------------------
+// K3c: un catálogo de EJEMPLO tiene 4 productos como máximo (Samuel): cada
+// producto inventado es algo más que revisar y más superficie para una
+// afirmación. Con productos del usuario no hay tope.
+// ---------------------------------------------------------------------------
+
+export const DRAFT_CATALOG_MAX = 4;
+
+/** Posiciones [inicio, fin) de los objetos de primer nivel del arreglo exportado. */
+function arrayItems(src) {
+  const start = /export\s+const\s+\w+\s*(?::[^=]+)?=\s*\[/.exec(src);
+  if (!start) return null;
+  const items = [];
+  let depth = 0;
+  let quote = null;
+  let itemStart = -1;
+  for (let i = start.index + start[0].length; i < src.length; i++) {
+    const ch = src[i];
+    if (quote) { if (ch === '\\') i++; else if (ch === quote) quote = null; continue; }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; continue; }
+    if (ch === '{' || ch === '[' || ch === '(') { if (depth === 0 && ch === '{') itemStart = i; depth++; continue; }
+    if (ch === '}' || ch === ']' || ch === ')') {
+      if (depth === 0 && ch === ']') return { items, close: i };
+      depth--;
+      if (depth === 0 && ch === '}' && itemStart >= 0) { items.push([itemStart, i + 1]); itemStart = -1; }
+    }
+  }
+  return null;
+}
+
+/** Cuántos productos tiene el arreglo de un archivo de datos (o null si no se entiende). */
+export function catalogItemCount(src) {
+  return arrayItems(String(src ?? ''))?.items.length ?? null;
+}
+
+/** El archivo de datos con sólo los primeros `max` productos (mismo formato). */
+export function truncateCatalog(src, max = DRAFT_CATALOG_MAX) {
+  const parsed = arrayItems(String(src));
+  if (!parsed || parsed.items.length <= max) return src;
+  const cutFrom = parsed.items[max - 1][1];
+  return src.slice(0, cutFrom) + ',\n' + src.slice(parsed.close).replace(/^\]/, ']');
 }

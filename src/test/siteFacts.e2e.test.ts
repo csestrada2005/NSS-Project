@@ -119,7 +119,22 @@ describe('datos del negocio desde el chat (e2e)', () => {
     control.classifierExtra = { facts: null, facts_only: false };
     await AIOrchestrator.parseUserCommand('hacemos entregas a domicilio, agrega una sección que lo diga', project(), null, 'k3-test');
     const saved = parseSiteData(written.get(SITE_JSON));
-    expect(saved?.stated).toEqual(['delivery']);
+    expect(saved?.stated).toEqual(['delivery', 'orders']);
     expect(written.get(SITE_JSON)).not.toContain('agrega una sección');
+  }, 15000);
+
+  // K3c (2026-10-18): el plan de preguntas frecuentes sin contenido se descarta ANTES de construir.
+  it('K3c-5: correo + "agrega preguntas frecuentes" sin contenido → correo guardado, plan descartado, nada construido', async () => {
+    control.classifierExtra = { facts: { email: 'hola@pandecasa.mx' }, facts_only: false };
+    control.planQueue = [[
+      { order: 1, action: 'create', file_path: 'src/components/sections/FAQSection.tsx', description: 'FAQ section with 6 questions', requires_steps: [] },
+      { order: 2, action: 'modify', file_path: 'src/pages/Index.tsx', description: 'Render FAQSection after ContactSection', requires_steps: [1] },
+    ]];
+    const result = await AIOrchestrator.parseUserCommand('mi correo es hola@pandecasa.mx y agrega una sección de preguntas frecuentes', project(), null, 'k3-test');
+    expect(parseSiteData(written.get(SITE_JSON))?.email).toBe('hola@pandecasa.mx');
+    expect(logged('warn').some((w) => w.startsWith('[Contenido] sin contenido del usuario, no se construye: faq'))).toBe(true);
+    expect([...written.keys()].some((k) => k.includes('FAQ'))).toBe(false);
+    expect(result.chatResponse).toMatch(/^No agregué la sección de preguntas frecuentes: necesito tu contenido real/);
+    expect(result.siteSaved?.map((s) => s.field)).toEqual(['email']);
   }, 15000);
 });

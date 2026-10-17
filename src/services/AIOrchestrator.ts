@@ -45,7 +45,7 @@ import {
   SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, withStated, type SavedFact,
 } from '../utils/siteData.js';
 import {
-  factsOnlyMessage, statedClaimKeys, verifiedContentKinds, contentSections, confirmSections,
+  factsOnlyMessage, statedClaimKeys, verifiedContentKinds, contentSections, confirmSections, dropOmittedSteps,
 } from '../utils/siteContent.js';
 import { savedFactsReply, copyMissingReply } from '../utils/siteFactsText';
 import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
@@ -223,6 +223,8 @@ export interface OrchestratorResult {
    * mensaje (verificados contra él), con su valor anterior para "Deshacer".
    */
   siteSaved?: SavedFact[];
+  /** K3c: una línea más para el mensaje final ("No agregué la sección de preguntas frecuentes: …"). */
+  notice?: string;
   tokensInput?: number;
   tokensOutput?: number;
   chatResponse?: string;
@@ -1447,6 +1449,8 @@ export class AIOrchestrator {
   private static attachmentWarning: string | null = null;
   /** K3: lo que este pedido guardó en site.json; se suma al resultado sea cual sea el carril. */
   private static siteSaved: SavedFact[] | null = null;
+  /** K3c: secciones que este pedido no construyó por falta de contenido del usuario (línea del mensaje final). */
+  private static contentNotice: string | null = null;
   /** K3b: catálogo / historia que ESTE pedido llenó con contenido del usuario (cita verificada). */
   private static contentKinds: string[] = [];
   /** K3b: lo que este pedido escribió (para confirmar al final las secciones con contenido del usuario). */
@@ -1474,6 +1478,7 @@ export class AIOrchestrator {
     this.attachmentWarning = null;
     this.siteSaved = null;
     this.contentKinds = [];
+    this.contentNotice = null;
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
     let result: OrchestratorResult;
@@ -1488,6 +1493,8 @@ export class AIOrchestrator {
     const siteSaved = this.siteSaved;
     this.siteSaved = null;
     if (siteSaved && !result.siteSaved) result = { ...result, siteSaved };
+    if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: this.contentNotice };
+    this.contentNotice = null;
     if (!extra) return result;
     return { ...result, warning: result.warning ? `${result.warning}\n${extra}` : extra };
   }
@@ -2226,6 +2233,22 @@ export class AIOrchestrator {
         console.warn(`[Infra] el plan insiste (${stillPaths.join(', ')}): no se crea la base; se pregunta al usuario`);
       } else {
         console.log('[Infra] el reintento quitó la infraestructura no pedida');
+      }
+    }
+
+    // K3c: testimonios / equipo / preguntas frecuentes sin contenido del usuario no se construyen.
+    const siteNow = parseSiteData(files.get(SITE_JSON));
+    if (siteNow) {
+      const allowed = [...Object.entries(siteNow.content ?? {}).filter(([, v]) => v).map(([k]) => k), ...this.contentKinds];
+      const omit = dropOmittedSteps(steps, allowed);
+      if (omit.dropped.length > 0) {
+        console.warn('[Contenido] sin contenido del usuario, no se construye: ' + omit.dropped.map((d) => `${d.kind} (${d.file})`).join(', '));
+        if (omit.nothingLeft) {
+          const kinds = [...new Set(omit.dropped.map((d) => d.kind))];
+          return { modifiedFiles: [], outcome: 'success', chatResponse: tr('content.needed', { list: kinds.map((k) => tr(`content.kind.${k}` as Parameters<typeof tr>[0])).join(', ') }) };
+        }
+        steps = omit.steps;
+        this.contentNotice = tr('content.skipped', { list: [...new Set(omit.dropped.map((d) => tr(`content.kind.${d.kind}` as Parameters<typeof tr>[0])))].join(', ') });
       }
     }
 

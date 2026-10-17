@@ -1727,14 +1727,16 @@ export function StudioEngine() {
       id: `${d.kind}|${d.file}|${d.section}`,
       slug: d.slug,
       section: d.section,
-      text: t('drafts.badge', { label: d.label }),
+      text: d.kind === 'catalog' && d.items
+        ? tn('drafts.badgeCatalog', d.items, { label: d.label })
+        : t('drafts.badgeStory', { label: d.label }),
       confirm: t('drafts.confirm'),
     }));
     const send = () => iframeRef.current?.contentWindow?.postMessage({ type: 'wyrd-drafts', drafts: payload }, '*');
     send();
     const interval = setInterval(send, 1000);
     return () => clearInterval(interval);
-  }, [siteDrafts, isReadOnly, t]);
+  }, [siteDrafts, isReadOnly, t, tn]);
   useEffect(() => {
     const handler = (event: MessageEvent) => {
       const data = event.data as { type?: string; id?: string } | null;
@@ -2070,7 +2072,7 @@ export function StudioEngine() {
     attachments: ProjectAsset[] = [],
     // Etapas para la tarjeta de progreso (2026-10-08, P2).
     onPhase?: PhaseCallback
-  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string }; siteSaved?: SavedFact[] }> => {
+  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string }; siteSaved?: SavedFact[]; notice?: string }> => {
     if (isReadOnly) return { success: false, modifiedFiles: [] };
 
     // Persistencia del mensaje del usuario: embudo común de TODOS los envíos.
@@ -2217,6 +2219,7 @@ export function StudioEngine() {
         offer: result.offer,
         // K3: datos del negocio guardados desde este mensaje (con Deshacer).
         siteSaved: result.siteSaved,
+        notice: result.notice,
         // CIRUGÍA B1 — el plan que el Implementer ejecutó ya viajaba en
         // OrchestratorResult.steps y moría aquí. Se cablea al chat para que el
         // mensaje del asistente pueda mostrarlo; es informativo y efímero (no se

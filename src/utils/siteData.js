@@ -618,7 +618,7 @@ export function cleanSiteData(data) {
 export function withStated(data, keys, contentKinds = []) {
   const stated = [...new Set([...(data.stated ?? []), ...keys])].sort();
   const content = { ...(data.content ?? {}) };
-  for (const k of contentKinds) if (k === 'testimonials' || k === 'team' || k === 'faq') content[k] = true;
+  for (const k of contentKinds) if (k === 'testimonials' || k === 'team' || k === 'faq' || k === 'catalog') content[k] = true;
   const sameStated = JSON.stringify(stated) === JSON.stringify([...(data.stated ?? [])].sort());
   const sameContent = JSON.stringify(content) === JSON.stringify(data.content ?? {});
   if (sameStated && sameContent) return data;

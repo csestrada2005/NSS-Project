@@ -17,6 +17,8 @@ export interface ContentSection {
   section: number;
   label: string;
   items?: number;
+  /** Catálogo: el archivo de datos con los productos. */
+  data?: string;
   hash: string;
 }
 
@@ -32,3 +34,10 @@ export function contentSections(files: Map<string, string>): ContentSection[];
 export function openDrafts(files: Map<string, string>, data: SiteData | null): ContentSection[];
 export function confirmSections(data: SiteData, sections: ContentSection[]): SiteData;
 export function verifiedContentKinds(message: string, claims: unknown): ContentKind[];
+export function contentHash(src: string): string;
+export const DRAFT_CATALOG_MAX: number;
+export function catalogItemCount(src: string): number | null;
+export function truncateCatalog(src: string, max?: number): string;
+export function dropOmittedSteps<T extends { order: number; file_path: string; action: string; description: string; requires_steps?: number[] }>(
+  steps: T[], allowedKinds?: string[],
+): { steps: T[]; dropped: { file: string; kind: string }[]; nothingLeft: boolean };

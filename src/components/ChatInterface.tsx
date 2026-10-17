@@ -103,6 +103,8 @@ interface ChatInterfaceProps {
     typeErrors?: TypeIssue[];
     /** K3: datos del negocio guardados desde este mensaje. */
     siteSaved?: SavedFact[];
+    /** K3c: una línea más para el mensaje final. */
+    notice?: string;
   }>;
   selectedElement: { tagName: string; className?: string } | null;
   chatHistory?: Message[];
@@ -304,6 +306,7 @@ export function ChatInterface({
     typeErrors?: TypeIssue[];
     offer?: Message['offer'];
     siteSaved?: SavedFact[];
+    notice?: string;
   }): { content: string; warning?: string; errorType?: 'insufficient_credits' | 'compile_error' | 'generic'; retry?: Message['retry']; offer?: Message['offer']; errorDetail?: string; suggestedAction?: string; planSteps?: ChatPlanStep[]; typeErrors?: TypeIssue[] } => {
     if (!result.success) {
       if (result.error === 'ATTACHMENT_READ_FAILED') {
@@ -336,7 +339,8 @@ export function ChatInterface({
       return { content: result.chatResponse, warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors };
     }
     if (result.modifiedFiles.length > 0) {
-      return { content: tnNow('chat.done.changed', result.modifiedFiles.length, { names: changedNames(result.modifiedFiles) }), warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors, offer: result.offer };
+      const done = tnNow('chat.done.changed', result.modifiedFiles.length, { names: changedNames(result.modifiedFiles) });
+      return { content: result.notice ? `${done} ${result.notice}` : done, warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors, offer: result.offer };
     }
     return { content: tNow('chat.done.none'), warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors };
   };

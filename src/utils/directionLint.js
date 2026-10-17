@@ -15,7 +15,7 @@ import { parseArtDirection } from './directionTheme.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
 import { parseSiteData, SITE_JSON, BLOCK_FIELDS } from './siteData.js';
-import { unstatedClaims, visibleTexts, contentSections, OMITTED_KINDS } from './siteContent.js';
+import { unstatedClaims, visibleTexts, contentSections, OMITTED_KINDS, DRAFT_CATALOG_MAX, catalogItemCount, truncateCatalog } from './siteContent.js';
 
 // Datos que parecen reales dentro de una ilustración o un aviso: tarjeta, montos exactos.
 const SIMULATED_RE = /(?:···|\.{3}|\*{2,}|•{2,})\s?\d{4}|\b\d{4}\s\d{4}\b|[$€£]\s?\d+(?:[.,]\d{2})?|\b\d+[.,]\d{2}\s?(?:MXN|USD|EUR|COP|ARS)\b/;
@@ -309,6 +309,14 @@ export function lintFiles(files, opts = {}) {
       const single = (src.match(/<section(?=[\s>])/g) ?? []).length === 1;
       add('invented-section', s.file, src, src.search(/<section(?=[\s>])/), `${s.kind}: "${s.label}"`, single ? { fix: 'auto' } : {});
     }
+    // K3c: un catálogo de ejemplo (sin productos del usuario) tiene 4 productos como máximo.
+    if (!site.content?.catalog) {
+      for (const data of new Set(contentSections(files).filter((s) => s.kind === 'catalog' && s.data).map((s) => s.data))) {
+        if (only && !only.has(data)) continue;
+        const n = catalogItemCount(files.get(data));
+        if (n !== null && n > DRAFT_CATALOG_MAX) add('draft-catalog-size', data, files.get(data), 0, `${n} example products (max ${DRAFT_CATALOG_MAX})`, { fix: 'auto' });
+      }
+    }
     const html = files.get('index.html');
     if (html && (!only || only.has('index.html'))) {
       for (const m of html.matchAll(/<meta[^>]+content="([^"]*)"/g)) {
@@ -558,6 +566,22 @@ export function autoFixButtons(files, onlyPaths) {
   return { files: out, fixed };
 }
 
+/** Arreglo sin IA (K3c): el catálogo de ejemplo se queda con sus primeros 4 productos. */
+export function autoFixDraftCatalog(files, onlyPaths) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const out = new Map(files);
+  let fixed = 0;
+  const site = parseSiteData(files.get(SITE_JSON));
+  if (!site || site.content?.catalog) return { files: out, fixed };
+  for (const data of new Set(contentSections(files).filter((s) => s.kind === 'catalog' && s.data).map((s) => s.data))) {
+    if (only && !only.has(data)) continue;
+    const src = files.get(data);
+    const next = truncateCatalog(src, DRAFT_CATALOG_MAX);
+    if (next !== src) { out.set(data, next); fixed++; }
+  }
+  return { files: out, fixed };
+}
+
 /**
  * Arreglo sin IA (K3b): testimonios / equipo / preguntas frecuentes inventados
  * que viven solos en su archivo → el componente no pinta nada (mismas
@@ -651,10 +675,11 @@ export function lintRepairMessage(v) {
     'contact-literal': 'A business fact written by hand: render it with <SiteFact field="…" /> (phone, whatsapp, email, address, city, country come only from the business data).',
     'invented-contact': 'Contact data that does not exist in the business data (src/data/site.json): it is invented — remove it. Contact facts only come from <SiteFact field="…" />.',
     'unrequested-claim': 'A claim the client never stated (a service, a health/diet/regulatory property, a figure, a price or a guarantee): rewrite ONLY this sentence without that claim, keeping its tone and length. Do not replace it with another factual claim (no other service, ingredient property, number or promise). Warm wording is fine.',
+    'draft-catalog-size': 'An example product catalog (no products from the client) has at most 4 products: keep the first 4.',
     'invented-section': 'This section shows testimonials, team members or FAQ answers the client never gave (invented people or policies): remove the whole section and every place that renders it. Never fill it with examples.',
   };
   const kind = ['pending-literal', 'fake-contact', 'contact-link', 'fact-block', 'fact-block-loose', 'contact-literal',
-    'invented-contact', 'unrequested-claim', 'invented-section'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
+    'invented-contact', 'unrequested-claim', 'invented-section', 'draft-catalog-size'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
   return `${kind} (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;
 }
 

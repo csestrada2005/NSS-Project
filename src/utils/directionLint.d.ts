@@ -14,6 +14,7 @@ export function lintFiles(files: Map<string, string>, opts?: { onlyPaths?: strin
 export function lintCounts(violations: LintViolation[]): Record<string, number>;
 export function autoFixButtons(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
 export function autoFixFadedPhotos(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
+export function autoFixDraftCatalog(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
 export function autoFixOmittedSections(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
 export function lintRepairMessage(v: LintViolation): string;
 export function directionTelemetry(report: { found: Record<string, number>; remaining: Record<string, number> } | null): string;
