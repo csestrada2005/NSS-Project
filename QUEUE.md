@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `5267830` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `cd970f4` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
@@ -147,6 +147,14 @@ siempre que se pueda.
   diseño"; WhatsApp con mensaje por defecto (`wa.me/…?text=`), decidir quién lo escribe; tarjetas de sugerencia sólo
   para errores (con el bloque de "arreglar errores"); al pulsar una sugerencia salió `[IntentClassifier] Failed to
   classify: AbortError` (posible envío doble); "también es mi WhatsApp" hecho en K3.
+- **Check K4 (5f580031, 2026-10-18): STOP.** La página se cayó (`src={product.photo}` con un objeto) y la revisión visual
+  dijo "0 hallazgos"; el primer pedido guardó sólo "Pan de masa madre" (se perdieron las conchas); falsa alarma
+  catalog-source con una lista de pasos. Arreglado en `9950d94` (foto = dirección + photoAlt, BrandPhoto 1.3.0 acepta
+  {src, alt}, kit ProductPhoto; primer pedido guarda TODOS sus productos como reales y ofrece descripciones —"sí" =
+  pedido explícito—; catalog-source sólo name/nombre) y el bloque D (página caída) en el commit siguiente.
+- **Bloque D — en main, ESPERA CHECK (2026-10-18):** la copia de medición guarda el aviso de error (antes lo tragaba);
+  hallazgo grave `page-crash` (boundary o #root vacío) con error + cadena de componentes → archivo del sitio → reparación
+  con instrucción propia. Probado en Chrome. Pendiente del bloque A–F: B, C, F, E (orden de Samuel: … → K5).
 - **K4 + K4b — en main, ESPERA CHECK MANUAL (2026-10-18):** productos en site.json (sólo Wyrd los escribe);
   src/data/catalog.ts con `useCatalog()` {products, groups, categories, hiddenCount, showAll, setShowAll, formatPrice,
   loading} (hoy lee site.json; mañana la base sin tocar secciones); ejemplos de la IA SÓLO en catalog.examples.ts (máx.
