@@ -15,6 +15,9 @@ import { VisualReview, codeHash, MAX_PENDING_ATTEMPTS, MAX_PENDING_AGE_MS } from
 import type { VisualReviewReport } from './Verifier';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole, GALLERY_MIN } from '../utils/clientPhotos.js';
+import { CATALOG_TS, assignIllustrations } from '../utils/catalog.js';
+import { verifyProductOps, applyProductOps, productsOnlyMessage } from '../utils/catalogChat.js';
+import { joinList } from '../utils/siteFactsText';
 import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
 import { parseProductFacts } from '../utils/productFacts.js';
 
@@ -42,10 +45,10 @@ import {
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
 import {
   withSiteData, parseSiteData, verifiedChatFacts, missingCopySources, applyFacts, siteDataFiles, pendingFields,
-  SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, withStated, type SavedFact,
+  SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, withStated, type SavedFact, type SiteData,
 } from '../utils/siteData.js';
 import {
-  factsOnlyMessage, statedClaimKeys, verifiedContentKinds, contentSections, confirmSections, dropOmittedSteps,
+  factsOnlyMessage, statedClaimKeys, unstatedClaims, verifiedContentKinds, contentSections, confirmSections, dropOmittedSteps,
   openDrafts, catalogNamedByUser, catalogNames, truncateCatalog, DRAFT_CATALOG_MAX,
 } from '../utils/siteContent.js';
 import { savedFactsReply, copyMissingReply } from '../utils/siteFactsText';
@@ -885,6 +888,95 @@ export class AIOrchestrator {
     const firstBuild = ![...baseFiles.keys()].some((p) => p.startsWith('src/components/sections/'));
     if (!firstBuild && !/galer[ií]a|gallery/i.test(input)) return null;
     return tr('content.galleryShort', { count, min: GALLERY_MIN });
+  }
+
+  /**
+   * K4b (2026-10-18, Samuel): productos dichos en el chat. El clasificador
+   * propone; el candado (catalogChat.js) verifica contra ESTE mensaje; si hay
+   * ambigüedad se pregunta. "Escríbeme descripciones" → las redacta la IA
+   * (pedido explícito) sin afirmaciones de nivel 1 que el usuario no hizo.
+   */
+  private static async chatProducts(
+    input: string,
+    raw: Record<string, unknown>[],
+    data: SiteData,
+    designMd: string,
+    attachments: ProjectAsset[],
+    signal?: AbortSignal,
+  ): Promise<{ saved: SavedFact | null; questions: string[]; note: string | null }> {
+    const current = data.products ?? [];
+    const photoUrl = attachments.find((a) => a.kind === 'image')?.public_url ?? null;
+    const v = verifyProductOps(input, raw, current, { photoUrl });
+    const names = joinList(current.map((p) => p.name));
+    const questions = [
+      ...v.ambiguous.map((a) => tr('products.ambiguous', { match: a.match, names: joinList(a.names) })),
+      ...v.notFound.map((m) => (current.length ? tr('products.notFound', { match: m, names }) : tr('products.noneYet'))),
+    ];
+    const dropped = raw.length - v.ops.length - (v.describe ? 1 : 0) - v.ambiguous.length - v.notFound.length;
+    if (dropped > 0) console.warn(`[Productos] ${dropped} operación(es) propuestas por la IA sin respaldo en el mensaje: no se guardan`);
+    let { products, changes } = applyProductOps(current, v.ops);
+    let note: string | null = null;
+    if (v.describe && v.describe.length > 0) {
+      const written = await this.writeProductDescriptions(products.filter((p) => v.describe!.includes(p.id)), data, signal);
+      if (written.size > 0) {
+        products = products.map((p) => (written.has(p.id) ? { ...p, description: written.get(p.id)! } : p));
+        changes = [...changes, ...[...written.keys()].map((id) => ({ op: 'describe', name: products.find((p) => p.id === id)!.name }))];
+        note = tr('products.describedNote');
+      }
+    }
+    if (changes.length === 0) return { saved: null, questions, note: null };
+    products = assignIllustrations({ ...data, products }, designMd).products;
+    const KEY: Record<string, Parameters<typeof tr>[0]> = {
+      add: 'products.added', edit: 'products.edited', remove: 'products.removed', move: 'products.moved',
+      photo: 'products.photo', describe: 'products.described',
+    };
+    const parts = Object.entries(KEY)
+      .map(([op, key]) => {
+        const list = [...new Set(changes.filter((c) => c.op === op).map((c) => c.name))];
+        return list.length ? tr(key, { list: joinList(list) }) : '';
+      })
+      .filter(Boolean);
+    console.log('[Productos] guardado desde el chat: ' + changes.map((c) => `${c.op} ${c.name}`).join(', '));
+    return {
+      saved: { field: 'products', value: products, previous: current, wasNotApplicable: false, summary: tr('products.summary', { list: joinList(parts) }) },
+      questions,
+      note,
+    };
+  }
+
+  /**
+   * Descripciones que el usuario PIDIÓ: cortas, en el idioma del sitio, sólo con
+   * lo que el negocio dijo (nombre, categoría, precio, lo que afirmó). Una
+   * descripción con una afirmación de nivel 1 sin respaldo se descarta.
+   */
+  private static async writeProductDescriptions(products: { id: string; name: string; category: string | null }[], data: SiteData, signal?: AbortSignal): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (products.length === 0) return out;
+    const lang = data.lang === 'en' ? 'English' : 'Spanish';
+    const system = `You write short product descriptions for a small business website, in ${lang}. One or two sentences per product (max 160 characters), warm and concrete, ` +
+      'about how it is or how to enjoy it. NEVER state facts the owner did not give: no ingredients claims ("sin conservadores", "orgánico", "sin gluten"), ' +
+      'no years, figures, times or percentages, no awards, no delivery or ordering promises, no health claims. Return ONLY JSON: {"<id>": "<description>"}.';
+    const user = `Business: ${data.name ?? ''}${data.tagline ? ` — ${data.tagline}` : ''}\nProducts:\n` +
+      products.map((p) => `- ${p.id}: ${p.name}${p.category ? ` (${p.category})` : ''}`).join('\n');
+    try {
+      const response = await platformService.callForgeChat({
+        model: 'claude-sonnet-4-6', max_tokens: 1200, system, messages: [{ role: 'user', content: user }],
+      }, signal);
+      const body = await response.json();
+      const text: string = body?.content?.[0]?.text ?? '';
+      const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as Record<string, unknown>;
+      for (const p of products) {
+        const d = typeof json[p.id] === 'string' ? stripEmoji(String(json[p.id])).trim().slice(0, 280) : '';
+        if (!d) continue;
+        const claims = unstatedClaims(d, data.stated);
+        if (claims.length > 0) { console.warn(`[Productos] descripción de ${p.name} descartada: afirma ${claims.map((c) => c.match).join(', ')}`); continue; }
+        out.set(p.id, d);
+      }
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      console.warn('[Productos] no se pudieron escribir las descripciones', e);
+    }
+    return out;
   }
 
   private static exampleContentNotice(baseFiles: Map<string, string>): string | null {
@@ -1848,10 +1940,20 @@ export class AIOrchestrator {
       if (rejected.length > 0) {
         console.warn('[Datos] propuesto por la IA y NO está en el mensaje (no se guarda): ' + rejected.join(', '));
       }
-      const { data: nextData, saved } = applyFacts(withEvidence, facts);
+      // K4b: productos dichos en el chat (mismo candado), sólo en proyectos con catálogo.
+      const chat = files.has(CATALOG_TS) && (intent.productOps?.length ?? 0) > 0
+        ? await this.chatProducts(input, intent.productOps ?? [], withEvidence, files.get('DESIGN.md') ?? '', attachments, signal)
+        : null;
+      const base = chat?.saved ? { ...withEvidence, products: chat.saved.value as NonNullable<typeof withEvidence.products> } : withEvidence;
+      const { data: nextData, saved: factsSaved } = applyFacts(base, facts);
+      const saved = chat?.saved ? [...factsSaved, chat.saved] : factsSaved;
+      // Sólo productos (cinturón sin IA, como los datos): no se genera.
+      const onlyData = factsOnly || (!!chat && (!!chat.saved || chat.questions.length > 0) && productsOnlyMessage(input));
       if (saved.length > 0 || withEvidence !== siteData) {
         files = new Map(files);
         for (const [path, content] of siteDataFiles(nextData)) {
+          // K4: sin catálogo (proyecto anterior a K4), no se crea: sin migración.
+          if (path === CATALOG_TS && !files.has(CATALOG_TS)) continue;
           if (files.get(path) === content) continue;
           files.set(path, content);
           this.notifyFileUpdate(path, content);
@@ -1861,20 +1963,24 @@ export class AIOrchestrator {
         this.siteSaved = saved;
         console.log('[Datos] guardado desde el chat: ' +
           saved.map((s) => (s.copiedFrom ? `${s.field} (copia de ${s.copiedFrom})` : s.field)).join(', '));
-        if (!factsOnly) {
+        if (!onlyData) {
           // Mensaje mixto: la generación sigue, sabiendo que esos datos ya están guardados.
           input += `\n\n(Wyrd: the business data in this message is ALREADY saved and shown through <SiteFact>: ` +
-            `${saved.map((s) => s.field).join(', ')}. Do NOT write these values in the code.)`;
+            `${saved.map((s) => s.field).join(', ')}. Do NOT write these values in the code.` +
+            (chat?.saved ? ' The products are ALREADY saved in the catalog: sections read them with useCatalog(); never write them in the code.' : '') + ')';
         }
       }
-      if (factsOnly) {
-        if (!intent.factsOnly) console.log('[Datos] sólo datos (cinturón sin IA): no se genera');
+      if (onlyData) {
+        if (!intent.factsOnly) console.log(chat ? '[Productos] sólo productos (cinturón sin IA): no se genera' : '[Datos] sólo datos (cinturón sin IA): no se genera');
         // Sólo datos: nada que construir. Cuesta sólo el clasificador.
-        const reply = saved.length > 0
+        const replyBase = saved.length > 0
           ? savedFactsReply(saved, pendingFields(nextData))
           : facts.length > 0 ? tr('facts.alreadySaved')
           : missingSources.length > 0 ? copyMissingReply(missingSources[0])
+          : chat && chat.questions.length > 0 ? ''
           : tr('facts.notFound');
+        // K4b: lo que no se pudo hacer se pregunta (nunca se adivina), y lo escrito por la IA se avisa.
+        const reply = [replyBase, chat?.note ?? '', ...(chat?.questions ?? [])].filter(Boolean).join(' ');
         if (projectId) {
           await this.logIntent({
             projectId,

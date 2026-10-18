@@ -550,9 +550,13 @@ export function withSiteData(modified, original) {
   if (!data) return { files: modified, discarded: [] };
   const out = new Map(modified);
   const discarded = [];
-  const want = new Map([[SITE_JSON, json], [SITE_TS, renderSiteTs(data)], [SITE_FACT, SITE_FACT_TSX], [CATALOG_TS, renderCatalogTs(data)]]);
-  // K4: el archivo de ejemplos tiene que existir (catalog.ts lo importa); si nadie lo escribió, nace vacío.
-  if (!out.has(CATALOG_EXAMPLES) && !original.has(CATALOG_EXAMPLES)) out.set(CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS);
+  const want = new Map([[SITE_JSON, json], [SITE_TS, renderSiteTs(data)], [SITE_FACT, SITE_FACT_TSX]]);
+  // K4: sólo los proyectos que nacieron con catálogo (sin migrar los viejos, Samuel).
+  if (original.has(CATALOG_TS)) {
+    want.set(CATALOG_TS, renderCatalogTs(data));
+    // catalog.ts importa los ejemplos: si nadie los escribió, el archivo nace vacío.
+    if (!out.has(CATALOG_EXAMPLES) && !original.has(CATALOG_EXAMPLES)) out.set(CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS);
+  }
   for (const [path, content] of want) {
     const touched = out.has(path) ? out.get(path) : undefined;
     // Sin cambios que hacer: ni la IA lo tocó ni hace falta regenerarlo.

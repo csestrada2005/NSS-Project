@@ -72,6 +72,8 @@ export interface Intent {
    * e historia son borrador y testimonios/equipo/preguntas se omiten.
    */
   contentClaims?: { kind: string; quote: string }[];
+  /** K4b: operaciones sobre los productos que PROPONE el clasificador (Wyrd las verifica contra el mensaje). */
+  productOps?: Record<string, unknown>[];
 }
 
 const DEFAULT_INTENT: Intent = {
@@ -101,6 +103,11 @@ function readContentClaims(raw: unknown): { kind: string; quote: string }[] {
     .filter((c): c is { kind: string; quote: string } =>
       !!c && typeof c === 'object' && typeof (c as { kind?: unknown }).kind === 'string' && typeof (c as { quote?: unknown }).quote === 'string')
     .map((c) => ({ kind: c.kind, quote: c.quote.slice(0, 400) }));
+}
+
+function readProductOps(raw: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((o): o is Record<string, unknown> => !!o && typeof o === 'object' && typeof (o as { op?: unknown }).op === 'string').slice(0, 30);
 }
 
 function readSiteFacts(raw: unknown): Record<string, unknown> | null {
@@ -187,7 +194,8 @@ Additionally output these two fields in your JSON response:
 * infra: array of { "kind": "data" | "auth" | "payments" | "files" | "ai" | "email", "quote": string } — ONLY infrastructure the USER PROMPT ASKS FOR: data = forms or bookings that must be saved, online orders, a database; auth = login, user accounts, an admin or client panel; payments = online payments, cart, checkout; files = users uploading or downloading documents; ai = an AI feature (chatbot, generated text); email = the site sending emails. "quote" is the EXACT words copied from the USER PROMPT that ask for it (3+ words when possible), never paraphrased. Words used in another sense are NOT a request: "paneles solares", "cuenta con 20 años", "registro sanitario", "asistente dental", "roles de canela", "aceptamos tarjeta" (a fact about the shop, not online payments). If the prompt asks for none, return [].
 * suggest: { "kind": same kinds, "feature": string } or null — ONE piece of infrastructure the user did NOT ask for but that this business would clearly benefit from (bookings for a restaurant or clinic, online orders for a bakery). "feature" is 2-6 words in ${replyLanguage} naming what the visitors could do online (e.g. "reservar mesa en línea"). null when nothing clearly fits or it was already asked for.
 * facts: object or null — contact data of THE USER'S OWN BUSINESS that the USER PROMPT gives, each value copied EXACTLY as written: { "phone"?, "whatsapp"?, "email"?, "street"?, "city"?, "country"?, "hours"?: [{ "days", "open", "close" }], "social"?: { "instagram"?, "facebook"?, "tiktok"?, "x"?, "linkedin"?, "youtube"? } }. Only keys the prompt states; never guess or complete a value. "whatsapp" only when the prompt says WhatsApp. A correction ("no, es 222 765 4321") refers to the field the RECENT CHAT HISTORY just saved. Numbers that belong to someone else (a supplier, a friend, an example) are NOT the business's: leave them out. When the prompt says the WhatsApp is the same number as the phone without writing it ("también es mi WhatsApp", "my WhatsApp is the same"), output "whatsapp": { "same_as": "phone" } (or "phone": { "same_as": "whatsapp" } the other way round). null when the prompt gives none.
-* facts_only: boolean — true when the prompt ONLY gives business data like that and asks for no other change to the site.
+* products: array — changes to THE BUSINESS'S OWN product list (its catalog/menu) that the USER PROMPT asks for, every value copied EXACTLY as written: { "op": "add", "name", "price"?, "category"?, "description"? } (one per product the prompt names as something the business sells: "mis panes son concha, hogaza y pan de campo"); { "op": "edit", "match", "name"?, "price"?, "category"?, "description"? } ("cambia el precio de la concha a $15", "la hogaza ahora se llama hogaza de centeno", "la concha va en pan dulce" → category); { "op": "remove", "match" }; { "op": "move", "match", "to": "first" | "last" | position number }; { "op": "photo", "match" } (the attached image is that product's photo); { "op": "describe", "match"? } (the user asks you to WRITE descriptions; no "match" = all products). "match" is the product name as the prompt says it. Never add a field the prompt does not state; never invent products. Asking to build or redesign a products section is NOT a product change. [] when none.
+* facts_only: boolean — true when the prompt ONLY gives business data like that (contact data and/or product changes) and asks for no other change to the site.
 * content: array of { "kind": "catalog" | "story" | "testimonials" | "team" | "faq", "quote": string } — ONLY when the USER PROMPT itself gives the REAL content of that section: the actual products ("vendemos bolillo, concha y telera"), the business's own history ("abrimos en 1998 con la receta de mi abuela"), real reviews with who said them, real team members, real questions with their answers. "quote" is the EXACT words copied from the prompt (the part with the content). Asking for the section without its content ("agrega testimonios", "una sección de productos") is NOT content: return []. If none, return [].
 * status_line: string — a short progress phrase (max 9 words) in ${replyLanguage} saying what Wyrd is doing with THIS request, starting with a gerund, shown to the user while it works. It MUST name the concrete subject of the request (which section, which photo, which data, which theme) using the user's own words. Write your own phrase — never reuse the format examples. Format examples only (unrelated topics): "Comparando los horarios del gimnasio con el calendario", "Quitando el banner de rebajas del encabezado". No quotes, no trailing punctuation, no file names.`;
 
@@ -208,7 +216,8 @@ Additionally output these two fields in your JSON response:
         model: 'claude-haiku-4-5-20251001',
         // 2026-10-16 (Raw Paw): con 768 un pedido grande cortaba la respuesta a
         // media lista de archivos y se perdía TODA la clasificación.
-        max_tokens: 1500,
+        // K4b: la lista de operaciones de productos también viaja aquí.
+        max_tokens: 2000,
         system: systemPrompt,
         messages: [{ role: 'user', content: userMessage }],
       }, signal);
@@ -259,6 +268,7 @@ Additionally output these two fields in your JSON response:
         siteFacts: readSiteFacts((parsed as { facts?: unknown }).facts),
         factsOnly: (parsed as { facts_only?: unknown }).facts_only === true,
         contentClaims: readContentClaims((parsed as { content?: unknown }).content),
+        productOps: readProductOps((parsed as { products?: unknown }).products),
       }, prompt);
     } catch (e) {
       console.warn('[IntentClassifier] Failed to classify:', e);

@@ -277,6 +277,9 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
             {prePublish.kind === 'pending' && prePublish.fields.length > 0 && (
               <p className="text-xs text-amber-200/80">{t('deploy.pendingHint')}</p>
             )}
+            {prePublish.kind === 'pending' && prePublish.productPhotos > 0 && (
+              <p>{tn('deploy.productPhotos', prePublish.productPhotos)}</p>
+            )}
             {prePublish.kind === 'pending' && prePublish.claims.length > 0 && (
               <p>{t('deploy.claims', { list: prePublish.claims.map((c) => `"${c}"`).join(', ') })}</p>
             )}

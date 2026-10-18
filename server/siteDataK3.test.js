@@ -132,7 +132,7 @@ test('K3-5: con site.json, el aviso de Publicar lista los pendientes; sin pendie
   });
   assert.equal(prePublishCheck(siteDataFiles(full)), null);
   const sinContacto = cleanSiteData({ ...full, notApplicable: ['phone', 'whatsapp', 'email', 'address', 'social', 'logo'] });
-  assert.deepEqual(prePublishCheck(siteDataFiles(sinContacto)), { kind: 'pending', fields: [], noContact: true, claims: [] });
+  assert.deepEqual(prePublishCheck(siteDataFiles(sinContacto)), { kind: 'pending', fields: [], noContact: true, claims: [], productPhotos: 0 });
   assert.ok(files.has(SITE_JSON));
 });
 

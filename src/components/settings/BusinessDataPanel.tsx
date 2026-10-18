@@ -6,6 +6,8 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { useBusy } from '@/utils/busyRegistry';
 import { AssetUploadButton } from '../studio/AssetUploadButton';
+import { ProductsEditor, rowsFromProducts, productsFromRows, type ProductRow } from './ProductsEditor';
+import { CATALOG_TS } from '@/utils/catalog.js';
 import {
   parseSiteData, pendingFields, cleanSiteData, validateFact, noContactLeft, hoursToWeek, weekToHours,
   weekdayNames, SITE_JSON, SOCIAL_NETWORKS, type SiteData, type WeekDay,
@@ -62,6 +64,13 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
   // El campo País de la sección WhatsApp no desaparece a media escritura ("M"
   // aún no es un país): una vez visible, se queda hasta guardar.
   const [countryShown, setCountryShown] = useState(false);
+  // K4: productos (sólo proyectos que nacieron con catálogo; sin migrar los viejos).
+  const hasCatalog = !!files?.has(CATALOG_TS);
+  const [productRows, setProductRows] = useState<ProductRow[]>(() => rowsFromProducts(stored?.products));
+  // Al guardar, Wyrd asigna las fotos ilustrativas: las filas se vuelven a leer de lo guardado.
+  useEffect(() => {
+    if (!dirty) setProductRows(rowsFromProducts(stored?.products));
+  }, [stored, dirty]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -99,7 +108,8 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
     ...draft,
     whatsapp: sameAsPhone ? draft.phone : draft.whatsapp,
     hours: editedHours ?? draft.hours,
-  });
+    ...(hasCatalog ? { products: productsFromRows(productRows) } : {}),
+  } as SiteData);
   const composed = compose();
   const pendingList = pendingFields(composed);
   const pending = new Set(pendingList.map(sectionOf));
@@ -314,6 +324,19 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">{t('business.intro')}</p>
       {order.map((s) => bodies[s]())}
+      {hasCatalog && (
+        <div data-section="products" className="bg-background/50 rounded-lg p-4 border border-border">
+          <p className="text-sm font-semibold text-foreground mb-3">{t('business.products')}</p>
+          <ProductsEditor
+            rows={productRows}
+            onChange={(rows) => { setProductRows(rows); setDirty(true); setStatus('idle'); }}
+            projectId={projectId}
+            images={images}
+            onUploaded={(asset) => setImages((prev) => [asset, ...prev])}
+            onError={(m) => setMessage(t('assets.uploadFailed', { message: m }))}
+          />
+        </div>
+      )}
       {noContactLeft(composed) && (
         <div className="flex items-start gap-2 p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-sm text-amber-300">
           <AlertTriangle size={16} className="shrink-0 mt-0.5" />

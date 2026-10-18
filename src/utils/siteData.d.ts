@@ -77,7 +77,15 @@ export function siteDataFiles(data: SiteData, opts?: { withExamples?: boolean })
 export type ChatFactKey = 'phone' | 'whatsapp' | 'email' | 'street' | 'city' | 'country' | 'hours'
   | 'instagram' | 'facebook' | 'tiktok' | 'x' | 'linkedin' | 'youtube';
 export interface ChatFact { field: ChatFactKey; value: string | SiteHours[]; copiedFrom?: 'phone' | 'whatsapp' }
-export interface SavedFact extends ChatFact { previous: string | SiteHours[] | null; wasNotApplicable: boolean }
+export interface SavedFact {
+  field: ChatFactKey | 'products';
+  value: string | SiteHours[] | CatalogProduct[];
+  copiedFrom?: 'phone' | 'whatsapp';
+  previous: string | SiteHours[] | CatalogProduct[] | null;
+  wasNotApplicable: boolean;
+  /** K4b: lo que cambió en los productos, ya redactado ("agregué Concha y Hogaza"). */
+  summary?: string;
+}
 export interface WeekDay { closed: boolean; open: string; close: string }
 export type PrePublish =
   | {

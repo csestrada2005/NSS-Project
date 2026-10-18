@@ -21,7 +21,8 @@ describe('BusinessDataPanel', () => {
     const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
     // Pendientes primero; el nombre (ya lleno) al final.
     const ids = [...container.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section'));
-    expect(ids).toEqual(['phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo', 'name']);
+    // K4: Productos al final (proyecto nuevo, con catálogo).
+    expect(ids).toEqual(['phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo', 'name', 'products']);
     await userEvent.type(within(section(container, 'phone')).getByPlaceholderText('222 123 4567'), '222 123 4567');
     await userEvent.click(within(section(container, 'address')).getByRole('checkbox', { name: 'No aplica' }));
     await userEvent.click(within(section(container, 'hours')).getByRole('checkbox', { name: 'No aplica' }));
@@ -159,5 +160,30 @@ describe('BusinessDataPanel', () => {
       files={files({ whatsapp: '0151 2345 6789', address: { street: null, city: null, country: 'Alemania' } })} />);
     expect(within(section(container, 'whatsapp')).getByText(/No reconozco el país "Alemania"/)).toBeInTheDocument();
     expect(within(section(container, 'whatsapp')).queryByText(/Falta tu país/)).toBeNull();
+  });
+
+  it('K4: productos sin IA — agregar, precio, categoría, quitar; sin catálogo (proyecto viejo) no aparece', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
+    const products = section(container, 'products');
+    expect(within(products).getByText('Aún no hay productos: el sitio muestra productos de ejemplo.')).toBeInTheDocument();
+    await userEvent.click(within(products).getByRole('button', { name: 'Agregar producto' }));
+    await userEvent.click(within(products).getByRole('button', { name: 'Agregar producto' }));
+    const names = within(products).getAllByRole('textbox', { name: 'Nombre' });
+    await userEvent.type(names[0], 'Concha de vainilla');
+    await userEvent.type(within(products).getAllByRole('textbox', { name: 'Precio (opcional)' })[0], '$15');
+    await userEvent.type(within(products).getAllByRole('combobox', { name: 'Categoría (opcional, ej.: Pan dulce)' })[0], 'Pan dulce');
+    await userEvent.type(names[1], 'Hogaza');
+    expect(within(products).getByText('2 productos sin foto propia: llevan una foto ilustrativa.')).toBeInTheDocument();
+    await userEvent.click(within(products).getAllByRole('button', { name: 'Quitar producto' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    const saved = onSave.mock.calls[0][0] as SiteData;
+    expect(saved.products).toEqual([{ id: 'concha-de-vainilla', name: 'Concha de vainilla', description: null, price: 15, category: 'Pan dulce', photo: null }]);
+    // Proyecto anterior a K4 (sin catalog.ts): sin sección de productos.
+    const legacy = new Map([...files()].filter(([p]) => !p.startsWith('src/data/catalog')));
+    const { container: c2 } = render(<BusinessDataPanel files={legacy} projectId="p" onSave={onSave} />);
+    expect(c2.querySelector('[data-section="products"]')).toBeNull();
   });
 });

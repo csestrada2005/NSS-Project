@@ -77,6 +77,7 @@ import {
   parseSiteData, siteDataFiles, pendingFields, undoFacts, siteDataChanges, SITE_JSON,
   type SiteData, type SavedFact,
 } from '../utils/siteData.js';
+import { CATALOG_TS, assignIllustrations } from '../utils/catalog.js';
 
 // Navbar del preview (bucket 5 ítem 3, 2026-09-20): Visual/Código/Navegar se
 // promovieron a PreviewNavbar, persistente arriba del preview en vez de una
@@ -1697,7 +1698,12 @@ export function StudioEngine() {
   const writeSiteData = useCallback(async (data: SiteData) => {
     if (isReadOnly || !projectId) throw new Error(tNow('chat.error.generic'));
     lastChangeSource.current = 'user';
-    for (const [path, content] of siteDataFiles(data)) {
+    // K4: producto sin foto propia → foto ilustrativa del grupo aprobado (sin IA).
+    const hasCatalog = filesRef.current.has(CATALOG_TS);
+    const withPhotos = hasCatalog && data.products?.length ? assignIllustrations(data, filesRef.current.get('DESIGN.md')) : data;
+    for (const [path, content] of siteDataFiles(withPhotos)) {
+      // Proyectos sin catálogo (anteriores a K4) no lo ganan: sin migración.
+      if (path === CATALOG_TS && !hasCatalog) continue;
       if (filesRef.current.get(path) === content) continue;
       updateLocalFile(path, content);
       await saveFile(path, content);

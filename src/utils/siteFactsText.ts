@@ -35,7 +35,9 @@ function formatValue(value: SavedFact['value'] | null): string {
 /** "tu teléfono: 222 123 4567 y tu WhatsApp: 222 123 4567 (el mismo que tu teléfono)". */
 export function savedFactsList(saved: SavedFact[]): string {
   return joinList(saved.map((s) => {
-    const item = `${t(`facts.your.${s.field}` as ForgeKey)}: ${formatValue(s.value)}`;
+    // K4b: los productos traen su resumen ya redactado.
+    if (s.field === 'products') return s.summary ?? t('facts.your.products');
+    const item = `${t(`facts.your.${s.field}` as ForgeKey)}: ${formatValue(s.value as SavedFact['value'])}`;
     return s.copiedFrom ? `${item} ${t('facts.sameAs', { source: t(`facts.your.${s.copiedFrom}` as ForgeKey) })}` : item;
   }));
 }

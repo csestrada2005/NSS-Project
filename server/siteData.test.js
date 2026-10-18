@@ -97,7 +97,8 @@ test('site.ts y SiteFact.tsx generados compilan (TSX válido)', async () => {
 
 test('withSiteData: lo que la IA escribe en los archivos de datos se descarta y se regenera', () => {
   const data = buildSiteData({ name: 'Pan de Casa', tagline: 'x', facts: factsStatedIn(PAN, {}), lang: 'es' });
-  const original = siteDataFiles(data);
+  // Un proyecto nuevo nace con el catálogo y su archivo de ejemplos (K4).
+  const original = siteDataFiles(data, { withExamples: true });
   const modified = new Map(original);
   modified.set(SITE_TS, "export const siteInfo = { phone: '+52 33 1234 5678' };");
   modified.set(SITE_JSON, '{"version":1,"phone":"+52 33 1234 5678"}');
@@ -111,6 +112,10 @@ test('withSiteData: lo que la IA escribe en los archivos de datos se descarta y 
   // Proyecto viejo (sin site.json): no se toca.
   const legacy = withSiteData(new Map([[SITE_TS, 'old']]), new Map([[SITE_TS, 'old']]));
   assert.equal(legacy.files.get(SITE_TS), 'old');
+  // K4, sin migrar (Samuel): un proyecto con site.json pero sin catálogo no gana archivos del catálogo.
+  const noCatalog = new Map([...original].filter(([p]) => !p.startsWith('src/data/catalog')));
+  const kept = withSiteData(new Map([['src/pages/Index.tsx', 'x']]), noCatalog);
+  assert.deepEqual([...kept.files.keys()], ['src/pages/Index.tsx']);
 });
 
 test('el plan no puede escribir los archivos de datos (sólo en proyectos con site.json)', () => {
