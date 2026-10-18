@@ -4,7 +4,8 @@
  * Por foto: chips de papel (selección múltiple) + nota libre opcional. Los
  * papeles son DETERMINISTAS (reglas que dependen de ellos): el marco de
  * dispositivo sólo acepta "screenshot"; la portada se revisa por tamaño y
- * orientación al subir; la galería pide ≥5 fotos; el logo es el de la marca.
+ * orientación al subir; la galería pide ≥3 fotos (3–4: forma reducida; con 1–2 no
+ * se arma y el mensaje final lo dice — 2026-10-18); el logo es el de la marca.
  * Sin chip ni nota → "general" (la IA la ubica con lo que ve en la foto).
  *
  * Lo que el cliente indica cuenta como PEDIDO EXPLÍCITO (precedencia sobre las
@@ -16,7 +17,7 @@ export const PHOTO_ROLES = ['hero', 'gallery', 'team', 'product', 'place', 'scre
 export const HERO_MIN_WIDTH = 1600;
 /** Tope de fotos sin etiqueta que se leen con IA (una sola llamada). */
 export const MAX_UNTAGGED_READS = 12;
-export const GALLERY_MIN = 5;
+export const GALLERY_MIN = 3;
 
 /**
  * Aviso inmediato para una foto marcada Portada: pequeña para pantalla
@@ -47,9 +48,11 @@ export function clientPhotosBlock(uploads) {
     '- role "hero": it IS the hero image (replaces the stock HERO).',
     '- role "screenshot": the only images allowed inside DeviceFrame.',
     '- role "logo": the brand logo in the header and the footer.',
-    gallery > 0 && gallery < GALLERY_MIN
-      ? `- Only ${gallery} gallery photo(s): fewer than ${GALLERY_MIN}, so NO gallery section; use them in other sections.`
-      : '',
+    gallery >= GALLERY_MIN
+      ? `- ${gallery} gallery photo(s): the gallery section uses <Gallery> with these photos first (with 3–4 it takes its reduced form by itself).`
+      : gallery > 0
+        ? `- Only ${gallery} gallery photo(s): fewer than ${GALLERY_MIN}, so NO gallery section (Wyrd tells the client); use them in other sections.`
+        : '',
     '',
     '| URL | Role | Note | Origin |',
     '| --- | --- | --- | --- |',

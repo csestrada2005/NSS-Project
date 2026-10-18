@@ -386,6 +386,8 @@ export function lintFiles(files, opts = {}) {
         }
       }
     }
+    for (const x of gridLayoutViolations(src, d.spec.grids)) add('grid-layout', path, src, x.index, x.text, { fix: 'auto' });
+    for (const x of gridSpanViolations(src)) add('grid-spans', path, src, x.index, x.text);
     if (isHeaderFile(path) && GLOBAL_LINT.headerTop && !/--header-h/.test(src)) {
       add('header-height', path, src, 0, 'Header without h-[var(--header-h)]');
     }
@@ -603,6 +605,83 @@ function duplicateCity(src) {
   return ADDRESS_FACT_RE.test(src) && /<SiteFact(Block)?\s+field=["']city["']/.test(src);
 }
 
+// ---------------------------------------------------------------------------
+// Galería y rejilla de tarjetas (2026-10-18, bloque GALERÍA): la forma la decide
+// la dirección (`grids` en el catálogo), no la IA.
+// ---------------------------------------------------------------------------
+
+/** <Gallery> con otra forma que la de la dirección, o <CardGrid feature> donde la dirección no lo permite. */
+function gridLayoutViolations(src, grids) {
+  const out = [];
+  if (!grids) return out;
+  for (const tag of scanTags(src)) {
+    if (tag.name === 'Gallery') {
+      const m = /\blayout=["'](\w+)["']/.exec(tag.attrs);
+      if (m?.[1] !== grids.gallery) out.push({ index: tag.start, text: `<Gallery layout="${m?.[1] ?? '—'}"> (this art direction: "${grids.gallery}")` });
+    } else if (tag.name === 'CardGrid' && !grids.feature && /(^|\s)feature(?=[\s=/]|$)/.test(tag.attrs)) {
+      out.push({ index: tag.start, text: '<CardGrid feature> (this art direction keeps equal cards)' });
+    }
+  }
+  return out;
+}
+
+const CARD_GRID_RE = /^(?:[\w-]+:)*grid-cols-[234]$/;
+const SPAN_RE = /^(?:[\w-]+:)*(?:col|row)-span-[2-4]$/;
+
+/**
+ * Una cuadrícula de TARJETAS (2–4 columnas, 3+ hijos o un .map) con tamaños
+ * mezclados escritos a mano: así salían los huecos. Las maquetas de 12
+ * columnas (editorial 5/7) y las de 2 hijos no cuentan.
+ */
+function gridSpanViolations(src) {
+  const out = [];
+  walk(jsxTree(src), (n) => {
+    if (!n.attrs || !classTokens(n.attrs).some((t) => CARD_GRID_RE.test(t))) return;
+    const body = src.slice(n.start, n.start + 4000);
+    if (n.children.length < 3 && !/\.map\(/.test(body)) return;
+    let mixed = false;
+    const look = (c, depth) => {
+      if (mixed || depth > 2) return;
+      if (c.attrs && classTokens(c.attrs).some((t) => SPAN_RE.test(t))) { mixed = true; return; }
+      c.children.forEach((x) => look(x, depth + 1));
+    };
+    n.children.forEach((c) => look(c, 1));
+    if (mixed) out.push({ index: n.start, text: 'card grid with col-span/row-span written by hand' });
+  });
+  return out;
+}
+
+/** Arreglo sin IA: la forma de la Galería y la tarjeta destacada según la dirección. */
+export function autoFixGridLayout(files, onlyPaths) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const out = new Map(files);
+  let fixed = 0;
+  const d = parseArtDirection(files.get('DESIGN.md') ?? '');
+  const grids = d?.spec.grids;
+  if (!grids) return { files: out, fixed };
+  for (const [path, src] of files) {
+    if (only && !only.has(path)) continue;
+    if (!path.startsWith('src/') || !CODE_RE.test(path) || SKIP_RE.test(path) || typeof src !== 'string') continue;
+    if (!/<(Gallery|CardGrid)[\s/>]/.test(src)) continue;
+    let text = src;
+    for (const tag of scanTags(src).reverse()) {
+      const from = tag.start + 1 + tag.name.length;
+      let attrs = tag.attrs;
+      if (tag.name === 'Gallery') {
+        const m = /\blayout=["'](\w+)["']/.exec(attrs);
+        if (m?.[1] === grids.gallery) continue;
+        attrs = ` layout="${grids.gallery}"` + attrs.replace(/\s*\blayout=(["'])\w+\1/, '');
+      } else if (tag.name === 'CardGrid' && !grids.feature && /(^|\s)feature(?=[\s=/]|$)/.test(attrs)) {
+        attrs = attrs.replace(/\s*\bfeature(=\{(true|false)\})?(?=[\s/]|$)/, '');
+      } else continue;
+      text = text.slice(0, from) + attrs + text.slice(from + tag.attrs.length);
+      fixed++;
+    }
+    if (text !== src) out.set(path, text);
+  }
+  return { files: out, fixed };
+}
+
 /**
  * Arreglo sin IA (2026-10-18, 48516d06): el mapa con su marco dentro de
  * <SiteFactBlock field="address"> pintaba una caja vacía sin dirección real. Si
@@ -750,6 +829,8 @@ export function lintRepairMessage(v) {
     'unrequested-claim': 'A claim the client never stated (a service, a health/diet/regulatory property, a figure, a price or a guarantee): rewrite ONLY this sentence without that claim, keeping its tone and length. Do not replace it with another factual claim (no other service, ingredient property, number or promise). Warm wording is fine.',
     'draft-catalog-size': 'An example product catalog (no products from the client) has at most 4 products: keep the first 4.',
     'invented-section': 'This section shows testimonials, team members or FAQ answers the client never gave (invented people or policies): remove the whole section and every place that renders it. Never fill it with examples.',
+    'grid-layout': 'The gallery layout and the featured card follow the art direction: <Gallery layout="…"> as given, and no `feature` on <CardGrid> when the direction keeps equal cards.',
+    'grid-spans': 'A grid of cards with sizes mixed by hand (col-span / row-span) leaves holes: use <CardGrid> from @/kits/escena/CardGrid for cards with text (equal cards, last row centered; `feature` only for a first card WITH a real photo) or <Gallery> from @/kits/escena/Gallery for photos only. Keep the cards\' content.',
     'map-block': 'The map and its frame must be inside <SiteFactBlock field="map"> (not "address"): without a real address the whole frame hides instead of showing an empty box.',
     'duplicate-city': '<SiteFact field="address" /> already shows the city and country: remove the separate <SiteFact field="city" /> (and its <SiteFactBlock field="city">) next to it.',
     'draft-label': 'A "draft"/"example"/"sample" label or note is written into the site and would be published: remove that element (and any `draft`/`example` flag that only exists to show it). Wyrd marks drafts in the editor preview itself; the site never says it.',

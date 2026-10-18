@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { lintFiles, autoFixGridLayout } from '../src/utils/directionLint.js';
+import { DIRECTIONS } from '../src/services/design/directions.js';
+import { KIT_PIECES } from '../src/services/kits/catalog.js';
+import { offeredKitPieces } from '../src/utils/kitMaterialize.js';
+
+// 2026-10-18, bloque GALERÍA (Samuel): Wyrd decide la forma; la IA el contenido.
+
+const project = (direction, files) => new Map([['DESIGN.md', `- **Art direction:** ${direction}@1\n`], ...files]);
+const rulesOf = (files, rule) => lintFiles(files).violations.filter((v) => v.rule === rule);
+
+test('cada dirección declara su galería y si admite tarjeta destacada', () => {
+  const grids = Object.fromEntries(Object.entries(DIRECTIONS).map(([id, d]) => [id, d.versions[1].grids]));
+  assert.deepEqual(grids, {
+    'editorial-serif': { gallery: 'asym', feature: true },
+    'dark-cinematic': { gallery: 'panels', feature: false },
+    'soft-organic': { gallery: 'asym', feature: true },
+    'bold-geometric': { gallery: 'hard', feature: false },
+    'minimal-swiss': { gallery: 'rows', feature: false },
+  });
+});
+
+test('las dos piezas se ofrecen con dirección fijada, con su frontera en el contrato', () => {
+  const ids = offeredKitPieces({ direction: 'soft-organic', request: 'panadería', catalog: KIT_PIECES, byDirection: {}, designMd: '- **Art direction:** soft-organic@1\n' }).map((p) => p.id);
+  assert.ok(ids.includes('escena/Gallery') && ids.includes('escena/CardGrid'));
+  const gallery = KIT_PIECES.find((p) => p.id === 'escena/Gallery');
+  const cards = KIT_PIECES.find((p) => p.id === 'escena/CardGrid');
+  assert.match(gallery.contract.whenNot, /Cards with text \(use CardGrid\)/);
+  assert.match(cards.contract.whenNot, /photos only \(use Gallery\)/);
+  assert.match(cards.contract.whenNot, /1–2 cards/);
+  assert.match(cards.contract.whenNot, /numbered list of services/);
+  assert.match(cards.content, /justify-center/); // última fila centrada
+  assert.match(cards.content, /photos\[0\] === true/); // destacada sólo con foto
+});
+
+test('Galería con otra forma o tarjeta destacada donde la dirección no la permite → arreglo sin IA', () => {
+  const page = `export function Sections() {
+  return (<main>
+    <Gallery photos={photos} layout="rows" id="galeria" />
+    <CardGrid columns={3} feature>{items.map((it) => <article key={it.id}>{it.name}</article>)}</CardGrid>
+  </main>);
+}`;
+  const swiss = project('minimal-swiss', [['src/components/sections/Showcase.tsx', page.replace('layout="rows"', 'layout="asym"')]]);
+  assert.equal(rulesOf(swiss, 'grid-layout').length, 2);
+  const { files: fixed, fixed: n } = autoFixGridLayout(swiss);
+  assert.equal(n, 2);
+  const out = fixed.get('src/components/sections/Showcase.tsx');
+  assert.match(out, /<Gallery layout="rows" photos=\{photos\} id="galeria" \/>/);
+  assert.match(out, /<CardGrid columns=\{3\}>/);
+  assert.equal(rulesOf(fixed, 'grid-layout').length, 0);
+  // Orgánica: asym y destacada permitida → sólo se agrega la forma si falta.
+  const organic = project('soft-organic', [['src/components/sections/Showcase.tsx', page.replace(' layout="rows"', '')]]);
+  const o = autoFixGridLayout(organic).files.get('src/components/sections/Showcase.tsx');
+  assert.match(o, /<Gallery layout="asym" photos/);
+  assert.match(o, /<CardGrid columns=\{3\} feature>/);
+});
+
+test('tarjetas con tamaños mezclados a mano → grid-spans; la maqueta editorial 5/7 no cuenta', () => {
+  const bento = `export function Products() {
+  return (<section className="grid grid-cols-1 md:grid-cols-3 gap-6">
+    {products.map((p, i) => <article key={p.id} className={i === 0 ? 'md:col-span-2 md:row-span-2 rounded-lg' : 'rounded-lg'}>{p.name}</article>)}
+  </section>);
+}`;
+  const editorial = `export function About() {
+  return (<section className="grid lg:grid-cols-12 gap-8">
+    <div className="lg:col-span-5"><h2>Hecho con tiempo</h2></div>
+    <div className="lg:col-span-7"><BrandPhoto src="x" alt="y" /></div>
+  </section>);
+}`;
+  const equal = `export function Services() {
+  return (<section className="grid md:grid-cols-3 gap-6">{items.map((it) => <article key={it.id}>{it.name}</article>)}</section>);
+}`;
+  const files = project('soft-organic', [
+    ['src/components/sections/Products.tsx', bento],
+    ['src/components/sections/About.tsx', editorial],
+    ['src/components/sections/Services.tsx', equal],
+  ]);
+  const v = rulesOf(files, 'grid-spans');
+  assert.deepEqual(v.map((x) => x.path), ['src/components/sections/Products.tsx']);
+});

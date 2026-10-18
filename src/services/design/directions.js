@@ -113,6 +113,9 @@ export const DIRECTIONS = {
         signature: ['firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: false, gradients: true, centeredHeadings: false, pureBW: true },
+        // Galería y rejilla de tarjetas (2026-10-18, Samuel): forma de la Galería (kit) y si la
+        // rejilla de tarjetas admite UNA tarjeta destacada (sólo con foto real, de 3 a 7 tarjetas).
+        grids: { gallery: 'asym', feature: true },
         // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
         recipes: ['framer-motion-hero-entrance', 'scroll-reveal-interaction'],
       },
@@ -165,6 +168,9 @@ export const DIRECTIONS = {
         signature: ['firma/Intro', 'firma/Cursor', 'firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: true, gradients: true, centeredHeadings: true, pureBW: false },
+        // Galería y rejilla de tarjetas (2026-10-18, Samuel): forma de la Galería (kit) y si la
+        // rejilla de tarjetas admite UNA tarjeta destacada (sólo con foto real, de 3 a 7 tarjetas).
+        grids: { gallery: 'panels', feature: false },
         // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
         recipes: ['high-fidelity-motion-system', 'scroll-reveal-interaction', 'framer-motion-hero-entrance'],
         // Orden de medios DENTRO de escenas (película de producto): ilustración antes que foto de banco.
@@ -216,6 +222,9 @@ export const DIRECTIONS = {
         signature: ['firma/Cursor', 'firma/Grain', 'firma/MonoLabel'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: true, gradients: true, centeredHeadings: true, pureBW: true },
+        // Galería y rejilla de tarjetas (2026-10-18, Samuel): forma de la Galería (kit) y si la
+        // rejilla de tarjetas admite UNA tarjeta destacada (sólo con foto real, de 3 a 7 tarjetas).
+        grids: { gallery: 'asym', feature: true },
         // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
         recipes: ['scroll-reveal-interaction'],
       },
@@ -266,6 +275,9 @@ export const DIRECTIONS = {
         signature: ['firma/GiantHeadline', 'firma/MonoLabel', 'firma/Cursor'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: false, gradients: false, centeredHeadings: true, pureBW: true },
+        // Galería y rejilla de tarjetas (2026-10-18, Samuel): forma de la Galería (kit) y si la
+        // rejilla de tarjetas admite UNA tarjeta destacada (sólo con foto real, de 3 a 7 tarjetas).
+        grids: { gallery: 'hard', feature: false },
         // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
         recipes: ['scroll-reveal-interaction'],
       },
@@ -315,6 +327,9 @@ export const DIRECTIONS = {
         signature: ['firma/MonoLabel', 'firma/GiantHeadline'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: false, gradients: false, centeredHeadings: false, pureBW: true },
+        // Galería y rejilla de tarjetas (2026-10-18, Samuel): forma de la Galería (kit) y si la
+        // rejilla de tarjetas admite UNA tarjeta destacada (sólo con foto real, de 3 a 7 tarjetas).
+        grids: { gallery: 'rows', feature: false },
         // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
         recipes: [],
       },

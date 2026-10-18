@@ -71,7 +71,7 @@ test('portada: avisa si es pequeña o vertical (aunque mida más de 1600 px)', (
   assert.equal(heroWarning({ width: null, height: null }), null);
 });
 
-test('fotos del cliente en DESIGN.md: papel, nota y origen; galería con menos de 5 no se ofrece', () => {
+test('fotos del cliente en DESIGN.md: papel, nota y origen; galería con 1–2 fotos no se arma (y se avisa)', () => {
   const uploads = [
     { assetId: '1', url: 'https://cdn/x/hero.jpg', name: 'hero.jpg', width: 2400, height: 1600, roles: ['hero'], note: 'esta va en la portada' },
     { assetId: '2', url: 'https://cdn/x/app.png', name: 'app.png', width: 1170, height: 2532, roles: ['screenshot'], note: '' },
@@ -81,7 +81,10 @@ test('fotos del cliente en DESIGN.md: papel, nota y origen; galería con menos d
   const md = clientPhotosBlock(uploads);
   assert.match(md, /\| https:\/\/cdn\/x\/hero\.jpg \| hero \| esta va en la portada \| CLIENTE \|/);
   assert.match(md, /\| https:\/\/cdn\/x\/sin\.jpg \| general \| terraza con mesas \| CLIENTE \|/);
-  assert.match(md, /fewer than 5, so NO gallery section/);
+  assert.match(md, /Only 1 gallery photo\(s\): fewer than 3, so NO gallery section \(Wyrd tells the client\)/);
+  // 2026-10-18: con 3–4 fotos, forma reducida (antes: nada y en silencio).
+  const three = clientPhotosBlock([1, 2, 3].map((i) => ({ assetId: String(i), url: `https://cdn/x/g${i}.jpg`, roles: ['gallery'], note: '' })));
+  assert.match(three, /3 gallery photo\(s\): the gallery section uses <Gallery>/);
   const parsed = parseClientPhotos(`# x\n\n${md}\n## Imagery\n`);
   assert.equal(parsed.length, 4);
   assert.deepEqual(clientPhotosWithRole(`${md}`, 'screenshot').map((p) => p.url), ['https://cdn/x/app.png']);

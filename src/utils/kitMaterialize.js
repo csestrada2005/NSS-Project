@@ -18,6 +18,7 @@
 import { extractSpecifiers } from './importGraph.js';
 import { candidatePathsFor } from './resolveModulePath.js';
 import { ESCENA_ALWAYS, ESCENA_WITH_SCREENSHOTS } from '../services/kits/escena.js';
+import { REJILLA_ALWAYS } from '../services/kits/rejilla.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts } from './productFacts.js';
 
@@ -85,6 +86,8 @@ export function offeredKitPieces({ direction, request, catalog, byDirection, des
   // GlowBehind; el marco de dispositivo SÓLO si el cliente subió capturas.
   if (/\*\*Art direction:\*\*/.test(designMd ?? '')) {
     ESCENA_ALWAYS.forEach((id) => ids.add(id));
+    // Galería (sólo fotos) y rejilla de tarjetas (2026-10-18): Wyrd decide la forma.
+    REJILLA_ALWAYS.forEach((id) => ids.add(id));
     if (clientPhotosWithRole(designMd, 'screenshot').length > 0) ESCENA_WITH_SCREENSHOTS.forEach((id) => ids.add(id));
     // Película de escenas: siempre en la cinematográfica o si el pedido la describe.
     if (direction === 'dark-cinematic' || /escenas?|pel[ií]cula|scroll|film|scenes?/i.test(request ?? '')) ids.add('escena/ScrollScenes');

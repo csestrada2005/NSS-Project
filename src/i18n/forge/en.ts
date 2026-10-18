@@ -974,6 +974,7 @@ export const en = {
   'content.kind.team': 'the team section',
   'content.examples.both': 'The products and the story are examples; swap them for yours whenever you like.',
   'content.examples.catalog': 'The products are examples; swap them for yours whenever you like.',
+  'content.galleryShort': 'I did not build the gallery: {count} photo(s) is not enough; upload at least {min} and I will add it.',
   'content.examples.story': 'The story is an example; swap it for yours whenever you like.',
   'deploy.claims': 'Your site claims things you never told us: {list}. Review them before publishing.',
   'facts.sameAs': '(the same as {source})',

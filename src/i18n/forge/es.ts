@@ -969,6 +969,7 @@ export const es: Record<ForgeKey, string> = {
   'content.kind.team': 'la sección de tu equipo',
   'content.examples.both': 'Los productos y la historia son de ejemplo; cámbialos por los tuyos cuando quieras.',
   'content.examples.catalog': 'Los productos son de ejemplo; cámbialos por los tuyos cuando quieras.',
+  'content.galleryShort': 'No armé la galería: con {count} foto(s) no alcanza; sube al menos {min} y la agrego.',
   'content.examples.story': 'La historia es de ejemplo; cámbiala por la tuya cuando quieras.',
   'deploy.claims': 'Tu sitio afirma cosas que no nos dijiste: {list}. Revísalas antes de publicar.',
   'facts.sameAs': '(el mismo que {source})',

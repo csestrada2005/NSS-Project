@@ -25,8 +25,10 @@ const MINIMAL = {
   'escena/DeviceFrame': 'src="/captura.webp" alt="app"',
   'escena/ScrollScenes': "scenes={[{ title: 'Uno' }]}",
   'escena/ProductIllustration': 'piece="scan" title="Escanea"',
+  'escena/Gallery': "photos={[{ src: 'https://images.unsplash.com/x', alt: 'pan' }]}",
+  'escena/CardGrid': 'columns={3} feature',
 };
-const WITH_CHILDREN = new Set(['firma/Intro', 'firma/MonoLabel']);
+const WITH_CHILDREN = new Set(['firma/Intro', 'firma/MonoLabel', 'escena/CardGrid']);
 const components = KIT_PIECES.filter((k) => /\.tsx$/.test(k.path));
 
 test('cada kit declara las props nativas de su elemento raíz y pasa el resto con {...rest}', () => {

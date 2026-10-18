@@ -17,7 +17,7 @@ import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
-import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, lintRepairMessage } from '../utils/directionLint.js';
+import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, autoFixGridLayout, lintRepairMessage } from '../utils/directionLint.js';
 import { renameJsxTsFiles } from '../utils/jsxInTs.js';
 import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements, judgeRepairsByFile } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
@@ -631,7 +631,9 @@ export class Verifier {
     const city = autoFixDuplicateCity(catalog.files, changedPaths);
     // El marco del mapa en su propio bloque (se esconde sin dirección real).
     const map = autoFixMapBlock(city.files, changedPaths);
-    const auto = { files: map.files, fixed: buttons.fixed + photos.fixed + omitted.fixed + catalog.fixed + city.fixed + map.fixed };
+    // Galería y tarjeta destacada con la forma de la dirección.
+    const grid = autoFixGridLayout(map.files, changedPaths);
+    const auto = { files: grid.files, fixed: buttons.fixed + photos.fixed + omitted.fixed + catalog.fixed + city.fixed + map.fixed + grid.fixed };
     let current = auto.files;
     const afterAuto = lintFiles(current, opts).violations;
     const toRepair = afterAuto.filter((v) => !v.warn);

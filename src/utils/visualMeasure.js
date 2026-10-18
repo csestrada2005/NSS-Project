@@ -24,7 +24,7 @@ export const MEASURE_VIEWPORTS = {
 };
 
 /** Tipos que se reparan solos (V-A). El contraste sólo se reporta. */
-export const REPAIRABLE = ['first-screen', 'header-overlap', 'overflow-x', 'text-clipped', 'text-overlap', 'text-on-media', 'broken-image'];
+export const REPAIRABLE = ['first-screen', 'header-overlap', 'overflow-x', 'text-clipped', 'text-overlap', 'text-on-media', 'broken-image', 'grid-gap'];
 
 /**
  * Lo que corre DENTRO de la copia. Autocontenida: se inyecta con toString(),
@@ -418,6 +418,74 @@ function wyrdMeasure() {
     }
   }
 
+  /**
+   * Rejillas de TARJETAS con huecos (2026-10-18, bloque GALERÍA): una celda
+   * vacía dentro de la rejilla, o una tarjeta con fondo/borde, alta y sin foto,
+   * cuyo contenido ocupa menos de la mitad. Sólo cuenta un contenedor en rejilla
+   * con 3+ hijos que sean cajas con fondo, borde o foto propios: el aire
+   * intencional (columnas asimétricas, una cita grande) no es una tarjeta.
+   */
+  function cardInfo(el) {
+    var cs = getComputedStyle(el);
+    var bg = cs.backgroundColor || '';
+    var hasBg = bg !== 'transparent' && !/^rgba\([^)]*,\s*0(\.0+)?\)$/.test(bg);
+    var hasBorder = parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
+    var hasMedia = !!el.querySelector('img, picture, video');
+    return { card: hasBg || hasBorder || hasMedia, boxed: hasBg || hasBorder, media: hasMedia };
+  }
+  function uniq(list) {
+    var out = [];
+    list.forEach(function (v) { if (!out.some(function (o) { return Math.abs(o - v) <= 2; })) out.push(v); });
+    return out.sort(function (a, b) { return a - b; });
+  }
+  function gridGaps() {
+    var all = document.querySelectorAll('body *');
+    for (var i = 0; i < all.length; i++) {
+      var g = all[i];
+      if (ignored(g)) continue;
+      var display = getComputedStyle(g).display;
+      if (display !== 'grid' && display !== 'inline-grid') continue;
+      var kids = Array.prototype.filter.call(g.children, function (c) {
+        var r = c.getBoundingClientRect();
+        return r.width > 40 && r.height > 40 && getComputedStyle(c).display !== 'none';
+      });
+      if (kids.length < 3) continue;
+      var info = kids.map(cardInfo);
+      if (info.some(function (x) { return !x.card; })) continue;
+      var rects = kids.map(function (c) { return c.getBoundingClientRect(); });
+      var xs = uniq(rects.map(function (r) { return Math.round(r.left); }));
+      var ys = uniq(rects.map(function (r) { return Math.round(r.top); }));
+      if (xs.length < 2) continue; // una sola columna (celular apilado): no hay huecos posibles
+      var holes = 0;
+      ys.forEach(function (y) {
+        xs.forEach(function (x) {
+          var px = x + 8, py = y + 8;
+          var covered = rects.some(function (r) { return px >= r.left - 1 && px <= r.right + 1 && py >= r.top - 1 && py <= r.bottom + 1; });
+          if (!covered) holes++;
+        });
+      });
+      if (holes > 0) {
+        add({ kind: 'grid-gap', owner: ownerOf(g), oid: oidOf(g), kit: kitOf(g), text: short(kids[0].textContent), detail: { what: 'hole', holes: holes, cols: xs.length, cards: kids.length } });
+      }
+      kids.forEach(function (kid, k) {
+        if (!info[k].boxed || info[k].media) return;
+        var r = rects[k];
+        if (r.height < 280) return;
+        var top = Infinity, bottom = -Infinity;
+        Array.prototype.forEach.call(kid.querySelectorAll('*'), function (d) {
+          if (d.children.length > 0 && !d.textContent.trim()) return;
+          var dr = d.getBoundingClientRect();
+          if (dr.width === 0 || dr.height === 0 || dr.height >= r.height - 2) return;
+          top = Math.min(top, dr.top);
+          bottom = Math.max(bottom, dr.bottom);
+        });
+        if (bottom <= top) return;
+        var used = (bottom - top) / r.height;
+        if (used < 0.5) add({ kind: 'grid-gap', owner: ownerOf(kid), oid: oidOf(kid), kit: kitOf(kid), text: short(kid.textContent), detail: { what: 'empty', used: Math.round(used * 100), height: Math.round(r.height) } });
+      });
+    }
+  }
+
   /** En la copia de celular: @media (pointer|any-pointer|hover|any-hover) como en un teléfono. */
   function phoneMedia() {
     if (!M.mobile) return;
@@ -475,6 +543,7 @@ function wyrdMeasure() {
     eagerImages();
     await imagesLoaded(3000);
     brokenImages();
+    gridGaps();
     window.scrollTo(0, 0);
     send('wyrd-measure-result', { findings: findings, stats: stats, ms: Date.now() - t0, viewport: { width: vw, height: vh } });
   }
@@ -572,6 +641,16 @@ export function describeFinding(f) {
         en: `This image does not load (${d.src}). Replace it with another image listed in DESIGN.md (stock pool or client photos), keeping its alt and size.`,
         es: `imagen rota: ${d.src}`,
       };
+    case 'grid-gap':
+      return d.what === 'empty'
+        ? {
+          en: `${en}, the card ${t} is ${d.height}px tall but its content fills only ${d.used}% of it: a large empty box. Make the card fit its content (no fixed or stretched height, no 2-row span for a text-only card) or use <CardGrid> from @/kits/escena/CardGrid; do not add filler text.`,
+          es: `${es}: la tarjeta ${t} queda casi vacía (su contenido ocupa ${d.used}%)`,
+        }
+        : {
+          en: `${en}, this grid of ${d.cards} cards in ${d.cols} columns leaves ${d.holes} empty cell(s): a row does not close. Use <CardGrid> from @/kits/escena/CardGrid (cards with text) or <Gallery> from @/kits/escena/Gallery (photos only), or make every row close; never mix card sizes by hand.`,
+          es: `${es}: la rejilla de ${d.cards} tarjetas deja ${d.holes} hueco(s)`,
+        };
     case 'contrast':
       return { en: '', es: `${es}: contraste ${d.ratio}:1 en ${t} (mínimo ${d.need}:1)` };
     default:

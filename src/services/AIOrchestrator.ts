@@ -14,7 +14,7 @@ import { visualTelemetry } from '../utils/visualMeasure.js';
 import { VisualReview, codeHash } from './VisualReview';
 import type { VisualReviewReport } from './Verifier';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
-import { clientPhotosWithRole } from '../utils/clientPhotos.js';
+import { clientPhotosWithRole, GALLERY_MIN } from '../utils/clientPhotos.js';
 import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
 import { parseProductFacts } from '../utils/productFacts.js';
 
@@ -848,6 +848,21 @@ export class AIOrchestrator {
    * catálogo o una historia sin contenido del usuario, el mensaje final lo dice
    * en una línea ("Los productos y la historia son de ejemplo…"). No bloquea.
    */
+  /**
+   * 2026-10-18 (Samuel): con 1–2 fotos marcadas Galería no se arma la galería,
+   * pero nunca en silencio: el mensaje final lo dice (en la primera generación
+   * o cuando el pedido nombra la galería). Con 3+ la Galería toma su forma.
+   */
+  private static galleryShortNotice(baseFiles: Map<string, string>, input: string): string | null {
+    const merged = new Map([...baseFiles, ...this.runWrites]);
+    const count = clientPhotosWithRole(merged.get('DESIGN.md') ?? '', 'gallery').length;
+    if (count < 1 || count >= GALLERY_MIN) return null;
+    if ([...merged.values()].some((c) => typeof c === 'string' && /<Gallery[\s/>]/.test(c))) return null;
+    const firstBuild = ![...baseFiles.keys()].some((p) => p.startsWith('src/components/sections/'));
+    if (!firstBuild && !/galer[ií]a|gallery/i.test(input)) return null;
+    return tr('content.galleryShort', { count, min: GALLERY_MIN });
+  }
+
   private static exampleContentNotice(baseFiles: Map<string, string>): string | null {
     if (this.runWrites.size === 0) return null;
     const merged = new Map([...baseFiles, ...this.runWrites]);
@@ -1561,8 +1576,9 @@ export class AIOrchestrator {
       if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
         this.confirmUserContent(args[1], args[0]);
         if (!isFixButtonRequest(args[0])) {
-          const examples = this.exampleContentNotice(args[1]);
-          if (examples) this.contentNotice = this.contentNotice ? `${this.contentNotice} ${examples}` : examples;
+          for (const extra of [this.exampleContentNotice(args[1]), this.galleryShortNotice(args[1], args[0])]) {
+            if (extra) this.contentNotice = this.contentNotice ? `${this.contentNotice} ${extra}` : extra;
+          }
         }
       }
     } finally {
