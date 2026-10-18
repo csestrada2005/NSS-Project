@@ -15,7 +15,8 @@ export interface VerifiedProductOps {
   describe: string[] | null;
 }
 export function findProduct(products: CatalogProduct[], match: string): { product?: CatalogProduct; candidates: CatalogProduct[] };
-export function verifyProductOps(message: string, raw: unknown, products: CatalogProduct[], opts?: { photoUrl?: string | null }): VerifiedProductOps;
+export function verifyProductOps(message: string, raw: unknown, products: CatalogProduct[], opts?: { photoUrl?: string | null; describeOffered?: boolean }): VerifiedProductOps;
 export function applyProductOps(products: CatalogProduct[], ops: ProductOp[]): { products: CatalogProduct[]; changes: { op: string; name: string; detail?: Record<string, unknown> }[] };
 export function productsOnly(verified: VerifiedProductOps, intentFactsOnly: boolean | undefined): boolean;
 export function productsOnlyMessage(message: string): boolean;
+export function isAffirmative(message: string): boolean;

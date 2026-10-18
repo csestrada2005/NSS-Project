@@ -27,6 +27,7 @@ const MINIMAL = {
   'escena/ProductIllustration': 'piece="scan" title="Escanea"',
   'escena/Gallery': "photos={[{ src: 'https://images.unsplash.com/x', alt: 'pan' }]}",
   'escena/CardGrid': 'columns={3} feature',
+  'escena/ProductPhoto': "product={{ name: 'Concha', photo: 'https://images.unsplash.com/x', photoAlt: 'concha' }}",
 };
 const WITH_CHILDREN = new Set(['firma/Intro', 'firma/MonoLabel', 'escena/CardGrid']);
 const components = KIT_PIECES.filter((k) => /\.tsx$/.test(k.path));
@@ -91,7 +92,7 @@ test('MonoLabel tone="on-veil" toma el color del tema (la IA no tiene que invent
 test('las versiones anteriores quedan en la historia (los proyectos que las tienen se reconocen)', () => {
   const versions = Object.fromEntries(KIT_PIECES.map((k) => [k.id, [k.version, ...(k.history ?? []).map((h) => h.version)]]));
   assert.deepEqual(versions['firma/MonoLabel'], ['1.3.0', '1.2.0', '1.1.0', '1.0.0']);
-  assert.deepEqual(versions['escena/BrandPhoto'], ['1.2.0', '1.1.0', '1.0.0']);
+  assert.deepEqual(versions['escena/BrandPhoto'], ['1.3.0', '1.2.0', '1.1.0', '1.0.0']);
   assert.deepEqual(versions['firma/Grain'], ['1.1.0', '1.0.0']);
   for (const k of KIT_PIECES) for (const h of k.history ?? []) assert.ok(h.content && h.contract, `${k.id}@${h.version} sin contenido o contrato`);
 });

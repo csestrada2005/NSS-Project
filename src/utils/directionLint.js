@@ -706,7 +706,8 @@ function catalogSourceViolations(path, src) {
   // Una lista de productos escrita en la sección (2+ objetos con nombre y descripción o precio).
   for (const m of src.matchAll(/(?:const|let)\s+\w+\s*(?::[^=]+)?=\s*\[/g)) {
     const body = src.slice(m.index, m.index + 3000);
-    const names = (body.match(/\b(name|nombre|title)\s*:\s*['"`]/g) ?? []).length;
+    // name/nombre, no title: una lista de pasos (título + descripción) no es un catálogo.
+    const names = (body.match(/\b(name|nombre)\s*:\s*['"`]/g) ?? []).length;
     const details = (body.match(/\b(description|descripcion|price|precio)\s*:\s*['"`\d]/g) ?? []).length;
     if (names >= 2 && details >= 2) { out.push({ index: m.index, text: 'a product list written inside the section' }); break; }
   }

@@ -98,7 +98,8 @@ const typecheck = (files) => {
 const USAGE = `import { useCatalog, formatPrice, type Product } from '@/data/catalog';
 export function Products() {
   const { products, groups, hiddenCount, showAll, setShowAll } = useCatalog({ limit: 8 });
-  const card = (p: Product) => <article key={p.id}>{p.photo && <img src={p.photo.src} alt={p.photo.alt} />}<h3>{p.name}</h3>{p.price !== null && <span>{formatPrice(p.price)}</span>}</article>;
+  // La foto es la DIRECCIÓN (texto): lo natural para la IA (5f580031 tronó con un objeto).
+  const card = (p: Product) => <article key={p.id}>{p.photo && <img src={p.photo} alt={p.photoAlt} />}<h3>{p.name}</h3>{p.price !== null && <span>{formatPrice(p.price)}</span>}</article>;
   return (<section>{groups.map((g) => <div key={g.name ?? 'all'}>{g.name && <h3>{g.name}</h3>}{g.products.map(card)}</div>)}
     {hiddenCount > 0 && !showAll && <button onClick={() => setShowAll(true)}>Ver todos</button>}<p>{products.length}</p></section>);
 }
@@ -152,4 +153,16 @@ test('lints: productos importados de otro lado, escritos en la sección o con su
   // La prosa larga puede nombrar un pan; la sección correcta no dispara nada.
   assert.ok(!rules(`export const X = () => <section><p>Empezamos horneando una concha de vainilla para la familia cada domingo por la mañana y de ahí salió todo</p></section>;`).includes('product-literal'));
   assert.deepEqual(rules(SECTION).filter((r) => r === 'catalog-source' || r === 'product-literal'), []);
+});
+
+test('el pedido real de 5f580031: "vendemos conchas y pan de masa madre" → 2 productos reales y 0 ejemplos', async () => {
+  const { verifyProductOps, applyProductOps } = await import('../src/utils/catalogChat.js');
+  const msg = 'Una landing page para mi panadería de puebla, vendemos conchas y pan de masa madre.';
+  const v = verifyProductOps(msg, [{ op: 'add', name: 'Conchas' }, { op: 'add', name: 'Pan de masa madre' }], []);
+  const { products } = applyProductOps([], v.ops);
+  assert.deepEqual(products.map((p) => [p.name, p.description]), [['Conchas', null], ['Pan de masa madre', null]]);
+  const out = renderCatalogTs(site({ products }));
+  assert.equal((out.match(/example: false/g) ?? []).length, 2);
+  assert.match(out, /const all = REAL\.length > 0 \? REAL : EXAMPLES;/); // con reales, los ejemplos no se ven
+  assert.match(out, /photo: null, photoAlt: "Conchas"/);
 });

@@ -89,3 +89,12 @@ test('Deshacer de productos: vuelve a la lista anterior sólo si nadie la cambi�
   const changedLater = { ...data, products: applyProductOps(after, [{ op: 'add', name: 'Bolillo' }]).products };
   assert.deepEqual(undoFacts(changedLater, saved).restored, []);
 });
+
+test('"sí" justo después del ofrecimiento de descripciones = pedido explícito; un "sí" suelto no', async () => {
+  const { isAffirmative } = await import('../src/utils/catalogChat.js');
+  assert.equal(isAffirmative('Sí'), true);
+  assert.equal(isAffirmative('¡claro, por favor!'), true);
+  assert.equal(isAffirmative('no gracias'), false);
+  assert.deepEqual(verifyProductOps('sí', [{ op: 'describe' }], P, { describeOffered: true }).describe, P.map((p) => p.id));
+  assert.equal(verifyProductOps('sí', [{ op: 'describe' }], P).describe, null);
+});

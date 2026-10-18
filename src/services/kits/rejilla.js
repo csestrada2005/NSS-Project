@@ -254,3 +254,60 @@ export const REJILLA_PIECES = [
 
 /** Piezas que se ofrecen siempre con dirección fijada (como BrandPhoto). */
 export const REJILLA_ALWAYS = ['escena/Gallery', 'escena/CardGrid'];
+
+/**
+ * BrandPhoto 1.3.0 (2026-10-18, check 5f580031): la IA pasó `src={product.photo}`
+ * con un objeto { src, alt } y la página se cayó (`src.includes is not a
+ * function`). Principio de los kits: aceptar lo natural sin tronar. `src` puede
+ * ser la dirección o { src, alt }; sin dirección, no pinta nada.
+ */
+export function brandPhotoV13(v12) {
+  const steps = [
+    ['  src: string;\n  /** Obligatorio: qué se ve en la foto. */\n  alt: string;',
+      '  /** La dirección de la foto; también acepta { src, alt } (p. ej. la foto de un producto). */\n  src: string | { src: string; alt?: string } | null | undefined;\n  /** Qué se ve en la foto. */\n  alt?: string;'],
+    ['export function BrandPhoto({ src, alt, className', 'export function BrandPhoto({ src: srcIn, alt: altIn, className'],
+    ['  const srcSet = src.includes(',
+      "  const src = typeof srcIn === 'string' ? srcIn : srcIn && typeof srcIn === 'object' && typeof srcIn.src === 'string' ? srcIn.src : '';\n" +
+      "  const alt = altIn ?? (srcIn && typeof srcIn === 'object' ? srcIn.alt ?? '' : '');\n" +
+      '  if (!src) return null;\n' +
+      '  const srcSet = src.includes('],
+  ];
+  let out = v12;
+  for (const [a, b] of steps) {
+    if (!out.includes(a)) throw new Error('BrandPhoto 1.3.0: no se encontró ' + JSON.stringify(a.slice(0, 40)));
+    out = out.replace(a, b);
+  }
+  return out;
+}
+
+const PRODUCT_PHOTO = String.raw`import type { ComponentPropsWithoutRef } from 'react';
+import { BrandPhoto } from './BrandPhoto';
+
+interface ProductPhotoProps extends Omit<ComponentPropsWithoutRef<'img'>, 'src' | 'alt' | 'className'> {
+  /** El producto tal como lo da useCatalog(): basta pasarlo completo. */
+  product: { name: string; photo: string | null; photoAlt?: string | null };
+  /** Clases del contenedor (proporción, esquinas). */
+  className?: string;
+  veil?: 'none' | 'left' | 'right' | 'bottom' | 'top' | 'full';
+}
+
+/** La foto de un producto del catálogo (la suya o la ilustrativa). Sin foto, nada. */
+export function ProductPhoto({ product, className = '', ...rest }: ProductPhotoProps) {
+  if (!product.photo) return null;
+  return <BrandPhoto src={product.photo} alt={product.photoAlt || product.name} className={className} {...rest} />;
+}
+
+export default ProductPhoto;
+`;
+
+REJILLA_PIECES.push({
+  id: 'escena/ProductPhoto', kit: 'escena', path: 'src/kits/escena/ProductPhoto.tsx', importPath: '@/kits/escena/ProductPhoto',
+  version: '1.0.0', content: PRODUCT_PHOTO, requires: ['escena/BrandPhoto'],
+  contract: {
+    what: 'The photo of a catalog product (its own or the illustrative one): pass the whole product from useCatalog().',
+    props: "<ProductPhoto product={p} className='aspect-[4/3] w-full rounded-lg' />",
+    where: 'Every product card of a products/menu section.',
+    whenNot: 'Photos that are not a catalog product (use BrandPhoto).',
+  },
+});
+REJILLA_ALWAYS.push('escena/ProductPhoto');

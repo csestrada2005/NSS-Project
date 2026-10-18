@@ -17,7 +17,7 @@
 
 import { ESCENA_PIECES } from './escena.js';
 import { ESCENA2_PIECES } from './escena2.js';
-import { REJILLA_PIECES } from './rejilla.js';
+import { REJILLA_PIECES, brandPhotoV13 } from './rejilla.js';
 import { NATIVE_ROOT } from './nativeProps.js';
 
 const HOOK_REDUCED = [
@@ -645,3 +645,13 @@ export const FIRMA_BY_DIRECTION = {
 };
 
 export const KIT_MANIFEST_PATH = 'src/kits/manifest.json';
+
+// 2026-10-18 (K4, check 5f580031): BrandPhoto 1.3.0 acepta src como { src, alt }
+// sin tronar (la IA lo pasa así de forma natural). La 1.2.0 queda en la historia.
+{
+  const bp = KIT_PIECES.find((p) => p.id === 'escena/BrandPhoto');
+  bp.history = [{ version: bp.version, content: bp.content, contract: bp.contract }, ...(bp.history ?? [])];
+  bp.version = '1.3.0';
+  bp.content = brandPhotoV13(bp.content);
+  bp.contract = { ...bp.contract, props: bp.contract.props.replace("src='…'", "src='…' (or { src, alt })") };
+}

@@ -946,6 +946,7 @@ export const en = {
   'products.describedNote': 'I wrote the descriptions from what you told me: check that they are true.',
   'products.ambiguous': 'Which "{match}"? I have {names}. Tell me the full name and I will change it.',
   'products.notFound': 'I did not find "{match}" among your products ({names}).',
+  'products.offerDescriptions': 'I saved your products with their exact names. Do you want me to write descriptions for them?',
   'products.noneYet': 'You have no saved products yet.',
   'facts.saved': 'Done: I saved {list}. It now shows on your site.',
   'facts.stillPending': 'Still missing: {list}.',

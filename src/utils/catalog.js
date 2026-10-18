@@ -139,13 +139,15 @@ const lit = (v) => (v === null || v === undefined ? 'null' : JSON.stringify(v));
 
 /** El archivo de ejemplos con el que nace un proyecto (lo llena la IA; nunca Wyrd). */
 export const EMPTY_EXAMPLES_TS = [
-  '// Productos de EJEMPLO: los escribe la IA sólo mientras el negocio no dio los suyos',
+  '// Productos de EJEMPLO: los escribe la IA sólo si el pedido no nombra ningún producto',
   '// (máximo 4). Con el primer producto real, el sitio deja de mostrarlos.',
   '// Las secciones NUNCA importan este archivo: leen useCatalog() de @/data/catalog.',
   'export interface ExampleProduct {',
   '  name: string;',
   '  description: string;',
-  '  photo: { src: string; alt: string } | null;',
+  '  /** Dirección de la foto (del grupo aprobado de DESIGN.md). */',
+  '  photo: string | null;',
+  '  photoAlt?: string;',
   '  category?: string | null;',
   '}',
   '',
@@ -160,7 +162,7 @@ export function renderCatalogTs(data) {
   const rows = products.map((p) => {
     const photo = p.photo ? { src: p.photo, alt: p.name } : p.illustration ?? null;
     return `  { id: ${lit(p.id)}, name: ${lit(p.name)}, description: ${lit(p.description)}, price: ${lit(p.price)}, category: ${lit(p.category)}, ` +
-      `photo: ${photo ? `{ src: ${lit(photo.src)}, alt: ${lit(photo.alt)} }` : 'null'}, illustrative: ${!p.photo && !!photo}, example: false },`;
+      `photo: ${lit(photo?.src ?? null)}, photoAlt: ${lit(photo?.alt ?? p.name)}, illustrative: ${!p.photo && !!photo}, example: false },`;
   });
   return [
     '// GENERADO POR WYRD desde src/data/site.json — no se edita a mano ni con IA.',
@@ -176,7 +178,9 @@ export function renderCatalogTs(data) {
     '  description: string | null;',
     '  price: number | null;',
     '  category: string | null;',
-    '  photo: { src: string; alt: string } | null;',
+    '  /** Dirección de la foto (úsala tal cual: <ProductPhoto product={p} /> o src={p.photo}). */',
+    '  photo: string | null;',
+    '  photoAlt: string;',
     '  /** La foto es ilustrativa (de banco), no la del producto real. */',
     '  illustrative: boolean;',
     '  /** Producto de ejemplo (el negocio aún no dio los suyos). */',
@@ -196,7 +200,8 @@ export function renderCatalogTs(data) {
     '',
     'const EXAMPLES: Product[] = exampleProducts.slice(0, 4).map((p, i) => ({',
     "  id: 'ejemplo-' + (i + 1), name: p.name, description: p.description ?? null, price: null,",
-    '  category: p.category ?? null, photo: p.photo ?? null, illustrative: !!p.photo, example: true,',
+    "  category: p.category ?? null, photo: typeof p.photo === 'string' ? p.photo : null, photoAlt: p.photoAlt ?? p.name,",
+    '  illustrative: !!p.photo, example: true,',
     '}));',
     '',
     '/** De dónde salen los productos que se ven: los del negocio o los de ejemplo. */',

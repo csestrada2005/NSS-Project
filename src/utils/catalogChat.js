@@ -100,8 +100,9 @@ export function verifyProductOps(message, raw, products, opts = {}) {
         break;
       }
       case 'describe': {
-        // Pedido explícito ("escríbeme descripciones"): la IA escribe; sin pedido, nada.
-        if (!DESCRIBE_RE.test(norm(message))) break;
+        // Pedido explícito ("escríbeme descripciones", o "sí" justo después de que Wyrd lo
+        // ofreció): la IA escribe; sin pedido, nada.
+        if (!DESCRIBE_RE.test(norm(message)) && !(opts.describeOffered && isAffirmative(message))) break;
         if (str(o.match)) {
           const p = resolve(o.match);
           if (p) describe = [...(describe ?? []), p.id];
@@ -175,4 +176,11 @@ const SITE_WORK_RE = /\b(seccion\w*|pagina\w*|disen\w*|redisen\w*|color\w*|fuent
 export function productsOnlyMessage(message) {
   const m = norm(message);
   return !!m && !m.includes('?') && !SITE_WORK_RE.test(m);
+}
+
+const AFFIRM_RE = /^(si|claro|dale|va|ok|okay|sale|por favor|porfa|yes|sure|please|adelante|hazlo|de acuerdo)\b/;
+
+/** "Sí", "claro", "dale"… (la respuesta a un ofrecimiento de Wyrd). */
+export function isAffirmative(message) {
+  return AFFIRM_RE.test(norm(message).replace(/^[¡!.,\s]+/, ''));
 }

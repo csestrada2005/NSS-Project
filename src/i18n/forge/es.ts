@@ -941,6 +941,7 @@ export const es: Record<ForgeKey, string> = {
   'products.describedNote': 'Las descripciones las escribí yo con lo que me has contado: revisa que sean ciertas.',
   'products.ambiguous': '¿Cuál «{match}»? Tengo {names}. Dime el nombre completo y lo cambio.',
   'products.notFound': 'No encontré «{match}» entre tus productos ({names}).',
+  'products.offerDescriptions': 'Guardé tus productos con su nombre tal cual. ¿Quieres que te escriba descripciones para ellos?',
   'products.noneYet': 'Aún no tienes productos guardados.',
   'facts.saved': 'Listo: guardé {list}. Ya aparece en tu sitio.',
   'facts.stillPending': 'Aún faltan: {list}.',
