@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `99c0883` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `2e3bf33` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
@@ -154,9 +154,14 @@ siempre que se pueda.
   variant="button" con dato pendiente: vista previa con borde punteado (ahora DENTRO del botón), publicado oculto (H4 sin
   medir). P1: theme.css conecta --primary/--primary-foreground/--ring de shadcn a la marca (todos los <Button> salían azul
   marino); en proyectos viejos el cambio se ve en su siguiente edición con IA. Sin check (Samuel: seguir con K3).
-- **Bloque GALERÍA (Samuel, 2026-10-17), junto a la reparación visual tras K3:** las cuadrículas "bento" dejan huecos
-  (Pan de Casa: 7 tarjetas en 3 columnas 2+1/1+2/1+1/3; tarjeta 2×2 con texto corto y un hueco blanco enorme). Anchos y
-  altos calculados por Wyrd según el número de tarjetas (no por la IA) + regla del revisor para huecos en la cuadrícula.
+- **Bloque GALERÍA — en main (`2e3bf33`), ESPERA CHECK MANUAL junto con "reparaciones que no se tiran" (2026-10-18):**
+  kit `escena/Gallery` (sólo fotos, 3+; forma por dirección `grids.gallery`: asym/rows/hard/panels; 3–4 fotos forma
+  reducida; móvil tira con imán) y `escena/CardGrid` (tarjetas con texto: iguales, última fila centrada, sólo una con
+  foto se ensancha; `feature` sólo con dirección que lo permite + 3–7 + foto real); lints `grid-layout` (sin IA) y
+  `grid-spans`; regla visual `grid-gap` sólo en rejillas de cajas con fondo/borde/foto (probada en Chrome headless:
+  bento 1 hueco, 2×2 vacía 13 %, 4-en-3 2 huecos, editorial nada); 1–2 fotos de galería → aviso en el mensaje final.
+  Mundos del check: Pan de Casa (orgánica) con 4 y 5 tarjetas sin huecos; un sitio EDITORIAL sin falsas alarmas de
+  grid-gap (si salta en columnas asimétricas o en una cita → STOP y estrechar la regla).
 - **Reparaciones que no se tiran — en main (`99c0883`), ESPERA CHECK + SQL DE SAMUEL (2026-10-18):** reparación
   ya pagada sin comprobar (pestaña oculta) → 'repair' en espera, se comprueba sin IA al volver (copia invisible);
   pendientes 'review'/'repair' guardadas en `forge_projects.pending_visual_review` (toma atómica por id; sin la
@@ -167,7 +172,7 @@ siempre que se pueda.
 - **Cobro (errores de medición, no de precio):** contar caché (lectura y escritura, con sus tarifas) y cobrar el
   brief como parte de la generación. **Margen 0 hoy + compra de créditos ("Próximamente"; el webhook de Stripe ya
   existe) = bloqueantes para lanzar**, bloque aparte.
-- Cola nueva: galería con huecos (grid 3 col con 2×2+1+1+2; la revisión visual no tiene regla de huecos); `save
+- Cola nueva: `save
   274.7s` ≈ implement en Pan de Casa (al bloque de tiempo); 50–100 variantes de diseño mostrando 2 (bloque propio de
   diseño en frío, después de K2/K3, junto a Refero); detección de "construir desde cero" por `'App Name'` en el Header
   es frágil → usar hasBuiltProject; Architect sin streaming: límite 10 min por intento (con streaming: por inactividad
