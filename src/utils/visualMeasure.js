@@ -24,7 +24,7 @@ export const MEASURE_VIEWPORTS = {
 };
 
 /** Tipos que se reparan solos (V-A). El contraste sólo se reporta. */
-export const REPAIRABLE = ['first-screen', 'header-overlap', 'overflow-x', 'text-clipped', 'text-overlap', 'text-on-media', 'broken-image', 'grid-gap'];
+export const REPAIRABLE = ['first-screen', 'header-overlap', 'overflow-x', 'text-clipped', 'text-overlap', 'text-on-media', 'broken-image', 'grid-gap', 'page-crash'];
 
 /**
  * Lo que corre DENTRO de la copia. Autocontenida: se inyecta con toString(),
@@ -486,6 +486,31 @@ function wyrdMeasure() {
     }
   }
 
+  /**
+   * Bloque D (2026-10-18, Samuel): una página caída nunca es "0 hallazgos". Caída =
+   * el error boundary pintó su pantalla de error, o #root quedó sin nada visible.
+   * El error y la cadena de componentes van a la reparación (Wyrd ubica el archivo).
+   */
+  function pageCrash() {
+    var crashes = window.__WYRD_CRASH__ || [];
+    var boundary = crashes.filter(function (c) { return c.source === 'boundary'; });
+    var root = document.getElementById('root');
+    var empty = !root || (!String(root.innerText || '').trim() && !root.querySelector('img, svg, video, canvas, iframe'));
+    if (boundary.length === 0 && !empty) return;
+    // El aviso del boundary trae la cadena de componentes; si no, la pila del error (también nombra componentes).
+    var first = boundary.filter(function (c) { return c.componentStack; })[0] || boundary[0] || crashes[0] || { message: '', componentStack: '' };
+    var withStack = crashes.filter(function (c) { return c.stack; })[0];
+    add({
+      kind: 'page-crash', owner: null, oid: null, kit: null, text: short(first.message || 'pantalla vacía'),
+      detail: {
+        message: String(first.message || '').slice(0, 300),
+        componentStack: String(first.componentStack || (withStack ? withStack.stack : '') || '').slice(0, 1500),
+        empty: empty && boundary.length === 0,
+        errors: crashes.slice(0, 3).map(function (c) { return String(c.message || '').slice(0, 160); }),
+      },
+    });
+  }
+
   /** En la copia de celular: @media (pointer|any-pointer|hover|any-hover) como en un teléfono. */
   function phoneMedia() {
     if (!M.mobile) return;
@@ -544,6 +569,7 @@ function wyrdMeasure() {
     await imagesLoaded(3000);
     brokenImages();
     gridGaps();
+    pageCrash();
     window.scrollTo(0, 0);
     send('wyrd-measure-result', { findings: findings, stats: stats, ms: Date.now() - t0, viewport: { width: vw, height: vh } });
   }
@@ -558,7 +584,12 @@ export function measureHead(vp, id) {
     `var M=${flag};` +
     // Sólo sale el resultado de la medición: errores y rutas de la copia no llegan al Studio.
     'M.parent=window.parent;window.__WYRD_MEASURE__=M;' +
-    'try{window.parent={postMessage:function(){}};}catch(e){}' +
+    // Bloque D (2026-10-18): el aviso de la página caída (error boundary), los errores
+    // y los rechazos sin manejar se GUARDAN para la medición (antes se perdían: "0 hallazgos").
+    'window.__WYRD_CRASH__=[];' +
+    'try{window.parent={postMessage:function(d){if(d&&d.type==="preview-runtime-error"){window.__WYRD_CRASH__.push({message:String(d.message||""),componentStack:String(d.componentStack||"").slice(0,1500),stack:String(d.stack||"").slice(0,1500),source:d.source==="error-boundary"?"boundary":"onerror"});}}};}catch(e){}' +
+    'window.addEventListener("error",function(e){window.__WYRD_CRASH__.push({message:String(e&&e.message||""),stack:String(e&&e.error&&e.error.stack||"").slice(0,1500),source:"onerror"});});' +
+    'window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;window.__WYRD_CRASH__.push({message:String(r&&r.message||r||""),source:"rejection"});});' +
     // Todo "a la vista" de inmediato: las entradas al hacer scroll (whileInView,
     // carga diferida) quedan en su estado final aunque la copia sea invisible.
     'function IO(cb){this.cb=cb;}IO.prototype.observe=function(el){var s=this;setTimeout(function(){var r=el.getBoundingClientRect();' +
@@ -641,6 +672,17 @@ export function describeFinding(f) {
         en: `This image does not load (${d.src}). Replace it with another image listed in DESIGN.md (stock pool or client photos), keeping its alt and size.`,
         es: `imagen rota: ${d.src}`,
       };
+    case 'page-crash':
+      return d.empty
+        ? {
+          en: 'The page renders NOTHING (the root stays empty): something throws before the first paint or nothing is mounted. Find the cause in this file and fix it; keep the content.' + (d.errors?.length ? ' Errors: ' + d.errors.join(' | ') : ''),
+          es: 'la página no pinta nada (pantalla en blanco)',
+        }
+        : {
+          en: `The page CRASHES while rendering: "${d.message}". Components (innermost first): ${componentChain(d.componentStack).join(' > ') || 'unknown'}. ` +
+            'Fix the cause in this file — usually a prop of the wrong type (e.g. an object passed where a string is expected), data that can be undefined, or a missing import. Keep the content and the layout.',
+          es: `la página se cae: "${d.message}"${componentChain(d.componentStack).length ? ` (en ${componentChain(d.componentStack).slice(0, 3).join(' › ')})` : ''}`,
+        };
     case 'grid-gap':
       return d.what === 'empty'
         ? {
@@ -665,6 +707,7 @@ export function describeFinding(f) {
  */
 export function isSevere(f) {
   const d = f.detail ?? {};
+  if (f.kind === 'page-crash') return true;
   if (f.kind === 'text-clipped') return Number(d.size) > 0 && Number(d.px) >= Number(d.size) / 3;
   if (f.kind === 'first-screen') return d.what === 'action';
   return false;
@@ -694,7 +737,7 @@ export function findingsToRepairs(findings, oidMap, oidLines, { onlyPaths = null
   for (const f of findings ?? []) {
     if (!REPAIRABLE.includes(f.kind)) continue;
     if (f.kit && !isSevere(f)) continue;
-    const at = locate(f.owner, oidMap, oidLines);
+    const at = f.kind === 'page-crash' ? crashLocation(f, files) : locate(f.owner, oidMap, oidLines);
     if (!at || /^src\/(kits|components\/ui)\//.test(at.path)) continue;
     if (only && !only.has(at.path)) continue;
     // El mismo elemento en laptop y en celular: una sola petición (la primera medida).
@@ -710,6 +753,33 @@ export function findingsToRepairs(findings, oidMap, oidLines, { onlyPaths = null
     });
   }
   return out;
+}
+
+/** Nombres de componente de un componentStack de React ("at BrandPhoto", "in ProductRow"), del más interno al más externo. */
+export function componentChain(stack) {
+  const out = [];
+  for (const m of String(stack ?? '').matchAll(/(?:^|\n)\s*(?:at|in)\s+([A-Z][A-Za-z0-9_$]*)/g)) if (!out.includes(m[1])) out.push(m[1]);
+  return out;
+}
+
+/**
+ * Bloque D: el archivo DEL SITIO donde vive el componente que se cayó — el más
+ * interno de la cadena que esté definido en src/ (no en kits ni en la plantilla).
+ * BrandPhoto (kit) › ProductRow → CatalogSection.tsx, donde se usó mal.
+ */
+export function crashLocation(f, files) {
+  if (!files) return null;
+  const names = componentChain(f.detail?.componentStack);
+  for (const name of names) {
+    const def = new RegExp(`(?:function|class)\\s+${name}\\b|(?:const|let)\\s+${name}\\s*[=:]`);
+    for (const [path, src] of files) {
+      if (typeof src !== 'string' || !/^src\/.*\.(tsx|jsx)$/.test(path) || /^src\/(kits|components\/ui)\//.test(path)) continue;
+      const m = def.exec(src);
+      if (m) return { path, line: src.slice(0, m.index).split('\n').length };
+    }
+  }
+  // Pantalla en blanco sin componente: la entrada de la app.
+  return files.has('src/App.tsx') ? { path: 'src/App.tsx', line: null } : null;
 }
 
 /** ¿El código del proyecto sigue igual que al terminar la generación? (sólo src/) */

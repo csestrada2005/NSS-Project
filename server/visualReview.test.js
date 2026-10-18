@@ -38,7 +38,11 @@ test('la copia de medición: bandera y estilos ANTES del bundle, script al final
   assert.match(measureHead('mobile', 'x'), /pointer:\\s\*coarse/);
   assert.doesNotMatch(measureHead('laptop', 'x'), /matchMedia/);
   // Errores y rutas de la copia no llegan al Studio.
-  assert.match(measureHead('laptop', 'x'), /M\.parent=window\.parent;window\.__WYRD_MEASURE__=M;try\{window\.parent=\{postMessage:function\(\)\{\}\};\}/);
+  // Bloque D: el reemplazo de window.parent GUARDA el aviso de error para la medición
+  // (no lo manda al Studio: sólo sale el resultado de la medición, por M.parent).
+  const head = measureHead('laptop', 'x');
+  assert.match(head, /M\.parent=window\.parent;window\.__WYRD_MEASURE__=M;window\.__WYRD_CRASH__=\[\];try\{window\.parent=\{postMessage:function\(d\)\{/);
+  assert.doesNotMatch(head, /M\.parent\.postMessage/);
   // El script de medición es JavaScript válido por sí solo.
   const script = out.slice(out.lastIndexOf('<script>') + 8, out.lastIndexOf('</script>'));
   assert.doesNotThrow(() => new Function(script));

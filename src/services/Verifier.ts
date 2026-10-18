@@ -66,6 +66,11 @@ const DIRECTION_REPAIR_LABEL =
   'Art direction rule (the code breaks a rule of the project\'s art direction: fix ONLY the cited spots with the ' +
   'theme tokens — hsl(var(--brand-*)), var(--header-h), font-display/font-sans — without changing content or layout)';
 
+/** Bloque D (2026-10-18): la página se cae al pintarse; se arregla la causa, no el diseño. */
+const CRASH_REPAIR_LABEL =
+  'Runtime crash (the page throws while rendering in the browser: fix the CAUSE in the cited file — a wrong prop type, ' +
+  'undefined data or a missing import — without changing the content or the layout)';
+
 /** Revisión visual (O-A, 2026-10-15): lo medido en la página pintada, en palabras. */
 const VISUAL_REPAIR_LABEL =
   'Visual layout problem (measured on the RENDERED page at the stated screen size: fix ONLY the cited element so the ' +
@@ -739,8 +744,8 @@ export class Verifier {
       }
       // De a un archivo por llamada (como el revisor por dirección).
       const batches = groupCompileErrors(details, (p) => files.get(p), {
-        classify: () => 'visual',
-        label: () => VISUAL_REPAIR_LABEL,
+        classify: (msg: string) => (msg.startsWith('Visual review (page-crash)') ? 'crash' : 'visual'),
+        label: (msg: string) => (msg.startsWith('Visual review (page-crash)') ? CRASH_REPAIR_LABEL : VISUAL_REPAIR_LABEL),
         maxFiles: 1,
       });
       let repaired = files;

@@ -28,3 +28,5 @@ export function judgeRepairsByFile(
 ): { keep: string[]; revert: string[]; reason: string; measureAgain: boolean };
 export function findingCounts(findings: MeasuredFinding[]): Record<string, number>;
 export function visualTelemetry(report: { found: Record<string, number>; remaining: Record<string, number>; skipped?: string; deferred?: boolean } | null): string;
+export function componentChain(stack: string | null | undefined): string[];
+export function crashLocation(f: MeasuredFinding, files: Map<string, string> | null | undefined): { path: string; line: number | null } | null;
