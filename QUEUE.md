@@ -184,10 +184,16 @@ siempre que se pueda.
   precio opcional) y envío (`shipping: {cost, freeFrom}`; los dos null = "se confirma") desde el formulario o el chat
   con candado (montos tal cual, "gratis"/"se confirma" escritos). Pruebas: server/cartK5.test.js (TypeScript estricto
   y compilador del preview sobre site.ts/catalog.ts reales).
-  Pendientes conocidos: si sale la pregunta del carrito, la de descripciones de ese mismo mensaje no sale; variantes y
-  envío dichos en el PRIMER pedido no se guardan (sólo chat después o formulario); el monto del envío en la respuesta
-  del chat va con "$" fijo.
+  Antes del check (Samuel): variantes y envío del PRIMER pedido se guardan (mismo camino que los productos; al
+  clasificador le faltaba el ejemplo en el primer pedido) y el envío se dice con la moneda del país (`formatMoney`,
+  España → €). REENCUADRE de paso: el atajo "sólo productos" de K4 cortaba un primer pedido sin palabras de construir
+  ("Haz el sitio de mi panadería. Vendemos conchas…" guardaba productos y NO construía): ahora el primer pedido siempre
+  construye y "sitio"/"web" cuentan como construir. Pruebas: src/test/cartK5.e2e.test.ts.
+  Pendiente conocido: si sale la pregunta del carrito, la de descripciones de ese mismo mensaje no sale.
   **Mundos pre-registrados (proyecto NUEVO de Pan de Casa, consola abierta, Ctrl+F5 y `index-*.js` nuevo):**
+  K5-0 primer pedido "Haz el sitio de mi panadería. Vendemos conchas de vainilla y chocolate a $15 y pan de caja a $45,
+  envío gratis en Puebla" → se CONSTRUYE el sitio; Datos del negocio muestra Conchas con Vainilla/Chocolate y Envío
+  0 (gratis); la bolsita (tras el "sí") dice Envío Gratis. STOP: no se construye, o variantes/envío no guardados.
   K5-1 primer pedido con precios ("conchas a $15, pan de caja a $45") → la respuesta final termina con la pregunta del
   carrito, sin botón; consola `[Carrito] pregunta hecha`. Sin precios → no hay pregunta (no es fallo). Si sale otra
   pregunta de base de datos → el carrito espera (no es fallo). K5-2 "no" → respuesta sin IA; la siguiente generación NO

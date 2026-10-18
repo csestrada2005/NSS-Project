@@ -185,7 +185,7 @@ export function productsOnly(verified, intentFactsOnly) {
 }
 
 // Palabras de construir/diseñar: si aparecen, el mensaje también pide cambiar el sitio.
-const SITE_WORK_RE = /\b(seccion\w*|pagina\w*|disen\w*|redisen\w*|color\w*|fuente\w*|tipografi\w*|boton\w*|menu|hero|portada|banner|estilo\w*|layout|galeria|plantilla|animaci\w*|fondo|tamano|grande|pequen\w*|section|page|design|colou?rs?|font|button|style|bigger|smaller)\b/;
+const SITE_WORK_RE = /\b(sitio\w*|web\w*|seccion\w*|pagina\w*|disen\w*|redisen\w*|color\w*|fuente\w*|tipografi\w*|boton\w*|menu|hero|portada|banner|estilo\w*|layout|galeria|plantilla|animaci\w*|fondo|tamano|grande|pequen\w*|section|page|design|colou?rs?|font|button|style|bigger|smaller)\b/;
 
 /**
  * Cinturón sin IA (como factsOnlyMessage de K3b): un mensaje que sólo cambia

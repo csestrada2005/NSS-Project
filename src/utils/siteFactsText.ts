@@ -6,6 +6,7 @@
 import { t, getForgeLang } from '../i18n/forge/lang';
 import type { ForgeKey } from '../i18n/forge/en';
 import type { SavedFact, SiteHours, Shipping } from './siteData.js';
+import { formatMoney } from './catalog.js';
 
 export function joinList(items: string[]): string {
   if (items.length <= 1) return items.join('');
@@ -27,11 +28,9 @@ function formatHours(rows: SiteHours[]): string {
   }).join('; ');
 }
 
-// shortcut: el monto va con "$" (la moneda del país no llega aquí); cambiar si hay negocios fuera de zonas con $.
-const amount = (n: number) => `$${n}`;
-
-/** K5: "$40, gratis desde $300" / "gratis" / "se confirma por WhatsApp". */
-function formatShipping(s: Shipping): string {
+/** K5: "$40, gratis desde $300" / "gratis" / "se confirma por WhatsApp" — con la moneda del país de site.json. */
+export function formatShipping(s: Shipping, country: string | null | undefined): string {
+  const amount = (n: number) => formatMoney(n, country);
   const parts: string[] = [];
   if (s.cost !== null) parts.push(s.cost === 0 ? t('facts.shippingFree') : t('facts.shippingCost', { cost: amount(s.cost) }));
   if (s.freeFrom !== null) parts.push(t('facts.shippingFreeFrom', { amount: amount(s.freeFrom) }));
@@ -40,7 +39,7 @@ function formatShipping(s: Shipping): string {
 
 function formatValue(value: SavedFact['value'] | null): string {
   if (Array.isArray(value)) return formatHours(value as SiteHours[]);
-  if (value && typeof value === 'object') return formatShipping(value as Shipping);
+  if (value && typeof value === 'object') return formatShipping(value as Shipping, null);
   return String(value ?? '');
 }
 
@@ -49,6 +48,8 @@ export function savedFactsList(saved: SavedFact[]): string {
   return joinList(saved.map((s) => {
     // K4b: los productos traen su resumen ya redactado.
     if (s.field === 'products') return s.summary ?? t('facts.your.products');
+    // K5: el envío trae su texto ya con la moneda del país (se arma al guardarlo).
+    if (s.summary) return s.summary;
     const item = `${t(`facts.your.${s.field}` as ForgeKey)}: ${formatValue(s.value as SavedFact['value'])}`;
     return s.copiedFrom ? `${item} ${t('facts.sameAs', { source: t(`facts.your.${s.copiedFrom}` as ForgeKey) })}` : item;
   }));

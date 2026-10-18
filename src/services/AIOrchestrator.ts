@@ -46,13 +46,13 @@ import {
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
 import {
   withSiteData, parseSiteData, verifiedChatFacts, missingCopySources, applyFacts, siteDataFiles, pendingFields,
-  SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, withStated, type SavedFact, type SiteData,
+  SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, withStated, type SavedFact, type SiteData, type Shipping,
 } from '../utils/siteData.js';
 import {
   factsOnlyMessage, statedClaimKeys, unstatedClaims, verifiedContentKinds, contentSections, confirmSections, dropOmittedSteps,
   openDrafts, catalogNamedByUser, catalogNames, truncateCatalog, DRAFT_CATALOG_MAX,
 } from '../utils/siteContent.js';
-import { savedFactsReply, copyMissingReply } from '../utils/siteFactsText';
+import { savedFactsReply, copyMissingReply, formatShipping } from '../utils/siteFactsText';
 import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
 import { planNeedsDatabase } from '../utils/planDatabase.js';
@@ -2010,9 +2010,15 @@ export class AIOrchestrator {
       const base = cartNow ? withStated({ ...withProducts, cart: 'yes' as const }, ['orders']) : withProducts;
       if (cartNow) console.log('[Carrito] pedido por WhatsApp: Wyrd instala Cart.tsx + checkout.ts (sin base de datos ni cobro); "pedidos" ya tiene evidencia');
       const { data: nextData, saved: factsSaved } = applyFacts(base, facts);
-      const saved = chat?.saved ? [...factsSaved, chat.saved] : factsSaved;
+      // K5: el envío se dice con la moneda del país del negocio (nunca "$" fijo).
+      const withMoney = factsSaved.map((f) => (f.field === 'shipping'
+        ? { ...f, summary: `${tr('facts.your.shipping')}: ${formatShipping(f.value as Shipping, nextData.address?.country)}` } : f));
+      const saved = chat?.saved ? [...withMoney, chat.saved] : withMoney;
       // Sólo productos (cinturón sin IA, como los datos): no se genera.
-      const onlyData = !cartNow && (factsOnly || (!!chat && (!!chat.saved || chat.questions.length > 0) && productsOnlyMessage(input)));
+      // El primer pedido ("Haz el sitio de mi panadería. Vendemos conchas…") siempre construye:
+      // sus productos se guardan Y se arma el sitio (K5, 2026-10-18).
+      const firstBuild = ![...files.keys()].some((p) => p.startsWith('src/components/sections/'));
+      const onlyData = !cartNow && (factsOnly || (!firstBuild && !!chat && (!!chat.saved || chat.questions.length > 0) && productsOnlyMessage(input)));
       if (saved.length > 0 || withEvidence !== siteData || cartNow) {
         files = new Map(files);
         for (const [path, content] of siteDataFiles(nextData)) {

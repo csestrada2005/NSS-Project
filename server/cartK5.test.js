@@ -182,3 +182,10 @@ test('el texto del carrito ("Envío", "Gratis", "Enviar pedido") no cuenta como 
   const hits = lintFiles(project).violations.filter((v) => v.path === CART_TSX_PATH || v.path === CHECKOUT_PATH);
   assert.deepEqual(hits, []);
 });
+
+test('"Haz el sitio… vendemos conchas" no es un mensaje de sólo productos', async () => {
+  const { productsOnlyMessage } = await import('../src/utils/catalogChat.js');
+  assert.equal(productsOnlyMessage('Haz el sitio de mi panadería. Vendemos conchas a $15'), false);
+  assert.equal(productsOnlyMessage('mi página web: vendemos conchas'), false);
+  assert.equal(productsOnlyMessage('agrega la concha a $15'), true);
+});

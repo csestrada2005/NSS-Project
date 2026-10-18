@@ -9,6 +9,7 @@ export function parsePrice(v: unknown): number | null;
 export function cleanProducts(list: unknown): CatalogProduct[];
 export function cleanVariants(list: unknown): ProductVariant[];
 export function cleanShipping(s: unknown): Shipping | null;
+export function formatMoney(n: number, country: string | null | undefined): string;
 export function currencyFor(country: string | null | undefined): { symbol: string; locale: string } | null;
 export function poolPhotos(designMd: string | null | undefined): { src: string; alt: string }[];
 export function assignIllustrations<T extends Partial<SiteData>>(data: T, designMd: string | null | undefined): T & { products: CatalogProduct[] };

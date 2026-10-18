@@ -101,6 +101,13 @@ export function currencyFor(country) {
   return c ? { symbol: c[0], locale: c[1] } : null;
 }
 
+/** Un monto con la moneda del país (la misma regla que formatPrice de catalog.ts); sin país, sólo el número. */
+export function formatMoney(n, country) {
+  const cur = currencyFor(country);
+  const s = n.toLocaleString(cur?.locale ?? 'es', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+  return cur ? cur.symbol + s : s;
+}
+
 /** El grupo de fotos aprobadas de DESIGN.md: [{ src, alt }] (sin la del hero). */
 export function poolPhotos(designMd) {
   const md = String(designMd ?? '');
