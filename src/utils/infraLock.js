@@ -74,6 +74,21 @@ export function existingInfra(files) {
 }
 
 /**
+ * K3d (2026-10-18, Pan de Casa dd2205b3): el clasificador citó "Vendemos pan de
+ * caja y conchas" como pedido de base de datos. La cita existía, pero no pide
+ * nada. Además de estar tal cual, la cita tiene que nombrar algo de su tipo
+ * (lista generosa: ante la duda, se permite; sin ninguna, no).
+ */
+export const INFRA_CUES = {
+  data: /guard|registr|formulario|\bforms?\b|base de datos|database|reserv|cita|agenda|pedido|ordenes|inventario|stock|panel|admin|mensaje|suscri|newsletter|lista de|coment|resena|review|\bsave|\bstore\b|book|appointment|submit|track|seguimiento|cotiza|quote|carrito|\bcart\b|tienda en linea|online store|login|cuenta|usuario|clientes? (puedan?|pueden)|historial|dashboard|crm|administr|subir|upload|captur|recib|envi[ae]n?\b/,
+  auth: /login|inici[ae]n? sesion|sesion|cuenta|usuario|registr|panel|admin|acceso|contrasena|password|sign|account|member|miembro|portal|clientes? (puedan?|pueden)|roles?\b|permiso/,
+  payments: /pag[aou]|cobr|tarjeta|stripe|checkout|compra|carrito|\bcart\b|\bpay|\bbuy|tienda en linea|online store|suscripcion|subscription|mercado ?pago|paypal|oxxo/,
+  files: /subir|sub[ae]n?\b|archivo|foto|imagen|document|pdf|upload|\bfiles?\b|\bcv\b|adjunt|descarg/,
+  ai: /\bia\b|inteligencia artificial|\bai\b|chatbot|\bbot\b|asistente|gpt|claude|gemini|assistant|genera|recomiend/,
+  email: /correo|e-?mail|\bmail|newsletter|notific|avis|boletin/,
+};
+
+/**
  * Qué infraestructura queda permitida.
  * @param {{ claims?: {kind:string, quote:string}[], request: string, files?: Map<string,string> }} input
  * @returns {{ allowed: Set<string>, quoted: {kind:string,quote:string}[], rejected: {kind:string,quote:string}[], existing: Set<string> }}
@@ -85,11 +100,13 @@ export function allowedInfra({ claims, request, files }) {
   const rejected = [];
   for (const c of Array.isArray(claims) ? claims : []) {
     if (!c || !INFRA_KINDS.includes(c.kind)) continue;
-    if (quotedIn(c.quote, request)) {
+    if (!quotedIn(c.quote, request)) {
+      rejected.push({ kind: c.kind, quote: String(c.quote ?? ''), reason: 'not-in-request' });
+    } else if (!INFRA_CUES[c.kind].test(norm(c.quote))) {
+      rejected.push({ kind: c.kind, quote: String(c.quote), reason: 'no-cue' });
+    } else {
       allowed.add(c.kind);
       quoted.push({ kind: c.kind, quote: String(c.quote) });
-    } else {
-      rejected.push({ kind: c.kind, quote: String(c.quote ?? '') });
     }
   }
   return { allowed, quoted, rejected, existing };

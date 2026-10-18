@@ -281,6 +281,7 @@ function contactLiteralViolations(path, src, site) {
   }
   return out;
 }
+const DRAFT_LABEL_RE = /^(\(?(borrador|draft|de ejemplo|ejemplo|example|sample|placeholder|por confirmar|to be confirmed)\)?)$/;
 const isHeaderFile = (path) => /(^|\/)Header\.(tsx|jsx)$/.test(path);
 
 /**
@@ -363,9 +364,12 @@ export function lintFiles(files, opts = {}) {
       }
       if (site) {
         for (const x of factBlockViolations(src)) add(x.rule, path, src, x.index, x.text);
+        if (duplicateCity(src)) add('duplicate-city', path, src, src.search(/<SiteFact(Block)?\s+field=["']city["']/), 'city next to an address that already includes it', { fix: 'auto' });
         for (const x of contactLiteralViolations(path, src, site)) add(x.rule, path, src, x.index, x.text);
         const seen = new Set();
         for (const { text, index } of visibleTexts(src)) {
+          // K3d: "borrador" lo marca Wyrd en la vista previa; escrito en el sitio se publica.
+          if (DRAFT_LABEL_RE.test(normLit(text))) add('draft-label', path, src, index, `"${text.trim()}"`);
           for (const c of unstatedClaims(text, site.stated)) {
             if (seen.has(`${c.key}|${index}`)) continue;
             seen.add(`${c.key}|${index}`);
@@ -582,6 +586,34 @@ export function autoFixDraftCatalog(files, onlyPaths) {
   return { files: out, fixed };
 }
 
+const ADDRESS_FACT_RE = /<SiteFact\s+field=["']address["']/;
+const CITY_BLOCK_RE = /[ \t]*<SiteFactBlock\s+field=["']city["']\s*>((?:(?!<SiteFactBlock)[\s\S])*?)<\/SiteFactBlock>[ \t]*\n?/g;
+const CITY_FACT_RE = /[ \t]*<SiteFact\s+field=["']city["'][^>]*\/>[ \t]*\n?/g;
+
+/** K3d: ¿el archivo pinta la ciudad aparte de una dirección que ya la incluye? */
+function duplicateCity(src) {
+  return ADDRESS_FACT_RE.test(src) && /<SiteFact(Block)?\s+field=["']city["']/.test(src);
+}
+
+/**
+ * Arreglo sin IA (K3d, Pan de Casa dd2205b3): `<SiteFact field="address">` ya
+ * trae ciudad y país ("[Tu dirección], Puebla"); la ciudad aparte salía dos
+ * veces. Se quita la de al lado (con su bloque, si lo tiene).
+ */
+export function autoFixDuplicateCity(files, onlyPaths) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const out = new Map(files);
+  let fixed = 0;
+  for (const [path, src] of files) {
+    if (only && !only.has(path)) continue;
+    if (!path.startsWith('src/') || !CODE_RE.test(path) || SKIP_RE.test(path) || typeof src !== 'string') continue;
+    if (!duplicateCity(blankComments(src))) continue;
+    const next = src.replace(CITY_BLOCK_RE, '').replace(CITY_FACT_RE, '');
+    if (next !== src) { out.set(path, next); fixed++; }
+  }
+  return { files: out, fixed };
+}
+
 /**
  * Arreglo sin IA (K3b): testimonios / equipo / preguntas frecuentes inventados
  * que viven solos en su archivo → el componente no pinta nada (mismas
@@ -677,9 +709,11 @@ export function lintRepairMessage(v) {
     'unrequested-claim': 'A claim the client never stated (a service, a health/diet/regulatory property, a figure, a price or a guarantee): rewrite ONLY this sentence without that claim, keeping its tone and length. Do not replace it with another factual claim (no other service, ingredient property, number or promise). Warm wording is fine.',
     'draft-catalog-size': 'An example product catalog (no products from the client) has at most 4 products: keep the first 4.',
     'invented-section': 'This section shows testimonials, team members or FAQ answers the client never gave (invented people or policies): remove the whole section and every place that renders it. Never fill it with examples.',
+    'duplicate-city': '<SiteFact field="address" /> already shows the city and country: remove the separate <SiteFact field="city" /> (and its <SiteFactBlock field="city">) next to it.',
+    'draft-label': 'A "draft"/"example" label is written into the site and would be published: remove that label element (and any `draft`/`example` flag that only exists to show it). Wyrd marks drafts in the editor preview itself; the site never says it.',
   };
   const kind = ['pending-literal', 'fake-contact', 'contact-link', 'fact-block', 'fact-block-loose', 'contact-literal',
-    'invented-contact', 'unrequested-claim', 'invented-section', 'draft-catalog-size'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
+    'invented-contact', 'unrequested-claim', 'invented-section', 'draft-catalog-size', 'draft-label', 'duplicate-city'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
   return `${kind} (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;
 }
 

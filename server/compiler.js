@@ -870,22 +870,11 @@ const PREVIEW_CLIENT_SCRIPT = `
         'outline:2px dashed #d97706;outline-offset:-2px;pointer-events:none;';
       var badge = document.createElement('div');
       badge.style.cssText = 'position:absolute;left:12px;top:12px;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);' +
-        'background:#b45309;color:#fff;font:600 13px/1.3 system-ui,sans-serif;padding:8px 10px 8px 12px;border-radius:8px;' +
-        'box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:auto;';
+        'background:#b45309;color:#fff;font:600 13px/1.3 system-ui,sans-serif;padding:8px 12px;border-radius:8px;' +
+        'box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none;';
       var text = document.createElement('span');
       text.textContent = f.d.text;
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = f.d.confirm;
-      btn.style.cssText = 'background:#fff;color:#92400e;border:0;border-radius:6px;padding:5px 10px;font:600 12px system-ui,sans-serif;cursor:pointer;flex-shrink:0;';
-      btn.addEventListener('click', function (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        btn.disabled = true;
-        window.parent.postMessage({ type: 'wyrd-draft-confirm', id: f.d.id }, '*');
-      });
       badge.appendChild(text);
-      badge.appendChild(btn);
       frame.appendChild(badge);
       draftLayer.appendChild(frame);
     });

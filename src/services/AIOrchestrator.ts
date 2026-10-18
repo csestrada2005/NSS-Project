@@ -46,6 +46,7 @@ import {
 } from '../utils/siteData.js';
 import {
   factsOnlyMessage, statedClaimKeys, verifiedContentKinds, contentSections, confirmSections, dropOmittedSteps,
+  touchedDrafts, catalogNamedByUser, catalogNames, truncateCatalog, DRAFT_CATALOG_MAX,
 } from '../utils/siteContent.js';
 import { savedFactsReply, copyMissingReply } from '../utils/siteFactsText';
 import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
@@ -788,19 +789,52 @@ export class AIOrchestrator {
    * con la huella de su texto: no son borrador. Otra reescritura sin contenido
    * vuelve a serlo.
    */
-  private static confirmUserContent(baseFiles: Map<string, string>) {
+  private static confirmUserContent(baseFiles: Map<string, string>, input: string) {
     const kinds: string[] = this.contentKinds.filter((k) => k === 'catalog' || k === 'story');
     if (kinds.length === 0) return;
     const merged = new Map([...baseFiles, ...this.runWrites]);
-    const data = parseSiteData(merged.get(SITE_JSON));
+    let data = parseSiteData(merged.get(SITE_JSON));
     if (!data) return;
-    const sections = contentSections(merged).filter((s) => kinds.includes(s.kind));
-    if (sections.length === 0) return;
-    const next = confirmSections(data, sections);
+    let sections = contentSections(merged).filter((s) => kinds.includes(s.kind));
+    // K3d: un catálogo es del usuario sólo si nombró CADA producto. Si no, sigue
+    // siendo borrador, con su tope de productos de ejemplo (recorte sin IA).
+    const invented = sections.filter((s) => s.kind === 'catalog' && s.data && !catalogNamedByUser(merged.get(s.data) ?? '', input));
+    if (invented.length > 0) {
+      sections = sections.filter((s) => !invented.includes(s));
+      if (!sections.some((s) => s.kind === 'catalog') && data.content?.catalog) {
+        const { catalog: _drop, ...content } = data.content;
+        data = { ...data, content };
+      }
+      for (const dataPath of new Set(invented.map((s) => s.data!))) {
+        const src = merged.get(dataPath) ?? '';
+        const cut = truncateCatalog(src, DRAFT_CATALOG_MAX);
+        if (cut !== src) this.notifyFileUpdate(dataPath, cut);
+      }
+      console.warn('[Contenido] catálogo con productos que no nombraste: queda como borrador (' +
+        invented.map((s) => catalogNames(merged.get(s.data!) ?? '').join(', ')).join(' · ') + ')');
+    }
+    const next = sections.length > 0 ? confirmSections(data, sections) : data;
     const json = siteDataFiles(next).get(SITE_JSON)!;
     if (json === merged.get(SITE_JSON)) return;
     this.notifyFileUpdate(SITE_JSON, json);
-    console.log('[Contenido] con contenido del usuario (no es borrador): ' + sections.map((s) => `${s.kind} ${s.file}`).join(', '));
+    if (sections.length > 0) console.log('[Contenido] con contenido del usuario (no es borrador): ' + sections.map((s) => `${s.kind} ${s.file}`).join(', '));
+  }
+
+  /**
+   * K3d (2026-10-18, Samuel): sin "Es correcto". Cualquier cambio que este
+   * pedido haya hecho a una sección que ya era borrador la confirma: el usuario
+   * ya vio la franja y la tocó desde el chat.
+   */
+  private static confirmTouchedDrafts(baseFiles: Map<string, string>) {
+    if (this.runWrites.size === 0) return;
+    const merged = new Map([...baseFiles, ...this.runWrites]);
+    const data = parseSiteData(merged.get(SITE_JSON));
+    const touched = touchedDrafts(baseFiles, merged, data);
+    if (!data || touched.length === 0) return;
+    const json = siteDataFiles(confirmSections(data, touched)).get(SITE_JSON)!;
+    if (json === merged.get(SITE_JSON)) return;
+    this.notifyFileUpdate(SITE_JSON, json);
+    console.log('[Contenido] borrador modificado desde el chat (ya no es borrador): ' + touched.map((s) => `${s.kind} ${s.file}`).join(', '));
   }
 
   /**
@@ -1500,7 +1534,10 @@ export class AIOrchestrator {
     let result: OrchestratorResult;
     try {
       result = await this.runUserCommand(...args);
-      if (result.outcome !== 'failed' && result.outcome !== 'cancelled') this.confirmUserContent(args[1]);
+      if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
+        this.confirmUserContent(args[1], args[0]);
+        this.confirmTouchedDrafts(args[1]);
+      }
     } finally {
       this.phaseCallback = null;
     }
@@ -1710,8 +1747,8 @@ export class AIOrchestrator {
     const infraVerdict = allowedInfra({ claims: intent.infraClaims, request: input, files });
     if (infraVerdict.quoted.length > 0 || infraVerdict.rejected.length > 0) {
       console.log('[Infra] pedido: ' + (infraVerdict.quoted.map((c) => `${c.kind} ("${c.quote}")`).join(', ') || '—') +
-        (infraVerdict.rejected.length ? ' · cita que NO está en el pedido (no cuenta): ' +
-          infraVerdict.rejected.map((c) => `${c.kind} ("${c.quote}")`).join(', ') : ''));
+        (infraVerdict.rejected.length ? ' · no cuenta: ' + infraVerdict.rejected.map((c) =>
+          `${c.kind} ("${c.quote}", ${c.reason === 'no-cue' ? 'la frase no pide eso' : 'no está en el pedido'})`).join(', ') : ''));
     }
     if (intent.needs_server && infraVerdict.allowed.size === 0) {
       console.warn(`[Infra] lógica de servidor sin pedirla ("${intent.server_reason}"): no se planea`);

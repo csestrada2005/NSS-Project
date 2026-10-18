@@ -53,7 +53,7 @@ describe('DeployManager — aviso de datos pendientes', () => {
     ]);
     render(<DeployManager files={files} projectId="p" onReviewDrafts={onReviewDrafts} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
-    expect(screen.getByText('«Nuestros panes» (2 productos de ejemplo) es un borrador: revisa que sea cierto antes de publicar.')).toBeInTheDocument();
+    expect(screen.getByText('«Nuestros panes» (2 productos de ejemplo) es un borrador: revisa que sea cierto y modifícalo desde el chat antes de publicar.')).toBeInTheDocument();
     expect(screen.getByText('Tu sitio afirma cosas que no nos dijiste: "sin conservadores". Revísalas antes de publicar.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Revisarlos' }));
     expect(onReviewDrafts).toHaveBeenCalled();

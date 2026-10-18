@@ -17,7 +17,7 @@ import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
-import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, lintRepairMessage } from '../utils/directionLint.js';
+import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, lintRepairMessage } from '../utils/directionLint.js';
 import { renameJsxTsFiles } from '../utils/jsxInTs.js';
 import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
@@ -614,7 +614,9 @@ export class Verifier {
     const omitted = autoFixOmittedSections(photos.files, changedPaths);
     // K3c: catálogo de ejemplo con más de 4 productos → los primeros 4.
     const catalog = autoFixDraftCatalog(omitted.files, changedPaths);
-    const auto = { files: catalog.files, fixed: buttons.fixed + photos.fixed + omitted.fixed + catalog.fixed };
+    // K3d: la ciudad aparte de una dirección que ya la incluye → se quita.
+    const city = autoFixDuplicateCity(catalog.files, changedPaths);
+    const auto = { files: city.files, fixed: buttons.fixed + photos.fixed + omitted.fixed + catalog.fixed + city.fixed };
     let current = auto.files;
     const afterAuto = lintFiles(current, opts).violations;
     const toRepair = afterAuto.filter((v) => !v.warn);

@@ -62,10 +62,13 @@ export const CLAIMS = [
     claim: /\b(entregas?\s+(a domicilio|local(es)?|gratis|en toda|el mismo dia)|hacemos entregas|servicio de entrega|(la|tu|su) entrega\b|a domicilio|envios?\b|enviamos|te lo llevamos|llevamos tu pedido|home delivery|we deliver|free delivery|shipping|we ship)/,
     said: /entrega|domicilio|envio|enviamos|llevamos|deliver|shipping|ship\b/ },
   { key: 'orders', kind: 'service', label: { es: 'pedidos', en: 'orders' },
-    claim: /\b(hacer (un|tu) pedido|haz tu pedido|pedidos?\s+(especiales|personalizados|por whatsapp|en linea|anticipados?|por encargo)|tomamos pedidos|recibimos pedidos|por encargo|encargos?\b|ordena (ya|ahora|en linea)|pedir (por|tu|el|la|un|una|su|a domicilio)\b|para pedir\b|list[oa] para pedir|te avisamos cuando (este|estara|esta) list[oa]|aparta (tu|el|la|un|una)\b|apartar (tu|el|la|un|una)\b|encarga (tu|el|la|un|una|ya)\b|place an order|order (now|online)|custom orders?)/,
+    claim: /\b(hacer (un|tu) pedido|haz tu pedido|pedidos?\s+(especiales|personalizados|por whatsapp|en linea|anticipados?|por encargo)|tomamos pedidos|recibimos pedidos|por encargo|encargos?\b|ordena (ya|ahora|en linea)|pedir (por|tu|el|la|un|una|su|a domicilio)\b|(para|quieres|puedes) pedir\b|list[oa] para pedir|te avisamos cuando (este|estara|esta) list[oa]|\bapart(a|ar|alo|ala|alos|alas|amos|as|en)\b|encarga (tu|el|la|un|una|ya)\b|place an order|order (now|online)|custom orders?)/,
+    // K3d: un botón corto que empieza con el verbo ("Pedir pan", "Ordena hoy") es una promesa de pedidos.
+    cta: /^(pide|pedir|ordena|ordenar|encarga|encargar|order)\s+\S+(\s+\S+){0,3}$/,
     said: /pedido|encargo|encarga|ordenar|ordena\b|order|pedir|aparta/ },
   { key: 'reservations', kind: 'service', label: { es: 'reservaciones', en: 'reservations' },
     claim: /\b(reserva (tu|una)|reservaciones|haz tu reserva|reservar mesa|book (a|your) table|reservations?)\b/,
+    cta: /^(reserva|reservar|book)\s+\S+(\s+\S+){0,3}$/,
     said: /reserva|book|reservation/ },
   { key: 'appointments', kind: 'service', label: { es: 'citas', en: 'appointments' },
     claim: /\b(agenda (tu|una) cita|haz tu cita|citas? (en linea|disponibles)|book (an|your) appointment|appointments?)\b/,
@@ -153,7 +156,7 @@ export function unstatedClaims(text, stated) {
   const t = norm(text);
   const out = [];
   for (const c of CLAIMS) {
-    const m = c.claim.exec(t);
+    const m = c.claim.exec(t) ?? c.cta?.exec(t.trim());
     if (m && !ok.has(c.key)) out.push({ key: c.key, kind: c.kind, label: c.label, match: m[0].trim() });
   }
   for (const n of NUMBER_CLAIMS) {
@@ -237,8 +240,8 @@ export function sectionsOf(src) {
 
 /**
  * Huella del CONTENIDO de una sección: sólo su texto visible (clases, espaciado
- * y estructura no cuentan). Un arreglo de diseño no deshace "Es correcto"; una
- * reescritura del texto sí.
+ * y estructura no cuentan). Un arreglo de diseño no vuelve a marcar como
+ * borrador lo confirmado; una reescritura del texto sí.
  */
 export function contentHash(src) {
   return hashText(visibleTexts(src).map((t) => t.text.replace(/\s+/g, ' ').trim()).join('|'));
@@ -292,11 +295,11 @@ export function contentSections(files) {
       const label = s.heading || file.replace(/Section$/, '');
       const cat = imported.find((c) => s.body.includes(c.ident) || /\.map\(/.test(s.body));
       if (cat) {
-        out.push({ kind: 'catalog', file: path, slug: slugOf(path), section: index, label, items: cat.items, data: cat.path, hash: contentHash(s.body + '\n' + cat.content) });
+        out.push({ kind: 'catalog', file: path, slug: slugOf(path), section: index, label, items: cat.items, data: cat.path, hash: contentHash(s.body + '\n' + cat.content), raw: s.body + '\n' + cat.content });
         return;
       }
       const kind = kindOfSection(`${s.id} ${s.heading} ${sections.length === 1 ? file : ''}`);
-      if (kind) out.push({ kind, file: path, slug: slugOf(path), section: index, label, hash: contentHash(s.body) });
+      if (kind) out.push({ kind, file: path, slug: slugOf(path), section: index, label, hash: contentHash(s.body), raw: s.body });
     });
   }
   return out;
@@ -322,6 +325,47 @@ export function confirmSections(data, sections) {
   const replaced = new Set(sections.map(key));
   const kept = (data.confirmed ?? []).filter((c) => !replaced.has(key(c)));
   return { ...data, confirmed: [...kept, ...sections.map(({ kind, file, section, hash }) => ({ kind, file, section, hash }))] };
+}
+
+/**
+ * K3d (2026-10-18, Samuel): sin botón "Es correcto". El usuario ya vio la franja;
+ * CUALQUIER cambio que su pedido haga a una sección en borrador (texto, diseño o
+ * sus datos) la confirma, para que la franja no estorbe. Sólo cuentan los
+ * borradores que ya estaban abiertos antes del pedido: la primera generación
+ * nunca confirma lo que ella misma escribió.
+ * @returns las secciones (en su versión nueva) que hay que confirmar
+ */
+export function touchedDrafts(before, after, data) {
+  if (!data) return [];
+  const key = (s) => `${s.kind}|${s.file}|${s.section}`;
+  const now = new Map(contentSections(after).map((s) => [key(s), s]));
+  return openDrafts(before, data)
+    .map((s) => ({ was: s, next: now.get(key(s)) }))
+    .filter(({ was, next }) => next && next.raw !== was.raw)
+    .map(({ next }) => next);
+}
+
+const NAME_STOP = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'con', 'y', 'en', 'al', 'of', 'the', 'and', 'with', 'nuestro', 'nuestra', 'casa']);
+
+/** Nombres de producto (valores de name/title/nombre) de un archivo de datos. */
+export function catalogNames(src) {
+  return [...String(src ?? '').matchAll(/\b(?:name|title|nombre)\s*:\s*(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)].map((m) => m[2]);
+}
+
+/**
+ * K3d: "Vendemos pan de caja y conchas" nombra tipos de pan, no un catálogo: la
+ * IA inventó "Concha de fresa" y "Pan de campo". El catálogo es del usuario sólo
+ * si CADA producto lleva sólo palabras que el usuario escribió (raíz de 5
+ * letras: "conchas" respalda "concha"); si no, sigue siendo borrador (con tope).
+ */
+export function catalogNamedByUser(dataSrc, message) {
+  const words = new Set(norm(message).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 3).map((w) => w.slice(0, 5)));
+  const names = catalogNames(dataSrc);
+  if (names.length === 0) return false;
+  return names.every((n) => {
+    const own = norm(n).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 3 && !NAME_STOP.has(w));
+    return own.length > 0 && own.every((w) => words.has(w.slice(0, 5)));
+  });
 }
 
 /** Contenido que el usuario dio, citado por el clasificador: sólo si la cita está tal cual y es sustancial. */

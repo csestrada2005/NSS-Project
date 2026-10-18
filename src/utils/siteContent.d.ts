@@ -6,6 +6,8 @@ export interface ClaimDef {
   kind: 'service' | 'health' | 'number' | 'price';
   label: { es: string; en: string };
   claim: RegExp;
+  /** K3d: botón corto que empieza con el verbo ("Pedir pan"). */
+  cta?: RegExp;
   said: RegExp;
 }
 export interface UnstatedClaim { key: string; kind: string; label: { es: string; en: string }; match: string }
@@ -20,6 +22,8 @@ export interface ContentSection {
   /** Catálogo: el archivo de datos con los productos. */
   data?: string;
   hash: string;
+  /** K3d: el código de la sección (y sus datos): cualquier cambio confirma el borrador. */
+  raw: string;
 }
 
 export const CLAIMS: ClaimDef[];
@@ -34,6 +38,9 @@ export function contentSections(files: Map<string, string>): ContentSection[];
 export function openDrafts(files: Map<string, string>, data: SiteData | null): ContentSection[];
 export function confirmSections(data: SiteData, sections: ContentSection[]): SiteData;
 export function verifiedContentKinds(message: string, claims: unknown): ContentKind[];
+export function touchedDrafts(before: Map<string, string>, after: Map<string, string>, data: SiteData | null): ContentSection[];
+export function catalogNames(src: string): string[];
+export function catalogNamedByUser(dataSrc: string, message: string): boolean;
 export function contentHash(src: string): string;
 export const DRAFT_CATALOG_MAX: number;
 export function catalogItemCount(src: string): number | null;
