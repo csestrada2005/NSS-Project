@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `2b2711a` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `26aa729` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
@@ -132,6 +132,15 @@ siempre que se pueda.
   marcadores de datos, tope de 4 productos, catálogo del usuario sólo con productos nombrados.
   **Antes del check: recargar la pestaña (Ctrl+F5) y confirmar el `index-*.js` nuevo en los logs.** Mundos D1, D3,
   D4, D6 de K3d siguen pendientes de medir en esa misma generación.
+  **Check (48516d06, bundle `DJNY6gSS`, 2026-10-18):** P1 ✓ publicó a la primera · P3 ✓ · D1 ✓ · D3 ✓ · D6 ✓ ·
+  catálogo de ejemplo con 4 productos ✓. Sin medir: P2 (línea `[deploy] tipos (no bloquea)` en Render), P4
+  (republicar 8815b525), E1 (la línea "son de ejemplo" en el mensaje final). D4 ✗ ("Escríbenos con un día de
+  anticipación y lo tenemos listo para ti"): **Samuel: así se queda** — más frases harían la generación pobre.
+- **Fotos y mapa — en main (`26aa729`), ESPERA CHECK MANUAL (2026-10-18):** el brief buscó en español ("conchas
+  mexicanas recién horneadas") y el hero fue "people standing near red concrete building". Ahora: imagery_keywords
+  siempre en inglés y sobre el producto; búsqueda que parece español → Unsplash `lang=es` (Render lo dice en
+  `[images/search] … en español`); hero = primera foto cuya descripción comparte palabra con lo buscado. Mapa:
+  `<SiteFactBlock field="map">` no se pinta sin dirección real; lint `map-block` + arreglo sin IA.
 - **Notas del check K3 (2026-10-17, para después):** el búho tapa el inicio del texto de la tarjeta del chat;
   ejemplos grises del formulario parecen datos ya llenos ("222 123 4567") → "Ej.: …"; tutorial: "los bordes
   punteados son datos o botones que aún no funcionan: no se ven al publicar y desaparecen al completar el dato; no es
