@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `94a52e4` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `5267830` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
@@ -147,21 +147,17 @@ siempre que se pueda.
   diseño"; WhatsApp con mensaje por defecto (`wa.me/…?text=`), decidir quién lo escribe; tarjetas de sugerencia sólo
   para errores (con el bloque de "arreglar errores"); al pulsar una sugerencia salió `[IntentClassifier] Failed to
   classify: AbortError` (posible envío doble); "también es mi WhatsApp" hecho en K3.
-- **K4 — EN CURSO, commit LOCAL sin subir (2026-10-18).** Hecho: src/utils/catalog.js (productos limpios, precio, moneda
-  por país, foto ilustrativa del grupo al guardar, renderCatalogTs con useCatalog() {products, groups, categories,
-  hiddenCount, showAll, setShowAll, formatPrice, loading}, ejemplos SÓLO en catalog.examples.ts y nunca mezclados);
-  site.json.products en cleanSiteData; país pendiente con precios; siteDataFiles/withSiteData generan catalog.ts (+
-  ejemplos vacío); proyectos nuevos nacen con ambos; openDrafts/contentSections reconocen useCatalog; lints
-  catalog-source y product-literal; regla del prompt. FALTA: (1) arreglar 2 pruebas viejas (withSiteData y K3-5: nuevo
-  campo productPhotos y archivos del catálogo); (2) prueba con TypeScript real de catalog.ts; (3) formulario Productos
-  en BusinessDataPanel (agregar/editar/quitar/reordenar, foto, categoría, precio) + writeSiteData con
-  assignIllustrations(DESIGN.md); (4) línea "N productos sin foto propia" en Publicar (DeployManager) y en el
-  formulario; (5) K4b chat: agregar/editar/quitar/reordenar/foto adjunta/categoría con candado + "escríbeme
-  descripciones" (IA, nivel 1); (6) check. Decisiones de Samuel: 1er pedido → ejemplos de la IA; foto ilustrativa la
-  elige Wyrd; K4a+K4b juntos con un check; sin migración de proyectos viejos; luego K5 (carrito WhatsApp), inventario
-  de paneles + verificar Mercado Pago/Stripe, diseño del módulo.
-- **K4 (después de K3b):** productos en Datos del negocio (nombre, descripción, foto, sin IA) y "mis panes son…" desde
-  el chat con el mismo candado: así el borrador del catálogo se vuelve contenido real.
+- **K4 + K4b — en main, ESPERA CHECK MANUAL (2026-10-18):** productos en site.json (sólo Wyrd los escribe);
+  src/data/catalog.ts con `useCatalog()` {products, groups, categories, hiddenCount, showAll, setShowAll, formatPrice,
+  loading} (hoy lee site.json; mañana la base sin tocar secciones); ejemplos de la IA SÓLO en catalog.examples.ts (máx.
+  4), nunca mezclados con reales; foto ilustrativa del grupo al guardar (pendiente: "N productos sin foto propia" en el
+  formulario y en Publicar); moneda por país (sin país, país pendiente); categorías; "Ver todos" desde 8; lints
+  catalog-source y product-literal. Formulario "Productos" (sin IA). Chat con candado: agregar/editar/quitar/
+  reordenar/foto adjunta/categoría, ambiguo → pregunta, Deshacer; "escríbeme descripciones" → IA por pedido explícito,
+  nivel 1 aplica. Sólo proyectos nuevos (sin migración). Decisiones de Samuel: 1er pedido → ejemplos; foto ilustrativa
+  la elige Wyrd. Siguiente: K5 (carrito de WhatsApp) → inventario de paneles en nebu-referencias + verificar Mercado
+  Pago/Stripe (checkout, webhooks verificados, idempotencia) → diseño del módulo de tienda (versionado como kits,
+  activado por el candado de infraestructura, productos pasan a la base con una sola fuente; retira las recetas de tienda).
 - **Hecho y en main (2026-10-16/17, check Pan de Casa 40f9bd3d):** flecha de scroll detectada por construcción (H1 ✓),
   velo por dirección + BrandPhoto 1.1.0 + MonoLabel 1.2.0 sin opacidad (H2 ✓, hallazgos de contraste 55 → 31), SiteFact
   variant="button" con dato pendiente: vista previa con borde punteado (ahora DENTRO del botón), publicado oculto (H4 sin
