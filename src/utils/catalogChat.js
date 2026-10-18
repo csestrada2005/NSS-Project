@@ -112,7 +112,8 @@ export function verifyProductOps(message, raw, products, opts = {}) {
       case 'describe': {
         // Pedido explícito ("escríbeme descripciones", o "sí" justo después de que Wyrd lo
         // ofreció): la IA escribe; sin pedido, nada.
-        if (!DESCRIBE_RE.test(norm(message)) && !(opts.describeOffered && isAffirmative(message))) break;
+        // describeAnswered: "sí" a esa pregunta de la cola ("las dos", "la 2").
+        if (!DESCRIBE_RE.test(norm(message)) && !(opts.describeOffered && isAffirmative(message)) && !opts.describeAnswered) break;
         if (str(o.match)) {
           const p = resolve(o.match);
           if (p) describe = [...(describe ?? []), p.id];

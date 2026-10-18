@@ -34,6 +34,7 @@ import {
 import type { ChatPlanStep, Message } from './chat/types';
 import type { SavedFact } from '../utils/siteData.js';
 import { shortReply } from '../utils/catalogChat.js';
+import { resolveAnswers, questionsText } from '../utils/questionQueue.js';
 import './chat/forgeChat.css';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow, tn as tnNow } from '@/i18n/forge/lang';
@@ -105,6 +106,8 @@ interface ChatInterfaceProps {
     siteSaved?: SavedFact[];
     /** K3c: una línea más para el mensaje final. */
     notice?: string;
+    /** Cola de preguntas que siguen abiertas (al final del mensaje). */
+    questions?: Message['questions'];
   }>;
   selectedElement: { tagName: string; className?: string } | null;
   chatHistory?: Message[];
@@ -300,6 +303,7 @@ export function ChatInterface({
     offer?: Message['offer'];
     siteSaved?: SavedFact[];
     notice?: string;
+    questions?: Message['questions'];
   }): { content: string; warning?: string; errorType?: 'insufficient_credits' | 'compile_error' | 'generic'; retry?: Message['retry']; offer?: Message['offer']; errorDetail?: string; suggestedAction?: string; planSteps?: ChatPlanStep[]; typeErrors?: TypeIssue[] } => {
     if (!result.success) {
       if (result.error === 'ATTACHMENT_READ_FAILED') {
@@ -531,13 +535,18 @@ export function ChatInterface({
       const proposedMark =
         (pendingRemoved ? ddlOutcomeMark(OUTCOME_DISMISSED, previousProposal!.paths) : '') +
         ddlProposedMark(proposalPaths);
+      // Cola de preguntas (2026-10-18, Samuel): al final del mensaje, en el texto.
+      // Si el pedido falló, la cola se conserva (sin mostrarse) para el siguiente.
+      const questions = result.questions && result.questions.length > 0 ? result.questions : undefined;
+      const asked = result.success ? questionsText(questions) : '';
       appendMessage({
         role: 'assistant',
-        content: `${content}${proposedMark}`,
+        content: `${content}${asked ? ` ${asked}` : ''}${proposedMark}`,
         warning,
         errorType,
         retry,
         offer,
+        questions,
         siteSaved: result.siteSaved && result.siteSaved.length > 0 ? result.siteSaved : undefined,
         errorDetail,
         suggestedAction,
@@ -574,13 +583,31 @@ export function ChatInterface({
     setInput('');
     setAttachments([]);
     try { sessionStorage.removeItem('forge_chat_input'); } catch { /* ignore */ }
+    // Cola de preguntas (2026-10-18, Samuel). Sin IA: un "sí"/"no" suelto con 2 o más
+    // abiertas → "¿A cuál?"; un "no" a todas → se contesta aquí. Lo demás va al pipeline,
+    // que lee a cuál contestó y actúa.
+    const all = messagesRef.current;
+    const last = all[all.length - 1];
+    const queue = last && last.role === 'assistant' ? last.questions ?? [] : [];
+    if (chips.length === 0 && queue.length > 0) {
+      const r = resolveAnswers(text, queue);
+      if (r.ambiguous && r.onlyAnswers) {
+        const list = queue.map((q, i) => `${i + 1}) ${q.short}`).join(' ');
+        answerLocally(text, tNow('chat.whichQuestion', { list }), queue);
+        return;
+      }
+      if (r.onlyAnswers && r.answers.length > 0 && r.answers.every((a) => !a.yes)) {
+        const left = queue.filter((q) => !r.answers.some((a) => a.id === q.id));
+        answerLocally(text, [tNow('chat.offerDeclined'), questionsText(left)].filter(Boolean).join(' '), left);
+        return;
+      }
+      if (r.answers.length > 0 || r.ambiguous) { sendMessage(text, chips); return; }
+    }
     // Una sola pregunta abierta por mensaje (2026-10-18, Samuel): un "sí"/"no" corto
     // responde ESA pregunta (guardada como offer, no como texto), sin IA. Un "sí" sin
     // pregunta abierta no se adivina: "¿Sí a qué?".
-    const reply = chips.length === 0 ? shortReply(text) : null;
+    const reply = chips.length === 0 && queue.length === 0 ? shortReply(text) : null;
     if (reply) {
-      const all = messagesRef.current;
-      const last = all[all.length - 1];
       const open = last && last.role === 'assistant' ? last.offer : undefined;
       if (reply === 'yes' && open) { sendToBuild(open.action); return; }
       if (reply === 'no' && open) { answerLocally(text, tNow('chat.offerDeclined')); return; }
@@ -590,10 +617,10 @@ export function ChatInterface({
   };
 
   /** Respuesta de Wyrd sin IA (decir que no a la pregunta, "¿Sí a qué?"). */
-  const answerLocally = (userText: string, answer: string) => {
+  const answerLocally = (userText: string, answer: string, questions?: Message['questions']) => {
     appendMessage({ role: 'user', content: userText });
     onPersistMessageRef.current?.('user', userText);
-    appendMessage({ role: 'assistant', content: answer, reply: true });
+    appendMessage({ role: 'assistant', content: answer, reply: true, ...(questions && questions.length > 0 ? { questions } : {}) });
   };
 
   const handleAttach = async (files: FileList | null) => {
@@ -961,6 +988,11 @@ export function ChatInterface({
               <UltimoMensajeCard
                 text={stripDdlMarks(lastAssistant.content)}
                 onOpenHistory={() => setHistoryOpen(true)}
+                // El cierre de la primera generación (lo hecho + pendientes + preguntas) se lee completo.
+                full={!!lastAssistant.questions?.length || !!lastAssistant.offer || lastAssistant.content.length <= 600}
+                offer={lastAssistant.offer}
+                onOffer={action => sendToBuild(action)}
+                isLoading={isLoading}
               />
               {siteFactsCard}
             </>

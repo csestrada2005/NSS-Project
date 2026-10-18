@@ -148,14 +148,24 @@ export function SiteFactsCard({ saved, showSavedText, pending }: {
 // sin tarjeta no había forma de llegar al historial). Tras recargar sólo
 // existe el texto: no se muestran archivos, segundos ni pasos.
 // ---------------------------------------------------------------------------
-export function UltimoMensajeCard({ text, onOpenHistory }: { text: string; onOpenHistory: () => void }) {
+export function UltimoMensajeCard({ text, onOpenHistory, full = false, offer, onOffer, isLoading = false }: {
+  text: string;
+  onOpenHistory: () => void;
+  /** Con preguntas abiertas (2026-10-18): el texto completo, sin recortar a 3 líneas. */
+  full?: boolean;
+  /** Lo de base de datos (con botón) también en el cierre de la primera generación. */
+  offer?: { text: string; action: string; label: string; typed?: boolean };
+  onOffer?: (action: string) => void;
+  isLoading?: boolean;
+}) {
   const { t } = useForgeLang();
+  const [offerSent, setOfferSent] = useState(false);
   return (
     <div className="fc-pieza">
       <div className="fc-resumen">
         <div
           className="fc-resumen-texto"
-          style={{ display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-line' }}
+          style={full ? { whiteSpace: 'pre-line' } : { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-line' }}
         >
           {/* Texto limpio, sin markdown en crudo (2026-10-08); el formato
               completo está en el historial. */}
@@ -163,6 +173,18 @@ export function UltimoMensajeCard({ text, onOpenHistory }: { text: string; onOpe
         </div>
         <button type="button" className="fc-pill" onClick={onOpenHistory}>{t('chat.card.fullHistory')}</button>
       </div>
+      {offer && !offer.typed && onOffer && (
+        <>
+          <div className="fc-sep" />
+          <div className="fc-resumen-texto" style={{ marginBottom: 8 }}>{offer.text}</div>
+          <div className="fc-accion-fila">
+            <button type="button" className="fc-accion-btn" disabled={isLoading || offerSent}
+              onClick={() => { setOfferSent(true); onOffer(offer.action); }}>
+              {offer.label}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

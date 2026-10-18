@@ -1,3 +1,4 @@
+import type { Question } from '../../utils/questionQueue.js';
 /**
  * Tipos compartidos entre ChatInterface.tsx y los subcomponentes de
  * src/components/chat/ — separados de ChatInterface.tsx para que las
@@ -63,6 +64,11 @@ export interface Message {
    * "¿Quieres que tus clientes puedan reservar en línea?". El botón manda `action`.
    */
   offer?: { text: string; action: string; label: string; typed?: boolean };
+  /**
+   * Cola de preguntas (2026-10-18, Samuel): las abiertas al final del mensaje (en
+   * el texto, sin botón). El usuario contesta; el pipeline lee a cuál y actúa.
+   */
+  questions?: Question[];
   /**
    * K3 (2026-10-17): datos del negocio que este turno guardó en site.json desde
    * el mensaje (con su valor anterior: "Deshacer").

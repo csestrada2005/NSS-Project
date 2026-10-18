@@ -18,6 +18,7 @@ import { clientPhotosWithRole, GALLERY_MIN } from '../utils/clientPhotos.js';
 import { CATALOG_TS, assignIllustrations } from '../utils/catalog.js';
 import { verifyProductOps, applyProductOps, productsOnlyMessage } from '../utils/catalogChat.js';
 import { cartRequested, cartOfferApplies } from '../utils/cart.js';
+import { resolveAnswers, nextQueue, type Question } from '../utils/questionQueue.js';
 import { joinList } from '../utils/siteFactsText';
 import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
 import { parseProductFacts } from '../utils/productFacts.js';
@@ -222,6 +223,11 @@ export interface OrchestratorResult {
    */
   /** `typed`: sin botón — se contesta escribiendo (sólo lo de base de datos lleva botón, 2026-10-18). */
   offer?: { text: string; action: string; label: string; typed?: boolean };
+  /**
+   * Cola de preguntas (2026-10-18, Samuel): las que siguen abiertas al final del
+   * mensaje, en el texto y sin botón. Lo de base de datos va en `offer`.
+   */
+  questions?: Question[];
   /** Sufijo ' [TYPE_ERRORS:n]' / ' [TYPECHECK_OFF]' para forge_intent_log (simple lane). */
   typeCheckMark?: string;
   /**
@@ -908,7 +914,7 @@ export class AIOrchestrator {
   ): Promise<{ saved: SavedFact | null; questions: string[]; note: string | null }> {
     const current = data.products ?? [];
     const photoUrl = attachments.find((a) => a.kind === 'image')?.public_url ?? null;
-    const v = verifyProductOps(input, raw, current, { photoUrl });
+    const v = verifyProductOps(input, raw, current, { photoUrl, describeAnswered: this.answerYes.has('descriptions') });
     const names = joinList(current.map((p) => p.name));
     const questions = [
       ...v.ambiguous.map((a) => tr('products.ambiguous', { match: a.match, names: joinList(a.names) })),
@@ -1686,8 +1692,15 @@ export class AIOrchestrator {
   private static contentKinds: string[] = [];
   /** K4: este pedido guardó productos del negocio (para ofrecer descripciones en el mensaje final). */
   private static productsSaved = false;
-  /** La pregunta de descripciones va como offer (la única pregunta abierta del mensaje). */
+  /** La pregunta de descripciones (entra a la cola de preguntas del mensaje). */
   private static describeOfferPending = false;
+  /** Cola de preguntas: las abiertas del último mensaje (las pone StudioEngine) y a cuáles dijo que sí. */
+  private static openQuestions: Question[] = [];
+  private static answerYes: Set<string> = new Set();
+
+  static setOpenQuestions(questions: Question[] | undefined) {
+    this.openQuestions = questions ?? [];
+  }
   /** K3b: lo que este pedido escribió (para confirmar al final las secciones con contenido del usuario). */
   private static runWrites: Map<string, string> = new Map();
 
@@ -1717,6 +1730,11 @@ export class AIOrchestrator {
     this.productsSaved = false;
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
+    const open = this.openQuestions;
+    this.openQuestions = [];
+    const { answers } = resolveAnswers(args[0], open);
+    this.answerYes = new Set(answers.filter((a) => a.yes).map((a) => a.id));
+    if (answers.length > 0) console.log('[Preguntas] contestó: ' + answers.map((a) => `${a.id}=${a.yes ? 'sí' : 'no'}`).join(', '));
     let result: OrchestratorResult;
     try {
       result = await this.runUserCommand(...args);
@@ -1741,27 +1759,22 @@ export class AIOrchestrator {
     // retenida, sugerencia), la de escribir descripciones. Va en el texto, sin botones
     // (sólo lo de base de datos lleva botón); guardada como offer para que un "sí" escrito
     // la conteste.
-    // K5 (Samuel): orden base de datos → carrito → descripciones. El carrito se pregunta
-    // UNA vez por proyecto (site.json cart: 'offered'); si hoy le gana otra, espera.
-    if (!result.offer && result.outcome === 'success' && (result.modifiedFiles?.length ?? 0) > 0 && !isFixButtonRequest(args[0])) {
+    // Cola de preguntas (2026-10-18, Samuel): todas las abiertas van al final del
+    // mensaje (la de base de datos sigue en `offer`, con botón, y ya no las tapa).
+    // Una pregunta sale de la cola cuando se contesta; las nuevas se suman.
+    const answered = answers.map((a) => a.id);
+    const fresh: Question[] = [];
+    if (result.outcome === 'success' && (result.modifiedFiles?.length ?? 0) > 0 && !isFixButtonRequest(args[0]) && !answered.includes('cart')) {
       const cartQuestion = this.cartOffer(args[1]);
-      if (cartQuestion) {
-        this.describeOfferPending = false;
-        result = {
-          ...result,
-          notice: result.notice ? `${result.notice} ${cartQuestion}` : cartQuestion,
-          offer: { text: cartQuestion, action: tr('cart.offerAction'), label: tr('cart.offerLabel'), typed: true },
-        };
-      }
+      if (cartQuestion) fresh.push({ id: 'cart', text: cartQuestion, action: tr('cart.offerAction'), short: tr('cart.short') });
     }
-    if (!result.offer && result.outcome !== 'failed' && this.describeOfferPending) {
-      const question = tr('products.offerDescriptions');
-      result = {
-        ...result,
-        notice: result.notice ? `${result.notice} ${question}` : question,
-        offer: { text: question, action: tr('products.offerAction'), label: tr('products.offerLabel'), typed: true },
-      };
+    if (result.outcome !== 'failed' && this.describeOfferPending && !answered.includes('descriptions')) {
+      fresh.push({ id: 'descriptions', text: tr('products.offerDescriptions'), action: tr('products.offerAction'), short: tr('products.offerShort') });
     }
+    const queue = nextQueue(open, result.outcome === 'failed' || result.outcome === 'cancelled' ? [] : answered, fresh);
+    if (queue.length > 0) result = { ...result, questions: queue };
+    if (fresh.some((q) => q.id === 'cart')) console.log('[Preguntas] en cola: ' + queue.map((q) => q.id).join(', '));
+    this.answerYes = new Set();
     this.describeOfferPending = false;
     this.contentNotice = null;
     if (!extra) return result;
@@ -1999,14 +2012,17 @@ export class AIOrchestrator {
       }
       // K4b: productos dichos en el chat (mismo candado), sólo en proyectos con catálogo.
       // Un "sí" a la pregunta abierta ya llega como su pedido explícito (el chat lo resuelve).
-      const productOps = intent.productOps ?? [];
+      // Cola de preguntas: "sí" a las descripciones (p. ej. "las dos") es su pedido explícito.
+      const productOps = this.answerYes.has('descriptions') && !(intent.productOps ?? []).some((o) => o.op === 'describe')
+        ? [...(intent.productOps ?? []), { op: 'describe' }]
+        : intent.productOps ?? [];
       const chat = files.has(CATALOG_TS) && productOps.length > 0
         ? await this.chatProducts(input, productOps, withEvidence, files.get('DESIGN.md') ?? '', attachments, signal)
         : null;
       const withProducts = chat?.saved ? { ...withEvidence, products: chat.saved.value as NonNullable<typeof withEvidence.products> } : withEvidence;
       // K5: el carrito por WhatsApp (el "sí" a la pregunta llega con su texto). Wyrd lo
       // instala; el "sí" es la evidencia de que el negocio toma pedidos (nivel 1).
-      const cartNow = files.has(CATALOG_TS) && cartRequested(input);
+      const cartNow = files.has(CATALOG_TS) && (cartRequested(input) || this.answerYes.has('cart'));
       const base = cartNow ? withStated({ ...withProducts, cart: 'yes' as const }, ['orders']) : withProducts;
       if (cartNow) console.log('[Carrito] pedido por WhatsApp: Wyrd instala Cart.tsx + checkout.ts (sin base de datos ni cobro); "pedidos" ya tiene evidencia');
       const { data: nextData, saved: factsSaved } = applyFacts(base, facts);

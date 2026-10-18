@@ -41,9 +41,10 @@ describe('K5: carrito por WhatsApp (e2e)', () => {
     expect(data?.shipping).toEqual({ cost: 0, freeFrom: null });
     expect(written.get('src/data/catalog.ts')).toContain('= {"cost":0,"freeFrom":null};');
     expect(planCalls().length).toBeGreaterThan(0);
-    // La pregunta del carrito: en el texto, sin botón, y site.json la recuerda.
-    expect(result.offer).toMatchObject({ typed: true, action: 'Sí, agrega el carrito para recibir pedidos por WhatsApp' });
-    expect(result.notice).toContain('¿Tus clientes te hacen pedidos por WhatsApp?');
+    // Cola de preguntas: el carrito y las descripciones, en ese orden; site.json recuerda el carrito.
+    expect(result.questions?.map((q) => q.id)).toEqual(['cart', 'descriptions']);
+    expect(result.questions?.[0].text).toContain('¿Tus clientes te hacen pedidos por WhatsApp?');
+    expect(result.notice ?? '').not.toContain('¿');
     expect(data?.cart).toBe('offered');
   }, 20000);
 
@@ -72,5 +73,53 @@ describe('K5: carrito por WhatsApp (e2e)', () => {
     expect(plan.length).toBeGreaterThan(0);
     expect(JSON.stringify(plan[0])).toContain('<AddToCart product={p} />');
     expect([...written.keys()].some((p) => p.startsWith('supabase/'))).toBe(false);
+  }, 20000);
+
+  it('primera generación con sugerencia de base de datos: el botón y las preguntas conviven', async () => {
+    control.classifierExtra = {
+      products: [{ op: 'add', name: 'Conchas', price: '$15' }],
+      suggest: { kind: 'data', feature: 'hacer pedidos en línea' },
+      facts_only: false,
+    };
+    const files = new Map([...project(), ['src/components/layout/Header.tsx', 'export const Header = () => <header>App Name</header>;']]);
+    const result = await AIOrchestrator.parseUserCommand('Haz el sitio de mi panadería. Vendemos conchas a $15', files, null, 'k5-test');
+    expect(result.offer?.text).toContain('Eso agrega una base de datos');
+    expect(result.offer?.typed).toBeFalsy();
+    expect(result.questions?.map((q) => q.id)).toEqual(['cart', 'descriptions']);
+  }, 20000);
+
+  const queue = () => [
+    { id: 'cart', text: '¿Tus clientes te hacen pedidos por WhatsApp? Puedo agregar un carrito que te los mande armados.', action: 'Sí, agrega el carrito para recibir pedidos por WhatsApp', short: 'el carrito' },
+    { id: 'descriptions', text: '¿Quieres que te escriba descripciones para tus productos?', action: 'Sí, escríbeme descripciones para mis productos', short: 'las descripciones' },
+  ];
+  const withProducts = () => project({ products: [{ id: 'concha', name: 'Concha', description: null, price: 15, category: null, photo: null }], cart: 'offered' });
+
+  it('"las dos": instala el carrito y escribe las descripciones en el mismo pedido; la cola queda vacía', async () => {
+    control.classifierExtra = { facts: null, facts_only: false };
+    AIOrchestrator.setOpenQuestions(queue());
+    const result = await AIOrchestrator.parseUserCommand('las dos', withProducts(), null, 'k5-test');
+    const data = parseSiteData(written.get(SITE_JSON));
+    expect(data?.cart).toBe('yes');
+    expect(written.has(CART_TSX_PATH)).toBe(true);
+    // Las descripciones las pidió (la IA falsa responde; se intentó escribirlas).
+    expect(control.forgeBodies.some((b) => systemOf(b).includes('You write short product descriptions'))).toBe(true);
+    expect(result.questions).toBeUndefined();
+  }, 20000);
+
+  it('"sí al carrito": instala el carrito; la de descripciones sigue en la cola', async () => {
+    control.classifierExtra = { facts: null, facts_only: false };
+    AIOrchestrator.setOpenQuestions(queue());
+    const result = await AIOrchestrator.parseUserCommand('sí al carrito', withProducts(), null, 'k5-test');
+    expect(parseSiteData(written.get(SITE_JSON))?.cart).toBe('yes');
+    expect(control.forgeBodies.some((b) => systemOf(b).includes('You write short product descriptions'))).toBe(false);
+    expect(result.questions?.map((q) => q.id)).toEqual(['descriptions']);
+  }, 20000);
+
+  it('un pedido que no contesta ninguna: se hace y las preguntas siguen en la cola', async () => {
+    control.classifierExtra = { facts: null, facts_only: false };
+    AIOrchestrator.setOpenQuestions(queue());
+    const result = await AIOrchestrator.parseUserCommand('cambia el color del botón a azul', withProducts(), null, 'k5-test');
+    expect(parseSiteData(written.get(SITE_JSON))?.cart ?? 'offered').toBe('offered');
+    expect(result.questions?.map((q) => q.id)).toEqual(['cart', 'descriptions']);
   }, 20000);
 });

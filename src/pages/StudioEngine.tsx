@@ -78,6 +78,8 @@ import {
   type SiteData, type SavedFact,
 } from '../utils/siteData.js';
 import { CATALOG_TS, assignIllustrations } from '../utils/catalog.js';
+import { pendingFieldsList } from '../utils/siteFactsText';
+import { questionsText } from '../utils/questionQueue.js';
 
 // Navbar del preview (bucket 5 ítem 3, 2026-09-20): Visual/Código/Navegar se
 // promovieron a PreviewNavbar, persistente arriba del preview en vez de una
@@ -970,18 +972,19 @@ export function StudioEngine() {
     const base = summary && result.notice ? `${summary} ${result.notice}` : summary;
     const body = base ?? (proposedMark ? 'Proyecto generado.' : null);
     if (body) {
-      const content = `${body}${proposedMark}`;
+      // Una sola tarjeta (2026-10-18, Samuel): lo hecho → los datos pendientes →
+      // la cola de preguntas, en el MISMO texto (antes los pendientes eran otra tarjeta).
+      const pending = pendingFields(parseSiteData(filesRef.current.get(SITE_JSON)));
+      const pendingLine = pending.length > 0 ? tn('facts.pendingAfterBuild', pending.length, { list: pendingFieldsList(pending) }) : '';
+      const questions = result.questions && result.questions.length > 0 ? result.questions : undefined;
+      const content = [body, pendingLine, questionsText(questions)].filter(Boolean).join(' ') + proposedMark;
       // Bucket 6 — la primera generación no pasa por ChatInterface: los
       // errores de tipos viajan en el mensaje para que el chat muestre el
       // aviso "Aún no se puede publicar" también aquí.
       const typeErrors = result.typeErrors;
       const offer = result.offer;
-      // K3 (2026-10-17): "Además, tu sitio tiene N datos pendientes… [Llenar
-      // datos]" en el MISMO mensaje, debajo de la migración si la hay.
-      const pending = pendingFields(parseSiteData(filesRef.current.get(SITE_JSON)));
-      const pendingData = pending.length > 0 ? pending : undefined;
-      setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors, offer, pendingData }]);
-      persistChatMessage('assistant', content, { typeErrors, offer, pendingData });
+      setChatHistory(prev => [...prev, { role: 'assistant', content, typeErrors, offer, questions }]);
+      persistChatMessage('assistant', content, { typeErrors, offer, questions });
     }
   };
 
@@ -2014,7 +2017,7 @@ export function StudioEngine() {
     attachments: ProjectAsset[] = [],
     // Etapas para la tarjeta de progreso (2026-10-08, P2).
     onPhase?: PhaseCallback
-  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string; typed?: boolean }; siteSaved?: SavedFact[]; notice?: string }> => {
+  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string; typed?: boolean }; siteSaved?: SavedFact[]; notice?: string; questions?: Message['questions'] }> => {
     if (isReadOnly) return { success: false, modifiedFiles: [] };
 
     // Persistencia del mensaje del usuario: embudo común de TODOS los envíos.
@@ -2063,6 +2066,9 @@ export function StudioEngine() {
     try {
       lastChangeSource.current = 'ai';
       const activeFiles = filesOverride ?? files;
+      // Cola de preguntas: las abiertas del último mensaje de Wyrd (el pipeline lee a cuál contestó).
+      const lastWyrd = [...chatHistoryRef.current].reverse().find((m) => m.role === 'assistant');
+      AIOrchestrator.setOpenQuestions(lastWyrd?.questions);
       const result = await AIOrchestrator.parseUserCommand(
         message,
         activeFiles,
@@ -2162,6 +2168,7 @@ export function StudioEngine() {
         // K3: datos del negocio guardados desde este mensaje (con Deshacer).
         siteSaved: result.siteSaved,
         notice: result.notice,
+        questions: result.questions,
         // CIRUGÍA B1 — el plan que el Implementer ejecutó ya viajaba en
         // OrchestratorResult.steps y moría aquí. Se cablea al chat para que el
         // mensaje del asistente pueda mostrarlo; es informativo y efímero (no se

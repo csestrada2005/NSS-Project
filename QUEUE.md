@@ -168,6 +168,38 @@ siempre que se pueda.
   final actúa con base en ellas). Mundos: M1 cierre + pregunta con 2 botones; M2 "si" → descripciones; M3 "No,
   gracias" → sin IA; M4 2º "si" → "¿Sí a qué?"; M5 lint ≠ 0/N por un archivo; M6 sin catalog-source en proceso.
   Pendiente conocido: una pregunta escrita por la IA dentro de una respuesta de chat normal no la ve la regla.
+- **Check K5 (pan-de-casa.zip, 2026-10-18): K5-0 ✓ (sitio construido; Conchas con Vainilla/Chocolate; envío gratis
+  guardado) · K5-1 ✗ STOP.** Mensaje final sin ninguna pregunta + 2 tarjetas (cierre y "Tu sitio está listo…"). Causa
+  (código): la sugerencia de base de datos de la primera generación ocupaba "la única pregunta" y la tarjeta de reposo
+  (UltimoMensajeCard) no pintaba preguntas ni botón → se perdía en silencio y tapaba carrito y descripciones; los
+  pendientes eran otra tarjeta (SiteFactsCard). K5-2…K5-9 sin medir.
+- **Cola de preguntas + una sola tarjeta — en main, ESPERA CHECK MANUAL (2026-10-18, diseño de Samuel):** la tarjeta
+  trae TODAS las preguntas abiertas al final del texto, numeradas y sin botón; lo de base de datos sigue con su botón
+  y ya no las tapa (también se ve en la primera generación). A cuál contestó lo lee Wyrd SIN IA
+  (`src/utils/questionQueue.js`: "sí al carrito", "las dos", "la 1", "el carrito sí, las descripciones no", "no a
+  ninguna"); "sí"/"no" suelto con 2+ abiertas → "¿A cuál?…" sin IA; un "no" que sólo contesta → sin IA; lo demás va
+  al pipeline, que actúa (carrito, descripciones o las dos en una generación). El siguiente mensaje trae lo hecho + las
+  que quedan; una pregunta sale al contestarse (sí o no); sin contestar, sigue en cola (`message.questions`, se
+  guarda en `meta`). Primera generación = UNA tarjeta: lo hecho → pendientes → preguntas (texto completo, sin recorte
+  a 3 líneas). Pruebas: server/questionQueue.test.js, src/components/chat/QuestionQueue.test.tsx,
+  src/test/cartK5.e2e.test.ts.
+  **Mundos pre-registrados (proyecto NUEVO, Ctrl+F5, `index-*.js` nuevo, consola abierta y guardada).** Prompt:
+  «Haz el sitio de mi panadería. Vendemos conchas de vainilla y chocolate a $15 y pan de caja a $45, envío gratis en
+  Puebla». Q1 UNA tarjeta, texto completo: "Proyecto generado… Tu sitio está listo. Cuando quieras, dime tus datos (…)
+  o agrégalos en Datos del negocio. 1) ¿Tus clientes te hacen pedidos por WhatsApp?… 2) ¿Quieres que te escriba
+  descripciones…?"; si la IA sugiere base: su pregunta con botón en la MISMA tarjeta; consola `[Preguntas] en cola:
+  cart, descriptions`. Q2 "sí" → "¿A cuál? 1) el carrito 2) las descripciones…", sin generar ni cobrar. Q3 "las dos" →
+  una generación; consola `[Preguntas] contestó: cart=sí, descriptions=sí` y `[Carrito] pedido por WhatsApp…`; el
+  mensaje dice que escribió las descripciones; cada tarjeta con "Agregar" y selector Vainilla/Chocolate; la bolsita
+  dice Envío: Gratis; sin preguntas al final; sin migración ni "¿La creo?". Después siguen K5-4 (sin WhatsApp: botón
+  punteado), K5-6 (envío por chat), K5-7 (formulario), K5-8 (Publicar sin avisos del carrito), K5-9.
+  Variante en un 2.º proyecto: "sí al carrito" → sólo carrito y al final "¿Quieres que te escriba descripciones…?";
+  luego "cambia el color del botón a azul" → lo hace y la misma pregunta vuelve al final.
+  **STOP:** 2 tarjetas; preguntas ausentes o cortadas; "sí" suelto que genera; "las dos" que hace sólo una; una
+  pregunta contestada que vuelve; base de datos creada sin pulsar su botón.
+- **Notas de Samuel (2026-10-18, para después):** pantalla de generación — cuando llega "Generando tu proyecto" y ya
+  terminó, los recuadros rojos deben llenarse todos. Lo visual (la miniatura se ve mejor, etc.) va al paso de la cola
+  donde se vuelve a checar lo visual.
 - **K4 + "chat sin botones" (`1ac97cc`) — CHECADO por Samuel (2026-10-18): todo bien** (M1–M6 incluidos). Sólo lo de
   base de datos lleva botón; las demás preguntas van en el texto y un "sí" escrito las contesta.
 - **K5 — en main, ESPERA CHECK MANUAL (2026-10-18). Carrito de pedidos por WhatsApp, SIN base de datos** (diseño de
