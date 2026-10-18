@@ -6,14 +6,14 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-13, `322db70`). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `4f0a02a` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
 
 ## 1. AHORA
 
-**SESIÓN 2026-10-16 (tarde) — EN CURSO.** Hecho y en main (sin check en vivo salvo lo dicho):
+**SESIÓN 2026-10-18 — K3c chequeado, K3d y H en main sin check.** (Antes, 2026-10-16 tarde:) Hecho y en main (sin check en vivo salvo lo dicho):
 - Bloque A (reintentos), en este orden: `cbbf8b1`+`8e69b6b` carril viejo (runHeavyLane) BORRADO — plan ilegible →
   un reintento con el motivo; si no, mensaje sin construir (`[PLAN_UNREADABLE:recovered|failed]`,
   `[ARCHITECT_UNAVAILABLE:…]`). Revertir = `git revert 8e69b6b cbbf8b1` (el 1.º commit salió sin el resto por un
@@ -97,12 +97,27 @@ siempre que se pueda.
   productos (recorte sin IA); la franja dice qué es ("Borrador · Catálogo (4 productos de ejemplo) · «…»").
   G: TODOS los kits extienden las props nativas de su elemento raíz y pasan {...rest} (style se mezcla);
   MonoLabel 1.3.0 `tone="on-veil"`; server/kitNativeProps.test.js lo comprueba con TypeScript para cada kit (un kit
-  nuevo sin su uso mínimo rompe la prueba). Tipos no revisados: `[Tipos] NO se pudo revisar…` en consola y "No pude
-  revisar los tipos de tu código" en Publicar.
-- **H — LO SIGUIENTE tras el check de K3c, antes de cualquier otra cosa (Samuel, 2026-10-18):** investigar por qué
-  la revisión de tipos dice `unavailable` en todas las generaciones ([TYPECHECK_OFF] en forge_intent_log) y
-  arreglarla, como bloque propio. Mismo patrón que el carril viejo: una red apagada en silencio; hoy cualquier error
-  de tipos llega hasta Publicar/producción.
+  nuevo sin su uso mínimo rompe la prueba).
+  **Check K3c (dd2205b3, borrado no; ZIP en nebu-referencias/pan-de-casa.zip): STOP ×2.** ✓ hero visible, sin
+  preguntas/testimonios/equipo, Publicar a la primera. ✗ "borrador" impreso en cada tarjeta del catálogo (la IA puso
+  `draft: true` + etiqueta; se publicaba). ✗ "Pedir pan" (label de SiteFact) y "si quieres apartar" sin evidencia.
+  Además: el candado de infra aceptó "Vendemos pan de caja y conchas" como data; el catálogo contó como del usuario con
+  5 productos inventados; ciudad dos veces en la dirección.
+- **K3d — en main (`113812c`), ESPERA CHECK MANUAL junto con H (2026-10-18):** sin botón "Es correcto" (Samuel):
+  franja "— modifícalo desde el chat"; CUALQUIER cambio de un pedido a una sección que ya era borrador (texto, diseño o
+  sus datos) la confirma (`touchedDrafts`; los arreglos que pide Wyrd —tipos, seguridad— no cuentan); lint
+  `draft-label` ("borrador"/"ejemplo" escrito en el sitio) y el prompt ya no lo pide; nivel 1: botón corto con verbo
+  ("Pedir pan", "Reservar mesa") y "apartar" en cualquier forma; catálogo del usuario sólo si nombró CADA producto
+  (`catalogNamedByUser`), si no: borrador con tope de 4 (recorte sin IA al final); candado de infra: la cita además
+  debe nombrar algo de su tipo (`INFRA_CUES`, razón `no-cue` en consola); `duplicate-city` con arreglo sin IA.
+  Mundos D1–D6 en la conversación del 2026-10-18.
+- **H — en main (`4f0a02a`), ESPERA CHECK MANUAL (2026-10-18). REENCUADRE:** la revisión de tipos NO estaba apagada
+  en silencio: se apagó a propósito el 2026-09-30 (Render 512 MB, ERR_WORKER_OUT_OF_MEMORY) y la hace Vercel al
+  publicar (422 legible + "Arreglar ahora"); nunca llegó a producción. Opción A de Samuel: fuera el aviso falso "No
+  pude revisar los tipos"; consola `[Tipos] se revisan al publicar (Vercel)…`; el primer error de tipos de cada
+  publicación se arregla solo (un intento, cobra como un mensaje) y se vuelve a publicar ("Encontré un detalle
+  técnico…"); si no basta: mensaje amable en ámbar, lista en "Ver detalles técnicos", "Arreglar ahora" a mano.
+  Descartadas por ahora: B (revisar tipos en el navegador, bloque grande) y C (Render con más RAM, mensualidad).
 - **Notas del check K3 (2026-10-17, para después):** el búho tapa el inicio del texto de la tarjeta del chat;
   ejemplos grises del formulario parecen datos ya llenos ("222 123 4567") → "Ej.: …"; tutorial: "los bordes
   punteados son datos o botones que aún no funcionan: no se ven al publicar y desaparecen al completar el dato; no es
