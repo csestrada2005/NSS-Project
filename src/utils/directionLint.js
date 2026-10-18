@@ -15,7 +15,8 @@ import { parseArtDirection } from './directionTheme.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
 import { parseSiteData, SITE_JSON, BLOCK_FIELDS } from './siteData.js';
-import { unstatedClaims, visibleTexts, contentSections, OMITTED_KINDS, DRAFT_CATALOG_MAX, catalogItemCount, truncateCatalog } from './siteContent.js';
+import { unstatedClaims, visibleTexts, contentSections, OMITTED_KINDS, DRAFT_CATALOG_MAX, catalogItemCount, truncateCatalog, catalogNames } from './siteContent.js';
+import { CATALOG_TS, CATALOG_EXAMPLES } from './catalog.js';
 
 // Datos que parecen reales dentro de una ilustración o un aviso: tarjeta, montos exactos.
 const SIMULATED_RE = /(?:···|\.{3}|\*{2,}|•{2,})\s?\d{4}|\b\d{4}\s\d{4}\b|[$€£]\s?\d+(?:[.,]\d{2})?|\b\d+[.,]\d{2}\s?(?:MXN|USD|EUR|COP|ARS)\b/;
@@ -310,6 +311,12 @@ export function lintFiles(files, opts = {}) {
   // K3b: con site.json (proyectos desde K2) se revisan la línea de cada dato, los
   // datos a mano, las afirmaciones de nivel 1 y las secciones que se omiten.
   const site = GLOBAL_LINT.siteFacts ? parseSiteData(files.get(SITE_JSON)) : null;
+  // K4: proyecto con catálogo (nace con src/data/catalog.ts).
+  const catalogProject = files.has(CATALOG_TS);
+  const productNames = catalogProject
+    ? [...new Set([...(site?.products ?? []).map((p) => p.name), ...catalogNames(files.get(CATALOG_EXAMPLES) ?? '')]
+      .map(normLit).filter((n) => n.length >= 5))]
+    : [];
   if (site) {
     for (const s of contentSections(files)) {
       if (!OMITTED_KINDS.includes(s.kind) || site.content?.[s.kind]) continue;
@@ -389,6 +396,10 @@ export function lintFiles(files, opts = {}) {
     for (const x of gridLayoutViolations(src, d.spec.grids)) add('grid-layout', path, src, x.index, x.text, { fix: 'auto' });
     for (const x of gridSpanViolations(src)) add('grid-spans', path, src, x.index, x.text);
     for (const x of cardUnevenViolations(src)) add('card-uneven', path, src, x.index, x.text);
+    if (catalogProject) {
+      for (const x of catalogSourceViolations(path, src)) add('catalog-source', path, src, x.index, x.text);
+      for (const x of productLiteralViolations(path, src, productNames)) add('product-literal', path, src, x.index, x.text);
+    }
     if (isHeaderFile(path) && GLOBAL_LINT.headerTop && !/--header-h/.test(src)) {
       add('header-height', path, src, 0, 'Header without h-[var(--header-h)]');
     }
@@ -679,6 +690,42 @@ function cardUnevenViolations(src) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// K4 (2026-10-18): los productos salen SÓLO de useCatalog() (@/data/catalog).
+// ---------------------------------------------------------------------------
+
+const PRODUCT_IMPORT_RE = /from\s+['"](?:@\/|\.{1,2}\/)+(?:data\/)?(catalog\.examples|products|productos|menu|catalogo)['"]/;
+const SECTION_CODE_RE = /^src\/(components|pages|sections)\/.*\.(tsx|jsx)$/;
+
+/** Una sección que importa productos de otro lado o los escribe ella misma. */
+function catalogSourceViolations(path, src) {
+  const out = [];
+  if (!SECTION_CODE_RE.test(path)) return out;
+  const imp = PRODUCT_IMPORT_RE.exec(src);
+  if (imp) out.push({ index: imp.index, text: `products imported from "${imp[1]}" instead of useCatalog()` });
+  // Una lista de productos escrita en la sección (2+ objetos con nombre y descripción o precio).
+  for (const m of src.matchAll(/(?:const|let)\s+\w+\s*(?::[^=]+)?=\s*\[/g)) {
+    const body = src.slice(m.index, m.index + 3000);
+    const names = (body.match(/\b(name|nombre|title)\s*:\s*['"`]/g) ?? []).length;
+    const details = (body.match(/\b(description|descripcion|price|precio)\s*:\s*['"`\d]/g) ?? []).length;
+    if (names >= 2 && details >= 2) { out.push({ index: m.index, text: 'a product list written inside the section' }); break; }
+  }
+  return out;
+}
+
+/** Nombres de producto (del negocio o de ejemplo) escritos a mano en una sección. */
+function productLiteralViolations(path, src, names) {
+  const out = [];
+  if (!SECTION_CODE_RE.test(path) || names.length === 0) return out;
+  for (const { text, index } of visibleTexts(src)) {
+    const t = normLit(text);
+    if (t.split(/\s+/).length > 8) continue; // prosa: contar la historia puede nombrar un pan
+    const hit = names.find((n) => (` ${t} `).includes(` ${n} `));
+    if (hit) out.push({ index, text: `"${text.trim().slice(0, 60)}" (product "${hit}")` });
+  }
+  return out;
+}
+
 /** Arreglo sin IA: la forma de la Galería y la tarjeta destacada según la dirección. */
 export function autoFixGridLayout(files, onlyPaths) {
   const only = onlyPaths ? new Set(onlyPaths) : null;
@@ -860,6 +907,8 @@ export function lintRepairMessage(v) {
     'grid-layout': 'The gallery layout and the featured card follow the art direction: <Gallery layout="…"> as given, and no `feature` on <CardGrid> when the direction keeps equal cards.',
     'grid-spans': 'A grid of cards with sizes mixed by hand (col-span / row-span) leaves holes: use <CardGrid> from @/kits/escena/CardGrid for cards with text (equal cards, last row centered; `feature` only for a first card WITH a real photo) or <Gallery> from @/kits/escena/Gallery for photos only. Keep the cards\' content.',
     'card-uneven': 'Cards or photos of a list change size by their position (e.g. index === 0 ? one aspect : another): photos of different heights in the same row leave a gap. Give EVERY card the same structure and the same photo aspect; to make the first card larger, pass `feature` to <CardGrid> (Wyrd keeps it only where the art direction allows it).',
+    'catalog-source': 'Products come ONLY from the catalog: `const { products, groups, formatPrice } = useCatalog()` from @/data/catalog (it returns the business\'s products, or the examples while there are none). Never import catalog.examples or another products file in a section, never write a product list inside a section. Example products go only in src/data/catalog.examples.ts.',
+    'product-literal': 'A product name written by hand in a section: render it from useCatalog() (product.name) so the owner can change it in "Business data". Do not write product names, descriptions or prices in JSX.',
     'map-block': 'The map and its frame must be inside <SiteFactBlock field="map"> (not "address"): without a real address the whole frame hides instead of showing an empty box.',
     'duplicate-city': '<SiteFact field="address" /> already shows the city and country: remove the separate <SiteFact field="city" /> (and its <SiteFactBlock field="city">) next to it.',
     'draft-label': 'A "draft"/"example"/"sample" label or note is written into the site and would be published: remove that element (and any `draft`/`example` flag that only exists to show it). Wyrd marks drafts in the editor preview itself; the site never says it.',

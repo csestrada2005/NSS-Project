@@ -14,6 +14,7 @@
  */
 
 import { unstatedClaims, visibleTexts } from './siteContent.js';
+import { CATALOG_TS, CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS, renderCatalogTs, cleanProducts, currencyFor, productsWithoutPhoto } from './catalog.js';
 
 export const SITE_JSON = 'src/data/site.json';
 export const SITE_TS = 'src/data/site.ts';
@@ -23,7 +24,8 @@ export const BLOCK_FIELDS = ['phone', 'whatsapp', 'email', 'address', 'city', 'm
   'instagram', 'facebook', 'tiktok', 'x', 'linkedin', 'youtube'];
 
 /** Archivos que la IA no escribe (el plan los descarta; se regeneran). */
-export const SITE_DATA_FILES = [SITE_JSON, SITE_TS, SITE_FACT];
+// K4: catalog.ts también es de Wyrd (la IA no lo escribe); catalog.examples.ts sí lo escribe la IA.
+export const SITE_DATA_FILES = [SITE_JSON, SITE_TS, SITE_FACT, CATALOG_TS];
 
 export const SOCIAL_NETWORKS = ['instagram', 'facebook', 'tiktok', 'x', 'linkedin', 'youtube'];
 /** Lo que todo negocio tiene: si falta, pendiente (placeholder + aviso). */
@@ -267,11 +269,13 @@ export function pendingFields(data) {
   const na = new Set(data.notApplicable ?? []);
   const hasHours = !!data.hours && data.hours.length > 0;
   const needsCode = !!data.whatsapp && !whatsappNumber(data.whatsapp, data.address?.country);
+  // K4: con precios, el país da la moneda ($ en México, € en España).
+  const needsCurrency = (data.products ?? []).some((p) => p && p.price !== null && p.price !== undefined) && !currencyFor(data.address?.country);
   const missing = {
     name: !data.name,
     phone: !data.phone,
     whatsapp: !data.whatsapp,
-    country: needsCode && !String(data.address?.country ?? '').trim(),
+    country: (needsCode || needsCurrency) && !String(data.address?.country ?? '').trim(),
     waCode: needsCode && !!String(data.address?.country ?? '').trim(),
     email: !data.email,
     address: !data.address?.street,
@@ -546,7 +550,9 @@ export function withSiteData(modified, original) {
   if (!data) return { files: modified, discarded: [] };
   const out = new Map(modified);
   const discarded = [];
-  const want = new Map([[SITE_JSON, json], [SITE_TS, renderSiteTs(data)], [SITE_FACT, SITE_FACT_TSX]]);
+  const want = new Map([[SITE_JSON, json], [SITE_TS, renderSiteTs(data)], [SITE_FACT, SITE_FACT_TSX], [CATALOG_TS, renderCatalogTs(data)]]);
+  // K4: el archivo de ejemplos tiene que existir (catalog.ts lo importa); si nadie lo escribió, nace vacío.
+  if (!out.has(CATALOG_EXAMPLES) && !original.has(CATALOG_EXAMPLES)) out.set(CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS);
   for (const [path, content] of want) {
     const touched = out.has(path) ? out.get(path) : undefined;
     // Sin cambios que hacer: ni la IA lo tocó ni hace falta regenerarlo.
@@ -557,12 +563,15 @@ export function withSiteData(modified, original) {
   return { files: out, discarded };
 }
 
-/** Los tres archivos de datos de un proyecto nuevo, desde su site.json. */
-export function siteDataFiles(data) {
+/** Los archivos de datos de un proyecto, desde su site.json (K4: + el catálogo). */
+export function siteDataFiles(data, opts = {}) {
   return new Map([
     [SITE_JSON, JSON.stringify(data, null, 2) + '\n'],
     [SITE_TS, renderSiteTs(data)],
     [SITE_FACT, SITE_FACT_TSX],
+    [CATALOG_TS, renderCatalogTs(data)],
+    // Sólo en un proyecto nuevo: después, los ejemplos son de la IA.
+    ...(opts.withExamples ? [[CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS]] : []),
   ]);
 }
 
@@ -619,6 +628,8 @@ export function cleanSiteData(data) {
     social: Object.fromEntries(SOCIAL_NETWORKS.map((n) => [n, blank(data.social?.[n])])),
     logo: blank(data.logo),
     notApplicable: [...new Set((data.notApplicable ?? []).filter((f) => NOT_APPLICABLE_FIELDS.includes(f)))],
+    // K4: los productos del negocio (formulario o chat con candado).
+    ...(Array.isArray(data.products) ? { products: cleanProducts(data.products) } : {}),
     // K3b: no son del formulario; se conservan tal cual.
     ...(data.stated ? { stated: data.stated } : {}),
     ...(data.confirmed ? { confirmed: data.confirmed } : {}),
@@ -923,8 +934,10 @@ export function prePublishCheck(files) {
     // K3b: afirmaciones de nivel 1 que la reparación no quitó (los borradores ya
     // no se avisan aquí: 2026-10-18, los dice el mensaje final de la generación).
     const claims = publishedClaims(files, data);
-    return fields.length > 0 || noContact || claims.length > 0
-      ? { kind: 'pending', fields, noContact, claims }
+    // K4: productos reales con foto ilustrativa (no la suya).
+    const productPhotos = productsWithoutPhoto(data);
+    return fields.length > 0 || noContact || claims.length > 0 || productPhotos > 0
+      ? { kind: 'pending', fields, noContact, claims, productPhotos }
       : null;
   }
   const samples = exampleValuesIn(files);

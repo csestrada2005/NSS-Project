@@ -24,6 +24,20 @@ export interface SiteData extends StatedFacts {
   confirmed?: { kind: string; file: string; section: number; hash: string }[];
   /** K3b: testimonios / equipo / preguntas frecuentes que el usuario sí dio. */
   content?: Partial<Record<'testimonials' | 'team' | 'faq' | 'catalog', boolean>>;
+  /** K4: productos del negocio (los escribe sólo Wyrd). */
+  products?: CatalogProduct[];
+}
+
+export interface CatalogProduct {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number | null;
+  category: string | null;
+  /** Foto PROPIA del producto (Archivos o adjunta en el chat). */
+  photo: string | null;
+  /** Foto ilustrativa del grupo aprobado mientras no hay foto propia. */
+  illustration?: { src: string; alt: string };
 }
 
 export const SITE_JSON: string;
@@ -57,7 +71,7 @@ export function withSiteData(
   modified: Map<string, string>,
   original: Map<string, string>,
 ): { files: Map<string, string>; discarded: string[] };
-export function siteDataFiles(data: SiteData): Map<string, string>;
+export function siteDataFiles(data: SiteData, opts?: { withExamples?: boolean }): Map<string, string>;
 
 // K3 (2026-10-17)
 export type ChatFactKey = 'phone' | 'whatsapp' | 'email' | 'street' | 'city' | 'country' | 'hours'
@@ -69,6 +83,8 @@ export type PrePublish =
   | {
       kind: 'pending'; fields: string[]; noContact: boolean;
       claims: string[];
+      /** K4: productos reales con foto ilustrativa. */
+      productPhotos: number;
     }
   | { kind: 'examples'; samples: string[] }
   | null;

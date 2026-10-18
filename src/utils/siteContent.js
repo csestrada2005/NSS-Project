@@ -205,7 +205,8 @@ const OMITTED_RE = {
 const STORY_RE = /(about|nosotros|quienes[- ]?somos|historia|story|acerca)/;
 
 const SECTION_FILE_RE = /^src\/(components|pages|sections)\/.*\.(tsx|jsx)$/;
-const DATA_FILE_RE = /^src\/data\/(?!site\.)[^/]+\.(ts|js)$/;
+// K4: catalog.ts son los productos del NEGOCIO (los escribe Wyrd), nunca un catálogo de ejemplo.
+const DATA_FILE_RE = /^src\/data\/(?!site\.|catalog\.ts$)[^/]+\.(ts|js)$/;
 
 function closeOf(src, from, name) {
   // Cierre que corresponde (cuenta anidados del mismo nombre).
@@ -290,7 +291,10 @@ export function contentSections(files) {
     if (!SECTION_FILE_RE.test(path) || typeof src !== 'string' || /\/ui\//.test(path)) continue;
     const sections = sectionsOf(src);
     const file = path.split('/').pop().replace(/\.[^.]+$/, '');
-    const imported = catalogs.filter((c) => new RegExp(`from\\s+['"][^'"]*data/${c.path.split('/').pop().replace(/\.[^.]+$/, '')}['"]`).test(src));
+    // K4: una sección que lee useCatalog() de @/data/catalog muestra los ejemplos de catalog.examples.ts.
+    const viaHook = /from\s+['"][^'"]*data\/catalog['"]/.test(src);
+    const imported = catalogs.filter((c) => new RegExp(`from\\s+['"][^'"]*data/${c.path.split('/').pop().replace(/\.[^.]+$/, '')}['"]`).test(src) ||
+      (viaHook && c.path === 'src/data/catalog.examples.ts'));
     sections.forEach((s, index) => {
       const label = s.heading || file.replace(/Section$/, '');
       const cat = imported.find((c) => s.body.includes(c.ident) || /\.map\(/.test(s.body));
@@ -313,8 +317,11 @@ export function contentSections(files) {
 export function openDrafts(files, data) {
   if (!data) return [];
   const ok = new Set((data.confirmed ?? []).map((c) => `${c.kind}|${c.file}|${c.section}|${c.hash}`));
+  // K4: con productos reales, useCatalog() ya no muestra los ejemplos.
+  const real = (data.products ?? []).length > 0;
   return contentSections(files)
     .filter((s) => s.kind === 'catalog' || s.kind === 'story')
+    .filter((s) => !(real && s.kind === 'catalog' && s.data === 'src/data/catalog.examples.ts'))
     .filter((s) => !ok.has(`${s.kind}|${s.file}|${s.section}|${s.hash}`));
 }
 

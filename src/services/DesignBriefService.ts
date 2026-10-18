@@ -1042,7 +1042,8 @@ export class DesignBriefService {
       facts: brief.facts,
       lang: brief.language,
     });
-    for (const [path, content] of siteDataFiles(siteData)) out.set(path, content);
+    // K4: nace con catalog.ts (useCatalog) y el archivo de ejemplos vacío que llena la IA.
+    for (const [path, content] of siteDataFiles(siteData, { withExamples: true })) out.set(path, content);
 
     console.log(`[Dirección] ${brief.art_direction} · letras ${brief.fonts.heading} + ${brief.fonts.body}` +
       (colorNotes.length ? ` · avisos de color: ${colorNotes.length}` : ''));

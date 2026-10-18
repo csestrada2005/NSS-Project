@@ -147,6 +147,19 @@ siempre que se pueda.
   diseño"; WhatsApp con mensaje por defecto (`wa.me/…?text=`), decidir quién lo escribe; tarjetas de sugerencia sólo
   para errores (con el bloque de "arreglar errores"); al pulsar una sugerencia salió `[IntentClassifier] Failed to
   classify: AbortError` (posible envío doble); "también es mi WhatsApp" hecho en K3.
+- **K4 — EN CURSO, commit LOCAL sin subir (2026-10-18).** Hecho: src/utils/catalog.js (productos limpios, precio, moneda
+  por país, foto ilustrativa del grupo al guardar, renderCatalogTs con useCatalog() {products, groups, categories,
+  hiddenCount, showAll, setShowAll, formatPrice, loading}, ejemplos SÓLO en catalog.examples.ts y nunca mezclados);
+  site.json.products en cleanSiteData; país pendiente con precios; siteDataFiles/withSiteData generan catalog.ts (+
+  ejemplos vacío); proyectos nuevos nacen con ambos; openDrafts/contentSections reconocen useCatalog; lints
+  catalog-source y product-literal; regla del prompt. FALTA: (1) arreglar 2 pruebas viejas (withSiteData y K3-5: nuevo
+  campo productPhotos y archivos del catálogo); (2) prueba con TypeScript real de catalog.ts; (3) formulario Productos
+  en BusinessDataPanel (agregar/editar/quitar/reordenar, foto, categoría, precio) + writeSiteData con
+  assignIllustrations(DESIGN.md); (4) línea "N productos sin foto propia" en Publicar (DeployManager) y en el
+  formulario; (5) K4b chat: agregar/editar/quitar/reordenar/foto adjunta/categoría con candado + "escríbeme
+  descripciones" (IA, nivel 1); (6) check. Decisiones de Samuel: 1er pedido → ejemplos de la IA; foto ilustrativa la
+  elige Wyrd; K4a+K4b juntos con un check; sin migración de proyectos viejos; luego K5 (carrito WhatsApp), inventario
+  de paneles + verificar Mercado Pago/Stripe, diseño del módulo.
 - **K4 (después de K3b):** productos en Datos del negocio (nombre, descripción, foto, sin IA) y "mis panes son…" desde
   el chat con el mismo candado: así el borrador del catálogo se vuelve contenido real.
 - **Hecho y en main (2026-10-16/17, check Pan de Casa 40f9bd3d):** flecha de scroll detectada por construcción (H1 ✓),
