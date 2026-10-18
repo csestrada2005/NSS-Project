@@ -14,6 +14,8 @@
  * the endpoint can always answer without a 500.
  */
 
+import { looksSpanish } from '../src/utils/heroPhoto.js';
+
 const UNSPLASH_SEARCH_URL = 'https://api.unsplash.com/search/photos';
 
 /**
@@ -41,6 +43,9 @@ async function searchOneKeyword(keyword, { accessKey, fetchImpl, timeoutMs, perP
   url.searchParams.set('query', keyword);
   url.searchParams.set('per_page', String(perPage));
   url.searchParams.set('orientation', 'landscape');
+  // 2026-10-18: el brief a veces escribe la búsqueda en español ("conchas
+  // mexicanas"); Unsplash la interpreta en inglés salvo que se le diga el idioma.
+  if (looksSpanish(keyword)) url.searchParams.set('lang', 'es');
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

@@ -8,6 +8,7 @@ import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 import { fitsPhotoMood } from '../utils/objectPlan.js';
+import { orderPoolForHero } from '../utils/heroPhoto.js';
 import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
 
 /**
@@ -422,7 +423,7 @@ export class DesignBriefService {
       '    { "var": "--brand-muted", "hsl": "..." }\n' +
       '  ],\n' +
       '  "imagery": string,      // 1 line: photographic style for the domain\n' +
-      '  "imagery_keywords": [string, string, string],  // 3-4 CONCRETE, photographable English search terms derived from the domain and imagery (e.g. bakery: ["artisan bread", "bakery interior", "pastry closeup", "baker hands dough"])\n' +
+      '  "imagery_keywords": [string, string, string],  // 3-4 CONCRETE, photographable search terms derived from the domain and imagery, ALWAYS IN ENGLISH even when the request is in Spanish (Unsplash only understands English: "mexican sweet bread", never "conchas mexicanas"); about the product or the work, never the city or the culture (e.g. bakery: ["artisan bread", "bakery interior", "pastry closeup", "baker hands dough"])\n' +
       '  "facts": {              // ONLY contact data WRITTEN in the description. Anything it does not say is null — NEVER invent a phone, address, email, hours or social account\n' +
       '    "address": { "street": string | null, "city": string | null, "country": string | null },\n' +
       '    "phone": string | null,\n' +
@@ -916,7 +917,8 @@ export class DesignBriefService {
     const brief = result.brief;
     let pool: PoolImage[] = [];
     try {
-      pool = await platformService.searchImages(brief.imagery_keywords);
+      // La foto 1 es el hero exclusivo: va al frente la que tiene que ver con lo buscado.
+      pool = orderPoolForHero(await platformService.searchImages(brief.imagery_keywords), brief.imagery_keywords);
     } catch (e) {
       console.warn('[DesignBriefService] image search failed — proposal without pool:', e);
     }

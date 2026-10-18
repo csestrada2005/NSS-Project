@@ -226,6 +226,8 @@ function factBlockViolations(src) {
       let a = n.parent;
       while (a && a.name !== 'SiteFactBlock') a = a.parent;
       if (!a) out.push({ rule: 'fact-block', index: n.start, text: `<SiteFact field="${field}"> without <SiteFactBlock>` });
+      // El marco del mapa va en SU bloque: sin dirección real se esconde entero (48516d06).
+      else if (field === 'map' && factFieldOf(a.attrs) !== 'map') out.push({ rule: 'map-block', index: a.start, text: `<SiteFact field="map"> inside <SiteFactBlock field="${factFieldOf(a.attrs)}">` });
       return;
     }
     if (n.name !== 'SiteFactBlock' || !n.parent || n.parent.name === '#root') return;
@@ -602,6 +604,39 @@ function duplicateCity(src) {
 }
 
 /**
+ * Arreglo sin IA (2026-10-18, 48516d06): el mapa con su marco dentro de
+ * <SiteFactBlock field="address"> pintaba una caja vacía sin dirección real. Si
+ * ese bloque no envuelve ningún otro dato, pasa a ser field="map".
+ */
+export function autoFixMapBlock(files, onlyPaths) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const out = new Map(files);
+  let fixed = 0;
+  for (const [path, src] of files) {
+    if (only && !only.has(path)) continue;
+    if (!path.startsWith('src/') || !CODE_RE.test(path) || SKIP_RE.test(path) || typeof src !== 'string') continue;
+    if (!/<SiteFact\s+field=["']map["']/.test(src)) continue;
+    const starts = [];
+    walk(jsxTree(blankComments(src)), (n) => {
+      if (n.name !== 'SiteFact' || factFieldOf(n.attrs) !== 'map') return;
+      let a = n.parent;
+      while (a && a.name !== 'SiteFactBlock') a = a.parent;
+      if (!a || factFieldOf(a.attrs) === 'map') return;
+      const others = subtreeHas(a, (x) => (x.name === 'SiteFact' || x.name === 'SiteFactBlock') && x !== a && factFieldOf(x.attrs) !== 'map');
+      if (!others) starts.push(a.start);
+    });
+    let text = src;
+    for (const start of starts.sort((x, y) => y - x)) {
+      const tagEnd = text.indexOf('>', start);
+      const tag = text.slice(start, tagEnd);
+      text = text.slice(0, start) + tag.replace(/field=(["'])\w+\1/, 'field="map"') + text.slice(tagEnd);
+    }
+    if (text !== src) { out.set(path, text); fixed += starts.length; }
+  }
+  return { files: out, fixed };
+}
+
+/**
  * Arreglo sin IA (K3d, Pan de Casa dd2205b3): `<SiteFact field="address">` ya
  * trae ciudad y país ("[Tu dirección], Puebla"); la ciudad aparte salía dos
  * veces. Se quita la de al lado (con su bloque, si lo tiene).
@@ -715,11 +750,12 @@ export function lintRepairMessage(v) {
     'unrequested-claim': 'A claim the client never stated (a service, a health/diet/regulatory property, a figure, a price or a guarantee): rewrite ONLY this sentence without that claim, keeping its tone and length. Do not replace it with another factual claim (no other service, ingredient property, number or promise). Warm wording is fine.',
     'draft-catalog-size': 'An example product catalog (no products from the client) has at most 4 products: keep the first 4.',
     'invented-section': 'This section shows testimonials, team members or FAQ answers the client never gave (invented people or policies): remove the whole section and every place that renders it. Never fill it with examples.',
+    'map-block': 'The map and its frame must be inside <SiteFactBlock field="map"> (not "address"): without a real address the whole frame hides instead of showing an empty box.',
     'duplicate-city': '<SiteFact field="address" /> already shows the city and country: remove the separate <SiteFact field="city" /> (and its <SiteFactBlock field="city">) next to it.',
     'draft-label': 'A "draft"/"example"/"sample" label or note is written into the site and would be published: remove that element (and any `draft`/`example` flag that only exists to show it). Wyrd marks drafts in the editor preview itself; the site never says it.',
   };
   const kind = ['pending-literal', 'fake-contact', 'contact-link', 'fact-block', 'fact-block-loose', 'contact-literal',
-    'invented-contact', 'unrequested-claim', 'invented-section', 'draft-catalog-size', 'draft-label', 'duplicate-city'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
+    'invented-contact', 'unrequested-claim', 'invented-section', 'draft-catalog-size', 'draft-label', 'duplicate-city', 'map-block'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';
   return `${kind} (${v.rule}): ${M[v.rule] ?? v.rule} Found: ${v.text}`;
 }
 

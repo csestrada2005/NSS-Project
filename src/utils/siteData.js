@@ -524,9 +524,10 @@ export function SiteFact({ field, className, label, variant, buttonVariant, ...a
  * La LÍNEA entera de un dato (ícono, etiqueta, dato y texto que lo acompaña):
  * si el dueño marcó "No aplica", desaparece completa — nada queda colgando.
  * Sin atributos no agrega nada al HTML; con className, style… es un <div> con ellos.
+ * El del mapa tampoco se pinta mientras no haya dirección real (su marco quedaba vacío).
  */
 export function SiteFactBlock({ field, children, ...attrs }: { field: SiteFactField; children?: ReactNode } & HTMLAttributes<HTMLDivElement>) {
-  if (!siteFactApplies(field)) return null;
+  if (!siteFactApplies(field) || (field === 'map' && !siteFactIsReal('map'))) return null;
   return Object.keys(attrs).length > 0 ? <div {...attrs}>{children}</div> : <>{children}</>;
 }
 

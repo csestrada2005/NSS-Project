@@ -23,6 +23,7 @@ import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
 import { describeLogFetch, fetchVercelTypeErrors } from './server/vercelBuildLog.js';
 import { DEPLOY_BUILD_COMMAND, withCurrentSiteFact, describeTypeMetric } from './server/deployBuild.js';
+import { looksSpanish } from './src/utils/heroPhoto.js';
 import { pickProjectUrl } from './server/vercelDeployUrl.js';
 import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
@@ -1165,7 +1166,8 @@ app.post('/api/images/search', async (req, res) => {
     }
     const { keywords } = req.body || {};
     const result = await searchUnsplash({ keywords, accessKey: UNSPLASH_ACCESS_KEY });
-    console.log(`[images/search] keywords=${Array.isArray(keywords) ? keywords.length : 0} → ${result.images.length} images`);
+    console.log(`[images/search] keywords=${Array.isArray(keywords) ? keywords.length : 0} → ${result.images.length} images` +
+      (Array.isArray(keywords) && keywords.some(looksSpanish) ? ` · en español (lang=es): ${keywords.filter(looksSpanish).map((k) => `"${k}"`).join(', ')}` : ''));
     // El "download" ya NO se dispara aquí para todo el grupo (2026-10-08):
     // Unsplash lo pide sólo para las fotos que se usan → /images/downloads.
     res.json(result);
