@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `4f0a02a` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `2b2711a` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
@@ -118,6 +118,20 @@ siempre que se pueda.
   publicación se arregla solo (un intento, cobra como un mensaje) y se vuelve a publicar ("Encontré un detalle
   técnico…"); si no basta: mensaje amable en ámbar, lista en "Ver detalles técnicos", "Arreglar ahora" a mano.
   Descartadas por ahora: B (revisar tipos en el navegador, bloque grande) y C (Render con más RAM, mensualidad).
+  **Check H+K3d (8815b525, 2026-10-18): K3d NO MEDIBLE** — la generación corrió con el bundle viejo
+  (`index-DGWnKQaI.js`, pestaña sin recargar); Publicar sí con el nuevo (`D7CMJchu`). H1 ✓ H2 ✓. **H3 ✗ STOP:**
+  TS2322 `className` en `<SiteFactBlock>` (pieza de Wyrd); el arreglo automático y "Arreglar ahora" ×2 no podían
+  arreglarlo (el Architect quita los pasos sobre SiteFact.tsx). Reproducido en local con los 53 archivos de
+  forge_files (sólo lectura).
+- **Publicar = vista previa — en main (`2b2711a`), ESPERA CHECK MANUAL (2026-10-18, Samuel):** SiteFact /
+  SiteFactBlock aceptan atributos nativos (prueba con TypeScript real); Vercel construye con `vite build` y luego
+  `tsc -b` SIN bloquear → Render: `[deploy] tipos (no bloquea) <id>: N errores · …` (métrica para decidir si los
+  errores de tipos son raros o frecuentes); SiteFact.tsx al día al publicar. **Sin franjas de borrador** ni su línea
+  en Publicar ni "Revisarlos": el mensaje final dice "Los productos y la historia son de ejemplo; cámbialos por los
+  tuyos cuando quieras." (también en la primera generación). Lint draft-label atrapa notas "de muestra". Se quedan:
+  marcadores de datos, tope de 4 productos, catálogo del usuario sólo con productos nombrados.
+  **Antes del check: recargar la pestaña (Ctrl+F5) y confirmar el `index-*.js` nuevo en los logs.** Mundos D1, D3,
+  D4, D6 de K3d siguen pendientes de medir en esa misma generación.
 - **Notas del check K3 (2026-10-17, para después):** el búho tapa el inicio del texto de la tarjeta del chat;
   ejemplos grises del formulario parecen datos ya llenos ("222 123 4567") → "Ej.: …"; tutorial: "los bordes
   punteados son datos o botones que aún no funcionan: no se ven al publicar y desaparecen al completar el dato; no es
