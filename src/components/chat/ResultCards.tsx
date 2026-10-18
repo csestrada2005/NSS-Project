@@ -110,40 +110,25 @@ export function ResumenCard({
 
 // ---------------------------------------------------------------------------
 // DATOS DEL NEGOCIO (K3, 2026-10-17) — debajo de la tarjeta del turno:
-//  - lo que se guardó desde el mensaje, SIEMPRE con qué y dónde, y "Deshacer";
+//  - lo que se guardó desde el mensaje, SIEMPRE con qué y dónde (sin "Deshacer":
+//    Samuel lo quitó el 2026-10-18; se cambia de nuevo en el chat o en Datos del negocio);
 //  - los pendientes que quedan tras la primera generación, con "Llenar datos".
 // ---------------------------------------------------------------------------
-export function SiteFactsCard({ saved, showSavedText, pending, isLoading = false, onUndo, onFill }: {
+export function SiteFactsCard({ saved, showSavedText, pending, isLoading = false, onFill }: {
   saved?: SavedFact[];
   /** false cuando la respuesta del turno ya dice qué se guardó (sólo datos). */
   showSavedText: boolean;
   pending?: string[];
   isLoading?: boolean;
-  onUndo?: () => Promise<void>;
   onFill?: () => void;
 }) {
   const { t, tn } = useForgeLang();
-  const [undoing, setUndoing] = useState(false);
-  const hasSaved = !!saved && saved.length > 0 && !!onUndo;
+  const hasSaved = !!saved && saved.length > 0 && showSavedText;
   const hasPending = !!pending && pending.length > 0 && !!onFill;
   if (!hasSaved && !hasPending) return null;
   return (
     <div className="fc-pieza">
-      {hasSaved && (
-        <>
-          {showSavedText && <div className="fc-resumen-texto" style={{ marginBottom: 8 }}>{t('facts.savedNote', { list: savedFactsList(saved!) })}</div>}
-          <div className="fc-accion-fila">
-            <button
-              type="button"
-              className="fc-accion-btn"
-              disabled={isLoading || undoing}
-              onClick={async () => { setUndoing(true); try { await onUndo!(); } finally { setUndoing(false); } }}
-            >
-              {t('facts.undo')}
-            </button>
-          </div>
-        </>
-      )}
+      {hasSaved && <div className="fc-resumen-texto">{t('facts.savedNote', { list: savedFactsList(saved!) })}</div>}
       {hasSaved && hasPending && <div className="fc-sep" />}
       {hasPending && (
         <>

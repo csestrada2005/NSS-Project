@@ -74,7 +74,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow, tn as tnNow, getForgeLang } from '@/i18n/forge/lang';
 import { changedNames } from '../utils/changedNames';
 import {
-  parseSiteData, siteDataFiles, pendingFields, undoFacts, siteDataChanges, SITE_JSON,
+  parseSiteData, siteDataFiles, pendingFields, siteDataChanges, SITE_JSON,
   type SiteData, type SavedFact,
 } from '../utils/siteData.js';
 import { CATALOG_TS, assignIllustrations } from '../utils/catalog.js';
@@ -1718,16 +1718,6 @@ export function StudioEngine() {
       (notApplicable.length ? ` · no aplica: ${notApplicable.join(', ')}` : ''));
   }, [writeSiteData]);
 
-  const undoSiteFacts = useCallback(async (saved: SavedFact[]) => {
-    const current = parseSiteData(filesRef.current.get(SITE_JSON));
-    if (!current) return { restored: [] as string[], skipped: saved.map((s) => s.field as string) };
-    const { data, restored, skipped } = undoFacts(current, saved);
-    if (restored.length > 0) await writeSiteData(data);
-    console.log(`[Datos] deshecho desde el chat: ${restored.join(', ') || '—'}` +
-      (skipped.length ? ` · cambiado después (no se toca): ${skipped.join(', ')}` : ''));
-    return { restored, skipped };
-  }, [writeSiteData]);
-
   const openBusinessData = () =>
     guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('business'); setPanelMode('settings'); });
 
@@ -2925,7 +2915,6 @@ export function StudioEngine() {
               onRetryFirstGeneration={retryFirstGeneration}
               sitePending={pendingFields(parseSiteData(files.get(SITE_JSON)))}
               onOpenBusinessData={openBusinessData}
-              onUndoSiteFacts={undoSiteFacts}
               isLoading={isGenerating}
               onSendMessage={(message, onProgress, onRetry, onPlanReady, attachments, onPhase) =>
                 handleSendMessage(message, onProgress, onRetry, onPlanReady, undefined, true, attachments, onPhase)}

@@ -33,7 +33,6 @@ import {
 } from './chat/ResultCards';
 import type { ChatPlanStep, Message } from './chat/types';
 import type { SavedFact } from '../utils/siteData.js';
-import { savedFactsList } from '../utils/siteFactsText';
 import './chat/forgeChat.css';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow, tn as tnNow } from '@/i18n/forge/lang';
@@ -144,8 +143,6 @@ interface ChatInterfaceProps {
   sitePending?: string[];
   /** K3: "Llenar datos" → Ajustes, pestaña Datos del negocio. */
   onOpenBusinessData?: () => void;
-  /** K3: "Deshacer" lo guardado desde un mensaje (sin IA). */
-  onUndoSiteFacts?: (saved: SavedFact[]) => Promise<{ restored: string[]; skipped: string[] }>;
 }
 
 export function ChatInterface({
@@ -154,7 +151,6 @@ export function ChatInterface({
   onRetryFirstGeneration,
   sitePending = [],
   onOpenBusinessData,
-  onUndoSiteFacts,
   selectedElement,
   chatHistory = [],
   onHistoryUpdate,
@@ -673,31 +669,13 @@ export function ChatInterface({
   );
   const lastAssistant = lastAssistantIndex >= 0 ? messages[lastAssistantIndex] : null;
   // K3: datos del negocio del turno actual (desde el último mensaje del usuario):
-  // lo guardado (Deshacer, salvo que ya se deshizo) y los pendientes de la
+  // lo guardado y los pendientes de la
   // primera generación — que siguen ahí aunque después llegue "Migración aplicada".
   const turnStart = messages.reduce((acc, msg, idx) => (msg.role === 'user' ? idx + 1 : acc), 0);
   const turnMessages = messages.slice(turnStart);
   const savedMessage = turnMessages.find((m) => m.siteSaved && m.siteSaved.length > 0);
-  const turnSaved = savedMessage && !turnMessages.some((m) => m.siteUndone) ? savedMessage.siteSaved : undefined;
+  const turnSaved = savedMessage ? savedMessage.siteSaved : undefined;
   const turnHasPending = turnMessages.some((m) => m.pendingData && m.pendingData.length > 0);
-  const handleUndoSiteFacts = async () => {
-    if (!onUndoSiteFacts || !turnSaved) return;
-    try {
-      const { skipped } = await onUndoSiteFacts(turnSaved);
-      const skippedText = skipped.length > 0
-        ? tNow('facts.undoSkipped', { list: savedFactsList(turnSaved.filter((s) => skipped.includes(s.field))) })
-        : '';
-      const restoredAny = skipped.length < turnSaved.length;
-      appendMessage({
-        role: 'assistant',
-        content: [restoredAny ? tNow('facts.undone') : '', skippedText].filter(Boolean).join(' '),
-        reply: true,
-        siteUndone: true,
-      });
-    } catch (e) {
-      appendMessage({ role: 'assistant', content: tNow('facts.undoFailed', { message: e instanceof Error ? e.message : String(e) }), reply: true });
-    }
-  };
   // "Retomar desde aquí" (2026-10-12): el pedido del turno cancelado sale del
   // historial, con el modo con que se mandó, así que también sirve tras recargar.
   // Lo último enviado en esta sesión, con sus adjuntos: "Reintentar" lo
@@ -771,7 +749,6 @@ export function ChatInterface({
       showSavedText={!savedMessage?.reply}
       pending={turnHasPending ? sitePending : undefined}
       isLoading={isLoading}
-      onUndo={onUndoSiteFacts && !isReadOnly ? handleUndoSiteFacts : undefined}
       onFill={onOpenBusinessData && !isReadOnly ? onOpenBusinessData : undefined}
     />
   );
