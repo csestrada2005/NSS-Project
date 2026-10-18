@@ -1,4 +1,7 @@
 {
+  "env": {
+    "PONYTAIL_MAP": "0"
+  },
   "hooks": {
     "SessionStart": [
       {

@@ -9,8 +9,8 @@ siempre que se pueda.
 - Último estado conocido: `main` desplegado en Render (2026-10-18, `cd970f4` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 - Herramientas del agente (2026-10-18): CodeGraph indexado (`.codegraph/`, local, no se sube), MCP de Caveman registrado,
-  plugin Ponytail instalado (scope user). `scripts/setup-agent-tools.sh` reinstala ambos en máquinas nuevas. Pendiente
-  mirar en uso real: si el mapa que Ponytail inyecta al arrancar sobra junto a graphify, apagarlo con `PONYTAIL_MAP=0`.
+  plugin Ponytail instalado (scope user). `scripts/setup-agent-tools.sh` reinstala ambos en máquinas nuevas. Mapa de Ponytail
+  apagado (`PONYTAIL_MAP=0` en `.claude/settings.json`): el mapa del proyecto es sólo el de graphify.
 
 ---
 
