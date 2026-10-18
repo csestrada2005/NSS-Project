@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `26aa729` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `99c0883` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
@@ -157,8 +157,13 @@ siempre que se pueda.
 - **Bloque GALERÍA (Samuel, 2026-10-17), junto a la reparación visual tras K3:** las cuadrículas "bento" dejan huecos
   (Pan de Casa: 7 tarjetas en 3 columnas 2+1/1+2/1+1/3; tarjeta 2×2 con texto corto y un hueco blanco enorme). Anchos y
   altos calculados por Wyrd según el número de tarjetas (no por la IA) + regla del revisor para huecos en la cuadrícula.
-- **Justo después de K2/K3:** las reparaciones visuales NO se tiran si la 2.ª medición no puede correr (pestaña
-  oculta): quedan en espera como la medición diferida (Pan de Casa: 3 reparaciones pagadas y descartadas).
+- **Reparaciones que no se tiran — en main (`99c0883`), ESPERA CHECK + SQL DE SAMUEL (2026-10-18):** reparación
+  ya pagada sin comprobar (pestaña oculta) → 'repair' en espera, se comprueba sin IA al volver (copia invisible);
+  pendientes 'review'/'repair' guardadas en `forge_projects.pending_visual_review` (toma atómica por id; sin la
+  columna, en memoria como antes); juicio archivo por archivo también con la pestaña visible (se descarta sólo el
+  archivo que empeoró y esa combinación se mide una vez más); Render `[visual-pending] … applied|not-better|
+  code-changed|other-generation|taken-elsewhere|failed` para medir cuánto se descarta. **Falta: Samuel corre en la
+  DB principal `alter table public.forge_projects add column if not exists pending_visual_review jsonb;`**
 - **Cobro (errores de medición, no de precio):** contar caché (lectura y escritura, con sus tarifas) y cobrar el
   brief como parte de la generación. **Margen 0 hoy + compra de créditos ("Próximamente"; el webhook de Stripe ya
   existe) = bloqueantes para lanzar**, bloque aparte.
