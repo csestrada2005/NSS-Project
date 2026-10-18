@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `f165db3` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `94a52e4` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
@@ -168,6 +168,8 @@ siempre que se pueda.
   Sin medir: G3 (sitio editorial sin falsas alarmas). Reparación en espera: la columna ya existe; Render "guardada" ×4
   sin desenlace = la pestaña se ocultó a media comprobación cada vez (consola: "la pestaña se ocultó otra vez");
   comportamiento correcto, necesita ~30 s con Wyrd a la vista. Pendiente: ver un `applied`/`not-better` real.
+  Samuel (2026-10-18), hecho: indicador "Revisando tu sitio…" mientras mide; tope 3 intentos o 7 días → `expired`;
+  Render `still-pending · pestaña oculta a los N s (intento n de 3)`. card-uneven en cualquier `.map` de tarjetas/fotos.
 - **Reparaciones que no se tiran — en main (`99c0883`), columna creada; falta ver un desenlace real (2026-10-18):** reparación
   ya pagada sin comprobar (pestaña oculta) → 'repair' en espera, se comprueba sin IA al volver (copia invisible);
   pendientes 'review'/'repair' guardadas en `forge_projects.pending_visual_review` (toma atómica por id; sin la
