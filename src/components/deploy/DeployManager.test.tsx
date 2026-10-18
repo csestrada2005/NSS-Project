@@ -8,6 +8,7 @@ import { isTypeFixRequest } from '@/utils/laneRouting';
 
 // "Arreglar ahora" desde Publicar (2026-09-30): el arreglo corre en la misma
 // pestaña y, si cambió archivos, se vuelve a publicar CON LOS ARCHIVOS NUEVOS.
+// H (2026-10-18): el primer intento lo hace Publicar solo, sin mostrar error.
 
 const typeErrors = [{ file: 'src/A.tsx', line: 3, column: 5, code: 2339, message: "Property 'x' does not exist." }];
 
@@ -20,7 +21,7 @@ describe('DeployManager — arreglar y volver a publicar', () => {
     sessionStorage.clear();
   });
 
-  it('lista los errores de Vercel, arregla y republica con los archivos nuevos', async () => {
+  it('error de tipos de Vercel → se arregla solo y republica con los archivos nuevos', async () => {
     setForgeLang('es');
     neverDeployed();
     const deploy = vi.spyOn(platformService, 'deployProject')
@@ -40,18 +41,15 @@ describe('DeployManager — arreglar y volver a publicar', () => {
     rerenderWith = (files) => rerender(ui(files));
 
     await userEvent.click(await screen.findByRole('button', { name: /Publicar/ }));
-    expect(await screen.findByText(/src\/A\.tsx:3/)).toBeInTheDocument();
+    await waitFor(() => expect(deploy).toHaveBeenCalledTimes(2));
     // Sólo el admin tiene acceso a Vercel: no se ofrece el enlace a su log.
     expect(screen.queryByRole('link', { name: /Ver el log de Vercel/ })).toBeNull();
-
-    await userEvent.click(screen.getByRole('button', { name: /Arreglar ahora/ }));
-    await waitFor(() => expect(deploy).toHaveBeenCalledTimes(2));
     expect(onFix).toHaveBeenCalledTimes(1);
     expect(deploy.mock.calls[1][1]).toEqual({ 'src/A.tsx': 'arreglado' });
     expect(await screen.findByText('¡Publicado correctamente!')).toBeInTheDocument();
   });
 
-  it('si el arreglo no cambió nada, no republica y deja los errores a la vista', async () => {
+  it('si el arreglo no cambió nada, no republica y deja los errores en "Ver detalles técnicos"', async () => {
     setForgeLang('es');
     neverDeployed();
     const deploy = vi.spyOn(platformService, 'deployProject')
@@ -60,10 +58,16 @@ describe('DeployManager — arreglar y volver a publicar', () => {
     render(<DeployManager files={new Map([['src/A.tsx', 'roto']])} projectId="p" onFixTypeErrors={onFix} />);
 
     await userEvent.click(await screen.findByRole('button', { name: /Publicar/ }));
-    await userEvent.click(await screen.findByRole('button', { name: /Arreglar ahora/ }));
-    expect(await screen.findByText(/no pudo arreglar estos errores/)).toBeInTheDocument();
+    // El intento automático no cambió nada: mensaje amable, sin volver a publicar.
+    expect(await screen.findByText(/queda un detalle técnico en el código que no pude arreglar solo/)).toBeInTheDocument();
+    expect(onFix).toHaveBeenCalledTimes(1);
     expect(deploy).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/src\/A\.tsx:3/)).toBeInTheDocument();
+    // "Arreglar ahora" a mano tampoco cambia nada.
+    await userEvent.click(screen.getByRole('button', { name: /Arreglar ahora/ }));
+    expect(await screen.findByText(/No pude arreglar ese detalle esta vez/)).toBeInTheDocument();
+    expect(onFix).toHaveBeenCalledTimes(2);
+    expect(deploy).toHaveBeenCalledTimes(1);
   });
 
   it('un proyecto ya publicado muestra su URL y "Actualizar" publica los cambios en la misma', async () => {

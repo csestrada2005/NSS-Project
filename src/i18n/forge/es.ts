@@ -694,12 +694,14 @@ export const es: Record<ForgeKey, string> = {
   'chat.progress.working': 'Trabajando en tu pedido…',
 
   // Publicar: arreglar sin salir de la pestaña (2026-09-30)
-  'deploy.stage.fixing': 'Arreglando los errores…',
+  'deploy.stage.fixing': 'Arreglando un detalle técnico…',
+  'deploy.autoFixing': 'Encontré un detalle técnico en tu código antes de publicar. Lo arreglo y lo intento de nuevo…',
+  'deploy.technicalDetails': 'Ver detalles técnicos',
   'deploy.fixStep': '(paso {step} de {total})',
-  'deploy.fixFailed': 'La IA no pudo arreglar estos errores automáticamente. Inténtalo de nuevo o pídelo en el chat.',
+  'deploy.fixFailed': 'No pude arreglar ese detalle esta vez. Tu sitio sigue como estaba: inténtalo de nuevo o pídemelo en el chat.',
 
   // Publicar: mensaje de errores de tipos del build (2026-09-30)
-  'deploy.typecheckFailedVercel': 'El proyecto no se pudo construir para publicarlo por errores de tipos, así que no se publicó nada. "Arreglar ahora" los arregla aquí mismo y vuelve a publicar:',
+  'deploy.typecheckFailedVercel': 'Tu sitio todavía no se publicó: queda un detalle técnico en el código que no pude arreglar solo. Nada cambió en lo que ya tenías publicado. "Arreglar ahora" lo intenta otra vez y vuelve a publicar.',
   // Publicar: Actualizar un sitio ya publicado (2026-09-30)
   'deploy.update': 'Actualizar',
   'deploy.lastDeployed': 'Última publicación: {when}',
@@ -974,7 +976,6 @@ export const es: Record<ForgeKey, string> = {
   'deploy.draftStory': '«{label}»',
   'deploy.claims': 'Tu sitio afirma cosas que no nos dijiste: {list}. Revísalas antes de publicar.',
   'deploy.reviewDrafts': 'Revisarlos',
-  'deploy.typesUnchecked': 'No pude revisar los tipos de tu código: si algo está mal, aparecerá al publicar.',
   'facts.sameAs': '(el mismo que {source})',
   'facts.copyMissing': 'No guardé nada: aún no tengo {source}. Escríbelo o llénalo en Ajustes → Datos del negocio.',
   'facts.hoursRange': '{open} a {close}',

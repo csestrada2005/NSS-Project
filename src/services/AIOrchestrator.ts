@@ -657,13 +657,14 @@ async function trackAICall(projectId: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /**
- * La revisión de tipos NO puede estar apagada en silencio (2026-10-18, Samuel:
- * todas las generaciones decían [TYPECHECK_OFF] y nadie lo vio hasta que
- * Publicar falló). Línea visible en consola; Publicar avisa aparte.
+ * La revisión de tipos del servidor está apagada a propósito (2026-09-30: Render
+ * 512 MB se quedaba sin memoria); los revisa Vercel al publicar y, si encuentra
+ * algo, Publicar lo arregla solo una vez y vuelve a intentar (H, 2026-10-18).
+ * La línea dice eso, no "no se pudo".
  */
 function warnIfTypesUnchecked(status: string | undefined) {
   if (status === 'unavailable') {
-    console.warn('[Tipos] NO se pudo revisar los tipos de este cambio: un error de tipos llegaría hasta Publicar.');
+    console.info('[Tipos] se revisan al publicar (Vercel); si hay un error, Publicar lo arregla y vuelve a intentar.');
   }
 }
 
@@ -1536,7 +1537,8 @@ export class AIOrchestrator {
       result = await this.runUserCommand(...args);
       if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
         this.confirmUserContent(args[1], args[0]);
-        this.confirmTouchedDrafts(args[1]);
+        // Un arreglo que pidió Wyrd (tipos, seguridad) no es el usuario tocando el borrador.
+        if (!isFixButtonRequest(args[0])) this.confirmTouchedDrafts(args[1]);
       }
     } finally {
       this.phaseCallback = null;

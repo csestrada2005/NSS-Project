@@ -69,19 +69,64 @@ describe('DeployManager — aviso de datos pendientes', () => {
     expect(deploy).not.toHaveBeenCalled();
   });
 
-  it('la última generación no pudo revisar los tipos → Publicar lo avisa (nunca en silencio)', async () => {
+  it('H: ya no hay aviso de "No pude revisar los tipos" (los revisa Vercel al publicar)', async () => {
     const { deploy } = setup(new Map([['src/App.tsx', 'export default () => null;']]));
-    sessionStorage.setItem('wyrd_types_unchecked:p', '1');
+    sessionStorage.setItem('wyrd_types_unchecked:p', '1'); // marca vieja de una sesión anterior: no cuenta
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
-    expect(screen.getByText('No pude revisar los tipos de tu código: si algo está mal, aparecerá al publicar.')).toBeInTheDocument();
-    expect(deploy).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'Publicar de todas formas' }));
+    expect(screen.queryByText(/revisar los tipos/)).toBeNull();
     expect(deploy).toHaveBeenCalledTimes(1);
   });
 
   it('sin nada que avisar → publica directo', async () => {
     const { deploy } = setup(new Map([['src/App.tsx', 'export default () => null;']]));
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    expect(deploy).toHaveBeenCalledTimes(1);
+  });
+});
+
+// H (2026-10-18, Samuel): un error de tipos al publicar se arregla solo UNA vez
+// antes de mostrarle nada al usuario; si eso falla, el mensaje no suena a fallo.
+describe('DeployManager — error de tipos al publicar', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const typeError = { error: 'typecheck', typeErrors: [{ file: 'src/App.tsx', line: 3, code: 2322, message: "Type 'string' is not assignable to type 'number'." }] };
+
+  const setup = (results: unknown[], fix = vi.fn().mockResolvedValue({ success: true, changed: 1 })) => {
+    setForgeLang('es');
+    sessionStorage.clear();
+    vi.spyOn(platformService, 'getDeploymentStatus').mockResolvedValue(null as never);
+    vi.spyOn(platformService, 'getFavicon').mockResolvedValue(null as never);
+    const deploy = vi.spyOn(platformService, 'deployProject');
+    for (const r of results) deploy.mockResolvedValueOnce(r as never);
+    render(<DeployManager files={new Map([['src/App.tsx', 'export default () => null;']])} projectId="p" onFixTypeErrors={fix} />);
+    return { deploy, fix };
+  };
+
+  it('primer error → se arregla solo y se publica, sin mostrar error', async () => {
+    const { deploy, fix } = setup([typeError, { url: 'https://pan.vercel.app' }]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    expect(await screen.findByText('https://pan.vercel.app')).toBeInTheDocument();
+    expect(fix).toHaveBeenCalledTimes(1);
+    expect(fix.mock.calls[0][0]).toMatch(/TS2322/);
+    expect(deploy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/no pude arreglar solo/)).toBeNull();
+  });
+
+  it('el arreglo automático no basta → UN solo intento, mensaje amable y "Arreglar ahora"', async () => {
+    const { deploy, fix } = setup([typeError, typeError]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    expect(await screen.findByText(/Tu sitio todavía no se publicó: queda un detalle técnico/)).toBeInTheDocument();
+    expect(fix).toHaveBeenCalledTimes(1);
+    expect(deploy).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Ver detalles técnicos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arreglar ahora' })).toBeInTheDocument();
+  });
+
+  it('el arreglo automático no cambia nada → mensaje amable, sin volver a publicar', async () => {
+    const { deploy, fix } = setup([typeError], vi.fn().mockResolvedValue({ success: false, changed: 0 }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    expect(await screen.findByText(/Tu sitio todavía no se publicó/)).toBeInTheDocument();
+    expect(fix).toHaveBeenCalledTimes(1);
     expect(deploy).toHaveBeenCalledTimes(1);
   });
 });

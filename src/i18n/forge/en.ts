@@ -699,12 +699,14 @@ export const en = {
   'chat.progress.working': 'Working on your request…',
 
   // Publicar: arreglar sin salir de la pestaña (2026-09-30)
-  'deploy.stage.fixing': 'Fixing the errors…',
+  'deploy.stage.fixing': 'Fixing a technical detail…',
+  'deploy.autoFixing': "I found a technical detail in your code before publishing. I'm fixing it and trying again…",
+  'deploy.technicalDetails': 'Show technical details',
   'deploy.fixStep': '(step {step} of {total})',
-  'deploy.fixFailed': "The AI couldn't fix these errors automatically. Try again, or ask for it in the chat.",
+  'deploy.fixFailed': "I couldn't fix that detail this time. Your site is unchanged: try again, or ask me in the chat.",
 
   // Publicar: mensaje de errores de tipos del build (2026-09-30)
-  'deploy.typecheckFailedVercel': 'The project could not be built for publishing because of type errors, so nothing was published. "Fix now" fixes them here and publishes again:',
+  'deploy.typecheckFailedVercel': 'Your site is not published yet: there is a technical detail in the code I could not fix on my own. Nothing changed in what you already had published. "Fix now" tries again and publishes.',
   // Publicar: Actualizar un sitio ya publicado (2026-09-30)
   'deploy.update': 'Update',
   'deploy.lastDeployed': 'Last published {when}',
@@ -979,7 +981,6 @@ export const en = {
   'deploy.draftStory': '"{label}"',
   'deploy.claims': 'Your site claims things you never told us: {list}. Review them before publishing.',
   'deploy.reviewDrafts': 'Review them',
-  'deploy.typesUnchecked': 'I could not check the types of your code: if something is wrong, it will show up when publishing.',
   'facts.sameAs': '(the same as {source})',
   'facts.copyMissing': 'I saved nothing: I do not have {source} yet. Write it out or fill it in Settings → Business info.',
   'facts.hoursRange': '{open} to {close}',

@@ -217,19 +217,6 @@ type PendingPlanDecision = {
   resolve: (decision: PlanDecision) => void;
 };
 
-/**
- * Revisión de tipos no disponible (2026-10-18): se recuerda por proyecto en la
- * pestaña para que Publicar avise "No pude revisar los tipos de tu código".
- */
-const TYPES_UNCHECKED_KEY = 'wyrd_types_unchecked:';
-function rememberTypeCheck(projectId: string | null | undefined, status: string | undefined) {
-  if (!projectId || !status) return;
-  try {
-    if (status === 'unavailable') sessionStorage.setItem(TYPES_UNCHECKED_KEY + projectId, '1');
-    else sessionStorage.removeItem(TYPES_UNCHECKED_KEY + projectId);
-  } catch { /* sin almacenamiento: sin aviso */ }
-}
-
 export function StudioEngine() {
   const { t, tn } = useForgeLang();
   // -------------------------------------------------------------------------
@@ -2200,8 +2187,6 @@ export function StudioEngine() {
         setCancelledInfo({ count: result.modifiedFiles.length });
       }
 
-      // Revisión de tipos no disponible: Publicar lo avisará (nunca en silencio).
-      rememberTypeCheck(projectId, result.typeCheck);
       return {
         success,
         modifiedFiles: result.modifiedFiles,

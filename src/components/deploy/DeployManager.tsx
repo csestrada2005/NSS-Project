@@ -87,8 +87,13 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
   // K3: aviso de datos pendientes / de ejemplo antes de publicar. Sólo avisa:
   // "Publicar de todas formas" sigue (lo grave de seguridad sí bloquea, aparte).
   const [prePublish, setPrePublish] = useState<PrePublish>(null);
-  const [typesUnchecked, setTypesUnchecked] = useState(false);
   const warnedRef = useRef(false);
+  // H (2026-10-18, Samuel): un error de tipos al publicar no debe sentirse como
+  // un fallo de Wyrd. La primera vez en cada publicación se arregla solo (un
+  // intento, el mismo "Arreglar ahora") y se vuelve a publicar; sólo si eso
+  // falla se le muestra algo al usuario.
+  const autoFixTriedRef = useRef(false);
+  const [autoFixing, setAutoFixing] = useState(false);
   // Última publicación guardada (forge_projects): si existe, el botón es
   // "Actualizar" y la URL publicada se ve desde que se abre la pestaña.
   const [lastDeployedAt, setLastDeployedAt] = useState<string | null>(saved?.lastDeployedAt ?? null);
@@ -118,7 +123,8 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
     return () => { cancelled = true; };
   }, [projectId]);
 
-  const handleDeploy = async (confirmed = false) => {
+  const handleDeploy = async (confirmed = false, afterFix = false) => {
+    if (!afterFix) autoFixTriedRef.current = false;
     if (!projectId) {
       setErrorMessage(t('deploy.noProject'));
       setStage('error');
@@ -126,12 +132,8 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
     }
     if (!confirmed && !warnedRef.current) {
       const check = prePublishCheck(filesRef.current ?? new Map());
-      // La última generación no pudo revisar los tipos: se avisa (nunca en silencio).
-      let unchecked = false;
-      try { unchecked = sessionStorage.getItem('wyrd_types_unchecked:' + projectId) === '1'; } catch { /* sin almacenamiento */ }
-      if (check || unchecked) {
-        setTypesUnchecked(unchecked);
-        setPrePublish(check ?? { kind: 'pending', fields: [], noContact: false, drafts: [], claims: [] });
+      if (check) {
+        setPrePublish(check);
         return;
       }
     }
@@ -165,6 +167,11 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
           }, filesRef.current);
         } else if (result.error === 'typecheck' && result.typeErrors?.length) {
           setTypeErrors(result.typeErrors);
+          if (onFixTypeErrors && !autoFixTriedRef.current) {
+            autoFixTriedRef.current = true;
+            await handleFix(result.typeErrors, true);
+            return;
+          }
           setErrorMessage(t('deploy.typecheckFailedVercel'));
         } else {
           setErrorMessage(result.error);
@@ -187,24 +194,26 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
     }
   };
 
-  const handleFix = async () => {
-    if (!onFixTypeErrors || typeErrors.length === 0) return;
-    const prompt = buildTypeFixPrompt(typeErrors);
+  const handleFix = async (errors: TypeIssue[] = typeErrors, auto = false) => {
+    if (!onFixTypeErrors || errors.length === 0) return;
+    const prompt = buildTypeFixPrompt(errors);
     setStage('fixing');
+    setAutoFixing(auto);
     setFixProgress(null);
     setErrorMessage(null);
     const result = await onFixTypeErrors(prompt, setFixProgress);
     setFixProgress(null);
+    setAutoFixing(false);
     if (!result.success || result.changed === 0) {
       // No se toca nada más: la lista sigue a la vista y se puede reintentar.
-      setErrorMessage(t('deploy.fixFailed'));
+      setErrorMessage(t(auto ? 'deploy.typecheckFailedVercel' : 'deploy.fixFailed'));
       setStage('error');
       return;
     }
     // Un turno del bucle de eventos para que el editor entregue los archivos
     // recién escritos (filesRef) antes de volver a publicar.
     await new Promise((resolve) => setTimeout(resolve, 0));
-    await handleDeploy();
+    await handleDeploy(false, true);
   };
 
   const handleCopy = () => {
@@ -233,7 +242,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
           <div className="mb-4 flex items-center gap-3 p-3 bg-muted border border-border rounded-lg">
             <LoadingSquares size={16} />
             <span className="text-sm text-foreground">
-              {stageMessage}
+              {autoFixing ? t('deploy.autoFixing') : stageMessage}
               {stage === 'fixing' && fixProgress && (
                 <span className="text-muted-foreground">
                   {' '}{t('deploy.fixStep', { step: fixProgress.step, total: fixProgress.total })}
@@ -270,7 +279,6 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
             {prePublish.kind === 'pending' && prePublish.fields.length > 0 && (
               <p className="text-xs text-amber-200/80">{t('deploy.pendingHint')}</p>
             )}
-            {typesUnchecked && <p>{t('deploy.typesUnchecked')}</p>}
             {prePublish.kind === 'pending' && prePublish.drafts.length > 0 && (
               <p>{tn('deploy.drafts', prePublish.drafts.length, {
                 list: joinList(prePublish.drafts.map((d) => d.kind === 'catalog' && d.items
@@ -330,15 +338,20 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
         )}
 
         {stage === 'error' && errorMessage && (
-          <div className="mb-4 p-3 bg-red-950/60 border border-red-800/40 rounded-lg text-sm text-red-300 space-y-2">
+          <div className={typeErrors.length > 0
+            ? 'mb-4 p-3 bg-amber-950/40 border border-amber-700/40 rounded-lg text-sm text-amber-200 space-y-2'
+            : 'mb-4 p-3 bg-red-950/60 border border-red-800/40 rounded-lg text-sm text-red-300 space-y-2'}>
             <p>{errorMessage}</p>
             {typeErrors.length > 0 && (
-              <ul className="list-disc pl-5 font-mono text-xs space-y-1">
-                {typeErrors.slice(0, 8).map((e, i) => (
-                  <li key={i}>{e.file ?? '?'}{e.line ? `:${e.line}` : ''} — {e.message}</li>
-                ))}
-                {typeErrors.length > 8 && <li className="list-none">{t('chat.types.more', { count: typeErrors.length - 8 })}</li>}
-              </ul>
+              <details className="text-xs">
+                <summary className="cursor-pointer text-amber-200/80">{t('deploy.technicalDetails')}</summary>
+                <ul className="list-disc pl-5 mt-2 font-mono space-y-1">
+                  {typeErrors.slice(0, 8).map((e, i) => (
+                    <li key={i}>{e.file ?? '?'}{e.line ? `:${e.line}` : ''} — {e.message}</li>
+                  ))}
+                  {typeErrors.length > 8 && <li className="list-none">{t('chat.types.more', { count: typeErrors.length - 8 })}</li>}
+                </ul>
+              </details>
             )}
             {securityBlock.length > 0 && (
               <>
@@ -367,7 +380,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
             {typeErrors.length > 0 && onFixTypeErrors && (
               <button
                 type="button"
-                onClick={handleFix}
+                onClick={() => { void handleFix(); }}
                 className="nebu-cta inline-flex items-center gap-2 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium"
               >
                 <Wrench size={12} />
