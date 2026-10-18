@@ -388,6 +388,7 @@ export function lintFiles(files, opts = {}) {
     }
     for (const x of gridLayoutViolations(src, d.spec.grids)) add('grid-layout', path, src, x.index, x.text, { fix: 'auto' });
     for (const x of gridSpanViolations(src)) add('grid-spans', path, src, x.index, x.text);
+    for (const x of cardUnevenViolations(src)) add('card-uneven', path, src, x.index, x.text);
     if (isHeaderFile(path) && GLOBAL_LINT.headerTop && !/--header-h/.test(src)) {
       add('header-height', path, src, 0, 'Header without h-[var(--header-h)]');
     }
@@ -651,6 +652,24 @@ function gridSpanViolations(src) {
   return out;
 }
 
+// Tamaño según la posición dentro de <CardGrid> (8815b525 → 2f3c7b2e: la IA fingió
+// una destacada con `index === 0 ? 'aspect-[4/3]' : 'aspect-[3/2]'`; fotos de alto
+// distinto en la misma fila y un hueco abajo).
+const UNEVEN_RE = /\b(index|idx|i|n|position|pos)\s*(===|==|<=?|>=?)\s*\d+\s*\?[^:;]{0,160}?(aspect-|\bh-\[|\bh-\d|min-h-|row-span|col-span|text-[2-6]xl)/;
+
+/** Tarjetas de <CardGrid> que cambian de tamaño según su posición. */
+function cardUnevenViolations(src) {
+  const out = [];
+  for (const tag of scanTags(src)) {
+    if (tag.name !== 'CardGrid' || tag.selfClosing) continue;
+    const close = src.indexOf('</CardGrid>', tag.end);
+    const body = src.slice(tag.end, close === -1 ? src.length : close);
+    const m = UNEVEN_RE.exec(body);
+    if (m) out.push({ index: tag.end + m.index, text: body.slice(m.index, m.index + 110).replace(/\s+/g, ' ') });
+  }
+  return out;
+}
+
 /** Arreglo sin IA: la forma de la Galería y la tarjeta destacada según la dirección. */
 export function autoFixGridLayout(files, onlyPaths) {
   const only = onlyPaths ? new Set(onlyPaths) : null;
@@ -831,6 +850,7 @@ export function lintRepairMessage(v) {
     'invented-section': 'This section shows testimonials, team members or FAQ answers the client never gave (invented people or policies): remove the whole section and every place that renders it. Never fill it with examples.',
     'grid-layout': 'The gallery layout and the featured card follow the art direction: <Gallery layout="…"> as given, and no `feature` on <CardGrid> when the direction keeps equal cards.',
     'grid-spans': 'A grid of cards with sizes mixed by hand (col-span / row-span) leaves holes: use <CardGrid> from @/kits/escena/CardGrid for cards with text (equal cards, last row centered; `feature` only for a first card WITH a real photo) or <Gallery> from @/kits/escena/Gallery for photos only. Keep the cards\' content.',
+    'card-uneven': 'Cards inside <CardGrid> change size by their position (e.g. index === 0 ? one aspect : another): photos of different heights in the same row leave a gap. Give EVERY card the same structure and the same photo aspect; to make the first card larger, pass `feature` to <CardGrid> (Wyrd keeps it only where the art direction allows it).',
     'map-block': 'The map and its frame must be inside <SiteFactBlock field="map"> (not "address"): without a real address the whole frame hides instead of showing an empty box.',
     'duplicate-city': '<SiteFact field="address" /> already shows the city and country: remove the separate <SiteFact field="city" /> (and its <SiteFactBlock field="city">) next to it.',
     'draft-label': 'A "draft"/"example"/"sample" label or note is written into the site and would be published: remove that element (and any `draft`/`example` flag that only exists to show it). Wyrd marks drafts in the editor preview itself; the site never says it.',

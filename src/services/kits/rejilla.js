@@ -203,7 +203,12 @@ export function CardGrid({ children, columns = 3, feature = false, className = '
       </div>
     );
   }
-  const lastRow = (cols: number) => (i: number) => n % cols !== 0 && i >= n - (n % cols);
+  // Con 2 o 4 columnas, la destacada (con foto) ocupa la fila entera arriba y
+  // las demás siguen iguales debajo (la IA ya no tiene que fingirla con tamaños).
+  const wide = feature && columns !== 3 && n >= 3 && n <= 7 && photos[0] === true;
+  const start = wide ? 1 : 0;
+  const m = n - start;
+  const lastRow = (cols: number) => (i: number) => i >= start && m % cols !== 0 && i - start >= m - (m % cols);
   const lgLast = lastRow(columns);
   const mdLast = lastRow(2);
   return (
@@ -211,7 +216,7 @@ export function CardGrid({ children, columns = 3, feature = false, className = '
       {items.map((child, i) => (
         <div
           key={i}
-          className={'flex basis-full ' + BASIS[columns] + ' [&>*]:w-full' +
+          className={wide && i === 0 ? 'flex basis-full [&>*]:w-full' : 'flex basis-full ' + BASIS[columns] + ' [&>*]:w-full' +
             (photos[i] && mdLast(i) ? ' md:grow' : ' md:grow-0') + (photos[i] && lgLast(i) ? ' lg:grow' : ' lg:grow-0')}
         >
           {child}
@@ -241,7 +246,7 @@ export const REJILLA_PIECES = [
     contract: {
       what: 'A grid of CARDS WITH TEXT (products, services, features) with no holes: equal cards, the last row centered; a card with a photo widens to close its row.',
       props: '<CardGrid columns?={2|3|4} feature?={true}>{items.map((it) => <article key={it.id} className="…">…</article>)}</CardGrid>',
-      where: 'Any set of 3+ same-kind cards. `feature` (first card larger) ONLY when that card has a real photo and there are 3–7 cards; Wyrd removes it where the art direction does not allow it.',
+      where: 'Any set of 3+ same-kind cards. Every card has the SAME structure and the same photo aspect: never size a card by its position (index === 0 ? … : …) — that is what `feature` does. `feature` (first card larger; with 2 or 4 columns it takes the whole first row) ONLY when that card has a real photo and there are 3–7 cards; Wyrd removes it where the art direction does not allow it.',
       whenNot: '1–2 cards (just lay them out); photos only (use Gallery); a layout the art direction defines otherwise (e.g. a numbered list of services, a 12-column asymmetric layout). Never mix card sizes by hand with col-span/row-span.',
     },
   },

@@ -79,3 +79,30 @@ test('tarjetas con tamaños mezclados a mano → grid-spans; la maqueta editoria
   const v = rulesOf(files, 'grid-spans');
   assert.deepEqual(v.map((x) => x.path), ['src/components/sections/Products.tsx']);
 });
+
+test('card-uneven: tamaño por posición dentro de CardGrid (el caso real de 2f3c7b2e); tarjetas iguales no', () => {
+  const real = `export function ProductsSection() {
+  return (<CardGrid columns={2} feature={true}>
+    {products.map((product, index) => (
+      <article key={product.id} className="flex flex-col">
+        <div className={index === 0 ? 'aspect-[4/3] w-full overflow-hidden' : 'aspect-[3/2] w-full overflow-hidden'}>
+          <BrandPhoto src={product.image} alt={product.imageAlt} className="h-full w-full" loading={index === 0 ? 'eager' : 'lazy'} />
+        </div>
+        <h3>{product.name}</h3>
+      </article>
+    ))}
+  </CardGrid>);
+}`;
+  const v = rulesOf(project('soft-organic', [['src/components/sections/ProductsSection.tsx', real]]), 'card-uneven');
+  assert.equal(v.length, 1);
+  assert.match(v[0].text, /index === 0 \? 'aspect-\[4\/3\]/);
+  // loading según la posición no es tamaño; tarjetas iguales tampoco.
+  const even = real.replace("index === 0 ? 'aspect-[4/3] w-full overflow-hidden' : 'aspect-[3/2] w-full overflow-hidden'", "'aspect-[3/2] w-full overflow-hidden'");
+  assert.equal(rulesOf(project('soft-organic', [['src/components/sections/ProductsSection.tsx', even]]), 'card-uneven').length, 0);
+});
+
+test('CardGrid: con 2 columnas la destacada (con foto) ocupa la fila entera; el contrato prohíbe tamaño por posición', () => {
+  const k = KIT_PIECES.find((p) => p.id === 'escena/CardGrid');
+  assert.match(k.content, /const wide = feature && columns !== 3 && n >= 3 && n <= 7 && photos\[0\] === true;/);
+  assert.match(k.contract.where, /never size a card by its position/);
+});
