@@ -72,3 +72,21 @@ test('server.js: guardar, leer, toma atómica condicionada al id y desenlace', (
   }
   assert.match(server, /\.eq\('pending_visual_review->>id', id\)/);
 });
+
+test('tope: intentos y fecha de ORIGEN se conservan entre guardados; desenlaces still-pending y expired', () => {
+  const first = buildPendingVisual({ id: 'p', kind: 'review', codeHash: 'h' }).pending;
+  assert.equal(first.attempts, 0);
+  const again = buildPendingVisual({ id: 'p', kind: 'review', codeHash: 'h', attempts: 2, createdAt: '2026-10-11T10:00:00.000Z' }).pending;
+  assert.equal(again.attempts, 2);
+  assert.equal(again.createdAt, '2026-10-11T10:00:00.000Z');
+  // Una fecha futura o basura no cuela: se usa la de ahora.
+  assert.notEqual(buildPendingVisual({ id: 'p', kind: 'review', codeHash: 'h', createdAt: '2999-01-01T00:00:00Z' }).pending.createdAt, '2999-01-01T00:00:00.000Z');
+  assert.equal(describeOutcome('x', 'repair', 'still-pending', 'pestaña oculta a los 12 s (intento 1 de 3)'),
+    '[visual-pending] x · repair · still-pending · pestaña oculta a los 12 s (intento 1 de 3)');
+  const orch = readFileSync(new URL('../src/services/AIOrchestrator.ts', import.meta.url), 'utf8');
+  assert.match(orch, /attempts >= MAX_PENDING_ATTEMPTS \|\| ageMs > MAX_PENDING_AGE_MS/);
+  assert.match(orch, /outcome\('expired', why\)/);
+  const vr = readFileSync(new URL('../src/services/VisualReview.ts', import.meta.url), 'utf8');
+  assert.match(vr, /MAX_PENDING_ATTEMPTS = 3;/);
+  assert.match(vr, /MAX_PENDING_AGE_MS = 7 \* 24 \* 60 \* 60 \* 1000;/);
+});

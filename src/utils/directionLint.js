@@ -655,17 +655,26 @@ function gridSpanViolations(src) {
 // Tamaño según la posición dentro de <CardGrid> (8815b525 → 2f3c7b2e: la IA fingió
 // una destacada con `index === 0 ? 'aspect-[4/3]' : 'aspect-[3/2]'`; fotos de alto
 // distinto en la misma fila y un hueco abajo).
-const UNEVEN_RE = /\b(index|idx|i|n|position|pos)\s*(===|==|<=?|>=?)\s*\d+\s*\?[^:;]{0,160}?(aspect-|\bh-\[|\bh-\d|min-h-|row-span|col-span|text-[2-6]xl)/;
+// Clases de TAMAÑO o proporción: lo que hace que una tarjeta o foto mida distinto.
+const SIZE_TOKEN = String.raw`(?:aspect-|\bh-\[|\bh-\d|\bh-full|min-h-|max-h-|row-span|col-span|\bw-\[|\bw-\d|basis-|text-[2-6]xl)`;
+const unevenRe = (idx) => new RegExp(String.raw`\b${idx}\s*(?:%\s*\d+\s*)?(?:===|==|!==|<=?|>=?)\s*\d+\s*\?[^:;]{0,160}?` + SIZE_TOKEN);
 
-/** Tarjetas de <CardGrid> que cambian de tamaño según su posición. */
+/**
+ * Tarjetas o fotos de una lista que cambian de tamaño según su POSICIÓN
+ * (2f3c7b2e: `index === 0 ? 'aspect-[4/3]' : 'aspect-[3/2]'`). Samuel: la misma
+ * trampa en CUALQUIER `.map` que pinte tarjetas o fotos, no sólo dentro de
+ * <CardGrid> (si no, la IA lo hace con un div de rejilla propio y se escapa).
+ */
 function cardUnevenViolations(src) {
   const out = [];
-  for (const tag of scanTags(src)) {
-    if (tag.name !== 'CardGrid' || tag.selfClosing) continue;
-    const close = src.indexOf('</CardGrid>', tag.end);
-    const body = src.slice(tag.end, close === -1 ? src.length : close);
-    const m = UNEVEN_RE.exec(body);
-    if (m) out.push({ index: tag.end + m.index, text: body.slice(m.index, m.index + 110).replace(/\s+/g, ' ') });
+  const MAP_RE = /\.map\(\s*\(\s*[\w{}\s,]+?,\s*(\w+)\s*\)\s*=>/g;
+  for (const m of src.matchAll(MAP_RE)) {
+    const idx = m[1];
+    const body = src.slice(m.index, m.index + 2500);
+    // Sólo listas que pintan tarjetas o fotos.
+    if (!/<(article|li|figure|BrandPhoto|img|Card\w*|div)\b/.test(body)) continue;
+    const u = unevenRe(idx).exec(body);
+    if (u) out.push({ index: m.index + u.index, text: body.slice(u.index, u.index + 110).replace(/\s+/g, ' ') });
   }
   return out;
 }
@@ -850,7 +859,7 @@ export function lintRepairMessage(v) {
     'invented-section': 'This section shows testimonials, team members or FAQ answers the client never gave (invented people or policies): remove the whole section and every place that renders it. Never fill it with examples.',
     'grid-layout': 'The gallery layout and the featured card follow the art direction: <Gallery layout="…"> as given, and no `feature` on <CardGrid> when the direction keeps equal cards.',
     'grid-spans': 'A grid of cards with sizes mixed by hand (col-span / row-span) leaves holes: use <CardGrid> from @/kits/escena/CardGrid for cards with text (equal cards, last row centered; `feature` only for a first card WITH a real photo) or <Gallery> from @/kits/escena/Gallery for photos only. Keep the cards\' content.',
-    'card-uneven': 'Cards inside <CardGrid> change size by their position (e.g. index === 0 ? one aspect : another): photos of different heights in the same row leave a gap. Give EVERY card the same structure and the same photo aspect; to make the first card larger, pass `feature` to <CardGrid> (Wyrd keeps it only where the art direction allows it).',
+    'card-uneven': 'Cards or photos of a list change size by their position (e.g. index === 0 ? one aspect : another): photos of different heights in the same row leave a gap. Give EVERY card the same structure and the same photo aspect; to make the first card larger, pass `feature` to <CardGrid> (Wyrd keeps it only where the art direction allows it).',
     'map-block': 'The map and its frame must be inside <SiteFactBlock field="map"> (not "address"): without a real address the whole frame hides instead of showing an empty box.',
     'duplicate-city': '<SiteFact field="address" /> already shows the city and country: remove the separate <SiteFact field="city" /> (and its <SiteFactBlock field="city">) next to it.',
     'draft-label': 'A "draft"/"example"/"sample" label or note is written into the site and would be published: remove that element (and any `draft`/`example` flag that only exists to show it). Wyrd marks drafts in the editor preview itself; the site never says it.',

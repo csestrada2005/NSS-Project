@@ -106,3 +106,22 @@ test('CardGrid: con 2 columnas la destacada (con foto) ocupa la fila entera; el 
   assert.match(k.content, /const wide = feature && columns !== 3 && n >= 3 && n <= 7 && photos\[0\] === true;/);
   assert.match(k.contract.where, /never size a card by its position/);
 });
+
+test('card-uneven también fuera de CardGrid: un div de rejilla propio con tamaño por posición', () => {
+  const own = `export function Gallery() {
+  return (<div className="grid grid-cols-2 gap-6">
+    {photos.map((p, i) => (
+      <figure key={p.src} className={i % 3 === 0 ? 'col-span-2 aspect-[16/9]' : 'aspect-square'}><BrandPhoto src={p.src} alt={p.alt} /></figure>
+    ))}
+  </div>);
+}`;
+  const v = rulesOf(project('soft-organic', [['src/components/sections/Photos.tsx', own]]), 'card-uneven');
+  assert.equal(v.length, 1);
+  // Alternar el lado (zigzag) no es tamaño; un retraso de animación por índice tampoco.
+  const zig = `export function Steps() {
+  return (<div>{steps.map((s, i) => (
+    <article key={s.id} className={i % 2 === 0 ? 'lg:flex-row' : 'lg:flex-row-reverse'} style={{ transitionDelay: i * 80 + 'ms' }}><h3>{s.title}</h3></article>
+  ))}</div>);
+}`;
+  assert.equal(rulesOf(project('soft-organic', [['src/components/sections/Steps.tsx', zig]]), 'card-uneven').length, 0);
+});

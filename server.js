@@ -2499,7 +2499,8 @@ app.put('/api/projects/:projectId/pending-visual-review', async (req, res) => {
   const { error: saveErr } = await supabaseAdmin.from('forge_projects')
     .update({ pending_visual_review: pending }).eq('id', projectId);
   if (saveErr) return res.status(503).json({ error: 'column_missing' });
-  console.log(describeOutcome(projectId, pending.kind, 'guardada', pending.kind === 'repair' ? Object.keys(pending.candidate).join(', ') : ''));
+  console.log(describeOutcome(projectId, pending.kind, 'guardada',
+    [pending.kind === 'repair' ? Object.keys(pending.candidate).join(', ') : '', pending.attempts ? `intento ${pending.attempts}` : ''].filter(Boolean).join(' · ')));
   res.json({ ok: true });
 });
 

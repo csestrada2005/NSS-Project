@@ -1347,6 +1347,7 @@ export function StudioEngine() {
     }
   }, [projectId, flushPendingWrites]);
 
+  const [visualChecking, setVisualChecking] = useState(false);
   // Revisión visual diferida (O-A, D1-A): si la pestaña estaba oculta cuando
   // terminó la generación, la revisión corre al volver a ella (o al terminar la
   // generación si ya se volvió). Si repara algo: versión en el historial y aviso
@@ -1358,7 +1359,7 @@ export function StudioEngine() {
       if (busy || document.visibilityState !== 'visible' || !VisualReview.hasPending(projectId)) return;
       busy = true;
       try {
-        const r = await AIOrchestrator.runDeferredVisualReview(projectId, () => filesRef.current);
+        const r = await AIOrchestrator.runDeferredVisualReview(projectId, () => filesRef.current, setVisualChecking);
         if (r && r.repaired > 0) {
           await saveSnapshot('ai_action', t('studio.visual.snapshot'));
           const content = tn('studio.visual.repaired', r.repaired);
@@ -2768,6 +2769,15 @@ export function StudioEngine() {
                     stage={isProjectReady ? 'compile' : 'download'}
                     progressRef={loadProgressRef}
                   />
+                </div>
+              )}
+
+              {/* Revisión visual en espera (2026-10-18, Samuel): mientras mide, el usuario
+                  sabe que tiene que dejar la pestaña a la vista unos segundos. */}
+              {visualChecking && (
+                <div role="status" className="absolute bottom-4 left-1/2 z-50 -translate-x-1/2 flex items-center gap-2 rounded-full border border-border bg-background/95 px-4 py-2 text-xs text-foreground shadow-lg">
+                  <LoadingSquares size={12} />
+                  {t('studio.visual.checking')}
                 </div>
               )}
 

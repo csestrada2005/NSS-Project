@@ -11,7 +11,7 @@ import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirecti
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
-import { VisualReview, codeHash } from './VisualReview';
+import { VisualReview, codeHash, MAX_PENDING_ATTEMPTS, MAX_PENDING_AGE_MS } from './VisualReview';
 import type { VisualReviewReport } from './Verifier';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole, GALLERY_MIN } from '../utils/clientPhotos.js';
@@ -716,6 +716,8 @@ export class AIOrchestrator {
         blueprint,
         lane,
         ...(report.pendingRepair ? { candidate: report.pendingRepair } : {}),
+        attempts: 0,
+        createdAt: new Date().toISOString(),
       });
       console.log(report.pendingRepair
         ? '[Visual] reparación en espera: se comprobará (sin IA) al volver a la pestaña'
@@ -743,11 +745,31 @@ export class AIOrchestrator {
    * hay otra generación en curso. Se cobra a la generación original (mismo
    * intent). Devuelve cuántas cosas reparó (null si no corrió).
    */
-  static async runDeferredVisualReview(projectId: string, getFiles: () => Map<string, string>): Promise<{ repaired: number } | null> {
+  static async runDeferredVisualReview(
+    projectId: string,
+    getFiles: () => Map<string, string>,
+    onChecking?: (checking: boolean) => void,
+  ): Promise<{ repaired: number } | null> {
     const p = await VisualReview.takePending(projectId);
     const currentFiles = getFiles();
     if (!p) return null;
     const outcome = (o: string, detail?: string) => void platformService.reportPendingVisualOutcome(projectId, p.kind, o, detail);
+    // Tope (Samuel, 2026-10-18): 3 intentos interrumpidos o 7 días, y se descarta con su desenlace.
+    const attempts = p.attempts ?? 0;
+    const ageMs = p.createdAt ? Date.now() - Date.parse(p.createdAt) : 0;
+    if (attempts >= MAX_PENDING_ATTEMPTS || ageMs > MAX_PENDING_AGE_MS) {
+      const why = attempts >= MAX_PENDING_ATTEMPTS ? `${attempts} intentos interrumpidos` : `${Math.floor(ageMs / 86_400_000)} días`;
+      console.log(`[Visual] pendiente descartada por tope: ${why}`);
+      outcome('expired', why);
+      return null;
+    }
+    // Se vuelve a dejar en espera: con el motivo en el log (sin abrir la consola).
+    const startedAt = Date.now();
+    const pendAgain = (next: typeof p) => {
+      const n = attempts + 1;
+      VisualReview.setPending({ ...next, attempts: n });
+      outcome('still-pending', `pestaña oculta a los ${Math.round((Date.now() - startedAt) / 1000)} s (intento ${n} de ${MAX_PENDING_ATTEMPTS})`);
+    };
     if (platformService.currentIntentSnapshot()) {
       // Otra generación en curso: se descarta (su propia revisión mide el resultado nuevo).
       console.log('[Visual] diferida descartada: hay otra generación en curso');
@@ -764,19 +786,20 @@ export class AIOrchestrator {
       : '[Visual] diferida: la pestaña volvió a estar visible, midiendo');
     // 'repair' no llama a la IA: no hace falta reabrir la generación para cobrar.
     if (p.kind === 'review' && p.intent) platformService.resumeIntent(p.intent);
+    onChecking?.(true);
     try {
       const visual = p.kind === 'repair'
         ? await Verifier.checkPendingRepair(currentFiles, p.candidate ?? {})
         : await Verifier.reviewVisual(currentFiles, currentFiles, p.changedPaths, undefined, p.designContext, p.blueprint);
       if (visual.report?.deferred) {
         // Se volvió a ocultar a medio camino: queda pendiente otra vez.
-        VisualReview.setPending(p);
+        pendAgain(p);
         console.log('[Visual] la pestaña se ocultó otra vez: sigue pendiente');
         return null;
       }
       if (visual.report?.pendingRepair) {
         // La revisión entera corrió pero su comprobación se quedó a medias: ahora es una reparación en espera.
-        VisualReview.setPending({ ...p, id: VisualReview.newPendingId(), kind: 'repair', candidate: visual.report.pendingRepair });
+        pendAgain({ ...p, id: VisualReview.newPendingId(), kind: 'repair', candidate: visual.report.pendingRepair });
         console.log('[Visual] la pestaña se ocultó antes de comprobar: la reparación sigue en espera');
         return null;
       }
@@ -796,6 +819,7 @@ export class AIOrchestrator {
       else outcome(changed > 0 ? 'applied' : 'not-better', changed > 0 ? `${changed} archivo(s), reparado ${visual.report.repaired}` : undefined);
       return { repaired: changed > 0 ? visual.report?.repaired ?? 0 : 0 };
     } finally {
+      onChecking?.(false);
       // Sólo se cierra el intent si sigue siendo el de esta revisión (no el de una generación nueva).
       if (p.kind === 'review' && p.intent && platformService.currentIntentSnapshot()?.id === p.intent.id) void platformService.closeIntent();
     }

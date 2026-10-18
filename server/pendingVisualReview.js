@@ -12,9 +12,10 @@
  */
 const MAX_BYTES = 600_000;
 const KINDS = ['review', 'repair'];
-export const OUTCOMES = ['applied', 'not-better', 'code-changed', 'other-generation', 'taken-elsewhere', 'failed'];
+export const OUTCOMES = ['applied', 'not-better', 'code-changed', 'other-generation', 'taken-elsewhere', 'failed', 'still-pending', 'expired'];
 
 const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : null);
+const validPast = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) && Date.parse(v) <= Date.now() + 60_000 ? new Date(Date.parse(v)).toISOString() : null);
 
 /** Valida lo que manda el navegador antes de guardarlo. */
 export function buildPendingVisual(body) {
@@ -36,7 +37,10 @@ export function buildPendingVisual(body) {
     blueprint: str(body.blueprint, 200_000) ?? '',
     lane: body.lane === 'edit' ? 'edit' : 'plan',
     ...(candidate ? { candidate } : {}),
-    createdAt: new Date().toISOString(),
+    // Intentos interrumpidos (pestaña oculta) y fecha de ORIGEN: el tope (3 intentos
+    // o 7 días) se cuenta desde la primera vez, no desde el último guardado.
+    attempts: Number.isInteger(body.attempts) && body.attempts >= 0 ? Math.min(body.attempts, 20) : 0,
+    createdAt: validPast(body.createdAt) ?? new Date().toISOString(),
   };
   if (JSON.stringify(pending).length > MAX_BYTES) return { error: 'too_large' };
   return { pending };

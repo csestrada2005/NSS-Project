@@ -96,7 +96,15 @@ export interface PendingVisualReview {
   lane: 'plan' | 'edit';
   /** 'repair': los archivos reparados (sólo los que cambiaron). */
   candidate?: Record<string, string>;
+  /** Veces que se interrumpió (pestaña oculta). Tope: MAX_PENDING_ATTEMPTS. */
+  attempts?: number;
+  /** Cuándo nació (ISO). Tope: MAX_PENDING_AGE_MS. */
+  createdAt?: string;
 }
+
+/** Tope de una pendiente (Samuel, 2026-10-18): no puede quedar viva para siempre. */
+export const MAX_PENDING_ATTEMPTS = 3;
+export const MAX_PENDING_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 let pending: PendingVisualReview | null = null;
 /** La pendiente en memoria también está guardada en el servidor (hay que tomarla allí). */

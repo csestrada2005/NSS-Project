@@ -167,6 +167,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.restore.infra': 'El servidor tarda en responder — la versión se restauró; el preview se actualizará al terminar.',
   'studio.restore.broken': 'La versión restaurada no compila: {error}. Guardé un checkpoint "{checkpoint}" para que puedas volver al estado anterior.',
   'studio.visual.snapshot': 'Revisión visual',
+  'studio.visual.checking': 'Revisando tu sitio… (unos segundos: deja esta pestaña a la vista)',
   'studio.visual.repaired_one': 'Revisión visual: medí el sitio pintado y arreglé {count} cosa que se veía mal (texto cortado, encimado o fuera de pantalla). Quedó guardada una versión por si quieres volver atrás.',
   'studio.visual.repaired_other': 'Revisión visual: medí el sitio pintado y arreglé {count} cosas que se veían mal (texto cortado, encimado o fuera de pantalla). Quedó guardada una versión por si quieres volver atrás.',
   'studio.cancelled.chat_one': 'Generación cancelada — se conservó {count} archivo.',
