@@ -16,7 +16,7 @@ import type { VisualReviewReport } from './Verifier';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole, GALLERY_MIN } from '../utils/clientPhotos.js';
 import { CATALOG_TS, assignIllustrations } from '../utils/catalog.js';
-import { verifyProductOps, applyProductOps, productsOnlyMessage, isAffirmative } from '../utils/catalogChat.js';
+import { verifyProductOps, applyProductOps, productsOnlyMessage } from '../utils/catalogChat.js';
 import { joinList } from '../utils/siteFactsText';
 import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
 import { parseProductFacts } from '../utils/productFacts.js';
@@ -903,11 +903,10 @@ export class AIOrchestrator {
     designMd: string,
     attachments: ProjectAsset[],
     signal?: AbortSignal,
-    describeOffered = false,
   ): Promise<{ saved: SavedFact | null; questions: string[]; note: string | null }> {
     const current = data.products ?? [];
     const photoUrl = attachments.find((a) => a.kind === 'image')?.public_url ?? null;
-    const v = verifyProductOps(input, raw, current, { photoUrl, describeOffered });
+    const v = verifyProductOps(input, raw, current, { photoUrl });
     const names = joinList(current.map((p) => p.name));
     const questions = [
       ...v.ambiguous.map((a) => tr('products.ambiguous', { match: a.match, names: joinList(a.names) })),
@@ -986,10 +985,11 @@ export class AIOrchestrator {
    * (no la dio); el mensaje final ofrece escribirlas — si dice que sí, es un
    * pedido explícito.
    */
-  private static describeOffer(baseFiles: Map<string, string>): string | null {
-    if (!this.productsSaved) return null;
+  private static describeOffer(baseFiles: Map<string, string>): boolean {
+    if (!this.productsSaved) return false;
     const data = parseSiteData(new Map([...baseFiles, ...this.runWrites]).get(SITE_JSON));
-    return (data?.products ?? []).some((p) => !p.description) ? tr('products.offerDescriptions') : null;
+    this.describeOfferPending = (data?.products ?? []).some((p) => !p.description);
+    return this.describeOfferPending;
   }
 
   private static exampleContentNotice(baseFiles: Map<string, string>): string | null {
@@ -1673,6 +1673,8 @@ export class AIOrchestrator {
   private static contentKinds: string[] = [];
   /** K4: este pedido guardó productos del negocio (para ofrecer descripciones en el mensaje final). */
   private static productsSaved = false;
+  /** La pregunta de descripciones va como offer (la única pregunta abierta del mensaje). */
+  private static describeOfferPending = false;
   /** K3b: lo que este pedido escribió (para confirmar al final las secciones con contenido del usuario). */
   private static runWrites: Map<string, string> = new Map();
 
@@ -1708,7 +1710,7 @@ export class AIOrchestrator {
       if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
         this.confirmUserContent(args[1], args[0]);
         if (!isFixButtonRequest(args[0])) {
-          for (const extra of [this.exampleContentNotice(args[1]), this.galleryShortNotice(args[1], args[0]), this.describeOffer(args[1])]) {
+          for (const extra of [this.exampleContentNotice(args[1]), this.galleryShortNotice(args[1], args[0]), this.describeOffer(args[1]) ? tr('products.savedAsSaid') : null]) {
             if (extra) this.contentNotice = this.contentNotice ? `${this.contentNotice} ${extra}` : extra;
           }
         }
@@ -1722,6 +1724,12 @@ export class AIOrchestrator {
     this.siteSaved = null;
     if (siteSaved && !result.siteSaved) result = { ...result, siteSaved };
     if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: this.contentNotice };
+    // UNA sola pregunta abierta por mensaje (2026-10-18, Samuel): si no hay otra (base
+    // retenida, sugerencia), la de escribir descripciones — con botones, guardada como offer.
+    if (!result.offer && result.outcome !== 'failed' && this.describeOfferPending) {
+      result = { ...result, offer: { text: tr('products.offerDescriptions'), action: tr('products.offerAction'), label: tr('products.offerLabel') } };
+    }
+    this.describeOfferPending = false;
     this.contentNotice = null;
     if (!extra) return result;
     return { ...result, warning: result.warning ? `${result.warning}\n${extra}` : extra };
@@ -1957,13 +1965,10 @@ export class AIOrchestrator {
         console.warn('[Datos] propuesto por la IA y NO está en el mensaje (no se guarda): ' + rejected.join(', '));
       }
       // K4b: productos dichos en el chat (mismo candado), sólo en proyectos con catálogo.
-      // "Sí" al ofrecimiento de descripciones del mensaje anterior = pedido explícito.
-      const lastAssistant = [...(chatHistory ?? [])].reverse().find((m) => m.role === 'assistant')?.content ?? '';
-      const describeOffered = lastAssistant.includes(tr('products.offerDescriptions'));
-      const productOps = (intent.productOps?.length ?? 0) > 0 ? intent.productOps ?? []
-        : describeOffered && isAffirmative(input) ? [{ op: 'describe' }] : [];
+      // Un "sí" a la pregunta abierta ya llega como su pedido explícito (el chat lo resuelve).
+      const productOps = intent.productOps ?? [];
       const chat = files.has(CATALOG_TS) && productOps.length > 0
-        ? await this.chatProducts(input, productOps, withEvidence, files.get('DESIGN.md') ?? '', attachments, signal, describeOffered)
+        ? await this.chatProducts(input, productOps, withEvidence, files.get('DESIGN.md') ?? '', attachments, signal)
         : null;
       const base = chat?.saved ? { ...withEvidence, products: chat.saved.value as NonNullable<typeof withEvidence.products> } : withEvidence;
       const { data: nextData, saved: factsSaved } = applyFacts(base, facts);

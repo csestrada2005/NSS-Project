@@ -38,14 +38,14 @@ function Host({ onSend = vi.fn(), initial = [], sitePending = [], onFill }: {
 describe('Datos del negocio en el chat', () => {
   afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
-  it('K3-1: cierre de la primera generación → los pendientes de HOY y "Llenar datos"', async () => {
+  it('K3-1: cierre de la primera generación → celebra y luego los pendientes de HOY, con "Agregar datos"', async () => {
     setForgeLang('es');
     const onFill = vi.fn();
     render(<Host onFill={onFill} sitePending={['phone', 'email']}
       initial={[{ role: 'user', content: 'Sitio para Pan de Casa' },
         { role: 'assistant', content: 'Proyecto generado.', pendingData: ['phone', 'whatsapp', 'email'] }]} />);
-    expect(screen.getByText('Además, tu sitio tiene 2 datos pendientes: teléfono y correo. Dámelos y los lleno.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Llenar datos' }));
+    expect(screen.getByText('Tu sitio está listo. Cuando quieras, agrega tus datos (teléfono y correo) para que tus clientes te encuentren y te contacten.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar datos' }));
     expect(onFill).toHaveBeenCalled();
   });
 
@@ -56,16 +56,16 @@ describe('Datos del negocio en el chat', () => {
       initial={[{ role: 'user', content: 'Sitio con pedidos en línea' },
         { role: 'assistant', content: `Proyecto generado.${ddlProposedMark([migration])}`, pendingData: ['phone'] }]} />);
     const apply = screen.getByRole('button', { name: /Aplicar/ });
-    const pending = screen.getByText(/tu sitio tiene 1 dato pendiente: teléfono/);
+    const pending = screen.getByText(/agrega tu teléfono/);
     expect(apply.compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getAllByText(/dato pendiente/)).toHaveLength(1);
+    expect(screen.getAllByText(/Tu sitio está listo/)).toHaveLength(1);
   });
 
   it('sin pendientes hoy (ya los llenó) → no hay tarjeta', () => {
     setForgeLang('es');
     render(<Host onFill={vi.fn()} sitePending={[]}
       initial={[{ role: 'user', content: 'x' }, { role: 'assistant', content: 'Proyecto generado.', pendingData: ['phone'] }]} />);
-    expect(screen.queryByRole('button', { name: 'Llenar datos' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Agregar datos' })).toBeNull();
   });
 
   it('guardado desde el chat (sólo datos) → la respuesta lo dice; sin botón Deshacer', () => {
@@ -85,5 +85,65 @@ describe('Datos del negocio en el chat', () => {
         { role: 'assistant', content: 'Listo. Cambié 1 archivo: Panes', filesModifiedCount: 1, siteSaved: saved as never }]} />);
     expect(screen.getByText('Guardé tu correo: hola@pandecasa.mx.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Deshacer' })).toBeNull();
+  });
+});
+
+// Una sola pregunta abierta por mensaje (2026-10-18, Samuel): guardada como offer
+// (no como texto), con botones; un "sí"/"no" corto la responde sin IA.
+describe('la pregunta abierta del mensaje', () => {
+  afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
+  const offer = { text: '¿Quieres que te escriba descripciones para tus productos?', action: 'Sí, escríbeme descripciones para mis productos', label: 'Sí, escríbelas' };
+  const withOffer: Message[] = [{ role: 'user', content: 'Landing para mi panadería' },
+    { role: 'assistant', content: 'Proyecto generado.', filesModifiedCount: 5, offer, pendingData: ['phone'] }];
+
+  async function type(text: string) {
+    await userEvent.type(screen.getByRole('textbox'), `${text}{Enter}`);
+  }
+
+  it('"si" con la pregunta abierta → manda SU pedido explícito', async () => {
+    setForgeLang('es');
+    const onSend = vi.fn(async () => ({ success: true, modifiedFiles: [] }));
+    render(<Host onSend={onSend} onFill={vi.fn()} sitePending={['phone']} initial={withOffer} />);
+    expect(screen.getByRole('button', { name: 'Sí, escríbelas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No, gracias' })).toBeInTheDocument();
+    await type('si');
+    expect(onSend).toHaveBeenCalled();
+    expect((onSend.mock.calls[0] as unknown[])[0]).toBe(offer.action);
+  });
+
+  it('"no" con la pregunta abierta → se cierra sin IA', async () => {
+    setForgeLang('es');
+    const onSend = vi.fn();
+    render(<Host onSend={onSend} initial={withOffer} />);
+    await type('no gracias');
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getAllByText('Va, lo dejamos así.').length).toBeGreaterThan(0);
+  });
+
+  it('botón "No, gracias" → se cierra sin IA', async () => {
+    setForgeLang('es');
+    const onSend = vi.fn();
+    render(<Host onSend={onSend} initial={withOffer} />);
+    await userEvent.click(screen.getByRole('button', { name: 'No, gracias' }));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getAllByText('Va, lo dejamos así.').length).toBeGreaterThan(0);
+  });
+
+  it('"sí" SIN pregunta abierta → "¿Sí a qué?", no se adivina', async () => {
+    setForgeLang('es');
+    const onSend = vi.fn();
+    render(<Host onSend={onSend} onFill={vi.fn()} sitePending={['phone']}
+      initial={[{ role: 'user', content: 'x' }, { role: 'assistant', content: 'Proyecto generado.', filesModifiedCount: 5, pendingData: ['phone'] }]} />);
+    await type('sí');
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/¿Sí a qué\?/).length).toBeGreaterThan(0);
+  });
+
+  it('"sí, y cambia el color" ya es un pedido → va normal', async () => {
+    setForgeLang('es');
+    const onSend = vi.fn(async () => ({ success: true, modifiedFiles: [] }));
+    render(<Host onSend={onSend} initial={withOffer} />);
+    await type('sí, y además cambia el color del menú');
+    expect((onSend.mock.calls[0] as unknown[])[0]).toBe('sí, y además cambia el color del menú');
   });
 });

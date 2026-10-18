@@ -98,3 +98,12 @@ test('"sí" justo después del ofrecimiento de descripciones = pedido explícito
   assert.deepEqual(verifyProductOps('sí', [{ op: 'describe' }], P, { describeOffered: true }).describe, P.map((p) => p.id));
   assert.equal(verifyProductOps('sí', [{ op: 'describe' }], P).describe, null);
 });
+
+test('respuesta corta a la pregunta abierta (2026-10-18): sí / no / pedido', async () => {
+  const { shortReply } = await import('../src/utils/catalogChat.js');
+  for (const t of ['si', 'Sí', '¡claro!', 'sí, por favor', 'ok', 'dale']) assert.equal(shortReply(t), 'yes', t);
+  for (const t of ['no', 'No, gracias', 'ahorita no', 'mejor no', 'nel']) assert.equal(shortReply(t), 'no', t);
+  for (const t of ['sí, y además cambia el color del menú', 'el teléfono es 222 123 4567', 'nosotros hacemos pan', '']) {
+    assert.equal(shortReply(t), null, t);
+  }
+});

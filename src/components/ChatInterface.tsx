@@ -33,6 +33,7 @@ import {
 } from './chat/ResultCards';
 import type { ChatPlanStep, Message } from './chat/types';
 import type { SavedFact } from '../utils/siteData.js';
+import { shortReply } from '../utils/catalogChat.js';
 import './chat/forgeChat.css';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow, tn as tnNow } from '@/i18n/forge/lang';
@@ -568,7 +569,26 @@ export function ChatInterface({
     setInput('');
     setAttachments([]);
     try { sessionStorage.removeItem('forge_chat_input'); } catch { /* ignore */ }
+    // Una sola pregunta abierta por mensaje (2026-10-18, Samuel): un "sí"/"no" corto
+    // responde ESA pregunta (guardada como offer, no como texto), sin IA. Un "sí" sin
+    // pregunta abierta no se adivina: "¿Sí a qué?".
+    const reply = chips.length === 0 ? shortReply(text) : null;
+    if (reply) {
+      const all = messagesRef.current;
+      const last = all[all.length - 1];
+      const open = last && last.role === 'assistant' ? last.offer : undefined;
+      if (reply === 'yes' && open) { sendToBuild(open.action); return; }
+      if (reply === 'no' && open) { answerLocally(text, tNow('chat.offerDeclined')); return; }
+      if (reply === 'yes') { answerLocally(text, tNow('chat.yesToWhat')); return; }
+    }
     sendMessage(text, chips);
+  };
+
+  /** Respuesta de Wyrd sin IA (decir que no a la pregunta, "¿Sí a qué?"). */
+  const answerLocally = (userText: string, answer: string) => {
+    appendMessage({ role: 'user', content: userText });
+    onPersistMessageRef.current?.('user', userText);
+    appendMessage({ role: 'assistant', content: answer, reply: true });
   };
 
   const handleAttach = async (files: FileList | null) => {
@@ -972,6 +992,7 @@ export function ChatInterface({
                 offer={lastAssistant.offer}
                 isLoading={isLoading}
                 onOffer={action => sendToBuild(action)}
+                onDecline={() => answerLocally(tNow('chat.offerDecline'), tNow('chat.offerDeclined'))}
                 text={stripDdlMarks(lastAssistant.content)}
                 filesCount={lastAssistant.filesModifiedCount ?? 0}
                 durationSeconds={lastAssistant.durationSeconds ?? 0}

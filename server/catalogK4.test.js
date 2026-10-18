@@ -147,7 +147,18 @@ test('lints: productos importados de otro lado, escritos en la sección o con su
   const rules = (code) => lintFiles(project(site({ products: cleanProducts([{ name: 'Concha de vainilla' }]) }),
     [['src/components/sections/ProductsSection.tsx', code]])).violations.map((v) => v.rule);
   assert.ok(rules(`import { exampleProducts } from '@/data/catalog.examples';\nexport const X = () => <section>{exampleProducts.length}</section>;`).includes('catalog-source'));
-  assert.ok(rules(`const panes = [{ name: 'A', description: 'x' }, { name: 'B', description: 'y' }];\nexport const X = () => <section>{panes.length}</section>;`).includes('catalog-source'));
+  assert.ok(rules(`const panes = [{ name: 'A', price: 35 }, { name: 'B', price: 40 }];\nexport const X = () => <section>{panes.length}</section>;`).includes('catalog-source'));
+  assert.ok(rules(`const panes = [{ name: 'A', photo: '/a.jpg' }, { name: 'B', photo: '/b.jpg' }];\nexport const X = () => <section>{panes.length}</section>;`).includes('catalog-source'));
+  // 2026-10-18 (check K4, pan-de-casa): los pasos del proceso (nombre + descripción) NO son catálogo.
+  const steps = `const steps = [
+  { number: '01', name: 'Fermentación lenta', description: 'La masa madre trabaja a su ritmo.' },
+  { number: '02', name: 'Horneado en piedra', description: 'El horno de piedra da la costra.' },
+  { number: '03', name: 'Corteza viva', description: 'Al salir del horno, el pan cruje.' },
+];
+export const X = () => <section>{steps.length}</section>;`;
+  assert.ok(!rules(steps).includes('catalog-source'));
+  // Una lista de pasos seguida de OTRA cosa con precio no se mezclan: cada arreglo se mide solo.
+  assert.ok(!rules(`${steps}\nconst cfg = [{ price: 1 }, { price: 2 }];`).includes('catalog-source'));
   assert.ok(rules(`export const X = () => <section><h3>Concha de vainilla</h3></section>;`).includes('product-literal'));
   assert.ok(rules(`export const X = () => <section><h3>Hogaza de la casa</h3></section>;`).includes('product-literal')); // de ejemplo
   // La prosa larga puede nombrar un pan; la sección correcta no dispara nada.

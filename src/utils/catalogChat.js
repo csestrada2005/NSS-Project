@@ -184,3 +184,19 @@ const AFFIRM_RE = /^(si|claro|dale|va|ok|okay|sale|por favor|porfa|yes|sure|plea
 export function isAffirmative(message) {
   return AFFIRM_RE.test(norm(message).replace(/^[¡!.,\s]+/, ''));
 }
+
+const NEGATIVE_RE = /^(no|nop|nel|no gracias|ahorita no|despues|luego|mejor no|no thanks|nope|not now|later)\b/;
+
+/**
+ * Una sola pregunta abierta por mensaje (2026-10-18, Samuel): un mensaje CORTO de
+ * sí o no se resuelve contra ella sin IA. Más de 4 palabras ("sí, y además cambia
+ * el color") ya es un pedido: va normal.
+ * @returns {'yes' | 'no' | null}
+ */
+export function shortReply(message) {
+  const m = norm(message).replace(/^[¡!.,\s]+|[!.,\s]+$/g, '');
+  if (!m || m.split(' ').length > 4) return null;
+  if (NEGATIVE_RE.test(m)) return 'no';
+  return isAffirmative(m) ? 'yes' : null;
+}
+

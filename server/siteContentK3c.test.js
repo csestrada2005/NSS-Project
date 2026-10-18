@@ -19,9 +19,9 @@ test('pedidos: las frases reales del check sin evidencia', () => {
 });
 
 test('cifras: cualquier "N horas" y "N %" (las del check)', () => {
-  assert.deepEqual(keys('Fermentada lentamente durante 18 horas para un sabor profundo.'), ['duration:18']);
+  assert.deepEqual(keys('Fermentada lentamente durante 18 horas para un sabor profundo.'), []);
   assert.deepEqual(keys('Elaborado con harina integral de centeno al 70%.'), ['percent:70']);
-  assert.deepEqual(keys('Pan con 20 % de descuento'), ['percent:20']);
+  assert.deepEqual(keys('Pan con 20 % de descuento').sort(), ['percent:20', 'promo']);
 });
 
 test('24 horas es servicio: sólo con "24 horas" dicho; "24 panes" no lo respalda', () => {
@@ -38,7 +38,18 @@ test('el prompt del check respalda lo que dice (entregas → pedidos, 20 años, 
     assert.deepEqual(unstatedClaims(t, stated), [], t);
   }
   assert.deepEqual(unstatedClaims('Desde 1998', stated).map((c) => c.key), ['years:1998']);
-  assert.deepEqual(unstatedClaims('Fermentación de 18 horas', stated).map((c) => c.key), ['duration:18']);
+  assert.deepEqual(unstatedClaims('Fermentación de 18 horas', stated), []);
+});
+
+test('nivel 1 recortado (2026-10-18): proceso libre; promociones y 24 horas siguen pidiendo evidencia', () => {
+  const stated = statedClaimKeys('Una landing para mi panadería en Puebla, pan de masa madre.');
+  for (const t of ['Fermentación lenta: mínimo doce horas', 'Horno de piedra a 250 °C', 'Reposa 36 horas en frío']) {
+    assert.deepEqual(unstatedClaims(t, stated), [], t);
+  }
+  assert.deepEqual(unstatedClaims('2x1 los martes', stated).map((c) => c.key), ['promo']);
+  assert.deepEqual(unstatedClaims('Envío gratis en compras grandes', stated).map((c) => c.key).sort(), ['delivery', 'promo']);
+  assert.deepEqual(unstatedClaims('Abierto 24 horas', stated).map((c) => c.key), ['allday']);
+  assert.deepEqual(unstatedClaims('2x1 los martes', statedClaimKeys('tenemos 2x1 los martes')), []);
 });
 
 test('huella: el diseño no la cambia; el texto sí', () => {

@@ -40,7 +40,8 @@ test('nivel 1: las afirmaciones del sitio de Pan de Casa sin evidencia', () => {
   assert.deepEqual(flagged('La forma más rápida de hacer tu pedido es por WhatsApp. Te respondemos en minutos y acordamos la entrega juntos.').sort(),
     ['delivery', 'orders', 'response'].sort());
   assert.deepEqual(flagged('— entrega local y pedidos especiales').sort(), ['delivery', 'orders']);
-  assert.deepEqual(flagged('Hogaza de masa madre con corteza crujiente. Fermentación larga de 18 horas.'), ['duration:18']);
+  // 2026-10-18 (Samuel): las horas de proceso son creativas, ya no son nivel 1.
+  assert.deepEqual(flagged('Hogaza de masa madre con corteza crujiente. Fermentación larga de 18 horas.'), []);
   assert.deepEqual(flagged('Hacer un pedido'), ['orders']);
 });
 

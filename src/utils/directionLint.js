@@ -703,15 +703,26 @@ function catalogSourceViolations(path, src) {
   if (!SECTION_CODE_RE.test(path)) return out;
   const imp = PRODUCT_IMPORT_RE.exec(src);
   if (imp) out.push({ index: imp.index, text: `products imported from "${imp[1]}" instead of useCatalog()` });
-  // Una lista de productos escrita en la sección (2+ objetos con nombre y descripción o precio).
+  // Una lista de productos escrita en la sección: 2+ objetos con nombre Y precio o foto
+  // (2026-10-18, Samuel). Nombre + descripción es una lista de pasos o valores, no un catálogo.
   for (const m of src.matchAll(/(?:const|let)\s+\w+\s*(?::[^=]+)?=\s*\[/g)) {
-    const body = src.slice(m.index, m.index + 3000);
-    // name/nombre, no title: una lista de pasos (título + descripción) no es un catálogo.
+    const body = arrayBody(src, m.index + m[0].length - 1);
     const names = (body.match(/\b(name|nombre)\s*:\s*['"`]/g) ?? []).length;
-    const details = (body.match(/\b(description|descripcion|price|precio)\s*:\s*['"`\d]/g) ?? []).length;
+    const details = (body.match(/\b(price|precio|photo|foto|image|imagen|img)\s*:\s*['"`\d{]/g) ?? []).length;
     if (names >= 2 && details >= 2) { out.push({ index: m.index, text: 'a product list written inside the section' }); break; }
   }
   return out;
+}
+
+/** El texto de un arreglo literal desde su "[" hasta el "]" que lo cierra (máx. 3000). */
+function arrayBody(src, open) {
+  let depth = 0;
+  const end = Math.min(src.length, open + 3000);
+  for (let i = open; i < end; i++) {
+    if (src[i] === '[') depth++;
+    else if (src[i] === ']' && --depth === 0) return src.slice(open, i + 1);
+  }
+  return src.slice(open, end);
 }
 
 /** Nombres de producto (del negocio o de ejemplo) escritos a mano en una sección. */

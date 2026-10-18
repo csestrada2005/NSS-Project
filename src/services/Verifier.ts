@@ -663,8 +663,7 @@ export class Verifier {
           const fixed = await this.fixBatch(batch, repaired, originalFiles, signal, designContext, blueprint);
           if (fixed) repaired = fixed;
         }
-        if (repaired !== current && (await this.tryCompile(repaired, signal)).success) current = repaired;
-        else if (repaired !== current) console.warn('[lint] la reparación no compiló: se conserva lo anterior');
+        current = await this.keepCompilingRepairs(current, repaired, signal);
       } catch (e) {
         if (isAbortError(e)) throw e;
         console.error('[lint] la reparación falló', e);
@@ -962,6 +961,31 @@ export class Verifier {
       }
     }
     return diff;
+  }
+
+  /**
+   * Juicio por archivo de la reparación del lint (2026-10-18, Samuel): un archivo
+   * que la IA rompió ya no tira las demás reparaciones pagadas. Primero todo junto
+   * (una compilación); si no compila, se suma archivo por archivo y se queda cada
+   * uno que compile con lo ya aceptado. Render dice cuál se descartó y por qué.
+   */
+  private static async keepCompilingRepairs(
+    current: Map<string, string>,
+    repaired: Map<string, string>,
+    signal?: AbortSignal,
+  ): Promise<Map<string, string>> {
+    const changed = [...repaired.keys()].filter((p) => repaired.get(p) !== current.get(p));
+    if (changed.length === 0) return current;
+    if ((await this.tryCompile(repaired, signal)).success) return repaired;
+    let accepted = current;
+    for (const path of changed) {
+      const candidate = new Map(accepted);
+      candidate.set(path, repaired.get(path)!);
+      const result = await this.tryCompile(candidate, signal);
+      if (result.success) accepted = candidate;
+      else console.warn(`[lint] la reparación de ${path} no compiló: se conserva lo anterior · ${(result.error ?? '').split('\n')[0].slice(0, 200)}`);
+    }
+    return accepted;
   }
 
   private static async tryCompile(

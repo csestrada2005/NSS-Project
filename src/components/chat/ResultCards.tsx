@@ -61,12 +61,15 @@ export function ResumenCard({
   offer,
   isLoading = false,
   onOffer,
+  onDecline,
 }: StepsProps & {
   text?: string; filesCount: number; durationSeconds: number; onOpenHistory: () => void;
-  /** Pregunta del final (candado de infraestructura): la decisión es del usuario. */
+  /** La ÚNICA pregunta abierta del mensaje (base retenida, sugerencia, descripciones): la decide el usuario. */
   offer?: { text: string; action: string; label: string };
   isLoading?: boolean;
   onOffer?: (action: string) => void;
+  /** "No, gracias": la pregunta se cierra sin IA. */
+  onDecline?: () => void;
 }) {
   const { t, tn } = useForgeLang();
   const [offerSent, setOfferSent] = useState(false);
@@ -95,6 +98,12 @@ export function ResumenCard({
             >
               {offer.label}
             </button>
+            {onDecline && (
+              <button type="button" className="fc-accion-btn" disabled={isLoading || offerSent}
+                onClick={() => { setOfferSent(true); onDecline(); }}>
+                {t('chat.offerDecline')}
+              </button>
+            )}
           </div>
         </>
       )}

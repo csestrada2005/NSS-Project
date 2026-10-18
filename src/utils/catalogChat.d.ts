@@ -20,3 +20,4 @@ export function applyProductOps(products: CatalogProduct[], ops: ProductOp[]): {
 export function productsOnly(verified: VerifiedProductOps, intentFactsOnly: boolean | undefined): boolean;
 export function productsOnlyMessage(message: string): boolean;
 export function isAffirmative(message: string): boolean;
+export function shortReply(message: string): 'yes' | 'no' | null;

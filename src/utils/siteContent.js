@@ -6,8 +6,11 @@
  * nadie nombró. La pregunta no es "¿lo dijo el usuario?" sino "¿puede dañar a
  * alguien si es falso?". Dos niveles:
  *
- *  - NIVEL 1 (nunca sin evidencia): servicios, salud/dieta/regulación, cifras,
- *    precios y garantías. Lista corta de FRASES (no verbos sueltos: "entregamos
+ *  - NIVEL 1 (nunca sin evidencia; recortado 2026-10-18, Samuel): servicios que el
+ *    cliente solicita (entrega, envíos, reservas, citas, 24 horas), dinero (precios,
+ *    promociones, formas de pago, garantías), salud/regulación y prueba social (años,
+ *    clientes, premios). Lo demás —proceso, historia, tono— lo escribe la IA libre.
+ *    Lista corta de FRASES (no verbos sueltos: "entregamos
  *    con cariño" es tono). La evidencia son claves sacadas de lo que el usuario
  *    escribió, guardadas en site.json (`stated`) — nunca su texto.
  *  - NIVEL 2 (borrador marcado): catálogo de productos e historia. La IA los
@@ -83,6 +86,10 @@ export const CLAIMS = [
     said: /respond|contest|reply|minutos|minutes/ },
   { key: 'allday', kind: 'service', label: { es: '24 horas', en: '24 hours' },
     claim: /\b(24\/7|24 horas|abierto todo el dia|open 24)/, said: /\b24\s*(horas|hrs|h\b|hours|\/\s*7)|todo el dia|all day|around the clock/ },
+  // Dinero (2026-10-18): promociones y envío gratis.
+  { key: 'promo', kind: 'price', label: { es: 'promociones', en: 'promotions' },
+    claim: /\b(2x1|3x2|promocion(es)?|descuentos?|envio gratis|gratis|free shipping|discounts?|promotions?|on sale)\b/,
+    said: /2x1|3x2|promo|descuento|gratis|free|discount|sale/ },
   { key: 'payment-methods', kind: 'price', label: { es: 'formas de pago', en: 'payment methods' },
     claim: /\b(aceptamos (tarjeta|transferencia|efectivo|pagos)|pago con tarjeta|we accept (cards|cash|card))/,
     said: /tarjeta|transferencia|efectivo|card|cash/ },
@@ -118,9 +125,7 @@ const NUMBER_CLAIMS = [
     re: /\b(?:mas de |over |more than )?(\d{1,3})\s+(?:anos|years)\b|\b(?:desde|since)\s+((?:19|20)\d\d)\b/g },
   { kind: 'count', label: { es: 'clientes', en: 'customers' },
     re: /\+?\s?(\d[\d,.]*)\s*(?:clientes|clients|customers|familias|families|pedidos entregados|orders delivered)\b/g },
-  // Cualquier "N horas" (24 horas tiene su propia regla: servicio de 24 horas).
-  { kind: 'duration', label: { es: 'horas', en: 'hours' },
-    re: /\b(?!24\b)(\d{1,3})\s*(?:horas|hours|hrs)\b|\b(?!24\b)(\d{1,3})[- ]hour\b/g },
+  // "N horas" de proceso salió del nivel 1 (2026-10-18, Samuel): es creativo. Sólo queda "abierto 24 horas" (servicio).
   { kind: 'percent', label: { es: 'porcentajes', en: 'percentages' },
     re: /\b(\d{1,3})\s?%/g },
   { kind: 'price', label: { es: 'precios', en: 'prices' },
