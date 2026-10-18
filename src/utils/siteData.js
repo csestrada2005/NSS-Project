@@ -14,7 +14,8 @@
  */
 
 import { unstatedClaims, visibleTexts } from './siteContent.js';
-import { CATALOG_TS, CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS, renderCatalogTs, cleanProducts, currencyFor, productsWithoutPhoto } from './catalog.js';
+import { CATALOG_TS, CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS, renderCatalogTs, cleanProducts, cleanShipping, parsePrice, currencyFor, productsWithoutPhoto } from './catalog.js';
+import { CART_TSX_PATH, CHECKOUT_PATH, CART_TSX, CHECKOUT_TS } from './cart.js';
 
 export const SITE_JSON = 'src/data/site.json';
 export const SITE_TS = 'src/data/site.ts';
@@ -25,7 +26,7 @@ export const BLOCK_FIELDS = ['phone', 'whatsapp', 'email', 'address', 'city', 'm
 
 /** Archivos que la IA no escribe (el plan los descarta; se regeneran). */
 // K4: catalog.ts también es de Wyrd (la IA no lo escribe); catalog.examples.ts sí lo escribe la IA.
-export const SITE_DATA_FILES = [SITE_JSON, SITE_TS, SITE_FACT, CATALOG_TS];
+export const SITE_DATA_FILES = [SITE_JSON, SITE_TS, SITE_FACT, CATALOG_TS, CART_TSX_PATH, CHECKOUT_PATH];
 
 export const SOCIAL_NETWORKS = ['instagram', 'facebook', 'tiktok', 'x', 'linkedin', 'youtube'];
 /** Lo que todo negocio tiene: si falta, pendiente (placeholder + aviso). */
@@ -556,6 +557,11 @@ export function withSiteData(modified, original) {
     want.set(CATALOG_TS, renderCatalogTs(data));
     // catalog.ts importa los ejemplos: si nadie los escribió, el archivo nace vacío.
     if (!out.has(CATALOG_EXAMPLES) && !original.has(CATALOG_EXAMPLES)) out.set(CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS);
+    // K5: el carrito por WhatsApp (sólo si el negocio dijo que sí).
+    if (data.cart === 'yes') {
+      want.set(CART_TSX_PATH, CART_TSX);
+      want.set(CHECKOUT_PATH, CHECKOUT_TS);
+    }
   }
   for (const [path, content] of want) {
     const touched = out.has(path) ? out.get(path) : undefined;
@@ -576,6 +582,7 @@ export function siteDataFiles(data, opts = {}) {
     [CATALOG_TS, renderCatalogTs(data)],
     // Sólo en un proyecto nuevo: después, los ejemplos son de la IA.
     ...(opts.withExamples ? [[CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS]] : []),
+    ...(data.cart === 'yes' ? [[CART_TSX_PATH, CART_TSX], [CHECKOUT_PATH, CHECKOUT_TS]] : []),
   ]);
 }
 
@@ -634,6 +641,9 @@ export function cleanSiteData(data) {
     notApplicable: [...new Set((data.notApplicable ?? []).filter((f) => NOT_APPLICABLE_FIELDS.includes(f)))],
     // K4: los productos del negocio (formulario o chat con candado).
     ...(Array.isArray(data.products) ? { products: cleanProducts(data.products) } : {}),
+    // K5: envío (formulario o chat) y la respuesta a la pregunta del carrito.
+    ...(cleanShipping(data.shipping) ? { shipping: cleanShipping(data.shipping) } : {}),
+    ...(data.cart === 'offered' || data.cart === 'yes' ? { cart: data.cart } : {}),
     // K3b: no son del formulario; se conservan tal cual.
     ...(data.stated ? { stated: data.stated } : {}),
     ...(data.confirmed ? { confirmed: data.confirmed } : {}),
@@ -731,7 +741,35 @@ export function verifiedChatFacts(message, raw, current = null) {
     const value = current?.[source];
     if (value && !facts.some((x) => x.field === target)) facts.push({ field: target, value, copiedFrom: source });
   }
+  const shipping = shippingStated(message, f.shipping);
+  if (shipping) facts.push({ field: 'shipping', value: shipping });
   return facts;
+}
+
+/** Un monto dicho en el mensaje: sus dígitos tienen que estar tal cual. */
+function amountSaid(message, raw) {
+  const n = parsePrice(raw);
+  if (n === null) return null;
+  const digits = String(raw).replace(/[^\d]/g, '');
+  return (digits && String(message ?? '').replace(/[^\d]/g, ' ').split(/\s+/).includes(digits)) || String(message ?? '').includes(String(raw).trim())
+    ? n : null;
+}
+
+/**
+ * K5: el envío que propone el clasificador ({ cost?, free_from?, confirm? }),
+ * sólo con lo que el mensaje dice: montos tal cual, "gratis" escrito, "se
+ * confirma/acuerda/cotiza" escrito. null si el mensaje no lo respalda.
+ */
+export function shippingStated(message, raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const m = norm(message);
+  if (!/envio|entrega|domicilio|shipping|delivery/.test(m)) return null;
+  const free = /gratis|sin costo|free/.test(m);
+  const cost = raw.cost === 0 || raw.cost === '0' ? (free ? 0 : null) : amountSaid(message, raw.cost);
+  const freeFrom = free ? amountSaid(message, raw.free_from) : null;
+  const confirm = raw.confirm === true && /confirm|acuerd|cotiz|depende|varia|to be confirmed|depends/.test(m);
+  if (cost === null && freeFrom === null && !confirm) return null;
+  return { cost, freeFrom };
 }
 
 /** Copias respaldadas por el mensaje cuyo dato de origen aún no está guardado ("aún no tengo tu teléfono"). */
@@ -909,7 +947,7 @@ export function exampleValuesIn(files) {
   return [...found.values()];
 }
 
-const CLAIM_SCAN_SKIP_RE = /^src\/(kits\/|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
+const CLAIM_SCAN_SKIP_RE = /^src\/(kits\/|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|components\/Cart\.tsx$|data\/checkout\.ts$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
 
 /** Afirmaciones de nivel 1 sin evidencia que siguen en el sitio (frases, sin repetir). */
 export function publishedClaims(files, data) {

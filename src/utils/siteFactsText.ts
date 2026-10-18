@@ -5,7 +5,7 @@
  */
 import { t, getForgeLang } from '../i18n/forge/lang';
 import type { ForgeKey } from '../i18n/forge/en';
-import type { SavedFact, SiteHours } from './siteData.js';
+import type { SavedFact, SiteHours, Shipping } from './siteData.js';
 
 export function joinList(items: string[]): string {
   if (items.length <= 1) return items.join('');
@@ -27,8 +27,20 @@ function formatHours(rows: SiteHours[]): string {
   }).join('; ');
 }
 
+// shortcut: el monto va con "$" (la moneda del país no llega aquí); cambiar si hay negocios fuera de zonas con $.
+const amount = (n: number) => `$${n}`;
+
+/** K5: "$40, gratis desde $300" / "gratis" / "se confirma por WhatsApp". */
+function formatShipping(s: Shipping): string {
+  const parts: string[] = [];
+  if (s.cost !== null) parts.push(s.cost === 0 ? t('facts.shippingFree') : t('facts.shippingCost', { cost: amount(s.cost) }));
+  if (s.freeFrom !== null) parts.push(t('facts.shippingFreeFrom', { amount: amount(s.freeFrom) }));
+  return parts.length > 0 ? parts.join(', ') : t('facts.shippingConfirm');
+}
+
 function formatValue(value: SavedFact['value'] | null): string {
   if (Array.isArray(value)) return formatHours(value as SiteHours[]);
+  if (value && typeof value === 'object') return formatShipping(value as Shipping);
   return String(value ?? '');
 }
 

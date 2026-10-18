@@ -89,6 +89,20 @@ export const INFRA_CUES = {
 };
 
 /**
+ * K5 (2026-10-18): el carrito por WhatsApp no tiene base ni cobro. Una cita que
+ * habla de WhatsApp y cuya única pista es "carrito" / "pedido(s)" / "recibir" /
+ * "enviar" no pide datos ni pagos ("Sí, agrega el carrito para recibir pedidos
+ * por WhatsApp"). Con otra pista de verdad ("pagar con tarjeta", "guardar los
+ * pedidos") sí cuenta.
+ */
+function whatsappOnly(kind, quote) {
+  const q = norm(quote);
+  if ((kind !== 'data' && kind !== 'payments') || !/whats\s?app|wasap|guasap/.test(q)) return false;
+  const rest = q.replace(/carritos?|\bcart\b|pedidos?|ordenes|recib\w*|envi\w*|mand\w*|mensajes?|compr\w*/g, ' ');
+  return !INFRA_CUES[kind].test(rest);
+}
+
+/**
  * Qué infraestructura queda permitida.
  * @param {{ claims?: {kind:string, quote:string}[], request: string, files?: Map<string,string> }} input
  * @returns {{ allowed: Set<string>, quoted: {kind:string,quote:string}[], rejected: {kind:string,quote:string}[], existing: Set<string> }}
@@ -104,6 +118,8 @@ export function allowedInfra({ claims, request, files }) {
       rejected.push({ kind: c.kind, quote: String(c.quote ?? ''), reason: 'not-in-request' });
     } else if (!INFRA_CUES[c.kind].test(norm(c.quote))) {
       rejected.push({ kind: c.kind, quote: String(c.quote), reason: 'no-cue' });
+    } else if (whatsappOnly(c.kind, c.quote)) {
+      rejected.push({ kind: c.kind, quote: String(c.quote), reason: 'whatsapp' });
     } else {
       allowed.add(c.kind);
       quoted.push({ kind: c.kind, quote: String(c.quote) });

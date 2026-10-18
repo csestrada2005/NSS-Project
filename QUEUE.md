@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `cd970f4` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, K5 encima de `0996bfe`). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 - Herramientas del agente (2026-10-18): CodeGraph indexado (`.codegraph/`, local, no se sube), MCP de Caveman registrado,
   plugin Ponytail instalado (scope user). `scripts/setup-agent-tools.sh` reinstala ambos en máquinas nuevas. Mapa de Ponytail
@@ -168,10 +168,44 @@ siempre que se pueda.
   final actúa con base en ellas). Mundos: M1 cierre + pregunta con 2 botones; M2 "si" → descripciones; M3 "No,
   gracias" → sin IA; M4 2º "si" → "¿Sí a qué?"; M5 lint ≠ 0/N por un archivo; M6 sin catalog-source en proceso.
   Pendiente conocido: una pregunta escrita por la IA dentro de una respuesta de chat normal no la ve la regla.
-- **K5 — requisito de Samuel (2026-10-18):** el carrito de WhatsApp NO se activa sólo por tener productos con precio +
-  WhatsApp. Es la pregunta única (con botones) al final de la generación: "¿Tus clientes te hacen pedidos por WhatsApp?
-  Puedo agregar un carrito que te los mande armados [Sí, agrégalo] [No]". El "sí" es la evidencia que desbloquea
-  "pedidos" (nivel 1) en el texto del sitio. Usa el mismo `offer` de la regla de una sola pregunta.
+- **K4 + "chat sin botones" (`1ac97cc`) — CHECADO por Samuel (2026-10-18): todo bien** (M1–M6 incluidos). Sólo lo de
+  base de datos lleva botón; las demás preguntas van en el texto y un "sí" escrito las contesta.
+- **K5 — en main, ESPERA CHECK MANUAL (2026-10-18). Carrito de pedidos por WhatsApp, SIN base de datos** (diseño de
+  Samuel: 1-A, orden base → carrito → descripciones; variantes y envío en site.json; pedidos guardados y cobro en línea
+  = módulo de tienda, NO K5). Pregunta en el texto (sin botón) al final de una generación con cambios, UNA vez por
+  proyecto (`site.json.cart: 'offered'`), sólo con algún producto real con precio: "¿Tus clientes te hacen pedidos por
+  WhatsApp? Puedo agregar un carrito…". "sí" → `cart: 'yes'` + evidencia `orders` (nivel 1) y una generación que SÓLO
+  pone `<AddToCart product={p} />` en cada tarjeta (cobra como un mensaje). Wyrd escribe `src/components/Cart.tsx`
+  (botón + selector de variante + bolsita que se monta sola; guarda ids, precios siempre del catálogo) y
+  `src/data/checkout.ts` = el DESTINO (hoy arma el mensaje a wa.me; con el módulo cambia sólo este archivo a "Pagar").
+  Los dos son de Wyrd (pasos del plan descartados, la IA no los pisa, el lint no los lee). Sin WhatsApp: vista previa
+  con botón punteado + aviso; publicado, el carrito no aparece. Candado de infra: cita con WhatsApp cuya única pista es
+  carrito/pedido/recibir/enviar → `[Infra] … es por WhatsApp: sin base ni cobro`. Variantes (`products[].variants`,
+  precio opcional) y envío (`shipping: {cost, freeFrom}`; los dos null = "se confirma") desde el formulario o el chat
+  con candado (montos tal cual, "gratis"/"se confirma" escritos). Pruebas: server/cartK5.test.js (TypeScript estricto
+  y compilador del preview sobre site.ts/catalog.ts reales).
+  Pendientes conocidos: si sale la pregunta del carrito, la de descripciones de ese mismo mensaje no sale; variantes y
+  envío dichos en el PRIMER pedido no se guardan (sólo chat después o formulario); el monto del envío en la respuesta
+  del chat va con "$" fijo.
+  **Mundos pre-registrados (proyecto NUEVO de Pan de Casa, consola abierta, Ctrl+F5 y `index-*.js` nuevo):**
+  K5-1 primer pedido con precios ("conchas a $15, pan de caja a $45") → la respuesta final termina con la pregunta del
+  carrito, sin botón; consola `[Carrito] pregunta hecha`. Sin precios → no hay pregunta (no es fallo). Si sale otra
+  pregunta de base de datos → el carrito espera (no es fallo). K5-2 "no" → respuesta sin IA; la siguiente generación NO
+  vuelve a preguntar. K5-3 (en un 2.º proyecto: el de K5-2 ya no pregunta) "sí" → genera;
+  consola `[Carrito] pedido por WhatsApp: Wyrd instala…`; cada tarjeta con "Agregar"; al agregar aparece la bolsita
+  (abajo a la derecha, encima del botón de WhatsApp) con total; SIN migración, SIN "¿La creo?". K5-4 sin WhatsApp: en
+  la bolsita, botón "Enviar pedido por WhatsApp" punteado + "Falta tu WhatsApp (y tu país)…". Con WhatsApp y país: el
+  botón abre wa.me con "Hola, quiero hacer este pedido: • 2 × Concha — $30 … Total: $…" (en la vista previa el
+  navegador puede bloquear la ventana: entonces medir en el sitio publicado, no es fallo). K5-5 chat "la concha tiene
+  sabor vainilla y chocolate" → "Guardé … cambié Concha" y la tarjeta muestra el selector. K5-6 chat "el envío cuesta
+  $40, gratis desde $300" → "Guardé tu envío: $40, gratis desde $300"; la bolsita suma $40 abajo de $300 y dice Gratis
+  desde $300. (K5-5/K5-6 pueden generar si el clasificador no los ve como sólo datos: cuesta, no es STOP.) K5-7
+  formulario: "Agregar tamaño o sabor" por producto y bloque Envío; guardar cambia la vista previa sin IA. K5-8
+  Publicar: ningún aviso de "Envío"/"Gratis"/"pedidos" que venga del carrito; publicado sin WhatsApp → ni "Agregar" ni
+  bolsita. K5-9 tras el "sí", una línea tipo "Haz tu pedido por WhatsApp" en el sitio NO la quita el lint.
+  **STOP:** se crea base o función, o sale "¿La creo?" tras el "sí"; la IA escribe su propio carrito o edita
+  Cart.tsx/checkout.ts; tarjetas sin "Agregar"; la pregunta se repite tras un "no"; precio del mensaje distinto al del
+  catálogo; la página se cae al agregar.
 - **Bloque D — en main, ESPERA CHECK (2026-10-18):** la copia de medición guarda el aviso de error (antes lo tragaba);
   hallazgo grave `page-crash` (boundary o #root vacío) con error + cadena de componentes → archivo del sitio → reparación
   con instrucción propia. Probado en Chrome. Pendiente del bloque A–F: B, C, F, E (orden de Samuel: … → K5).
@@ -183,7 +217,7 @@ siempre que se pueda.
   catalog-source y product-literal. Formulario "Productos" (sin IA). Chat con candado: agregar/editar/quitar/
   reordenar/foto adjunta/categoría, ambiguo → pregunta, Deshacer; "escríbeme descripciones" → IA por pedido explícito,
   nivel 1 aplica. Sólo proyectos nuevos (sin migración). Decisiones de Samuel: 1er pedido → ejemplos; foto ilustrativa
-  la elige Wyrd. Siguiente: K5 (carrito de WhatsApp) → inventario de paneles en nebu-referencias + verificar Mercado
+  la elige Wyrd. Siguiente: K5 (carrito de WhatsApp, en main) → inventario de paneles en nebu-referencias + verificar Mercado
   Pago/Stripe (checkout, webhooks verificados, idempotencia) → diseño del módulo de tienda (versionado como kits,
   activado por el candado de infraestructura, productos pasan a la base con una sola fuente; retira las recetas de tienda).
 - **Hecho y en main (2026-10-16/17, check Pan de Casa 40f9bd3d):** flecha de scroll detectada por construcción (H1 ✓),

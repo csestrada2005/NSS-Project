@@ -47,7 +47,8 @@ const DOWN_POLYLINES = /points=["'{`]*\s*(19 12 12 19 5 12|6 9 12 15 18 9|7 13 1
 const DOWN_PATHS = /\bd=["'{`]*\s*(m6 9 6 6 6-6|M12 5v14m7-7-7 7-7-7|m7 6 5 5 5-5)/i;
 const SCROLL_WORD_RE = /\b(scroll|desliza|deslizar|despl[aá]zate|scroll down)\b/i;
 // main.tsx: la pantalla de error de la plantilla de Wyrd, no código del sitio.
-const SKIP_RE = /^src\/(kits\/|theme\.css$|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
+// K5: Cart.tsx y checkout.ts son de Wyrd (como SiteFact.tsx): su texto ("Envío", "Gratis") no es una afirmación de la IA.
+const SKIP_RE = /^src\/(kits\/|theme\.css$|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|components\/Cart\.tsx$|data\/checkout\.ts$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
 const BRAND_ART_RE = /(logo|icon|brand|favicon)/i;
 const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
 const PALETTE_RE = new RegExp(`^(bg|text|border|from|to|via|ring|fill|stroke|outline|divide|placeholder|decoration|accent|caret|shadow)-(${PALETTE})-(50|[1-9]00|950)(\\/\\d+)?$`);

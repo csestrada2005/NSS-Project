@@ -26,7 +26,15 @@ export interface SiteData extends StatedFacts {
   content?: Partial<Record<'testimonials' | 'team' | 'faq' | 'catalog', boolean>>;
   /** K4: productos del negocio (los escribe sólo Wyrd). */
   products?: CatalogProduct[];
+  /** K5: envío que definió el negocio (sin campo = no dijo nada). */
+  shipping?: Shipping | null;
+  /** K5: carrito de pedidos por WhatsApp — 'offered' ya se preguntó, 'yes' instalado. */
+  cart?: 'offered' | 'yes';
 }
+
+export interface ProductVariant { name: string; price: number | null }
+/** cost fijo (0 = gratis), freeFrom = gratis desde ese monto; los dos null = se confirma. */
+export interface Shipping { cost: number | null; freeFrom: number | null }
 
 export interface CatalogProduct {
   id: string;
@@ -38,6 +46,8 @@ export interface CatalogProduct {
   photo: string | null;
   /** Foto ilustrativa del grupo aprobado mientras no hay foto propia. */
   illustration?: { src: string; alt: string };
+  /** K5: tamaños o sabores. */
+  variants?: ProductVariant[];
 }
 
 export const SITE_JSON: string;
@@ -76,12 +86,12 @@ export function siteDataFiles(data: SiteData, opts?: { withExamples?: boolean })
 // K3 (2026-10-17)
 export type ChatFactKey = 'phone' | 'whatsapp' | 'email' | 'street' | 'city' | 'country' | 'hours'
   | 'instagram' | 'facebook' | 'tiktok' | 'x' | 'linkedin' | 'youtube';
-export interface ChatFact { field: ChatFactKey; value: string | SiteHours[]; copiedFrom?: 'phone' | 'whatsapp' }
+export interface ChatFact { field: ChatFactKey | 'shipping'; value: string | SiteHours[] | Shipping; copiedFrom?: 'phone' | 'whatsapp' }
 export interface SavedFact {
-  field: ChatFactKey | 'products';
-  value: string | SiteHours[] | CatalogProduct[];
+  field: ChatFactKey | 'products' | 'shipping';
+  value: string | SiteHours[] | CatalogProduct[] | Shipping;
   copiedFrom?: 'phone' | 'whatsapp';
-  previous: string | SiteHours[] | CatalogProduct[] | null;
+  previous: string | SiteHours[] | CatalogProduct[] | Shipping | null;
   wasNotApplicable: boolean;
   /** K4b: lo que cambió en los productos, ya redactado ("agregué Concha y Hogaza"). */
   summary?: string;
@@ -105,6 +115,7 @@ export function validateFact(kind: 'phone' | 'email' | 'social', value: string |
 export function cleanSiteData(data: SiteData): SiteData;
 export function siteDataChanges(before: SiteData | null, after: SiteData): { filled: string[]; notApplicable: string[] };
 export function verifiedChatFacts(message: string, raw: unknown, current?: SiteData | null): ChatFact[];
+export function shippingStated(message: string, raw: unknown): Shipping | null;
 export function missingCopySources(message: string, raw: unknown, current: SiteData | null): string[];
 export function whatsappNumber(raw: string | null | undefined, country: string | null | undefined): string | null;
 export function applyFacts(data: SiteData, facts: ChatFact[]): { data: SiteData; saved: SavedFact[] };

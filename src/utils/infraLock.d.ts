@@ -12,7 +12,7 @@ export function allowedInfra(input: {
 }): {
   allowed: Set<string>;
   quoted: { kind: string; quote: string }[];
-  rejected: { kind: string; quote: string; reason: 'not-in-request' | 'no-cue' }[];
+  rejected: { kind: string; quote: string; reason: 'not-in-request' | 'no-cue' | 'whatsapp' }[];
   existing: Set<string>;
 };
 export function filterPatterns(ids: string[], allowed: Set<string>): { kept: string[]; removed: { id: string; kind: string }[] };

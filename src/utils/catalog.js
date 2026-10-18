@@ -40,6 +40,26 @@ export function parsePrice(v) {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
 }
 
+/** K5: tamaños o sabores de un producto ("Chocolate", "Grande" con su precio si cambia). */
+export function cleanVariants(list) {
+  const out = [];
+  for (const v of Array.isArray(list) ? list : []) {
+    const name = text(v?.name, 40);
+    if (!name || out.some((o) => norm(o.name) === norm(name))) continue;
+    out.push({ name, price: parsePrice(v.price) });
+  }
+  return out.slice(0, 12);
+}
+
+/**
+ * K5: el envío que define el negocio. `cost` fijo (0 = gratis), `freeFrom` = gratis
+ * desde ese monto; los dos null = "se confirma". Sin objeto = el negocio no dijo nada.
+ */
+export function cleanShipping(s) {
+  if (!s || typeof s !== 'object') return null;
+  return { cost: parsePrice(s.cost), freeFrom: parsePrice(s.freeFrom) };
+}
+
 /** Productos limpios (los del formulario o del chat): nombre obligatorio; ids únicos y estables. */
 export function cleanProducts(list) {
   const out = [];
@@ -51,6 +71,7 @@ export function cleanProducts(list) {
     while (ids.has(id)) id = `${id}-${ids.size + 1}`;
     ids.add(id);
     const ill = p.illustration && url(p.illustration.src) ? { src: url(p.illustration.src), alt: text(p.illustration.alt, 160) ?? name } : null;
+    const variants = cleanVariants(p.variants);
     out.push({
       id,
       name,
@@ -59,6 +80,7 @@ export function cleanProducts(list) {
       category: text(p.category, 40),
       photo: url(p.photo),
       ...(ill && !url(p.photo) ? { illustration: ill } : {}),
+      ...(variants.length > 0 ? { variants } : {}),
     });
   }
   return out;
@@ -162,7 +184,8 @@ export function renderCatalogTs(data) {
   const rows = products.map((p) => {
     const photo = p.photo ? { src: p.photo, alt: p.name } : p.illustration ?? null;
     return `  { id: ${lit(p.id)}, name: ${lit(p.name)}, description: ${lit(p.description)}, price: ${lit(p.price)}, category: ${lit(p.category)}, ` +
-      `photo: ${lit(photo?.src ?? null)}, photoAlt: ${lit(photo?.alt ?? p.name)}, illustrative: ${!p.photo && !!photo}, example: false },`;
+      `photo: ${lit(photo?.src ?? null)}, photoAlt: ${lit(photo?.alt ?? p.name)}, illustrative: ${!p.photo && !!photo}, example: false, ` +
+      `variants: ${JSON.stringify(p.variants ?? [])} },`;
   });
   return [
     '// GENERADO POR WYRD desde src/data/site.json — no se edita a mano ni con IA.',
@@ -185,6 +208,8 @@ export function renderCatalogTs(data) {
     '  illustrative: boolean;',
     '  /** Producto de ejemplo (el negocio aún no dio los suyos). */',
     '  example: boolean;',
+    '  /** Tamaños o sabores; `price` null = el del producto. */',
+    '  variants: { name: string; price: number | null }[];',
     '}',
     '',
     `const REAL: Product[] = ${rows.length ? `[\n${rows.join('\n')}\n]` : '[]'};`,
@@ -201,8 +226,22 @@ export function renderCatalogTs(data) {
     'const EXAMPLES: Product[] = exampleProducts.slice(0, 4).map((p, i) => ({',
     "  id: 'ejemplo-' + (i + 1), name: p.name, description: p.description ?? null, price: null,",
     "  category: p.category ?? null, photo: typeof p.photo === 'string' ? p.photo : null, photoAlt: p.photoAlt ?? p.name,",
-    '  illustrative: !!p.photo, example: true,',
+    '  illustrative: !!p.photo, example: true, variants: [],',
     '}));',
+    '',
+    '/** El envío que definió el negocio (null = no dijo nada; cost y freeFrom null = se confirma). */',
+    `export const SHIPPING: { cost: number | null; freeFrom: number | null } | null = ${cleanShipping(data?.shipping) ? JSON.stringify(cleanShipping(data.shipping)) : 'null'};`,
+    '',
+    '/** Un producto del negocio por su id (el carrito guarda ids, nunca precios). */',
+    'export function productById(id: string): Product | undefined {',
+    '  return REAL.find((p) => p.id === id);',
+    '}',
+    '',
+    '/** Precio de un producto con la variante elegida (la variante sin precio usa el del producto). */',
+    'export function unitPrice(p: Product, variant: string | null): number | null {',
+    '  const v = variant ? p.variants.find((x) => x.name === variant) : undefined;',
+    '  return v && v.price !== null ? v.price : p.price;',
+    '}',
     '',
     '/** De dónde salen los productos que se ven: los del negocio o los de ejemplo. */',
     "export const catalogSource: 'site' | 'examples' = REAL.length > 0 ? 'site' : 'examples';",

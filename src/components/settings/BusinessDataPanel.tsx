@@ -68,8 +68,18 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
   const hasCatalog = !!files?.has(CATALOG_TS);
   const [productRows, setProductRows] = useState<ProductRow[]>(() => rowsFromProducts(stored?.products));
   // Al guardar, Wyrd asigna las fotos ilustrativas: las filas se vuelven a leer de lo guardado.
+  // K5: envío (lo usa el carrito). Texto tal cual lo escribe el dueño; site.json lo convierte.
+  const shipFrom = (d: SiteData | null | undefined) => ({
+    cost: d?.shipping?.cost == null ? '' : String(d.shipping.cost),
+    freeFrom: d?.shipping?.freeFrom == null ? '' : String(d.shipping.freeFrom),
+    confirm: !!d?.shipping && d.shipping.cost === null && d.shipping.freeFrom === null,
+  });
+  const [ship, setShip] = useState(() => shipFrom(stored));
   useEffect(() => {
-    if (!dirty) setProductRows(rowsFromProducts(stored?.products));
+    if (!dirty) {
+      setProductRows(rowsFromProducts(stored?.products));
+      setShip(shipFrom(stored));
+    }
   }, [stored, dirty]);
 
   useEffect(() => {
@@ -109,6 +119,8 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
     whatsapp: sameAsPhone ? draft.phone : draft.whatsapp,
     hours: editedHours ?? draft.hours,
     ...(hasCatalog ? { products: productsFromRows(productRows) } : {}),
+    shipping: ship.cost.trim() || ship.freeFrom.trim() || ship.confirm
+      ? { cost: ship.cost.trim() || null, freeFrom: ship.freeFrom.trim() || null } : null,
   } as SiteData);
   const composed = compose();
   const pendingList = pendingFields(composed);
@@ -335,6 +347,25 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
             onUploaded={(asset) => setImages((prev) => [asset, ...prev])}
             onError={(m) => setMessage(t('assets.uploadFailed', { message: m }))}
           />
+          <div data-section="shipping" className="mt-4 pt-4 border-t border-border space-y-2">
+            <p className="text-sm font-semibold text-foreground">{t('business.shipping')}</p>
+            <p className="text-xs text-muted-foreground">{t('business.shippingIntro')}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input className="w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                placeholder={t('business.shippingCost')} aria-label={t('business.shippingCost')} inputMode="decimal" value={ship.cost}
+                onChange={(e) => { setShip((x) => ({ ...x, cost: e.target.value })); setDirty(true); setStatus('idle'); }} />
+              <input className="w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                placeholder={t('business.shippingFreeFrom')} aria-label={t('business.shippingFreeFrom')} inputMode="decimal" value={ship.freeFrom}
+                onChange={(e) => { setShip((x) => ({ ...x, freeFrom: e.target.value })); setDirty(true); setStatus('idle'); }} />
+            </div>
+            {!ship.cost.trim() && !ship.freeFrom.trim() && (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <input type="checkbox" checked={ship.confirm}
+                  onChange={(e) => { setShip((x) => ({ ...x, confirm: e.target.checked })); setDirty(true); setStatus('idle'); }} />
+                {t('business.shippingConfirm')}
+              </label>
+            )}
+          </div>
         </div>
       )}
       {noContactLeft(composed) && (

@@ -7,7 +7,7 @@
  * pregunta en vez de adivinar. "Escríbeme descripciones" es un pedido explícito:
  * la IA las redacta (con el nivel 1 aplicando) y se guardan.
  */
-import { cleanProducts, parsePrice } from './catalog.js';
+import { cleanProducts, cleanVariants, parsePrice } from './catalog.js';
 
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 const said = (message, value) => {
@@ -68,7 +68,17 @@ export function verifyProductOps(message, raw, products, opts = {}) {
     ...(o.price !== undefined && o.price !== null && priceSaid(message, o.price) !== null ? { price: priceSaid(message, o.price) } : {}),
     ...(str(o.category) && said(message, o.category) ? { category: str(o.category) } : {}),
     ...(str(o.description) && said(message, o.description) ? { description: str(o.description) } : {}),
+    // K5: tamaños o sabores dichos en el mensaje; un precio de variante, sólo si está tal cual.
+    ...variantsOf(o.variants),
+    ...(Array.isArray(o.remove_variants) && o.remove_variants.some((n) => str(n) && said(message, n))
+      ? { removeVariants: o.remove_variants.filter((n) => str(n) && said(message, n)).map((n) => str(n)) } : {}),
   });
+  function variantsOf(list) {
+    const kept = (Array.isArray(list) ? list : [])
+      .filter((v) => v && str(v.name) && said(message, v.name))
+      .map((v) => ({ name: str(v.name), price: v.price !== undefined && v.price !== null ? priceSaid(message, v.price) : null }));
+    return kept.length > 0 ? { variants: kept } : {};
+  }
   for (const o of list) {
     if (!o || typeof o !== 'object') continue;
     switch (o.op) {
@@ -131,7 +141,7 @@ export function applyProductOps(products, ops) {
     if (o.op === 'add') {
       const exists = next.find((p) => norm(p.name) === norm(o.name));
       if (exists) continue;
-      next.push({ id: undefined, name: o.name, description: o.description ?? null, price: o.price ?? null, category: o.category ?? null, photo: null });
+      next.push({ id: undefined, name: o.name, description: o.description ?? null, price: o.price ?? null, category: o.category ?? null, photo: null, variants: o.variants ?? [] });
       next = cleanProducts(next);
       changes.push({ op: 'add', name: o.name });
       continue;
@@ -140,8 +150,17 @@ export function applyProductOps(products, ops) {
     if (i === -1) continue;
     const name = next[i].name;
     if (o.op === 'edit') {
-      const { op: _op, id: _id, ...patch } = o;
-      next[i] = { ...next[i], ...patch };
+      const { op: _op, id: _id, variants, removeVariants, ...patch } = o;
+      // K5: las variantes nuevas se SUMAN (la misma con otro precio la actualiza); quitar es aparte.
+      let v = [...(next[i].variants ?? [])];
+      for (const nv of variants ?? []) {
+        const at = v.findIndex((x) => norm(x.name) === norm(nv.name));
+        if (at === -1) v.push(nv);
+        else v[at] = { ...v[at], price: nv.price ?? v[at].price };
+      }
+      v = cleanVariants(v);
+      if (removeVariants) v = v.filter((x) => !removeVariants.some((r) => norm(r) === norm(x.name)));
+      next[i] = { ...next[i], ...patch, variants: v };
       changes.push({ op: 'edit', name, detail: patch });
     } else if (o.op === 'remove') {
       next.splice(i, 1);

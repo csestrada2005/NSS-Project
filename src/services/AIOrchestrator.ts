@@ -17,6 +17,7 @@ import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBloc
 import { clientPhotosWithRole, GALLERY_MIN } from '../utils/clientPhotos.js';
 import { CATALOG_TS, assignIllustrations } from '../utils/catalog.js';
 import { verifyProductOps, applyProductOps, productsOnlyMessage } from '../utils/catalogChat.js';
+import { cartRequested, cartOfferApplies } from '../utils/cart.js';
 import { joinList } from '../utils/siteFactsText';
 import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
 import { parseProductFacts } from '../utils/productFacts.js';
@@ -993,6 +994,17 @@ export class AIOrchestrator {
     return this.describeOfferPending;
   }
 
+  /** K5: la pregunta del carrito (y site.json la recuerda: no se vuelve a hacer). */
+  private static cartOffer(baseFiles: Map<string, string>): string | null {
+    const merged = new Map([...baseFiles, ...this.runWrites]);
+    if (!merged.has(CATALOG_TS)) return null;
+    const data = parseSiteData(merged.get(SITE_JSON));
+    if (!data || !cartOfferApplies(data)) return null;
+    this.notifyFileUpdate(SITE_JSON, siteDataFiles({ ...data, cart: 'offered' }).get(SITE_JSON)!);
+    console.log('[Carrito] pregunta hecha (una vez por proyecto): ¿pedidos por WhatsApp?');
+    return tr('cart.offer');
+  }
+
   private static exampleContentNotice(baseFiles: Map<string, string>): string | null {
     if (this.runWrites.size === 0) return null;
     const merged = new Map([...baseFiles, ...this.runWrites]);
@@ -1729,6 +1741,19 @@ export class AIOrchestrator {
     // retenida, sugerencia), la de escribir descripciones. Va en el texto, sin botones
     // (sólo lo de base de datos lleva botón); guardada como offer para que un "sí" escrito
     // la conteste.
+    // K5 (Samuel): orden base de datos → carrito → descripciones. El carrito se pregunta
+    // UNA vez por proyecto (site.json cart: 'offered'); si hoy le gana otra, espera.
+    if (!result.offer && result.outcome === 'success' && (result.modifiedFiles?.length ?? 0) > 0 && !isFixButtonRequest(args[0])) {
+      const cartQuestion = this.cartOffer(args[1]);
+      if (cartQuestion) {
+        this.describeOfferPending = false;
+        result = {
+          ...result,
+          notice: result.notice ? `${result.notice} ${cartQuestion}` : cartQuestion,
+          offer: { text: cartQuestion, action: tr('cart.offerAction'), label: tr('cart.offerLabel'), typed: true },
+        };
+      }
+    }
     if (!result.offer && result.outcome !== 'failed' && this.describeOfferPending) {
       const question = tr('products.offerDescriptions');
       result = {
@@ -1939,7 +1964,7 @@ export class AIOrchestrator {
     if (infraVerdict.quoted.length > 0 || infraVerdict.rejected.length > 0) {
       console.log('[Infra] pedido: ' + (infraVerdict.quoted.map((c) => `${c.kind} ("${c.quote}")`).join(', ') || '—') +
         (infraVerdict.rejected.length ? ' · no cuenta: ' + infraVerdict.rejected.map((c) =>
-          `${c.kind} ("${c.quote}", ${c.reason === 'no-cue' ? 'la frase no pide eso' : 'no está en el pedido'})`).join(', ') : ''));
+          `${c.kind} ("${c.quote}", ${c.reason === 'no-cue' ? 'la frase no pide eso' : c.reason === 'whatsapp' ? 'es por WhatsApp: sin base ni cobro' : 'no está en el pedido'})`).join(', ') : ''));
     }
     if (intent.needs_server && infraVerdict.allowed.size === 0) {
       console.warn(`[Infra] lógica de servidor sin pedirla ("${intent.server_reason}"): no se planea`);
@@ -1978,12 +2003,17 @@ export class AIOrchestrator {
       const chat = files.has(CATALOG_TS) && productOps.length > 0
         ? await this.chatProducts(input, productOps, withEvidence, files.get('DESIGN.md') ?? '', attachments, signal)
         : null;
-      const base = chat?.saved ? { ...withEvidence, products: chat.saved.value as NonNullable<typeof withEvidence.products> } : withEvidence;
+      const withProducts = chat?.saved ? { ...withEvidence, products: chat.saved.value as NonNullable<typeof withEvidence.products> } : withEvidence;
+      // K5: el carrito por WhatsApp (el "sí" a la pregunta llega con su texto). Wyrd lo
+      // instala; el "sí" es la evidencia de que el negocio toma pedidos (nivel 1).
+      const cartNow = files.has(CATALOG_TS) && cartRequested(input);
+      const base = cartNow ? withStated({ ...withProducts, cart: 'yes' as const }, ['orders']) : withProducts;
+      if (cartNow) console.log('[Carrito] pedido por WhatsApp: Wyrd instala Cart.tsx + checkout.ts (sin base de datos ni cobro); "pedidos" ya tiene evidencia');
       const { data: nextData, saved: factsSaved } = applyFacts(base, facts);
       const saved = chat?.saved ? [...factsSaved, chat.saved] : factsSaved;
       // Sólo productos (cinturón sin IA, como los datos): no se genera.
-      const onlyData = factsOnly || (!!chat && (!!chat.saved || chat.questions.length > 0) && productsOnlyMessage(input));
-      if (saved.length > 0 || withEvidence !== siteData) {
+      const onlyData = !cartNow && (factsOnly || (!!chat && (!!chat.saved || chat.questions.length > 0) && productsOnlyMessage(input)));
+      if (saved.length > 0 || withEvidence !== siteData || cartNow) {
         files = new Map(files);
         for (const [path, content] of siteDataFiles(nextData)) {
           // K4: sin catálogo (proyecto anterior a K4), no se crea: sin migración.
@@ -2003,6 +2033,13 @@ export class AIOrchestrator {
             `${saved.map((s) => s.field).join(', ')}. Do NOT write these values in the code.` +
             (chat?.saved ? ' The products are ALREADY saved in the catalog: sections read them with useCatalog(); never write them in the code.' : '') + ')';
         }
+      }
+      if (cartNow) {
+        input += '\n\n(Wyrd: the WhatsApp order cart is ALREADY installed: src/components/Cart.tsx and src/data/checkout.ts are written by ' +
+          'Wyrd — never write or edit them, never write your own cart, and add NO database, function or payment. Your job: in the ' +
+          "products/menu section put <AddToCart product={p} /> (import { AddToCart } from '@/components/Cart') inside EVERY product " +
+          'card, below the price, keeping the rest of the design; the floating bag appears by itself. The business takes orders, so a ' +
+          'short line such as "Haz tu pedido por WhatsApp" near the products is allowed.)';
       }
       if (onlyData) {
         if (!intent.factsOnly) console.log(chat ? '[Productos] sólo productos (cinturón sin IA): no se genera' : '[Datos] sólo datos (cinturón sin IA): no se genera');
