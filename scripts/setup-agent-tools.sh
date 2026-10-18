@@ -13,6 +13,20 @@ command -v caveman >/dev/null 2>&1 || npm install -g @caveman-ai/cli
 # Caveman — hook persistente (NO "caveman claude", eso lanza el agente)
 caveman hooks install claude || true
 
+# Caveman — herramientas de recuperación (MCP). "caveman mcp install claude" falla
+# en Windows nativo (no lanza el shim claude.CMD), así que se registra a mano.
+if ! claude mcp get caveman >/dev/null 2>&1; then
+  caveman mcp install claude >/dev/null 2>&1 \
+    || claude mcp add caveman -s user -- "$HOME/.caveman/bin/caveman-mcp$( [ -f "$HOME/.caveman/bin/caveman-mcp.exe" ] && echo .exe )" \
+    || true
+fi
+
+# Ponytail — plugin de Claude Code (escribir menos código). Sólo del repo oficial.
+if ! claude plugin list 2>/dev/null | grep -q "ponytail@ponytail"; then
+  claude plugin marketplace add DietrichGebert/ponytail || true
+  claude plugin install ponytail@ponytail || true
+fi
+
 # CodeGraph — el binario
 command -v codegraph >/dev/null 2>&1 || npm install -g @colbymchenry/codegraph
 
