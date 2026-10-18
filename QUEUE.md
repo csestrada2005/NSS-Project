@@ -6,7 +6,7 @@ siempre que se pueda.
 
 - Versión corta desde el 2026-10-08. La versión larga, con todo el historial y la evidencia de cada bloque,
   sigue en git: `git show c1c83b3:QUEUE.md`.
-- Último estado conocido: `main` desplegado en Render (2026-10-18, `2e3bf33` + cola). Revisar con `git log` antes de confiar
+- Último estado conocido: `main` desplegado en Render (2026-10-18, `f165db3` + cola). Revisar con `git log` antes de confiar
   en un hash de este archivo.
 
 ---
@@ -162,13 +162,19 @@ siempre que se pueda.
   bento 1 hueco, 2×2 vacía 13 %, 4-en-3 2 huecos, editorial nada); 1–2 fotos de galería → aviso en el mensaje final.
   Mundos del check: Pan de Casa (orgánica) con 4 y 5 tarjetas sin huecos; un sitio EDITORIAL sin falsas alarmas de
   grid-gap (si salta en columnas asimétricas o en una cita → STOP y estrechar la regla).
-- **Reparaciones que no se tiran — en main (`99c0883`), ESPERA CHECK + SQL DE SAMUEL (2026-10-18):** reparación
+  **Check (2f3c7b2e, 2026-10-18):** todo bien salvo tarjetas desalineadas: `CardGrid columns={2} feature` no aplicaba
+  y la IA fingió la destacada con `index === 0 ? 'aspect-[4/3]' : 'aspect-[3/2]'` → arreglado en `f165db3` (destacada a
+  fila entera con 2/4 columnas + lint `card-uneven` + contrato). Galería no medible (el pedido no la pedía; G2/G4).
+  Sin medir: G3 (sitio editorial sin falsas alarmas). Reparación en espera: la columna ya existe; Render "guardada" ×4
+  sin desenlace = la pestaña se ocultó a media comprobación cada vez (consola: "la pestaña se ocultó otra vez");
+  comportamiento correcto, necesita ~30 s con Wyrd a la vista. Pendiente: ver un `applied`/`not-better` real.
+- **Reparaciones que no se tiran — en main (`99c0883`), columna creada; falta ver un desenlace real (2026-10-18):** reparación
   ya pagada sin comprobar (pestaña oculta) → 'repair' en espera, se comprueba sin IA al volver (copia invisible);
   pendientes 'review'/'repair' guardadas en `forge_projects.pending_visual_review` (toma atómica por id; sin la
   columna, en memoria como antes); juicio archivo por archivo también con la pestaña visible (se descarta sólo el
   archivo que empeoró y esa combinación se mide una vez más); Render `[visual-pending] … applied|not-better|
-  code-changed|other-generation|taken-elsewhere|failed` para medir cuánto se descarta. **Falta: Samuel corre en la
-  DB principal `alter table public.forge_projects add column if not exists pending_visual_review jsonb;`**
+  code-changed|other-generation|taken-elsewhere|failed` para medir cuánto se descarta. Columna
+  `forge_projects.pending_visual_review` creada por Samuel (2026-10-18).
 - **Cobro (errores de medición, no de precio):** contar caché (lectura y escritura, con sus tarifas) y cobrar el
   brief como parte de la generación. **Margen 0 hoy + compra de créditos ("Próximamente"; el webhook de Stripe ya
   existe) = bloqueantes para lanzar**, bloque aparte.
