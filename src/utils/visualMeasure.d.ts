@@ -19,5 +19,12 @@ export function findingsToRepairs(
   opts?: { onlyPaths?: string[] | null; files?: Map<string, string> | null },
 ): { message: string; file: string; line: number | null; lineText: string | null }[];
 export function sameCode(snapshot: Map<string, string>, current: Map<string, string>): boolean;
+export function codeHash(files: Map<string, string>): string;
+export function judgeRepairsByFile(
+  before: MeasuredFinding[], after: MeasuredFinding[],
+  locateBefore: (f: MeasuredFinding) => { path: string } | null,
+  locateAfter: (f: MeasuredFinding) => { path: string } | null,
+  repairedPaths: string[],
+): { keep: string[]; revert: string[]; reason: string; measureAgain: boolean };
 export function findingCounts(findings: MeasuredFinding[]): Record<string, number>;
 export function visualTelemetry(report: { found: Record<string, number>; remaining: Record<string, number>; skipped?: string; deferred?: boolean } | null): string;

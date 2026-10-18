@@ -785,6 +785,56 @@ class PlatformService {
     }
   }
 
+  /**
+   * Revisión visual en espera guardada con el proyecto (2026-10-18). Todo
+   * best-effort: sin la columna (`available: false`) el navegador sigue con su
+   * copia en memoria.
+   */
+  async savePendingVisualReview(projectId: string, pending: unknown): Promise<boolean> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-visual-review`, { method: 'PUT', headers, body: JSON.stringify(pending) });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async readPendingVisualReview(projectId: string): Promise<{ available: boolean; pending: unknown }> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-visual-review`, { headers });
+      if (!response.ok) return { available: false, pending: null };
+      const body = await response.json();
+      return { available: !!body?.available, pending: body?.pending ?? null };
+    } catch {
+      return { available: false, pending: null };
+    }
+  }
+
+  /** Toma atómica: `taken` sólo para UNA pestaña; `available: false` = sin columna. */
+  async takePendingVisualReview(projectId: string, id: string): Promise<{ available: boolean; taken: boolean }> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/pending-visual-review/take`, { method: 'POST', headers, body: JSON.stringify({ id }) });
+      if (!response.ok) return { available: false, taken: false };
+      const body = await response.json();
+      return { available: !!body?.available, taken: !!body?.taken };
+    } catch {
+      return { available: false, taken: false };
+    }
+  }
+
+  /** Desenlace de una pendiente (aplicada, descartada y por qué): una línea en Render. */
+  async reportPendingVisualOutcome(projectId: string, kind: 'review' | 'repair', outcome: string, detail?: string): Promise<void> {
+    try {
+      const headers = await this.getHeaders();
+      await fetch(`/api/projects/${projectId}/pending-visual-review/outcome`, { method: 'POST', headers, body: JSON.stringify({ kind, outcome, detail }) });
+    } catch {
+      /* best-effort */
+    }
+  }
+
   /** Ignorar un hallazgo (2026-10-14): la IA un aviso; una persona un grave. */
   async ignoreSecurityFinding(projectId: string, key: string, reason: string, by: 'ai' | 'user'): Promise<void> {
     const headers = await this.getHeaders();

@@ -11,7 +11,7 @@ import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirecti
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
-import { VisualReview, sameCode } from './VisualReview';
+import { VisualReview, codeHash } from './VisualReview';
 import type { VisualReviewReport } from './Verifier';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole } from '../utils/clientPhotos.js';
@@ -704,17 +704,22 @@ export class AIOrchestrator {
     lane: 'plan' | 'edit',
   ) {
     if (!report || !projectId) return;
-    if (report.deferred) {
+    if (report.deferred || report.pendingRepair) {
       VisualReview.setPending({
+        id: VisualReview.newPendingId(),
+        kind: report.pendingRepair ? 'repair' : 'review',
         projectId,
         intent: platformService.currentIntentSnapshot(),
-        snapshot: new Map([...files].filter(([p]) => p.startsWith('src/'))),
+        codeHash: codeHash(files),
         changedPaths,
         designContext,
         blueprint,
         lane,
+        ...(report.pendingRepair ? { candidate: report.pendingRepair } : {}),
       });
-      console.log('[Visual] pendiente: la pestaña no está visible; correrá al volver a ella');
+      console.log(report.pendingRepair
+        ? '[Visual] reparación en espera: se comprobará (sin IA) al volver a la pestaña'
+        : '[Visual] pendiente: la pestaña no está visible; correrá al volver a ella');
       return;
     }
     if (!report.skipped) this.postVisualRun(projectId, files, report);
@@ -739,32 +744,47 @@ export class AIOrchestrator {
    * intent). Devuelve cuántas cosas reparó (null si no corrió).
    */
   static async runDeferredVisualReview(projectId: string, getFiles: () => Map<string, string>): Promise<{ repaired: number } | null> {
-    const p = VisualReview.takePending(projectId);
+    const p = await VisualReview.takePending(projectId);
     const currentFiles = getFiles();
     if (!p) return null;
+    const outcome = (o: string, detail?: string) => void platformService.reportPendingVisualOutcome(projectId, p.kind, o, detail);
     if (platformService.currentIntentSnapshot()) {
       // Otra generación en curso: se descarta (su propia revisión mide el resultado nuevo).
       console.log('[Visual] diferida descartada: hay otra generación en curso');
+      outcome('other-generation');
       return null;
     }
-    if (!sameCode(p.snapshot, currentFiles)) {
+    if (codeHash(currentFiles) !== p.codeHash) {
       console.log('[Visual] diferida descartada: el código cambió desde que terminó la generación');
+      outcome('code-changed');
       return null;
     }
-    console.log('[Visual] diferida: la pestaña volvió a estar visible, midiendo');
-    if (p.intent) platformService.resumeIntent(p.intent);
+    console.log(p.kind === 'repair'
+      ? '[Visual] reparación en espera: la pestaña volvió a estar visible, comprobando (sin IA)'
+      : '[Visual] diferida: la pestaña volvió a estar visible, midiendo');
+    // 'repair' no llama a la IA: no hace falta reabrir la generación para cobrar.
+    if (p.kind === 'review' && p.intent) platformService.resumeIntent(p.intent);
     try {
-      const visual = await Verifier.reviewVisual(currentFiles, currentFiles, p.changedPaths, undefined, p.designContext, p.blueprint);
+      const visual = p.kind === 'repair'
+        ? await Verifier.checkPendingRepair(currentFiles, p.candidate ?? {})
+        : await Verifier.reviewVisual(currentFiles, currentFiles, p.changedPaths, undefined, p.designContext, p.blueprint);
       if (visual.report?.deferred) {
         // Se volvió a ocultar a medio camino: queda pendiente otra vez.
         VisualReview.setPending(p);
         console.log('[Visual] la pestaña se ocultó otra vez: sigue pendiente');
         return null;
       }
+      if (visual.report?.pendingRepair) {
+        // La revisión entera corrió pero su comprobación se quedó a medias: ahora es una reparación en espera.
+        VisualReview.setPending({ ...p, id: VisualReview.newPendingId(), kind: 'repair', candidate: visual.report.pendingRepair });
+        console.log('[Visual] la pestaña se ocultó antes de comprobar: la reparación sigue en espera');
+        return null;
+      }
       // Mientras medía y reparaba pudo empezar otra generación o cambiar el código: entonces no se aplica nada.
-      const ours = !p.intent || platformService.currentIntentSnapshot()?.id === p.intent.id;
-      if (!ours || !sameCode(p.snapshot, getFiles())) {
+      const ours = p.kind === 'repair' ? !platformService.currentIntentSnapshot() : (!p.intent || platformService.currentIntentSnapshot()?.id === p.intent.id);
+      if (!ours || codeHash(getFiles()) !== p.codeHash) {
         console.log('[Visual] diferida descartada al aplicar: el proyecto cambió mientras se revisaba');
+        outcome(ours ? 'code-changed' : 'other-generation', 'al aplicar');
         return null;
       }
       let changed = 0;
@@ -772,10 +792,12 @@ export class AIOrchestrator {
         if (currentFiles.get(path) !== c) { this.notifyFileUpdate(path, c); changed++; }
       }
       if (visual.report && !visual.report.skipped) this.postVisualRun(projectId, visual.files, visual.report);
+      if (!visual.report) outcome('failed');
+      else outcome(changed > 0 ? 'applied' : 'not-better', changed > 0 ? `${changed} archivo(s), reparado ${visual.report.repaired}` : undefined);
       return { repaired: changed > 0 ? visual.report?.repaired ?? 0 : 0 };
     } finally {
       // Sólo se cierra el intent si sigue siendo el de esta revisión (no el de una generación nueva).
-      if (p.intent && platformService.currentIntentSnapshot()?.id === p.intent.id) void platformService.closeIntent();
+      if (p.kind === 'review' && p.intent && platformService.currentIntentSnapshot()?.id === p.intent.id) void platformService.closeIntent();
     }
   }
 

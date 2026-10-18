@@ -19,7 +19,7 @@ import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, lintRepairMessage } from '../utils/directionLint.js';
 import { renameJsxTsFiles } from '../utils/jsxInTs.js';
-import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements } from '../utils/visualMeasure.js';
+import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements, judgeRepairsByFile } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
 import type { VisualFinding } from './VisualReview';
 import { cachedSystemBlocks } from './promptCache';
@@ -83,7 +83,20 @@ export interface VisualReviewReport {
   repaired: number;
   remaining: Record<string, number>;
   ms: number;
+  /**
+   * 2026-10-18: la pestaña se ocultó ANTES de comprobar la reparación ya pagada.
+   * Los archivos reparados (sólo los que cambiaron) quedan en espera: se miden al
+   * volver, sin IA, y se aplican sólo si pasan la comprobación.
+   */
+  pendingRepair?: Record<string, string>;
 }
+
+type VisualMeasurement = {
+  m: Awaited<ReturnType<typeof VisualReview.measure>>;
+  oidMap: Record<string, string>;
+  oidLines: Record<string, (number | null)[]>;
+  at: (f: { owner: string | null }) => { path: string; line: number | null } | null;
+};
 
 /** Resultado del revisor por dirección (también va a forge_lint_runs). */
 export interface DirectionLintReport {
@@ -688,14 +701,7 @@ export class Verifier {
     if (document.visibilityState !== 'visible') {
       return { files, report: { deferred: true, found: {}, kits: {}, repaired: 0, remaining: {}, ms: 0 } };
     }
-    const measure = async (current: Map<string, string>) => {
-      const compiled = await platformService.compileSrc(Object.fromEntries(current), signal);
-      if (compiled.error || !compiled.html) return null;
-      const m = await VisualReview.measure(compiled.html, signal);
-      const oidMap = compiled.oidMap ?? {};
-      const oidLines = compiled.oidLines ?? {};
-      return { m, oidMap, oidLines, at: (f: { owner: string | null }) => locate(f.owner, oidMap, oidLines) };
-    };
+    const measure = (current: Map<string, string>) => this.measureFiles(current, signal);
     const repairable = (fs: VisualFinding[]) => fs.filter((f) => REPAIRABLE.includes(f.kind));
     let manifest: { pieces?: Record<string, { status: string; version?: string }> } | null = null;
     try { manifest = JSON.parse(files.get('src/kits/manifest.json') ?? 'null'); } catch { manifest = null; }
@@ -741,26 +747,114 @@ export class Verifier {
         if (fixed) repaired = fixed;
       }
       const keep = { files, report: { ...base, repaired: 0, remaining: findingCounts(repairable(m.findings)) } };
-      if (repaired === files) return keep;
-      // Una sola medición más.
+      const repairedPaths = [...repaired.keys()].filter((p) => repaired.get(p) !== files.get(p));
+      if (repairedPaths.length === 0) return keep;
+      // Una sola medición más (y a lo más otra si se quedan unos archivos y otros no).
       const second = await measure(repaired);
+      if (second?.m.skipped && second.m.hidden) {
+        // 2026-10-18: ya se pagó; no se tira. Se comprueba al volver a la pestaña.
+        console.log(`[Visual] reparación en espera: la pestaña se ocultó antes de comprobarla (${repairedPaths.join(', ')})`);
+        return { files, report: { ...keep.report, pendingRepair: Object.fromEntries(repairedPaths.map((p) => [p, repaired.get(p)!])) } };
+      }
       if (!second || second.m.skipped) {
         console.warn(`[Visual] la reparación no se pudo volver a medir${second?.m.skipped ? ` (${second.m.skipped})` : ' (no compiló)'}: se conserva lo anterior`);
         return keep;
       }
-      const cmp = compareMeasurements(m.findings, second.m.findings, first.at, second.at);
-      if (!cmp.improved) {
-        console.warn(cmp.worse.length
-          ? `[Visual] la reparación empeoró ${cmp.worse.join(', ')}: se conserva lo anterior`
-          : `[Visual] la reparación no mejoró (${cmp.before} → ${cmp.after}): se conserva lo anterior`);
-        return { files, report: { ...keep.report, ms: m.ms + second.m.ms } };
-      }
-      const remaining = findingCounts(repairable(second.m.findings));
-      console.log(`[Visual] reparado ${cmp.before - cmp.after}/${cmp.before}` + (cmp.after ? ` · queda ${JSON.stringify(remaining)}` : '') + ` · ${((m.ms + second.m.ms) / 1000).toFixed(1)}s de medición`);
-      return { files: repaired, report: { ...base, repaired: cmp.before - cmp.after, remaining, ms: m.ms + second.m.ms } };
+      return this.settleRepairs(files, repaired, repairedPaths, first, second, measure, base);
     } catch (e) {
       if (isAbortError(e)) throw e;
       console.error('[Visual] la revisión falló (se conserva lo anterior)', e);
+      return { files, report: null };
+    }
+  }
+
+  /** Compila y mide en la copia invisible (nunca en la vista previa). */
+  private static async measureFiles(current: Map<string, string>, signal?: AbortSignal): Promise<VisualMeasurement | null> {
+    const compiled = await platformService.compileSrc(Object.fromEntries(current), signal);
+    if (compiled.error || !compiled.html) return null;
+    const m = await VisualReview.measure(compiled.html, signal);
+    const oidMap = compiled.oidMap ?? {};
+    const oidLines = compiled.oidLines ?? {};
+    return { m, oidMap, oidLines, at: (f: { owner: string | null }) => locate(f.owner, oidMap, oidLines) };
+  }
+
+  /**
+   * Juicio archivo por archivo (2026-10-18, Samuel): se quedan los archivos cuya
+   * reparación no empeoró nada; el que empeoró se descarta. Si se quedan unos y
+   * otros no, esa combinación se mide UNA vez más antes de aplicarla. Nunca en bucle.
+   */
+  private static async settleRepairs(
+    files: Map<string, string>,
+    repaired: Map<string, string>,
+    repairedPaths: string[],
+    first: VisualMeasurement,
+    second: VisualMeasurement,
+    measure: (current: Map<string, string>) => Promise<VisualMeasurement | null>,
+    base: { found: Record<string, number>; kits: Record<string, number>; ms: number },
+  ): Promise<{ files: Map<string, string>; report: VisualReviewReport }> {
+    const repairable = (fs: VisualFinding[]) => fs.filter((f) => REPAIRABLE.includes(f.kind));
+    const kept = { files, report: { ...base, repaired: 0, remaining: findingCounts(repairable(first.m.findings)), ms: base.ms + second.m.ms } };
+    const verdict = judgeRepairsByFile(first.m.findings, second.m.findings, first.at, second.at, repairedPaths);
+    if (verdict.keep.length === 0) {
+      console.warn(`[Visual] la reparación ${verdict.reason}: se conserva lo anterior`);
+      return kept;
+    }
+    let final = repaired;
+    let finalM = second;
+    let ms = base.ms + second.m.ms;
+    if (verdict.measureAgain) {
+      final = new Map(files);
+      for (const p of verdict.keep) final.set(p, repaired.get(p)!);
+      const third = await measure(final);
+      if (!third || third.m.skipped) {
+        console.warn(`[Visual] ${verdict.reason}; lo demás no se pudo volver a medir: se conserva lo anterior`);
+        return kept;
+      }
+      ms += third.m.ms;
+      const cmp = compareMeasurements(first.m.findings, third.m.findings, first.at, third.at);
+      if (!cmp.improved) {
+        console.warn(`[Visual] ${verdict.reason}; sin ${verdict.revert.join(', ')} tampoco mejoró (${cmp.before} → ${cmp.after}): se conserva lo anterior`);
+        return { ...kept, report: { ...kept.report, ms } };
+      }
+      console.log(`[Visual] se quedan ${verdict.keep.join(', ')} · descartado ${verdict.revert.join(', ')} (${verdict.reason})`);
+      finalM = third;
+    }
+    const before = repairable(first.m.findings).length;
+    const after = repairable(finalM.m.findings).length;
+    const remaining = findingCounts(repairable(finalM.m.findings));
+    console.log(`[Visual] reparado ${before - after}/${before}` + (after ? ` · queda ${JSON.stringify(remaining)}` : '') + ` · ${(ms / 1000).toFixed(1)}s de medición`);
+    return { files: final, report: { ...base, repaired: before - after, remaining, ms } };
+  }
+
+  /**
+   * Reparación en espera (2026-10-18): se mide lo de antes y lo reparado (sin
+   * IA, en la copia invisible) y se aplica sólo lo que pasa el juicio por archivo.
+   * `deferred`: la pestaña se volvió a ocultar; sigue en espera.
+   */
+  static async checkPendingRepair(
+    files: Map<string, string>,
+    candidate: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<{ files: Map<string, string>; report: VisualReviewReport | null }> {
+    if (!VisualReview.available()) return { files, report: null };
+    const deferred = { files, report: { deferred: true, found: {}, kits: {}, repaired: 0, remaining: {}, ms: 0 } as VisualReviewReport };
+    if (document.visibilityState !== 'visible') return deferred;
+    const measure = (current: Map<string, string>) => this.measureFiles(current, signal);
+    const repaired = new Map(files);
+    for (const [p, c] of Object.entries(candidate)) repaired.set(p, c);
+    const repairedPaths = Object.keys(candidate).filter((p) => files.get(p) !== candidate[p]);
+    try {
+      const first = await measure(files);
+      if (first?.m.skipped && first.m.hidden) return deferred;
+      if (!first || first.m.skipped) return { files, report: null };
+      const second = await measure(repaired);
+      if (second?.m.skipped && second.m.hidden) return deferred;
+      if (!second || second.m.skipped) return { files, report: null };
+      const found = findingCounts(first.m.findings);
+      return await this.settleRepairs(files, repaired, repairedPaths, first, second, measure, { found, kits: {}, ms: first.m.ms });
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      console.error('[Visual] la reparación en espera falló (se conserva lo anterior)', e);
       return { files, report: null };
     }
   }

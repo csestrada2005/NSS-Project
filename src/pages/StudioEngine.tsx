@@ -1370,10 +1370,15 @@ export function StudioEngine() {
       }
     };
     // Al terminar la generación con la pestaña visible: un respiro para que el
-    // estado del Studio tenga las últimas escrituras antes de comparar.
-    const timer = window.setTimeout(run, 1500);
+    // estado del Studio tenga las últimas escrituras antes de comparar. Antes,
+    // la pendiente guardada con el proyecto (pestaña cerrada, otra computadora).
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void VisualReview.loadPending(projectId).then(() => { if (!cancelled) void run(); });
+    }, 1500);
     document.addEventListener('visibilitychange', run);
     return () => {
+      cancelled = true;
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', run);
     };

@@ -634,12 +634,49 @@ export function findingsToRepairs(findings, oidMap, oidLines, { onlyPaths = null
 }
 
 /** ¿El código del proyecto sigue igual que al terminar la generación? (sólo src/) */
+// site.json son datos que Wyrd escribe después de verificar (contenido confirmado,
+// catálogo) o desde el formulario: no cambian el diseño medido.
+const isCode = (p) => p.startsWith('src/') && p !== 'src/data/site.json';
+
 export function sameCode(snapshot, current) {
-  const src = (m) => [...m.keys()].filter((p) => p.startsWith('src/'));
+  const src = (m) => [...m.keys()].filter(isCode);
   const a = src(snapshot);
   const b = src(current);
   if (a.length !== b.length) return false;
   return a.every((p) => current.get(p) === snapshot.get(p));
+}
+
+/**
+ * Huella del código (src/) para guardarla con el proyecto en vez del código
+ * entero (2026-10-18): misma regla que sameCode — otra huella, otro código.
+ */
+export function codeHash(files) {
+  const paths = [...files.keys()].filter(isCode).sort();
+  let h = 5381;
+  const feed = (s) => { for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; };
+  for (const p of paths) { feed(p); feed('\u0000'); feed(files.get(p) ?? ''); feed('\u0001'); }
+  return `${paths.length}:${(h >>> 0).toString(36)}`;
+}
+
+/**
+ * Juicio archivo por archivo (2026-10-18, Samuel): las reparaciones van de a
+ * un archivo; si uno empeora algo, se descarta ESE y los demás se quedan. Un
+ * grupo que empeora en un archivo que nadie reparó no se puede atribuir: no se
+ * queda nada. `measureAgain`: se conservan unos y se descartan otros, así que
+ * esa combinación exacta hay que medirla una vez más antes de aplicarla.
+ * @returns {{ keep: string[], revert: string[], reason: string, measureAgain: boolean }}
+ */
+export function judgeRepairsByFile(before, after, locateBefore, locateAfter, repairedPaths) {
+  const cmp = compareMeasurements(before, after, locateBefore, locateAfter);
+  if (cmp.improved) return { keep: [...repairedPaths], revert: [], reason: `reparado ${cmp.before - cmp.after}/${cmp.before}`, measureAgain: false };
+  if (cmp.worse.length === 0) return { keep: [], revert: [...repairedPaths], reason: `no mejoró (${cmp.before} → ${cmp.after})`, measureAgain: false };
+  const pathOf = (w) => w.split(' ')[0].split('|').slice(2).join('|');
+  const worsePaths = new Set(cmp.worse.map(pathOf));
+  const outside = [...worsePaths].filter((p) => !repairedPaths.includes(p));
+  if (outside.length > 0) return { keep: [], revert: [...repairedPaths], reason: `empeoró ${cmp.worse.join(', ')} (fuera de lo reparado)`, measureAgain: false };
+  const revert = repairedPaths.filter((p) => worsePaths.has(p));
+  const keep = repairedPaths.filter((p) => !worsePaths.has(p));
+  return { keep, revert, reason: `empeoró ${cmp.worse.join(', ')}`, measureAgain: keep.length > 0 };
 }
 
 /** Conteo por tipo. */

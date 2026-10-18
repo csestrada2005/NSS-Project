@@ -30,6 +30,7 @@ import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js
 import { applyIgnored, buildIgnoreEntry, withEntry, withoutKey } from './server/securityIgnored.js';
 import { buildPending, claimPending, buildUploads, PENDING_STATUS, waitingOnly, buildFailedRetry, claimRetry } from './server/pendingGeneration.js';
 import { buildLintRun } from './server/lintRuns.js';
+import { buildPendingVisual, describeOutcome, OUTCOMES } from './server/pendingVisualReview.js';
 import { createAiHealth, anthropicProbe } from './server/aiHealth.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { readProjectOverview } from './server/dbOverview.js';
@@ -2474,6 +2475,59 @@ app.delete('/api/projects/:projectId/security-ignored', async (req, res) => {
   const { error } = await supabaseAdmin.from('forge_projects')
     .update({ security_ignored: withoutKey(current.list, req.body?.key) }).eq('id', projectId);
   if (error) return res.status(500).json({ error: 'save_failed' });
+  res.json({ ok: true });
+});
+
+// --- Revisión visual en espera (2026-10-18) --------------------------------
+// forge_projects.pending_visual_review (DB principal de Wyrd). Sin la columna:
+// `available: false` y el navegador sigue con su copia en memoria (como antes).
+app.get('/api/projects/:projectId/pending-visual-review', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const { data, error } = await supabaseAdmin.from('forge_projects').select('pending_visual_review').eq('id', projectId).single();
+  if (error) return res.json({ available: false, pending: null });
+  res.json({ available: true, pending: data?.pending_visual_review ?? null });
+});
+
+app.put('/api/projects/:projectId/pending-visual-review', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const { pending, error } = buildPendingVisual(req.body ?? {});
+  if (error) return res.status(400).json({ error });
+  const { error: saveErr } = await supabaseAdmin.from('forge_projects')
+    .update({ pending_visual_review: pending }).eq('id', projectId);
+  if (saveErr) return res.status(503).json({ error: 'column_missing' });
+  console.log(describeOutcome(projectId, pending.kind, 'guardada', pending.kind === 'repair' ? Object.keys(pending.candidate).join(', ') : ''));
+  res.json({ ok: true });
+});
+
+// Toma atómica: sólo un UPDATE condicionado a que siga siendo ESA pendiente gana
+// (dos pestañas a la vez: una la corre, la otra recibe taken=false).
+app.post('/api/projects/:projectId/pending-visual-review/take', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const id = typeof req.body?.id === 'string' ? req.body.id : '';
+  if (!id) return res.status(400).json({ error: 'id_required' });
+  const { data, error } = await supabaseAdmin.from('forge_projects')
+    .update({ pending_visual_review: null })
+    .eq('id', projectId)
+    .eq('pending_visual_review->>id', id)
+    .select('id');
+  if (error) return res.json({ available: false, taken: false });
+  res.json({ available: true, taken: (data ?? []).length > 0 });
+});
+
+app.post('/api/projects/:projectId/pending-visual-review/outcome', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  const kind = req.body?.kind === 'repair' ? 'repair' : 'review';
+  const outcome = OUTCOMES.includes(req.body?.outcome) ? req.body.outcome : null;
+  if (!outcome) return res.status(400).json({ error: 'invalid_outcome' });
+  const detail = typeof req.body?.detail === 'string' ? req.body.detail.slice(0, 200) : '';
+  console.log(describeOutcome(projectId, kind, outcome, detail));
   res.json({ ok: true });
 });
 

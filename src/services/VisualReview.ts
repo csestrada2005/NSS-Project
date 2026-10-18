@@ -5,7 +5,8 @@
  * cierra. Si la pestaña no está visible (o deja de estarlo), la medición se
  * salta sin error: los navegadores frenan los timers de una pestaña oculta.
  */
-import { injectMeasure, MEASURE_VIEWPORTS, sameCode } from '../utils/visualMeasure.js';
+import { injectMeasure, MEASURE_VIEWPORTS, sameCode, codeHash } from '../utils/visualMeasure.js';
+import { platformService } from './PlatformService';
 
 export interface VisualFinding {
   kind: string;
@@ -76,31 +77,74 @@ function measureOne(html: string, vp: 'laptop' | 'mobile', signal?: AbortSignal)
  * Revisión pendiente (D1-A, 2026-10-15): la pestaña estaba oculta al terminar.
  * Se guarda como siempre y la revisión corre al volver, cobrada a la misma
  * generación (mismo intent), sólo si nadie tocó el código desde entonces.
+ * 2026-10-18 (Samuel): se guarda TAMBIÉN con el proyecto
+ * (forge_projects.pending_visual_review): sobrevive a cerrar la pestaña o a
+ * abrir el proyecto en otra computadora. Y hay un segundo tipo, 'repair': la
+ * reparación ya pagada que no se pudo comprobar (se mide al volver, sin IA).
  */
 export interface PendingVisualReview {
+  /** Identifica ESTA pendiente (la toma atómica en el servidor la compara). */
+  id: string;
+  kind: 'review' | 'repair';
   projectId: string;
   intent: { id: string; projectId?: string; intentType?: string } | null;
-  /** El código (src/) tal como quedó al terminar: si cambia, la revisión se descarta. */
-  snapshot: Map<string, string>;
+  /** Huella del código (src/) al terminar: si cambia, la pendiente se descarta. */
+  codeHash: string;
   changedPaths: string[];
   designContext: string;
   blueprint: string;
   lane: 'plan' | 'edit';
+  /** 'repair': los archivos reparados (sólo los que cambiaron). */
+  candidate?: Record<string, string>;
 }
 
 let pending: PendingVisualReview | null = null;
+/** La pendiente en memoria también está guardada en el servidor (hay que tomarla allí). */
+let persisted = false;
 
-export { sameCode };
+const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+export { sameCode, codeHash };
 
 export const VisualReview = {
+  newPendingId: newId,
   setPending(p: PendingVisualReview): void {
     pending = p;
+    persisted = false;
+    const { projectId, ...body } = p;
+    void platformService.savePendingVisualReview(projectId, body).then((ok) => {
+      if (pending?.id === p.id) persisted = ok;
+    });
   },
-  /** La pendiente de ESTE proyecto (y la quita); null si no hay o es de otro. */
-  takePending(projectId: string): PendingVisualReview | null {
+  /**
+   * Al abrir el proyecto: trae la pendiente guardada (otra pestaña u otra
+   * computadora). La de memoria, si es del mismo proyecto, manda.
+   */
+  async loadPending(projectId: string): Promise<void> {
+    if (pending?.projectId === projectId) return;
+    const r = await platformService.readPendingVisualReview(projectId);
+    const p = r.pending as Omit<PendingVisualReview, 'projectId'> | null;
+    if (!r.available || !p || typeof p.id !== 'string' || typeof p.codeHash !== 'string') return;
+    if (pending?.projectId === projectId) return;
+    pending = { ...p, projectId, changedPaths: p.changedPaths ?? [], designContext: p.designContext ?? '', blueprint: p.blueprint ?? '', lane: p.lane ?? 'plan' };
+    persisted = true;
+    console.log(`[Visual] ${p.kind === 'repair' ? 'reparación' : 'revisión'} en espera guardada con el proyecto: correrá con la pestaña visible`);
+  },
+  /**
+   * La pendiente de ESTE proyecto (y la quita); null si no hay, es de otro, o
+   * la tomó otra pestaña. Guardada en el servidor: la toma es atómica.
+   */
+  async takePending(projectId: string): Promise<PendingVisualReview | null> {
     if (!pending || pending.projectId !== projectId) return null;
     const p = pending;
+    const wasPersisted = persisted;
     pending = null;
+    persisted = false;
+    const r = await platformService.takePendingVisualReview(projectId, p.id);
+    if (r.available && !r.taken && wasPersisted) {
+      void platformService.reportPendingVisualOutcome(projectId, p.kind, 'taken-elsewhere');
+      return null;
+    }
     return p;
   },
   hasPending(projectId: string): boolean {
