@@ -44,11 +44,7 @@ test('the picker only preventDefaults click in visual mode (not in interaction m
   assert.match(PREVIEW_CLIENT_SCRIPT, /if \(currentMode !== 'visual'\) return;/);
 });
 
-// K3b (2026-10-18): la franja "Borrador" vive sólo en el script de la vista previa.
-// K3d: sin botón "Es correcto": la franja sólo avisa y cualquier cambio desde el chat la quita.
-test('preview: franja de borrador por data-oid (archivo + número de <section>), sin botón', () => {
-  assert.match(PREVIEW_CLIENT_SCRIPT, /data\.type === 'wyrd-drafts'/);
-  assert.match(PREVIEW_CLIENT_SCRIPT, /\[data-oid\^="' \+ prefix \+ '"\]/);
-  assert.match(PREVIEW_CLIENT_SCRIPT, /tagName === 'SECTION'/);
-  assert.doesNotMatch(PREVIEW_CLIENT_SCRIPT, /wyrd-draft-confirm/);
+// 2026-10-18 (Samuel): sin franjas de borrador; el mensaje final de la generación lo dice.
+test('preview: ya no hay franja de borrador', () => {
+  assert.doesNotMatch(PREVIEW_CLIENT_SCRIPT, /wyrd-drafts|data-wyrd-drafts|wyrd-draft-confirm/);
 });

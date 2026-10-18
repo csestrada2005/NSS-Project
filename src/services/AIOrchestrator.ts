@@ -46,7 +46,7 @@ import {
 } from '../utils/siteData.js';
 import {
   factsOnlyMessage, statedClaimKeys, verifiedContentKinds, contentSections, confirmSections, dropOmittedSteps,
-  touchedDrafts, catalogNamedByUser, catalogNames, truncateCatalog, DRAFT_CATALOG_MAX,
+  openDrafts, catalogNamedByUser, catalogNames, truncateCatalog, DRAFT_CATALOG_MAX,
 } from '../utils/siteContent.js';
 import { savedFactsReply, copyMissingReply } from '../utils/siteFactsText';
 import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
@@ -822,20 +822,21 @@ export class AIOrchestrator {
   }
 
   /**
-   * K3d (2026-10-18, Samuel): sin "Es correcto". Cualquier cambio que este
-   * pedido haya hecho a una sección que ya era borrador la confirma: el usuario
-   * ya vio la franja y la tocó desde el chat.
+   * 2026-10-18 (Samuel): sin franjas de borrador. Si este pedido agregó un
+   * catálogo o una historia sin contenido del usuario, el mensaje final lo dice
+   * en una línea ("Los productos y la historia son de ejemplo…"). No bloquea.
    */
-  private static confirmTouchedDrafts(baseFiles: Map<string, string>) {
-    if (this.runWrites.size === 0) return;
+  private static exampleContentNotice(baseFiles: Map<string, string>): string | null {
+    if (this.runWrites.size === 0) return null;
     const merged = new Map([...baseFiles, ...this.runWrites]);
     const data = parseSiteData(merged.get(SITE_JSON));
-    const touched = touchedDrafts(baseFiles, merged, data);
-    if (!data || touched.length === 0) return;
-    const json = siteDataFiles(confirmSections(data, touched)).get(SITE_JSON)!;
-    if (json === merged.get(SITE_JSON)) return;
-    this.notifyFileUpdate(SITE_JSON, json);
-    console.log('[Contenido] borrador modificado desde el chat (ya no es borrador): ' + touched.map((s) => `${s.kind} ${s.file}`).join(', '));
+    if (!data) return null;
+    const key = (s: { kind: string; file: string; section: number }) => `${s.kind}|${s.file}|${s.section}`;
+    const before = new Set(openDrafts(baseFiles, data).map(key));
+    const kinds = new Set(openDrafts(merged, data).filter((s) => !before.has(key(s))).map((s) => s.kind));
+    if (kinds.size === 0) return null;
+    return tr(kinds.has('catalog') && kinds.has('story') ? 'content.examples.both'
+      : kinds.has('catalog') ? 'content.examples.catalog' : 'content.examples.story');
   }
 
   /**
@@ -1537,8 +1538,10 @@ export class AIOrchestrator {
       result = await this.runUserCommand(...args);
       if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
         this.confirmUserContent(args[1], args[0]);
-        // Un arreglo que pidió Wyrd (tipos, seguridad) no es el usuario tocando el borrador.
-        if (!isFixButtonRequest(args[0])) this.confirmTouchedDrafts(args[1]);
+        if (!isFixButtonRequest(args[0])) {
+          const examples = this.exampleContentNotice(args[1]);
+          if (examples) this.contentNotice = this.contentNotice ? `${this.contentNotice} ${examples}` : examples;
+        }
       }
     } finally {
       this.phaseCallback = null;

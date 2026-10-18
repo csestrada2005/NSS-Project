@@ -204,12 +204,13 @@ test('datos a mano: el de site.json → usa SiteFact; uno que no existe → inve
   assert.equal(lintFiles(files).violations.filter((v) => v.path.endsWith('AboutSection.tsx') && /contact/.test(v.rule)).length, 0);
 });
 
-test('K3b-7: Publicar lista borradores y afirmaciones que quedaron', () => {
+// 2026-10-18 (Samuel): los borradores ya no se avisan en Publicar; las afirmaciones sí.
+test('K3b-7: Publicar lista las afirmaciones que quedaron (ya no los borradores)', () => {
   const files = project([['src/data/breads.ts', BREADS], ['src/components/sections/BreadsSection.tsx', BREADS_SECTION],
     ['src/components/sections/HeroSection.tsx', '<section><p>Sin conservadores, sin prisa.</p></section>']],
   site({ phone: '1', whatsapp: '1', email: 'a@b.mx', address: { street: 'x 1', city: 'c', country: 'México' }, hours: [{ days: 'L', open: '9', close: '18' }], social: { instagram: '@p' }, logo: 'l' }));
   const check = prePublishCheck(files);
   assert.equal(check.kind, 'pending');
-  assert.deepEqual(check.drafts, [{ kind: 'catalog', label: 'Nuestros panes', items: 2 }]);
+  assert.equal('drafts' in check, false);
   assert.deepEqual(check.claims, ['sin conservadores']);
 });

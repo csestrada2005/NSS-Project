@@ -22,6 +22,7 @@ import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
 import { describeLogFetch, fetchVercelTypeErrors } from './server/vercelBuildLog.js';
+import { DEPLOY_BUILD_COMMAND, withCurrentSiteFact, describeTypeMetric } from './server/deployBuild.js';
 import { pickProjectUrl } from './server/vercelDeployUrl.js';
 import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
@@ -1511,20 +1512,16 @@ app.post('/api/deploy/:projectId', async (req, res) => {
     // estilos que el preview (Tailwind 4, sin tailwind.config) — ver
     // src/utils/deployTailwind.js.
     const deployFiles = withPreviewTailwindBuild(
-      withProductionSupabaseEnv(applyProductionSupabaseClient(files), dbCredentials)
+      withProductionSupabaseEnv(applyProductionSupabaseClient(withCurrentSiteFact(files)), dbCredentials)
     );
     console.log(`[deploy] credenciales de Supabase en el sitio: ${deployFiles['.env.production'] ? 'incluidas' : 'no (proyecto sin base)'}`);
 
-    // Bucket 6 — revisión de tipos ANTES de publicar: Vercel corre `tsc -b` y
-    // un error de tipos lo tumba con un "failed during build" opaco. Si el
-    // proyecto tiene errores, se devuelven legibles y no se gasta un build.
-    // Fail-open: si la revisión no está disponible, se publica como antes.
-    // Sin arreglo automático: publicar nunca reescribe el proyecto.
+    // Revisión de tipos del servidor (sólo con WYRD_TYPECHECK=on): desde el
+    // 2026-10-18 NO bloquea — se publica lo que el usuario vio en la vista
+    // previa (server/deployBuild.js); aquí sólo queda la cuenta.
     if (TYPECHECK_ENABLED) {
       const typecheck = await runTypecheck(deployFiles, { autoFix: false });
-      if (typecheck.available && typecheck.errors.length > 0) {
-        return res.status(422).json({ error: 'typecheck', typeErrors: typecheck.errors });
-      }
+      if (typecheck.available) console.log(`[deploy] tipos (servidor, no bloquea) ${projectId}: ${typecheck.errors.length} errores`);
     }
 
     // Agente de seguridad — S3 (2026-10-01, decisión de Samuel): lo GRAVE
@@ -1566,7 +1563,9 @@ app.post('/api/deploy/:projectId', async (req, res) => {
       body: JSON.stringify({
         name: `nebu-${projectId}`,
         files: vercelFiles,
-        projectSettings: { framework: null },
+        // Se construye como la vista previa (sin revisar tipos); la revisión
+        // corre después y no detiene la publicación (server/deployBuild.js).
+        projectSettings: { framework: null, buildCommand: DEPLOY_BUILD_COMMAND },
         target: 'production',
       }),
     });
@@ -1654,6 +1653,14 @@ app.post('/api/deploy/:projectId', async (req, res) => {
     }
 
     res.json({ url: deploymentUrl, deploymentId });
+
+    // Métrica de tipos (no bloquea, después de responder): cuántos errores dejó
+    // `tsc -b` en el log del build ya publicado.
+    void fetchVercelTypeErrors({
+      url: vercelApiUrl(`/v3/deployments/${deploymentId}/events?limit=-1&builds=1`),
+      token: VERCEL_TOKEN,
+    }).then((log) => console.log(describeTypeMetric(projectId, log)))
+      .catch((err) => console.warn('[deploy] tipos: no se pudo leer el log:', err?.message ?? err));
   } catch (err) {
     console.error('[Deploy] Error:', err);
     res.status(500).json({ error: 'Deployment failed' });

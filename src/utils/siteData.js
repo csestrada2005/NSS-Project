@@ -13,7 +13,7 @@
  *    `[Tu teléfono]` sin enlace, en el idioma del sitio. "No aplica" lo quita.
  */
 
-import { openDrafts, unstatedClaims, visibleTexts } from './siteContent.js';
+import { unstatedClaims, visibleTexts } from './siteContent.js';
 
 export const SITE_JSON = 'src/data/site.json';
 export const SITE_TS = 'src/data/site.ts';
@@ -337,7 +337,7 @@ export const SITE_FACT_TSX = `// GENERADO POR WYRD — no se edita. Muestra un d
 // enlace, o un pendiente visible ([Tu teléfono]) SIN enlace. "No aplica" → nada.
 // Un botón (label) con el dato pendiente: en la vista previa se ve con su texto,
 // borde punteado y "Falta tu WhatsApp"; en el sitio publicado NO se muestra.
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
 import { siteInfo, siteLang, siteNotApplicable, siteLinks } from '@/data/site';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -390,9 +390,12 @@ const MISSING: Record<'es' | 'en', Record<string, string>> = ${JSON.stringify({
 /** La vista previa de Wyrd (iframe srcdoc) y sus copias de medición; el sitio publicado no. */
 const IN_PREVIEW = typeof window !== 'undefined' && window.location.protocol === 'about:';
 
-function Pending({ field, className }: { field: string; className?: string }) {
+/** Atributos nativos (id, style, aria-*, data-*, onClick…) que pasan al elemento que se pinta. */
+type Attrs = Omit<HTMLAttributes<HTMLElement>, 'children' | 'className'>;
+
+function Pending({ field, className, attrs }: { field: string; className?: string; attrs?: Attrs }) {
   const key = GROUP[field] === 'social' ? 'social' : field;
-  return <span data-pending={key} className={className} style={pendingStyle}>{PENDING[siteLang][key] ?? '[…]'}</span>;
+  return <span {...attrs} data-pending={key} className={className} style={{ ...attrs?.style, ...pendingStyle }}>{PENDING[siteLang][key] ?? '[…]'}</span>;
 }
 
 /**
@@ -400,35 +403,40 @@ function Pending({ field, className }: { field: string; className?: string }) {
  * Con label es un botón/CTA: pendiente → vista previa con su texto y borde
  * punteado; publicado → nada (un botón muerto parece un sitio roto).
  */
-function ContactLink({ field, href, value, label, variant, buttonVariant, className, external, noLinkReason }: {
+function ContactLink({ field, href, value, label, variant, buttonVariant, className, external, noLinkReason, attrs }: {
   field: string; href: string; value: string | null; label?: ReactNode; variant?: 'text' | 'button';
   buttonVariant?: 'default' | 'outline' | 'secondary'; className?: string; external?: boolean;
   /** Hay dato pero no se puede armar el enlace (WhatsApp sin país): texto sin enlace; botón pendiente. */
   noLinkReason?: string;
+  attrs?: Attrs;
 }) {
   const cls = cn(variant === 'button' && buttonVariants({ variant: buttonVariant ?? 'default' }), className);
+  const ctaStyle = { ...attrs?.style, ...pendingCtaStyle };
   if (value && noLinkReason) {
-    if (label === undefined || label === null) return <span className={className}>{value}</span>;
+    if (label === undefined || label === null) return <span {...attrs} className={className}>{value}</span>;
     if (!IN_PREVIEW) return null;
-    return <span data-pending={noLinkReason} title={MISSING[siteLang][noLinkReason]} className={cls} style={pendingCtaStyle}>{label}</span>;
+    return <span {...attrs} data-pending={noLinkReason} title={MISSING[siteLang][noLinkReason]} className={cls} style={ctaStyle}>{label}</span>;
   }
   if (value) {
     return external
-      ? <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>{label ?? value}</a>
-      : <a href={href} className={cls}>{label ?? value}</a>;
+      ? <a {...attrs} href={href} target="_blank" rel="noopener noreferrer" className={cls}>{label ?? value}</a>
+      : <a {...attrs} href={href} className={cls}>{label ?? value}</a>;
   }
   const key = GROUP[field] === 'social' ? 'social' : field;
   if (label !== undefined && label !== null) {
     if (!IN_PREVIEW) return null;
-    return <span data-pending={key} title={MISSING[siteLang][key] ?? PENDING[siteLang][key]} className={cls} style={pendingCtaStyle}>{label}</span>;
+    return <span {...attrs} data-pending={key} title={MISSING[siteLang][key] ?? PENDING[siteLang][key]} className={cls} style={ctaStyle}>{label}</span>;
   }
-  return <Pending field={field} className={className} />;
+  return <Pending field={field} className={className} attrs={attrs} />;
 }
 
 const networkHref = (net: string, value: string) =>
   /^https?:\\/\\//i.test(value) ? value : NETWORK_URL[net] + value.replace(/^@/, '');
 
-export interface SiteFactProps {
+// Atributos nativos (2026-10-18, check de 8815b525): la IA le pasa className,
+// style, id… como a cualquier elemento; si la pieza no los acepta, Publicar
+// fallaba por tipos y la IA no podía arreglarlo (la pieza es de Wyrd).
+export interface SiteFactProps extends Attrs {
   field: SiteFactField;
   className?: string;
   /** Texto del enlace o botón (p. ej. "Hacer un pedido"). Con label, un dato pendiente no se publica. */
@@ -438,19 +446,19 @@ export interface SiteFactProps {
   buttonVariant?: 'default' | 'outline' | 'secondary';
 }
 
-export function SiteFact({ field, className, label, variant, buttonVariant }: SiteFactProps) {
-  const link = { label, variant, buttonVariant, className };
+export function SiteFact({ field, className, label, variant, buttonVariant, ...attrs }: SiteFactProps) {
+  const link = { label, variant, buttonVariant, className, attrs };
   if (!siteFactApplies(field)) return null;
   const s = siteInfo;
   switch (field) {
     case 'name':
-      return s.name ? <span className={className}>{s.name}</span> : <Pending field="name" className={className} />;
+      return s.name ? <span {...attrs} className={className}>{s.name}</span> : <Pending field="name" className={className} attrs={attrs} />;
     case 'tagline':
-      return s.tagline ? <span className={className}>{s.tagline}</span> : null;
+      return s.tagline ? <span {...attrs} className={className}>{s.tagline}</span> : null;
     case 'logo':
       // Sin logo: el nombre en texto (es un dato real), nunca un recuadro [Tu logo].
-      if (s.logo) return <img src={s.logo} alt={s.name ?? ''} className={className} />;
-      return s.name ? <span className={className}>{s.name}</span> : <Pending field="name" className={className} />;
+      if (s.logo) return <img {...attrs} src={s.logo} alt={s.name ?? ''} className={className} />;
+      return s.name ? <span {...attrs} className={className}>{s.name}</span> : <Pending field="name" className={className} attrs={attrs} />;
     case 'phone':
       return <ContactLink field="phone" value={s.phone} href={'tel:' + (s.phone ?? '').replace(/[^\\d+]/g, '')} {...link} />;
     case 'whatsapp':
@@ -459,13 +467,13 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
     case 'email':
       return <ContactLink field="email" value={s.email} href={'mailto:' + (s.email ?? '')} {...link} />;
     case 'city':
-      return s.address.city ? <span className={className}>{s.address.city}</span> : null;
+      return s.address.city ? <span {...attrs} className={className}>{s.address.city}</span> : null;
     case 'address': {
       const place = [s.address.city, s.address.country].filter(Boolean).join(', ');
       if (!s.address.street) {
-        return <span className={className}><Pending field="address" />{place ? ', ' + place : ''}</span>;
+        return <span {...attrs} className={className}><Pending field="address" />{place ? ', ' + place : ''}</span>;
       }
-      return <span className={className}>{[s.address.street, place].filter(Boolean).join(', ')}</span>;
+      return <span {...attrs} className={className}>{[s.address.street, place].filter(Boolean).join(', ')}</span>;
     }
     case 'map': {
       // Sin dirección real no hay mapa: nunca una ubicación aproximada.
@@ -473,6 +481,7 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
       const q = encodeURIComponent([s.address.street, s.address.city, s.address.country].filter(Boolean).join(', '));
       return (
         <iframe
+          {...attrs}
           title={s.name ?? 'map'}
           src={'https://www.google.com/maps?q=' + q + '&output=embed'}
           className={className}
@@ -482,9 +491,9 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
       );
     }
     case 'hours':
-      if (!s.hours || s.hours.length === 0) return <Pending field="hours" className={className} />;
+      if (!s.hours || s.hours.length === 0) return <Pending field="hours" className={className} attrs={attrs} />;
       return (
-        <ul className={className}>
+        <ul {...attrs} className={className}>
           {s.hours.map((h, i) => (
             <li key={i}>{h.days ? <span>{h.days}</span> : <Pending field="hoursDays" />} <span>{h.open} – {h.close}</span></li>
           ))}
@@ -492,9 +501,9 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
       );
     case 'social': {
       const real = NETWORKS.filter((n) => s.social[n]);
-      if (real.length === 0) return <Pending field="social" className={className} />;
+      if (real.length === 0) return <Pending field="social" className={className} attrs={attrs} />;
       return (
-        <span className={className}>
+        <span {...attrs} className={className}>
           {real.map((n) => (
             <a key={n} href={networkHref(n, s.social[n] as string)} target="_blank" rel="noopener noreferrer" aria-label={NETWORK_LABEL[n]}>
               {NETWORK_LABEL[n]}
@@ -514,9 +523,11 @@ export function SiteFact({ field, className, label, variant, buttonVariant }: Si
 /**
  * La LÍNEA entera de un dato (ícono, etiqueta, dato y texto que lo acompaña):
  * si el dueño marcó "No aplica", desaparece completa — nada queda colgando.
+ * Sin atributos no agrega nada al HTML; con className, style… es un <div> con ellos.
  */
-export function SiteFactBlock({ field, children }: { field: SiteFactField; children: ReactNode }) {
-  return siteFactApplies(field) ? <>{children}</> : null;
+export function SiteFactBlock({ field, children, ...attrs }: { field: SiteFactField; children?: ReactNode } & HTMLAttributes<HTMLDivElement>) {
+  if (!siteFactApplies(field)) return null;
+  return Object.keys(attrs).length > 0 ? <div {...attrs}>{children}</div> : <>{children}</>;
 }
 
 export default SiteFact;
@@ -908,11 +919,11 @@ export function prePublishCheck(files) {
   if (data) {
     const fields = pendingFields(data);
     const noContact = noContactLeft(data);
-    // K3b: borradores sin confirmar y afirmaciones de nivel 1 que la reparación no quitó.
-    const drafts = openDrafts(files, data).map(({ kind, label, items }) => ({ kind, label, items: items ?? null }));
+    // K3b: afirmaciones de nivel 1 que la reparación no quitó (los borradores ya
+    // no se avisan aquí: 2026-10-18, los dice el mensaje final de la generación).
     const claims = publishedClaims(files, data);
-    return fields.length > 0 || noContact || drafts.length > 0 || claims.length > 0
-      ? { kind: 'pending', fields, noContact, drafts, claims }
+    return fields.length > 0 || noContact || claims.length > 0
+      ? { kind: 'pending', fields, noContact, claims }
       : null;
   }
   const samples = exampleValuesIn(files);

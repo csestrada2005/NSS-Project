@@ -68,7 +68,6 @@ export interface WeekDay { closed: boolean; open: string; close: string }
 export type PrePublish =
   | {
       kind: 'pending'; fields: string[]; noContact: boolean;
-      drafts: { kind: string; label: string; items: number | null }[];
       claims: string[];
     }
   | { kind: 'examples'; samples: string[] }

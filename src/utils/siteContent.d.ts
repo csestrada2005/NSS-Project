@@ -22,8 +22,6 @@ export interface ContentSection {
   /** Catálogo: el archivo de datos con los productos. */
   data?: string;
   hash: string;
-  /** K3d: el código de la sección (y sus datos): cualquier cambio confirma el borrador. */
-  raw: string;
 }
 
 export const CLAIMS: ClaimDef[];
@@ -38,7 +36,6 @@ export function contentSections(files: Map<string, string>): ContentSection[];
 export function openDrafts(files: Map<string, string>, data: SiteData | null): ContentSection[];
 export function confirmSections(data: SiteData, sections: ContentSection[]): SiteData;
 export function verifiedContentKinds(message: string, claims: unknown): ContentKind[];
-export function touchedDrafts(before: Map<string, string>, after: Map<string, string>, data: SiteData | null): ContentSection[];
 export function catalogNames(src: string): string[];
 export function catalogNamedByUser(dataSrc: string, message: string): boolean;
 export function contentHash(src: string): string;

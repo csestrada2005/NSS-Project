@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  unstatedClaims, statedClaimKeys, openDrafts, touchedDrafts, confirmSections, catalogNamedByUser, catalogNames,
+  unstatedClaims, statedClaimKeys, catalogNamedByUser, catalogNames,
 } from '../src/utils/siteContent.js';
-import { buildSiteData, siteDataFiles, parseSiteData, SITE_JSON, SITE_FACT_TSX } from '../src/utils/siteData.js';
+import { buildSiteData, siteDataFiles, SITE_FACT_TSX } from '../src/utils/siteData.js';
 import { lintFiles, autoFixDuplicateCity } from '../src/utils/directionLint.js';
 import { allowedInfra } from '../src/utils/infraLock.js';
 
@@ -102,29 +102,12 @@ test('catálogo: "pan de caja y conchas" nombra tipos, no los 5 productos invent
   assert.equal(catalogNamedByUser(PRODUCTS, listed), true);
 });
 
-test('borrador: cualquier cambio del pedido a esa sección lo confirma; lo demás sigue en borrador', () => {
-  const before = project([['src/data/products.ts', PRODUCTS], ['src/components/sections/ProductsSection.tsx', PRODUCTS_SECTION],
-    ['src/components/sections/AboutSection.tsx', ABOUT]]);
-  const data = parseSiteData(before.get(SITE_JSON));
-  assert.deepEqual(openDrafts(before, data).map((d) => d.kind), ['catalog', 'story']);
-  // Un cambio SÓLO de diseño a la historia (clases): cuenta.
-  const after = new Map(before).set('src/components/sections/AboutSection.tsx', ABOUT.replace('text-lg', 'text-xl'));
-  const touched = touchedDrafts(before, after, data);
-  assert.deepEqual(touched.map((s) => s.kind), ['story']);
-  const confirmed = confirmSections(data, touched);
-  assert.deepEqual(openDrafts(after, confirmed).map((d) => d.kind), ['catalog']);
-  // Cambiar sólo los datos del catálogo también cuenta.
-  const after2 = new Map(after).set('src/data/products.ts', PRODUCTS.replace('Concha de fresa', 'Concha de nata'));
-  assert.deepEqual(touchedDrafts(after, after2, confirmed).map((s) => s.kind), ['catalog']);
-  // Un pedido que no toca la sección no confirma nada.
-  const after3 = new Map(after).set('src/components/sections/HeroSection.tsx', '<section><h1>Hola</h1></section>');
-  assert.deepEqual(touchedDrafts(after, after3, confirmed), []);
-});
-
-test('primera generación: nada que confirmar (no había borradores antes)', () => {
-  const before = project([]);
-  const after = project([['src/components/sections/AboutSection.tsx', ABOUT]]);
-  assert.deepEqual(touchedDrafts(before, after, parseSiteData(after.get(SITE_JSON))), []);
+test('una nota "de muestra" escrita en el sitio también es draft-label (8815b525)', () => {
+  const note = PRODUCTS_SECTION.replace('borrador', '* Catálogo de muestra — el panadero actualiza la oferta cada semana.');
+  assert.equal(rulesOf(project([['src/data/products.ts', PRODUCTS], ['src/components/sections/ProductsSection.tsx', note]]), 'draft-label').length, 1);
+  // Un párrafo largo que menciona "de ejemplo" de pasada no es una etiqueta.
+  const long = PRODUCTS_SECTION.replace('borrador', 'Cada mañana horneamos conchas y pan de masa madre con calma, y si quieres saber qué hay hoy en el mostrador escríbenos y te contamos qué salió del horno, un ejemplo de lo que nos gusta hacer');
+  assert.equal(rulesOf(project([['src/data/products.ts', PRODUCTS], ['src/components/sections/ProductsSection.tsx', long]]), 'draft-label').length, 0);
 });
 
 test('la ciudad aparte de la dirección (que ya la trae) se quita sin IA', () => {

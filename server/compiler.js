@@ -828,58 +828,6 @@ const PREVIEW_CLIENT_SCRIPT = `
     for (var i = 0; i < nodes.length; i++) nodes[i].classList.remove(cls);
   }
 
-  // K3b (2026-10-18): franja "Borrador" sobre las secciones de catálogo / historia
-  // sin contenido del usuario. Sólo existe en la vista previa (la manda Wyrd por
-  // mensaje; el sitio publicado no tiene este script). La sección se ubica por
-  // su data-oid (archivo + número de <section>), nunca por archivo entero.
-  var draftSig = '';
-  var draftLayer = null;
-  function draftTarget(d) {
-    var prefix = d.slug + ':';
-    var all = document.querySelectorAll('[data-oid^="' + prefix + '"]');
-    var sections = [];
-    for (var i = 0; i < all.length; i++) if (all[i].tagName === 'SECTION') sections.push(all[i]);
-    if (d.section >= 0 && sections[d.section]) return sections[d.section];
-    for (var j = 0; j < all.length; j++) {
-      var p = all[j].parentElement;
-      if (!p || !p.closest('[data-oid^="' + prefix + '"]')) return all[j];
-    }
-    return null;
-  }
-  function drawDrafts(list) {
-    var found = [];
-    for (var i = 0; i < list.length; i++) {
-      var el = draftTarget(list[i]);
-      if (!el) continue;
-      var r = el.getBoundingClientRect();
-      found.push({ d: list[i], x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height });
-    }
-    var sig = JSON.stringify(found.map(function (f) { return [f.d.id, f.d.text, Math.round(f.x), Math.round(f.y), Math.round(f.w), Math.round(f.h)]; }));
-    if (sig === draftSig) return;
-    draftSig = sig;
-    if (!draftLayer) {
-      draftLayer = document.createElement('div');
-      draftLayer.setAttribute('data-wyrd-drafts', '');
-      draftLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:2147483000;pointer-events:none;';
-      document.body.appendChild(draftLayer);
-    }
-    draftLayer.innerHTML = '';
-    found.forEach(function (f) {
-      var frame = document.createElement('div');
-      frame.style.cssText = 'position:absolute;left:' + f.x + 'px;top:' + f.y + 'px;width:' + f.w + 'px;height:' + f.h + 'px;' +
-        'outline:2px dashed #d97706;outline-offset:-2px;pointer-events:none;';
-      var badge = document.createElement('div');
-      badge.style.cssText = 'position:absolute;left:12px;top:12px;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);' +
-        'background:#b45309;color:#fff;font:600 13px/1.3 system-ui,sans-serif;padding:8px 12px;border-radius:8px;' +
-        'box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none;';
-      var text = document.createElement('span');
-      text.textContent = f.d.text;
-      badge.appendChild(text);
-      frame.appendChild(badge);
-      draftLayer.appendChild(frame);
-    });
-  }
-
   // Ancestro más cercano con data-oid (incluido el propio target).
   function nearestOid(el) {
     if (!el || !el.closest) return null;
@@ -911,8 +859,6 @@ const PREVIEW_CLIENT_SCRIPT = `
         clearClass('__forge-selected');
         selectedOid = null;
       }
-    } else if (data.type === 'wyrd-drafts') {
-      drawDrafts(Array.isArray(data.drafts) ? data.drafts : []);
     } else if (data.type === 'clear-selection') {
       selectedOid = null;
       clearClass('__forge-hover');

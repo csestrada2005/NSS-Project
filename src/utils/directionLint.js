@@ -282,6 +282,12 @@ function contactLiteralViolations(path, src, site) {
   return out;
 }
 const DRAFT_LABEL_RE = /^(\(?(borrador|draft|de ejemplo|ejemplo|example|sample|placeholder|por confirmar|to be confirmed)\)?)$/;
+// Una nota corta que se declara de muestra ("* Catálogo de muestra — el panadero actualiza…", 8815b525).
+const DRAFT_NOTE_RE = /\b(de muestra|de ejemplo|borrador|placeholder|lorem ipsum|sample (catalog|menu|products|content)|example (catalog|menu|products|content))\b/;
+const isDraftLabel = (text) => {
+  const t = normLit(text);
+  return DRAFT_LABEL_RE.test(t) || (t.split(/\s+/).length <= 20 && DRAFT_NOTE_RE.test(t));
+};
 const isHeaderFile = (path) => /(^|\/)Header\.(tsx|jsx)$/.test(path);
 
 /**
@@ -369,7 +375,7 @@ export function lintFiles(files, opts = {}) {
         const seen = new Set();
         for (const { text, index } of visibleTexts(src)) {
           // K3d: "borrador" lo marca Wyrd en la vista previa; escrito en el sitio se publica.
-          if (DRAFT_LABEL_RE.test(normLit(text))) add('draft-label', path, src, index, `"${text.trim()}"`);
+          if (isDraftLabel(text)) add('draft-label', path, src, index, `"${text.trim()}"`);
           for (const c of unstatedClaims(text, site.stated)) {
             if (seen.has(`${c.key}|${index}`)) continue;
             seen.add(`${c.key}|${index}`);
@@ -710,7 +716,7 @@ export function lintRepairMessage(v) {
     'draft-catalog-size': 'An example product catalog (no products from the client) has at most 4 products: keep the first 4.',
     'invented-section': 'This section shows testimonials, team members or FAQ answers the client never gave (invented people or policies): remove the whole section and every place that renders it. Never fill it with examples.',
     'duplicate-city': '<SiteFact field="address" /> already shows the city and country: remove the separate <SiteFact field="city" /> (and its <SiteFactBlock field="city">) next to it.',
-    'draft-label': 'A "draft"/"example" label is written into the site and would be published: remove that label element (and any `draft`/`example` flag that only exists to show it). Wyrd marks drafts in the editor preview itself; the site never says it.',
+    'draft-label': 'A "draft"/"example"/"sample" label or note is written into the site and would be published: remove that element (and any `draft`/`example` flag that only exists to show it). Wyrd marks drafts in the editor preview itself; the site never says it.',
   };
   const kind = ['pending-literal', 'fake-contact', 'contact-link', 'fact-block', 'fact-block-loose', 'contact-literal',
     'invented-contact', 'unrequested-claim', 'invented-section', 'draft-catalog-size', 'draft-label', 'duplicate-city'].includes(v.rule) ? 'Business facts rule' : 'Art direction rule';

@@ -39,24 +39,22 @@ describe('DeployManager — aviso de datos pendientes', () => {
     expect(screen.getByText('Sin tu país, los botones de WhatsApp no tienen enlace.')).toBeInTheDocument();
   });
 
-  it('K3b-7: borradores y afirmaciones sin evidencia → en el aviso, con Revisarlos', async () => {
+  it('K3b-7: afirmaciones sin evidencia → en el aviso; los borradores ya no (2026-10-18)', async () => {
     setForgeLang('es');
     sessionStorage.clear();
     vi.spyOn(platformService, 'getDeploymentStatus').mockResolvedValue(null as never);
     vi.spyOn(platformService, 'getFavicon').mockResolvedValue(null as never);
     const deploy = vi.spyOn(platformService, 'deployProject').mockResolvedValue({ url: 'https://pan.vercel.app' } as never);
-    const onReviewDrafts = vi.fn();
     const files = new Map([
       ...siteDataFiles(buildSiteData({ name: 'Pan de Casa', tagline: 't', lang: 'es' })),
       ['src/data/breads.ts', "export const breads = [\n  { name: 'Pan Rústico', description: 'Hogaza.' },\n  { name: 'Concha', description: 'Dulce.' },\n];"],
       ['src/components/sections/BreadsSection.tsx', "import { breads } from '@/data/breads';\nexport const BreadsSection = () => (<section><h2>Nuestros panes</h2>{breads.map((b) => <p>{b.name}</p>)}<p>Sin conservadores.</p></section>);"],
     ]);
-    render(<DeployManager files={files} projectId="p" onReviewDrafts={onReviewDrafts} />);
+    render(<DeployManager files={files} projectId="p" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
-    expect(screen.getByText('«Nuestros panes» (2 productos de ejemplo) es un borrador: revisa que sea cierto y modifícalo desde el chat antes de publicar.')).toBeInTheDocument();
+    expect(screen.queryByText(/borrador/)).toBeNull();
     expect(screen.getByText('Tu sitio afirma cosas que no nos dijiste: "sin conservadores". Revísalas antes de publicar.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Revisarlos' }));
-    expect(onReviewDrafts).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Revisarlos' })).toBeNull();
     expect(deploy).not.toHaveBeenCalled();
   });
 

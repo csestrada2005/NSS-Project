@@ -295,21 +295,20 @@ export function contentSections(files) {
       const label = s.heading || file.replace(/Section$/, '');
       const cat = imported.find((c) => s.body.includes(c.ident) || /\.map\(/.test(s.body));
       if (cat) {
-        out.push({ kind: 'catalog', file: path, slug: slugOf(path), section: index, label, items: cat.items, data: cat.path, hash: contentHash(s.body + '\n' + cat.content), raw: s.body + '\n' + cat.content });
+        out.push({ kind: 'catalog', file: path, slug: slugOf(path), section: index, label, items: cat.items, data: cat.path, hash: contentHash(s.body + '\n' + cat.content) });
         return;
       }
       const kind = kindOfSection(`${s.id} ${s.heading} ${sections.length === 1 ? file : ''}`);
-      if (kind) out.push({ kind, file: path, slug: slugOf(path), section: index, label, hash: contentHash(s.body), raw: s.body });
+      if (kind) out.push({ kind, file: path, slug: slugOf(path), section: index, label, hash: contentHash(s.body) });
     });
   }
   return out;
 }
 
 /**
- * Borradores abiertos, calculados en vivo desde el código: catálogo e historia
- * cuya sección NO tiene una confirmación con la misma huella. Confirmar guarda
- * la huella del texto de ESA sección: regenerar otra parte no la vuelve a
- * marcar; si la IA la reescribe, vuelve a ser borrador.
+ * Catálogo e historia de ejemplo (sin contenido del usuario), calculados en vivo
+ * desde el código: las secciones SIN una confirmación con la misma huella. Desde
+ * el 2026-10-18 no hay franja: sólo la línea del mensaje final de la generación.
  */
 export function openDrafts(files, data) {
   if (!data) return [];
@@ -325,24 +324,6 @@ export function confirmSections(data, sections) {
   const replaced = new Set(sections.map(key));
   const kept = (data.confirmed ?? []).filter((c) => !replaced.has(key(c)));
   return { ...data, confirmed: [...kept, ...sections.map(({ kind, file, section, hash }) => ({ kind, file, section, hash }))] };
-}
-
-/**
- * K3d (2026-10-18, Samuel): sin botón "Es correcto". El usuario ya vio la franja;
- * CUALQUIER cambio que su pedido haga a una sección en borrador (texto, diseño o
- * sus datos) la confirma, para que la franja no estorbe. Sólo cuentan los
- * borradores que ya estaban abiertos antes del pedido: la primera generación
- * nunca confirma lo que ella misma escribió.
- * @returns las secciones (en su versión nueva) que hay que confirmar
- */
-export function touchedDrafts(before, after, data) {
-  if (!data) return [];
-  const key = (s) => `${s.kind}|${s.file}|${s.section}`;
-  const now = new Map(contentSections(after).map((s) => [key(s), s]));
-  return openDrafts(before, data)
-    .map((s) => ({ was: s, next: now.get(key(s)) }))
-    .filter(({ was, next }) => next && next.raw !== was.raw)
-    .map(({ next }) => next);
 }
 
 const NAME_STOP = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'con', 'y', 'en', 'al', 'of', 'the', 'and', 'with', 'nuestro', 'nuestra', 'casa']);
