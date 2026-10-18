@@ -91,7 +91,7 @@ describe('Detalles de la tarjeta que sobreviven a recargar', () => {
       },
       {
         meta: { cancelled: true, stepsSnapshot: ['Creando la sección…'], stepsCompletedSnapshot: 0 },
-        expects: ['Wyrd paró donde iba', 'Retomar desde aquí'],
+        expects: ['Wyrd paró donde iba', 'vuelve a escribirme tu pedido'],
       },
     ];
     for (const { meta, expects } of cases) {

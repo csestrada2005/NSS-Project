@@ -219,7 +219,8 @@ export interface OrchestratorResult {
    * se creó porque nadie la pidió, o algo útil que no se pidió. El botón manda
    * `action` como mensaje del usuario (la cita que el candado necesitará).
    */
-  offer?: { text: string; action: string; label: string };
+  /** `typed`: sin botón — se contesta escribiendo (sólo lo de base de datos lleva botón, 2026-10-18). */
+  offer?: { text: string; action: string; label: string; typed?: boolean };
   /** Sufijo ' [TYPE_ERRORS:n]' / ' [TYPECHECK_OFF]' para forge_intent_log (simple lane). */
   typeCheckMark?: string;
   /**
@@ -1725,9 +1726,16 @@ export class AIOrchestrator {
     if (siteSaved && !result.siteSaved) result = { ...result, siteSaved };
     if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: this.contentNotice };
     // UNA sola pregunta abierta por mensaje (2026-10-18, Samuel): si no hay otra (base
-    // retenida, sugerencia), la de escribir descripciones — con botones, guardada como offer.
+    // retenida, sugerencia), la de escribir descripciones. Va en el texto, sin botones
+    // (sólo lo de base de datos lleva botón); guardada como offer para que un "sí" escrito
+    // la conteste.
     if (!result.offer && result.outcome !== 'failed' && this.describeOfferPending) {
-      result = { ...result, offer: { text: tr('products.offerDescriptions'), action: tr('products.offerAction'), label: tr('products.offerLabel') } };
+      const question = tr('products.offerDescriptions');
+      result = {
+        ...result,
+        notice: result.notice ? `${result.notice} ${question}` : question,
+        offer: { text: question, action: tr('products.offerAction'), label: tr('products.offerLabel'), typed: true },
+      };
     }
     this.describeOfferPending = false;
     this.contentNotice = null;

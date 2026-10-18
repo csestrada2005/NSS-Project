@@ -6,13 +6,12 @@ import { ChatInterface, EMPTY_CHAT_LIVE, type ChatLiveProgress, type Message } f
 import { setForgeLang } from '@/i18n/forge/lang';
 import { firstGenerationBuildsDirectly, firstGenerationFailure, briefFailedTelemetry } from '@/utils/firstGeneration';
 
-// "Reintentar" (2026-10-16): el Architect sin plan deja una tarjeta con botón
-// que reenvía el MISMO pedido; un doble clic no manda dos.
+// Sin botones "Reintentar"/"Empezar de nuevo" desde el 2026-10-18 (Samuel); las
+// decisiones de la primera generación siguen igual.
 
-function Host({ onSend, initial = [], onRetryFirst }: {
+function Host({ onSend, initial = [] }: {
   onSend: (...args: unknown[]) => Promise<unknown>;
   initial?: Message[];
-  onRetryFirst?: () => Promise<void>;
 }) {
   const [chatHistory, setChatHistory] = useState<Message[]>(initial);
   const [live, setLive] = useState<ChatLiveProgress>(EMPTY_CHAT_LIVE);
@@ -27,49 +26,9 @@ function Host({ onSend, initial = [], onRetryFirst }: {
       onHistoryUpdate={setChatHistory}
       liveProgress={live}
       onLiveProgressChange={setLive}
-      onRetryFirstGeneration={onRetryFirst}
     />
   );
 }
-
-describe('Tarjeta con "Reintentar"', () => {
-  afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
-
-  it('plan sin respuesta → mensaje + Reintentar reenvía el mismo texto, una sola vez con doble clic', async () => {
-    setForgeLang('es');
-    const onSend = vi.fn()
-      .mockResolvedValueOnce({ success: false, modifiedFiles: [], error: 'ARCHITECT_UNAVAILABLE' })
-      .mockReturnValue(new Promise(() => {}));
-    render(<Host onSend={onSend} />);
-    await userEvent.type(screen.getByPlaceholderText(/.+/), 'Agrega una galería{Enter}');
-    const button = await screen.findByRole('button', { name: 'Reintentar' });
-    expect(screen.getAllByText(/el servicio de IA no respondió/).length).toBeGreaterThan(0);
-    await userEvent.dblClick(button);
-    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(onSend.mock.calls[1][0]).toBe('Agrega una galería');
-  });
-
-  it('primera generación fallida: el botón llama al reintento de la primera generación, no al chat', async () => {
-    setForgeLang('es');
-    const onSend = vi.fn();
-    const onRetryFirst = vi.fn(async () => {});
-    render(<Host onSend={onSend} onRetryFirst={onRetryFirst}
-      initial={[{ role: 'user', content: 'Sitio para mi panadería' },
-        { role: 'assistant', content: 'No pude terminar', errorType: 'generic', retry: 'first-generation' }]} />);
-    await userEvent.dblClick(await screen.findByRole('button', { name: 'Reintentar' }));
-    expect(onRetryFirst).toHaveBeenCalledTimes(1);
-    expect(onSend).not.toHaveBeenCalled();
-  });
-
-  it('falló el brief: el botón dice "Empezar de nuevo"', async () => {
-    setForgeLang('es');
-    render(<Host onSend={vi.fn()} onRetryFirst={vi.fn(async () => {})}
-      initial={[{ role: 'assistant', content: 'No pude preparar el diseño', errorType: 'generic', retry: 'restart' }]} />);
-    expect(await screen.findByRole('button', { name: 'Empezar de nuevo' })).toBeTruthy();
-  });
-});
 
 describe('primera generación: decisiones', () => {
   it('G-2: "Reintentar" construye directo (nunca vuelve al brief); "Empezar de nuevo" sí corre el brief', () => {

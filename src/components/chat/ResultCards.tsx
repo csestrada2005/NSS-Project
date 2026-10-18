@@ -61,15 +61,15 @@ export function ResumenCard({
   offer,
   isLoading = false,
   onOffer,
-  onDecline,
 }: StepsProps & {
   text?: string; filesCount: number; durationSeconds: number; onOpenHistory: () => void;
-  /** La ÚNICA pregunta abierta del mensaje (base retenida, sugerencia, descripciones): la decide el usuario. */
-  offer?: { text: string; action: string; label: string };
+  /**
+   * La ÚNICA pregunta abierta del mensaje. Sólo la de base de datos lleva botón
+   * (2026-10-18, Samuel); las demás (`typed`) van en el texto y se contestan escribiendo.
+   */
+  offer?: { text: string; action: string; label: string; typed?: boolean };
   isLoading?: boolean;
   onOffer?: (action: string) => void;
-  /** "No, gracias": la pregunta se cierra sin IA. */
-  onDecline?: () => void;
 }) {
   const { t, tn } = useForgeLang();
   const [offerSent, setOfferSent] = useState(false);
@@ -85,7 +85,7 @@ export function ResumenCard({
         </div>
         <button type="button" className="fc-pill" onClick={onOpenHistory}>{t('chat.card.fullHistory')}</button>
       </div>
-      {offer && onOffer && (
+      {offer && !offer.typed && onOffer && (
         <>
           <div className="fc-sep" />
           <div className="fc-resumen-texto" style={{ marginBottom: 8 }}>{offer.text}</div>
@@ -98,12 +98,6 @@ export function ResumenCard({
             >
               {offer.label}
             </button>
-            {onDecline && (
-              <button type="button" className="fc-accion-btn" disabled={isLoading || offerSent}
-                onClick={() => { setOfferSent(true); onDecline(); }}>
-                {t('chat.offerDecline')}
-              </button>
-            )}
           </div>
         </>
       )}
@@ -121,19 +115,18 @@ export function ResumenCard({
 // DATOS DEL NEGOCIO (K3, 2026-10-17) — debajo de la tarjeta del turno:
 //  - lo que se guardó desde el mensaje, SIEMPRE con qué y dónde (sin "Deshacer":
 //    Samuel lo quitó el 2026-10-18; se cambia de nuevo en el chat o en Datos del negocio);
-//  - los pendientes que quedan tras la primera generación, con "Llenar datos".
+//  - los pendientes que quedan tras la primera generación (sin botón desde el
+//    2026-10-18: se dan en el chat o en Datos del negocio).
 // ---------------------------------------------------------------------------
-export function SiteFactsCard({ saved, showSavedText, pending, isLoading = false, onFill }: {
+export function SiteFactsCard({ saved, showSavedText, pending }: {
   saved?: SavedFact[];
   /** false cuando la respuesta del turno ya dice qué se guardó (sólo datos). */
   showSavedText: boolean;
   pending?: string[];
-  isLoading?: boolean;
-  onFill?: () => void;
 }) {
   const { t, tn } = useForgeLang();
   const hasSaved = !!saved && saved.length > 0 && showSavedText;
-  const hasPending = !!pending && pending.length > 0 && !!onFill;
+  const hasPending = !!pending && pending.length > 0;
   if (!hasSaved && !hasPending) return null;
   return (
     <div className="fc-pieza">
@@ -141,13 +134,8 @@ export function SiteFactsCard({ saved, showSavedText, pending, isLoading = false
       {hasSaved && hasPending && <div className="fc-sep" />}
       {hasPending && (
         <>
-          <div className="fc-resumen-texto" style={{ marginBottom: 8 }}>
+          <div className="fc-resumen-texto">
             {tn('facts.pendingAfterBuild', pending!.length, { list: pendingFieldsList(pending!) })}
-          </div>
-          <div className="fc-accion-fila">
-            <button type="button" className="fc-accion-btn" disabled={isLoading} onClick={onFill}>
-              {t('facts.fill')}
-            </button>
           </div>
         </>
       )}
@@ -543,15 +531,9 @@ export function PlanCard({
 // ---------------------------------------------------------------------------
 export function RespuestaCard({
   text,
-  suggestedAction,
-  isLoading,
-  onSuggestedAction,
   onOpenHistory,
 }: {
   text: string;
-  suggestedAction?: string;
-  isLoading: boolean;
-  onSuggestedAction: (action: string) => void;
   onOpenHistory: () => void;
 }) {
   const { t } = useForgeLang();
@@ -561,16 +543,6 @@ export function RespuestaCard({
         <TypedMarkdown text={text} />
       </div>
       <div className="fc-accion-fila">
-        {suggestedAction && (
-          <button
-            type="button"
-            className="fc-accion-btn"
-            disabled={isLoading}
-            onClick={() => onSuggestedAction(suggestedAction)}
-          >
-            {suggestedAction}
-          </button>
-        )}
         <button type="button" className="fc-accion-btn fc-secundario" onClick={onOpenHistory}>
           {t('chat.card.fullHistory')}
         </button>
@@ -582,8 +554,8 @@ export function RespuestaCard({
 // ---------------------------------------------------------------------------
 // Bucket 6 — FUNCIONA, PERO AÚN NO SE PUEDE PUBLICAR
 // La segunda puerta del Verifier dejó errores de tipos: el preview (esbuild)
-// no los ve, pero `tsc -b` en Vercel sí y no construiría. "Arreglar ahora"
-// manda al chat un pedido con la lista exacta, igual que "Corregir con IA".
+// no los ve, pero `tsc -b` en Vercel sí y no construiría. Sin "Arreglar ahora"
+// desde el 2026-10-18 (Samuel): Publicar los arregla solo.
 // ---------------------------------------------------------------------------
 const TYPE_ERRORS_SHOWN = 8;
 
@@ -595,15 +567,7 @@ export function buildTypeFixPrompt(errors: TypeIssue[]): string {
   return tNow('chat.types.fixPrompt', { list });
 }
 
-export function TypeErrorsCard({
-  errors,
-  isLoading,
-  onFix,
-}: {
-  errors: TypeIssue[];
-  isLoading: boolean;
-  onFix: (prompt: string) => void;
-}) {
+export function TypeErrorsCard({ errors }: { errors: TypeIssue[] }) {
   const { t, tn } = useForgeLang();
   const [open, setOpen] = useState(false);
   const shown = errors.slice(0, TYPE_ERRORS_SHOWN);
@@ -616,10 +580,6 @@ export function TypeErrorsCard({
       </div>
       <p className="fc-accion-cuerpo">{tn('chat.types.body', errors.length)}</p>
       <div className="fc-accion-fila">
-        <button type="button" className="fc-accion-btn" disabled={isLoading} onClick={() => onFix(buildTypeFixPrompt(errors))}>
-          {isLoading ? <LoadingSquares size={14} style={{ marginRight: 6 }} /> : null}
-          {t('chat.types.fix')}
-        </button>
         <button type="button" className="fc-accion-btn fc-secundario" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {open ? t('chat.types.hide') : t('chat.types.show')}
         </button>
@@ -641,7 +601,7 @@ export function TypeErrorsCard({
 // ---------------------------------------------------------------------------
 // 3.5 — CANCELADO
 // ---------------------------------------------------------------------------
-export function CanceladoCard({ steps, completedCount, onResume }: StepsProps & { completedCount: number; onResume: () => void }) {
+export function CanceladoCard({ steps, completedCount }: StepsProps & { completedCount: number }) {
   const { t } = useForgeLang();
   return (
     <div className="fc-pieza fc-neutra">
@@ -652,9 +612,6 @@ export function CanceladoCard({ steps, completedCount, onResume }: StepsProps & 
       <p className="fc-accion-cuerpo">
         {t('chat.card.cancelled.body')}
       </p>
-      <div className="fc-accion-fila">
-        <button type="button" className="fc-accion-btn" onClick={onResume}>{t('chat.card.cancelled.resume')}</button>
-      </div>
       {steps.length > 0 && (
         <>
           <div className="fc-sep" />
@@ -672,26 +629,12 @@ export function CanceladoCard({ steps, completedCount, onResume }: StepsProps & 
 // ---------------------------------------------------------------------------
 export function ErrorCard({
   text,
-  retryLabel,
-  onRetry,
   errorDetail,
-  suggestedAction,
-  actionLabel,
-  isLoading,
-  onSuggestedAction,
 }: {
   text: string;
-  /** "Reintentar" / "Empezar de nuevo" (2026-10-16): se desactiva al primer clic. */
-  retryLabel?: string;
-  onRetry?: () => void;
   errorDetail?: string;
-  suggestedAction?: string;
-  actionLabel?: string;
-  isLoading: boolean;
-  onSuggestedAction: (action: string) => void;
 }) {
   const [showDetail, setShowDetail] = useState(false);
-  const [retried, setRetried] = useState(false);
   const { t } = useForgeLang();
   return (
     <div className="fc-pieza fc-neutra">
@@ -710,31 +653,6 @@ export function ErrorCard({
         <pre className="fc-accion-cuerpo" style={{ whiteSpace: 'pre-wrap', overflowX: 'auto', fontFamily: 'var(--fc-mono)', fontSize: 11 }}>
           {errorDetail}
         </pre>
-      )}
-      {retryLabel && onRetry && (
-        <div className="fc-accion-fila">
-          <button
-            type="button"
-            className="fc-accion-btn"
-            disabled={isLoading || retried}
-            onClick={() => { setRetried(true); onRetry(); }}
-          >
-            {retryLabel}
-          </button>
-        </div>
-      )}
-      {suggestedAction && (
-        <div className="fc-accion-fila">
-          <button
-            type="button"
-            className="fc-accion-btn"
-            disabled={isLoading}
-            onClick={() => onSuggestedAction(suggestedAction)}
-          >
-            {isLoading ? <LoadingSquares size={14} style={{ marginRight: 6 }} /> : null}
-            {actionLabel ?? suggestedAction}
-          </button>
-        </div>
       )}
     </div>
   );

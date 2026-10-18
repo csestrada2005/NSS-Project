@@ -11,7 +11,7 @@ import {
 } from '@/utils/ddlProposalState.js';
 import { AIOrchestrator, type ForgePhase } from '../services/AIOrchestrator';
 import { getForgeLang } from '@/i18n/forge/lang';
-import { appendModeMark, parseModeMark, type ChatSendMode } from '@/utils/chatModeMark.js';
+import { appendModeMark, type ChatSendMode } from '@/utils/chatModeMark.js';
 import type { ProgressLine } from './chat/progressSummary';
 import { Typebar } from './chat/Typebar';
 import { ProcessCard } from './chat/ProcessCard';
@@ -139,19 +139,15 @@ interface ChatInterfaceProps {
   liveProgress?: ChatLiveProgress;
   onLiveProgressChange?: Dispatch<SetStateAction<ChatLiveProgress>>;
   /** "Reintentar" / "Empezar de nuevo" de una primera generación fallida (2026-10-16). */
-  onRetryFirstGeneration?: () => Promise<void>;
   /** K3: los datos que HOY siguen pendientes en site.json (en vivo, no los del mensaje). */
   sitePending?: string[];
   /** K3: "Llenar datos" → Ajustes, pestaña Datos del negocio. */
-  onOpenBusinessData?: () => void;
 }
 
 export function ChatInterface({
   isLoading,
   onSendMessage,
-  onRetryFirstGeneration,
   sitePending = [],
-  onOpenBusinessData,
   selectedElement,
   chatHistory = [],
   onHistoryUpdate,
@@ -333,7 +329,17 @@ export function ChatInterface({
       return { content: tNow('chat.error.generic'), errorType: 'generic' };
     }
     if (result.chatResponse) {
-      return { content: result.chatResponse, warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors };
+      // Sin botón (2026-10-18, Samuel): la acción sugerida va en el texto como la
+      // pregunta abierta del mensaje; un "sí" escrito la manda tal cual.
+      const suggestion = result.suggestedAction && !result.offer ? result.suggestedAction : null;
+      return {
+        content: suggestion ? `${result.chatResponse}\n\n${tNow('chat.suggestion', { action: suggestion })}` : result.chatResponse,
+        warning: result.warning,
+        suggestedAction: result.suggestedAction,
+        offer: suggestion ? { text: suggestion, action: suggestion, label: '', typed: true } : result.offer,
+        planSteps: result.planSteps,
+        typeErrors: result.typeErrors,
+      };
     }
     if (result.modifiedFiles.length > 0) {
       const done = tnNow('chat.done.changed', result.modifiedFiles.length, { names: changedNames(result.modifiedFiles) });
@@ -354,7 +360,6 @@ export function ChatInterface({
     // `onSendMessage` de abajo sigue mandando `userMessage` pelado.
     appendMessage({ role: 'user', content: appendModeMark(userMessage, sentMode) });
     setLastSentText(userMessage);
-    lastSentRef.current = { text: userMessage, chips: sentChips, mode: sentMode };
 
     startTimeRef.current = Date.now();
     setOwlPhase('reading');
@@ -696,36 +701,6 @@ export function ChatInterface({
   const savedMessage = turnMessages.find((m) => m.siteSaved && m.siteSaved.length > 0);
   const turnSaved = savedMessage ? savedMessage.siteSaved : undefined;
   const turnHasPending = turnMessages.some((m) => m.pendingData && m.pendingData.length > 0);
-  // "Retomar desde aquí" (2026-10-12): el pedido del turno cancelado sale del
-  // historial, con el modo con que se mandó, así que también sirve tras recargar.
-  // Lo último enviado en esta sesión, con sus adjuntos: "Reintentar" lo
-  // reenvía igual. Tras recargar sólo queda el texto (resumeRequest).
-  const lastSentRef = useRef<{ text: string; chips: AttachmentChip[]; mode: ChatSendMode } | null>(null);
-  // Un clic por tarjeta: el segundo clic (antes de que isLoading cambie) no reenvía.
-  const retriedIndexRef = useRef<number | null>(null);
-  const handleRetry = async () => {
-    if (isLoading || retriedIndexRef.current === lastAssistantIndex) return;
-    retriedIndexRef.current = lastAssistantIndex;
-    const kind = lastAssistant?.retry;
-    if (kind === 'first-generation' || kind === 'restart') {
-      await onRetryFirstGeneration?.();
-      return;
-    }
-    const last = lastSentRef.current;
-    if (last && resumeRequest && last.text === resumeRequest.text) {
-      sendMessage(last.text, last.chips, last.mode);
-    } else if (resumeRequest) {
-      sendMessage(resumeRequest.text, [], resumeRequest.mode);
-    }
-  };
-  const resumeRequest = (() => {
-    for (let i = lastAssistantIndex - 1; i >= 0; i--) {
-      if (messages[i].role !== 'user') continue;
-      const { text, mode: sentMode } = parseModeMark(messages[i].content);
-      return text.trim() ? { text: text.trim(), mode: sentMode ?? undefined } : null;
-    }
-    return null;
-  })();
   // La tarjeta DDL sólo manda si la propuesta es del ÚLTIMO turno. Si viene de
   // uno anterior, manda el resultado nuevo y la migración queda como aviso
   // (PendingDdlNotice) — 2026-09-30, Samuel: "cuando hay que aplicar SQL no
@@ -768,8 +743,6 @@ export function ChatInterface({
       saved={turnSaved}
       showSavedText={!savedMessage?.reply}
       pending={turnHasPending ? sitePending : undefined}
-      isLoading={isLoading}
-      onFill={onOpenBusinessData && !isReadOnly ? onOpenBusinessData : undefined}
     />
   );
 
@@ -907,11 +880,7 @@ export function ChatInterface({
             <>
             {/* Bucket 6 — funciona en el editor, pero aún no se puede publicar. */}
             {!lastAssistant?.errorType && !lastAssistant?.cancelled && (lastAssistant?.typeErrors?.length ?? 0) > 0 && (
-              <TypeErrorsCard
-                errors={lastAssistant!.typeErrors!}
-                isLoading={isLoading}
-                onFix={(prompt: string) => sendToBuild(prompt)}
-              />
+              <TypeErrorsCard errors={lastAssistant!.typeErrors!} />
             )}
             {executableProposal && proposalIsLatest ? (
               <DDLCard
@@ -943,35 +912,16 @@ export function ChatInterface({
               <CanceladoCard
                 steps={lastAssistant.stepsSnapshot ?? []}
                 completedCount={lastAssistant.stepsCompletedSnapshot ?? 0}
-                // "Retomar desde aquí" reenvía el pedido cancelado: lo ya escrito
-                // se conservó, así que la IA sigue desde ahí. Sin pedido en el
-                // historial, sólo enfoca la caja de texto.
-                onResume={() => {
-                  if (isLoading) return;
-                  if (resumeRequest) sendMessage(resumeRequest.text, [], resumeRequest.mode);
-                  else inputRef.current?.focus();
-                }}
               />
             ) : lastAssistant?.errorType ? (
               <ErrorCard
                 key={lastAssistantIndex}
                 text={lastAssistant.content}
-                retryLabel={lastAssistant.retry
-                  ? t(lastAssistant.retry === 'restart' ? 'chat.restart.button' : 'chat.retry.button')
-                  : undefined}
-                onRetry={lastAssistant.retry ? () => { void handleRetry(); } : undefined}
                 errorDetail={lastAssistant.errorDetail}
-                suggestedAction={lastAssistant.suggestedAction}
-                actionLabel={lastAssistant.actionLabel}
-                isLoading={isLoading}
-                onSuggestedAction={action => sendToBuild(action)}
               />
             ) : lastAssistant?.reply ? (
               <RespuestaCard
                 text={lastAssistant.content}
-                suggestedAction={lastAssistant.suggestedAction}
-                isLoading={isLoading}
-                onSuggestedAction={action => sendToBuild(action)}
                 onOpenHistory={() => setHistoryOpen(true)}
               />
             ) : lastAssistant?.warning ? (
@@ -992,7 +942,6 @@ export function ChatInterface({
                 offer={lastAssistant.offer}
                 isLoading={isLoading}
                 onOffer={action => sendToBuild(action)}
-                onDecline={() => answerLocally(tNow('chat.offerDecline'), tNow('chat.offerDeclined'))}
                 text={stripDdlMarks(lastAssistant.content)}
                 filesCount={lastAssistant.filesModifiedCount ?? 0}
                 durationSeconds={lastAssistant.durationSeconds ?? 0}
@@ -1007,7 +956,7 @@ export function ChatInterface({
             // Reposo con historial (p. ej. recién abierto el proyecto): el
             // último mensaje de la IA + acceso al historial completo.
             // K3: el cierre de la primera generación cae aquí (no trae conteo de
-            // archivos): los pendientes y "Llenar datos" van debajo.
+            // archivos): los pendientes van debajo.
             <>
               <UltimoMensajeCard
                 text={stripDdlMarks(lastAssistant.content)}

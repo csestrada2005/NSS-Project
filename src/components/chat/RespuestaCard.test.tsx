@@ -26,21 +26,6 @@ describe('RespuestaCard (5.0)', () => {
     expect(container.textContent).not.toMatch(/archivos? modificados?/);
     expect(screen.getByRole('button', { name: 'Ver historial completo' })).toBeInTheDocument();
   });
-
-  it('la acción sugerida por la IA aparece como botón y se envía tal cual', async () => {
-    const onSuggestedAction = vi.fn();
-    render(
-      <RespuestaCard
-        text="Puedes agregar un mapa."
-        suggestedAction="Agrega un mapa en la sección de contacto"
-        isLoading={false}
-        onSuggestedAction={onSuggestedAction}
-        onOpenHistory={() => {}}
-      />
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Agrega un mapa en la sección de contacto' }));
-    expect(onSuggestedAction).toHaveBeenCalledWith('Agrega un mapa en la sección de contacto');
-  });
 });
 
 describe('MiniMarkdown', () => {

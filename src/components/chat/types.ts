@@ -62,7 +62,7 @@ export interface Message {
    * Pregunta del final (2026-10-16, candado de infraestructura): "¿La creo?" /
    * "¿Quieres que tus clientes puedan reservar en línea?". El botón manda `action`.
    */
-  offer?: { text: string; action: string; label: string };
+  offer?: { text: string; action: string; label: string; typed?: boolean };
   /**
    * K3 (2026-10-17): datos del negocio que este turno guardó en site.json desde
    * el mensaje (con su valor anterior: "Deshacer").

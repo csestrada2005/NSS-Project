@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { ChatInterface } from '../ChatInterface';
 import { setForgeLang } from '@/i18n/forge/lang';
 
-// Modo Chat (2026-10-08): tercera opción del menú; y en modo Chat, el botón de
-// la sugerencia cambia a Automático y lo construye (B1).
+// Modo Chat (2026-10-08): tercera opción del menú; y en modo Chat, la sugerencia
+// (sin botón desde el 2026-10-18) se acepta con un "sí": cambia a Automático y lo construye.
 
 describe('Modo Chat en la barra', () => {
   afterEach(() => {
@@ -27,7 +27,7 @@ describe('Modo Chat en la barra', () => {
     expect(onSendModeChange).toHaveBeenCalledWith('chat');
   });
 
-  it('en modo Chat, el botón de la sugerencia cambia a Automático y la envía', async () => {
+  it('en modo Chat, la sugerencia va en el texto (sin botón) y un "sí" la manda en Automático', async () => {
     setForgeLang('es');
     const onSendModeChange = vi.fn();
     const onSend = vi.fn().mockResolvedValue({
@@ -40,10 +40,10 @@ describe('Modo Chat en la barra', () => {
         sendMode="chat" onSendModeChange={onSendModeChange} />
     );
     await userEvent.type(screen.getByPlaceholderText(/.+/), '¿Están bien los precios?{Enter}');
-    const suggestion = await screen.findByRole('button', { name: 'Ajusta el precio del rafting a $900' });
-    expect(onSendModeChange).not.toHaveBeenCalled();
+    await screen.findAllByText(/Si quieres que lo haga, dime "sí": Ajusta el precio del rafting a \$900/);
+    expect(screen.queryByRole('button', { name: 'Ajusta el precio del rafting a $900' })).toBeNull();
 
-    await userEvent.click(suggestion);
+    await userEvent.type(screen.getByPlaceholderText(/.+/), 'sí{Enter}');
     expect(onSendModeChange).toHaveBeenCalledWith('auto');
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
     expect(onSend.mock.calls[1][0]).toBe('Ajusta el precio del rafting a $900');

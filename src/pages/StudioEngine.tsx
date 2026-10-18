@@ -1009,27 +1009,6 @@ export function StudioEngine() {
     }
   };
 
-  /** "Reintentar" / "Empezar de nuevo": toma atómica en el servidor y la misma primera generación. */
-  const retryFirstGeneration = async () => {
-    if (!projectId || isGenerating) return;
-    const claim = await platformService.claimGenerationRetry(projectId);
-    if (claim.status !== 'ok') {
-      console.warn(`[StudioEngine] reintento no tomado: ${claim.status}`);
-      if (claim.status === 'taken') toast.message(t('chat.retry.taken'));
-      else toast.error(t('chat.error.generic'));
-      return;
-    }
-    const { prompt, stage, hints } = claim.pending;
-    console.log(`[StudioEngine] reintento de la primera generación (${stage})`);
-    await runFirstGeneration({
-      prompt,
-      hints: hints as DesignHints | undefined,
-      resumed: null,
-      mode: stage === 'brief' ? 'brief' : 'build',
-      isRetry: true,
-    });
-  };
-
   // 2b: ¿quedó una elección de dirección esperando? (pestaña cerrada antes de
   // elegir). Estado explícito en forge_projects.pending_generation, nunca
   // deducido de los archivos.
@@ -1718,9 +1697,6 @@ export function StudioEngine() {
       (notApplicable.length ? ` · no aplica: ${notApplicable.join(', ')}` : ''));
   }, [writeSiteData]);
 
-  const openBusinessData = () =>
-    guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('business'); setPanelMode('settings'); });
-
   const saveAndRun = async () => {
     if (!selectedFilePath) return;
     setIsSaving(true);
@@ -2038,7 +2014,7 @@ export function StudioEngine() {
     attachments: ProjectAsset[] = [],
     // Etapas para la tarjeta de progreso (2026-10-08, P2).
     onPhase?: PhaseCallback
-  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string }; siteSaved?: SavedFact[]; notice?: string }> => {
+  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string; typed?: boolean }; siteSaved?: SavedFact[]; notice?: string }> => {
     if (isReadOnly) return { success: false, modifiedFiles: [] };
 
     // Persistencia del mensaje del usuario: embudo común de TODOS los envíos.
@@ -2426,22 +2402,23 @@ export function StudioEngine() {
           memory
         );
 
-        const runtimeErrorContent = isModuleEval
+        const runtimeErrorContent = (isModuleEval
           ? `⚠ ${t('studio.runtime.loadFailed', { message: message ?? t('studio.runtime.unknown') })}`
-          : `⚠ ${t('studio.runtime.error', { message: message ?? t('studio.runtime.unknown'), where })}`;
+          : `⚠ ${t('studio.runtime.error', { message: message ?? t('studio.runtime.unknown'), where })}`)
+          + ` ${t('studio.runtime.askFix')}`;
+        // Sin botón "Corregir con IA" (2026-10-18, Samuel): la pregunta abierta del
+        // mensaje; un "sí" escrito manda el pedido con el error y su contexto.
         setChatHistory(prev => [
           ...prev,
           {
             role: 'assistant',
             content: runtimeErrorContent,
-            actionLabel: t('studio.runtime.fix'),
-            suggestedAction: fixPrompt,
+            offer: { text: runtimeErrorContent, action: fixPrompt, label: '', typed: true },
           } as Message,
         ].slice(-30));
-        // Mensaje de sistema visible (error de runtime) → definitivo, se
-        // persiste. No guardamos suggestedAction/actionLabel: sólo el contenido
-        // visible; el botón "Corregir con AI" es efímero de esta sesión.
-        persistChatMessage('assistant', runtimeErrorContent);
+        // Mensaje de sistema visible (error de runtime) → definitivo, se persiste
+        // (con su pregunta: tras recargar, el "sí" la sigue contestando).
+        persistChatMessage('assistant', runtimeErrorContent, { offer: { text: runtimeErrorContent, action: fixPrompt, label: '', typed: true } });
       })();
     };
     window.addEventListener('message', handleRuntimeError);
@@ -2912,9 +2889,7 @@ export function StudioEngine() {
         {isCommandModalOpen && (
           <CommandModal>
             <ChatInterface
-              onRetryFirstGeneration={retryFirstGeneration}
               sitePending={pendingFields(parseSiteData(files.get(SITE_JSON)))}
-              onOpenBusinessData={openBusinessData}
               isLoading={isGenerating}
               onSendMessage={(message, onProgress, onRetry, onPlanReady, attachments, onPhase) =>
                 handleSendMessage(message, onProgress, onRetry, onPlanReady, undefined, true, attachments, onPhase)}
