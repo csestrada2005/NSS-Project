@@ -152,6 +152,23 @@ siempre que se pueda.
   catalog-source con una lista de pasos. Arreglado en `9950d94` (foto = dirección + photoAlt, BrandPhoto 1.3.0 acepta
   {src, alt}, kit ProductPhoto; primer pedido guarda TODOS sus productos como reales y ofrece descripciones —"sí" =
   pedido explícito—; catalog-source sólo name/nombre) y el bloque D (página caída) en el commit siguiente.
+- **Check K4 (29a8e2db, 2026-10-18):** R1 ✓ (un producto nombrado = real, sin ejemplos), descripciones escritas con
+  "si", página sin caerse. Problemas → arreglados en `280eeff` + `0bb3867`, ESPERAN CHECK: (1) dos preguntas en el mismo
+  mensaje ("Dámelos y los lleno" + "¿descripciones?") → UNA sola pregunta abierta por mensaje, guardada como `offer`
+  (no texto) con botones [Sí] [No, gracias]; "sí/no" corto (≤4 palabras) la responde sin IA; "sí" sin pregunta →
+  "¿Sí a qué?"; (2) la reparación del lint tiraba las 7 si un archivo no compilaba (`POST /api/compile 400`, 0/7) →
+  juicio por archivo, Render dice cuál y por qué; (3) catalog-source confundía pasos del proceso → sólo nombre + precio
+  o foto; (4) cierre que celebra: "Tu sitio está listo. Cuando quieras, agrega tus datos (…) [Agregar datos]";
+  (5) Deshacer quitado de todos lados (Samuel). Nivel 1 recortado (Samuel): contacto/llegar, servicios que el cliente
+  solicita, dinero (+ promociones/envío gratis), salud/regulación, prueba social. Horas de proceso y temperaturas son
+  creativas (fuera "N horas"; queda "abierto 24 horas"). "Pedidos" y "tiempo de respuesta" SE QUEDAN (el cliente
+  final actúa con base en ellas). Mundos: M1 cierre + pregunta con 2 botones; M2 "si" → descripciones; M3 "No,
+  gracias" → sin IA; M4 2º "si" → "¿Sí a qué?"; M5 lint ≠ 0/N por un archivo; M6 sin catalog-source en proceso.
+  Pendiente conocido: una pregunta escrita por la IA dentro de una respuesta de chat normal no la ve la regla.
+- **K5 — requisito de Samuel (2026-10-18):** el carrito de WhatsApp NO se activa sólo por tener productos con precio +
+  WhatsApp. Es la pregunta única (con botones) al final de la generación: "¿Tus clientes te hacen pedidos por WhatsApp?
+  Puedo agregar un carrito que te los mande armados [Sí, agrégalo] [No]". El "sí" es la evidencia que desbloquea
+  "pedidos" (nivel 1) en el texto del sitio. Usa el mismo `offer` de la regla de una sola pregunta.
 - **Bloque D — en main, ESPERA CHECK (2026-10-18):** la copia de medición guarda el aviso de error (antes lo tragaba);
   hallazgo grave `page-crash` (boundary o #root vacío) con error + cadena de componentes → archivo del sitio → reparación
   con instrucción propia. Probado en Chrome. Pendiente del bloque A–F: B, C, F, E (orden de Samuel: … → K5).
