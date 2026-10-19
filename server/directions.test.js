@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DIRECTIONS, ALLOWED_FAMILIES, LABEL_MONO, MONO_TEXT } from '../src/services/design/directions.js';
 import {
   currentDirection, parseArtDirection, ensureContrast, contrastRatio, directionFontHrefs, pairWeightCount,
-  buildThemeCss, injectThemeCss, extractThemeForPreview, buildDirectionNote,
+  buildThemeCss, injectThemeCss, extractThemeForPreview, buildDirectionNote, SHADCN_COLORS,
 } from '../src/utils/directionTheme.js';
 import { compile } from '@tailwindcss/node';
 
@@ -237,4 +237,21 @@ test('theme.css: --primary es la marca y define el velo', () => {
   assert.match(theme, /--on-veil: var\(--brand-bg\);/);
   const dark = buildThemeFile(designMd('221 83% 53%')) ?? '';
   assert.match(dark, /--veil-color: var\(--brand-bg\);/);
+});
+
+test('2026-10-19: los nombres cortos de shadcn existen en Tailwind 4 y son los colores de la marca', async () => {
+  const { CART_TSX } = await import('../src/utils/cart.js');
+  const theme = buildThemeCss(currentDirection('soft-organic'), 0, { onPrimary: '0 0% 98%', onAccent: '0 0% 9%' });
+  const compiler = await compile(`@import "tailwindcss";\n${theme}`, { base: process.cwd(), onDependency() {} });
+  const out = compiler.build(['bg-primary', 'bg-background', 'text-foreground', 'border-border', 'text-muted-foreground', 'bg-muted', 'text-primary-foreground']);
+  assert.match(out, /\.bg-primary\s*\{\s*background-color: hsl\(var\(--primary\)\)/);
+  assert.match(out, /\.bg-background\s*\{\s*background-color: hsl\(var\(--background\)\)/);
+  assert.match(out, /\.border-border\s*\{/);
+  assert.match(theme, /--background: var\(--brand-bg\);/);
+  assert.match(theme, /--muted-foreground: var\(--brand-muted\);/);
+  // Cada color con nombre corto que usa el carrito de Wyrd existe (el panel ya no sale transparente).
+  const used = [...new Set([...CART_TSX.matchAll(/\b(?:bg|text|border)-([a-z]+(?:-foreground)?)\b/g)].map((m) => m[1]))]
+    .filter((c) => SHADCN_COLORS.includes(c));
+  assert.ok(used.includes('background') && used.includes('primary'));
+  for (const c of used) assert.ok(theme.includes(`--color-${c}: hsl(var(--${c}));`), c);
 });

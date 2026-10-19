@@ -22,7 +22,7 @@ describe('BusinessDataPanel', () => {
     // Pendientes primero; el nombre (ya lleno) al final.
     const ids = [...container.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section'));
     // K4: Productos al final (proyecto nuevo, con catálogo); K5: Envío dentro de Productos.
-    expect(ids).toEqual(['phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo', 'name', 'products', 'shipping']);
+    expect(ids).toEqual(['phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo', 'name', 'products', 'currency', 'shipping']);
     await userEvent.type(within(section(container, 'phone')).getByPlaceholderText('222 123 4567'), '222 123 4567');
     await userEvent.click(within(section(container, 'address')).getByRole('checkbox', { name: 'No aplica' }));
     await userEvent.click(within(section(container, 'hours')).getByRole('checkbox', { name: 'No aplica' }));
@@ -122,8 +122,9 @@ describe('BusinessDataPanel', () => {
     await userEvent.click(weekdays);
     await userEvent.click(weekdays); // vuelve a cerrar: ningún día abierto
     expect(within(hours).getByText(/Marca al menos un día abierto/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
-    expect((onSave.mock.calls[0][0] as SiteData).hours).toEqual([{ days: '', open: '9:00', close: '18:00' }]);
+    // Abrir y volver a cerrar no es un cambio (2026-10-19): Guardar apagado, el horario sigue pendiente.
+    expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('K3-7b: marcar lunes a viernes quita el pendiente y guarda "Lunes a viernes 9:00–18:00"', async () => {
@@ -185,5 +186,19 @@ describe('BusinessDataPanel', () => {
     const legacy = new Map([...files()].filter(([p]) => !p.startsWith('src/data/catalog')));
     const { container: c2 } = render(<BusinessDataPanel files={legacy} projectId="p" onSave={onSave} />);
     expect(c2.querySelector('[data-section="products"]')).toBeNull();
+  });
+
+  it('2026-10-19: 40 → 4 → 40 sin guardar no es un cambio (Guardar apagado, sin aviso)', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const { container } = render(<BusinessDataPanel files={files({ shipping: { cost: 40, freeFrom: null } } as Partial<SiteData>)} projectId="p" onSave={vi.fn()} />);
+    const cost = within(section(container, 'shipping')).getAllByRole('textbox')[0] as HTMLInputElement;
+    expect(cost.value).toBe('40');
+    await userEvent.clear(cost);
+    await userEvent.type(cost, '4');
+    expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.type(cost, '0');
+    expect(cost.value).toBe('40');
+    expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

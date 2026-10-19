@@ -30,6 +30,8 @@ export interface SiteData extends StatedFacts {
   shipping?: Shipping | null;
   /** K5: carrito de pedidos por WhatsApp — 'offered' ya se preguntó, 'yes' instalado. */
   cart?: 'offered' | 'yes';
+  /** Moneda que el usuario escribió junto a un precio, como símbolo ($, €, S/…); manda sobre la del país. */
+  currency?: string;
 }
 
 export interface ProductVariant { name: string; price: number | null }

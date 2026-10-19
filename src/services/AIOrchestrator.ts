@@ -15,7 +15,7 @@ import { VisualReview, codeHash, MAX_PENDING_ATTEMPTS, MAX_PENDING_AGE_MS } from
 import type { VisualReviewReport } from './Verifier';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole, GALLERY_MIN } from '../utils/clientPhotos.js';
-import { CATALOG_TS, assignIllustrations } from '../utils/catalog.js';
+import { CATALOG_TS, assignIllustrations, currencyStated } from '../utils/catalog.js';
 import { verifyProductOps, applyProductOps, productsOnlyMessage } from '../utils/catalogChat.js';
 import { cartRequested, cartOfferApplies } from '../utils/cart.js';
 import { resolveAnswers, nextQueue, type Question } from '../utils/questionQueue.js';
@@ -151,28 +151,18 @@ export type PhaseCallback = (phase: ForgePhase, detail?: string) => void;
 /** Lo que contesta el usuario al plan: construir, rechazar o su versión editada (Revisar). */
 export type PlanDecision = 'approved' | 'rejected' | { kind: 'edited'; text: string };
 
-/** La pregunta del final: base retenida (primero) o una sugerencia no pedida. */
-function infraOffer(input: {
-  holdDatabase: boolean;
-  suggestion?: { kind: string; feature: string } | null;
-  allowed: Set<string>;
-  lang: string;
-}): OrchestratorResult['offer'] {
-  const es = input.lang !== 'en';
-  if (input.holdDatabase) {
-    return es
-      ? { text: 'Este cambio necesita una base de datos para guardar información. No la creé porque no la pediste. ¿La creo?',
-          action: 'Sí, crea la base de datos para guardar la información de este cambio', label: 'Sí, crear la base de datos' }
-      : { text: 'This change needs a database to save information. I did not create it because you did not ask for one. Should I?',
-          action: 'Yes, create the database to save the information of this change', label: 'Yes, create the database' };
-  }
-  const s = input.suggestion;
-  if (!s || input.allowed.has(s.kind)) return undefined;
-  return es
-    ? { text: `¿Quieres que tus clientes puedan ${s.feature}? Eso agrega una base de datos al proyecto.`,
-        action: `Sí, quiero que mis clientes puedan ${s.feature}`, label: 'Sí, agregarlo' }
-    : { text: `Would you like your visitors to be able to ${s.feature}? That adds a database to the project.`,
-        action: `Yes, I want my visitors to be able to ${s.feature}`, label: 'Yes, add it' };
+/**
+ * La pregunta del final: la base de datos que el pedido necesita y no se creó.
+ * Sin sugerencias no pedidas (2026-10-19, Samuel: no ofrecer algo que hoy no
+ * funciona completo; regresan con el módulo de tienda, ya apuntando a él).
+ */
+function infraOffer(input: { holdDatabase: boolean; lang: string }): OrchestratorResult['offer'] {
+  if (!input.holdDatabase) return undefined;
+  return input.lang !== 'en'
+    ? { text: 'Este cambio necesita una base de datos para guardar información. No la creé porque no la pediste. ¿La creo?',
+        action: 'Sí, crea la base de datos para guardar la información de este cambio', label: 'Sí, crear la base de datos' }
+    : { text: 'This change needs a database to save information. I did not create it because you did not ask for one. Should I?',
+        action: 'Yes, create the database to save the information of this change', label: 'Yes, create the database' };
 }
 
 export interface OrchestratorResult {
@@ -2023,19 +2013,23 @@ export class AIOrchestrator {
       // K5: el carrito por WhatsApp (el "sí" a la pregunta llega con su texto). Wyrd lo
       // instala; el "sí" es la evidencia de que el negocio toma pedidos (nivel 1).
       const cartNow = files.has(CATALOG_TS) && (cartRequested(input) || this.answerYes.has('cart'));
-      const base = cartNow ? withStated({ ...withProducts, cart: 'yes' as const }, ['orders']) : withProducts;
+      const withCart = cartNow ? withStated({ ...withProducts, cart: 'yes' as const }, ['orders']) : withProducts;
+      // 2026-10-19 (Samuel): la moneda que el usuario ESCRIBIÓ junto a un precio ("$15") manda sobre el país.
+      const writtenCurrency = currencyStated(input);
+      const base = writtenCurrency && writtenCurrency !== withCart.currency ? { ...withCart, currency: writtenCurrency } : withCart;
+      if (base !== withCart) console.log(`[Datos] moneda escrita: ${writtenCurrency}`);
       if (cartNow) console.log('[Carrito] pedido por WhatsApp: Wyrd instala Cart.tsx + checkout.ts (sin base de datos ni cobro); "pedidos" ya tiene evidencia');
       const { data: nextData, saved: factsSaved } = applyFacts(base, facts);
       // K5: el envío se dice con la moneda del país del negocio (nunca "$" fijo).
       const withMoney = factsSaved.map((f) => (f.field === 'shipping'
-        ? { ...f, summary: `${tr('facts.your.shipping')}: ${formatShipping(f.value as Shipping, nextData.address?.country)}` } : f));
+        ? { ...f, summary: `${tr('facts.your.shipping')}: ${formatShipping(f.value as Shipping, nextData.address?.country, nextData.currency)}` } : f));
       const saved = chat?.saved ? [...withMoney, chat.saved] : withMoney;
       // Sólo productos (cinturón sin IA, como los datos): no se genera.
       // El primer pedido ("Haz el sitio de mi panadería. Vendemos conchas…") siempre construye:
       // sus productos se guardan Y se arma el sitio (K5, 2026-10-18).
       const firstBuild = ![...files.keys()].some((p) => p.startsWith('src/components/sections/'));
       const onlyData = !cartNow && (factsOnly || (!firstBuild && !!chat && (!!chat.saved || chat.questions.length > 0) && productsOnlyMessage(input)));
-      if (saved.length > 0 || withEvidence !== siteData || cartNow) {
+      if (saved.length > 0 || withEvidence !== siteData || cartNow || base !== withCart) {
         files = new Map(files);
         for (const [path, content] of siteDataFiles(nextData)) {
           // K4: sin catálogo (proyecto anterior a K4), no se crea: sin migración.
@@ -3658,7 +3652,7 @@ export class AIOrchestrator {
         ].filter(Boolean).join('\n\n') || undefined),
         typeErrors: verifyResult.typeErrors ?? [],
         typeCheck: verifyResult.typeCheck,
-        offer: infraOffer({ holdDatabase, suggestion: isInitialBuild ? intent.infraSuggestion : null, allowed: infraVerdict.allowed, lang: getForgeLang() }),
+        offer: infraOffer({ holdDatabase, lang: getForgeLang() }),
       };
     } else {
       // ----------------------------------------------------------------

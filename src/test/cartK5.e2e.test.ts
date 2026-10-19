@@ -39,6 +39,9 @@ describe('K5: carrito por WhatsApp (e2e)', () => {
     const data = parseSiteData(written.get(SITE_JSON));
     expect(data?.products?.[0]).toMatchObject({ name: 'Conchas', price: 15, variants: [{ name: 'Vainilla', price: null }, { name: 'Chocolate', price: null }] });
     expect(data?.shipping).toEqual({ cost: 0, freeFrom: null });
+    // La moneda que escribió ("$15") se guarda aunque no haya país (2026-10-19).
+    expect(data?.currency).toBe('$');
+    expect(written.get('src/data/catalog.ts')).toContain('{ symbol: "$", locale: "es" }');
     expect(written.get('src/data/catalog.ts')).toContain('= {"cost":0,"freeFrom":null};');
     expect(planCalls().length).toBeGreaterThan(0);
     // Cola de preguntas: el carrito y las descripciones, en ese orden; site.json recuerda el carrito.
@@ -75,7 +78,7 @@ describe('K5: carrito por WhatsApp (e2e)', () => {
     expect([...written.keys()].some((p) => p.startsWith('supabase/'))).toBe(false);
   }, 20000);
 
-  it('primera generación con sugerencia de base de datos: el botón y las preguntas conviven', async () => {
+  it('primera generación: la sugerencia de base de datos que nadie pidió ya no se ofrece (2026-10-19); quedan las preguntas', async () => {
     control.classifierExtra = {
       products: [{ op: 'add', name: 'Conchas', price: '$15' }],
       suggest: { kind: 'data', feature: 'hacer pedidos en línea' },
@@ -83,8 +86,7 @@ describe('K5: carrito por WhatsApp (e2e)', () => {
     };
     const files = new Map([...project(), ['src/components/layout/Header.tsx', 'export const Header = () => <header>App Name</header>;']]);
     const result = await AIOrchestrator.parseUserCommand('Haz el sitio de mi panadería. Vendemos conchas a $15', files, null, 'k5-test');
-    expect(result.offer?.text).toContain('Eso agrega una base de datos');
-    expect(result.offer?.typed).toBeFalsy();
+    expect(result.offer).toBeUndefined();
     expect(result.questions?.map((q) => q.id)).toEqual(['cart', 'descriptions']);
   }, 20000);
 

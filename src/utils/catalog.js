@@ -101,9 +101,38 @@ export function currencyFor(country) {
   return c ? { symbol: c[0], locale: c[1] } : null;
 }
 
-/** Un monto con la moneda del país (la misma regla que formatPrice de catalog.ts); sin país, sólo el número. */
-export function formatMoney(n, country) {
-  const cur = currencyFor(country);
+/**
+ * 2026-10-19 (Samuel): la moneda es un dato propio (site.json `currency`): la que
+ * el usuario ESCRIBIÓ junto a un precio ("$15", "15 pesos", "4,50 €"). Se guarda
+ * su símbolo; los códigos y palabras se pasan a su símbolo (MXN/pesos → $, EUR/euros → €).
+ */
+const WRITTEN_CURRENCY = [
+  [/€|\b(eur|euros?)\b/, '€'],
+  [/s\/\s?\d|\b(pen|soles?)\b/, 'S/'],
+  [/£|\b(gbp|libras?)\b/, '£'],
+  [/\$|\b(mxn|cop|ars|clp|usd|uyu|pesos?|d[oó]lares?)\b/, '$'],
+];
+const AMOUNT_NEAR = /([$€£]|s\/)\s?\d|\d[\d.,]*\s?([$€£]|(mxn|cop|ars|clp|usd|uyu|pen|eur|gbp|pesos?|d[oó]lares?|euros?|soles?|libras?)\b)/i;
+
+/** La moneda que el mensaje escribe junto a un monto, como símbolo; null si no hay. */
+export function currencyStated(message) {
+  const m = String(message ?? '').toLowerCase();
+  const near = m.match(new RegExp(AMOUNT_NEAR.source, 'gi'));
+  if (!near) return null;
+  for (const [re, symbol] of WRITTEN_CURRENCY) if (near.some((x) => re.test(x))) return symbol;
+  return null;
+}
+
+/** La moneda del sitio: la escrita por el usuario; si no, la de su país; si no, null (número solo). */
+export function currencyOf(data) {
+  const byCountry = currencyFor(data?.address?.country);
+  const written = typeof data?.currency === 'string' && data.currency.trim() ? data.currency.trim().slice(0, 4) : null;
+  return written ? { symbol: written, locale: byCountry?.locale ?? 'es' } : byCountry;
+}
+
+/** Un monto con la moneda del sitio (la misma regla que formatPrice de catalog.ts); sin moneda, sólo el número. */
+export function formatMoney(n, country, currency = null) {
+  const cur = currencyOf({ address: { country }, currency });
   const s = n.toLocaleString(cur?.locale ?? 'es', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
   return cur ? cur.symbol + s : s;
 }
@@ -187,7 +216,7 @@ export const EMPTY_EXAMPLES_TS = [
 /** src/data/catalog.ts: el catálogo con su hook. Lo genera Wyrd desde site.json. */
 export function renderCatalogTs(data) {
   const products = cleanProducts(data?.products);
-  const cur = currencyFor(data?.address?.country);
+  const cur = currencyOf(data);
   const rows = products.map((p) => {
     const photo = p.photo ? { src: p.photo, alt: p.name } : p.illustration ?? null;
     return `  { id: ${lit(p.id)}, name: ${lit(p.name)}, description: ${lit(p.description)}, price: ${lit(p.price)}, category: ${lit(p.category)}, ` +

@@ -189,3 +189,19 @@ test('"Haz el sitio… vendemos conchas" no es un mensaje de sólo productos', a
   assert.equal(productsOnlyMessage('mi página web: vendemos conchas'), false);
   assert.equal(productsOnlyMessage('agrega la concha a $15'), true);
 });
+
+test('moneda escrita (2026-10-19): símbolo junto a un monto; manda sobre el país; sin nada, el país', async () => {
+  const { currencyStated, currencyOf, formatMoney } = await import('../src/utils/catalog.js');
+  assert.equal(currencyStated('conchas a $15'), '$');
+  assert.equal(currencyStated('15 pesos'), '$');
+  assert.equal(currencyStated('cuesta 4,50 €'), '€');
+  assert.equal(currencyStated('20 euros'), '€');
+  assert.equal(currencyStated('vendemos pan en Puebla'), null);
+  assert.equal(currencyStated('Europa'), null);
+  assert.deepEqual(currencyOf({ currency: '$', address: { country: null } }), { symbol: '$', locale: 'es' });
+  assert.equal(currencyOf({ address: { country: 'España' } }).symbol, '€');
+  assert.equal(currencyOf({ currency: '$', address: { country: 'España' } }).symbol, '$');
+  assert.equal(currencyOf({ address: { country: null } }), null);
+  assert.equal(formatMoney(40, null, '$'), '$40');
+  assert.match(renderCatalogTs({ ...data, currency: '€' }), /symbol: "€"/);
+});

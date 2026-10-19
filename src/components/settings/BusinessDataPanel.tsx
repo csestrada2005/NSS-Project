@@ -57,7 +57,10 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
   });
   const [sameAsPhone, setSameAsPhone] = useState(() => !!stored?.whatsapp && digits(stored.whatsapp) === digits(stored.phone));
   const [dirty, setDirty] = useState(false);
-  useBusy('business', dirty);
+  // "Cambios sin guardar" sólo si lo de la pantalla es distinto de lo guardado
+  // (2026-10-19, Samuel: 40 → 4 → 40 avisaba sin haber cambios).
+  const [changed, setChanged] = useState(false);
+  useBusy('business', changed);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [images, setImages] = useState<ProjectAsset[]>([]);
@@ -123,6 +126,10 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
       ? { cost: ship.cost.trim() || null, freeFrom: ship.freeFrom.trim() || null } : null,
   } as SiteData);
   const composed = compose();
+  const saved = stored ? cleanSiteData(stored) : null;
+  // Sin productos guardados, la lista vacía del formulario es lo mismo.
+  const differs = dirty && JSON.stringify(composed) !== JSON.stringify(saved && hasCatalog && !saved.products ? cleanSiteData({ ...saved, products: [] }) : saved);
+  if (differs !== changed) setChanged(differs);
   const pendingList = pendingFields(composed);
   const pending = new Set(pendingList.map(sectionOf));
   const countryPending = pendingList.includes('country');
@@ -347,6 +354,13 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
             onUploaded={(asset) => setImages((prev) => [asset, ...prev])}
             onError={(m) => setMessage(t('assets.uploadFailed', { message: m }))}
           />
+          <div data-section="currency" className="mt-4 pt-4 border-t border-border space-y-2">
+            <p className="text-sm font-semibold text-foreground">{t('business.currency')}</p>
+            <p className="text-xs text-muted-foreground">{t('business.currencyIntro')}</p>
+            <input className="w-28 bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+              placeholder={t('business.currencyPlaceholder')} aria-label={t('business.currency')} maxLength={4} value={draft.currency ?? ''}
+              onChange={(e) => change({ currency: e.target.value || undefined })} />
+          </div>
           <div data-section="shipping" className="mt-4 pt-4 border-t border-border space-y-2">
             <p className="text-sm font-semibold text-foreground">{t('business.shipping')}</p>
             <p className="text-xs text-muted-foreground">{t('business.shippingIntro')}</p>
@@ -375,7 +389,7 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
         </div>
       )}
       <div className="flex items-center gap-3 flex-wrap">
-        <button type="button" onClick={save} disabled={!onSave || hasErrors || status === 'saving' || !dirty}
+        <button type="button" onClick={save} disabled={!onSave || hasErrors || status === 'saving' || !differs}
           className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-sm font-medium flex items-center gap-2">
           {status === 'saving' && <LoadingSquares size={14} />}
           {status === 'saving' ? t('business.saving') : t('business.save')}

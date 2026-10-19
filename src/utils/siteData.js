@@ -14,7 +14,7 @@
  */
 
 import { unstatedClaims, visibleTexts } from './siteContent.js';
-import { CATALOG_TS, CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS, renderCatalogTs, cleanProducts, cleanShipping, parsePrice, currencyFor, productsWithoutPhoto } from './catalog.js';
+import { CATALOG_TS, CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS, renderCatalogTs, cleanProducts, cleanShipping, parsePrice, currencyFor, currencyOf, productsWithoutPhoto } from './catalog.js';
 import { CART_TSX_PATH, CHECKOUT_PATH, CART_TSX, CHECKOUT_TS } from './cart.js';
 
 export const SITE_JSON = 'src/data/site.json';
@@ -271,7 +271,7 @@ export function pendingFields(data) {
   const hasHours = !!data.hours && data.hours.length > 0;
   const needsCode = !!data.whatsapp && !whatsappNumber(data.whatsapp, data.address?.country);
   // K4: con precios, el país da la moneda ($ en México, € en España).
-  const needsCurrency = (data.products ?? []).some((p) => p && p.price !== null && p.price !== undefined) && !currencyFor(data.address?.country);
+  const needsCurrency = (data.products ?? []).some((p) => p && p.price !== null && p.price !== undefined) && !currencyOf(data);
   const missing = {
     name: !data.name,
     phone: !data.phone,
@@ -644,6 +644,8 @@ export function cleanSiteData(data) {
     // K5: envío (formulario o chat) y la respuesta a la pregunta del carrito.
     ...(cleanShipping(data.shipping) ? { shipping: cleanShipping(data.shipping) } : {}),
     ...(data.cart === 'offered' || data.cart === 'yes' ? { cart: data.cart } : {}),
+    // 2026-10-19: la moneda que el usuario escribió (símbolo), aparte del país.
+    ...(typeof data.currency === 'string' && data.currency.trim() ? { currency: data.currency.trim().slice(0, 4) } : {}),
     // K3b: no son del formulario; se conservan tal cual.
     ...(data.stated ? { stated: data.stated } : {}),
     ...(data.confirmed ? { confirmed: data.confirmed } : {}),

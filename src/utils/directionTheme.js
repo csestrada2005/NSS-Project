@@ -20,6 +20,10 @@ import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts } from './productFacts.js';
 
 export const THEME_START = '/* design-direction:theme:start */';
+/** Los colores con nombre corto de shadcn (bg-primary, border-border…), conectados en el @theme. */
+export const SHADCN_COLORS = ['background', 'foreground', 'card', 'card-foreground', 'popover', 'popover-foreground', 'primary',
+  'primary-foreground', 'secondary', 'secondary-foreground', 'muted', 'muted-foreground', 'accent', 'accent-foreground',
+  'destructive', 'destructive-foreground', 'border', 'input', 'ring'];
 export const THEME_END = '/* design-direction:theme:end */';
 const THEME_RE = /\/\* design-direction:theme:start \*\/[\s\S]*?\/\* design-direction:theme:end \*\/\n?/g;
 
@@ -240,6 +244,22 @@ export function buildThemeCss(direction, pairIndex, contrast) {
     '  --primary: var(--brand-primary);',
     '  --primary-foreground: var(--brand-on-primary);',
     '  --ring: var(--brand-primary);',
+    // 2026-10-19 (Samuel): los nombres cortos de shadcn (bg-background, text-muted-foreground…)
+    // son los de la marca: lo que la IA y las piezas de Wyrd escriben de forma natural.
+    '  --background: var(--brand-bg);',
+    '  --foreground: var(--brand-fg);',
+    '  --card: var(--brand-bg);',
+    '  --card-foreground: var(--brand-fg);',
+    '  --popover: var(--brand-bg);',
+    '  --popover-foreground: var(--brand-fg);',
+    '  --muted-foreground: var(--brand-muted);',
+    '  --accent: var(--brand-accent);',
+    '  --accent-foreground: var(--brand-on-accent);',
+    '}',
+    // Tailwind 4 (preview y publicado) ignora tailwind.config.js: sin esto, bg-primary,
+    // bg-background o border-border no existen y el elemento sale transparente (carrito K5).
+    '@theme inline {',
+    ...SHADCN_COLORS.map((c) => `  --color-${c}: hsl(var(--${c}));`),
     '}',
     '@layer base {',
     '  h1, h2, h3 {',

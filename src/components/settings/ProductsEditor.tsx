@@ -90,7 +90,7 @@ export function ProductsEditor({ rows, onChange, projectId, images, onUploaded, 
             <textarea className={`${INPUT} min-h-[3.5rem]`} placeholder={t('business.productDescription')} value={r.description}
               aria-label={t('business.productDescription')} onChange={(e) => set(i, { description: e.target.value })} />
             <div className="space-y-1.5" data-variants={i}>
-              {r.variants.length > 0 && <p className="text-xs text-muted-foreground">{t('business.productVariants')}</p>}
+              <p className="text-xs text-muted-foreground">{t('business.productVariants')}</p>
               {r.variants.map((v, k) => {
                 const setV = (patch: Partial<{ name: string; price: string }>) =>
                   set(i, { variants: r.variants.map((x, j) => (j === k ? { ...x, ...patch } : x)) });
@@ -107,8 +107,8 @@ export function ProductsEditor({ rows, onChange, projectId, images, onUploaded, 
                 );
               })}
               <button type="button" onClick={() => set(i, { variants: [...r.variants, { name: '', price: '' }] })}
-                className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-                <Plus size={12} />{t('business.variantAdd')}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent text-foreground text-xs rounded border border-border">
+                <Plus size={13} />{t('business.variantAdd')}
               </button>
             </div>
             <div className="flex items-center gap-2 flex-wrap">

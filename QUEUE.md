@@ -207,6 +207,34 @@ siempre que se pueda.
   clases de shadcn (`bg-background`, `bg-primary`, `border-border`) que la vista previa no conoce (estos proyectos
   usan `bg-[hsl(var(--…))]`): panel transparente, bolsita blanca, selector sin estilo. Búho posado en la tarjeta de
   abajo → arreglado (tarjeta de más arriba, 2026-10-19).
+- **Arreglos tras el check (2026-10-19) — en main, ESPERA CHECK MANUAL:** (1) REENCUADRE: tailwind.config.js SÍ
+  conectaba bg-primary/bg-background, pero preview y publicado usan Tailwind 4, que lo ignora. Ahora theme.css (de la
+  dirección) trae `@theme inline { --color-primary: hsl(var(--primary)); … }` y los colores de shadcn = los de la
+  marca (`--background: var(--brand-bg)`, `--muted-foreground: var(--brand-muted)`…): bg-primary, border-border, etc.
+  funcionan en todos lados (carrito, kits, IA). Proyectos existentes: se ve en su siguiente edición con IA. (2) Aviso
+  de "cambios sin guardar" sólo si la pantalla difiere de lo guardado. (3) Productos: "Precio (vacío = el mismo)" +
+  explicación de tamaños o sabores; "Agregar tamaño o sabor" es botón; la sección dice que alimenta sitio y carrito.
+  Con el módulo de tienda los productos pasan a la base y esta pestaña los editará allí (no deja de servir).
+  Decisiones de Samuel: **1A** sin sugerencias de base de datos no pedidas (sólo "¿La creo?" cuando el pedido la
+  necesita; regresan con el módulo de tienda). **Moneda** = campo propio `site.json.currency`: el símbolo que el
+  usuario escribió junto a un monto ("$15", "15 pesos" → $, "4,50 €" → €); si no escribió ninguno, la del país.
+  Formulario: campo Moneda. Riesgo conocido: un mensaje que menciona otra moneda junto a un monto la cambia.
+  **Mundos (proyecto NUEVO, Ctrl+F5, `index-*.js` nuevo, consola guardada).** Prompt: «Haz el sitio de mi panadería.
+  Vendemos conchas de vainilla y chocolate a $15 y pan de caja a $45, envío gratis en Puebla». C1 una tarjeta con
+  pendientes + 2 preguntas y SIN sugerencia de base de datos ni botón. C2 precios "$15"/"$45" en el catálogo; consola
+  `[Datos] moneda escrita: $`; Datos del negocio → Moneda "$". C3 "las dos" → bolsita del color de la marca con el
+  número; panel opaco (fondo del sitio), líneas y total con "$"; selector con borde. C4 Productos: explicación de
+  tamaños o sabores, botón "Agregar tamaño o sabor", "Precio (vacío = el mismo)". C5 envío 40 → 4 → 40 sin guardar:
+  Guardar apagado y se sale de Ajustes sin aviso. C6 con 2+ tarjetas en el chat, el búho en la de más arriba.
+  **STOP:** sugerencia de base de datos; precio sin símbolo; panel transparente o bolsita blanca; aviso de guardar
+  sin cambios; búho en la tarjeta de abajo.
+- **PÁGINA DE PRODUCTO (después de los arreglos y ANTES del módulo de tienda; Samuel 2026-10-19):** una URL por
+  producto (`/producto/concha`, ayuda al SEO): fotos, descripción si la hay, opciones como botones con su precio,
+  "Agregar" al mismo carrito, "también te puede gustar"; la tarjeta del inicio lleva a ella. Condiciones de Samuel:
+  sólo productos REALES (nunca de ejemplo); se ve bien con datos mínimos (nombre + precio + foto ilustrativa, sin
+  descripción) sin verse vacía y sin que la IA invente descripción; la arma Wyrd con plantilla por dirección y los
+  tokens del tema (como el carrito), no la IA. Referencias: nebu-referencias/_extraidos/centenario-duo-hub
+  (`/joyeria/:id`, ProductDetail.tsx) y s-pi-cy (`/producto/$handle`); Papachoa: falta el ZIP.
 - **VISUAL (paso de la cola donde se vuelve a checar lo visual; notas de Samuel 2026-10-19):** reglas para acomodar
   1, 2, 3, 4… productos (2 tarjetas salieron cargadas a la izquierda, sin centrar); bolsita del carrito en la barra de
   navegación, no flotando; el desplegable de variantes con el estilo del sitio (hoy el nativo del navegador); ningún

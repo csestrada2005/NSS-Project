@@ -29,8 +29,8 @@ function formatHours(rows: SiteHours[]): string {
 }
 
 /** K5: "$40, gratis desde $300" / "gratis" / "se confirma por WhatsApp" — con la moneda del país de site.json. */
-export function formatShipping(s: Shipping, country: string | null | undefined): string {
-  const amount = (n: number) => formatMoney(n, country);
+export function formatShipping(s: Shipping, country: string | null | undefined, currency?: string | null): string {
+  const amount = (n: number) => formatMoney(n, country, currency);
   const parts: string[] = [];
   if (s.cost !== null) parts.push(s.cost === 0 ? t('facts.shippingFree') : t('facts.shippingCost', { cost: amount(s.cost) }));
   if (s.freeFrom !== null) parts.push(t('facts.shippingFreeFrom', { amount: amount(s.freeFrom) }));
