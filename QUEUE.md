@@ -8,6 +8,8 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - Último estado: `main` en Render (2026-10-19, `bce1b10`). Revisar con `git log` antes de confiar en un hash.
 - Herramientas del agente: CodeGraph (`.codegraph/`, local), MCP de Caveman, plugin Ponytail (mapa apagado,
   `PONYTAIL_MAP=0`); `scripts/setup-agent-tools.sh` los reinstala.
+- Gasto de uso (2026-10-19): una sesión por bloque (`/clear` al cerrar); consolas filtradas o guardadas como archivo, no
+  pegadas completas; hook `codegraph prompt-hook` quitado (metía ~16 KB por mensaje).
 - Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es "no medible").
 
 ---
@@ -24,6 +26,8 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   **Pregunta abierta a Samuel:** hoy Wyrd no instala NINGÚN provider ni guardia (el carrito K5 no necesita
   provider; cuentas y RequireRole los escribe la IA desde recetas). Falta decidir si el kit de cuentas
   (AuthProvider + RequireAuth + RequireRole) entra en B o va en su propio bloque.
+  **Recomendación de Claude (pendiente de ok):** A = B ahora para sitios sin cuentas y el kit de cuentas como bloque
+  propio justo después; B = todo junto (bloque mucho más grande, con login y roles).
 - **Estilos que se perdían al cerrar y volver a abrir — en main (`bce1b10`), ESPERA CHECK.** Causa: el normalizador
   de guardado envolvía los alias de `theme.css` (`--primary: var(--brand-primary)` → `hsl(…)`: doble hsl, el
   navegador lo descarta; sin velo ni fondos tras recargar). Ahora no los toca y, al abrir, un tema dañado se repara
