@@ -30,8 +30,11 @@ export interface VisualMeasurement {
 }
 
 const PER_VIEWPORT_TIMEOUT_MS = 25000;
+/** D2: tope por página extra y de todas juntas (un sitio con muchas rutas no alarga la revisión sin límite). */
+const PER_ROUTE_TIMEOUT_MS = 15000;
+const ROUTES_BUDGET_MS = 30000;
 
-function measureOne(html: string, vp: 'laptop' | 'mobile', signal?: AbortSignal): Promise<{ skipped?: string; hidden?: boolean; findings: VisualFinding[]; ms: number; steps?: number; error?: string }> {
+function measureOne(html: string, vp: 'laptop' | 'mobile', signal?: AbortSignal, route: string | null = null): Promise<{ skipped?: string; hidden?: boolean; findings: VisualFinding[]; ms: number; steps?: number; error?: string; uncaught?: string[] }> {
   return new Promise((resolve) => {
     const size = MEASURE_VIEWPORTS[vp];
     const id = `wyrd-${vp}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -46,7 +49,7 @@ function measureOne(html: string, vp: 'laptop' | 'mobile', signal?: AbortSignal)
     });
     const started = performance.now();
     let done = false;
-    const finish = (r: { skipped?: string; hidden?: boolean; findings?: VisualFinding[]; steps?: number; error?: string }) => {
+    const finish = (r: { skipped?: string; hidden?: boolean; findings?: VisualFinding[]; steps?: number; error?: string; uncaught?: string[] }) => {
       if (done) return;
       done = true;
       window.removeEventListener('message', onMessage);
@@ -54,21 +57,22 @@ function measureOne(html: string, vp: 'laptop' | 'mobile', signal?: AbortSignal)
       signal?.removeEventListener('abort', onAbort);
       clearTimeout(timer);
       frame.remove();
-      resolve({ findings: r.findings ?? [], ms: Math.round(performance.now() - started), skipped: r.skipped, hidden: r.hidden, steps: r.steps, error: r.error });
+      resolve({ findings: r.findings ?? [], ms: Math.round(performance.now() - started), skipped: r.skipped, hidden: r.hidden, steps: r.steps, error: r.error, uncaught: r.uncaught });
     };
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.contentWindow) return;
-      const data = e.data as { type?: string; id?: string; payload?: { findings?: VisualFinding[]; stats?: { steps?: number }; error?: string } };
+      const data = e.data as { type?: string; id?: string; payload?: { findings?: VisualFinding[]; stats?: { steps?: number }; error?: string; uncaught?: string[] } };
       if (data?.type !== 'wyrd-measure-result' || data.id !== id) return;
-      finish({ findings: data.payload?.findings, steps: data.payload?.stats?.steps, error: data.payload?.error });
+      finish({ findings: data.payload?.findings, steps: data.payload?.stats?.steps, error: data.payload?.error, uncaught: data.payload?.uncaught });
     };
     const onVisibility = () => { if (document.visibilityState !== 'visible') finish({ skipped: 'la pestaña pasó a segundo plano', hidden: true }); };
     const onAbort = () => finish({ skipped: 'cancelada' });
-    const timer = setTimeout(() => finish({ skipped: `sin respuesta en ${PER_VIEWPORT_TIMEOUT_MS / 1000} s (${vp})` }), PER_VIEWPORT_TIMEOUT_MS);
+    const limit = route ? PER_ROUTE_TIMEOUT_MS : PER_VIEWPORT_TIMEOUT_MS;
+    const timer = setTimeout(() => finish({ skipped: `sin respuesta en ${limit / 1000} s (${route ?? vp})` }), limit);
     window.addEventListener('message', onMessage);
     document.addEventListener('visibilitychange', onVisibility);
     signal?.addEventListener('abort', onAbort);
-    frame.srcdoc = injectMeasure(html, vp, id);
+    frame.srcdoc = injectMeasure(html, vp, id, route);
     document.body.appendChild(frame);
   });
 }
@@ -166,7 +170,7 @@ export const VisualReview = {
       !/jsdom/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
   },
 
-  async measure(html: string, signal?: AbortSignal): Promise<VisualMeasurement> {
+  async measure(html: string, signal?: AbortSignal, pages: { routes: string[]; skipped: { path: string; reason: string }[] } = { routes: [], skipped: [] }): Promise<VisualMeasurement> {
     const started = performance.now();
     const out: VisualMeasurement = { findings: [], ms: 0, perViewport: [] };
     for (const vp of ['laptop', 'mobile'] as const) {
@@ -179,6 +183,23 @@ export const VisualReview = {
       out.perViewport.push({ vp, ms: r.ms, steps: r.steps, error: r.error });
       if (r.skipped) { out.skipped = r.skipped; out.hidden = r.hidden; break; }
       out.findings.push(...r.findings);
+      if (vp === 'laptop' && r.uncaught?.length) console.warn(`[Visual] error sin caída en /: ${r.uncaught.join(' · ')}`);
+    }
+    // D2 (2026-10-19, Samuel): las demás páginas, sólo "¿se cayó?" (laptop), con tope de tiempo.
+    if (!out.skipped && (pages.routes.length > 0 || pages.skipped.length > 0)) {
+      const measured: string[] = [];
+      const skipped = pages.skipped.map((s) => `${s.path} (${s.reason})`);
+      const routesStart = performance.now();
+      for (const route of pages.routes) {
+        if (performance.now() - routesStart > ROUTES_BUDGET_MS) { skipped.push(`${route} (tope de tiempo)`); continue; }
+        if (document.visibilityState !== 'visible') { skipped.push(`${route} (pestaña oculta)`); continue; }
+        const r = await measureOne(html, 'laptop', signal, route);
+        if (r.skipped) { skipped.push(`${route} (${r.skipped})`); continue; }
+        measured.push(route);
+        out.findings.push(...r.findings.filter((f) => f.kind === 'page-crash').map((f) => ({ ...f, detail: { ...f.detail, route } })));
+        if (r.uncaught?.length) console.warn(`[Visual] error sin caída en ${route}: ${r.uncaught.join(' · ')}`);
+      }
+      console.log(`[Visual] páginas: medidas ${['/', ...measured].join(', ')}${skipped.length ? ` · saltadas: ${skipped.join(', ')}` : ''}`);
     }
     out.ms = Math.round(performance.now() - started);
     return out;

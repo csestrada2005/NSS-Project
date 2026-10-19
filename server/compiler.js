@@ -195,10 +195,13 @@ function routerShimPlugin() {
             // Sustituyen a BrowserRouter/HashRouter: montan MemoryRouter con el
             // NavigationBridge como primer hijo. Los exports nombrados explícitos
             // tienen prioridad sobre el 'export *' anterior.
+            // D2 (2026-10-19): la copia de medición de otra página arranca en esa ruta.
+            const initialProps = (props) => (typeof window !== 'undefined' && window.__WYRD_INITIAL_PATH__
+              ? { ...props, initialEntries: [window.__WYRD_INITIAL_PATH__] } : props);
             export function BrowserRouter({ children, ...props }) {
               return React.createElement(
                 MemoryRouter,
-                props,
+                initialProps(props),
                 React.createElement(NavigationBridge),
                 children
               );
@@ -206,7 +209,7 @@ function routerShimPlugin() {
             export function HashRouter({ children, ...props }) {
               return React.createElement(
                 MemoryRouter,
-                props,
+                initialProps(props),
                 React.createElement(NavigationBridge),
                 children
               );

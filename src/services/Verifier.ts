@@ -19,7 +19,7 @@ import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, autoFixGridLayout, lintRepairMessage } from '../utils/directionLint.js';
 import { renameJsxTsFiles } from '../utils/jsxInTs.js';
-import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements, judgeRepairsByFile } from '../utils/visualMeasure.js';
+import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements, judgeRepairsByFile, measureRoutes } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
 import type { VisualFinding } from './VisualReview';
 import { cachedSystemBlocks } from './promptCache';
@@ -778,7 +778,7 @@ export class Verifier {
   private static async measureFiles(current: Map<string, string>, signal?: AbortSignal): Promise<VisualMeasurement | null> {
     const compiled = await platformService.compileSrc(Object.fromEntries(current), signal);
     if (compiled.error || !compiled.html) return null;
-    const m = await VisualReview.measure(compiled.html, signal);
+    const m = await VisualReview.measure(compiled.html, signal, measureRoutes(current));
     const oidMap = compiled.oidMap ?? {};
     const oidLines = compiled.oidLines ?? {};
     return { m, oidMap, oidLines, at: (f: { owner: string | null }) => locate(f.owner, oidMap, oidLines) };

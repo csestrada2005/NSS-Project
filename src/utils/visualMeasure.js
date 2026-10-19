@@ -511,6 +511,13 @@ function wyrdMeasure() {
     });
   }
 
+  /** D2: errores que NO tumbaron la página (efectos, promesas): sólo para medir, no se reparan. */
+  function uncaught() {
+    if (findings.some(function (f) { return f.kind === 'page-crash'; })) return [];
+    return (window.__WYRD_CRASH__ || []).filter(function (c) { return c.source !== 'boundary'; })
+      .slice(0, 3).map(function (c) { return String(c.message || '').slice(0, 160); });
+  }
+
   /** En la copia de celular: @media (pointer|any-pointer|hover|any-hover) como en un teléfono. */
   function phoneMedia() {
     if (!M.mobile) return;
@@ -550,6 +557,12 @@ function wyrdMeasure() {
     window.scrollTo(0, 0);
     await settle();
     await settle();
+    // D2: en las otras páginas sólo se mira si se cayó (y qué errores hubo sin caerse).
+    if (M.crashOnly) {
+      pageCrash();
+      send('wyrd-measure-result', { findings: findings, stats: stats, uncaught: uncaught(), ms: Date.now() - t0 });
+      return;
+    }
 
     firstScreen();
     overflowX();
@@ -571,17 +584,19 @@ function wyrdMeasure() {
     gridGaps();
     pageCrash();
     window.scrollTo(0, 0);
-    send('wyrd-measure-result', { findings: findings, stats: stats, ms: Date.now() - t0, viewport: { width: vw, height: vh } });
+    send('wyrd-measure-result', { findings: findings, stats: stats, uncaught: uncaught(), ms: Date.now() - t0, viewport: { width: vw, height: vh } });
   }
   run().catch(function (e) { send('wyrd-measure-result', { error: String(e && e.message || e), findings: findings, stats: stats }); });
 }
 
 /** Lo que va PRIMERO en el <head> de la copia (antes del bundle). */
-export function measureHead(vp, id) {
+export function measureHead(vp, id, route = null) {
   const v = MEASURE_VIEWPORTS[vp];
-  const flag = JSON.stringify({ vp, id, mobile: v.mobile });
+  const flag = JSON.stringify({ vp, id, mobile: v.mobile, route, crashOnly: !!route });
   return '<script>(function(){' +
     `var M=${flag};` +
+    // D2 (2026-10-19): otra página del sitio = la copia arranca en esa ruta (el router del preview la lee).
+    (route ? `window.__WYRD_INITIAL_PATH__=${JSON.stringify(route)};` : '') +
     // Sólo sale el resultado de la medición: errores y rutas de la copia no llegan al Studio.
     'M.parent=window.parent;window.__WYRD_MEASURE__=M;' +
     // Bloque D (2026-10-18): el aviso de la página caída (error boundary), los errores
@@ -606,8 +621,8 @@ export function measureHead(vp, id) {
 }
 
 /** Copia de la vista previa lista para medir. */
-export function injectMeasure(html, vp, id) {
-  const head = measureHead(vp, id);
+export function injectMeasure(html, vp, id, route = null) {
+  const head = measureHead(vp, id, route);
   const script = `<script>(${wyrdMeasure.toString()})();</script>`;
   let out = String(html);
   out = /<head[^>]*>/i.test(out) ? out.replace(/<head[^>]*>/i, (m) => m + head) : head + out;
@@ -863,4 +878,49 @@ export function visualTelemetry(report) {
   const sum = (o) => Object.entries(o ?? {}).filter(([k]) => REPAIRABLE.includes(k)).reduce((a, [, n]) => a + n, 0);
   const before = sum(report.found);
   return before ? ` [VISUAL:${before}->${sum(report.remaining)}]` : '';
+}
+
+
+// ---------------------------------------------------------------------------
+// D2 (2026-10-19, Samuel): además de la página de inicio, se revisa que CADA
+// página del sitio no esté caída. Rutas con parámetro (/producto/:slug) con un
+// valor real del catálogo (una basta: si una cae, caen todas); las protegidas
+// (panel, login) se saltan y se dice; tope de páginas (y de tiempo en VisualReview).
+// ---------------------------------------------------------------------------
+
+export const MAX_EXTRA_ROUTES = 5;
+const PROTECTED_ELEMENT = /\b(Protected\w*|RequireAuth|PrivateRoute|AdminRoute|AuthGuard|RequireRole)\b/;
+const PROTECTED_PATH = /(^|\/)(admin|panel|dashboard|login|signin|sign-in|signup|registro|cuenta|account|perfil|profile|mi-cuenta|mis-\w+)(\/|$)/i;
+const PRODUCT_PATH = /(^|\/)(producto|productos|product|products|item|menu|catalogo|tienda|shop)(\/|$)/i;
+
+/**
+ * Las páginas (además de "/") que se revisan, con lo que se saltó y por qué.
+ * @param {Map<string,string>} files
+ * @returns {{ routes: string[], skipped: { path: string, reason: 'protegida' | 'sin valor real' | 'tope' }[] }}
+ */
+export function measureRoutes(files) {
+  const app = String(files?.get('src/App.tsx') ?? '');
+  let productId = null;
+  try { productId = JSON.parse(files?.get('src/data/site.json') ?? '{}')?.products?.[0]?.id ?? null; } catch { /* sin site.json */ }
+  const routes = [];
+  const skipped = [];
+  const seen = new Set(['/']);
+  // shortcut: lee <Route path=… element=…> de App.tsx con una expresión; un path escrito después de un element con
+  // JSX anidado puede no verse (no se mide, nunca un falso page-crash). Con App.tsx determinista (B), leer su lista.
+  for (const m of app.matchAll(/<Route\b([^>]*?)\/?>/g)) {
+    const attrs = m[1];
+    const raw = /\bpath=["'`]([^"'`]+)["'`]/.exec(attrs)?.[1];
+    if (!raw || raw === '*') continue;
+    let path = raw.startsWith('/') ? raw : `/${raw}`;
+    if (path === '/' || path.includes('*') || seen.has(path)) continue;
+    seen.add(path);
+    if (PROTECTED_ELEMENT.test(attrs) || PROTECTED_PATH.test(path)) { skipped.push({ path, reason: 'protegida' }); continue; }
+    if (path.includes(':')) {
+      if (!productId || !PRODUCT_PATH.test(path)) { skipped.push({ path, reason: 'sin valor real' }); continue; }
+      path = path.replace(/:[A-Za-z_]\w*\??/g, productId);
+    }
+    if (routes.length >= MAX_EXTRA_ROUTES) { skipped.push({ path, reason: 'tope' }); continue; }
+    routes.push(path);
+  }
+  return { routes, skipped };
 }

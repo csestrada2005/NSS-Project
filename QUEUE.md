@@ -228,6 +228,29 @@ siempre que se pueda.
   Guardar apagado y se sale de Ajustes sin aviso. C6 con 2+ tarjetas en el chat, el búho en la de más arriba.
   **STOP:** sugerencia de base de datos; precio sin símbolo; panel transparente o bolsita blanca; aviso de guardar
   sin cambios; búho en la tarjeta de abajo.
+- **Check arreglos (71099f19, 2026-10-19, bundle `xeiqJIJG`): C1–C6 ✓.** C3: desplegable aún nativo (cola visual). C4:
+  textos → "Precio" + "…si lo dejas vacío, cuesta lo mismo que el producto base" (hecho). Notas visuales: fotos que no
+  corresponden (Pan de caja con foto de concha, Concha con chocolate líquido); créditos de Unsplash del Footer con
+  contraste 2.67:1 y encimados en celular (64 hallazgos, la reparación empeoró y se descartó). Aviso de React:
+  `<div>` (SiteFactBlock) dentro de `<p>` en ShippingBannerSection — HTML inválido, revisar con lo visual.
+  **Búho (Samuel, pendiente):** a veces no sigue el mouse con la mirada → que siempre lo siga; y una animación pequeña
+  al hacerle clic.
+- **D2 — en main, ESPERA CHECK MANUAL (2026-10-19, diseño de Samuel):** la revisión ya no mide sólo la página de
+  inicio: cada página de App.tsx se abre en su propia copia (arranca en esa ruta) y se mira si se cayó → `page-crash`
+  con su archivo y reparación. Rutas con parámetro: un valor real del catálogo (`/producto/:slug` → la 1.ª), sin valor
+  real → se salta; protegidas (ProtectedRoute/RequireAuth…, admin/panel/login/cuenta…) → se saltan; tope 5 páginas y
+  30 s. Errores que no tumban la página (efectos, promesas) → consola `[Visual] error sin caída en <ruta>: …`, sin
+  reparación (medir primero). Probado de punta a punta en Chrome sin ventana (compilador real + copia de medición):
+  /nosotros caída → page-crash; /contacto con promesa rota → error sin caída; /producto/concha sana; /admin saltada.
+  **Mundos (proyecto NUEVO, consola guardada).** Prompt: «Haz el sitio de mi panadería con páginas separadas:
+  Inicio, Nosotros y Contacto. Vendemos conchas a $15 y pan de caja a $45». D2-1 consola `[Visual] páginas: medidas
+  /, /nosotros, /contacto` (o los nombres que elija la IA). D2-2 si una página se cae: hallazgo con la ruta, reparación
+  y, tras arreglarla, sin caída; si ninguna se cae: no medible, no es fallo. D2-3 la revisión tarda a lo más ~30 s
+  más que antes. **STOP:** sin la línea de páginas en un sitio de varias páginas; una página de login/panel medida
+  como caída; la revisión se alarga más de 30 s por las páginas.
+- **Orden de Samuel (2026-10-19):** D2 → restricción de paleta (línea "BLOQUE DE TIEMPO Y CALIDAD", primer punto:
+  `--color-*: initial` + mapeo sin IA de paleta → tokens ANTES de apagarla; quitar tailwind.config.js de la plantilla
+  y descartar escrituras de la IA; sombras y radios ya restringidos desde 2026-10-14) → B, C, F, E.
 - **PÁGINA DE PRODUCTO (después de los arreglos y ANTES del módulo de tienda; Samuel 2026-10-19):** una URL por
   producto (`/producto/concha`, ayuda al SEO): fotos, descripción si la hay, opciones como botones con su precio,
   "Agregar" al mismo carrito, "también te puede gustar"; la tarjeta del inicio lleva a ella. Condiciones de Samuel:
