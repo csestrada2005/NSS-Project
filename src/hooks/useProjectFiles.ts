@@ -9,7 +9,7 @@
 import { useState, useRef, useCallback } from 'react';
 import { SupabaseService } from '../services/SupabaseService';
 import { stripDataOid } from '../utils/stripDataOid';
-import { normalizeBrandVars } from '../utils/normalizeBrandVars';
+import { normalizeBrandVars, repairThemeAliases } from '../utils/normalizeBrandVars';
 
 // Persistence normalizers, composed at every forge_files write path. Both are
 // deterministic backstops applied to the content JUST before it is upserted:
@@ -68,6 +68,18 @@ export function useProjectFiles(): UseProjectFilesReturn {
         for (const row of data) {
           map.set(row.path, row.content ?? '');
         }
+      }
+      // 2026-10-19 (Samuel): el normalizador viejo guardó src/theme.css con sus alias envueltos
+      // en hsl() (sin velo ni fondos al volver a abrir). Se repara al abrir, sin IA, y se guarda.
+      const theme = map.get('src/theme.css');
+      const repaired = typeof theme === 'string' ? repairThemeAliases(theme) : null;
+      if (repaired && repaired.count > 0) {
+        map.set('src/theme.css', repaired.css);
+        console.log(`[Tema] reparado al abrir: ${repaired.count} alias de color guardados con hsl() de más`);
+        void supabase.from('forge_files').upsert(
+          { project_id: projectId, path: 'src/theme.css', content: repaired.css },
+          { onConflict: 'project_id,path' },
+        );
       }
       setFiles(map);
     } catch (e) {

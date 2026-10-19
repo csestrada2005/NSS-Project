@@ -10,3 +10,6 @@
  * a no-op for content that references no `--brand-*` var.
  */
 export function normalizeBrandVars(content: string): string;
+
+/** Repara un src/theme.css guardado con alias envueltos en hsl() (2026-10-19). */
+export function repairThemeAliases(css: string): { css: string; count: number };

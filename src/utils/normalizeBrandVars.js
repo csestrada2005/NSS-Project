@@ -47,7 +47,28 @@ const ARBITRARY_COLOR_PROP = /\[color:var\((--brand-[\w-]+)\)(\/[^\]\s]+)?\]/g;
 
 // A BARE `var(--brand-x)` NOT already wrapped in `hsl(`. The negative lookbehind
 // is what makes the whole normalizer idempotent (no `hsl(hsl(var(...)))`).
-const BARE_BRAND_VAR = /(?<!hsl\()var\((--brand-[\w-]+)\)/g;
+// 2026-10-19 (Samuel, "se pierden estilos al volver a abrir"): `--primary: var(--brand-primary);`
+// NO es un color: es un ALIAS del triplete (luego se usa como hsl(var(--primary))). Envolverlo
+// daba hsl(hsl(…)) y el navegador lo descartaba (sin velo, sin fondos tras recargar).
+const BARE_BRAND_VAR = /(?<!hsl\()(?<!--[\w-]+:\s*)var\((--brand-[\w-]+)\)/g;
+
+// La forma rota que el normalizador viejo dejó guardada en src/theme.css:
+// `--x: hsl(var(--brand-y));` → `--x: var(--brand-y);` (Wyrd nunca escribe la primera ahí).
+const BROKEN_THEME_ALIAS = /(--[\w-]+:\s*)hsl\(var\((--brand-[\w-]+)\)\);/g;
+
+/**
+ * Repara un src/theme.css guardado por el normalizador viejo (alias envueltos en hsl()).
+ * @param {string} css
+ * @returns {{ css: string, count: number }}
+ */
+export function repairThemeAliases(css) {
+  let count = 0;
+  const out = String(css ?? '').replace(BROKEN_THEME_ALIAS, (_m, decl, name) => {
+    count++;
+    return `${decl}var(${name});`;
+  });
+  return { css: out, count };
+}
 
 /**
  * Rewrite invalid brand-var color syntax to the canonical `hsl(var(--brand-x))`

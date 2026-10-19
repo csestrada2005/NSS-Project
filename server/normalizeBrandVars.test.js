@@ -82,3 +82,28 @@ test('non-string input is returned unchanged', () => {
   assert.equal(normalizeBrandVars(undefined), undefined);
   assert.equal(normalizeBrandVars(null), null);
 });
+
+// 2026-10-19 (Samuel: "se pierden estilos al cerrar y volver a abrir"): el normalizador
+// envolvía los ALIAS de src/theme.css (`--primary: var(--brand-primary);`) → hsl(hsl(…)).
+test('un alias de custom property (`--x: var(--brand-y)`) no se toca: no es un color', () => {
+  const css = ':root:root {\n  --primary: var(--brand-primary);\n  --veil-color: var(--brand-fg);\n}\n.a { color: var(--brand-fg); }';
+  const out = normalizeBrandVars(css);
+  assert.match(out, /--primary: var\(--brand-primary\);/);
+  assert.match(out, /--veil-color: var\(--brand-fg\);/);
+  assert.match(out, /\.a \{ color: hsl\(var\(--brand-fg\)\); \}/, 'un uso suelto sí se sigue arreglando');
+});
+
+test('repairThemeAliases: deshace lo que dejó guardado el normalizador viejo; las sombras no se tocan', async () => {
+  const { repairThemeAliases } = await import('../src/utils/normalizeBrandVars.js');
+  const broken = '  --veil-color: hsl(var(--brand-fg));\n  --primary: hsl(var(--brand-primary));\n  --shadow-sm: 0 2px 8px hsl(var(--brand-fg) / 0.06);\n';
+  const r = repairThemeAliases(broken);
+  assert.equal(r.count, 2);
+  assert.equal(r.css, '  --veil-color: var(--brand-fg);\n  --primary: var(--brand-primary);\n  --shadow-sm: 0 2px 8px hsl(var(--brand-fg) / 0.06);\n');
+  assert.equal(repairThemeAliases(r.css).count, 0, 'idempotente');
+});
+
+test('el tema que genera Wyrd sobrevive al guardado intacto', async () => {
+  const { buildThemeCss, currentDirection } = await import('../src/utils/directionTheme.js');
+  const theme = buildThemeCss(currentDirection('soft-organic'), 0, { onPrimary: '0 0% 98%', onAccent: '0 0% 9%', palette: [{ var: '--brand-bg', hsl: '30 30% 97%' }] });
+  assert.equal(normalizeBrandVars(theme), theme);
+});
