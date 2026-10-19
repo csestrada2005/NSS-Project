@@ -2017,7 +2017,7 @@ export function StudioEngine() {
     attachments: ProjectAsset[] = [],
     // Etapas para la tarjeta de progreso (2026-10-08, P2).
     onPhase?: PhaseCallback
-  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string; typed?: boolean }; siteSaved?: SavedFact[]; notice?: string; questions?: Message['questions'] }> => {
+  ): Promise<{ success: boolean; modifiedFiles: string[]; removedFiles?: string[]; error?: string; errorReason?: string; warning?: string; chatResponse?: string; suggestedAction?: string; planSteps?: { order: number; description: string; file_path: string; action: 'create' | 'modify' | 'delete' }[]; cancelled?: boolean; typeErrors?: TypeIssue[]; offer?: { text: string; action: string; label: string; typed?: boolean }; siteSaved?: SavedFact[]; notice?: string; questions?: Message['questions']; warningKind?: Message['warningKind'] }> => {
     if (isReadOnly) return { success: false, modifiedFiles: [] };
 
     // Persistencia del mensaje del usuario: embudo común de TODOS los envíos.
@@ -2159,6 +2159,7 @@ export function StudioEngine() {
         error: result.error ? result.error + draftNote : result.error,
         errorReason: result.errorReason,
         warning: result.warning,
+        warningKind: result.warningKind,
         chatResponse: result.chatResponse,
         suggestedAction: result.suggestedAction,
         // Bucket 6 — errores de tipos que quedaron (no publicable todavía).

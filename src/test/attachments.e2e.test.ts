@@ -68,7 +68,8 @@ describe('Bloque 3 — adjuntos del chat (e2e con LLM falso)', () => {
       expect(text).toContain('PRIVATE');
     }
 
-    expect(result.warning).toMatch(/Sólo leí la primera parte de menu\.pdf/);
+    // 2026-10-19: el recorte es informativo: va en el texto de la respuesta, no en la tarjeta de aviso.
+    expect(result.notice).toMatch(/Sólo leí la primera parte de menu\.pdf/);
   });
 
   it('si una lectura falla se detiene sin planear ni escribir nada (3A)', async () => {
@@ -94,7 +95,7 @@ describe('Bloque 3 — adjuntos del chat (e2e con LLM falso)', () => {
     const architect = control.forgeBodies.find((b) => systemOf(b).includes('software architect'))!;
     expect(userText(architect)).toContain('Concha | $30');
     // Lectura guardada completa: sin aviso de recorte.
-    expect(second.warning ?? '').not.toMatch(/primera parte/);
+    expect(second.notice ?? '').not.toMatch(/primera parte/);
   });
 
   it('una pregunta recibe la lista de Archivos y la regla de que sí puede verlos (2026-10-08)', async () => {
@@ -133,6 +134,6 @@ describe('Bloque 3 — adjuntos del chat (e2e con LLM falso)', () => {
     expect(result.outcome).toBe('success');
     expect(control.forgeBodies.some((b) => /You describe an image|You transcribe a document/.test(systemOf(b)))).toBe(false);
     expect(control.forgeBodies.some((b) => userText(b).includes('ATTACHED TO THIS MESSAGE'))).toBe(false);
-    expect(result.warning ?? '').not.toMatch(/primera parte/);
+    expect(result.notice ?? '').not.toMatch(/primera parte/);
   });
 });

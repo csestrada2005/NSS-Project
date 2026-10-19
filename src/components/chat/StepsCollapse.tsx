@@ -21,7 +21,7 @@ export function StepsCollapse({
 }: {
   steps: string[];
   completedCount: number;
-  /** Modo controlado (SeguridadCard: "Ver qué cambió" abre este mismo bloque). Si se omite, el estado es propio. */
+  /** Modo controlado (abrir el bloque desde fuera). Si se omite, el estado es propio. */
   open?: boolean;
   onToggle?: (next: boolean) => void;
 }) {

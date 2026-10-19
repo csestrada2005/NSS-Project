@@ -54,4 +54,16 @@ describe('Tarjeta de seguridad', () => {
     expect(container.textContent).toContain('Wyrd corrigió un permiso abierto');
     expect(container.textContent).not.toContain('Arreglarlo');
   });
+
+  it('2026-10-19: el aviso va DENTRO de la tarjeta de la respuesta (la respuesta y sus preguntas se ven) y sin "Ver qué cambió"', () => {
+    setForgeLang('es');
+    const { container } = render(
+      <ChatInterface isLoading={false} onSendMessage={vi.fn()} selectedElement={null} projectId="p"
+        chatHistory={history({ content: 'Listo. Cambié 1 archivo: ContactBannerSection 1) ¿Tus clientes te hacen pedidos por WhatsApp?', warning: 'Faltó 1 paso: Footer.', warningKind: 'attention' })} />
+    );
+    expect(container.textContent).toContain('¿Tus clientes te hacen pedidos por WhatsApp?');
+    expect(container.textContent).toContain('Hay algo que revisar');
+    expect(container.textContent).not.toContain('permiso abierto');
+    expect(container.textContent).not.toContain('Ver qué cambió');
+  });
 });

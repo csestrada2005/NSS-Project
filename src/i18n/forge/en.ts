@@ -349,6 +349,8 @@ export const en = {
   'chat.card.ddl.reading': 'Reading…',
   'chat.card.ddl.hideSql': 'Hide the SQL',
   'chat.card.ddl.showSql': 'See the SQL',
+  'chat.card.attention.tag': 'Notice',
+  'chat.card.attention.title': 'Something needs a look',
   'chat.card.security.tag': 'Security review',
   'chat.card.security.title': 'Wyrd fixed an open permission',
   'chat.card.security.titleFix': 'Something to fix before publishing',

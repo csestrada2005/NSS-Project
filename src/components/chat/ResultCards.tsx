@@ -61,8 +61,14 @@ export function ResumenCard({
   offer,
   isLoading = false,
   onOffer,
+  warning,
 }: StepsProps & {
   text?: string; filesCount: number; durationSeconds: number; onOpenHistory: () => void;
+  /**
+   * 2026-10-19 (Samuel): el aviso va DENTRO de la tarjeta de la respuesta (antes otra
+   * tarjeta la reemplazaba y la respuesta no se veía). Título de seguridad sólo si lo es.
+   */
+  warning?: { text: string; kind?: 'security' | 'attention'; suggestedAction?: string; onSuggestedAction?: (action: string) => void };
   /**
    * La ÚNICA pregunta abierta del mensaje. Sólo la de base de datos lleva botón
    * (2026-10-18, Samuel); las demás (`typed`) van en el texto y se contestan escribiendo.
@@ -85,6 +91,28 @@ export function ResumenCard({
         </div>
         <button type="button" className="fc-pill" onClick={onOpenHistory}>{t('chat.card.fullHistory')}</button>
       </div>
+      {warning && (
+        <>
+          <div className="fc-sep" />
+          <span className="fc-marcador">{warning.kind === 'attention' ? t('chat.card.attention.tag') : t('chat.card.security.tag')}</span>
+          <div className="fc-pieza-head">
+            <span className="fc-pieza-titulo">
+              {warning.suggestedAction ? t('chat.card.security.titleFix')
+                : warning.kind === 'attention' ? t('chat.card.attention.title') : t('chat.card.security.title')}
+            </span>
+          </div>
+          <p className="fc-accion-cuerpo">{warning.text}</p>
+          {warning.suggestedAction && warning.onSuggestedAction && (
+            <div className="fc-accion-fila">
+              <button type="button" className="fc-accion-btn" disabled={isLoading}
+                onClick={() => warning.onSuggestedAction!(warning.suggestedAction!)}>
+                {isLoading ? <LoadingSquares size={14} style={{ marginRight: 6 }} /> : null}
+                {t('chat.card.security.fix')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
       {offer && !offer.typed && onOffer && (
         <>
           <div className="fc-sep" />
@@ -403,68 +431,6 @@ export function DDLCard({
   );
 }
 
-// ---------------------------------------------------------------------------
-// 3.3 — SEGURIDAD (guard RLS/código de cliente actuó, sin nada que aprobar)
-// ---------------------------------------------------------------------------
-export function SeguridadCard({
-  warningText,
-  filesCount,
-  durationSeconds,
-  steps,
-  completedCount,
-  onOpenHistory,
-  suggestedAction,
-  isLoading = false,
-  onSuggestedAction,
-}: StepsProps & {
-  warningText: string;
-  filesCount: number;
-  durationSeconds: number;
-  onOpenHistory: () => void;
-  /** Hay algo que Wyrd no arregló solo: botón "Arreglarlo" (2026-10-12). */
-  suggestedAction?: string;
-  isLoading?: boolean;
-  onSuggestedAction?: (action: string) => void;
-}) {
-  // "Ver qué cambió" no tiene un visor de diff dedicado — expande el mismo
-  // colapsable de pasos, que es lo más cercano que existe a "qué se tocó" sin
-  // inventar una vista nueva fuera de alcance de esta sesión (sólo-UI).
-  const [detailOpen, setDetailOpen] = useState(false);
-  const { t } = useForgeLang();
-  return (
-    <div className="fc-pieza fc-accion">
-      <span className="fc-marcador">{t('chat.card.security.tag')}</span>
-      <div className="fc-pieza-head">
-        <span className="fc-pieza-titulo">
-          {suggestedAction ? t('chat.card.security.titleFix') : t('chat.card.security.title')}
-        </span>
-      </div>
-      <p className="fc-accion-cuerpo">{warningText}</p>
-      <div className="fc-accion-fila">
-        {suggestedAction && onSuggestedAction && (
-          <button
-            type="button"
-            className="fc-accion-btn"
-            disabled={isLoading}
-            onClick={() => onSuggestedAction(suggestedAction)}
-          >
-            {isLoading ? <LoadingSquares size={14} style={{ marginRight: 6 }} /> : null}
-            {t('chat.card.security.fix')}
-          </button>
-        )}
-        <button type="button" className="fc-accion-btn fc-secundario" onClick={() => setDetailOpen(v => !v)}>
-          {detailOpen ? t('chat.card.security.hide') : t('chat.card.security.show')}
-        </button>
-        <button type="button" className="fc-accion-btn fc-secundario" onClick={onOpenHistory}>
-          {t('chat.card.fullHistory')}
-        </button>
-      </div>
-      <div className="fc-sep" />
-      <FilesLine count={filesCount} seconds={durationSeconds} />
-      <StepsCollapse steps={steps} completedCount={completedCount} open={detailOpen} onToggle={setDetailOpen} />
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // 3.4 — PLAN (modo plan / gate de un delete en modo automático)

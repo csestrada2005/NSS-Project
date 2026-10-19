@@ -25,7 +25,7 @@ const META_KEYS = [
   'warning', 'typeErrors', 'reply', 'errorType', 'errorDetail', 'suggestedAction',
   'actionLabel', 'filesModifiedCount', 'durationSeconds', 'cancelled',
   'stepsSnapshot', 'stepsCompletedSnapshot', 'retry', 'offer',
-  'siteSaved', 'siteUndone', 'pendingData', 'questions',
+  'siteSaved', 'siteUndone', 'pendingData', 'questions', 'warningKind',
 ] as const;
 export type PersistedMeta = Partial<Pick<Message, typeof META_KEYS[number]>>;
 

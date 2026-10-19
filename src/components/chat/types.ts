@@ -64,6 +64,8 @@ export interface Message {
    * "¿Quieres que tus clientes puedan reservar en línea?". El botón manda `action`.
    */
   offer?: { text: string; action: string; label: string; typed?: boolean };
+  /** 2026-10-19: 'security' (permisos, claves) o 'attention' (pasos fallidos, despliegue…); sin valor = mensajes viejos. */
+  warningKind?: 'security' | 'attention';
   /**
    * Cola de preguntas (2026-10-18, Samuel): las abiertas al final del mensaje (en
    * el texto, sin botón). El usuario contesta; el pipeline lee a cuál y actúa.

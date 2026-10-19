@@ -340,7 +340,8 @@ test('el aviso de la auditoría de dependencias no se mezcla con el de reparaci�
 
   assert.match(
     source,
-    /const extras = diffPaths\.filter\(p => !planPaths\.has\(p\) && p !== auditedPath\)/,
+    // 2026-10-19: envuelto en userFacingPaths (lo que Wyrd regenera tampoco es "reparación").
+    /const extras = userFacingPaths\(diffPaths\.filter\(p => !planPaths\.has\(p\) && p !== auditedPath\)\)/,
     'package.json de la auditoría debe quedar FUERA de extras'
   );
   // i18n de Wyrd (ítem 5.4): los dos textos viven ahora en el diccionario

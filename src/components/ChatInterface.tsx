@@ -23,7 +23,6 @@ import {
   PendingDdlNotice,
   PendingDdlActions,
   DDLCard,
-  SeguridadCard,
   PlanCard,
   CanceladoCard,
   ErrorCard,
@@ -43,7 +42,7 @@ import { readAsBase64 } from './studio/AssetsPanel';
 import type { AttachmentChip } from './chat/Typebar';
 import { MissingSecretsCard } from './chat/MissingSecretsCard';
 import { AssetPicker } from './chat/AssetPicker';
-import { changedNames } from '../utils/changedNames';
+import { changedNames, userFacingPaths } from '../utils/changedNames';
 import { progressHeadline } from '../utils/progressHeadline.js';
 import { actionVerb, planStepText, progressLabel } from './chat/planStepText';
 import { useWyrdOwl, type OwlPhase } from './brand/useWyrdOwl';
@@ -108,6 +107,7 @@ interface ChatInterfaceProps {
     notice?: string;
     /** Cola de preguntas que siguen abiertas (al final del mensaje). */
     questions?: Message['questions'];
+    warningKind?: Message['warningKind'];
   }>;
   selectedElement: { tagName: string; className?: string } | null;
   chatHistory?: Message[];
@@ -304,7 +304,8 @@ export function ChatInterface({
     siteSaved?: SavedFact[];
     notice?: string;
     questions?: Message['questions'];
-  }): { content: string; warning?: string; errorType?: 'insufficient_credits' | 'compile_error' | 'generic'; retry?: Message['retry']; offer?: Message['offer']; errorDetail?: string; suggestedAction?: string; planSteps?: ChatPlanStep[]; typeErrors?: TypeIssue[] } => {
+    warningKind?: Message['warningKind'];
+  }): { content: string; warning?: string; errorType?: 'insufficient_credits' | 'compile_error' | 'generic'; retry?: Message['retry']; offer?: Message['offer']; warningKind?: Message['warningKind']; errorDetail?: string; suggestedAction?: string; planSteps?: ChatPlanStep[]; typeErrors?: TypeIssue[] } => {
     if (!result.success) {
       if (result.error === 'ATTACHMENT_READ_FAILED') {
         return { content: tNow('chat.error.attachmentRead', { name: result.errorReason ?? '' }), errorType: 'generic' };
@@ -346,8 +347,10 @@ export function ChatInterface({
       };
     }
     if (result.modifiedFiles.length > 0) {
-      const done = tnNow('chat.done.changed', result.modifiedFiles.length, { names: changedNames(result.modifiedFiles) });
-      return { content: result.notice ? `${done} ${result.notice}` : done, warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors, offer: result.offer };
+      // Lo que Wyrd regenera solo (tema, datos, kits) no cuenta como "archivo cambiado" (2026-10-19).
+      const shown = userFacingPaths(result.modifiedFiles);
+      const done = shown.length > 0 ? tnNow('chat.done.changed', shown.length, { names: changedNames(shown) }) : tNow('chat.done.none');
+      return { content: result.notice ? `${done} ${result.notice}` : done, warning: result.warning, warningKind: result.warningKind, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors, offer: result.offer };
     }
     return { content: tNow('chat.done.none'), warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors };
   };
@@ -522,7 +525,7 @@ export function ChatInterface({
         return;
       }
 
-      const { content, warning, errorType, retry, offer, errorDetail, suggestedAction, planSteps, typeErrors } = buildAssistantMessage(result);
+      const { content, warning, warningKind, errorType, retry, offer, errorDetail, suggestedAction, planSteps, typeErrors } = buildAssistantMessage(result);
       // La propuesta del turno INCLUYE la pendiente (se aplican juntas) y no
       // ofrece lo que el turno borró. Si el turno borró la pendiente, queda
       // registrada como descartada (2026-10-01).
@@ -543,6 +546,7 @@ export function ChatInterface({
         role: 'assistant',
         content: `${content}${asked ? ` ${asked}` : ''}${proposedMark}`,
         warning,
+        warningKind,
         errorType,
         retry,
         offer,
@@ -953,21 +957,13 @@ export function ChatInterface({
                 text={lastAssistant.content}
                 onOpenHistory={() => setHistoryOpen(true)}
               />
-            ) : lastAssistant?.warning ? (
-              <SeguridadCard
-                warningText={lastAssistant.warning}
-                suggestedAction={lastAssistant.suggestedAction}
-                isLoading={isLoading}
-                onSuggestedAction={action => sendToBuild(action)}
-                filesCount={lastAssistant.filesModifiedCount ?? 0}
-                durationSeconds={lastAssistant.durationSeconds ?? 0}
-                steps={lastAssistant.stepsSnapshot ?? []}
-                completedCount={lastAssistant.stepsSnapshot?.length ?? 0}
-                onOpenHistory={() => setHistoryOpen(true)}
-              />
             ) : lastAssistant ? (
               <ResumenCard
                 key={lastAssistantIndex}
+                warning={lastAssistant.warning ? {
+                  text: lastAssistant.warning, kind: lastAssistant.warningKind,
+                  suggestedAction: lastAssistant.suggestedAction, onSuggestedAction: (action) => sendToBuild(action),
+                } : undefined}
                 offer={lastAssistant.offer}
                 isLoading={isLoading}
                 onOffer={action => sendToBuild(action)}

@@ -20,6 +20,7 @@ import { verifyProductOps, applyProductOps, productsOnlyMessage } from '../utils
 import { cartRequested, cartOfferApplies } from '../utils/cart.js';
 import { resolveAnswers, nextQueue, type Question } from '../utils/questionQueue.js';
 import { joinList } from '../utils/siteFactsText';
+import { userFacingPaths } from '../utils/changedNames';
 import { requiredRecipes, mergeRecipes, formsWithoutStorage } from '../utils/requiredRecipes.js';
 import { parseProductFacts } from '../utils/productFacts.js';
 
@@ -225,6 +226,8 @@ export interface OrchestratorResult {
    * silencio (2026-10-18, Samuel): consola + aviso en Publicar.
    */
   typeCheck?: 'clean' | 'errors' | 'unavailable';
+  /** 'security': permisos de la base o claves en el código; 'attention': pasos fallidos, despliegue, contrato. */
+  warningKind?: 'security' | 'attention';
   /**
    * K3 (2026-10-17): datos del negocio que Wyrd guardó en site.json desde ESTE
    * mensaje (verificados contra él), con su valor anterior para "Deshacer".
@@ -1744,7 +1747,7 @@ export class AIOrchestrator {
     const siteSaved = this.siteSaved;
     this.siteSaved = null;
     if (siteSaved && !result.siteSaved) result = { ...result, siteSaved };
-    if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: this.contentNotice };
+    if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: result.notice ? `${result.notice} ${this.contentNotice}` : this.contentNotice };
     // UNA sola pregunta abierta por mensaje (2026-10-18, Samuel): si no hay otra (base
     // retenida, sugerencia), la de escribir descripciones. Va en el texto, sin botones
     // (sólo lo de base de datos lleva botón); guardada como offer para que un "sí" escrito
@@ -1767,8 +1770,9 @@ export class AIOrchestrator {
     this.answerYes = new Set();
     this.describeOfferPending = false;
     this.contentNotice = null;
+    // El adjunto recortado es informativo: va en el texto, no en la tarjeta de aviso.
     if (!extra) return result;
-    return { ...result, warning: result.warning ? `${result.warning}\n${extra}` : extra };
+    return { ...result, notice: result.notice ? `${result.notice} ${extra}` : extra };
   }
 
   private static async runUserCommand(
@@ -2959,7 +2963,7 @@ export class AIOrchestrator {
       // package.json escrito por la auditoría de dependencias NO es una
       // reparación fuera del plan: es la declaración de un import nuevo. Sale de
       // `extras` para que no herede el mensaje equivocado.
-      const extras = diffPaths.filter(p => !planPaths.has(p) && p !== auditedPath);
+      const extras = userFacingPaths(diffPaths.filter(p => !planPaths.has(p) && p !== auditedPath));
 
       // ----------------------------------------------------------------
       // PIEZA 3 — fallo parcial honesto. Algún step murió por sobrecarga
@@ -3569,26 +3573,29 @@ export class AIOrchestrator {
       // primera (attempts === 1). Si hubo reparaciones (diff no vacío) o
       // intentos extra, el mensaje debe reflejarlo.
       // ----------------------------------------------------------------
+      // 2026-10-19 (Samuel): lo informativo va en el texto de la respuesta (`notices`); en la
+      // tarjeta sólo lo que pide atención (`warnings`), con título de seguridad sólo si lo es.
+      const notices: string[] = [];
       const warnings: string[] = [];
       if (extras.length > 0) {
-        warnings.push(tr('orch.alsoRepaired', { files: extras.join(', ') }));
+        notices.push(tr('orch.alsoRepaired', { files: extras.join(', ') }));
       }
       if (auditedDeps.length > 0) {
         // No es una reparación: el código nuevo importa estos paquetes y sin
         // declararlos el zip exportado no instalaría. Decir "reparé un error
         // preexistente en package.json" describía la causa equivocada.
-        warnings.push(trn('orch.addedDeps', auditedDeps.length, { deps: auditedDeps.join(', ') }));
+        notices.push(trn('orch.addedDeps', auditedDeps.length, { deps: auditedDeps.join(', ') }));
       }
       if (erasedPaths.length > 0) {
-        warnings.push(tr('orch.erased', { files: erasedPaths.join(', ') }));
+        notices.push(tr('orch.erased', { files: erasedPaths.join(', ') }));
       }
       if (revertedDeletes.length > 0) {
-        warnings.push(tr('orch.restoredDeletes', { files: revertedDeletes.join(', ') }));
+        notices.push(tr('orch.restoredDeletes', { files: revertedDeletes.join(', ') }));
       }
       if (diffPaths.length === 0 && verifyResult.attempts > 1) {
         // Caso raro: hubo reparación durante el verify pero el resultado neto no
         // difiere del original. No lo reportamos como éxito plano.
-        warnings.push(tr('orch.fixedDuringVerify'));
+        notices.push(tr('orch.fixedDuringVerify'));
       }
       // C-D' — el aviso cambia de tiempo verbal. Antes esto sólo podía decir
       // "está fuera de sitio, pídeme que la vuelva a crear": la máquina veía el
@@ -3596,7 +3603,7 @@ export class AIOrchestrator {
       // lo que se reporta es dónde quedó — el path final es lo que el usuario
       // necesita para reconocerla en el explorador y en el botón de aprobación.
       if (recoveredMigrations.length > 0) {
-        warnings.push(tr('orch.movedMigrations', { moves: recoveredMigrations.map(([from, to]) => `${from} → ${to}`).join(', ') }));
+        notices.push(tr('orch.movedMigrations', { moves: recoveredMigrations.map(([from, to]) => `${from} → ${to}`).join(', ') }));
       }
       // Lo que sobrevive a la recuperación ya no debería existir para un
       // database_change (todo .sql del lote acaba bajo el prefijo). Se queda
@@ -3604,7 +3611,7 @@ export class AIOrchestrator {
       // de que la normalización dejó de cubrir un caso, y decirlo sigue siendo
       // mejor que el silencio de antes.
       if (misplacedSql.length > 0) {
-        warnings.push(tr('orch.misplacedSql', { files: misplacedSql.join(', ') }));
+        notices.push(tr('orch.misplacedSql', { files: misplacedSql.join(', ') }));
       }
       // BLOQUE 1 (cirugía G-2) — el aviso NO es opcional: un guard que actúa
       // sin rastro visible es el mismo patrón de fallo que esta cirugía viene
@@ -3643,6 +3650,8 @@ export class AIOrchestrator {
         steps,
         outcome: 'success',
         warning: warnings.length > 0 ? warnings.join(' ') : undefined,
+        warningKind: rlsWarnings.length > 0 || clientCodeWarningsList.length > 0 ? 'security' : 'attention',
+        ...(notices.length > 0 ? { notice: notices.join(' ') } : {}),
         // Botón "Arreglarlo" de la tarjeta de seguridad (2026-10-12). Si faltan
         // pasos, primero se completan; el guard vuelve a correr y lo ofrece.
         // 2026-10-13: también el arreglo de la migración (escritura de cliente).
@@ -3983,7 +3992,7 @@ export class AIOrchestrator {
         }
         this.lastModifiedFiles = diffPaths;
 
-        const otherPaths = diffPaths.filter(p => p !== target.path);
+        const otherPaths = userFacingPaths(diffPaths.filter(p => p !== target.path));
         // G-6 — el simple lane tampoco toca .sql (isSimpleEditIntent excluye
         // database_change), mismo trato que el fast lane: sólo Comprobación 1.
         const clientSecretMark = clientSecretTelemetry(
@@ -4000,9 +4009,7 @@ export class AIOrchestrator {
           tokensInput: tokensIn,
           tokensOutput: tokensOut,
           compileAttempts: verifyResult.attempts,
-          warning: otherPaths.length > 0
-            ? tr('orch.alsoRepaired', { files: otherPaths.join(', ') })
-            : undefined,
+          ...(otherPaths.length > 0 ? { notice: tr('orch.alsoRepaired', { files: otherPaths.join(', ') }) } : {}),
           clientSecretMark,
           typeErrors: verifyResult.typeErrors ?? [],
           typeCheckMark: typeCheckTelemetry(verifyResult.typeCheck, verifyResult.typeErrors?.length ?? 0),
