@@ -20,4 +20,5 @@ export function autoFixOmittedSections(files: Map<string, string>, onlyPaths?: s
 export function lintRepairMessage(v: LintViolation): string;
 export function directionTelemetry(report: { found: Record<string, number>; remaining: Record<string, number> } | null): string;
 export function autoFixMapBlock(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
+export function autoFixPalette(files: Map<string, string>, onlyPaths?: string[] | null): { files: Map<string, string>; fixed: number; paths: string[] };
 export function autoFixGridLayout(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };

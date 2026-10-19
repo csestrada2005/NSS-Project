@@ -659,6 +659,8 @@ export const es: Record<ForgeKey, string> = {
   'orch.planRejected': 'Plan rechazado — no se modificó nada.',
   'orch.step': 'paso {order}',
   'orch.completeMissing': 'Completa lo que faltó: {description}',
+  'orch.paletteMapped_one': 'Además, cambié los colores genéricos por los de tu marca en 1 archivo.',
+  'orch.paletteMapped_other': 'Además, cambié los colores genéricos por los de tu marca en {count} archivos.',
   'orch.alsoRepaired': 'Reparé además un error preexistente en: {files}',
   'orch.addedDeps_one': 'Añadí {deps} a package.json porque el código nuevo lo importa.',
   'orch.addedDeps_other': 'Añadí {deps} a package.json porque el código nuevo los importa.',

@@ -95,7 +95,8 @@ export default {
           `
       }
   },
-  'tailwind.config.js': SHADCN_FILES['tailwind.config.js'],
+  // 2026-10-19 (Samuel): sin tailwind.config.js — Tailwind 4 (preview y publicado) lo ignora; los
+  // colores, esquinas y sombras viven en src/theme.css (la dirección de arte).
   'components.json': SHADCN_FILES['components.json'],
   'index.html': {
     file: {

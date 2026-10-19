@@ -17,7 +17,7 @@ import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
-import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, autoFixGridLayout, lintRepairMessage } from '../utils/directionLint.js';
+import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, autoFixGridLayout, autoFixPalette, lintRepairMessage } from '../utils/directionLint.js';
 import { renameJsxTsFiles } from '../utils/jsxInTs.js';
 import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements, judgeRepairsByFile, measureRoutes } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
@@ -626,7 +626,9 @@ export class Verifier {
       return { files, report: { direction: first.direction, found, autoFixed: 0, repaired: 0, remaining: {} } };
     }
     console.warn(`[lint] ${first.direction} · encontrado: ${JSON.stringify(found)}`);
-    const buttons = autoFixButtons(files, changedPaths);
+    // 2026-10-19: colores de la paleta genérica → los de la marca, sin IA (antes: reparación pagada).
+    const palette = autoFixPalette(files, changedPaths);
+    const buttons = autoFixButtons(palette.files, changedPaths);
     const photos = autoFixFadedPhotos(buttons.files, changedPaths);
     // K3b: testimonios / equipo / preguntas frecuentes sin contenido del usuario → no se pintan.
     const omitted = autoFixOmittedSections(photos.files, changedPaths);
@@ -638,7 +640,7 @@ export class Verifier {
     const map = autoFixMapBlock(city.files, changedPaths);
     // Galería y tarjeta destacada con la forma de la dirección.
     const grid = autoFixGridLayout(map.files, changedPaths);
-    const auto = { files: grid.files, fixed: buttons.fixed + photos.fixed + omitted.fixed + catalog.fixed + city.fixed + map.fixed + grid.fixed };
+    const auto = { files: grid.files, fixed: palette.fixed + buttons.fixed + photos.fixed + omitted.fixed + catalog.fixed + city.fixed + map.fixed + grid.fixed };
     let current = auto.files;
     const afterAuto = lintFiles(current, opts).violations;
     const toRepair = afterAuto.filter((v) => !v.warn);

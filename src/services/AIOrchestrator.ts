@@ -9,7 +9,7 @@ import { buildPatternRulesNote } from './patterns/planRules';
 import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalog.js';
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
-import { directionTelemetry } from '../utils/directionLint.js';
+import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
 import { VisualReview, codeHash, MAX_PENDING_ATTEMPTS, MAX_PENDING_AGE_MS } from './VisualReview';
 import type { VisualReviewReport } from './Verifier';
@@ -1042,6 +1042,9 @@ export class AIOrchestrator {
     return files;
   }
 
+  /** 2026-10-19: archivos cuyos colores genéricos pasó Wyrd a la marca en este pedido (aviso propio, no "reparación"). */
+  private static paletteMapped: Set<string> = new Set();
+
   private static withDesignTheme(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
     const designMd = modified.get('DESIGN.md') ?? original.get('DESIGN.md') ?? '';
     if (!parseArtDirection(designMd)) return modified;
@@ -1067,6 +1070,15 @@ export class AIOrchestrator {
     } else if (theme !== original.get(THEME_FILE)) {
       out.set(THEME_FILE, theme);
       console.log('[Tema] src/theme.css regenerado desde DESIGN.md');
+      // 2026-10-19 (Samuel): el tema apaga la paleta genérica; ANTES, sus clases pasan a la
+      // marca en TODO el proyecto (sin IA), para que ningún sitio pierda colores de golpe.
+      const merged = new Map([...original, ...out]);
+      const mapped = autoFixPalette(merged, null);
+      for (const path of mapped.paths) {
+        out.set(path, mapped.files.get(path)!);
+        this.paletteMapped.add(path);
+      }
+      if (mapped.fixed > 0) console.log(`[Tema] colores genéricos → marca (sin IA): ${mapped.fixed} en ${mapped.paths.length} archivo(s)`);
     }
     return out;
   }
@@ -1721,6 +1733,7 @@ export class AIOrchestrator {
     this.contentKinds = [];
     this.contentNotice = null;
     this.productsSaved = false;
+    this.paletteMapped = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
     const open = this.openQuestions;
@@ -1747,6 +1760,10 @@ export class AIOrchestrator {
     const siteSaved = this.siteSaved;
     this.siteSaved = null;
     if (siteSaved && !result.siteSaved) result = { ...result, siteSaved };
+    if (this.paletteMapped.size > 0 && result.outcome !== 'failed') {
+      const line = trn('orch.paletteMapped', this.paletteMapped.size);
+      result = { ...result, notice: result.notice ? `${result.notice} ${line}` : line };
+    }
     if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: result.notice ? `${result.notice} ${this.contentNotice}` : this.contentNotice };
     // UNA sola pregunta abierta por mensaje (2026-10-18, Samuel): si no hay otra (base
     // retenida, sugerencia), la de escribir descripciones. Va en el texto, sin botones
@@ -2963,7 +2980,7 @@ export class AIOrchestrator {
       // package.json escrito por la auditoría de dependencias NO es una
       // reparación fuera del plan: es la declaración de un import nuevo. Sale de
       // `extras` para que no herede el mensaje equivocado.
-      const extras = userFacingPaths(diffPaths.filter(p => !planPaths.has(p) && p !== auditedPath));
+      const extras = userFacingPaths(diffPaths.filter(p => !planPaths.has(p) && p !== auditedPath && !this.paletteMapped.has(p)));
 
       // ----------------------------------------------------------------
       // PIEZA 3 — fallo parcial honesto. Algún step murió por sobrecarga
@@ -3992,7 +4009,7 @@ export class AIOrchestrator {
         }
         this.lastModifiedFiles = diffPaths;
 
-        const otherPaths = userFacingPaths(diffPaths.filter(p => p !== target.path));
+        const otherPaths = userFacingPaths(diffPaths.filter(p => p !== target.path && !this.paletteMapped.has(p)));
         // G-6 — el simple lane tampoco toca .sql (isSimpleEditIntent excluye
         // database_change), mismo trato que el fast lane: sólo Comprobación 1.
         const clientSecretMark = clientSecretTelemetry(

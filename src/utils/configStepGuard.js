@@ -17,6 +17,8 @@
 import { SITE_DATA_FILES } from './siteData.js';
 
 const VITE_TS = /^(vite\.config\.(ts|js|mjs)|tsconfig(\.[\w-]+)?\.json)$/;
+// 2026-10-19 (Samuel): Tailwind 4 lo ignora; los colores, esquinas y sombras están en src/theme.css.
+const TAILWIND_CONFIG = /^tailwind(css)?\.config\.(js|cjs|mjs|ts)$/;
 const ASKED_FOR_CONFIG = /(vite|tsconfig|typescript config|build config|configuraci[oó]n del build)/i;
 
 /**
@@ -35,7 +37,7 @@ export function dropConfigSteps(steps, userRequest = '', opts = {}) {
     // src/theme.css (2026-10-15): se genera desde DESIGN.md (withDesignTheme).
     // Datos del negocio (K2, 2026-10-16): site.json lo escribe Wyrd; site.ts y
     // SiteFact.tsx se generan de él (withSiteData). Sólo en proyectos con site.json.
-    if (p === 'package.json' || p === 'src/kits/manifest.json' || p === 'src/theme.css' ||
+    if (p === 'package.json' || p === 'src/kits/manifest.json' || p === 'src/theme.css' || TAILWIND_CONFIG.test(p) ||
         (opts.siteData && SITE_DATA_FILES.includes(p)) || (VITE_TS.test(p) && !asked)) {
       dropped.push(p);
       droppedOrders.add(s.order);

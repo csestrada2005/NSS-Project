@@ -4,6 +4,7 @@ import type { DirectionVersion, FontPair } from '../services/design/directions';
 export interface ResolvedDirection { id: string; version: number; spec: DirectionVersion }
 export const THEME_START: string;
 export const SHADCN_COLORS: string[];
+export const SEMANTIC_COLORS: string[];
 export const THEME_END: string;
 export function parseArtDirection(designMd: string): ResolvedDirection | null;
 export function currentDirection(id: string): ResolvedDirection;
@@ -30,3 +31,4 @@ export function pairIndexFromDesign(designMd: string, spec: DirectionVersion): 0
 export function buildThemeFile(designMd: string): string | null;
 export function cleanIndexCss(css: string): { css: string; removed: string[] };
 export function parseUserOverrides(designMd: string): { radius?: string; shadows?: boolean };
+export function isDarkDesign(designMd: string | null | undefined): boolean;

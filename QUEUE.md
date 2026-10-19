@@ -253,9 +253,35 @@ siempre que se pueda.
   (`xeiqJIJG`): no medible. Hallazgo: tras el cambio, el chat dijo "Wyrd corrigió un permiso abierto · Reparé además un
   error preexistente en: src/theme.css" — FALSO: era la regeneración del tema (bloque de colores). Causa: el carril
   simple cuenta todo archivo extra como reparación (`orch.alsoRepaired`) y cualquier `warning` se pinta con la tarjeta
-  de seguridad. Arreglo propuesto al inicio del bloque de paleta. Observación abierta (Samuel): al volver a entrar, el
-  hero había perdido estilos (sin confirmar; pedir captura antes de editar si se repite). Papachoa ya está en
+  de seguridad. Arreglo propuesto al inicio del bloque de paleta. Al volver a entrar, el hero había perdido estilos;
+  Wyrd lo arregló solo al regenerar el tema (resuelto). Papachoa ya está en
   nebu-referencias como `sweet-nest-core` (referencia para la página de producto).
+- **Restricción de paleta + avisos que no mienten — en main, ESPERA CHECK MANUAL (2026-10-19, diseño de Samuel, C):**
+  (1) Lo que Wyrd regenera (tema, datos, carrito, kits) no es "reparación" ni "archivo cambiado"; el aviso va DENTRO de
+  la tarjeta de la respuesta ("Revisión de seguridad" sólo para permisos/claves; "Aviso · Hay algo que revisar" para
+  pasos fallidos, despliegue, contrato); lo informativo (archivos extra, dependencias, adjunto recortado…) va en el
+  texto; fuera "Ver qué cambió". (2) Mapeo SIN IA (src/utils/paletteMap.js): grises por luminosidad (fondo claro →
+  muted, medio → muted-foreground, oscuro → foreground; texto claro → background; bordes → border), invertidos en una
+  dirección oscura; green/emerald/teal/lime → success, amber/yellow/orange → warning, red/rose → destructive,
+  blue/indigo/violet/purple/pink/sky/cyan/fuchsia → primary; tintes como opacidad; todos los prefijos (ring, divide,
+  outline, placeholder, fill, stroke, from/via/to…); white/black se quedan (text-white NO pasa a text-background: en
+  una dirección oscura sería texto oscuro sobre oscuro). Corre en los arreglos sin IA de cada generación y, al
+  regenerar el tema, sobre TODO el proyecto (aviso "Además, cambié los colores genéricos por los de tu marca en N
+  archivos"). (3) El tema apaga la paleta (`--color-*: initial`) y define success/warning/info afinados a la marca y
+  muted/border/secondary desde la marca (antes grises fijos de index.css). Probado con Tailwind 4 real: gray-100 /
+  blue-600 no pintan; marca, shadcn, semánticos, white, black, transparent sí. pure-bw sigue marcando blanco/negro
+  puros en la dirección que los prohíbe. (4) tailwind.config.js fuera de la plantilla; pasos de la IA sobre él se
+  descartan; la memoria del proyecto detecta Tailwind por index.css/theme.css. Sin probar en vivo: el mapeo al
+  regenerar el tema de un proyecto viejo (sólo pruebas unitarias).
+  **Mundos (consola guardada, Ctrl+F5, bundle nuevo).** P1 (proyecto 20c707aa, pedir un cambio chico de texto):
+  consola `[Tema] src/theme.css regenerado` + `[Tema] colores genéricos → marca (sin IA): N en M archivo(s)` (si
+  había); UNA tarjeta "Listo. Cambié 1 archivo: X. Además, cambié los colores genéricos por los de tu marca en M
+  archivos." + preguntas; NADA de "permiso abierto" ni "Reparé además … theme"; ningún elemento pierde su color.
+  P2 (proyecto NUEVO, prompt de Pan de Casa): el LOAD PROJECT ya no lista tailwind.config.js; el lint no manda
+  `palette-class` a reparación con IA (sin fixBatch por colores); en el ZIP, `grep -E "(bg|text|border)-(gray|blue|…)-[0-9]"`
+  sin resultados. P3 (opcional, dirección oscura/cinematográfica): bandas oscuras siguen oscuras, sin bandas claras
+  nuevas. **STOP:** un elemento sin color o una banda que cambia de oscuro a claro; tarjeta de seguridad sin problema
+  de seguridad; respuesta tapada por el aviso; tailwind.config.js en un proyecto nuevo.
 - **Orden de Samuel (2026-10-19):** D2 → restricción de paleta (línea "BLOQUE DE TIEMPO Y CALIDAD", primer punto:
   `--color-*: initial` + mapeo sin IA de paleta → tokens ANTES de apagarla; quitar tailwind.config.js de la plantilla
   y descartar escrituras de la IA; sombras y radios ya restringidos desde 2026-10-14) → B, C, F, E.

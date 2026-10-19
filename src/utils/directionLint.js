@@ -11,7 +11,8 @@
  * logos/íconos de la marca (su fill real no es una violación).
  */
 import { GLOBAL_LINT } from '../services/design/directions.js';
-import { parseArtDirection } from './directionTheme.js';
+import { parseArtDirection, isDarkDesign } from './directionTheme.js';
+import { mapPaletteClasses } from './paletteMap.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
 import { parseSiteData, SITE_JSON, BLOCK_FIELDS } from './siteData.js';
@@ -555,6 +556,29 @@ export const lintCounts = (violations) =>
  * (el componente toma var(--radius-button)); en <button> y enlaces-botón se
  * cambia por la variable (de ícono si es botón de ícono).
  */
+/**
+ * 2026-10-19 (Samuel): clases de la paleta genérica (gray-100, blue-600…) → las de la
+ * marca, sin IA (src/utils/paletteMap.js). En una dirección oscura los grises se invierten.
+ * Sin onlyPaths: todo el proyecto (al apagar la paleta en el tema, nada pierde color).
+ */
+export function autoFixPalette(files, onlyPaths) {
+  const only = onlyPaths ? new Set(onlyPaths) : null;
+  const dark = isDarkDesign(files.get('DESIGN.md') ?? '');
+  const out = new Map(files);
+  const paths = [];
+  let fixed = 0;
+  for (const [path, src] of files) {
+    if (only && !only.has(path)) continue;
+    if (typeof src !== 'string' || !path.startsWith('src/') || !CODE_RE.test(path) || SKIP_RE.test(path)) continue;
+    const m = mapPaletteClasses(src, { dark });
+    if (m.count === 0) continue;
+    out.set(path, m.text);
+    paths.push(path);
+    fixed += m.count;
+  }
+  return { files: out, fixed, paths };
+}
+
 export function autoFixButtons(files, onlyPaths) {
   const only = onlyPaths ? new Set(onlyPaths) : null;
   const out = new Map(files);

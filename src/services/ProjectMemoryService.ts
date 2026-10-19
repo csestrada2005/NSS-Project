@@ -139,7 +139,10 @@ export class ProjectMemoryService {
     if (
       files.has('tailwind.config.ts') ||
       files.has('tailwind.config.js') ||
-      files.has('tailwindcss.config.ts')
+      files.has('tailwindcss.config.ts') ||
+      // 2026-10-19: los proyectos nuevos no traen tailwind.config.js (Tailwind 4 usa el CSS).
+      files.has('src/theme.css') ||
+      /@import\s+["']tailwindcss["']|@tailwind\s/.test(files.get('src/index.css') ?? '')
     ) {
       uses_tailwind = true;
     }

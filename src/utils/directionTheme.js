@@ -190,6 +190,41 @@ function scrollbarCss(sb) {
   ];
 }
 
+/** Los colores con significado que el tema define (afinados a cada marca). */
+export const SEMANTIC_COLORS = ['success', 'success-foreground', 'warning', 'warning-foreground', 'info', 'info-foreground'];
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * 2026-10-19 (Samuel): muted / border / secondary salen de la marca (antes, los
+ * grises fijos de index.css: una banda gris clara en una dirección oscura), y
+ * success / warning / info afinados a su paleta (mismo brillo y viveza que el
+ * principal), para que el mapeo sin IA de la paleta genérica conserve el significado.
+ */
+function brandNeutrals(contrast) {
+  const get = (v) => parseHsl(contrast?.palette?.find((c) => c.var === v)?.hsl);
+  const bg = get('--brand-bg');
+  if (!bg) return [];
+  const dark = bg.l < 50;
+  const shift = (d) => fmtHsl({ ...bg, l: clamp(bg.l + (dark ? d : -d), 0, 100) });
+  const sat = clamp(get('--brand-primary')?.s ?? 60, 40, 75);
+  const lum = dark ? 62 : 36;
+  const onTone = dark ? fmtHsl(bg) : '0 0% 100%';
+  return [
+    `  --muted: ${shift(4)};`,
+    `  --secondary: ${shift(6)};`,
+    `  --secondary-foreground: var(--brand-fg);`,
+    `  --border: ${shift(12)};`,
+    `  --input: ${shift(12)};`,
+    `  --success: 150 ${sat}% ${lum}%;`,
+    `  --success-foreground: ${onTone};`,
+    `  --warning: 36 ${clamp(sat + 15, 55, 90)}% ${lum + (dark ? 0 : 4)}%;`,
+    `  --warning-foreground: ${onTone};`,
+    `  --info: 205 ${sat}% ${lum}%;`,
+    `  --info-foreground: ${onTone};`,
+  ];
+}
+
 /** Bloque `@theme` + base para index.css. */
 export function buildThemeCss(direction, pairIndex, contrast) {
   const { spec, id, version } = direction;
@@ -255,11 +290,17 @@ export function buildThemeCss(direction, pairIndex, contrast) {
     '  --muted-foreground: var(--brand-muted);',
     '  --accent: var(--brand-accent);',
     '  --accent-foreground: var(--brand-on-accent);',
+    ...brandNeutrals(contrast),
     '}',
     // Tailwind 4 (preview y publicado) ignora tailwind.config.js: sin esto, bg-primary,
     // bg-background o border-border no existen y el elemento sale transparente (carrito K5).
+    // 2026-10-19 (Samuel): la paleta genérica se APAGA (gray-100, blue-600… no pintan nada);
+    // quedan los colores de la marca, los de shadcn, los semánticos y white/black.
     '@theme inline {',
-    ...SHADCN_COLORS.map((c) => `  --color-${c}: hsl(var(--${c}));`),
+    '  --color-*: initial;',
+    ...[...SHADCN_COLORS, ...SEMANTIC_COLORS].map((c) => `  --color-${c}: hsl(var(--${c}));`),
+    '  --color-white: #fff;',
+    '  --color-black: #000;',
     '}',
     '@layer base {',
     '  h1, h2, h3 {',
@@ -306,6 +347,13 @@ export const THEME_IMPORT = "@import './theme.css';";
 const BRAND_VARS = ['--brand-bg', '--brand-fg', '--brand-primary', '--brand-accent', '--brand-muted'];
 
 /** Paleta de la tabla de DESIGN.md (`| \`--brand-bg\` | \`221 30% 7%\` |`), o null si falta alguna. */
+/** ¿La paleta de DESIGN.md es oscura (fondo con poca luz)? Para invertir los grises al mapear. */
+export function isDarkDesign(designMd) {
+  const bg = parseDesignPalette(designMd)?.find((c) => c.var === '--brand-bg');
+  const l = parseHsl(bg?.hsl)?.l;
+  return typeof l === 'number' && l < 50;
+}
+
 export function parseDesignPalette(designMd) {
   const found = new Map();
   for (const m of String(designMd ?? '').matchAll(/\|\s*`?(--brand-[a-z]+)`?\s*\|\s*`?(-?[\d.]+\s+[\d.]+%\s+[\d.]+%)`?\s*\|/g)) {

@@ -664,6 +664,8 @@ export const en = {
   'orch.planRejected': 'Plan rejected — nothing was changed.',
   'orch.step': 'step {order}',
   'orch.completeMissing': 'Complete what was missing: {description}',
+  'orch.paletteMapped_one': 'I also switched generic colors to your brand colors in 1 file.',
+  'orch.paletteMapped_other': 'I also switched generic colors to your brand colors in {count} files.',
   'orch.alsoRepaired': 'I also repaired a pre-existing error in: {files}',
   'orch.addedDeps_one': 'I added {deps} to package.json because the new code imports it.',
   'orch.addedDeps_other': 'I added {deps} to package.json because the new code imports them.',
