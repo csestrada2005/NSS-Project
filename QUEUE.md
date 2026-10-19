@@ -248,6 +248,14 @@ siempre que se pueda.
   y, tras arreglarla, sin caída; si ninguna se cae: no medible, no es fallo. D2-3 la revisión tarda a lo más ~30 s
   más que antes. **STOP:** sin la línea de páginas en un sitio de varias páginas; una página de login/panel medida
   como caída; la revisión se alarga más de 30 s por las páginas.
+- **Check D2 (20c707aa, bundle `B9sOQl07`, 2026-10-19): D2-1 ✓** (`[Visual] páginas: medidas /, /nosotros, /contacto`),
+  D2-2 no medible (ninguna caída), **D2-3 ✓** (19.5 s vs 14.1 s). El primer intento corrió con el bundle viejo
+  (`xeiqJIJG`): no medible. Hallazgo: tras el cambio, el chat dijo "Wyrd corrigió un permiso abierto · Reparé además un
+  error preexistente en: src/theme.css" — FALSO: era la regeneración del tema (bloque de colores). Causa: el carril
+  simple cuenta todo archivo extra como reparación (`orch.alsoRepaired`) y cualquier `warning` se pinta con la tarjeta
+  de seguridad. Arreglo propuesto al inicio del bloque de paleta. Observación abierta (Samuel): al volver a entrar, el
+  hero había perdido estilos (sin confirmar; pedir captura antes de editar si se repite). Papachoa ya está en
+  nebu-referencias como `sweet-nest-core` (referencia para la página de producto).
 - **Orden de Samuel (2026-10-19):** D2 → restricción de paleta (línea "BLOQUE DE TIEMPO Y CALIDAD", primer punto:
   `--color-*: initial` + mapeo sin IA de paleta → tokens ANTES de apagarla; quitar tailwind.config.js de la plantilla
   y descartar escrituras de la IA; sombras y radios ya restringidos desde 2026-10-14) → B, C, F, E.
