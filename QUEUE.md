@@ -282,6 +282,16 @@ siempre que se pueda.
   sin resultados. P3 (opcional, dirección oscura/cinematográfica): bandas oscuras siguen oscuras, sin bandas claras
   nuevas. **STOP:** un elemento sin color o una banda que cambia de oscuro a claro; tarjeta de seguridad sin problema
   de seguridad; respuesta tapada por el aviso; tailwind.config.js en un proyecto nuevo.
+- **Check paleta + avisos (bundle `tYkgM7TD`, 2026-10-19): P1 ✓** (20c707aa: una tarjeta, "Cambié 1 archivo:
+  ProductsSection" + preguntas, sin "permiso abierto"; mapeo al regenerar NO MEDIBLE: el proyecto no tenía clases
+  genéricas) · **P2 ✓** (986f32a5; ZIP en nebu-referencias/bistro-feedback-bot/pan-de-casa.zip por error de carpeta:
+  sin tailwind.config.js, `--color-*: initial`, muted/border/success de la marca, 0 clases genéricas) · P3 no hecho.
+  El mapeo en vivo sigue sin ejercitarse con datos reales (sólo pruebas). El candado rechazó `country` propuesto desde
+  "puebla" (correcto).
+  **Observación abierta (Samuel): tras CADA deploy, al abrir un proyecto viejo "se pierden estilos" y se arreglan al
+  editar.** Sin causa en el código (nada regenera el tema al abrir; la edición regenera theme.css). Protocolo para el
+  próximo deploy: abrir un proyecto viejo SIN editar → captura + ZIP `antes`; cambio chico → captura + ZIP `despues`;
+  comparar archivo por archivo.
 - **Orden de Samuel (2026-10-19):** D2 → restricción de paleta (línea "BLOQUE DE TIEMPO Y CALIDAD", primer punto:
   `--color-*: initial` + mapeo sin IA de paleta → tokens ANTES de apagarla; quitar tailwind.config.js de la plantilla
   y descartar escrituras de la IA; sombras y radios ya restringidos desde 2026-10-14) → B, C, F, E.
