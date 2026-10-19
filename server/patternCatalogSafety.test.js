@@ -88,3 +88,27 @@ test('ningún patrón da UPDATE/DELETE a clientes; sus acciones van por función
   const owned = patterns.find((p) => p.id === 'nebu-client-owned-rows');
   assert.match(owned.codeContext, /security definer[\s\S]*cliente_de\(auth\.uid\(\)\) and estado = 'pendiente'/);
 });
+
+// 2026-10-20: el módulo de cuentas lo escribe Wyrd. Ninguna receta puede pedirle a la IA
+// que cree sus archivos ni su SQL (AuthProvider, RequireAuth, RequireRole, login, roles).
+test('ninguna receta le pide a la IA escribir los archivos ni el SQL del módulo de cuentas', async () => {
+  const { MODULES } = await import('../src/services/modules/catalog.js');
+  for (const p of patterns) {
+    const ctx = p.codeContext;
+    for (const m of MODULES) {
+      for (const f of m.files) {
+        // Una línea de encabezado "// <ruta> — …" o "-- <ruta>" = la receta define ese archivo.
+        const heading = ctx.split('\n').some((l) => l.trim().replace(/^(\/\/|--)\s*/, '').startsWith(f.path) && /^\s*(\/\/|--)/.test(l));
+        assert.ok(!heading, `${p.id} define ${f.path}`);
+      }
+    }
+    assert.doesNotMatch(ctx, /^\s*\/\/\s*src\/contexts\/AuthContext\.tsx/m, `${p.id} define AuthContext`);
+    assert.doesNotMatch(ctx, /^\s*\/\/\s*src\/components\/admin\/(RequireRole|LoginForm)\.tsx/m, `${p.id} define la guardia o el login`);
+    assert.doesNotMatch(ctx, /export (default )?function (AuthProvider|RequireRole|RequireAuth|LoginForm|ResetPassword)\b/, `${p.id} escribe un componente del módulo`);
+    assert.doesNotMatch(ctx, /create type public\.app_role|create table public\.user_roles|create (or replace )?function public\.has_role/i, `${p.id} crea los roles`);
+  }
+  // Y el contrato de uso sí está: dónde importar useAuth y que no se escribe a mano.
+  const ctx = patterns.find((p) => p.id === 'supabase-react-auth-context');
+  assert.match(ctx.codeContext, /from '@\/modules\/accounts\/AuthContext'/);
+  assert.match(ctx.rules[0], /NEVER create an AuthContext/);
+});

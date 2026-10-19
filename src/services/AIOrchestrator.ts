@@ -8,6 +8,9 @@ import { PatternRetriever, type PatternSet } from './PatternRetriever';
 import { buildPatternRulesNote } from './patterns/planRules';
 import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalog.js';
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
+import { MODULES, MODULE_MANIFEST_PATH } from './modules/catalog.js';
+import { materializeModules, modulesToInstall, readModuleManifest, installedKinds } from '../utils/moduleMaterialize.js';
+import { assembleApp, repairLinks, pageTitle } from '../utils/appAssembler.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
@@ -26,6 +29,8 @@ import { parseProductFacts } from '../utils/productFacts.js';
 
 /** Rutas (sin extensión) de las piezas de kit: no se "construyen" como faltantes. */
 const KIT_PATH_BASES = new Set(KIT_PIECES.map((p) => p.path.replace(/\.(tsx?|jsx?)$/, '')));
+// Los archivos de los módulos de infraestructura tampoco los construye la IA: los copia Wyrd.
+const MODULE_PATH_BASES = new Set(MODULES.flatMap((m) => m.files.map((f) => f.path.replace(/\.(tsx?|jsx?)$/, ''))));
 import { contractTelemetry } from '../utils/columnContract';
 import { DesignContextService } from './DesignContextService';
 import { IntentClassifier, type Intent } from './IntentClassifier';
@@ -1135,6 +1140,78 @@ export class AIOrchestrator {
     return out;
   }
 
+  /** 2026-10-20: este pedido instaló el módulo de cuentas (para decir cómo entrar al panel). */
+  private static accountsInstalledNow = false;
+  /** 2026-10-20: páginas que no entraron al sitio (fallaron o no se pueden cargar): archivos de src/pages. */
+  private static pageFailures: string[] = [];
+
+  /**
+   * Módulos de infraestructura (2026-10-20). Wyrd instala el módulo si el candado
+   * lo permitió y deja sus archivos y su SQL siempre idénticos al catálogo: lo que
+   * la IA escriba en ellos se descarta. Proyecto sin manifiesto (viejo): no hace nada.
+   */
+  private static withModules(
+    modified: Map<string, string>,
+    original: Map<string, string>,
+    allowed: Set<string>,
+    init: boolean,
+  ): Map<string, string> {
+    const merged = new Map([...original, ...modified]);
+    const r = materializeModules(merged, MODULES, MODULE_MANIFEST_PATH, { allowed, init });
+    const manifest = readModuleManifest(r.files, MODULE_MANIFEST_PATH);
+    if (!manifest) return modified;
+    const out = new Map(modified);
+    for (const p of [...r.written, ...r.restored]) out.set(p, r.files.get(p)!);
+    if (r.manifestChanged) out.set(MODULE_MANIFEST_PATH, r.files.get(MODULE_MANIFEST_PATH)!);
+    if (r.installed.length > 0) {
+      console.log('[Módulos] instalados (sin IA): ' + r.installed.join(', '));
+      if (r.installed.includes('accounts')) this.accountsInstalledNow = true;
+    }
+    const tampered = r.restored.filter((p) => modified.has(p) && modified.get(p) !== original.get(p));
+    if (tampered.length > 0) console.warn(`[Módulos] la IA escribió ${tampered.join(', ')}: descartado (lo escribe Wyrd)`);
+    // Archivos de un módulo que NO está instalado: no los escribe la IA.
+    for (const m of MODULES) {
+      if (manifest.modules[m.id]) continue;
+      for (const f of m.files) {
+        if (out.has(f.path) && !original.has(f.path)) {
+          out.delete(f.path);
+          console.warn(`[Módulos] la IA escribió ${f.path} sin que el módulo ${m.id} esté instalado: descartado`);
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Bloque B (2026-10-20): en un proyecto armado por Wyrd (con manifiesto de módulos),
+   * src/App.tsx lo escribe Wyrd desde las páginas, y los enlaces del menú y del pie a
+   * rutas que no existen se corrigen o se quitan, sin IA. Proyecto viejo: no se toca.
+   */
+  private static withAppRoutes(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
+    const merged = new Map([...original, ...modified]);
+    const manifest = readModuleManifest(merged, MODULE_MANIFEST_PATH);
+    if (!manifest) return modified;
+    const accounts = installedKinds(manifest, MODULES).has('auth');
+    const { code, routes, skipped } = assembleApp(merged, { accounts });
+    const out = new Map(modified);
+    if (modified.has('src/App.tsx') && modified.get('src/App.tsx') !== original.get('src/App.tsx') && modified.get('src/App.tsx') !== code) {
+      console.warn('[App] la IA escribió src/App.tsx: descartado (lo arma Wyrd desde las páginas)');
+    }
+    out.set('src/App.tsx', code);
+    console.log(`[App] armado sin IA: ${routes.length} rutas (${routes.map((r) => r.route).join(' ')})`);
+    for (const s of skipped) console.warn(`[App] página fuera del sitio: ${s.file} (${s.reason})`);
+    merged.set('src/App.tsx', code);
+    const links = repairLinks(merged, routes);
+    for (const [p, content] of links.files) out.set(p, content);
+    if (links.removed.length > 0) console.log('[App] enlaces del menú/pie a rutas que no existen, quitados (sin IA): ' + links.removed.join(', '));
+    if (links.fixed.length > 0) console.log('[App] enlaces corregidos a la ruta real (sin IA): ' + links.fixed.join(', '));
+    // Una página con archivo pero sin `export default` no entra al sitio: se pregunta como si hubiera fallado.
+    for (const s of skipped) {
+      if (s.reason === 'sin-export-default' && /^src\/pages\/[^/]+\.tsx$/.test(s.file) && !this.pageFailures.includes(s.file)) this.pageFailures.push(s.file);
+    }
+    return out;
+  }
+
   /**
    * Callback invoked for every file the AI DELETES. Registered by StudioEngine.
    * A deletion cannot travel through fileUpdateCallback: that bridge carries
@@ -1734,12 +1811,20 @@ export class AIOrchestrator {
     this.contentNotice = null;
     this.productsSaved = false;
     this.paletteMapped = new Set();
+    this.accountsInstalledNow = false;
+    this.pageFailures = [];
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
     const open = this.openQuestions;
     this.openQuestions = [];
     const { answers } = resolveAnswers(args[0], open);
     this.answerYes = new Set(answers.filter((a) => a.yes).map((a) => a.id));
+    // "Sí" a «¿Intento otra vez la página X?» (2026-10-20): ese sí es el pedido de generarla de nuevo.
+    const retryPages = answers.filter((a) => a.yes && a.id.startsWith('pages:')).flatMap((a) => a.id.slice('pages:'.length).split(','));
+    if (retryPages.length > 0) {
+      args[0] = tr('pages.retryRequest', { names: joinList(retryPages.map(pageTitle)) });
+      console.log('[Preguntas] reintento de páginas: ' + retryPages.join(', '));
+    }
     if (answers.length > 0) console.log('[Preguntas] contestó: ' + answers.map((a) => `${a.id}=${a.yes ? 'sí' : 'no'}`).join(', '));
     let result: OrchestratorResult;
     try {
@@ -1765,6 +1850,11 @@ export class AIOrchestrator {
       result = { ...result, notice: result.notice ? `${result.notice} ${line}` : line };
     }
     if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: result.notice ? `${result.notice} ${this.contentNotice}` : this.contentNotice };
+    // Cuentas instaladas por Wyrd: cómo se entra al panel (la base se crea aparte; el primer admin sale de la pestaña Roles).
+    if (this.accountsInstalledNow && result.outcome !== 'failed' && result.outcome !== 'cancelled') {
+      const line = tr('modules.accountsReady');
+      result = { ...result, notice: result.notice ? `${result.notice} ${line}` : line };
+    }
     // UNA sola pregunta abierta por mensaje (2026-10-18, Samuel): si no hay otra (base
     // retenida, sugerencia), la de escribir descripciones. Va en el texto, sin botones
     // (sólo lo de base de datos lleva botón); guardada como offer para que un "sí" escrito
@@ -1781,7 +1871,20 @@ export class AIOrchestrator {
     if (result.outcome !== 'failed' && this.describeOfferPending && !answered.includes('descriptions')) {
       fresh.push({ id: 'descriptions', text: tr('products.offerDescriptions'), action: tr('products.offerAction'), short: tr('products.offerShort') });
     }
-    const queue = nextQueue(open, result.outcome === 'failed' || result.outcome === 'cancelled' ? [] : answered, fresh);
+    // Páginas que no entraron al sitio (2026-10-20): una pregunta en la cola; la de antes (si había) se reemplaza.
+    let stale: string[] = [];
+    if (result.outcome !== 'failed' && result.outcome !== 'cancelled' && this.pageFailures.length > 0) {
+      const names = this.pageFailures.map(pageTitle);
+      fresh.push({
+        id: 'pages:' + this.pageFailures.join(','),
+        text: names.length === 1 ? tr('pages.retryOne', { name: names[0] }) : tr('pages.retryMany', { names: joinList(names) }),
+        action: tr('pages.retryAction'),
+        short: tr('pages.retryShort'),
+      });
+      stale = open.filter((q) => q.id.startsWith('pages:')).map((q) => q.id);
+      console.log('[Preguntas] páginas que fallaron: ' + this.pageFailures.join(', '));
+    }
+    const queue = nextQueue(open, result.outcome === 'failed' || result.outcome === 'cancelled' ? [] : [...answered, ...stale], fresh);
     if (queue.length > 0) result = { ...result, questions: queue };
     if (fresh.some((q) => q.id === 'cart')) console.log('[Preguntas] en cola: ' + queue.map((q) => q.id).join(', '));
     this.answerYes = new Set();
@@ -2690,7 +2793,10 @@ export class AIOrchestrator {
     // el proyecto no tiene base, se crea EN PARALELO al build (1–3 min, tapado
     // por los ~6 min de construcción). Se espera antes de desplegar funciones.
     // Nunca lanza: un fallo se dice en el chat y deja el proyecto sin base.
-    const databaseJob = projectId && planNeedsDatabase(steps) && !holdDatabase
+    // El módulo de cuentas trae su propia migración: si se va a instalar, también hace falta la base.
+    const moduleNeedsDb = modulesToInstall(files, MODULES, MODULE_MANIFEST_PATH, { allowed: infraVerdict.allowed, init: isInitialBuild })
+      .some((m) => m.sql.length > 0);
+    const databaseJob = projectId && (planNeedsDatabase(steps) || moduleNeedsDb) && !holdDatabase
       ? this.ensureProjectDatabase(projectId)
       : Promise.resolve(null);
 
@@ -2749,6 +2855,7 @@ export class AIOrchestrator {
           .filter((m) => !attempted.has(m.path))
           // Las piezas de kit no las escribe la IA: las copia withKitPieces al verificar.
           .filter((m) => !KIT_PATH_BASES.has(m.path.replace(/\.(tsx?|jsx?)$/, '')))
+          .filter((m) => !MODULE_PATH_BASES.has(m.path.replace(/\.(tsx?|jsx?)$/, '')))
           .slice(0, room);
         if (missing.length === 0) break;
         console.warn(`[Completar] faltan ${missing.length} archivos: ${missing.map((m) => m.path).join(', ')}`);
@@ -2871,8 +2978,16 @@ export class AIOrchestrator {
     timer.mark('implement');
     try {
       this.emitPhase('checking');
+      // Páginas nuevas que fallaron tras sus reintentos (2026-10-20): sin archivo no hay ruta; el
+      // menú y el pie pierden su enlace (withAppRoutes) y el chat pregunta si se intenta otra vez.
+      for (const f of failedSteps) {
+        const p = f.step.file_path;
+        if (f.step.action === 'create' && /^src\/pages\/[^/]+\.tsx$/.test(p) && !(modifiedFilesMap.get(p) ?? files.get(p)) && !this.pageFailures.includes(p)) {
+          this.pageFailures.push(p);
+        }
+      }
       verifyResult = await Verifier.verify(
-        this.withSiteData(this.withDesignTheme(this.withKitPieces(modifiedFilesMap, files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
       );
       timer.mark('verify');
     } catch (e) {
@@ -3963,7 +4078,7 @@ export class AIOrchestrator {
       // ----------------------------------------------------------------
       this.emitPhase('checking');
       const verifyResult = await Verifier.verify(
-        this.withSiteData(this.withDesignTheme(this.withKitPieces(new Map([[target.path, newContent]]), files), files), files),
+        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withModules(this.withKitPieces(new Map([[target.path, newContent]]), files), files, new Set(), false), files), files), files),
         files,
         undefined,
         signal,

@@ -1,0 +1,175 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as esbuild from 'esbuild';
+import { MODULES, MODULE_MANIFEST_PATH, MODULES_WITH_SUPABASE, roleMigration, isModulePath } from '../src/services/modules/catalog.js';
+import { materializeModules, readModuleManifest, modulesToInstall } from '../src/utils/moduleMaterialize.js';
+import { existingInfra, allowedInfra } from '../src/utils/infraLock.js';
+import { dropConfigSteps } from '../src/utils/configStepGuard.js';
+import { findDestructiveDDL } from '../src/utils/ddlGuard.js';
+import { evaluateRlsPolicies } from '../src/utils/rlsPolicyGuard.js';
+import { WYRD_MIGRATION, resolveMigrationTargets } from '../src/utils/migrationPath.js';
+import { compileFiles } from './compiler.js';
+
+const accounts = MODULES.find((m) => m.id === 'accounts');
+const ALLOW_AUTH = { allowed: new Set(['auth', 'data']), init: true };
+
+test('módulos de infraestructura: sólo importan lo permitido; nunca createClient, llaves ni entorno', () => {
+  for (const m of MODULES) {
+    for (const f of m.files) {
+      assert.doesNotMatch(f.content, /createClient|import\.meta\.env|process\.env|dangerouslySetInnerHTML|<script|eval\(|new Function/, f.path);
+      for (const spec of f.content.matchAll(/from\s+['"]([^'"]+)['"]/g)) {
+        const s = spec[1];
+        const ok = ['react', 'react-router-dom', '@/lib/supabase'].includes(s) || s.startsWith('./');
+        assert.ok(ok, `${f.path} importa ${s}`);
+        if (s === '@/lib/supabase') assert.ok(MODULES_WITH_SUPABASE.includes(m.id), `${m.id} no está en la lista de módulos con base`);
+      }
+      assert.match(f.path, new RegExp(`^src/modules/${m.id}/`));
+    }
+  }
+});
+
+test('el SQL de cuentas es idempotente y cumple el contrato de la pestaña Roles', () => {
+  const sql = accounts.sql[0].content;
+  assert.match(sql, /duplicate_object/);                                  // enum: se puede aplicar dos veces
+  assert.match(sql, /create type public\.app_role as enum \('admin', 'cliente'\)/);
+  assert.match(sql, /create table if not exists public\.user_roles/);
+  assert.match(sql, /unique \(user_id, role\)/);                           // setUserRole ignora 23505
+  assert.match(sql, /role public\.app_role not null/);                     // ROLE_TYPE_QUERY lee este enum
+  assert.match(sql, /create or replace function public\.has_role\(_user_id uuid, _role public\.app_role\)/);
+  assert.match(sql, /security definer\s+set search_path = public/);
+  // Ninguna política deja escribir user_roles desde el navegador.
+  const policies = [...sql.matchAll(/create policy[\s\S]*?;/g)].map((m) => m[0]);
+  assert.equal(policies.length, 1);
+  assert.match(policies[0], /for select to authenticated using \(user_id = auth\.uid\(\)\)/);
+  assert.match(sql, /not exists \(\s*select 1 from pg_policies/);          // idempotente SIN drop
+  assert.doesNotMatch(sql, /for (insert|update|delete|all)/i);
+  assert.doesNotMatch(sql, /profiles/i);                                   // los roles nunca van en el perfil
+});
+
+test('el SQL del módulo no pide la confirmación de borrado, no se renombra y el guardia de RLS lo acepta', () => {
+  const { path, content } = accounts.sql[0];
+  assert.deepEqual(findDestructiveDDL(content), []);
+  assert.match(path, WYRD_MIGRATION);
+  assert.equal(resolveMigrationTargets([path, 'supabase/migrations/20240101000000_ai.sql'], new Map(), Date.UTC(2026, 9, 20)).has(path), false);
+  assert.equal(resolveMigrationTargets([path, 'supabase/migrations/20240101000000_ai.sql'], new Map(), Date.UTC(2026, 9, 20)).has('supabase/migrations/20240101000000_ai.sql'), true);
+  const verdict = evaluateRlsPolicies([{ path, sql: content }]);
+  assert.equal(verdict.dangerous, false, JSON.stringify(verdict.findings));
+  assert.deepEqual(verdict.findings.filter((f) => f.reason === 'missing-rls'), []);
+});
+
+test('rol nuevo: migración de Wyrd con nombre validado', () => {
+  const m = roleMigration('empleado', '20261020120000');
+  assert.equal(m.path, 'supabase/migrations/20261020120000_wyrd_role_empleado.sql');
+  assert.match(m.content, /alter type public\.app_role add value if not exists 'empleado';/);
+  assert.equal(roleMigration("x'; drop table user_roles; --", '20261020120000'), null);
+  assert.equal(roleMigration('Empleado', '20261020120000'), null);
+  assert.equal(roleMigration('empleado', 'ayer'), null);
+  assert.ok(isModulePath(m.path));
+});
+
+test('nunca por omisión: sin permiso del candado el módulo no se instala (pero el primer build deja el manifiesto)', () => {
+  const r = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(['data']), init: true });
+  assert.deepEqual(r.installed, []);
+  assert.equal(r.files.has('src/modules/accounts/RequireRole.tsx'), false);
+  assert.deepEqual(readModuleManifest(r.files, MODULE_MANIFEST_PATH), { version: 1, modules: {} });
+});
+
+test('con permiso: instala archivos, SQL y manifiesto; el segundo paso no cambia nada', () => {
+  const r = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, ALLOW_AUTH);
+  assert.deepEqual(r.installed, ['accounts']);
+  for (const f of accounts.files) assert.equal(r.files.get(f.path), f.content);
+  assert.equal(r.files.get(accounts.sql[0].path), accounts.sql[0].content);
+  const again = materializeModules(r.files, MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(), init: false });
+  assert.deepEqual([again.installed, again.restored, again.written, again.manifestChanged], [[], [], [], false]);
+});
+
+test('instalado, lo que la IA cambie en sus archivos o en su SQL se descarta', () => {
+  const r = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, ALLOW_AUTH);
+  const tampered = new Map(r.files);
+  tampered.set('src/modules/accounts/RequireRole.tsx', 'export const RequireRole = () => null;');
+  tampered.set(accounts.sql[0].path, 'create policy "x" on public.user_roles for all using (true);');
+  const fixed = materializeModules(tampered, MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(), init: false });
+  assert.deepEqual(fixed.restored.sort(), ['src/modules/accounts/RequireRole.tsx', accounts.sql[0].path].sort());
+  assert.equal(fixed.files.get('src/modules/accounts/RequireRole.tsx'), accounts.files.find((f) => f.path.endsWith('RequireRole.tsx')).content);
+});
+
+test('proyecto viejo (sin manifiesto): no se instala nada aunque el candado lo permita', () => {
+  const legacy = new Map([['src/App.tsx', 'export default function App() { return null; }']]);
+  const r = materializeModules(legacy, MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(['auth', 'data']), init: false });
+  assert.equal(r.files, legacy);
+  assert.deepEqual(modulesToInstall(legacy, MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(['auth']), init: false }), []);
+});
+
+test('el candado: en un proyecto de Wyrd una migración de la IA con user_roles NO autoriza las cuentas', () => {
+  const aiMigration = 'create table public.user_roles (user_id uuid, role text);\ncreate function has_role() returns boolean language sql as $$ select true $$;';
+  const strict = new Map([
+    [MODULE_MANIFEST_PATH, JSON.stringify({ version: 1, modules: {} })],
+    ['supabase/migrations/20261020000000_ai.sql', aiMigration],
+    ['src/contexts/AuthContext.tsx', 'supabase.auth.signInWithPassword({})'],
+  ]);
+  assert.equal(existingInfra(strict).has('auth'), false);
+  assert.equal(existingInfra(strict).has('data'), true);
+  assert.equal(allowedInfra({ claims: [], request: 'cambia el color del botón', files: strict }).allowed.has('auth'), false);
+  // Proyecto viejo: se queda como antes.
+  const legacy = new Map([['supabase/migrations/20260101000000_x.sql', aiMigration]]);
+  assert.equal(existingInfra(legacy).has('auth'), true);
+});
+
+test('el candado: lo instalado por Wyrd sí cuenta como existente', () => {
+  const r = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, ALLOW_AUTH);
+  assert.equal(existingInfra(r.files).has('auth'), true);
+});
+
+test('la IA no puede planear escribir archivos de módulo ni su SQL ni el manifiesto', () => {
+  const step = (order, file_path) => ({ order, file_path, requires_steps: [] });
+  const r = dropConfigSteps([
+    step(1, 'src/modules/accounts/RequireRole.tsx'),
+    step(2, accounts.sql[0].path),
+    step(3, MODULE_MANIFEST_PATH),
+    step(4, 'supabase/migrations/20261020120000_wyrd_role_empleado.sql'),
+    step(5, 'src/pages/admin/Clientes.tsx'),
+  ], 'añade un panel');
+  assert.deepEqual(r.steps.map((s) => s.file_path), ['src/pages/admin/Clientes.tsx']);
+  assert.equal(r.dropped.length, 4);
+});
+
+// safeNext: se prueba el TypeScript real del módulo, transpilado.
+const safeNextSrc = accounts.files.find((f) => f.path.endsWith('safeNext.ts')).content;
+const { safeNext } = await import('data:text/javascript;base64,' +
+  Buffer.from(esbuild.transformSync(safeNextSrc, { loader: 'ts', format: 'esm' }).code).toString('base64'));
+
+test('safeNext: sólo rutas internas', () => {
+  assert.equal(safeNext('/admin/clientes'), '/admin/clientes');
+  assert.equal(safeNext('/admin?x=1#a'), '/admin?x=1#a');
+  assert.equal(safeNext('/'), '/');
+  for (const bad of [
+    '//sitio-ajeno.com', '/\\sitio-ajeno.com', 'https://sitio-ajeno.com', 'http://x.com', 'javascript:alert(1)',
+    '/\t/sitio-ajeno.com', '/\n/sitio-ajeno.com', '/\r/x.com', '\\\\x.com', 'admin', '', ' /admin', null, undefined, 42,
+    '/' + 'a'.repeat(2001),
+  ]) assert.equal(safeNext(bad), '/', JSON.stringify(bad));
+});
+
+test('un sitio con el módulo compila con el compilador real del preview', async () => {
+  const r = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, ALLOW_AUTH);
+  const files = new Map(r.files);
+  files.set('src/lib/supabase.ts', 'export const supabase: any = null;\n');
+  files.set('src/main.tsx', "import React from 'react';\nimport ReactDOM from 'react-dom/client';\nimport App from './App';\nReactDOM.createRoot(document.getElementById('root')).render(<App />);\n");
+  files.set('src/App.tsx', [
+    "import { BrowserRouter, Routes, Route } from 'react-router-dom';",
+    "import { AuthProvider } from '@/modules/accounts/AuthContext';",
+    "import { RequireRole } from '@/modules/accounts/RequireRole';",
+    "import { RequireAuth } from '@/modules/accounts/RequireAuth';",
+    "import LoginPage from '@/modules/accounts/LoginPage';",
+    "import ResetPassword from '@/modules/accounts/ResetPassword';",
+    'export default function App() {',
+    '  return (<AuthProvider><BrowserRouter><Routes>',
+    '    <Route path="/login" element={<LoginPage />} /><Route path="/reset-password" element={<ResetPassword />} />',
+    "    <Route element={<RequireRole allow={['admin']} />}><Route path=\"/admin\" element={<p>admin</p>} /></Route>",
+    '    <Route element={<RequireAuth />}><Route path="/cuenta" element={<p>cuenta</p>} /></Route>',
+    '  </Routes></BrowserRouter></AuthProvider>);',
+    '}',
+    '',
+  ].join('\n'));
+  const result = await compileFiles(Object.fromEntries(files));
+  assert.equal(result.error, undefined, result.error);
+});

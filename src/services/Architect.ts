@@ -120,6 +120,17 @@ export class Architect {
     // in its template state ("App Name" navbar, single "Home" link, "Your
     // Company" footer). The plan MUST claim a step to brand it. This does NOT
     // apply to later edits — by then the chrome is already customized.
+    // Proyecto armado por Wyrd (2026-10-20): src/App.tsx lo escribe Wyrd a partir de las páginas.
+    const wyrdApp = isInitialBuild || blueprint.includes('src/modules/manifest.json');
+    const wyrdAppRule = wyrdApp
+      ? `
+
+WYRD-ASSEMBLED ROUTING — MANDATORY (overrides every rule above about editing src/App.tsx):
+- src/App.tsx is written by Wyrd from the page files. NEVER plan a step for src/App.tsx, and never describe routing work in another step.
+- A page file is served at the kebab-case of its file name, without accents: src/pages/SobreNosotros.tsx is /sobre-nosotros, src/pages/Servicios.tsx is /servicios. src/pages/Index.tsx is /. Name page files in the language of the site. Header and Footer links MUST use exactly that route, and may only point to pages this plan creates or that already exist.
+- Every page file ends with "export default <PageName>;" (Wyrd loads pages lazily).
+- Accounts, login and roles are installed by Wyrd (src/modules/accounts/*, /login, /reset-password, the user_roles table and has_role()). NEVER plan steps that create them, and never create files under src/modules/ or src/contexts/AuthContext.tsx. When the site has an admin panel, its pages go in src/pages/admin/<Name>.tsx and the client panel pages in src/pages/cliente/<Name>.tsx — Wyrd mounts them under the right role guard.`
+      : '';
     const initialBuildRule = isInitialBuild
       ? `
 
@@ -202,7 +213,7 @@ DELETION TARGETS — the field that AUTHORIZES a delete:
 - A delete step over a path that is neither in deletion_targets nor orphaned BEFORE this plan runs is refused downstream, whatever your steps do to unwire it first. Unwiring a file in an earlier step does not make it deletable: the check reads the project as it was before your plan.
 
 OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown fences, no explanation before or after:
-{"deletion_targets": ["src/pages/Menu.tsx"], "steps": [ ...the BuildStep objects... ], "objects": [ ...only when the design context has an OBJECT PLAN section, else omit... ]}${initialBuildRule}`;
+{"deletion_targets": ["src/pages/Menu.tsx"], "steps": [ ...the BuildStep objects... ], "objects": [ ...only when the design context has an OBJECT PLAN section, else omit... ]}${initialBuildRule}${wyrdAppRule}`;
 
     try {
       // CAMBIO 1 — el design brief y el blueprint viajan en el prefijo estático
@@ -337,7 +348,10 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
 
       // Candado (2026-10-13): package.json lo mantiene la auditoría de
       // dependencias; vite/tsconfig sólo si el usuario los nombró.
-      const { steps: guardedSteps, dropped } = dropConfigSteps(filteredAndMappedSteps, prompt, { siteData: blueprint.includes('src/data/site.json') });
+      const { steps: guardedSteps, dropped } = dropConfigSteps(filteredAndMappedSteps, prompt, {
+        siteData: blueprint.includes('src/data/site.json'),
+        wyrdApp,
+      });
       if (dropped.length > 0) {
         console.warn(`[Architect] pasos de configuración quitados (nadie los pidió): ${dropped.join(', ')}`);
       }

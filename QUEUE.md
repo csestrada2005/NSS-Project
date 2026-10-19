@@ -16,24 +16,54 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 1. AHORA
 
-- **Bloque B — App.tsx lo arma Wyrd sin IA (diseño en frío, 2026-10-19).** Aprobado: sólo proyectos NUEVOS (1A) y
-  quitar sin IA los enlaces del menú/pie a una página que falló (2A). Ajustes de Samuel: providers y guardias salen
-  de lo que Wyrd instaló (manifiesto de kits + infraestructura activa), no de buscar nombres; guardias como kit de
-  Wyrd (RequireAuth/RequireRole) que existen por construcción; validar rutas del plan (sin duplicados, existe `/`,
-  en el idioma del sitio, 404 al final con el NotFound de la plantilla; las de producto las pone Wyrd); quitar
-  enlaces sólo a RUTAS, nunca a secciones (`#panes`); React.lazy por página. Página que falla tras reintentar: sin
-  ruta, sin enlace, y pregunta en la cola del chat ("La página Guías no se pudo generar. ¿La intento otra vez?").
-  **Pregunta abierta a Samuel:** hoy Wyrd no instala NINGÚN provider ni guardia (el carrito K5 no necesita
-  provider; cuentas y RequireRole los escribe la IA desde recetas). Falta decidir si el kit de cuentas
-  (AuthProvider + RequireAuth + RequireRole) entra en B o va en su propio bloque.
-  **Recomendación de Claude (pendiente de ok):** A = B ahora para sitios sin cuentas y el kit de cuentas como bloque
-  propio justo después; B = todo junto (bloque mucho más grande, con login y roles).
-- **Estilos que se perdían al cerrar y volver a abrir — en main (`bce1b10`), ESPERA CHECK.** Causa: el normalizador
-  de guardado envolvía los alias de `theme.css` (`--primary: var(--brand-primary)` → `hsl(…)`: doble hsl, el
-  navegador lo descarta; sin velo ni fondos tras recargar). Ahora no los toca y, al abrir, un tema dañado se repara
-  y se guarda (probado con los dos ZIP de Samuel: 15 líneas, idéntico al recién generado). **Mundo:** abrir un
-  proyecto ya dañado (986f32a5 o 20c707aa) → consola `[Tema] reparado al abrir: N alias…` UNA vez y hero con velo;
-  cerrar y volver a abrir → ya no sale la línea y se ve igual. STOP: sin velo tras reabrir.
+- **Bloque B — App.tsx lo arma Wyrd + módulo de cuentas (2026-10-20), ESPERA CHECK.** Un solo PR, sólo proyectos
+  NUEVOS (los que tienen `src/modules/manifest.json`; el primer build lo crea siempre). Qué hace:
+  · **Módulos de infraestructura** = categoría nueva, separada de los kits (la regla "kits sin base de datos" queda
+    intacta). Catálogo `src/services/modules/`, instalador `src/utils/moduleMaterialize.js`. Un módulo sólo se instala
+    si el candado lo permitió (nunca por omisión), puede importar `{ supabase } from '@/lib/supabase'` y nada más, trae
+    SQL idempotente y versionado, y la IA no escribe ninguno de sus archivos (se descarta, igual que theme.css).
+    El primero es `accounts`; el segundo será la tienda.
+  · **Hueco cerrado:** en un proyecto de Wyrd, `existingInfra` ya NO deduce "cuentas" de `user_roles`/`has_role`/
+    `signInWithPassword` en el código de la IA; sale sólo del manifiesto. Proyectos viejos: igual que antes.
+  · **accounts:** `AuthProvider`, `RequireAuth`, `RequireRole` (login EN SU LUGAR, espera a cargar la sesión: sin
+    parpadeo), `LoginForm` (con "¿Olvidaste tu contraseña?"), `/login` (`?next=` sólo rutas internas: empieza con `/`,
+    segundo carácter no `/` ni `\`, sin caracteres de control), `/reset-password`. SQL `20000101000000_wyrd_accounts.sql`
+    (enum `app_role` admin/cliente, `user_roles` con sólo lectura de lo propio, `has_role(uuid, app_role)` security
+    definer; SIN `DROP`: un drop le pediría al usuario la frase de borrado). No se renombra y sale primera.
+  · **App.tsx** (`src/utils/appAssembler.js`): rutas desde los archivos de `src/pages` (kebab-case sin acentos), `/`
+    = Index, 404 al final, `React.lazy` salvo Index, `AuthProvider`/guardias sólo si el módulo está instalado,
+    paneles `src/pages/admin|cliente` bajo su guardia y fuera del Layout, NUNCA sin guardia. Enlaces del menú/pie a
+    rutas inexistentes: se corrigen (grafía) o se quitan sin IA; anclas, externos y archivos nunca. Página que falla
+    (o sin `export default`): sin ruta, sin enlace y pregunta en la cola del chat.
+  · Recetas de cuentas/roles/recuperar contraseña cambiadas a "usa el módulo, no lo escribas" + prueba que lo vigila.
+  · Pestaña Roles: texto nuevo; la asignación de roles ya era del servidor con la llave de servicio (verificado).
+  **Mundos pre-registrados (proyectos NUEVOS creados después del deploy; NO usar fixtures viejos para A/B):**
+  A) Sitio SIN cuentas (p. ej. panadería, 3 páginas): consola `[App] armado sin IA: N rutas (/ /nosotros …)`, sin
+     `[Módulos] instalados`; `src/App.tsx` con la cabecera "lo escribe Wyrd"; `src/modules/manifest.json` con
+     `modules: {}`; barra de páginas y enlaces del menú/pie llevan a páginas reales; ruta inexistente → 404.
+  B) Sitio CON panel ("…con un panel de administración donde vea los clientes"): `[Módulos] instalados (sin IA):
+     accounts`; mensaje final «Tu panel está listo…»; archivos `src/modules/accounts/*`; la migración
+     `20000101000000_wyrd_accounts.sql` se propone PRIMERA y "Aplicar" NO pide la frase de borrado; tras aplicar,
+     Ajustes → Base de datos → Roles en estado listo con admin y cliente (sin el texto viejo); crear el admin con
+     contraseña ahí. Ya PUBLICADO: `/admin` sin sesión → formulario en su lugar; al entrar sigue en esa URL; recargar
+     dentro → "Cargando…" y panel, sin parpadeo del login; usuario sin rol → «Tu cuenta no tiene acceso»;
+     `/login?next=//ajeno.com`, `/\ajeno.com`, `https://ajeno.com` → inicio; `?next=/admin` → `/admin`; desde la
+     consola del navegador, un `insert` en `user_roles` con un usuario normal → rechazado.
+  C) Proyecto viejo (Crumb and Hearth `ecd7929b`): un cambio pequeño NO toca `src/App.tsx` y la consola no trae
+     `[App]` ni `[Módulos]`. (`bf056358` no se toca.)
+  D) Página que falla de verdad: no se puede provocar; se observa cuando ocurra (sin enlace, pregunta en el chat, un
+     "sí" la genera y vuelve su enlace).
+  STOP ante: panel sin guardia, `user_roles` escribible desde el navegador, `App.tsx` de proyecto viejo cambiado,
+  cuentas instaladas sin que el pedido las haya pedido.
+  **NO quedó hecho en este PR (decirlo, no esconderlo):** (1) la revisión de seguridad NO exige todavía "toda tabla
+  de una página protegida tiene RLS con la misma regla de rol" — hoy sólo es regla de la receta y del contrato del
+  módulo; (2) un rol nuevo ("empleado"): existe `roleMigration()` (migración de Wyrd validada) pero NO está enlazada
+  al chat/candado; (3) rutas "en el idioma del sitio": sólo regla del planificador, sin validación en código;
+  (4) las páginas de producto no las pone Wyrd todavía (bloque de página de producto); (5) el cableado del
+  orquestador (`withModules`/`withAppRoutes`/pregunta de páginas) sólo está probado por tipos y por las piezas
+  puras: su prueba real es este check.
+- **Estilos al reabrir un proyecto (`bce1b10`) — ✓ checado 2026-10-20** (línea `[Tema] reparado al abrir: 15 alias…`,
+  resto bien). Pasa a Checados.
 
 ## 2. En main, esperan check en vivo
 
@@ -58,6 +88,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 3. Checados (✓)
 
+- 2026-10-20: estilos que se perdían al reabrir (tema reparado al abrir, 15 alias, una vez).
 - 2026-10-19: colores shadcn conectados al tema + moneda escrita + sin sugerencias de base no pedidas + aviso de
   guardar sólo con cambios + textos de variantes (C1–C6) · D2 páginas medidas (D2-1, D2-3) · avisos que no mienten
   y paleta apagada (P1, P2) · búho en la tarjeta de más arriba.
@@ -70,7 +101,9 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 4. Siguiente, en orden (Samuel)
 
-1. **B** (sección 1) → **C** (compilar TODO src/ + páginas huérfanas como error) → **F** (almacenamiento en memoria
+1. **B** (sección 1, esperando check) → pendientes de B: revisión de seguridad que exija RLS por rol en las tablas
+   de páginas protegidas, rol nuevo por módulo+candado (`roleMigration`), validar rutas en el idioma del sitio →
+   **C** (compilar TODO src/ + páginas huérfanas como error) → **F** (almacenamiento en memoria
    SÓLO en vista previa y copias de medición, nunca en el publicado) → **E** (contrato de a un archivo,
    descartando el que llega cortado).
 2. **Resto del bloque de tiempo** (Raw Paw tardó 54 min): pasos del Implementer en paralelo cuando no dependen;
@@ -138,7 +171,10 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - Rediseño completo del CRM (Nebu Studio) con sus 7 `<select>` nativos; Wyrd y el CRM siguen separados.
 - Dictado por micrófono en el chat.
 - "Nuevo proyecto": cambiar el paso de colores por "¿Tienes archivos relevantes?" (brandbook, logo, PDF).
-- Correos con la marca del sitio (confirmación, bienvenida, recuperar contraseña).
+- Correos con la marca del sitio (confirmación, bienvenida, recuperar contraseña). **Invitación por correo**: hoy el
+  admin que crea el dueño en Roles lleva una contraseña tecleada por el dueño; con invitación el cliente pone la suya.
+- Riesgo bajo anotado (2026-10-20): `express.json` sin manejador de errores propio; un cuerpo JSON mal formado podría
+  imprimir un fragmento en un error. La contraseña del alta (Roles) no pasa por ningún log del código (verificado).
 - "Prompt refiner" dentro de Wyrd antes de crear el proyecto (falta un PDF de ejemplo).
 - Catálogo de componentes revisando licencias. Tutorial para desarrolladores (con mockup).
 - Agentes de revisión: protección contra regresiones con sandboxes del servidor (nunca service_role); SEO;
@@ -210,6 +246,12 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   éxito ~2.5 s con el Resumen → habla, error 3 s con Error/Seguridad, Cancelado = reposo, dormido a los 60 s.
   También en la pantalla de generación y en "Tienes algo pendiente". Sin WebGL no hay búho (no queda 2D). Las
   demás cargas (abrir proyecto, login, dashboard) siguen con el búho de líneas.
+
+- **Módulos de infraestructura (2026-10-20):** categoría propia, distinta de los kits. Sólo se instalan si el candado lo
+  permite; sólo importan `{ supabase } from '@/lib/supabase'`; SQL idempotente, versionado, sin `DROP`; la IA no
+  escribe sus archivos. Lo "ya instalado" sale del manifiesto `src/modules/manifest.json`, no de buscar palabras en
+  el código. Las migraciones `<sello>_wyrd_*.sql` son de Wyrd y no se renombran. El primer admin se crea en
+  Ajustes → Base de datos → Roles (servidor + llave de servicio). Siguiente módulo: la tienda.
 
 ## Hecho (una línea; el detalle está en git)
 

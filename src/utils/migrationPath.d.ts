@@ -8,6 +8,9 @@
 /** Prefix under which a generated project's migrations live. */
 export const MIGRATIONS_DIR: string;
 
+/** `<stamp>_wyrd_<x>.sql`: written by Wyrd (modules), never renamed. */
+export const WYRD_MIGRATION: RegExp;
+
 /** True for `supabase/migrations/*.sql`. */
 export function isMigrationPath(path: string): boolean;
 

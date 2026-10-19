@@ -60,6 +60,9 @@
 /** Prefijo bajo el que viven las migraciones de un proyecto generado. */
 export const MIGRATIONS_DIR = 'supabase/migrations/';
 
+/** `<14 dígitos>_wyrd_<algo>.sql`: lo escribe Wyrd (src/services/modules), no la IA. */
+export const WYRD_MIGRATION = /^supabase\/migrations\/\d{14}_wyrd_[a-z0-9_]+\.sql$/;
+
 /**
  * ¿Es este path un archivo de migración?
  *
@@ -294,6 +297,9 @@ export function resolveMigrationTargets(paths, existingPaths, now, options) {
     // intent `database_change` un .sql suelto no tiene por qué ser una migración
     // (el `continue` de arriba ya lo dejó fuera) y aquí no se decide eso.
     if (taken.has(path) && isMigrationPath(path)) continue;
+    // Migraciones de Wyrd (módulos, roles nuevos): su prefijo es deliberado — la del
+    // módulo de cuentas es de 2000 para aplicarse ANTES que las de la IA — y no se renombran.
+    if (WYRD_MIGRATION.test(path)) continue;
 
     const fileName = normalizeMigrationDir(path).slice(MIGRATIONS_DIR.length);
     const { slug } = splitStamp(fileName);

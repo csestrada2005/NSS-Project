@@ -15,7 +15,10 @@ const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-
 const CUES = {
   cart: /\b(carrito|cart|pedidos?|whats\s?app)\b/,
   descriptions: /\b(descripcion\w*|descriptions?)\b/,
+  pages: /\b(paginas?|pages?)\b/,
 };
+// Las preguntas de "intentar otra vez esta página" llevan sus archivos en el id (`pages:src/pages/Guias.tsx,…`).
+const cueOf = (q) => CUES[q.id] ?? (String(q.id).startsWith('pages:') ? CUES.pages : undefined);
 const ALL_RE = /\b(las dos|los dos|ambas|ambos|todas|todos|las 2|los 2|both|all|a todo)\b/;
 const NONE_RE = /\b(ninguna|ninguno|neither|none)\b/;
 const NUMBER = [/\b(1|primer[ao]?|first)\b/, /\b(2|segund[ao]|second)\b/, /\b(3|tercer[ao]?|third)\b/];
@@ -51,7 +54,7 @@ export function resolveAnswers(message, questions) {
     const pol = NEG_RE.test(` ${clause} `) ? false : YES_RE.test(` ${clause} `) ? true : null;
     const targets = ALL_RE.test(clause) || NONE_RE.test(clause)
       ? qs
-      : qs.filter((q, i) => CUES[q.id]?.test(clause) || NUMBER[i]?.test(clause));
+      : qs.filter((q, i) => cueOf(q)?.test(clause) || NUMBER[i]?.test(clause));
     if (targets.length === 0) {
       if (pol !== null) { carried = pol; bare = bare ?? pol; }
       continue;

@@ -9,6 +9,9 @@
  * Las palabras sueltas ("roles", "cuenta", "registro") no deciden nada.
  */
 
+import { MODULES, MODULE_MANIFEST_PATH } from '../services/modules/catalog.js';
+import { readModuleManifest, installedKinds } from './moduleMaterialize.js';
+
 export const INFRA_KINDS = ['data', 'auth', 'payments', 'files', 'ai', 'email'];
 
 /** Qué infraestructura trae cada receta (las que no están aquí son sólo interfaz). */
@@ -52,14 +55,24 @@ export function quotedIn(quote, text) {
   return q.length >= 4 && /[a-z]/.test(q) && norm(text).includes(q);
 }
 
-/** Lo que el proyecto YA tiene (no hace falta volver a pedirlo para editarlo). */
+/**
+ * Lo que el proyecto YA tiene (no hace falta volver a pedirlo para editarlo).
+ *
+ * 2026-10-20: en un proyecto armado por Wyrd (con src/modules/manifest.json) las
+ * cuentas salen SÓLO de lo que Wyrd instaló. Antes bastaba que una migración
+ * mencionara user_roles o has_role: una migración escrita por la IA se
+ * autorizaba sola y el siguiente pedido ya daba las cuentas por permitidas.
+ * Proyectos viejos (sin manifiesto) siguen con la deducción por palabras.
+ */
 export function existingInfra(files) {
   const have = new Set();
+  const manifest = readModuleManifest(files, MODULE_MANIFEST_PATH);
+  for (const kind of installedKinds(manifest, MODULES)) have.add(kind);
   for (const [path, raw] of files ?? []) {
     if (typeof raw !== 'string') continue;
     if (/^supabase\/migrations\//.test(path)) {
       have.add('data');
-      if (/\b(user_roles|has_role|auth\.uid\(\))/i.test(raw)) have.add('auth');
+      if (!manifest && /\b(user_roles|has_role|auth\.uid\(\))/i.test(raw)) have.add('auth');
       if (/storage\.(buckets|objects)/i.test(raw)) have.add('files');
     }
     if (/^supabase\/functions\//.test(path)) {
@@ -68,7 +81,7 @@ export function existingInfra(files) {
       if (/openai|anthropic|gemini|perplexity/i.test(raw)) have.add('ai');
       if (/resend|sendgrid|\/api\/email\//i.test(raw)) have.add('email');
     }
-    if (/(^|\/)(AuthContext|auth-context)\.tsx?$/.test(path) || /signInWithPassword/.test(raw)) have.add('auth');
+    if (!manifest && (/(^|\/)(AuthContext|auth-context)\.tsx?$/.test(path) || /signInWithPassword/.test(raw))) have.add('auth');
   }
   return have;
 }

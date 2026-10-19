@@ -16,11 +16,12 @@ const READY = {
 describe('RolesPanel', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('sin roles explica que primero se crean con la IA', async () => {
+  it('sin roles explica que primero se aplica la migración de cuentas o se pide el panel', async () => {
     setForgeLang('es');
     vi.spyOn(platformService, 'getProjectRoles').mockResolvedValue({ status: 'no-roles' });
     render(<RolesPanel projectId="p" />);
-    expect(await screen.findByText(/Primero créalos con la IA en el chat/)).toBeInTheDocument();
+    expect(await screen.findByText(/aplica primero la migración de cuentas/)).toBeInTheDocument();
+    expect(screen.queryByText(/Primero créalos con la IA/)).toBeNull();
   });
 
   it('lista usuarios y crea un paciente con su ficha en clientes', async () => {

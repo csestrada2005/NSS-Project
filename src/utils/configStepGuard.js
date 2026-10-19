@@ -15,6 +15,7 @@
  */
 
 import { SITE_DATA_FILES } from './siteData.js';
+import { isModulePath } from '../services/modules/catalog.js';
 
 const VITE_TS = /^(vite\.config\.(ts|js|mjs)|tsconfig(\.[\w-]+)?\.json)$/;
 // 2026-10-19 (Samuel): Tailwind 4 lo ignora; los colores, esquinas y sombras están en src/theme.css.
@@ -37,7 +38,9 @@ export function dropConfigSteps(steps, userRequest = '', opts = {}) {
     // src/theme.css (2026-10-15): se genera desde DESIGN.md (withDesignTheme).
     // Datos del negocio (K2, 2026-10-16): site.json lo escribe Wyrd; site.ts y
     // SiteFact.tsx se generan de él (withSiteData). Sólo en proyectos con site.json.
-    if (p === 'package.json' || p === 'src/kits/manifest.json' || p === 'src/theme.css' || TAILWIND_CONFIG.test(p) ||
+    // Módulos de infraestructura (2026-10-20): sus archivos, su SQL y su manifiesto sólo los escribe Wyrd.
+    // src/App.tsx (Bloque B, 2026-10-20): en un proyecto armado por Wyrd lo escribe appAssembler.js.
+    if ((opts.wyrdApp && p === 'src/App.tsx') || p === 'package.json' || p === 'src/kits/manifest.json' || p === 'src/theme.css' || TAILWIND_CONFIG.test(p) || isModulePath(p) ||
         (opts.siteData && SITE_DATA_FILES.includes(p)) || (VITE_TS.test(p) && !asked)) {
       dropped.push(p);
       droppedOrders.add(s.order);
