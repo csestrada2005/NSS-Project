@@ -806,13 +806,15 @@ export function ChatInterface({
   const chatPresent = useIsPresent();
   const onOwlType = owl.onType;
 
-  // Ancla: la tarjeta de turno (último hijo de la pila) o, sin tarjeta, la barra.
+  // Ancla: la tarjeta de MÁS ARRIBA de la pila (2026-10-19, Samuel: con dos o más
+  // tarjetas se posaba en la de abajo) o, sin tarjeta, la barra. El aviso del
+  // elemento seleccionado no es una tarjeta del turno (data-owl-skip).
   const hasTurnCard = hasPendingPlan || estado !== 'reposo' ||
     (!!lastAssistant && lastAssistant.content !== INITIAL_GREETING);
   const stackRef = useRef<HTMLDivElement>(null);
   const [owlAnchor, setOwlAnchor] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const card = hasTurnCard ? (stackRef.current?.lastElementChild as HTMLElement | null) : null;
+    const card = hasTurnCard ? stackRef.current?.querySelector<HTMLElement>(':scope > .fc-pieza:not([data-owl-skip])') ?? (stackRef.current?.lastElementChild as HTMLElement | null) : null;
     const bar = inputRef.current?.closest('.typebar') as HTMLElement | null;
     const next = card ?? bar ?? null;
     if (next !== owlAnchor) setOwlAnchor(next);
@@ -837,7 +839,7 @@ export function ChatInterface({
         <div className="fc-stack" ref={stackRef}>
           <CreditsBadge />
           {selectedElement && (
-            <div className="fc-pieza" style={{ padding: '8px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div className="fc-pieza" data-owl-skip style={{ padding: '8px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 12, color: 'var(--fc-texto-2)' }}>
                 {t('chat.selected')} <span style={{ fontFamily: 'var(--fc-mono)', color: 'var(--crema)' }}>
                   &lt;{selectedElement.tagName.toLowerCase()}{selectedElement.className ? `.${selectedElement.className.split(' ')[0]}` : ''}&gt;

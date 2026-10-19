@@ -200,6 +200,18 @@ siempre que se pueda.
 - **Notas de Samuel (2026-10-18, para después):** pantalla de generación — cuando llega "Generando tu proyecto" y ya
   terminó, los recuadros rojos deben llenarse todos. Lo visual (la miniatura se ve mejor, etc.) va al paso de la cola
   donde se vuelve a checar lo visual.
+- **Check cola de preguntas (496f9924, 2026-10-19, bundle `CQ4DWDXh`):** Q1 una tarjeta con pendientes + 2 preguntas ✓
+  pero salió además la sugerencia de base de datos con botón ("¿Quieres que tus clientes puedan comprar en línea con
+  envío?…") — Samuel creía quitadas todas las recomendaciones (decisión abierta) · Q2 ✓ · Q3 ✓ ("las dos": carrito +
+  descripciones en una generación) · K5-4 ✓ · K5-6 ✓ · K5-7 ✓ (textos poco claros) · K5-8 ✓. Defecto mío: Cart.tsx usa
+  clases de shadcn (`bg-background`, `bg-primary`, `border-border`) que la vista previa no conoce (estos proyectos
+  usan `bg-[hsl(var(--…))]`): panel transparente, bolsita blanca, selector sin estilo. Búho posado en la tarjeta de
+  abajo → arreglado (tarjeta de más arriba, 2026-10-19).
+- **VISUAL (paso de la cola donde se vuelve a checar lo visual; notas de Samuel 2026-10-19):** reglas para acomodar
+  1, 2, 3, 4… productos (2 tarjetas salieron cargadas a la izquierda, sin centrar); bolsita del carrito en la barra de
+  navegación, no flotando; el desplegable de variantes con el estilo del sitio (hoy el nativo del navegador); ningún
+  panel/modal del sitio transparente (regla general); "[ Entrega el mismo día · Puebla ]" y otros MonoLabel con
+  contraste 3.44:1; la miniatura de la vista previa.
 - **K4 + "chat sin botones" (`1ac97cc`) — CHECADO por Samuel (2026-10-18): todo bien** (M1–M6 incluidos). Sólo lo de
   base de datos lleva botón; las demás preguntas van en el texto y un "sí" escrito las contesta.
 - **K5 — en main, ESPERA CHECK MANUAL (2026-10-18). Carrito de pedidos por WhatsApp, SIN base de datos** (diseño de
