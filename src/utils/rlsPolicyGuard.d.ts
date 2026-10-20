@@ -160,3 +160,28 @@ export function rlsPolicyWarnings(
   /** Message language; defaults to 'es'. */
   lang?: 'es' | 'en'
 ): string[];
+
+/** Admin-panel table guard (2026-10-21). 'admin-table-grant' only adds the admin policy; it never warns. */
+export interface AdminTableFinding {
+  path: string;
+  table: string;
+  policy: string | null;
+  command: string;
+  statement: string | null;
+  reason: 'admin-table-open' | 'admin-table-shared' | 'admin-table-grant';
+  fixable?: boolean;
+  addAdminPolicy?: boolean;
+}
+
+export function evaluateAdminTables(
+  migrations: Iterable<RlsMigrationInput>,
+  files: Iterable<[string, string]>,
+  opts?: { hasRole?: boolean; clientWrite?: { path: string; table: string | null }[] }
+): { findings: AdminTableFinding[] };
+
+export function fixAdminTables(
+  sql: string,
+  findings: Iterable<Pick<AdminTableFinding, 'table' | 'statement' | 'fixable' | 'addAdminPolicy'>>
+): string;
+
+export function adminTableWarnings(findings: Iterable<Partial<AdminTableFinding>>, lang?: 'es' | 'en'): string[];

@@ -95,6 +95,9 @@ import {
   rlsUnreadableTelemetry,
   rlsPolicyWarnings,
   tablesWithRoleColumnInSql,
+  evaluateAdminTables,
+  fixAdminTables,
+  adminTableWarnings,
 } from '../utils/rlsPolicyGuard.js';
 import {
   evaluateClientCode,
@@ -3525,6 +3528,35 @@ export class AIOrchestrator {
           }));
         }
       }
+      // 2026-10-21: tablas que sólo usa el panel de admin → sólo el admin (rlsPolicyGuard.js).
+      // Corre DESPUÉS de los otros guards, sobre el SQL ya corregido.
+      const adminWarnings: string[] = [];
+      {
+        const projectSrc = new Map<string, string>([...files, ...finalFiles]);
+        const hasRole = !!readModuleManifest(projectSrc, MODULE_MANIFEST_PATH)?.modules?.accounts;
+        const current = [...rlsSourceByTarget].map(([target, source]) => ({
+          path: target,
+          sql: finalFiles.get(source) ?? files.get(source),
+        }));
+        const clientWrite = rlsVerdict.findings
+          .filter((f) => f.reason === 'client-write-policy')
+          .map((f) => ({ path: f.path, table: f.table }));
+        const { findings: adminFindings } = evaluateAdminTables(current, projectSrc, { hasRole, clientWrite });
+        const byPath = new Map<string, typeof adminFindings>();
+        for (const f of adminFindings) byPath.set(f.path, [...(byPath.get(f.path) ?? []), f]);
+        for (const [target, list] of byPath) {
+          const source = rlsSourceByTarget.get(target) ?? target;
+          const before = finalFiles.get(source) ?? files.get(source);
+          if (typeof before !== 'string') continue;
+          const after = fixAdminTables(before, list);
+          if (after === before) continue;
+          finalFiles.set(source, after);
+          this.notifyFileUpdate(target, after);
+          console.warn('[AIOrchestrator] tabla del panel de admin: política abierta cambiada por sólo-admin en', target, ':',
+            list.map((f) => f.table).join(', '));
+        }
+        adminWarnings.push(...adminTableWarnings(adminFindings, getForgeLang()));
+      }
       const rlsPolicyBlockedMark = rlsPolicyBlockedTelemetry(rlsVerdict.findings) +
         clientWritePolicyTelemetry(rlsVerdict.findings);
       const rlsEnabledMark = rlsEnabledTelemetry(rlsVerdict.findings);
@@ -3533,7 +3565,7 @@ export class AIOrchestrator {
       // tomada, no se retira el botón de aprobación), pero ahora queda
       // marcada en el log y avisada en el chat.
       const rlsUnreadableMark = rlsUnreadableTelemetry(rlsVerdict.findings);
-      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings];
+      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings];
 
       // ----------------------------------------------------------------
       // G-6 — clientCodeGuard: el Verifier compila y repara, nunca inspecciona

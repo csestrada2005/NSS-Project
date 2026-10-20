@@ -19,6 +19,18 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Bloque B CERRADO (2026-10-21, `dc43293`) — ✓ 3.er check de Samuel:** enlace "Acceso" abajo y el panel funcionó.
   Lo que queda de B es la lista de "pendientes de B" de la sección 4 (no bloquea). El texto largo de abajo es
   historia de los dos primeros checks.
+- **Tablas del panel de admin sólo-admin (2026-10-21), ESPERA CHECK** (`rlsPolicyGuard.js`: `evaluateAdminTables`,
+  `fixAdminTables`, `adminTableWarnings`; cableado tras los otros guards en `AIOrchestrator`). Una tabla que lee SÓLO
+  `src/(pages|components)/admin` pierde sus políticas abiertas (SELECT de cualquiera; INSERT de `authenticated`) y gana
+  `wyrd_admin_<tabla>` (for all, `has_role(…,'admin')`), sin DROP. Sólo si el módulo de cuentas está instalado; si no,
+  aviso. INSERT de anon no se toca (formulario). Tabla compartida con otra página: aviso, no grave, sin cambios.
+  Ya cubierto antes: UPDATE/DELETE/ALL de cualquier rol (`client-write-policy`) y lectura abierta con datos personales
+  (`stripPiiPublicRead`). **Check (proyecto NUEVO):** prompt de Pilates Brisa (panel de clientas y reservas, formulario
+  de reserva, panel de clienta). Traer: SQL de "Mostrar SQL" guardado ANTES de Aplicar (archivo), consola filtrada,
+  capturas de "Puliendo…", mensaje final y Seguridad → Revisar. STOP: política abierta sobreviviente en una tabla sólo
+  del panel, el formulario público roto, o `DROP` en el SQL. **Pendiente según el SQL:** causa de `create_clients` →
+  decidir entre duplicados en el lote, comparar contra la base real (lectura de esquema ya existe en
+  `/api/db/:id/schema`) y esquema declarativo (bloque propio; necesita parser/base de prueba que hoy no hay).
 - **Pendiente de checar (no urgente, Samuel los deja para después):** la pantalla de generación con "Revisando…" →
   "Puliendo…" y el mensaje final en viñetas (`7f8e060`, ya en main); la tarjeta de BD sin ceros y Roles sin
   Nombre/Teléfono sin ficha salieron ✓.

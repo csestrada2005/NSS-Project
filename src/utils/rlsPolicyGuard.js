@@ -1208,3 +1208,154 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
 
   return [...tableWarnings, ...clientWarnings, ...roleColumnWarnings, ...unreadableWarnings];
 }
+
+// ---------------------------------------------------------------------------
+// 2026-10-21 — TABLAS DEL PANEL DE ADMIN (pendiente de B). Una tabla que sólo
+// usa el panel de admin se lee y se escribe SÓLO con has_role(…,'admin'): una
+// política abierta a cualquier usuario con sesión (SELECT sin condición,
+// INSERT con check (true)) le enseña, o le deja escribir, la lista de clientes
+// a un cliente. "Sólo la usa el panel" = `.from('t')` en src/(pages|components)/
+// admin y en NINGÚN otro archivo de src/. Si otra página (pública o de cliente)
+// también la usa NO se toca —quitar la política la rompería y la salida (una
+// vista o política por columnas) no se decide sin IA—: sólo aviso. Se corrige
+// sola únicamente con el módulo de cuentas instalado (trae has_role). El INSERT
+// de anon/public no se toca: es el formulario público. Sin DROP (pediría la
+// frase de borrado): la política abierta se quita y se agrega una nueva.
+// ---------------------------------------------------------------------------
+
+const SRC_TABLE_RE = /\.from\(\s*['"`](?:public\.)?([A-Za-z_]\w*)['"`]\s*\)/g;
+const ADMIN_SRC_RE = /^src\/(?:pages|components)\/admin\//;
+
+function tablesReadFromSrc(files) {
+  const admin = new Set();
+  const other = new Set();
+  for (const [path, content] of files ?? []) {
+    if (!/^src\/.+\.[jt]sx?$/.test(path) || /\.test\./.test(path) || typeof content !== 'string') continue;
+    const into = ADMIN_SRC_RE.test(path) ? admin : other;
+    for (const m of content.matchAll(SRC_TABLE_RE)) into.add(m[1].toLowerCase());
+  }
+  return { admin, other };
+}
+
+/** ¿La condición de la política ya limita por usuario o rol? (`true` y similares: no). */
+function isRowScoped(statement) {
+  const conditions = statement.replace(/^[\s\S]*?\b(?=using\b|with\s+check\b)/i, '');
+  return /\bauth\.uid\s*\(|\bhas_role\s*\(/i.test(conditions);
+}
+
+/**
+ * @param {Iterable<{ path: string, sql: unknown }>} migrations lote ya corregido por los otros guards
+ * @param {Iterable<[string, string]>} files todo src/ del proyecto
+ * @param {{ hasRole?: boolean, clientWrite?: { path: string, table: string }[] }} [opts]
+ *   hasRole: el módulo de cuentas está instalado. clientWrite: políticas de escritura que
+ *   `client-write-policy` ya quitó (la tabla del panel queda sin escritura para el admin).
+ */
+export function evaluateAdminTables(migrations, files, { hasRole = false, clientWrite = [] } = {}) {
+  const { admin, other } = tablesReadFromSrc(files);
+  const findings = [];
+  const batch = [];
+  for (const m of migrations ?? []) {
+    if (!m || typeof m.sql !== 'string') continue;
+    for (const p of findPoliciesInSql(m.sql)) batch.push({ path: m.path, ...p });
+  }
+  const adminAll = new Set(
+    batch.filter((p) => p.command === 'ALL' && isAdminOnlyPolicy(p.statement)).map((p) => p.tableNorm)
+  );
+  for (const p of batch) {
+    const t = p.tableNorm;
+    if (!admin.has(t) || p.schema === 'storage' || isAdminOnlyPolicy(p.statement)) continue;
+    if (p.roles.length > 0 && p.roles.every((r) => r === 'service_role')) continue;
+    const base = { path: p.path, table: p.tableDisplay, policy: p.policy, command: p.command };
+    if (other.has(t)) {
+      if (p.command === 'SELECT' && !isRowScoped(p.statement)) {
+        findings.push({ ...base, statement: null, reason: 'admin-table-shared' });
+      }
+      continue;
+    }
+    const open = p.command === 'SELECT' ||
+      (p.command === 'INSERT' && p.roles.includes('authenticated') && !p.roles.some((r) => PUBLIC_ROLES.has(r)));
+    if (!open) continue;
+    findings.push({
+      ...base,
+      statement: p.statement,
+      reason: 'admin-table-open',
+      fixable: hasRole,
+      addAdminPolicy: hasRole && !adminAll.has(t),
+    });
+  }
+  // UPDATE/DELETE/ALL ya los quitó `client-write-policy`: al admin le falta su política.
+  for (const w of clientWrite) {
+    const t = normalizeIdentifier(w?.table);
+    if (!hasRole || !admin.has(t) || other.has(t) || adminAll.has(t)) continue;
+    findings.push({
+      path: w.path, table: displayIdentifier(w.table), policy: null, command: 'ALL', statement: null,
+      reason: 'admin-table-grant', fixable: true, addAdminPolicy: true,
+    });
+  }
+  return { findings };
+}
+
+/**
+ * El SQL de UN archivo con las políticas abiertas de sus tablas del panel quitadas y,
+ * si hace falta, la política sólo-admin agregada al final. Idempotente.
+ *
+ * @param {string} sql
+ * @param {Iterable<{ table: string, statement: string | null, fixable?: boolean, addAdminPolicy?: boolean }>} findings de ESE path
+ */
+export function fixAdminTables(sql, findings) {
+  if (typeof sql !== 'string') return sql;
+  let out = sql;
+  const grant = new Set();
+  for (const f of findings ?? []) {
+    if (!f || !f.fixable) continue;
+    if (typeof f.statement === 'string' && f.statement.length > 0) {
+      const idx = out.indexOf(f.statement);
+      if (idx !== -1) out = removeStatementAndAdjacentComment(out, idx, f.statement.length);
+    }
+    if (f.addAdminPolicy) grant.add(normalizeIdentifier(f.table));
+  }
+  for (const table of grant) {
+    const name = `wyrd_admin_${table}`;
+    if (out.includes(name)) continue;
+    out = `${out.replace(/\s*$/, '')}\n\n-- Wyrd: ${table} es del panel de administración; sólo el admin la lee y la escribe.\n` +
+      `create policy "${name}" on public.${table} for all to authenticated\n` +
+      "  using (public.has_role(auth.uid(), 'admin'))\n  with check (public.has_role(auth.uid(), 'admin'));\n";
+  }
+  return out;
+}
+
+/** Avisos para el usuario (una línea por tabla y tipo). 'admin-table-grant' no avisa: ya lo hizo client-write-policy. */
+export function adminTableWarnings(findings, lang = 'es') {
+  const en = lang === 'en';
+  const fixed = new Map();
+  const unfixed = new Map();
+  const shared = new Set();
+  for (const f of findings ?? []) {
+    if (!f || typeof f.table !== 'string' || f.table.length === 0) continue;
+    if (f.reason === 'admin-table-shared') shared.add(f.table);
+    if (f.reason !== 'admin-table-open') continue;
+    const into = f.fixable ? fixed : unfixed;
+    const ops = into.get(f.table) ?? new Set();
+    ops.add(f.command);
+    into.set(f.table, ops);
+  }
+  const out = [];
+  for (const [table, ops] of fixed) {
+    const list = [...ops].sort().join(', ');
+    out.push(en
+      ? `Security guard: ${table} belongs to the admin panel and had a ${list} policy open to any signed-in user. I replaced it with one that only lets admins in.`
+      : `Guard de seguridad: ${table} es del panel de administración y tenía una política de ${list} abierta a cualquier usuario con sesión. La cambié por una que sólo deja pasar al admin.`);
+  }
+  for (const [table, ops] of unfixed) {
+    const list = [...ops].sort().join(', ');
+    out.push(en
+      ? `Security warning: ${table} belongs to the admin panel and has a ${list} policy open to any signed-in user. I could not fix it on my own: review it before applying.`
+      : `Aviso de seguridad: ${table} es del panel de administración y tiene una política de ${list} abierta a cualquier usuario con sesión. No pude corregirla sola: revísala antes de aplicar.`);
+  }
+  for (const table of shared) {
+    out.push(en
+      ? `Security warning: ${table} is read by the admin panel and by another page (public or client). Check which columns the public sees.`
+      : `Aviso de seguridad: la tabla ${table} la leen el panel y otra página (pública o de cliente). Revisa qué columnas ve el público.`);
+  }
+  return out;
+}
