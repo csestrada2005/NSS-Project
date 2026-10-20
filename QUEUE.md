@@ -231,8 +231,9 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 ## 4. Siguiente, en orden (Samuel)
 
 1. **B** (cerrado, ✓) → **formularios públicos** (sección 1, próxima sesión) → mensaje en viñetas/tarjeta con scroll
-   → pendientes de B: rol nuevo por módulo+candado (`roleMigration`), validar rutas en el idioma del sitio (la
-   revisión de RLS por rol en tablas del panel quedó hecha el 2026-10-21) →
+   → pendientes de B: rol nuevo por módulo+candado (`roleMigration`), validar rutas en el idioma del sitio, y la revisión de RLS
+   por rol en tablas del panel de CLIENTE (las del panel de admin quedaron el 2026-10-21; las de cliente —filas propias—
+   no tienen guard propio) →
    **C** (compilar TODO src/ + páginas huérfanas como error) → **F** (almacenamiento en memoria
    SÓLO en vista previa y copias de medición, nunca en el publicado) → **E** (contrato de a un archivo,
    descartando el que llega cortado).
