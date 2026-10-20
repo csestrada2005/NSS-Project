@@ -19,7 +19,27 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Bloque B CERRADO (2026-10-21, `dc43293`) — ✓ 3.er check de Samuel:** enlace "Acceso" abajo y el panel funcionó.
   Lo que queda de B es la lista de "pendientes de B" de la sección 4 (no bloquea). El texto largo de abajo es
   historia de los dos primeros checks.
-- **PRÓXIMA SESIÓN — Bloque "formularios públicos" (un bloque, dos entregas internas, UN check al final).**
+- **PRÓXIMA SESIÓN — CIERRE DE B (decisión de Samuel 2026-10-21): formularios públicos + todos los pendientes de B
+  en UN bloque, cuatro entregas internas (un commit y las pruebas completas por entrega), UN check de Samuel al final
+  ordenado por entrega para poder atribuir cualquier fallo; al pasar el check B queda cerrado "de una vez por todas".**
+  Entregas 1-2 = formularios públicos (abajo). **Entrega 3 — panel de cliente (filas propias):** guard análogo al de
+  admin para tablas que lee `src/pages/cliente/`: un SELECT/INSERT abierto a `authenticated` (`true`) o sin `auth.uid()`
+  en la condición = grave; se quita y se agrega la política sólo-admin (reutiliza `fixAdminTables`) y, como el guard
+  NO puede inventar la columna dueña, la política de filas propias va a reparación con IA (con la forma de
+  `cliente_id in (select id from clientes where user_id = auth.uid())`); si no se resuelve, no se publica. Tabla
+  compartida con página pública: aviso, como hoy. **Entrega 4 — resto de B:** (a) rol nuevo ("empleado"): conectar
+  `roleMigration()` (ya validada) al chat/candado de infraestructura, que aparezca en Roles y que `RequireRole`/las
+  rutas lo acepten; (b) rutas en el idioma del sitio: validación en código con una tabla corta de equivalencias
+  es↔en (about/nosotros, contact/contacto, services/servicios, classes/clases…); lo que no esté en la tabla se deja y
+  se registra, nunca se inventa; los enlaces siguen a la ruta; (c) botón para reintentar el SQL del módulo cuando
+  quedó pendiente y falló (hoy hay que pedir la migración otra vez); (d) texto del enlace de acceso según el idioma
+  del sitio; (e) la barra de páginas del preview (`derivePageEntries`) lee la lista de rutas de Wyrd en vez de
+  adivinar por el nombre del archivo; (f) si sobra tiempo: enlace de cliente cuando no hay `array` de menú ni `<nav>`
+  (hoy no se agrega) y reparación de enlaces con IA también en ediciones rápidas (hoy sólo en pedidos con plan).
+  Pre-registrar sus mundos al empezar cada entrega. STOP en cualquier entrega: un guard que marque como pública una
+  página de admin/cliente, o un sitio válido bloqueado. Riesgo anotado: es el bloque más grande hasta hoy; si una
+  entrega falla su check, las siguientes no se dan por buenas.
+- **Detalle del bloque "formularios públicos" (entregas 1 y 2; un bloque, dos entregas internas).**
   Origen: Pilates Brisa (2026-10-21). `ReservaForm.tsx` (en `nebu-referencias/`) hace `const payload = {nombre, email,
   telefono, clase_type_id, fecha, hora, notas, estado}` y `.insert(payload)` en `reservas`; la tabla sólo tiene
   `cliente_id` (not null → `clientes`), `clase`, `fecha`, `hora`, `estado`, `notas`. Respuesta real: `PGRST204 Could not
