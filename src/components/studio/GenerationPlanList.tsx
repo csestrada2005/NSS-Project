@@ -18,6 +18,12 @@ export function advanceGenerationPlan(plan: GenerationPlan | null, file: string,
   return plan && index > plan.current ? { ...plan, current: index } : plan;
 }
 
+/** Etapa que no es un archivo ("Revisando…", "Puliendo…"): línea nueva al final, y pasa a ser la en curso. */
+export function appendGenerationStage(plan: GenerationPlan | null, key: string, line: string): GenerationPlan | null {
+  if (!plan || plan.files.includes(key)) return plan;
+  return { lines: [...plan.lines, line], files: [...plan.files, key], current: plan.lines.length };
+}
+
 /**
  * El paso en curso de la primera generación, bajo la barra de "Generando tu
  * proyecto…". Desde 2026-10-12 (Samuel) sólo se ve el paso que se está haciendo,

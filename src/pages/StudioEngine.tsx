@@ -66,7 +66,7 @@ import type { WyrdOwl3DHandle } from '../components/brand/WyrdOwl3D';
 import { PendingOwlNudge } from '../components/studio/PendingOwlNudge';
 import NebuLoadingCard from '../components/brand/NebuLoadingCard';
 import { StudioLoadOverlay, StudioProgressOverlay } from '../components/studio/StudioLoadOverlay';
-import { GenerationPlanList, advanceGenerationPlan, type GenerationPlan } from '../components/studio/GenerationPlanList';
+import { GenerationPlanList, advanceGenerationPlan, appendGenerationStage, type GenerationPlan } from '../components/studio/GenerationPlanList';
 import { planStepText } from '../components/chat/planStepText';
 import type { ViewportMode, PanelMode } from '../components/studio/types';
 import LoadingSquares from '../components/brand/LoadingSquares';
@@ -969,15 +969,17 @@ export function StudioEngine() {
     // igualmente: sin mensaje no hay dónde colgar el botón.
     const proposedMark = ddlProposedMark(result.modifiedFiles);
     // El aviso del pedido (secciones omitidas, productos / historia de ejemplo) también aquí.
-    const base = summary && result.notice ? `${summary} ${result.notice}` : summary;
-    const body = base ?? (proposedMark ? 'Proyecto generado.' : null);
+    // Un tema por viñeta (2026-10-21): cada aviso del pedido viene en su propia línea.
+    const noticeLines = (result.notice ?? '').split('\n').map(s => s.trim()).filter(Boolean);
+    const body = summary ?? (proposedMark ? 'Proyecto generado.' : null);
     if (body) {
       // Una sola tarjeta (2026-10-18, Samuel): lo hecho → los datos pendientes →
       // la cola de preguntas, en el MISMO texto (antes los pendientes eran otra tarjeta).
       const pending = pendingFields(parseSiteData(filesRef.current.get(SITE_JSON)));
       const pendingLine = pending.length > 0 ? tn('facts.pendingAfterBuild', pending.length, { list: pendingFieldsList(pending) }) : '';
       const questions = result.questions && result.questions.length > 0 ? result.questions : undefined;
-      const content = [body, pendingLine, questionsText(questions)].filter(Boolean).join(' ') + proposedMark;
+      const bullets = [...(summary ? noticeLines : []), pendingLine].filter(Boolean).map(l => `- ${l}`).join('\n');
+      const content = [body, bullets, questionsText(questions)].filter(Boolean).join('\n') + proposedMark;
       // Bucket 6 — la primera generación no pasa por ChatInterface: los
       // errores de tipos viajan en el mensaje para que el chat muestre el
       // aviso "Aún no se puede publicar" también aquí.
@@ -2118,7 +2120,15 @@ export function StudioEngine() {
         unappliedMigrationPaths(chatHistory),
         attachments,
         modeAtSend === 'chat',
-        onPhase
+        (phase, detail) => {
+          // La pantalla de la primera generación sólo muestra el paso en curso: las revisiones del final
+          // (que pueden tardar minutos) son pasos propios, no un último archivo congelado.
+          if (phase === 'checking' || phase === 'polishing') {
+            setGenerationPlan(plan => appendGenerationStage(plan, `stage:${phase}`,
+              t(phase === 'checking' ? 'chat.progress.checking' : 'chat.progress.polishing')));
+          }
+          onPhase?.(phase, detail);
+        }
       );
       // F2-A (2026-10-16): la construcción no compiló. Lo generado queda como una
       // versión borrador en el historial (sin aplicar): se puede restaurar y pedir

@@ -187,7 +187,13 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 - **Búho:** que la mirada siga SIEMPRE al mouse (hoy a veces no) y una animación pequeña al hacerle clic; si sale
   la caja "Falta una llave", el búho va arriba de ella; el búho tapa el inicio del texto de la tarjeta.
-- **Presentación (2026-10-21, en main, por checar junto con B):** (a) línea "Puliendo los detalles del diseño…"
+- **Migración `create_clients` falló en el check 3 (2026-10-21):** `relation "clients" already exists` en una base
+  RECIÉN creada (proyecto 5485f166). La cuenta (`wyrd_accounts`) sí se aplicó. Causa NO verificada: nada en el repo
+  crea `clients`; el `.env` local apunta a otra base y no vi el SQL quitado. Hipótesis: el archivo crea `clients`
+  dos veces, o la IA escribió dos migraciones que la crean. Necesito el SQL (historial de versiones) para decidir si
+  hace falta una revisión previa de "create table" repetido / sin `if not exists`.
+- **Presentación (2026-10-21; el 1.er intento falló porque la pantalla de la primera generación y su mensaje van
+  por `StudioEngine`, no por `ChatInterface`; corregido en el 2.º, por checar):** (a) línea "Puliendo los detalles del diseño…"
   en la pantalla de generación al empezar contrato/dirección/enlaces/revisión visual (fase `polishing`);
   (b) el mensaje final pone un aviso por viñeta (avisos separados por `\n`); (c) la tarjeta de la migración (DDLCard)
   ya no muestra "0 archivos modificados, 0 pasos" cuando no trae datos del turno (Samuel: pasa en la 1.ª tarjeta

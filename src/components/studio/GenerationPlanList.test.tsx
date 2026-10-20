@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
-import { GenerationPlanList, advanceGenerationPlan, type GenerationPlan } from './GenerationPlanList';
+import { GenerationPlanList, advanceGenerationPlan, appendGenerationStage, type GenerationPlan } from './GenerationPlanList';
 import { planStepText } from '../chat/planStepText';
 import { setForgeLang } from '@/i18n/forge/lang';
 
@@ -48,5 +48,15 @@ describe('Plan en la pantalla de la primera generación', () => {
     });
     // Un archivo que ya está en el plan no se duplica aunque traiga línea.
     expect(advanceGenerationPlan(extra, 'b.tsx', 'otra')).toBe(extra);
+  });
+
+  it('las revisiones del final son pasos propios y no se duplican', () => {
+    const plan: GenerationPlan = { lines: ['A', 'B'], files: ['a.tsx', 'b.tsx'], current: 1 };
+    const checking = appendGenerationStage(plan, 'stage:checking', 'Revisando');
+    expect(checking).toEqual({ lines: ['A', 'B', 'Revisando'], files: ['a.tsx', 'b.tsx', 'stage:checking'], current: 2 });
+    const polishing = appendGenerationStage(checking, 'stage:polishing', 'Puliendo');
+    expect(polishing?.current).toBe(3);
+    expect(appendGenerationStage(polishing, 'stage:polishing', 'Puliendo')).toBe(polishing);
+    expect(appendGenerationStage(null, 'stage:checking', 'Revisando')).toBeNull();
   });
 });
