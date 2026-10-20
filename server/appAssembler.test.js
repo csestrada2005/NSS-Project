@@ -59,9 +59,9 @@ test('con cuentas: AuthProvider, /login y /reset-password públicos, paneles baj
   assert.match(code, /path="reset-password"/);
   assert.match(code, /<RequireRole allow=\{\['admin'\]\} \/>/);
   assert.match(code, /<RequireRole allow=\{\['cliente'\]\} \/>/);
-  assert.match(code, /<Route path="\/admin" element=\{<AdminLayout \/>\}>/);
-  assert.match(code, /<Route path="\/cliente">/);          // sin layout propio: sólo agrupa
-  assert.match(code, /path="clientes"/);
+  assert.match(code, /<Route element=\{<AdminLayout \/>\}>/);   // el layout del panel envuelve sus rutas (sin path propio)
+  assert.match(code, /path="\/cliente\/mis-citas"/);            // sin layout propio: rutas absolutas bajo la guardia
+  assert.match(code, /path="\/admin\/clientes"/);
   assert.ok(routes.some((r) => r.route === '/admin/clientes'));
   // Los paneles se declaran DESPUÉS de cerrar el Layout público.
   assert.ok(code.indexOf('</Route>') < code.indexOf('<RequireRole'));

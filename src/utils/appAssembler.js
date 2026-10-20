@@ -6,13 +6,14 @@
  * que las conecta lo escribe esto, así que una ruta repetida, una página sin
  * `export default` o un panel sin guardia no pueden llegar al sitio.
  *
- *  - Ruta de una página = su nombre de archivo en minúsculas con guiones
- *    (`SobreNosotros.tsx` → `/sobre-nosotros`). Es la convención que se le dice
- *    a la IA; `findBrokenLinks` revisa que el menú y el pie la cumplan.
+ *  - La ruta de cada página la DECLARA EL PLAN (campo `route` / `routes` + `access`
+ *    en el paso que la crea; se guarda en el manifiesto). Sin declaración, el nombre
+ *    del archivo en minúsculas con guiones y sin el sufijo "Page".
  *  - `/` es Index, y el 404 (NotFound) queda siempre al final.
  *  - Cada página, salvo Index, se carga con React.lazy.
- *  - Las páginas de src/pages/admin/ y src/pages/cliente/ sólo se montan bajo
- *    su guardia (RequireRole); sin el módulo de cuentas instalado NO se montan.
+ *  - Una página con acceso `admin` o `cliente` (declarado, o por vivir en
+ *    src/pages/admin|cliente) sólo se monta bajo su guardia (RequireRole), con rutas
+ *    como `/admin/clientes/editar/:id`; sin el módulo de cuentas NO se monta.
  *  - Proveedores y guardias salen de lo que Wyrd instaló (el manifiesto de
  *    módulos), no de buscar nombres en el código.
  */
@@ -22,6 +23,9 @@ const PANEL_PAGE = /^src\/pages\/(admin|cliente)\/([^/]+)\.tsx$/;
 const PANEL_INDEX = /^(admin|cliente)?(index|dashboard|resumen|panel|home|inicio)$/i;
 const RESERVED = new Set(['login', 'reset-password', 'admin', 'cliente']);
 const HAS_DEFAULT_EXPORT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b/;
+const PUBLIC_ROUTE = /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ROLES = ['admin', 'cliente'];
+const panelRoute = (role) => new RegExp(`^/${role}(?:/(?:[a-z0-9]+(?:-[a-z0-9]+)*|:[A-Za-z][A-Za-z0-9]*))*$`);
 
 /** "Reseñas" → "resenas"; "AboutUs" → "about-us". */
 export function routeSegment(base) {
@@ -31,23 +35,72 @@ export function routeSegment(base) {
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-const VALID_ROUTE = /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
 /** Ruta de respaldo por el nombre del archivo, sin el sufijo "Page" que la IA suele añadir (NosotrosPage → nosotros). */
 function derivedSegment(base) {
   return routeSegment(String(base).replace(/Page$/, '') || base);
 }
 
 /**
- * Ruta de una página: la que declaró el plan (si es válida: una sola palabra o varias con guiones, en minúsculas);
- * si no, la que sale del nombre del archivo.
+ * Lo que el plan declaró para una página, en una forma única. Acepta lo que guarda el
+ * manifiesto: un texto ("/nosotros"), una lista, o `{ routes, access }`.
+ * @returns {{ routes: string[], access: 'public'|'admin'|'cliente'|null }}
+ */
+export function normalizeDeclared(value) {
+  if (typeof value === 'string') return { routes: [value], access: null };
+  if (Array.isArray(value)) return { routes: value.filter((r) => typeof r === 'string'), access: null };
+  if (value && typeof value === 'object') {
+    const list = Array.isArray(value.routes) ? value.routes : typeof value.route === 'string' ? [value.route] : [];
+    return { routes: list.filter((r) => typeof r === 'string'), access: ['public', ...ROLES].includes(value.access) ? value.access : null };
+  }
+  return { routes: [], access: null };
+}
+
+/** ¿Es una ruta válida para ese acceso? Pública: una palabra (con guiones). Panel: /admin/… o /cliente/… con :params. */
+export function isValidRoute(route, access) {
+  return ROLES.includes(access) ? panelRoute(access).test(String(route)) : PUBLIC_ROUTE.test(String(route));
+}
+
+/**
+ * Ruta pública de una página: la que declaró el plan (si es válida: una sola palabra o varias con guiones,
+ * en minúsculas); si no, la que sale del nombre del archivo.
  * @param {string} file  src/pages/X.tsx
- * @param {Record<string,string>} [declared]
+ * @param {Record<string,unknown>} [declared]
  */
 export function pageRouteFor(file, declared) {
-  const d = declared?.[file];
-  if (typeof d === 'string' && VALID_ROUTE.test(d)) return d;
+  const d = normalizeDeclared(declared?.[file]).routes.find((r) => PUBLIC_ROUTE.test(r));
+  if (d) return d;
   return '/' + derivedSegment(String(file).replace(/^.*\//, '').replace(/\.tsx$/, ''));
+}
+
+/** TODAS las rutas de una página (las declaradas válidas, o la de respaldo): para quitar sus enlaces si falla. */
+export function routesForFile(file, declared) {
+  const d = normalizeDeclared(declared?.[file]);
+  const access = d.access ?? PANEL_PAGE.exec(file)?.[1] ?? 'public';
+  const ok = d.routes.filter((r) => isValidRoute(r, access));
+  if (ok.length > 0) return ok;
+  if (ROLES.includes(access)) {
+    // Misma regla de respaldo que usa el ensamblador para una página de panel sin ruta declarada.
+    const base = String(file).replace(/^.*\//, '').replace(/\.tsx$/, '');
+    return [PANEL_INDEX.test(base) ? `/${access}` : `/${access}/${routeSegment(base.replace(new RegExp(`^${access}`, 'i'), '')) || derivedSegment(base)}`];
+  }
+  return [pageRouteFor(file, declared)];
+}
+
+/**
+ * El bloque que ven los pasos del Implementer: las rutas del sitio, para que cada enlace use una de ellas.
+ * @param {{ route: string, file: string, access?: string }[]} entries
+ */
+export function siteRoutesNote(entries) {
+  const seen = new Set();
+  const rows = [];
+  for (const e of entries) {
+    if (seen.has(e.route)) continue;
+    seen.add(e.route);
+    const where = e.file.replace(/^src\//, '');
+    rows.push(`${e.route}  — ${where}${e.access && e.access !== 'public' ? ` (${e.access} panel: only signed-in ${e.access}s)` : ''}`);
+  }
+  return 'SITE ROUTES — every internal link, <Link to>, href and navigate() in every page MUST use exactly one of these paths ' +
+    '(a ${…} template in the position of a :param is fine); never invent a route:\n' + rows.join('\n');
 }
 
 /** Nombre legible para los avisos ("SobreNosotros" → "Sobre Nosotros"). */
@@ -60,9 +113,9 @@ const ident = (base) => base.replace(/[^A-Za-z0-9]/g, '') || 'Page';
 
 /**
  * @param {Map<string,string>} files  estado final del proyecto
- * @param {{ accounts: boolean, routes?: Record<string,string> }} opts
- *   `accounts`: el módulo de cuentas está instalado; `routes`: la ruta que declaró el plan para cada página
- * @returns {{ code: string, routes: {route:string,file:string}[], skipped: {file:string, reason:string}[] }}
+ * @param {{ accounts: boolean, routes?: Record<string,unknown> }} opts
+ *   `accounts`: el módulo de cuentas está instalado; `routes`: lo que declaró el plan para cada página
+ * @returns {{ code: string, routes: {route:string,file:string,access:string}[], skipped: {file:string, reason:string}[] }}
  */
 export function assembleApp(files, { accounts, routes: declared }) {
   const skipped = [];
@@ -77,34 +130,63 @@ export function assembleApp(files, { accounts, routes: declared }) {
   const hasNotFound = hasFile('src/pages/NotFound.tsx');
   const hasLayout = hasFile('src/components/layout/Layout.tsx');
 
-  // Páginas públicas, en orden alfabético estable.
-  const taken = new Set(accounts ? RESERVED : ['admin', 'cliente']);
+  // Cada página, en orden alfabético estable, con su acceso (declarado o por carpeta).
+  const taken = new Set(accounts ? RESERVED : ROLES);
   const pages = [];
-  for (const p of [...files.keys()].sort()) {
-    const m = PAGE.exec(p);
-    if (!m || m[1] === 'Index' || m[1] === 'NotFound' || !goodPage(p)) continue;
-    // La ruta que declaró el plan manda; si no vale o ya está tomada, la del nombre del archivo.
-    let seg = pageRouteFor(p, declared).slice(1);
-    if (declared?.[p] && taken.has(seg)) seg = derivedSegment(m[1]);
-    if (!seg || taken.has(seg)) { skipped.push({ file: p, reason: 'ruta-repetida' }); continue; }
-    taken.add(seg);
-    pages.push({ file: p, route: '/' + seg, name: 'Page' + ident(m[1]) });
-  }
-
-  // Paneles: sólo con su guardia.
   const panels = { admin: [], cliente: [] };
   for (const p of [...files.keys()].sort()) {
-    const m = PANEL_PAGE.exec(p);
-    if (!m || !goodPage(p)) continue;
-    if (!accounts) { skipped.push({ file: p, reason: 'panel-sin-cuentas' }); continue; }
-    panels[m[1]].push({ file: p, base: m[2], name: 'Panel' + ident(m[1]) + ident(m[2]) });
+    const top = PAGE.exec(p);
+    const inFolder = PANEL_PAGE.exec(p);
+    if (!top && !inFolder) continue;
+    if (top && (top[1] === 'Index' || top[1] === 'NotFound')) continue;
+    const base = top ? top[1] : inFolder[2];
+    const decl = normalizeDeclared(declared?.[p]);
+    const access = ROLES.includes(decl.access) ? decl.access : inFolder ? inFolder[1] : 'public';
+    if (!goodPage(p)) continue;
+    if (access === 'public') {
+      // La ruta que declaró el plan manda; si no vale o ya está tomada, la del nombre del archivo.
+      let seg = pageRouteFor(p, declared).slice(1);
+      if (decl.routes.length > 0 && taken.has(seg)) seg = derivedSegment(base);
+      if (!seg || taken.has(seg)) { skipped.push({ file: p, reason: 'ruta-repetida' }); continue; }
+      taken.add(seg);
+      pages.push({ file: p, route: '/' + seg, name: 'Page' + ident(base) });
+    } else if (!accounts) {
+      skipped.push({ file: p, reason: 'panel-sin-cuentas' });
+    } else {
+      panels[access].push({ file: p, base, decl, name: 'Panel' + ident(access) + ident(base) });
+    }
+  }
+
+  // Rutas de cada página de panel: las declaradas que valen; si no, las del nombre del archivo.
+  const panelRoutes = { admin: [], cliente: [] }; // { route, pg }
+  const redirects = [];
+  for (const role of ROLES) {
+    const used = new Set();
+    const add = (pg, route) => { used.add(route); panelRoutes[role].push({ route, pg }); };
+    for (const pg of panels[role]) {
+      const wanted = pg.decl.routes.filter((r) => isValidRoute(r, role) && !used.has(r));
+      if (wanted.length > 0) { wanted.forEach((r) => add(pg, r)); continue; }
+      const fallback = PANEL_INDEX.test(pg.base)
+        ? `/${role}`
+        : `/${role}/${routeSegment(pg.base.replace(new RegExp(`^${role}`, 'i'), '')) || derivedSegment(pg.base)}`;
+      if (used.has(fallback)) { skipped.push({ file: pg.file, reason: 'ruta-repetida' }); continue; }
+      add(pg, fallback);
+    }
+    // /admin y /cliente siempre existen: si ninguna página los declaró, llevan a la primera ruta sin parámetros.
+    if (panelRoutes[role].length > 0 && !used.has(`/${role}`)) {
+      // La más corta sin parámetros (la lista, no "nuevo"); si todas llevan parámetros, la primera.
+      const plain = panelRoutes[role].filter((x) => !x.route.includes(':'));
+      const first = [...plain].sort((a, b) => a.route.split('/').length - b.route.split('/').length)[0] ?? panelRoutes[role][0];
+      redirects.push({ role, to: first.route });
+    }
   }
 
   const lines = [];
   const imports = [];
   const lazy = [];
+  const usesNavigate = redirects.length > 0;
   imports.push("import { lazy, Suspense } from 'react';");
-  imports.push("import { BrowserRouter, Routes, Route } from 'react-router-dom';");
+  imports.push(`import { BrowserRouter, Routes, Route${usesNavigate ? ', Navigate' : ''} } from 'react-router-dom';`);
   if (hasLayout) imports.push("import Layout from './components/layout/Layout';");
   if (hasIndex) imports.push("import Index from './pages/Index';");
   if (hasNotFound) imports.push("import NotFound from './pages/NotFound';");
@@ -120,21 +202,21 @@ export function assembleApp(files, { accounts, routes: declared }) {
   }
   const layoutOf = { admin: 'src/components/admin/AdminLayout.tsx', cliente: 'src/components/cliente/ClienteLayout.tsx' };
   const layoutName = { admin: 'AdminLayout', cliente: 'ClienteLayout' };
-  for (const kind of ['admin', 'cliente']) {
-    for (const pg of panels[kind]) lazy.push(`const ${pg.name} = lazy(() => import('${rel(pg.file)}'));`);
-    if (panels[kind].length > 0 && hasFile(layoutOf[kind])) imports.push(`import { ${layoutName[kind]} } from '${rel(layoutOf[kind])}';`);
+  for (const role of ROLES) {
+    for (const pg of panels[role]) lazy.push(`const ${pg.name} = lazy(() => import('${rel(pg.file)}'));`);
+    if (panelRoutes[role].length > 0 && hasFile(layoutOf[role])) imports.push(`import { ${layoutName[role]} } from '${rel(layoutOf[role])}';`);
   }
 
   const routes = [];
   // Con Layout las rutas cuelgan de "/" (relativas); sin él, absolutas.
   const at = (segment) => (hasLayout ? segment : '/' + segment);
   const open = [];
-  if (hasIndex) { open.push(hasLayout ? '<Route index element={<Index />} />' : '<Route path="/" element={<Index />} />'); routes.push({ route: '/', file: 'src/pages/Index.tsx' }); }
-  for (const pg of pages) { open.push(`<Route path="${at(pg.route.slice(1))}" element={<${pg.name} />} />`); routes.push({ route: pg.route, file: pg.file }); }
+  if (hasIndex) { open.push(hasLayout ? '<Route index element={<Index />} />' : '<Route path="/" element={<Index />} />'); routes.push({ route: '/', file: 'src/pages/Index.tsx', access: 'public' }); }
+  for (const pg of pages) { open.push(`<Route path="${at(pg.route.slice(1))}" element={<${pg.name} />} />`); routes.push({ route: pg.route, file: pg.file, access: 'public' }); }
   if (accounts) {
     open.push(`<Route path="${at('login')}" element={<LoginPage />} />`);
     open.push(`<Route path="${at('reset-password')}" element={<ResetPassword />} />`);
-    routes.push({ route: '/login', file: 'src/modules/accounts/LoginPage.tsx' }, { route: '/reset-password', file: 'src/modules/accounts/ResetPassword.tsx' });
+    routes.push({ route: '/login', file: 'src/modules/accounts/LoginPage.tsx', access: 'public' }, { route: '/reset-password', file: 'src/modules/accounts/ResetPassword.tsx', access: 'public' });
   }
   if (hasNotFound) open.push('<Route path="*" element={<NotFound />} />');
 
@@ -147,23 +229,24 @@ export function assembleApp(files, { accounts, routes: declared }) {
     for (const r of open) body.push('        ' + r);
   }
 
-  // Los paneles viven fuera del Layout público (sin menú ni pie del sitio).
-  for (const kind of ['admin', 'cliente']) {
-    const list = panels[kind];
+  // Los paneles viven fuera del Layout público (sin menú ni pie del sitio), bajo su guardia.
+  for (const role of ROLES) {
+    const list = panelRoutes[role];
     if (list.length === 0) continue;
-    const idx = list.find((pg) => PANEL_INDEX.test(pg.base)) ?? list[0];
-    const wrapOpen = hasFile(layoutOf[kind]) ? `<Route path="/${kind}" element={<${layoutName[kind]} />}>` : `<Route path="/${kind}">`;
-    body.push(`        <Route element={<RequireRole allow={['${kind}']} />}>`);
-    body.push(`          ${wrapOpen}`);
-    body.push(`            <Route index element={<${idx.name} />} />`);
-    routes.push({ route: `/${kind}`, file: idx.file });
-    for (const pg of list) {
-      if (pg === idx) continue;
-      const seg = routeSegment(pg.base.replace(new RegExp(`^${kind}`, 'i'), '')) || routeSegment(pg.base);
-      body.push(`            <Route path="${seg}" element={<${pg.name} />} />`);
-      routes.push({ route: `/${kind}/${seg}`, file: pg.file });
+    const withLayout = hasFile(layoutOf[role]);
+    const pad = withLayout ? '            ' : '          ';
+    body.push(`        <Route element={<RequireRole allow={['${role}']} />}>`);
+    if (withLayout) body.push(`          <Route element={<${layoutName[role]} />}>`);
+    for (const { route, pg } of list) {
+      body.push(`${pad}<Route path="${route}" element={<${pg.name} />} />`);
+      routes.push({ route, file: pg.file, access: role });
     }
-    body.push('          </Route>');
+    for (const rd of redirects.filter((x) => x.role === role)) {
+      body.push(`${pad}<Route path="/${role}" element={<Navigate to="${rd.to}" replace />} />`);
+      // `redirect`: no es una ruta declarada por el plan, no se guarda en el manifiesto.
+      routes.push({ route: `/${role}`, file: list.find((x) => x.route === rd.to).pg.file, access: role, redirect: true });
+    }
+    if (withLayout) body.push('          </Route>');
     body.push('        </Route>');
   }
 

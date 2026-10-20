@@ -16,6 +16,37 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 1. AHORA
 
+- **Bloque B, resultado del 2.º check (2026-10-20, `4bb47ee`):** ✓ A (rutas `/ /contacto /nosotros`, sin enlaces
+  borrados) · ✓ B: módulo instalado, las dos migraciones se aplicaron en orden sin error, `[Módulos] SQL aplicado`,
+  Roles en estado listo (admin y cliente), usuario creado, publicar funcionó. **MUNDO INESPERADO (STOP), diagnosticado
+  con el zip del proyecto (`nebu-referencias/fisio.zip`, extraído en `_extraidos/fisio-movimiento-norte`):** el panel
+  SÍ está montado bajo guardia (`/admin` dentro de `<RequireRole allow={['admin']}>`, páginas en `src/pages/admin/`);
+  mis hipótesis anteriores (páginas sueltas / recetas sin App.tsx) eran FALSAS. Las causas reales: (1) NINGÚN enlace
+  lleva al panel ni a /login (Header: 3 enlaces, Footer: 3) → el dueño no sabe cómo entrar; (2) las páginas del panel
+  navegan a rutas que la IA inventó (`/admin/clientes`, `/admin/clientes/nuevo`, `/admin/clientes/editar/:id`) y Wyrd
+  montó `/admin`, `/admin/client-list`, `/admin/client-form` (por el nombre del archivo; el campo `route` del plan
+  sólo cubre páginas públicas y no hay ruta con `:id`) → todos los enlaces internos del panel caen en 404 y editar
+  un cliente no existe. Es el mismo fallo 1 del primer check, ahora en las páginas del panel. Además cada página
+  del panel trae su propio `navigate('/login')` por si no hay sesión (redundante con el guardia; inofensivo).
+  **Arreglo (3.er check, ESPERA CHECK):** (a) el plan declara `route`/`routes` + `access` (public|admin|cliente)
+  en cada página, incluidas las del panel con `:id`; se guarda en `manifest.routes`; Wyrd monta rutas absolutas bajo
+  `RequireRole` (+ `AdminLayout`/`ClienteLayout` sin path si existen) y `/admin` redirige a la ruta más corta si
+  nadie la declaró; (b) los pasos del Implementer reciben un bloque `SITE ROUTES` con todas las rutas; (c)
+  `src/utils/linkAudit.js` revisa TODOS los `to=`/`href=`/`navigate()` (también plantillas `${id}`) con lógica de
+  `matchPath`; corrige sin IA sólo lo inequívoco (misma ruta con otra grafía, única ruta hermana bajo el mismo
+  prefijo, nunca un enlace con `${…}`); si 2+ archivos apuntan a la misma ruta inexistente y UNA sola ruta sin
+  enlaces tiene su forma, corrige la TABLA; lo demás va a `Verifier.repairLinks` (IA, un archivo a la vez, con la
+  lista de rutas); lo armado en ejecución se salta (queda para la revisión visual D2); (d) enlace de acceso sin IA:
+  sólo admin → "Acceso" en el pie (`/admin`); con panel de cliente → "Mi cuenta" en el menú (`/cliente`); no se
+  agrega si el menú/pie ya enlazan a `/login` o al panel. Repetido sobre el proyecto real (fisio.zip): el revisor
+  detecta los 8 enlaces rotos del panel (no los corrige solo: hay 2 candidatas), con rutas declaradas quedan 0, y el
+  enlace de acceso cae en el pie. **Mundos (proyecto NUEVO, mismo prompt de B):** consola con `[App] armado sin IA`
+  mostrando rutas `/admin/clientes`, `/admin/clientes/nuevo`, `/admin/clientes/editar/:id`; sin `[links]` (o
+  `[links] reparado N/N`); en el sitio publicado el pie trae "Acceso"; `/admin` → login en su lugar → entra y
+  Clientes / Nuevo / Editar navegan sin 404; sin sesión `/admin/clientes` pide login (nunca muestra el panel).
+  STOP: un clic del panel cae en 404, una página de panel pública, o un enlace conectado a la página equivocada.
+  **Límites:** textos del enlace de acceso en español; el enlace de cliente sólo se agrega si hay `array` de menú o
+  `<nav>`; la reparación con IA no corre en ediciones rápidas (solo en pedidos con plan).
 - **Bloque B, 2.º check — arreglos del primer check (2026-10-20), ESPERA CHECK.** El 1.er check (`2d6d9fa`) encontró
   4 fallos, todos míos: (1) A: la IA llamó los archivos `NosotrosPage.tsx`/`ContactoPage.tsx` → rutas
   `/nosotros-page` y el reparador BORRÓ los enlaces `/nosotros` y `/contacto` del menú; (2) B: la migración de la IA se
@@ -156,7 +187,16 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 - **Búho:** que la mirada siga SIEMPRE al mouse (hoy a veces no) y una animación pequeña al hacerle clic; si sale
   la caja "Falta una llave", el búho va arriba de ella; el búho tapa el inicio del texto de la tarjeta.
-- **Chat:** una pregunta escrita por la IA dentro de una respuesta normal no la ve la cola de preguntas;
+- **Pantalla de generación (2026-10-20):** mientras el Verifier repara (`[Verifier] fixBatch … Art direction rule`) la
+  pantalla se queda en el último paso un buen rato: añadir un paso visible de "revisando / puliendo".
+- **Mensaje final de Wyrd (2026-10-20):** un tema por viñeta ("Los productos son de ejemplo…", "Tu panel está
+  listo…", "Tu sitio está listo…"), no todo en un párrafo.
+- **Tarjeta (2026-10-20):** dijo "0 archivos modificados, 0 pasos completados" aunque corrió 17 pasos y creó el
+  sitio. Por reproducir (¿qué turno?, ¿durante o al terminar?).
+- **Roles (2026-10-20):** el campo "Nombre" (y "Teléfono") solo sirve cuando hay una tabla "ficha" ligada al usuario
+  que lo pide; en un sitio sin ficha (como `clients.owner_id`, no único) no hace nada. Ocultarlo en ese caso.
+- **Chat:** "No hay acceso al panel de admin, créalo" → "el proyecto compila y no encuentro errores" (el chat no
+  razona sobre lo que falta); una pregunta escrita por la IA dentro de una respuesta normal no la ve la cola de preguntas;
   `[IntentClassifier] Failed to classify: AbortError` al pulsar una sugerencia (posible envío doble).
 - **Formularios:** ejemplos grises que parecen datos ("222 123 4567" → "Ej.: …"); WhatsApp con mensaje por defecto
   (`wa.me/…?text=`), decidir quién lo escribe; editor de código: "Guarda o descarta" al salir con cambios.

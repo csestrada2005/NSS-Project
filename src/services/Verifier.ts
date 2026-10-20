@@ -25,6 +25,17 @@ import type { VisualFinding } from './VisualReview';
 import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import type { PatternSet } from './PatternRetriever';
+import { auditLinks, linkRepairMessage } from '../utils/linkAudit.js';
+import { assembleApp } from '../utils/appAssembler.js';
+import type { DeclaredRoutes } from '../utils/appAssembler.js';
+import { readModuleManifest, installedKinds, declaredRoutesOf } from '../utils/moduleMaterialize.js';
+import { MODULES, MODULE_MANIFEST_PATH } from './modules/catalog.js';
+
+/** Enlaces internos a rutas que el sitio no tiene (2026-10-20): se cambian a una ruta de la lista, o se quitan. */
+const LINK_REPAIR_LABEL =
+  'Internal link rule (a link or navigate() in the cited file goes to a route the site does not have: change ONLY the ' +
+  'cited links to a route from the list in the message, or remove the link if none fits — do not invent routes and do not ' +
+  'change anything else)';
 
 /** Tope de patrones en una reparación que recrea archivos (capa 3). */
 const RECREATE_PATTERN_MAX_CHARS = 10000;
@@ -684,6 +695,55 @@ export class Verifier {
     console.log(`[lint] ${report.direction} · sin IA ${report.autoFixed} · reparado ${report.repaired}/${toRepair.length}` +
       (last.length ? ` · queda ${JSON.stringify(remaining)}` : ''));
     return { files: current, report };
+  }
+
+  /**
+   * Enlaces internos que van a una ruta que el sitio no tiene y que la revisión sin IA no pudo
+   * corregir de forma inequívoca (2026-10-20). Cada archivo se repara por separado con la lista de
+   * rutas del sitio; si no cabe ninguna, la IA quita el enlace. Sólo en proyectos armados por Wyrd.
+   */
+  static async repairLinks(
+    files: Map<string, string>,
+    originalFiles: Map<string, string>,
+    signal?: AbortSignal,
+    designContext: string = '',
+    blueprint: string = '',
+  ): Promise<{ files: Map<string, string>; found: number; remaining: number }> {
+    const manifest = readModuleManifest(files, MODULE_MANIFEST_PATH);
+    if (!manifest) return { files, found: 0, remaining: 0 };
+    const accounts = installedKinds(manifest, MODULES, { includePending: true }).has('auth');
+    const table = (map: Map<string, string>) =>
+      assembleApp(map, { accounts, routes: declaredRoutesOf(manifest) as DeclaredRoutes }).routes;
+    const routes = table(files);
+    const first = auditLinks(files, routes).needsAi;
+    if (first.length === 0) return { files, found: 0, remaining: 0 };
+    console.warn(`[links] ${first.length} enlace(s) a rutas que no existen → reparación con IA`);
+    let current = files;
+    try {
+      const details: CompileErrorDetail[] = first.slice(0, 12).map((p) => ({
+        message: linkRepairMessage(p, routes),
+        file: p.file,
+        line: p.line,
+        lineText: files.get(p.file)?.split('\n')[p.line - 1] ?? null,
+      }));
+      const batches = groupCompileErrors(details, (p) => files.get(p), {
+        classify: () => 'links',
+        label: () => LINK_REPAIR_LABEL,
+        maxFiles: 1,
+      });
+      let repaired = files;
+      for (const batch of batches) {
+        const fixed = await this.fixBatch(batch, repaired, originalFiles, signal, designContext, blueprint);
+        if (fixed) repaired = fixed;
+      }
+      current = await this.keepCompilingRepairs(files, repaired, signal);
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      console.error('[links] la reparación falló', e);
+    }
+    const remaining = auditLinks(current, table(current)).needsAi.length;
+    console.log(`[links] reparado ${Math.max(0, first.length - remaining)}/${first.length}` + (remaining ? ` · quedan ${remaining}` : ''));
+    return { files: current, found: first.length, remaining };
   }
 
   /**

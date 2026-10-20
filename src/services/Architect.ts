@@ -11,6 +11,7 @@ import type { Intent } from './IntentClassifier';
 
 import { salvageSteps } from '../utils/planSalvage.js';
 import { dropConfigSteps } from '../utils/configStepGuard.js';
+import { isValidRoute } from '../utils/appAssembler.js';
 import { getForgeLang } from '../i18n/forge/lang';
 
 export interface BuildStep {
@@ -31,6 +32,25 @@ export interface BuildStep {
    * enlazan a esa misma ruta.
    */
   route?: string;
+  /** Todas las rutas de la página, cuando sirve varias (`/admin/clientes/nuevo` y `/admin/clientes/editar/:id`). */
+  routes?: string[];
+  /** Quién puede verla: abierta, panel de administración o panel de cliente. */
+  access?: 'public' | 'admin' | 'cliente';
+}
+
+/** Lo que el plan declara sobre dónde vive una página, validado (rutas mal escritas se descartan). */
+function declaredRouteFields(step: object): Pick<BuildStep, 'route' | 'routes' | 'access'> {
+  const s = step as Record<string, unknown>;
+  const access = s.access === 'public' || s.access === 'admin' || s.access === 'cliente' ? s.access : undefined;
+  const wanted = [
+    ...(typeof s.route === 'string' ? [s.route] : []),
+    ...(Array.isArray(s.routes) ? s.routes.filter((r): r is string => typeof r === 'string') : []),
+  ].map((r) => r.trim());
+  const routes = wanted.filter((r, i) => isValidRoute(r, access ?? 'public') && wanted.indexOf(r) === i);
+  return {
+    ...(routes.length > 0 ? { route: routes[0], routes } : {}),
+    ...(access ? { access } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -133,7 +153,11 @@ export class Architect {
 
 WYRD-ASSEMBLED ROUTING — MANDATORY (overrides every rule above about editing src/App.tsx):
 - src/App.tsx is written by Wyrd from the page files. NEVER plan a step for src/App.tsx, and never describe routing work in another step.
-- EVERY step that creates a page file directly under src/pages/ (not Index, not NotFound, not the admin/ or cliente/ folders) MUST carry a "route" field: the public URL of that page, lowercase, one segment, words separated by hyphens, no accents, in the language of the site (for example {"file_path": "src/pages/Nosotros.tsx", "route": "/nosotros"}). src/pages/Index.tsx is always "/". Do not add "Page" to file names or routes.
+- EVERY step that creates a page file under src/pages/ (not Index, not NotFound) MUST declare where that page lives, with "route" (or "routes", when one page serves several URLs) and "access":
+  · "access": "public" for the open site, "admin" for the admin panel, "cliente" for the client panel.
+  · Public pages: ONE lowercase segment, words separated by hyphens, no accents, in the language of the site (for example {"file_path": "src/pages/Nosotros.tsx", "access": "public", "route": "/nosotros"}). Do not add "Page" to file names or routes. src/pages/Index.tsx is always "/".
+  · Panel pages go in src/pages/admin/ (admin) or src/pages/cliente/ (client panel) and their routes start with "/admin" or "/cliente", may have several segments and ":id" parameters (for example {"file_path": "src/pages/admin/ClientForm.tsx", "access": "admin", "routes": ["/admin/clientes/nuevo", "/admin/clientes/editar/:id"]}). The panel home is exactly "/admin" (or "/cliente").
+- EVERY internal link (<Link to>, href, navigate()) in every page MUST use exactly the routes declared in this plan or the routes of pages that already exist (the SITE ROUTES block lists them). Never invent a route.
 - Header and Footer links MUST use exactly the "route" values declared in this plan (or the routes of pages that already exist), and may only point to pages this plan creates or that already exist.
 - Every page file ends with "export default <PageName>;" (Wyrd loads pages lazily).
 - Accounts, login and roles are installed by Wyrd (src/modules/accounts/*, /login, /reset-password, the user_roles table and has_role()). NEVER plan steps that create them, and never create files under src/modules/ or src/contexts/AuthContext.tsx. When the site has an admin panel, its pages go in src/pages/admin/<Name>.tsx and the client panel pages in src/pages/cliente/<Name>.tsx — Wyrd mounts them under the right role guard.`
@@ -350,9 +374,7 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
             ...(typeof s.summary === 'string' && s.summary.trim() !== ''
               ? { summary: s.summary.trim() }
               : {}),
-            ...(typeof s.route === 'string' && /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s.route.trim())
-              ? { route: s.route.trim() }
-              : {}),
+            ...declaredRouteFields(s),
           };
         });
 

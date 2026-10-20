@@ -13,7 +13,9 @@ import {
   materializeModules, modulesToInstall, readModuleManifest, installedKinds, pendingModules,
   markSqlApplied, declaredRoutesOf, withDeclaredRoutes,
 } from '../utils/moduleMaterialize.js';
-import { assembleApp, repairLinks, pageTitle, pageRouteFor } from '../utils/appAssembler.js';
+import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
+import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
+import { ensureAccessLinks } from '../utils/accessLinks.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
@@ -33,6 +35,8 @@ import { parseProductFacts } from '../utils/productFacts.js';
 /** Rutas (sin extensión) de las piezas de kit: no se "construyen" como faltantes. */
 const KIT_PATH_BASES = new Set(KIT_PIECES.map((p) => p.path.replace(/\.(tsx?|jsx?)$/, '')));
 // Los archivos de los módulos de infraestructura tampoco los construye la IA: los copia Wyrd.
+// Archivos de página: src/pages/X.tsx y las carpetas de los paneles.
+const PAGE_FILE = /^src\/pages\/(?:[^/]+|admin\/[^/]+|cliente\/[^/]+)\.tsx$/;
 const MODULE_PATH_BASES = new Set(MODULES.flatMap((m) => m.files.map((f) => f.path.replace(/\.(tsx?|jsx?)$/, ''))));
 import { contractTelemetry } from '../utils/columnContract';
 import { DesignContextService } from './DesignContextService';
@@ -1148,7 +1152,7 @@ export class AIOrchestrator {
   /** 2026-10-20: páginas que no entraron al sitio (fallaron o no se pueden cargar): archivos de src/pages. */
   private static pageFailures: string[] = [];
   /** 2026-10-20: la ruta que el plan declaró para cada página de este pedido. */
-  private static plannedRoutes: Record<string, string> = {};
+  private static plannedRoutes: Record<string, unknown> = {};
   /** 2026-10-20: archivos que escribió Wyrd en este pedido (no son "reparaciones fuera del plan"). */
   private static wyrdWrittenPaths: Set<string> = new Set();
 
@@ -1207,6 +1211,30 @@ export class AIOrchestrator {
   }
 
   /**
+   * El bloque "SITE ROUTES" para los pasos del Implementer (2026-10-20, check de Movimiento Norte: las
+   * páginas del panel navegaban a rutas que la IA inventó). Sólo en proyectos armados por Wyrd.
+   */
+  private static siteRoutesNoteFor(files: Map<string, string>, steps: BuildStep[], allowed: Set<string>, init: boolean): string {
+    const manifest = readModuleManifest(files, MODULE_MANIFEST_PATH);
+    if (!manifest && !init) return '';
+    const declared = { ...declaredRoutesOf(manifest), ...this.plannedRoutes } as DeclaredRoutes;
+    const pageFiles = new Set<string>([
+      ...[...files.keys()].filter((p) => PAGE_FILE.test(p) && p !== 'src/pages/NotFound.tsx' && p !== 'src/pages/Index.tsx'),
+      ...steps.filter((s) => s.action !== 'delete' && PAGE_FILE.test(s.file_path) && s.file_path !== 'src/pages/Index.tsx').map((s) => s.file_path),
+    ]);
+    const entries: { route: string; file: string; access: string }[] = [{ route: '/', file: 'src/pages/Index.tsx', access: 'public' }];
+    for (const file of [...pageFiles].sort()) {
+      const access = normalizeDeclared(declared[file]).access ?? /^src\/pages\/(admin|cliente)\//.exec(file)?.[1] ?? 'public';
+      for (const route of routesForFile(file, declared)) entries.push({ route, file, access });
+    }
+    if (installedKinds(manifest, MODULES, { includePending: true }).has('auth') || allowed.has('auth')) {
+      entries.push({ route: '/login', file: 'src/modules/accounts/LoginPage.tsx', access: 'public' });
+      entries.push({ route: '/reset-password', file: 'src/modules/accounts/ResetPassword.tsx', access: 'public' });
+    }
+    return entries.length > 1 ? siteRoutesNote(entries) : '';
+  }
+
+  /**
    * Bloque B (2026-10-20): en un proyecto armado por Wyrd (con manifiesto de módulos),
    * src/App.tsx lo escribe Wyrd desde las páginas, y los enlaces del menú y del pie a
    * rutas que no existen se corrigen o se quitan, sin IA. Proyecto viejo: no se toca.
@@ -1218,34 +1246,69 @@ export class AIOrchestrator {
     // Con el código del módulo instalado ya hay rutas y guardias, aunque su SQL siga pendiente de aplicar.
     const accounts = installedKinds(manifest, MODULES, { includePending: true }).has('auth');
     // La ruta de cada página es la que declaró el plan (guardada en el manifiesto); sin ella, la del nombre del archivo.
-    const declaredAll = { ...declaredRoutesOf(manifest), ...this.plannedRoutes };
-    const { code, routes, skipped } = assembleApp(merged, { accounts, routes: declaredAll });
+    const declaredAll: Record<string, unknown> = { ...declaredRoutesOf(manifest), ...this.plannedRoutes };
+    let assembled = assembleApp(merged, { accounts, routes: declaredAll as DeclaredRoutes });
     const out = new Map(modified);
-    if (modified.has('src/App.tsx') && modified.get('src/App.tsx') !== original.get('src/App.tsx') && modified.get('src/App.tsx') !== code) {
+    const wrote = (path: string, content: string) => { out.set(path, content); merged.set(path, content); this.wyrdWrittenPaths.add(path); };
+    if (modified.has('src/App.tsx') && modified.get('src/App.tsx') !== original.get('src/App.tsx') && modified.get('src/App.tsx') !== assembled.code) {
       console.warn('[App] la IA escribió src/App.tsx: descartado (lo arma Wyrd desde las páginas)');
     }
-    out.set('src/App.tsx', code);
-    this.wyrdWrittenPaths.add('src/App.tsx');
-    console.log(`[App] armado sin IA: ${routes.length} rutas (${routes.map((r) => r.route).join(' ')})`);
-    for (const s of skipped) console.warn(`[App] página fuera del sitio: ${s.file} (${s.reason})`);
+    for (const s of assembled.skipped) console.warn(`[App] página fuera del sitio: ${s.file} (${s.reason})`);
     // Una página con archivo pero sin `export default` no entra al sitio: cuenta como fallida.
-    for (const s of skipped) {
-      if (s.reason === 'sin-export-default' && /^src\/pages\/[^/]+\.tsx$/.test(s.file) && !this.pageFailures.includes(s.file)) this.pageFailures.push(s.file);
+    for (const s of assembled.skipped) {
+      if (s.reason === 'sin-export-default' && /^src\/pages\/(?:[^/]+|admin\/[^/]+|cliente\/[^/]+)\.tsx$/.test(s.file) && !this.pageFailures.includes(s.file)) this.pageFailures.push(s.file);
     }
-    // Guardar en el manifiesto las rutas de las páginas que existen (las de páginas caídas no se guardan).
-    const live: Record<string, string> = {};
-    for (const r of routes) if (/^src\/pages\/[^/]+\.tsx$/.test(r.file) && r.file !== 'src/pages/Index.tsx') live[r.file] = r.route;
-    const manifestNow = out.get(MODULE_MANIFEST_PATH) ?? merged.get(MODULE_MANIFEST_PATH);
-    const withRoutes = withDeclaredRoutes(manifestNow, live);
-    if (withRoutes) { out.set(MODULE_MANIFEST_PATH, withRoutes); this.wyrdWrittenPaths.add(MODULE_MANIFEST_PATH); }
-    // Enlaces del menú y del pie: SÓLO se quitan los de páginas que fallaron; el resto se conecta o se reporta, nunca se borra.
-    merged.set('src/App.tsx', code);
-    const failedRoutes = this.pageFailures.map((f) => pageRouteFor(f, declaredAll));
-    const links = repairLinks(merged, routes, failedRoutes);
-    for (const [p, content] of links.files) { out.set(p, content); this.wyrdWrittenPaths.add(p); }
+    // Enlaces del menú y del pie: SÓLO se quitan los de páginas que fallaron.
+    wrote('src/App.tsx', assembled.code);
+    const failedRoutes = this.pageFailures.flatMap((f) => routesForFile(f, declaredAll as DeclaredRoutes));
+    const links = repairLinks(merged, assembled.routes, failedRoutes);
+    for (const [p, content] of links.files) wrote(p, content);
     if (links.removed.length > 0) console.log('[App] enlaces a páginas que fallaron, quitados (sin IA): ' + links.removed.join(', '));
     if (links.fixed.length > 0) console.log('[App] enlaces conectados con su ruta real (sin IA): ' + links.fixed.join(', '));
-    for (const u of links.unresolved) console.warn(`[lint] ${u.file.split('/').pop()} apunta a ${u.target} y no existe esa ruta (se deja como está)`);
+
+    // Revisión de TODOS los enlaces internos (Link, href, navigate) contra la tabla, como React Router (2026-10-20).
+    let audit = auditLinks(merged, assembled.routes);
+    // A veces conviene corregir la tabla y no los enlaces: varios archivos apuntan a la misma ruta y sólo una entrada no recibe ninguno.
+    if (audit.tableFixes.length > 0) {
+      for (const tf of audit.tableFixes) {
+        const d = normalizeDeclared(declaredAll[tf.file]);
+        const access = assembled.routes.find((r) => r.file === tf.file && r.route === tf.from)?.access ?? 'public';
+        const routes = d.routes.includes(tf.from) ? d.routes.map((r) => (r === tf.from ? tf.to : r)) : [tf.to];
+        declaredAll[tf.file] = { routes, ...(access === 'public' ? {} : { access }) };
+        console.log(`[App] la tabla de rutas cambia ${tf.from} → ${tf.to} (varios archivos ya enlazan ahí; sin IA)`);
+      }
+      assembled = assembleApp(merged, { accounts, routes: declaredAll as DeclaredRoutes });
+      wrote('src/App.tsx', assembled.code);
+      audit = auditLinks(merged, assembled.routes);
+    }
+    if (audit.linkFixes.length > 0) {
+      for (const [p, content] of applyLinkFixes(merged, audit.linkFixes)) wrote(p, content);
+      console.log('[App] enlaces conectados con la ruta inequívoca (sin IA): ' + audit.linkFixes.map((f) => `${f.body} → ${f.to} (${f.why})`).join(', '));
+    }
+    for (const n of audit.needsAi) console.warn(`[lint] ${n.file}:${n.line} enlaza a ${n.target} y esa ruta no existe en el sitio (va a reparación con IA)`);
+    console.log(`[App] armado sin IA: ${assembled.routes.length} rutas (${assembled.routes.map((r) => r.route).join(' ')})`);
+
+    // Enlace para entrar al panel: según los paneles que tiene el sitio (admin → pie; clientes → menú).
+    const access = ensureAccessLinks(merged, {
+      admin: assembled.routes.some((r) => r.access === 'admin'),
+      cliente: assembled.routes.some((r) => r.access === 'cliente'),
+    });
+    for (const [p, content] of access.files) wrote(p, content);
+    if (access.added.length > 0) console.log('[App] enlace de acceso agregado (sin IA): ' + access.added.join(', '));
+    for (const where of access.missed) console.warn(`[lint] hay panel pero no encontré dónde poner el enlace de acceso en el ${where}`);
+
+    // Guardar en el manifiesto lo que declara la tabla de cada página que existe (las caídas no se guardan).
+    const live: Record<string, string | { routes: string[]; access: string }> = {};
+    const byFile = new Map<string, { routes: string[]; access: string }>();
+    for (const r of assembled.routes) {
+      if (r.redirect || r.file === 'src/pages/Index.tsx' || r.file.startsWith('src/modules/')) continue;
+      const entry = byFile.get(r.file) ?? { routes: [], access: r.access };
+      entry.routes.push(r.route);
+      byFile.set(r.file, entry);
+    }
+    for (const [file, e] of byFile) live[file] = e.access === 'public' && e.routes.length === 1 ? e.routes[0] : { routes: e.routes, access: e.access };
+    const withRoutes = withDeclaredRoutes(out.get(MODULE_MANIFEST_PATH) ?? merged.get(MODULE_MANIFEST_PATH), live);
+    if (withRoutes) wrote(MODULE_MANIFEST_PATH, withRoutes);
     return out;
   }
 
@@ -2840,7 +2903,13 @@ export class AIOrchestrator {
     // El módulo de cuentas trae su propia migración: si se va a instalar, también hace falta la base.
     // La ruta que el plan declaró para cada página nueva (Wyrd arma App.tsx con ella).
     this.plannedRoutes = Object.fromEntries(
-      steps.filter((s) => s.route && /^src\/pages\/[^/]+\.tsx$/.test(s.file_path)).map((s) => [s.file_path, s.route as string]),
+      steps
+        .filter((s) => s.action !== 'delete' && (s.route || s.routes?.length || s.access) && PAGE_FILE.test(s.file_path))
+        .map((s) => {
+          const routes = s.routes?.length ? s.routes : s.route ? [s.route] : [];
+          const simple = routes.length === 1 && (!s.access || s.access === 'public');
+          return [s.file_path, simple ? routes[0] : { routes, ...(s.access ? { access: s.access } : {}) }];
+        }),
     );
     const moduleNeedsDb = modulesToInstall(files, MODULES, MODULE_MANIFEST_PATH, { allowed: infraVerdict.allowed, init: isInitialBuild })
       .some((m) => m.sql.length > 0);
@@ -2854,6 +2923,9 @@ export class AIOrchestrator {
     // ------------------------------------------------------------------
     const objectPlan = await this.resolveObjectPlan(plannedObjects, files, signal);
     if (objectPlan) designContext = `${designContext}\n\n${objectPlan.note}`;
+    // Las rutas del sitio (las del plan + las de las páginas que ya existen): cada paso las ve, así los enlaces las usan tal cual.
+    const routesNote = this.siteRoutesNoteFor(files, steps, infraVerdict.allowed, isInitialBuild);
+    if (routesNote) designContext = `${designContext}\n\n${routesNote}`;
 
     // ------------------------------------------------------------------
     // LAYER 4 — Implementer: execute each step
@@ -3030,7 +3102,7 @@ export class AIOrchestrator {
       // menú y el pie pierden su enlace (withAppRoutes) y el chat pregunta si se intenta otra vez.
       for (const f of failedSteps) {
         const p = f.step.file_path;
-        if (f.step.action === 'create' && /^src\/pages\/[^/]+\.tsx$/.test(p) && !(modifiedFilesMap.get(p) ?? files.get(p)) && !this.pageFailures.includes(p)) {
+        if (f.step.action === 'create' && PAGE_FILE.test(p) && !(modifiedFilesMap.get(p) ?? files.get(p)) && !this.pageFailures.includes(p)) {
           this.pageFailures.push(p);
         }
       }
@@ -3109,6 +3181,12 @@ export class AIOrchestrator {
       if (lint.report) {
         contractMark += directionTelemetry(lint.report);
         if (projectId) void platformService.postLintRun(projectId, { ...lint.report, lane: 'plan' });
+      }
+
+      // Enlaces internos a rutas que no existen y que no se pudieron corregir sin IA (2026-10-20).
+      const links = await Verifier.repairLinks(finalFiles, files, signal, designContext, blueprint);
+      for (const [p, c] of links.files) {
+        if (finalFiles.get(p) !== c) { finalFiles.set(p, c); this.notifyFileUpdate(p, c); }
       }
 
       // Revisión visual (O-A, 2026-10-15): la página pintada, en laptop y celular.

@@ -5,8 +5,8 @@ export interface ModuleManifest {
   version: number;
   /** `sql`: 'pending' = código instalado pero la migración aún no se aplicó; 'applied' = ya está en la base. */
   modules: Record<string, { version: string; hash: string; sql?: 'pending' | 'applied' }>;
-  /** Ruta que declaró el plan para cada página. */
-  routes?: Record<string, string>;
+  /** Lo que declaró el plan para cada página: un texto ("/nosotros") o `{ routes, access }` (paneles, varias rutas). */
+  routes?: Record<string, string | { routes: string[]; access?: string }>;
 }
 export function readModuleManifest(files: Map<string, string> | undefined, manifestPath: string): ModuleManifest | null;
 export function installedKinds(manifest: ModuleManifest | null, catalog: InfraModule[], opts?: { includePending?: boolean }): Set<string>;
@@ -24,5 +24,5 @@ export function materializeModules(
   opts: { allowed: Set<string>; init?: boolean },
 ): { files: Map<string, string>; installed: string[]; restored: string[]; written: string[]; manifestChanged: boolean };
 export function markSqlApplied(manifestText: string | undefined, appliedPaths: Iterable<string>, catalog: InfraModule[]): string | null;
-export function declaredRoutesOf(manifest: ModuleManifest | null): Record<string, string>;
-export function withDeclaredRoutes(manifestText: string | undefined, routes: Record<string, string>): string | null;
+export function declaredRoutesOf(manifest: ModuleManifest | null): NonNullable<ModuleManifest['routes']>;
+export function withDeclaredRoutes(manifestText: string | undefined, routes: NonNullable<ModuleManifest['routes']>): string | null;
