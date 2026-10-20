@@ -82,11 +82,11 @@ export function ResumenCard({
   return (
     <div className="fc-pieza">
       <div className="fc-resumen">
-        <div className="fc-resumen-texto">
+        <div className="fc-resumen-texto" style={{ whiteSpace: 'pre-line' }}>
           {/* 2026-09-30 (Samuel): la tarjeta dice lo mismo que el historial
               ("Listo. Cambié 1 archivo: HeroSection"); sin texto, el conteo. */}
           {text
-            ? <>{text} · {durationSeconds}s</>
+            ? <>{markdownPreview(text)} · {durationSeconds}s</>
             : <><b>{tn('chat.files.modified', filesCount)}</b> · {t('chat.files.compiled')} · {durationSeconds}s</>}
         </div>
         <button type="button" className="fc-pill" onClick={onOpenHistory}>{t('chat.card.fullHistory')}</button>
@@ -424,9 +424,14 @@ export function DDLCard({
           ))}
         </div>
       )}
-      <div className="fc-sep" />
-      <FilesLine count={filesCount} seconds={durationSeconds} />
-      <StepsCollapse steps={steps} completedCount={completedCount} />
+      {/* Sin datos del turno (p. ej. el cierre de la primera generación) no se muestra "0 archivos, 0 pasos". */}
+      {(filesCount > 0 || steps.length > 0) && (
+        <>
+          <div className="fc-sep" />
+          <FilesLine count={filesCount} seconds={durationSeconds} />
+          <StepsCollapse steps={steps} completedCount={completedCount} />
+        </>
+      )}
     </div>
   );
 }

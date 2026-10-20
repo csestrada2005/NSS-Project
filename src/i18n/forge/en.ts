@@ -302,6 +302,7 @@ export const en = {
   'chat.progress.understanding': 'Understanding your request…',
   'chat.progress.reading': 'Reading {names}…',
   'chat.progress.checking': 'Checking everything works…',
+  'chat.progress.polishing': 'Polishing the design details…',
   'chat.selected': 'Selected element:',
   'chat.credits.unlimited': 'Unlimited credits',
   'chat.history.close': 'Close history',

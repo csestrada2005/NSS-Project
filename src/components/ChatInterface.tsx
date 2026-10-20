@@ -350,7 +350,9 @@ export function ChatInterface({
       // Lo que Wyrd regenera solo (tema, datos, kits) no cuenta como "archivo cambiado" (2026-10-19).
       const shown = userFacingPaths(result.modifiedFiles);
       const done = shown.length > 0 ? tnNow('chat.done.changed', shown.length, { names: changedNames(shown) }) : tNow('chat.done.none');
-      return { content: result.notice ? `${done} ${result.notice}` : done, warning: result.warning, warningKind: result.warningKind, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors, offer: result.offer };
+      // Un tema por viñeta (2026-10-21): cada aviso del turno viene en su propia línea.
+      const bullets = (result.notice ?? '').split('\n').map((s) => s.trim()).filter(Boolean).map((s) => `- ${s}`).join('\n');
+      return { content: bullets ? `${done}\n${bullets}` : done, warning: result.warning, warningKind: result.warningKind, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors, offer: result.offer };
     }
     return { content: tNow('chat.done.none'), warning: result.warning, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors };
   };
@@ -418,6 +420,10 @@ export function ChatInterface({
           case 'checking':
             for (const l of next) if (l.status === 'pending') l.status = 'done';
             next.push({ text: tNow('chat.progress.checking'), status: 'pending', kind: 'phase' });
+            break;
+          case 'polishing':
+            for (const l of next) if (l.status === 'pending') l.status = 'done';
+            next.push({ text: tNow('chat.progress.polishing'), status: 'pending', kind: 'phase' });
             break;
           // La base se crea en paralelo al build (2026-10-12): una línea propia
           // que al terminar cambia a "lista" o al fallo.

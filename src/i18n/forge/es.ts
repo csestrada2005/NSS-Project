@@ -297,6 +297,7 @@ export const es: Record<ForgeKey, string> = {
   'chat.progress.understanding': 'Entendiendo tu pedido…',
   'chat.progress.reading': 'Leyendo {names}…',
   'chat.progress.checking': 'Revisando que todo funcione…',
+  'chat.progress.polishing': 'Puliendo los detalles del diseño…',
   'chat.selected': 'Elemento seleccionado:',
   'chat.credits.unlimited': 'Créditos ilimitados',
   'chat.history.close': 'Cerrar historial',

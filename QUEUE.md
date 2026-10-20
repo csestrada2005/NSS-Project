@@ -187,14 +187,14 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 - **Búho:** que la mirada siga SIEMPRE al mouse (hoy a veces no) y una animación pequeña al hacerle clic; si sale
   la caja "Falta una llave", el búho va arriba de ella; el búho tapa el inicio del texto de la tarjeta.
-- **Pantalla de generación (2026-10-20):** mientras el Verifier repara (`[Verifier] fixBatch … Art direction rule`) la
-  pantalla se queda en el último paso un buen rato: añadir un paso visible de "revisando / puliendo".
-- **Mensaje final de Wyrd (2026-10-20):** un tema por viñeta ("Los productos son de ejemplo…", "Tu panel está
-  listo…", "Tu sitio está listo…"), no todo en un párrafo.
-- **Tarjeta (2026-10-20):** dijo "0 archivos modificados, 0 pasos completados" aunque corrió 17 pasos y creó el
-  sitio. Por reproducir (¿qué turno?, ¿durante o al terminar?).
-- **Roles (2026-10-20):** el campo "Nombre" (y "Teléfono") solo sirve cuando hay una tabla "ficha" ligada al usuario
-  que lo pide; en un sitio sin ficha (como `clients.owner_id`, no único) no hace nada. Ocultarlo en ese caso.
+- **Presentación (2026-10-21, en main, por checar junto con B):** (a) línea "Puliendo los detalles del diseño…"
+  en la pantalla de generación al empezar contrato/dirección/enlaces/revisión visual (fase `polishing`);
+  (b) el mensaje final pone un aviso por viñeta (avisos separados por `\n`); (c) la tarjeta de la migración (DDLCard)
+  ya no muestra "0 archivos modificados, 0 pasos" cuando no trae datos del turno (Samuel: pasa en la 1.ª tarjeta
+  tras generar, la de base de datos; la causa de que falten los datos NO está investigada); (d) Roles oculta
+  Nombre/Teléfono si el rol no tiene ficha. Mundos: con reparaciones largas aparece "Puliendo…" y se completa;
+  el mensaje se lee en líneas; la tarjeta de BD sin línea de ceros; Roles de un sitio sin ficha sin esos dos campos
+  y con ficha (como Fisio) los sigue mostrando.
 - **Chat:** "No hay acceso al panel de admin, créalo" → "el proyecto compila y no encuentro errores" (el chat no
   razona sobre lo que falta); una pregunta escrita por la IA dentro de una respuesta normal no la ve la cola de preguntas;
   `[IntentClassifier] Failed to classify: AbortError` al pulsar una sugerencia (posible envío doble).

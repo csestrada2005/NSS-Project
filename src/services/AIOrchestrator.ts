@@ -158,7 +158,7 @@ interface LLMResponse {
 }
 
 /** Etapas que ve la tarjeta de progreso (2026-10-08, P2). */
-export type ForgePhase = 'reading' | 'understanding' | 'headline' | 'answering' | 'planning' | 'checking'
+export type ForgePhase = 'reading' | 'understanding' | 'headline' | 'answering' | 'planning' | 'checking' | 'polishing'
   | 'database' | 'database-ready' | 'database-failed';
 export type PhaseCallback = (phase: ForgePhase, detail?: string) => void;
 /** Lo que contesta el usuario al plan: construir, rechazar o su versión editada (Revisar). */
@@ -1935,7 +1935,7 @@ export class AIOrchestrator {
         this.confirmUserContent(args[1], args[0]);
         if (!isFixButtonRequest(args[0])) {
           for (const extra of [this.exampleContentNotice(args[1]), this.galleryShortNotice(args[1], args[0]), this.describeOffer(args[1]) ? tr('products.savedAsSaid') : null]) {
-            if (extra) this.contentNotice = this.contentNotice ? `${this.contentNotice} ${extra}` : extra;
+            if (extra) this.contentNotice = this.contentNotice ? `${this.contentNotice}\n${extra}` : extra;
           }
         }
       }
@@ -1949,18 +1949,18 @@ export class AIOrchestrator {
     if (siteSaved && !result.siteSaved) result = { ...result, siteSaved };
     if (this.paletteMapped.size > 0 && result.outcome !== 'failed') {
       const line = trn('orch.paletteMapped', this.paletteMapped.size);
-      result = { ...result, notice: result.notice ? `${result.notice} ${line}` : line };
+      result = { ...result, notice: result.notice ? `${result.notice}\n${line}` : line };
     }
-    if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: result.notice ? `${result.notice} ${this.contentNotice}` : this.contentNotice };
+    if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: result.notice ? `${result.notice}\n${this.contentNotice}` : this.contentNotice };
     // Cuentas instaladas por Wyrd: cómo se entra al panel (la base se crea aparte; el primer admin sale de la pestaña Roles).
     if (this.accountsInstalledNow && result.outcome !== 'failed' && result.outcome !== 'cancelled') {
       const line = tr('modules.accountsReady');
-      result = { ...result, notice: result.notice ? `${result.notice} ${line}` : line };
+      result = { ...result, notice: result.notice ? `${result.notice}\n${line}` : line };
     } else if (result.outcome !== 'failed' && result.outcome !== 'cancelled'
       && pendingModules(readModuleManifest(args[1], MODULE_MANIFEST_PATH), MODULES).length > 0) {
       // El código del módulo está, pero su migración no se ha aplicado: el panel todavía no puede funcionar.
       const line = tr('modules.accountsPending');
-      result = { ...result, notice: result.notice ? `${result.notice} ${line}` : line };
+      result = { ...result, notice: result.notice ? `${result.notice}\n${line}` : line };
     }
     // UNA sola pregunta abierta por mensaje (2026-10-18, Samuel): si no hay otra (base
     // retenida, sugerencia), la de escribir descripciones. Va en el texto, sin botones
@@ -1999,7 +1999,7 @@ export class AIOrchestrator {
     this.contentNotice = null;
     // El adjunto recortado es informativo: va en el texto, no en la tarjeta de aviso.
     if (!extra) return result;
-    return { ...result, notice: result.notice ? `${result.notice} ${extra}` : extra };
+    return { ...result, notice: result.notice ? `${result.notice}\n${extra}` : extra };
   }
 
   private static async runUserCommand(
@@ -3163,6 +3163,8 @@ export class AIOrchestrator {
     let contractMark = '';
     let contractLeft = 0;
     if (verifyResult.success) {
+      // Las revisiones de abajo pueden tardar minutos sin tocar los pasos: una línea propia en la pantalla.
+      this.emitPhase('polishing');
       const turnChanged = [...finalFiles].filter(([p, c]) => files.get(p) !== c).map(([p]) => p);
       const contract = await Verifier.repairContract(
         finalFiles, files, turnChanged, turnChanged.some((p) => isMigrationPath(p)), signal, designContext, blueprint

@@ -94,7 +94,7 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
     setBusy(true);
     try {
       await platformService.createProjectUser(projectId, {
-        email: email.trim(), password, role, name: name.trim() || undefined, phone: phone.trim() || undefined, fichas, extra,
+        email: email.trim(), password, role, name: (fichas.length > 0 && name.trim()) || undefined, phone: (fichas.length > 0 && phone.trim()) || undefined, fichas, extra,
       });
       toast.success(t('roles.created'));
       setEmail(''); setPassword(''); setName(''); setPhone(''); setExtra({});
@@ -220,8 +220,13 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
           <WyrdSelect className="w-full" value={role} ariaLabel={t('roles.role')}
             options={ready.roles.map((r) => ({ value: r, label: r }))} onChange={changeRole} />
           <input className={inputCls} type="text" placeholder={t('roles.password')} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
-          <input className={inputCls} type="text" placeholder={needs.has('name') ? `${t('roles.name')} *` : t('roles.name')} value={name} onChange={(e) => setName(e.target.value)} />
-          <input className={inputCls} type="tel" placeholder={needs.has('phone') ? `${t('roles.phone')} *` : t('roles.phone')} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          {/* Nombre y teléfono sólo alimentan la ficha ligada al usuario: sin ficha no hacen nada. */}
+          {fichas.length > 0 && (
+            <>
+              <input className={inputCls} type="text" placeholder={needs.has('name') ? `${t('roles.name')} *` : t('roles.name')} value={name} onChange={(e) => setName(e.target.value)} />
+              <input className={inputCls} type="tel" placeholder={needs.has('phone') ? `${t('roles.phone')} *` : t('roles.phone')} value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </>
+          )}
         </div>
         <p className="text-xs text-muted-foreground">{t('roles.passwordNote')}</p>
 

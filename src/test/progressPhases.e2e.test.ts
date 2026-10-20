@@ -32,10 +32,10 @@ describe('Etapas para la tarjeta de progreso', () => {
   });
   afterEach(() => control.restore());
 
-  it('un cambio: entendiendo → frase → plan → revisión', async () => {
+  it('un cambio: entendiendo → frase → plan → revisión → pulido', async () => {
     const { result, phases } = await run('Agrega dos secciones');
     expect(result.outcome).toBe('success');
-    expect(phases.map(([p]) => p)).toEqual(['understanding', 'headline', 'planning', 'checking']);
+    expect(phases.map(([p]) => p)).toEqual(['understanding', 'headline', 'planning', 'checking', 'polishing']);
     expect(phases[1][1]).toBe('Agregando las secciones de demostración…');
   });
 
