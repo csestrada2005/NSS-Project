@@ -19,21 +19,71 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Bloque B CERRADO (2026-10-21, `dc43293`) — ✓ 3.er check de Samuel:** enlace "Acceso" abajo y el panel funcionó.
   Lo que queda de B es la lista de "pendientes de B" de la sección 4 (no bloquea). El texto largo de abajo es
   historia de los dos primeros checks.
-- **Tablas del panel de admin sólo-admin (2026-10-21), ESPERA CHECK** (`rlsPolicyGuard.js`: `evaluateAdminTables`,
+- **PRÓXIMA SESIÓN — Bloque "formularios públicos" (un bloque, dos entregas internas, UN check al final).**
+  Origen: Pilates Brisa (2026-10-21). `ReservaForm.tsx` (en `nebu-referencias/`) hace `const payload = {nombre, email,
+  telefono, clase_type_id, fecha, hora, notas, estado}` y `.insert(payload)` en `reservas`; la tabla sólo tiene
+  `cliente_id` (not null → `clientes`), `clase`, `fecha`, `hora`, `estado`, `notas`. Respuesta real: `PGRST204 Could not
+  find the 'clase_type_id' column of 'reservas'`. El revisor de contrato (`columnContract.js`) sólo lee `.insert({…})`
+  literal, así que NO vio la variable. Además usa de respaldo ids de `@/data/clases` si falla la lectura. El aviso del
+  formulario: "No se pudo enviar tu reserva". Los leads deben llegar a Clientas/Reservas del panel (sólo-admin ya
+  garantizado) y la dueña los califica cambiando `estado` (el visitante no puede: lo fija la base).
+  **Entrega 1 — el revisor (B-1, sin IA):** sigue variables hasta el objeto (`const payload = {…}` → `.insert(payload)`;
+  si no puede —spread de varias fuentes, objeto armado en otra función— "no verificable": aviso en el mensaje final,
+  registrado con archivo, NO bloquea). Revisa insert/upsert/update/delete desde páginas públicas (no `admin/`, no
+  `cliente/`). Insert directo sólo si: una tabla, sin claves obligatorias hacia tablas que anon no puede escribir, sin
+  valores que deba calcular el servidor (estado, created_at, montos); si no → debe ser FUNCIÓN: insert directo =
+  violación → reparación con la receta `nebu-public-form-safe`. update/delete público = siempre violación. Sin
+  respaldos falsos: ids de `@/data/…` donde va un id de la base = violación (detección aproximada; lo que se escape se
+  registra); si la lectura falla, el formulario muestra el error y no deja enviar. **Prueba de arranque:**
+  `ReservaForm.tsx` debe salir "debe ser función" + respaldo de `@/data/clases` marcado. Se engancha en
+  `Verifier.repairContract` (hoy: `findColumnMismatches` + `findMissingPasswordRecovery`).
+  **Entrega 2 — la función y el plan (B-3 mínimo + B-4):** guard sobre funciones ejecutables por anon: `security
+  definer` con `search_path` fijo; sin SQL dinámico (`execute` con texto armado); nunca escribe en `user_roles`,
+  esquema `auth`, permisos ni configuración del sitio (insertar en datos del panel como `clientes` sí); sólo insert
+  (`on conflict … do nothing` + leer el id existente; `do update`/`update`/`delete` = grave); devuelve sólo confirmación
+  (id u "ok"), nunca filas; `grant execute` a anon sólo sobre esa función y tablas destino cerradas a anon; valida
+  dentro (comprobación aproximada de que haya validación). Fallar = grave: se repara y, si no se puede, no se publica.
+  **La receta debe crear una clave única** (p. ej. `email` en `clientes`) para que `on conflict` reutilice la clienta;
+  sin ella se duplican. Planificador: formulario público con varias tablas (o clave obligatoria hacia tabla protegida,
+  o valores del servidor) → la función es un paso propio ANTES de la página, declara `"escribe": ["clientes","reservas"]`,
+  la página la llama con `rpc(...)` y nunca escribe directo (cambio de instrucciones: sólo se mide generando).
+  **Recortado a propósito (a la cola):** B-2 completo (exigir que el `with check` fije `estado`; el caso de una tabla
+  ya funciona y el guard quita lo peligroso), la segunda capa (tablas escritas vs. declaradas, sería aviso) y la
+  calidad de la validación. **Mundos a pre-registrar al empezar:** (a) `ReservaForm.tsx` → violación "debe ser función";
+  (b) formulario de una tabla bien hecho (lista de espera con `email`) → sin aviso; (c) update/delete público →
+  violación; (d) `.insert(construir(datos))` o spread → "no verificable", nunca "bien"; (e) respaldo
+  `clases.map(c => ({id: c.id…}))` → violación; (f) función sin `search_path`/con `execute` armado/con grant a `public`
+  → grave. STOP: página de admin o cliente marcada como pública, o formulario válido marcado como violación. **Check de
+  Samuel:** proyecto NUEVO con el prompt de Pilates Brisa; traer el SQL (archivo, ANTES de Aplicar), la consola
+  filtrada, y probar el formulario publicado (el envío debe quedar en Reservas del panel con `estado` pendiente).
+  Riesgo: la reparación con IA no está garantizada; el check dice si el formulario sale funcional o sólo con aviso.
+  Una sesión limpia (`/clear`) para este bloque.
+- **Tablas del panel de admin sólo-admin (2026-10-21, `5f8cd5a`) — ✓ checado en Pilates Brisa:** Aplicar sin error ni
+  frase de borrado, Seguridad → Revisar sin amenazas, `/admin` por "Acceso" con Clientas y Reservas. El guard no tuvo
+  nada que corregir (la IA ya escribió políticas sólo-admin); su comportamiento vivo sigue respaldado sólo por sus 10
+  pruebas (`server/adminTableGuard.test.js`). Límite sin probar: `.from(variable)` no se detecta. Detalle:
+  (`rlsPolicyGuard.js`: `evaluateAdminTables`,
   `fixAdminTables`, `adminTableWarnings`; cableado tras los otros guards en `AIOrchestrator`). Una tabla que lee SÓLO
   `src/(pages|components)/admin` pierde sus políticas abiertas (SELECT de cualquiera; INSERT de `authenticated`) y gana
   `wyrd_admin_<tabla>` (for all, `has_role(…,'admin')`), sin DROP. Sólo si el módulo de cuentas está instalado; si no,
   aviso. INSERT de anon no se toca (formulario). Tabla compartida con otra página: aviso, no grave, sin cambios.
   Ya cubierto antes: UPDATE/DELETE/ALL de cualquier rol (`client-write-policy`) y lectura abierta con datos personales
-  (`stripPiiPublicRead`). **Check (proyecto NUEVO):** prompt de Pilates Brisa (panel de clientas y reservas, formulario
-  de reserva, panel de clienta). Traer: SQL de "Mostrar SQL" guardado ANTES de Aplicar (archivo), consola filtrada,
-  capturas de "Puliendo…", mensaje final y Seguridad → Revisar. STOP: política abierta sobreviviente en una tabla sólo
-  del panel, el formulario público roto, o `DROP` en el SQL. **Pendiente según el SQL:** causa de `create_clients` →
-  decidir entre duplicados en el lote, comparar contra la base real (lectura de esquema ya existe en
-  `/api/db/:id/schema`) y esquema declarativo (bloque propio; necesita parser/base de prueba que hoy no hay).
-- **Pendiente de checar (no urgente, Samuel los deja para después):** la pantalla de generación con "Revisando…" →
-  "Puliendo…" y el mensaje final en viñetas (`7f8e060`, ya en main); la tarjeta de BD sin ceros y Roles sin
-  Nombre/Teléfono sin ficha salieron ✓.
+  (`stripPiiPublicRead`). **`create_clients`:** NO se reprodujo en Pilates Brisa (tablas `clase_types`, `clientes`,
+  `reservas`, sin repetidas); la causa sigue sin verificar. Si vuelve, guardar el SQL antes de Aplicar y decidir entre
+  duplicados en el lote, comparar contra la base real (lectura de esquema ya existe en `/api/db/:id/schema`;
+  reescribir `create table` como `alter … add column if not exists`, tipos distintos = grave, nunca borrar) y esquema
+  declarativo (bloque propio; necesita parser/base de prueba que hoy no hay).
+- **Mensaje final: viñetas y tarjeta con scroll (pedido de Samuel 2026-10-21, bloque aparte, ya con evidencia):** en
+  Pilates Brisa el mensaje salió en UNA línea con los avisos separados por " - " (el cambio de `7f8e060` no se ve:
+  falta saber si el texto llega sin saltos de línea o si la tarjeta los junta al pintarlos; NO se leyó aún el
+  código, empezar por `src/pages/StudioEngine.tsx` ~l.974 y el componente que pinta el mensaje). Lo pedido: línea
+  "Proyecto generado: …" arriba; luego UN párrafo por aviso, cada uno con viñeta y separado por línea en blanco; la
+  tarjeta con alto máximo igual al de "Mostrar SQL" y scroll por dentro (no crece); barra de desplazamiento BLANCA
+  (contraste). Mundos: 4 avisos → 4 viñetas sin que la tarjeta crezca más que la vista de SQL; un aviso → sin barra ni
+  hueco; STOP si la barra no se ve o el texto queda cortado sin poder llegar al final. Además "Los productos y la
+  historia son de ejemplo" salió en un sitio sin productos (revisar cuándo aplica ese aviso).
+- **Presentación — "Puliendo…" ✓ (éxito en Pilates Brisa, 2026-10-21);** la tarjeta de BD sin ceros y Roles sin
+  Nombre/Teléfono sin ficha salieron ✓. Sigue sin checar sólo el mensaje en viñetas (arriba).
 - **`create_clients` ya existe (nota, sin resolver):** el proyecto se borró y no se pudo ver el SQL. Si vuelve: ANTES
   de pulsar "Aplicar", abrir "Mostrar SQL" y guardar el texto (o copiarlo del historial de versiones antes de que se
   quite). Con eso se decide si falta una revisión previa de "create table" repetido / sin `if not exists`.
@@ -164,7 +214,8 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 3. Checados (✓)
 
-- 2026-10-21: Bloque B (App.tsx armado por Wyrd + módulo de cuentas + rutas del panel + enlace de acceso) · tarjeta de
+- 2026-10-21: tablas del panel de admin sólo-admin (`5f8cd5a`; Pilates Brisa: Aplicar, Seguridad y `/admin` ✓, pero el
+  formulario público salió roto → bloque de formularios) · Bloque B (App.tsx armado por Wyrd + módulo de cuentas + rutas del panel + enlace de acceso) · tarjeta de
   BD sin "0 archivos" · Roles sin Nombre/Teléfono si no hay ficha.
 - 2026-10-20: estilos que se perdían al reabrir (tema reparado al abrir, 15 alias, una vez).
 - 2026-10-19: colores shadcn conectados al tema + moneda escrita + sin sugerencias de base no pedidas + aviso de
@@ -179,8 +230,9 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 4. Siguiente, en orden (Samuel)
 
-1. **B** (cerrado, ✓) → pendientes de B: revisión de seguridad que exija RLS por rol en las tablas
-   de páginas protegidas, rol nuevo por módulo+candado (`roleMigration`), validar rutas en el idioma del sitio →
+1. **B** (cerrado, ✓) → **formularios públicos** (sección 1, próxima sesión) → mensaje en viñetas/tarjeta con scroll
+   → pendientes de B: rol nuevo por módulo+candado (`roleMigration`), validar rutas en el idioma del sitio (la
+   revisión de RLS por rol en tablas del panel quedó hecha el 2026-10-21) →
    **C** (compilar TODO src/ + páginas huérfanas como error) → **F** (almacenamiento en memoria
    SÓLO en vista previa y copias de medición, nunca en el publicado) → **E** (contrato de a un archivo,
    descartando el que llega cortado).
