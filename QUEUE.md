@@ -16,6 +16,16 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 1. AHORA
 
+- **Bloque B CERRADO (2026-10-21, `dc43293`) — ✓ 3.er check de Samuel:** enlace "Acceso" abajo y el panel funcionó.
+  Lo que queda de B es la lista de "pendientes de B" de la sección 4 (no bloquea). El texto largo de abajo es
+  historia de los dos primeros checks.
+- **Pendiente de checar (no urgente, Samuel los deja para después):** la pantalla de generación con "Revisando…" →
+  "Puliendo…" y el mensaje final en viñetas (`7f8e060`, ya en main); la tarjeta de BD sin ceros y Roles sin
+  Nombre/Teléfono sin ficha salieron ✓.
+- **`create_clients` ya existe (nota, sin resolver):** el proyecto se borró y no se pudo ver el SQL. Si vuelve: ANTES
+  de pulsar "Aplicar", abrir "Mostrar SQL" y guardar el texto (o copiarlo del historial de versiones antes de que se
+  quite). Con eso se decide si falta una revisión previa de "create table" repetido / sin `if not exists`.
+
 - **Bloque B, resultado del 2.º check (2026-10-20, `4bb47ee`):** ✓ A (rutas `/ /contacto /nosotros`, sin enlaces
   borrados) · ✓ B: módulo instalado, las dos migraciones se aplicaron en orden sin error, `[Módulos] SQL aplicado`,
   Roles en estado listo (admin y cliente), usuario creado, publicar funcionó. **MUNDO INESPERADO (STOP), diagnosticado
@@ -142,6 +152,8 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 3. Checados (✓)
 
+- 2026-10-21: Bloque B (App.tsx armado por Wyrd + módulo de cuentas + rutas del panel + enlace de acceso) · tarjeta de
+  BD sin "0 archivos" · Roles sin Nombre/Teléfono si no hay ficha.
 - 2026-10-20: estilos que se perdían al reabrir (tema reparado al abrir, 15 alias, una vez).
 - 2026-10-19: colores shadcn conectados al tema + moneda escrita + sin sugerencias de base no pedidas + aviso de
   guardar sólo con cambios + textos de variantes (C1–C6) · D2 páginas medidas (D2-1, D2-3) · avisos que no mienten
@@ -155,7 +167,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 4. Siguiente, en orden (Samuel)
 
-1. **B** (sección 1, esperando check) → pendientes de B: revisión de seguridad que exija RLS por rol en las tablas
+1. **B** (cerrado, ✓) → pendientes de B: revisión de seguridad que exija RLS por rol en las tablas
    de páginas protegidas, rol nuevo por módulo+candado (`roleMigration`), validar rutas en el idioma del sitio →
    **C** (compilar TODO src/ + páginas huérfanas como error) → **F** (almacenamiento en memoria
    SÓLO en vista previa y copias de medición, nunca en el publicado) → **E** (contrato de a un archivo,
