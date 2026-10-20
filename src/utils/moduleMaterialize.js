@@ -7,6 +7,14 @@
  * "armado por Wyrd" (proyecto nuevo): sólo entonces Wyrd es dueño de App.tsx y
  * el candado deja de deducir "cuentas" de palabras sueltas en las migraciones.
  *
+ * Cada módulo tiene DOS estados (2026-10-20, tras el check de Samuel):
+ *  - código instalado (está en el manifiesto), y
+ *  - SQL aplicado (`sql: 'applied'`). Mientras el SQL sea `'pending'` el módulo
+ *    está instalado pero NO existe en la base: el candado no lo cuenta como
+ *    infraestructura existente y el chat avisa que falta aplicar la migración.
+ *    Si el SQL pendiente falta como archivo, Wyrd lo vuelve a poner.
+ * Además guarda `routes`: la ruta que declaró el plan para cada página.
+ *
  *  - Sin manifiesto y sin `init`: no hace nada (proyectos viejos no se tocan).
  *  - `init`: el primer build crea el manifiesto (vacío si no hay nada que instalar).
  *  - Un módulo sólo se instala si su tipo está en `allowed` (el candado).
@@ -37,11 +45,24 @@ export function readModuleManifest(files, manifestPath) {
   }
 }
 
-/** ¿Hay un módulo instalado de este tipo (según el manifiesto)? */
-export function installedKinds(manifest, catalog) {
+/**
+ * Tipos de infraestructura que el manifiesto da por instalados.
+ * Por defecto sólo cuentan los que YA tienen su SQL aplicado (o no traen SQL);
+ * con `includePending` también los que esperan la migración (para cablear rutas).
+ */
+export function installedKinds(manifest, catalog, { includePending = false } = {}) {
   const kinds = new Set();
-  for (const m of catalog) if (manifest?.modules?.[m.id]) kinds.add(m.kind);
+  for (const m of catalog) {
+    const entry = manifest?.modules?.[m.id];
+    if (!entry) continue;
+    if (includePending || entry.sql !== 'pending') kinds.add(m.kind);
+  }
   return kinds;
+}
+
+/** Módulos instalados cuyo SQL todavía no se aplicó. */
+export function pendingModules(manifest, catalog) {
+  return catalog.filter((m) => manifest?.modules?.[m.id]?.sql === 'pending');
 }
 
 const moduleHash = (m) => kitHash([...m.files.map((f) => f.content), ...m.sql.map((s) => s.content)].join('\u0000'));
@@ -76,7 +97,7 @@ export function materializeModules(files, catalog, manifestPath, { allowed, init
       if (!allowed?.has(m.kind)) continue; // nunca por omisión
       for (const f of m.files) { out.set(f.path, f.content); written.push(f.path); }
       for (const s of m.sql) { out.set(s.path, s.content); written.push(s.path); }
-      manifest.modules[m.id] = { version: m.version, hash: moduleHash(m) };
+      manifest.modules[m.id] = { version: m.version, hash: moduleHash(m), ...(m.sql.length > 0 ? { sql: 'pending' } : {}) };
       installed.push(m.id);
       continue;
     }
@@ -85,18 +106,63 @@ export function materializeModules(files, catalog, manifestPath, { allowed, init
     for (const f of m.files) {
       if (out.get(f.path) !== f.content) { out.set(f.path, f.content); (upgrading ? written : restored).push(f.path); }
     }
-    // El SQL ya pudo aplicarse: no se vuelve a crear si falta, sólo se corrige si lo cambiaron.
     for (const s of m.sql) {
       const current = out.get(s.path);
       if (typeof current === 'string' && current !== s.content) { out.set(s.path, s.content); (upgrading ? written : restored).push(s.path); }
-      // Un SQL nuevo (de una versión posterior a la instalada) sí se agrega.
-      if (typeof current !== 'string' && newerThan(s.since, entry.version)) { out.set(s.path, s.content); written.push(s.path); }
+      // Falta el archivo: si su SQL sigue pendiente, o es de una versión posterior a la instalada, se vuelve a poner.
+      if (typeof current !== 'string' && (entry.sql === 'pending' || newerThan(s.since, entry.version))) {
+        out.set(s.path, s.content);
+        written.push(s.path);
+      }
     }
-    if (upgrading) manifest.modules[m.id] = { version: m.version, hash: moduleHash(m) };
+    if (upgrading) {
+      const hasNewSql = m.sql.some((s) => newerThan(s.since, entry.version));
+      manifest.modules[m.id] = { version: m.version, hash: moduleHash(m), ...(m.sql.length > 0 ? { sql: hasNewSql ? 'pending' : entry.sql ?? 'applied' } : {}) };
+    }
   }
 
   const serialized = JSON.stringify(manifest, null, 2) + '\n';
   const manifestChanged = files.get(manifestPath) !== serialized;
   if (manifestChanged) out.set(manifestPath, serialized);
   return { files: out, installed, restored, written, manifestChanged };
+}
+
+/**
+ * Marca como aplicado el SQL de los módulos cuyas migraciones se acaban de aplicar.
+ * @param {string | undefined} manifestText contenido actual del manifiesto
+ * @param {Iterable<string>} appliedPaths rutas de migración aplicadas con éxito
+ * @returns {string | null} manifiesto nuevo, o null si no cambia nada
+ */
+export function markSqlApplied(manifestText, appliedPaths, catalog) {
+  let manifest;
+  try { manifest = JSON.parse(manifestText ?? ''); } catch { return null; }
+  if (!manifest?.modules || typeof manifest.modules !== 'object') return null;
+  const applied = new Set(appliedPaths ?? []);
+  let changed = false;
+  for (const m of catalog) {
+    const entry = manifest.modules[m.id];
+    // El SQL del módulo está aplicado cuando TODAS sus migraciones están en la lista de aplicadas.
+    if (entry?.sql === 'pending' && m.sql.length > 0 && m.sql.every((s) => applied.has(s.path))) {
+      manifest.modules[m.id] = { ...entry, sql: 'applied' };
+      changed = true;
+    }
+  }
+  return changed ? JSON.stringify(manifest, null, 2) + '\n' : null;
+}
+
+/** Rutas que el plan declaró para cada página: { 'src/pages/X.tsx': '/x' }. */
+export function declaredRoutesOf(manifest) {
+  const r = manifest?.routes;
+  return r && typeof r === 'object' ? { ...r } : {};
+}
+
+/** Manifiesto (texto) con las rutas declaradas guardadas; null si no cambia. */
+export function withDeclaredRoutes(manifestText, routes) {
+  let manifest;
+  try { manifest = JSON.parse(manifestText ?? ''); } catch { return null; }
+  if (!manifest?.modules) return null;
+  const sorted = Object.fromEntries(Object.entries(routes ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+  if (JSON.stringify(manifest.routes ?? {}) === JSON.stringify(sorted)) return null;
+  if (Object.keys(sorted).length === 0) delete manifest.routes; else manifest.routes = sorted;
+  return JSON.stringify(manifest, null, 2) + '\n';
 }

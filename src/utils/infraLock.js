@@ -63,6 +63,9 @@ export function quotedIn(quote, text) {
  * mencionara user_roles o has_role: una migración escrita por la IA se
  * autorizaba sola y el siguiente pedido ya daba las cuentas por permitidas.
  * Proyectos viejos (sin manifiesto) siguen con la deducción por palabras.
+ *
+ * Y sólo cuenta lo que ya está EN LA BASE: un módulo con el código instalado pero
+ * su SQL pendiente de aplicar (`sql: 'pending'`) no es infraestructura existente.
  */
 export function existingInfra(files) {
   const have = new Set();

@@ -2,7 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as esbuild from 'esbuild';
 import { MODULES, MODULE_MANIFEST_PATH, MODULES_WITH_SUPABASE, roleMigration, isModulePath } from '../src/services/modules/catalog.js';
-import { materializeModules, readModuleManifest, modulesToInstall } from '../src/utils/moduleMaterialize.js';
+import {
+  materializeModules, readModuleManifest, modulesToInstall, installedKinds, pendingModules, markSqlApplied,
+  declaredRoutesOf, withDeclaredRoutes,
+} from '../src/utils/moduleMaterialize.js';
+import { ddlProposedTelemetry } from '../src/utils/migrationPath.js';
+import { normalizeProposalPaths, migrationFilesToRemove } from '../src/utils/ddlProposalState.js';
 import { existingInfra, allowedInfra } from '../src/utils/infraLock.js';
 import { dropConfigSteps } from '../src/utils/configStepGuard.js';
 import { findDestructiveDDL } from '../src/utils/ddlGuard.js';
@@ -115,9 +120,63 @@ test('el candado: en un proyecto de Wyrd una migración de la IA con user_roles 
   assert.equal(existingInfra(legacy).has('auth'), true);
 });
 
-test('el candado: lo instalado por Wyrd sí cuenta como existente', () => {
+test('instalado ≠ aplicado: con el SQL pendiente el candado NO cuenta las cuentas; al aplicarse, sí', () => {
   const r = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, ALLOW_AUTH);
-  assert.equal(existingInfra(r.files).has('auth'), true);
+  const manifest = readModuleManifest(r.files, MODULE_MANIFEST_PATH);
+  assert.equal(manifest.modules.accounts.sql, 'pending');
+  assert.equal(existingInfra(r.files).has('auth'), false);                       // código sí, base todavía no
+  assert.equal(installedKinds(manifest, MODULES, { includePending: true }).has('auth'), true); // las rutas sí se cablean
+  assert.deepEqual(pendingModules(manifest, MODULES).map((m) => m.id), ['accounts']);
+
+  const next = markSqlApplied(r.files.get(MODULE_MANIFEST_PATH), [accounts.sql[0].path], MODULES);
+  const applied = new Map(r.files).set(MODULE_MANIFEST_PATH, next);
+  assert.equal(readModuleManifest(applied, MODULE_MANIFEST_PATH).modules.accounts.sql, 'applied');
+  assert.equal(existingInfra(applied).has('auth'), true);
+  assert.deepEqual(pendingModules(readModuleManifest(applied, MODULE_MANIFEST_PATH), MODULES), []);
+  // Aplicar otra migración cualquiera no cambia nada.
+  assert.equal(markSqlApplied(r.files.get(MODULE_MANIFEST_PATH), ['supabase/migrations/20261019170351_create_clients.sql'], MODULES), null);
+});
+
+test('SQL pendiente que falta como archivo: Wyrd lo vuelve a poner; ya aplicado, no', () => {
+  const r = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, ALLOW_AUTH);
+  const gone = new Map(r.files); gone.delete(accounts.sql[0].path);
+  const back = materializeModules(gone, MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(), init: false });
+  assert.deepEqual(back.written, [accounts.sql[0].path]);
+  assert.equal(back.files.get(accounts.sql[0].path), accounts.sql[0].content);
+
+  const done = new Map(gone).set(MODULE_MANIFEST_PATH, markSqlApplied(r.files.get(MODULE_MANIFEST_PATH), [accounts.sql[0].path], MODULES));
+  const stay = materializeModules(done, MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(), init: false });
+  assert.deepEqual([stay.written, stay.restored, stay.manifestChanged], [[], [], false]);
+  assert.equal(stay.files.has(accounts.sql[0].path), false);
+});
+
+test('rutas declaradas por el plan: se guardan en el manifiesto sin tocar los módulos y sobreviven a materializar', () => {
+  const r = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, ALLOW_AUTH);
+  const text = withDeclaredRoutes(r.files.get(MODULE_MANIFEST_PATH), { 'src/pages/NosotrosPage.tsx': '/nosotros' });
+  const files = new Map(r.files).set(MODULE_MANIFEST_PATH, text);
+  assert.deepEqual(declaredRoutesOf(readModuleManifest(files, MODULE_MANIFEST_PATH)), { 'src/pages/NosotrosPage.tsx': '/nosotros' });
+  assert.equal(readModuleManifest(files, MODULE_MANIFEST_PATH).modules.accounts.sql, 'pending');
+  assert.equal(materializeModules(files, MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(), init: false }).manifestChanged, false);
+  assert.equal(withDeclaredRoutes(text, { 'src/pages/NosotrosPage.tsx': '/nosotros' }), null);   // sin cambios → null
+  assert.equal(readModuleManifest(new Map([[MODULE_MANIFEST_PATH, withDeclaredRoutes(text, {})]]), MODULE_MANIFEST_PATH).routes, undefined);
+});
+
+test('check de B: la propuesta se ordena por nombre, así la migración del módulo va ANTES que la de la IA', () => {
+  const ai = 'supabase/migrations/20261019170351_create_clients.sql';
+  const mark = ddlProposedTelemetry([ai, accounts.sql[0].path]);        // orden de escritura: primero la de la IA
+  assert.equal(mark, ` [DDL_PROPOSED:${accounts.sql[0].path},${ai}]`);
+  assert.deepEqual(normalizeProposalPaths(mark.match(/DDL_PROPOSED:(.*)\]/)[1].split(',')), [accounts.sql[0].path, ai]);
+});
+
+test('check de B: un fallo no borra lo que no falló, y NUNCA el SQL de un módulo', () => {
+  const ai = 'supabase/migrations/20261019170351_create_clients.sql';
+  const later = 'supabase/migrations/20261019170352_create_citas.sql';
+  const mod = accounts.sql[0].path;
+  const failedAi = { outcome: 'failed', paths: [mod, ai, later], appliedPaths: [mod], reason: 'error: syntax error' };
+  assert.deepEqual(migrationFilesToRemove(failedAi), [ai]);                                  // sólo la que falló; la siguiente queda pendiente
+  // Aunque falle la del propio módulo: el SQL del módulo no sale.
+  assert.deepEqual(migrationFilesToRemove({ outcome: 'failed', paths: [mod, ai], appliedPaths: [], reason: 'error: x' }), []);
+  assert.deepEqual(migrationFilesToRemove({ outcome: 'dismissed', paths: [mod, ai] }), [ai]);
 });
 
 test('la IA no puede planear escribir archivos de módulo ni su SQL ni el manifiesto', () => {

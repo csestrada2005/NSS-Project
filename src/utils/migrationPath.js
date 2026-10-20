@@ -359,5 +359,8 @@ export function ddlProposedTelemetry(paths) {
     if (isMigrationPath(path) && !found.includes(path)) found.push(path);
   }
   if (found.length === 0) return '';
+  // Siempre por nombre (su sello de fecha): así se aplican en orden y la migración de un módulo
+  // (sello de 2000) va ANTES de las de la IA que usan sus funciones (2026-10-20, check de B).
+  found.sort();
   return ` [DDL_PROPOSED:${found.join(',')}]`;
 }

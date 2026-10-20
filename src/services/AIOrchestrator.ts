@@ -9,8 +9,11 @@ import { buildPatternRulesNote } from './patterns/planRules';
 import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalog.js';
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
 import { MODULES, MODULE_MANIFEST_PATH } from './modules/catalog.js';
-import { materializeModules, modulesToInstall, readModuleManifest, installedKinds } from '../utils/moduleMaterialize.js';
-import { assembleApp, repairLinks, pageTitle } from '../utils/appAssembler.js';
+import {
+  materializeModules, modulesToInstall, readModuleManifest, installedKinds, pendingModules,
+  markSqlApplied, declaredRoutesOf, withDeclaredRoutes,
+} from '../utils/moduleMaterialize.js';
+import { assembleApp, repairLinks, pageTitle, pageRouteFor } from '../utils/appAssembler.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
@@ -1144,6 +1147,27 @@ export class AIOrchestrator {
   private static accountsInstalledNow = false;
   /** 2026-10-20: páginas que no entraron al sitio (fallaron o no se pueden cargar): archivos de src/pages. */
   private static pageFailures: string[] = [];
+  /** 2026-10-20: la ruta que el plan declaró para cada página de este pedido. */
+  private static plannedRoutes: Record<string, string> = {};
+  /** 2026-10-20: archivos que escribió Wyrd en este pedido (no son "reparaciones fuera del plan"). */
+  private static wyrdWrittenPaths: Set<string> = new Set();
+
+  /**
+   * Tras aplicar migraciones con éxito: los módulos cuyo SQL acaba de aplicarse pasan a "aplicado" en el
+   * manifiesto (así el candado ya cuenta sus cuentas como existentes). Nunca lanza: marcar es secundario.
+   */
+  static markModulesApplied(currentManifest: string | undefined, appliedPaths: string[]): boolean {
+    try {
+      const next = markSqlApplied(currentManifest, appliedPaths, MODULES);
+      if (!next) return false;
+      this.notifyFileUpdate(MODULE_MANIFEST_PATH, next);
+      console.log('[Módulos] SQL aplicado: el manifiesto lo registra');
+      return true;
+    } catch (e) {
+      console.warn('[Módulos] no se pudo registrar el SQL aplicado:', e);
+      return false;
+    }
+  }
 
   /**
    * Módulos de infraestructura (2026-10-20). Wyrd instala el módulo si el candado
@@ -1161,8 +1185,8 @@ export class AIOrchestrator {
     const manifest = readModuleManifest(r.files, MODULE_MANIFEST_PATH);
     if (!manifest) return modified;
     const out = new Map(modified);
-    for (const p of [...r.written, ...r.restored]) out.set(p, r.files.get(p)!);
-    if (r.manifestChanged) out.set(MODULE_MANIFEST_PATH, r.files.get(MODULE_MANIFEST_PATH)!);
+    for (const p of [...r.written, ...r.restored]) { out.set(p, r.files.get(p)!); this.wyrdWrittenPaths.add(p); }
+    if (r.manifestChanged) { out.set(MODULE_MANIFEST_PATH, r.files.get(MODULE_MANIFEST_PATH)!); this.wyrdWrittenPaths.add(MODULE_MANIFEST_PATH); }
     if (r.installed.length > 0) {
       console.log('[Módulos] instalados (sin IA): ' + r.installed.join(', '));
       if (r.installed.includes('accounts')) this.accountsInstalledNow = true;
@@ -1191,24 +1215,37 @@ export class AIOrchestrator {
     const merged = new Map([...original, ...modified]);
     const manifest = readModuleManifest(merged, MODULE_MANIFEST_PATH);
     if (!manifest) return modified;
-    const accounts = installedKinds(manifest, MODULES).has('auth');
-    const { code, routes, skipped } = assembleApp(merged, { accounts });
+    // Con el código del módulo instalado ya hay rutas y guardias, aunque su SQL siga pendiente de aplicar.
+    const accounts = installedKinds(manifest, MODULES, { includePending: true }).has('auth');
+    // La ruta de cada página es la que declaró el plan (guardada en el manifiesto); sin ella, la del nombre del archivo.
+    const declaredAll = { ...declaredRoutesOf(manifest), ...this.plannedRoutes };
+    const { code, routes, skipped } = assembleApp(merged, { accounts, routes: declaredAll });
     const out = new Map(modified);
     if (modified.has('src/App.tsx') && modified.get('src/App.tsx') !== original.get('src/App.tsx') && modified.get('src/App.tsx') !== code) {
       console.warn('[App] la IA escribió src/App.tsx: descartado (lo arma Wyrd desde las páginas)');
     }
     out.set('src/App.tsx', code);
+    this.wyrdWrittenPaths.add('src/App.tsx');
     console.log(`[App] armado sin IA: ${routes.length} rutas (${routes.map((r) => r.route).join(' ')})`);
     for (const s of skipped) console.warn(`[App] página fuera del sitio: ${s.file} (${s.reason})`);
-    merged.set('src/App.tsx', code);
-    const links = repairLinks(merged, routes);
-    for (const [p, content] of links.files) out.set(p, content);
-    if (links.removed.length > 0) console.log('[App] enlaces del menú/pie a rutas que no existen, quitados (sin IA): ' + links.removed.join(', '));
-    if (links.fixed.length > 0) console.log('[App] enlaces corregidos a la ruta real (sin IA): ' + links.fixed.join(', '));
-    // Una página con archivo pero sin `export default` no entra al sitio: se pregunta como si hubiera fallado.
+    // Una página con archivo pero sin `export default` no entra al sitio: cuenta como fallida.
     for (const s of skipped) {
       if (s.reason === 'sin-export-default' && /^src\/pages\/[^/]+\.tsx$/.test(s.file) && !this.pageFailures.includes(s.file)) this.pageFailures.push(s.file);
     }
+    // Guardar en el manifiesto las rutas de las páginas que existen (las de páginas caídas no se guardan).
+    const live: Record<string, string> = {};
+    for (const r of routes) if (/^src\/pages\/[^/]+\.tsx$/.test(r.file) && r.file !== 'src/pages/Index.tsx') live[r.file] = r.route;
+    const manifestNow = out.get(MODULE_MANIFEST_PATH) ?? merged.get(MODULE_MANIFEST_PATH);
+    const withRoutes = withDeclaredRoutes(manifestNow, live);
+    if (withRoutes) { out.set(MODULE_MANIFEST_PATH, withRoutes); this.wyrdWrittenPaths.add(MODULE_MANIFEST_PATH); }
+    // Enlaces del menú y del pie: SÓLO se quitan los de páginas que fallaron; el resto se conecta o se reporta, nunca se borra.
+    merged.set('src/App.tsx', code);
+    const failedRoutes = this.pageFailures.map((f) => pageRouteFor(f, declaredAll));
+    const links = repairLinks(merged, routes, failedRoutes);
+    for (const [p, content] of links.files) { out.set(p, content); this.wyrdWrittenPaths.add(p); }
+    if (links.removed.length > 0) console.log('[App] enlaces a páginas que fallaron, quitados (sin IA): ' + links.removed.join(', '));
+    if (links.fixed.length > 0) console.log('[App] enlaces conectados con su ruta real (sin IA): ' + links.fixed.join(', '));
+    for (const u of links.unresolved) console.warn(`[lint] ${u.file.split('/').pop()} apunta a ${u.target} y no existe esa ruta (se deja como está)`);
     return out;
   }
 
@@ -1813,6 +1850,8 @@ export class AIOrchestrator {
     this.paletteMapped = new Set();
     this.accountsInstalledNow = false;
     this.pageFailures = [];
+    this.plannedRoutes = {};
+    this.wyrdWrittenPaths = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
     const open = this.openQuestions;
@@ -1853,6 +1892,11 @@ export class AIOrchestrator {
     // Cuentas instaladas por Wyrd: cómo se entra al panel (la base se crea aparte; el primer admin sale de la pestaña Roles).
     if (this.accountsInstalledNow && result.outcome !== 'failed' && result.outcome !== 'cancelled') {
       const line = tr('modules.accountsReady');
+      result = { ...result, notice: result.notice ? `${result.notice} ${line}` : line };
+    } else if (result.outcome !== 'failed' && result.outcome !== 'cancelled'
+      && pendingModules(readModuleManifest(args[1], MODULE_MANIFEST_PATH), MODULES).length > 0) {
+      // El código del módulo está, pero su migración no se ha aplicado: el panel todavía no puede funcionar.
+      const line = tr('modules.accountsPending');
       result = { ...result, notice: result.notice ? `${result.notice} ${line}` : line };
     }
     // UNA sola pregunta abierta por mensaje (2026-10-18, Samuel): si no hay otra (base
@@ -2794,6 +2838,10 @@ export class AIOrchestrator {
     // por los ~6 min de construcción). Se espera antes de desplegar funciones.
     // Nunca lanza: un fallo se dice en el chat y deja el proyecto sin base.
     // El módulo de cuentas trae su propia migración: si se va a instalar, también hace falta la base.
+    // La ruta que el plan declaró para cada página nueva (Wyrd arma App.tsx con ella).
+    this.plannedRoutes = Object.fromEntries(
+      steps.filter((s) => s.route && /^src\/pages\/[^/]+\.tsx$/.test(s.file_path)).map((s) => [s.file_path, s.route as string]),
+    );
     const moduleNeedsDb = modulesToInstall(files, MODULES, MODULE_MANIFEST_PATH, { allowed: infraVerdict.allowed, init: isInitialBuild })
       .some((m) => m.sql.length > 0);
     const databaseJob = projectId && (planNeedsDatabase(steps) || moduleNeedsDb) && !holdDatabase
@@ -3095,7 +3143,8 @@ export class AIOrchestrator {
       // package.json escrito por la auditoría de dependencias NO es una
       // reparación fuera del plan: es la declaración de un import nuevo. Sale de
       // `extras` para que no herede el mensaje equivocado.
-      const extras = userFacingPaths(diffPaths.filter(p => !planPaths.has(p) && p !== auditedPath && !this.paletteMapped.has(p)));
+      // Lo que escribió Wyrd (módulos, manifiesto, App.tsx armado, enlaces) tampoco es una reparación (2026-10-20).
+      const extras = userFacingPaths(diffPaths.filter(p => !planPaths.has(p) && p !== auditedPath && !this.paletteMapped.has(p) && !this.wyrdWrittenPaths.has(p)));
 
       // ----------------------------------------------------------------
       // PIEZA 3 — fallo parcial honesto. Algún step murió por sobrecarga
@@ -4124,7 +4173,7 @@ export class AIOrchestrator {
         }
         this.lastModifiedFiles = diffPaths;
 
-        const otherPaths = userFacingPaths(diffPaths.filter(p => p !== target.path && !this.paletteMapped.has(p)));
+        const otherPaths = userFacingPaths(diffPaths.filter(p => p !== target.path && !this.paletteMapped.has(p) && !this.wyrdWrittenPaths.has(p)));
         // G-6 — el simple lane tampoco toca .sql (isSimpleEditIntent excluye
         // database_change), mismo trato que el fast lane: sólo Comprobación 1.
         const clientSecretMark = clientSecretTelemetry(

@@ -98,7 +98,7 @@
  * ddlProposalState.d.ts.
  */
 
-import { isMigrationPath, ddlProposedTelemetry } from './migrationPath.js';
+import { isMigrationPath, ddlProposedTelemetry, WYRD_MIGRATION } from './migrationPath.js';
 
 // --- Estados de una propuesta -------------------------------------------------
 
@@ -416,8 +416,12 @@ function executionReach(reason) {
  * `supabase/migrations` entera la correría.)
  *
  *   dismissed                  → todos los de la propuesta (nunca llegaron a la base).
- *   failed, la base la rechazó → el que falló y los que ni se intentaron; los ya
- *   o nunca se ejecutó            aplicados del lote se QUEDAN (son historia real).
+ *   failed, la base la rechazó → SÓLO el que falló (2026-10-20, Samuel: un fallo no borra lo
+ *   o nunca se ejecutó            que no falló). Los ya aplicados son historia real y los que ni
+ *                                 se intentaron se QUEDAN pendientes.
+ *
+ * Nunca se quita una migración de Wyrd (`<sello>_wyrd_*.sql`: el SQL de un módulo o un rol
+ * nuevo), en ningún veredicto: sin ella el módulo quedaría instalado sin su base.
  *   unverified                 → ninguno: pudo haber corrido, y el archivo es la
  *                                única pista de qué cambió en la base.
  *   applied / skipped          → ninguno (historia real / sigue pendiente de base).
@@ -429,12 +433,15 @@ function executionReach(reason) {
  */
 export function migrationFilesToRemove(result) {
   const paths = normalizeProposalPaths(result?.paths);
-  if (result?.outcome === OUTCOME_DISMISSED) return paths;
+  const removable = (p) => !WYRD_MIGRATION.test(p);
+  if (result?.outcome === OUTCOME_DISMISSED) return paths.filter(removable);
   if (result?.outcome !== OUTCOME_FAILED) return [];
   const reach = executionReach(result?.reason);
   if (reach !== 'rejected' && reach !== 'never_ran') return [];
   const applied = normalizeProposalPaths(result?.appliedPaths);
-  return paths.filter((p) => !applied.includes(p));
+  // El lote se aplica en orden y se detiene en la primera que falla: esa es la primera sin aplicar.
+  const failed = paths.find((p) => !applied.includes(p));
+  return failed && removable(failed) ? [failed] : [];
 }
 
 /**

@@ -629,10 +629,10 @@ test('un mensaje del USUARIO con la marca de descarte no descarta nada', async (
 test('migrationFilesToRemove: qué sale del proyecto según el veredicto', async () => {
   const { migrationFilesToRemove, OUTCOME_DISMISSED } = await import('../src/utils/ddlProposalState.js');
   assert.deepEqual(migrationFilesToRemove({ outcome: OUTCOME_DISMISSED, paths: [A, B] }), [A, B]);
-  // Lote que la base cortó en B: A ya se aplicó (se queda), B falló y C ni se intentó.
+  // Lote que la base cortó en B: A ya se aplicó (se queda), B falló (sale) y C ni se intentó (se queda pendiente).
   assert.deepEqual(
     migrationFilesToRemove({ outcome: OUTCOME_FAILED, paths: [A, B, C], appliedPaths: [A], reason: 'error: syntax error' }),
-    [B, C],
+    [B],
   );
   assert.deepEqual(migrationFilesToRemove({ outcome: OUTCOME_FAILED, paths: [A], reason: 'schema_before: fetch failed' }), [A]);
   // Pudo haber corrido: el archivo es la única pista → se queda.

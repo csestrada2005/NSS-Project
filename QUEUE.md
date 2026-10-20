@@ -16,7 +16,30 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 1. AHORA
 
-- **Bloque B — App.tsx lo arma Wyrd + módulo de cuentas (2026-10-20), ESPERA CHECK.** Un solo PR, sólo proyectos
+- **Bloque B, 2.º check — arreglos del primer check (2026-10-20), ESPERA CHECK.** El 1.er check (`2d6d9fa`) encontró
+  4 fallos, todos míos: (1) A: la IA llamó los archivos `NosotrosPage.tsx`/`ContactoPage.tsx` → rutas
+  `/nosotros-page` y el reparador BORRÓ los enlaces `/nosotros` y `/contacto` del menú; (2) B: la migración de la IA se
+  aplicó antes que la del módulo (`has_role(uuid, unknown) does not exist`); (3) B: el fallo borró también la migración
+  del módulo, que ni se había intentado, y el manifiesto seguía diciendo "instalado"; (4) B: "Reparé además un error
+  preexistente en…" listaba archivos que escribió Wyrd. Arreglos: la RUTA sale del plan (campo `route` en los pasos
+  que crean páginas, guardado en `manifest.routes`); respaldo = nombre del archivo SIN el sufijo `Page`; enlaces del
+  menú/pie: sólo se quitan los de páginas que Wyrd registró como FALLIDAS; uno que no coincide con ninguna ruta, sin
+  página fallida, NUNCA se borra (se conecta si una sola ruta coincide, si no `[lint] … apunta a /x y no existe esa
+  ruta` y se deja); la propuesta de migraciones se ordena por nombre (la del módulo, sello de 2000, va primera); un
+  fallo al aplicar quita SÓLO la que falló y deja pendientes las que no se intentaron (cambia la decisión del
+  2026-09-30); NUNCA se quita una migración `<sello>_wyrd_*.sql`; el manifiesto distingue **instalado** de
+  **aplicado** (`sql: 'pending'|'applied'`; el botón Aplicar lo marca; con `pending` el candado NO cuenta las cuentas
+  como existentes, el chat avisa, y si el archivo SQL falta se vuelve a poner); aviso falso quitado.
+  **Mundos para repetir (proyectos NUEVOS):** A) mismo prompt: consola con rutas SIN `-page` (o las declaradas por el
+  plan), el menú conserva Nosotros y Contacto, ningún `enlaces … quitados`. B) mismo prompt: la propuesta lista
+  PRIMERO `20000101000000_wyrd_accounts.sql`; Aplicar corre las dos sin error; sin "Reparé además un error
+  preexistente…"; consola `[Módulos] SQL aplicado`; luego Roles (listo, admin y cliente), crear admin, publicar y
+  los mundos publicados del primer check (`/admin`, recargar, `?next=`, `insert` en `user_roles` rechazado).
+  Si una migración de la IA falla de verdad: sólo ella sale, el módulo queda aplicado y no desaparece nada más.
+  **Límite conocido:** si el SQL del módulo existe, está pendiente y su aplicación falló, hoy no hay botón para
+  reintentarlo (el archivo se queda; hay que pedir la migración otra vez). Las migraciones de la IA que no se
+  intentaron quedan como archivos sin propuesta.
+- **Bloque B — App.tsx lo arma Wyrd + módulo de cuentas (2026-10-20, `2d6d9fa`).** Un solo PR, sólo proyectos
   NUEVOS (los que tienen `src/modules/manifest.json`; el primer build lo crea siempre). Qué hace:
   · **Módulos de infraestructura** = categoría nueva, separada de los kits (la regla "kits sin base de datos" queda
     intacta). Catálogo `src/services/modules/`, instalador `src/utils/moduleMaterialize.js`. Un módulo sólo se instala

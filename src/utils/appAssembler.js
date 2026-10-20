@@ -31,6 +31,25 @@ export function routeSegment(base) {
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
+const VALID_ROUTE = /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Ruta de respaldo por el nombre del archivo, sin el sufijo "Page" que la IA suele añadir (NosotrosPage → nosotros). */
+function derivedSegment(base) {
+  return routeSegment(String(base).replace(/Page$/, '') || base);
+}
+
+/**
+ * Ruta de una página: la que declaró el plan (si es válida: una sola palabra o varias con guiones, en minúsculas);
+ * si no, la que sale del nombre del archivo.
+ * @param {string} file  src/pages/X.tsx
+ * @param {Record<string,string>} [declared]
+ */
+export function pageRouteFor(file, declared) {
+  const d = declared?.[file];
+  if (typeof d === 'string' && VALID_ROUTE.test(d)) return d;
+  return '/' + derivedSegment(String(file).replace(/^.*\//, '').replace(/\.tsx$/, ''));
+}
+
 /** Nombre legible para los avisos ("SobreNosotros" → "Sobre Nosotros"). */
 export function pageTitle(file) {
   const base = String(file).replace(/^.*\//, '').replace(/\.tsx?$/, '');
@@ -41,10 +60,11 @@ const ident = (base) => base.replace(/[^A-Za-z0-9]/g, '') || 'Page';
 
 /**
  * @param {Map<string,string>} files  estado final del proyecto
- * @param {{ accounts: boolean }} opts  `accounts`: el módulo de cuentas está instalado
+ * @param {{ accounts: boolean, routes?: Record<string,string> }} opts
+ *   `accounts`: el módulo de cuentas está instalado; `routes`: la ruta que declaró el plan para cada página
  * @returns {{ code: string, routes: {route:string,file:string}[], skipped: {file:string, reason:string}[] }}
  */
-export function assembleApp(files, { accounts }) {
+export function assembleApp(files, { accounts, routes: declared }) {
   const skipped = [];
   const hasFile = (p) => typeof files.get(p) === 'string';
   const goodPage = (p) => {
@@ -63,7 +83,9 @@ export function assembleApp(files, { accounts }) {
   for (const p of [...files.keys()].sort()) {
     const m = PAGE.exec(p);
     if (!m || m[1] === 'Index' || m[1] === 'NotFound' || !goodPage(p)) continue;
-    const seg = routeSegment(m[1]);
+    // La ruta que declaró el plan manda; si no vale o ya está tomada, la del nombre del archivo.
+    let seg = pageRouteFor(p, declared).slice(1);
+    if (declared?.[p] && taken.has(seg)) seg = derivedSegment(m[1]);
     if (!seg || taken.has(seg)) { skipped.push({ file: p, reason: 'ruta-repetida' }); continue; }
     taken.add(seg);
     pages.push({ file: p, route: '/' + seg, name: 'Page' + ident(m[1]) });
@@ -179,6 +201,8 @@ function internalPath(target) {
 }
 
 const compact = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Misma ruta con otra grafía: sin guiones ni mayúsculas ni el sufijo "page" ("/nosotros" ↔ "/nosotros-page"). */
+const sameRoute = (s) => compact(s).replace(/page$/, '');
 
 /**
  * Enlaces del menú/pie que van a una ruta que el sitio no tiene. Nunca toca
@@ -189,7 +213,12 @@ const compact = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
  */
 export function findBrokenLinks(files, routes) {
   const known = new Set(routes.map((r) => r.route));
-  const byCompact = new Map(routes.map((r) => [compact(r.route), r.route]));
+  // Sólo vale si UNA ruta coincide: con dos candidatas no se adivina.
+  const byCompact = new Map();
+  for (const r of routes) {
+    const key = sameRoute(r.route);
+    byCompact.set(key, byCompact.has(key) ? null : r.route);
+  }
   const broken = [];
   for (const file of LINK_FILES) {
     const src = files.get(file);
@@ -203,7 +232,7 @@ export function findBrokenLinks(files, routes) {
         if (seen.has(target)) continue;
         seen.add(target);
         // "/aboutus" ↔ "/about-us": misma ruta con otra grafía → se corrige en vez de quitar.
-        broken.push({ file, target, path, fix: byCompact.get(compact(path)) ?? null });
+        broken.push({ file, target, path, fix: byCompact.get(sameRoute(path)) ?? null });
       }
     }
   }
@@ -213,18 +242,25 @@ export function findBrokenLinks(files, routes) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Quita (o corrige) los enlaces rotos del menú y del pie. Devuelve sólo los
- * archivos que cambian.
- * @returns {{ files: Map<string,string>, removed: string[], fixed: string[] }}
+ * Arregla los enlaces rotos del menú y del pie. Devuelve sólo los archivos que cambian.
+ *  - Quitar: SÓLO los que apuntan a una página que Wyrd registró como fallida (`failedRoutes`).
+ *  - Un enlace a una ruta que no existe, sin página fallida detrás, NUNCA se borra: si una sola
+ *    ruta real coincide ("/nosotros" ↔ "/nosotros-page") se conecta con ella; si no, se reporta
+ *    en `unresolved` y se queda como está. Borrar navegación que funcionaba es peor.
+ * @param {string[]} [failedRoutes] rutas de las páginas que fallaron, p. ej. ['/guias']
+ * @returns {{ files: Map<string,string>, removed: string[], fixed: string[], unresolved: { file: string, target: string }[] }}
  */
-export function repairLinks(files, routes) {
+export function repairLinks(files, routes, failedRoutes = []) {
   const out = new Map();
   const removed = [];
   const fixed = [];
+  const unresolved = [];
+  const isFailed = (path) => failedRoutes.some((r) => path === r || path.startsWith(r + '/'));
   for (const b of findBrokenLinks(files, routes)) {
     let src = out.get(b.file) ?? files.get(b.file);
     const lit = escapeRe(b.target);
-    if (b.fix) {
+    if (!isFailed(b.path) && !b.fix) { unresolved.push({ file: b.file, target: b.target }); continue; }
+    if (!isFailed(b.path) && b.fix) {
       const next = src.replace(new RegExp(`((?:to|href|path|url|link)\\s*[=:]\\s*\\{?\\s*["'])${lit}(["'])`, 'g'), `$1${b.fix}$2`);
       if (next !== src) { out.set(b.file, next); fixed.push(`${b.target} → ${b.fix}`); }
       continue;
@@ -239,5 +275,5 @@ export function repairLinks(files, routes) {
     next = next.replace(new RegExp(`\\{[^{}]*?\\b(?:to|href|path|url|link)\\s*:\\s*${quoted}[^{}]*\\}\\s*,?\\s*`, 'g'), '');
     if (next !== src) { out.set(b.file, next); removed.push(b.target); }
   }
-  return { files: out, removed, fixed };
+  return { files: out, removed, fixed, unresolved };
 }

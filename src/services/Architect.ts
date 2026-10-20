@@ -25,6 +25,12 @@ export interface BuildStep {
    * Implementer lee `description`, que sigue en inglés.
    */
   summary?: string;
+  /**
+   * Sólo en pasos que crean una página de src/pages/ (2026-10-20): la ruta pública
+   * donde vive ("/nosotros"). Wyrd arma src/App.tsx con ella; el menú y el pie
+   * enlazan a esa misma ruta.
+   */
+  route?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -127,7 +133,8 @@ export class Architect {
 
 WYRD-ASSEMBLED ROUTING — MANDATORY (overrides every rule above about editing src/App.tsx):
 - src/App.tsx is written by Wyrd from the page files. NEVER plan a step for src/App.tsx, and never describe routing work in another step.
-- A page file is served at the kebab-case of its file name, without accents: src/pages/SobreNosotros.tsx is /sobre-nosotros, src/pages/Servicios.tsx is /servicios. src/pages/Index.tsx is /. Name page files in the language of the site. Header and Footer links MUST use exactly that route, and may only point to pages this plan creates or that already exist.
+- EVERY step that creates a page file directly under src/pages/ (not Index, not NotFound, not the admin/ or cliente/ folders) MUST carry a "route" field: the public URL of that page, lowercase, one segment, words separated by hyphens, no accents, in the language of the site (for example {"file_path": "src/pages/Nosotros.tsx", "route": "/nosotros"}). src/pages/Index.tsx is always "/". Do not add "Page" to file names or routes.
+- Header and Footer links MUST use exactly the "route" values declared in this plan (or the routes of pages that already exist), and may only point to pages this plan creates or that already exist.
 - Every page file ends with "export default <PageName>;" (Wyrd loads pages lazily).
 - Accounts, login and roles are installed by Wyrd (src/modules/accounts/*, /login, /reset-password, the user_roles table and has_role()). NEVER plan steps that create them, and never create files under src/modules/ or src/contexts/AuthContext.tsx. When the site has an admin panel, its pages go in src/pages/admin/<Name>.tsx and the client panel pages in src/pages/cliente/<Name>.tsx — Wyrd mounts them under the right role guard.`
       : '';
@@ -342,6 +349,9 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
               : [],
             ...(typeof s.summary === 'string' && s.summary.trim() !== ''
               ? { summary: s.summary.trim() }
+              : {}),
+            ...(typeof s.route === 'string' && /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s.route.trim())
+              ? { route: s.route.trim() }
               : {}),
           };
         });

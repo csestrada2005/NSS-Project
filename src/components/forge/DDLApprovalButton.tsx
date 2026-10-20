@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { MigrationRunner } from '@/services/MigrationRunner';
 import { AIOrchestrator } from '@/services/AIOrchestrator';
+import { MODULE_MANIFEST_PATH } from '@/services/modules/catalog.js';
 import { destructiveTargets, findDestructiveDDL } from '@/utils/ddlGuard.js';
 import {
   APPLIED,
@@ -330,6 +331,17 @@ export function DDLApprovalButton({
     }
 
     if (outcome === OUTCOME_APPLIED && !reason) reason = undefined;
+
+    // Si entre lo aplicado está el SQL de un módulo de Wyrd (cuentas), el manifiesto pasa de
+    // "pendiente" a "aplicado" (2026-10-20). Aunque el lote se haya cortado más adelante.
+    if (appliedPaths.length > 0) {
+      try {
+        const manifest = await MigrationRunner.readMigrationSql(projectId, MODULE_MANIFEST_PATH);
+        AIOrchestrator.markModulesApplied(manifest.sql, appliedPaths);
+      } catch (e) {
+        console.warn('[DDLApprovalButton] no se pudo registrar el módulo como aplicado:', e);
+      }
+    }
 
     const content = buildOutcomeMessage({
       outcome,

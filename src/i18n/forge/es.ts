@@ -974,6 +974,7 @@ export const es: Record<ForgeKey, string> = {
   'pages.retryAction': 'Sí, intenta otra vez generar las páginas que fallaron',
   'pages.retryShort': 'las páginas que fallaron',
   'pages.retryRequest': 'Genera de nuevo {names}. Agrega también su enlace en el menú y en el pie de página.',
+  'modules.accountsPending': 'Ojo: el módulo de cuentas está instalado, pero su migración todavía no se aplicó a tu base de datos, así que el panel aún no puede funcionar. Aplícala para poder entrar.',
   'modules.accountsReady': 'Tu panel está listo. Para entrar: aplica la migración de cuentas que te propongo y luego crea tu usuario administrador en Ajustes → Base de datos → Roles.',
   'products.offerShort': 'las descripciones',
   'chat.whichQuestion': '¿A cuál? {list}. Puedes decirme «las dos» o «ninguna».',

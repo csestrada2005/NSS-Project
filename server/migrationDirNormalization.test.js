@@ -341,7 +341,8 @@ test('el aviso de la auditoría de dependencias no se mezcla con el de reparaci�
   assert.match(
     source,
     // 2026-10-19: envuelto en userFacingPaths y sin los archivos de colores mapeados (tampoco son "reparación").
-    /const extras = userFacingPaths\(diffPaths\.filter\(p => !planPaths\.has\(p\) && p !== auditedPath && !this\.paletteMapped\.has\(p\)\)\)/,
+    // 2026-10-20: ni lo que escribió Wyrd (módulos, manifiesto, App.tsx armado, enlaces).
+    /const extras = userFacingPaths\(diffPaths\.filter\(p => !planPaths\.has\(p\) && p !== auditedPath && !this\.paletteMapped\.has\(p\) && !this\.wyrdWrittenPaths\.has\(p\)\)\)/,
     'package.json de la auditoría debe quedar FUERA de extras'
   );
   // i18n de Wyrd (ítem 5.4): los dos textos viven ahora en el diccionario

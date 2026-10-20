@@ -979,6 +979,7 @@ export const en = {
   'pages.retryAction': 'Yes, try generating the pages that failed again',
   'pages.retryShort': 'the pages that failed',
   'pages.retryRequest': 'Generate {names} again. Also add its link to the menu and the footer.',
+  'modules.accountsPending': 'Heads up: the accounts module is installed, but its migration has not been applied to your database yet, so the panel cannot work. Apply it to be able to sign in.',
   'modules.accountsReady': 'Your panel is ready. To get in: apply the accounts migration I am proposing, then create your admin user in Settings → Database → Roles.',
   'products.offerShort': 'the descriptions',
   'chat.whichQuestion': 'Which one? {list}. You can say "both" or "neither".',

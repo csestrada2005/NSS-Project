@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assembleApp, findBrokenLinks, repairLinks, routeSegment, pageTitle } from '../src/utils/appAssembler.js';
+import { assembleApp, findBrokenLinks, repairLinks, routeSegment, pageTitle, pageRouteFor } from '../src/utils/appAssembler.js';
 import { MODULES, MODULE_MANIFEST_PATH } from '../src/services/modules/catalog.js';
 import { materializeModules } from '../src/utils/moduleMaterialize.js';
 import { compileFiles } from './compiler.js';
@@ -120,24 +120,72 @@ test('enlaces rotos del menú y el pie: se detectan; anclas, externos y archivos
   ]);
 });
 
-test('reparar: quita el enlace y su <li> / su objeto; corrige la grafía; deja anclas, externos y archivos', () => {
+test('reparar SIN páginas fallidas: nada se borra; la misma ruta con otra grafía se conecta y lo demás se reporta', () => {
   const files = base({ 'src/components/layout/Header.tsx': HEADER, 'src/components/layout/Footer.tsx': FOOTER,
     'src/pages/Servicios.tsx': page('Servicios'), 'src/pages/AboutUs.tsx': page('AboutUs') });
   const { routes } = assembleApp(files, { accounts: false });
   const r = repairLinks(files, routes);
   const header = r.files.get('src/components/layout/Header.tsx');
+  assert.deepEqual(r.removed, []);                                         // sin página fallida, NUNCA se borra
+  assert.ok(header.includes('<li><Link to="/about-us">Nosotros</Link></li>'));  // "/aboutus" se conecta con "/about-us"
+  assert.ok(header.includes('to="/guias"'));                                    // sigue ahí: no hay página fallida
+  assert.equal(r.files.has('src/components/layout/Footer.tsx'), false);     // el pie ni se tocó
+  assert.deepEqual(r.fixed, ['/aboutus → /about-us']);
+  assert.deepEqual(r.unresolved.map((u) => `${u.file.split('/').pop()}:${u.target}`).sort(), ['Footer.tsx:/guias', 'Header.tsx:/guias']);
+});
+
+test('reparar CON una página fallida: sólo se quitan los enlaces a ESA ruta (su <li> y su objeto); anclas, externos y archivos se quedan', () => {
+  const files = base({ 'src/components/layout/Header.tsx': HEADER, 'src/components/layout/Footer.tsx': FOOTER,
+    'src/pages/Servicios.tsx': page('Servicios'), 'src/pages/AboutUs.tsx': page('AboutUs') });
+  const { routes } = assembleApp(files, { accounts: false });
+  const r = repairLinks(files, routes, ['/guias']);
+  const header = r.files.get('src/components/layout/Header.tsx');
   const footer = r.files.get('src/components/layout/Footer.tsx');
   assert.doesNotMatch(header, /guias|Guías/);
-  assert.match(header, /<li><Link to="\/about-us">Nosotros<\/Link><\/li>/);
-  for (const keep of ['to="/"', '/servicios', '/#panes', 'https://instagram.com/x', '/menu.pdf']) assert.ok(header.includes(keep), keep);
+  for (const keep of ['to="/"', '/servicios', '/#panes', 'https://instagram.com/x', '/menu.pdf', '/about-us']) assert.ok(header.includes(keep), keep);
   assert.doesNotMatch(footer, /guias/);
-  assert.match(footer, /href: '\/servicios'/);
+  assert.ok(footer.includes("href: '/servicios'"));
   assert.match(footer, /href: '#contacto'/);
   assert.deepEqual(r.removed.sort(), ['/guias', '/guias']);
-  assert.deepEqual(r.fixed, ['/aboutus → /about-us']);
-  // Después de reparar no queda nada roto.
-  const after = new Map([...files, ...r.files]);
-  assert.deepEqual(findBrokenLinks(after, routes), []);
+  assert.deepEqual(r.unresolved, []);
+  assert.deepEqual(findBrokenLinks(new Map([...files, ...r.files]), routes), []);
+});
+
+// Caso A del check (2026-10-20): la IA llamó NosotrosPage.tsx / ContactoPage.tsx y el menú dice /nosotros y /contacto.
+const NAV_A = `export default function Header() {
+  return (<nav><ul>
+    <li><Link to="/">Inicio</Link></li>
+    <li><Link to="/nosotros">Nosotros</Link></li>
+    <li><Link to="/contacto">Contacto</Link></li>
+  </ul></nav>);
+}`;
+
+test('caso A con la ruta declarada por el plan: las páginas viven en /nosotros y /contacto y el menú no pierde nada', () => {
+  const files = base({ 'src/components/layout/Header.tsx': NAV_A,
+    'src/pages/NosotrosPage.tsx': page('NosotrosPage'), 'src/pages/ContactoPage.tsx': page('ContactoPage') });
+  const declared = { 'src/pages/NosotrosPage.tsx': '/nosotros', 'src/pages/ContactoPage.tsx': '/contacto' };
+  const { routes } = assembleApp(files, { accounts: false, routes: declared });
+  assert.deepEqual(routes.map((r) => r.route), ['/', '/contacto', '/nosotros']);
+  const r = repairLinks(files, routes);
+  assert.deepEqual([r.removed, r.fixed, r.unresolved, [...r.files.keys()]], [[], [], [], []]);
+});
+
+test('caso A sin ruta declarada: respaldo por el nombre del archivo SIN el sufijo Page, y el menú tampoco pierde nada', () => {
+  const files = base({ 'src/components/layout/Header.tsx': NAV_A,
+    'src/pages/NosotrosPage.tsx': page('NosotrosPage'), 'src/pages/ContactoPage.tsx': page('ContactoPage') });
+  const { routes } = assembleApp(files, { accounts: false });
+  assert.deepEqual(routes.map((r) => r.route), ['/', '/contacto', '/nosotros']);
+  const r = repairLinks(files, routes);
+  assert.deepEqual([r.removed, r.fixed, r.unresolved], [[], [], []]);
+});
+
+test('ruta declarada: inválida o repetida cae al respaldo; con enlace desalineado se conecta, no se borra', () => {
+  const files = base({ 'src/pages/Servicios.tsx': page('Servicios'), 'src/pages/Tarifas.tsx': page('Tarifas'), 'src/pages/Otra.tsx': page('Otra') });
+  const declared = { 'src/pages/Servicios.tsx': '/servicios', 'src/pages/Tarifas.tsx': '/servicios', 'src/pages/Otra.tsx': 'Otra Página!' };
+  const { routes } = assembleApp(files, { accounts: false, routes: declared });
+  assert.deepEqual(routes.map((r) => r.route).sort(), ['/', '/otra', '/servicios', '/tarifas']);
+  assert.equal(pageRouteFor('src/pages/Zeta.tsx', { 'src/pages/Zeta.tsx': '/zeta-uno' }), '/zeta-uno');
+  assert.equal(pageRouteFor('src/pages/ZetaPage.tsx'), '/zeta');
 });
 
 // --- Cableado (2026-10-20) -------------------------------------------------

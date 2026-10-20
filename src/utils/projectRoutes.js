@@ -19,6 +19,7 @@
  */
 
 import { assembleApp, pageTitle } from './appAssembler.js';
+import { readModuleManifest, declaredRoutesOf } from './moduleMaterialize.js';
 
 /** @typedef {{ name: string, route: string }} PageEntry */
 
@@ -42,7 +43,11 @@ export function derivePageEntries(files) {
   // Proyecto armado por Wyrd (con manifiesto de módulos): las rutas son las del App.tsx que Wyrd arma
   // (2026-10-20), no una suposición por el nombre del archivo. Sólo las páginas públicas del sitio.
   if (files instanceof Map && typeof files.get('src/modules/manifest.json') === 'string') {
-    const { routes } = assembleApp(files, { accounts: /"accounts"/.test(files.get('src/modules/manifest.json')) });
+    const manifest = readModuleManifest(files, 'src/modules/manifest.json');
+    const { routes } = assembleApp(files, {
+      accounts: Boolean(manifest?.modules?.accounts),
+      routes: declaredRoutesOf(manifest),
+    });
     return routes
       .filter((r) => r.file.startsWith('src/pages/') && !/^src\/pages\/(admin|cliente)\//.test(r.file))
       .map((r) => ({ name: r.route === '/' ? 'Inicio' : pageTitle(r.file), route: r.route }));
