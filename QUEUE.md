@@ -5,7 +5,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 - Versión corta (rehecha 2026-10-19). El historial completo con la evidencia de cada bloque está en git:
   `git show bce1b10:QUEUE.md` (hasta 2026-10-19) y `git show c1c83b3:QUEUE.md` (hasta 2026-10-08).
-- Último estado: `main` en Render (2026-10-19, `bce1b10`). Revisar con `git log` antes de confiar en un hash.
+- Último estado: `main` en Render (2026-10-21, ver `git log`; antes `bce1b10`). Revisar con `git log` antes de confiar en un hash.
 - Herramientas del agente: CodeGraph (`.codegraph/`, local), MCP de Caveman, plugin Ponytail (mapa apagado,
   `PONYTAIL_MAP=0`); `scripts/setup-agent-tools.sh` los reinstala.
 - Gasto de uso (2026-10-19): una sesión por bloque (`/clear` al cerrar); consolas filtradas o guardadas como archivo, no
@@ -19,65 +19,51 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Bloque B CERRADO (2026-10-21, `dc43293`) — ✓ 3.er check de Samuel:** enlace "Acceso" abajo y el panel funcionó.
   Lo que queda de B es la lista de "pendientes de B" de la sección 4 (no bloquea). El texto largo de abajo es
   historia de los dos primeros checks.
-- **PRÓXIMA SESIÓN — CIERRE DE B (decisión de Samuel 2026-10-21): formularios públicos + todos los pendientes de B
-  en UN bloque, cuatro entregas internas (un commit y las pruebas completas por entrega), UN check de Samuel al final
-  ordenado por entrega para poder atribuir cualquier fallo; al pasar el check B queda cerrado "de una vez por todas".**
-  Entregas 1-2 = formularios públicos (abajo). **Entrega 3 — panel de cliente (filas propias):** guard análogo al de
-  admin para tablas que lee `src/pages/cliente/`: un SELECT/INSERT abierto a `authenticated` (`true`) o sin `auth.uid()`
-  en la condición = grave; se quita y se agrega la política sólo-admin (reutiliza `fixAdminTables`) y, como el guard
-  NO puede inventar la columna dueña, la política de filas propias va a reparación con IA (con la forma de
-  `cliente_id in (select id from clientes where user_id = auth.uid())`); si no se resuelve, no se publica. Tabla
-  compartida con página pública: aviso, como hoy. **Entrega 4 — resto de B:** (a) rol nuevo ("empleado"): conectar
-  `roleMigration()` (ya validada) al chat/candado de infraestructura, que aparezca en Roles y que `RequireRole`/las
-  rutas lo acepten; (b) rutas en el idioma del sitio: validación en código con una tabla corta de equivalencias
-  es↔en (about/nosotros, contact/contacto, services/servicios, classes/clases…); lo que no esté en la tabla se deja y
-  se registra, nunca se inventa; los enlaces siguen a la ruta; (c) botón para reintentar el SQL del módulo cuando
-  quedó pendiente y falló (hoy hay que pedir la migración otra vez); (d) texto del enlace de acceso según el idioma
-  del sitio; (e) la barra de páginas del preview (`derivePageEntries`) lee la lista de rutas de Wyrd en vez de
-  adivinar por el nombre del archivo; (f) si sobra tiempo: enlace de cliente cuando no hay `array` de menú ni `<nav>`
-  (hoy no se agrega) y reparación de enlaces con IA también en ediciones rápidas (hoy sólo en pedidos con plan).
-  Pre-registrar sus mundos al empezar cada entrega. STOP en cualquier entrega: un guard que marque como pública una
-  página de admin/cliente, o un sitio válido bloqueado. Riesgo anotado: es el bloque más grande hasta hoy; si una
-  entrega falla su check, las siguientes no se dan por buenas.
-- **Detalle del bloque "formularios públicos" (entregas 1 y 2; un bloque, dos entregas internas).**
-  Origen: Pilates Brisa (2026-10-21). `ReservaForm.tsx` (en `nebu-referencias/`) hace `const payload = {nombre, email,
-  telefono, clase_type_id, fecha, hora, notas, estado}` y `.insert(payload)` en `reservas`; la tabla sólo tiene
-  `cliente_id` (not null → `clientes`), `clase`, `fecha`, `hora`, `estado`, `notas`. Respuesta real: `PGRST204 Could not
-  find the 'clase_type_id' column of 'reservas'`. El revisor de contrato (`columnContract.js`) sólo lee `.insert({…})`
-  literal, así que NO vio la variable. Además usa de respaldo ids de `@/data/clases` si falla la lectura. El aviso del
-  formulario: "No se pudo enviar tu reserva". Los leads deben llegar a Clientas/Reservas del panel (sólo-admin ya
-  garantizado) y la dueña los califica cambiando `estado` (el visitante no puede: lo fija la base).
-  **Entrega 1 — el revisor (B-1, sin IA):** sigue variables hasta el objeto (`const payload = {…}` → `.insert(payload)`;
-  si no puede —spread de varias fuentes, objeto armado en otra función— "no verificable": aviso en el mensaje final,
-  registrado con archivo, NO bloquea). Revisa insert/upsert/update/delete desde páginas públicas (no `admin/`, no
-  `cliente/`). Insert directo sólo si: una tabla, sin claves obligatorias hacia tablas que anon no puede escribir, sin
-  valores que deba calcular el servidor (estado, created_at, montos); si no → debe ser FUNCIÓN: insert directo =
-  violación → reparación con la receta `nebu-public-form-safe`. update/delete público = siempre violación. Sin
-  respaldos falsos: ids de `@/data/…` donde va un id de la base = violación (detección aproximada; lo que se escape se
-  registra); si la lectura falla, el formulario muestra el error y no deja enviar. **Prueba de arranque:**
-  `ReservaForm.tsx` debe salir "debe ser función" + respaldo de `@/data/clases` marcado. Se engancha en
-  `Verifier.repairContract` (hoy: `findColumnMismatches` + `findMissingPasswordRecovery`).
-  **Entrega 2 — la función y el plan (B-3 mínimo + B-4):** guard sobre funciones ejecutables por anon: `security
-  definer` con `search_path` fijo; sin SQL dinámico (`execute` con texto armado); nunca escribe en `user_roles`,
-  esquema `auth`, permisos ni configuración del sitio (insertar en datos del panel como `clientes` sí); sólo insert
-  (`on conflict … do nothing` + leer el id existente; `do update`/`update`/`delete` = grave); devuelve sólo confirmación
-  (id u "ok"), nunca filas; `grant execute` a anon sólo sobre esa función y tablas destino cerradas a anon; valida
-  dentro (comprobación aproximada de que haya validación). Fallar = grave: se repara y, si no se puede, no se publica.
-  **La receta debe crear una clave única** (p. ej. `email` en `clientes`) para que `on conflict` reutilice la clienta;
-  sin ella se duplican. Planificador: formulario público con varias tablas (o clave obligatoria hacia tabla protegida,
-  o valores del servidor) → la función es un paso propio ANTES de la página, declara `"escribe": ["clientes","reservas"]`,
-  la página la llama con `rpc(...)` y nunca escribe directo (cambio de instrucciones: sólo se mide generando).
-  **Recortado a propósito (a la cola):** B-2 completo (exigir que el `with check` fije `estado`; el caso de una tabla
-  ya funciona y el guard quita lo peligroso), la segunda capa (tablas escritas vs. declaradas, sería aviso) y la
-  calidad de la validación. **Mundos a pre-registrar al empezar:** (a) `ReservaForm.tsx` → violación "debe ser función";
-  (b) formulario de una tabla bien hecho (lista de espera con `email`) → sin aviso; (c) update/delete público →
-  violación; (d) `.insert(construir(datos))` o spread → "no verificable", nunca "bien"; (e) respaldo
-  `clases.map(c => ({id: c.id…}))` → violación; (f) función sin `search_path`/con `execute` armado/con grant a `public`
-  → grave. STOP: página de admin o cliente marcada como pública, o formulario válido marcado como violación. **Check de
-  Samuel:** proyecto NUEVO con el prompt de Pilates Brisa; traer el SQL (archivo, ANTES de Aplicar), la consola
-  filtrada, y probar el formulario publicado (el envío debe quedar en Reservas del panel con `estado` pendiente).
-  Riesgo: la reparación con IA no está garantizada; el check dice si el formulario sale funcional o sólo con aviso.
-  Una sesión limpia (`/clear`) para este bloque.
+- **CIERRE DE B — hecho en código (2026-10-21, commits `71b5026`…`667bee7`), ESPERA UN SOLO CHECK de Samuel.**
+  Para atribuir cualquier fallo, el check va ordenado por entrega. Proyecto NUEVO con el prompt de Pilates Brisa (reservas +
+  clientas + panel de admin + panel de cliente); traer el SQL (archivo, ANTES de Aplicar) y la consola filtrada; comparar el
+  `index-*.js` (si no es nuevo, el mundo es "no medible"). **STOP** ante: una página de admin/cliente marcada pública, un
+  sitio válido bloqueado, una función legítima marcada grave, una política atada al usuario marcada abierta, un enlace roto
+  tras renombrar una ruta, o cualquier cosa grave que llegue a la base.
+  · **Entrega 1 — formularios públicos (revisor, sin IA):** `ReservaForm` sale "debe ser función" (cliente_id obligatorio
+    hacia `clientes`); el respaldo de `@/data/clases` se quita (error visible y no deja enviar); `estado` que la base fija
+    (enum/check con default constante) se quita del formulario y la política lo fija; `estado: 'Puebla'` (o cualquier
+    estado de México; una lista de 3+ entidades NO es estatus) es dato del visitante y no se toca; `.from(variable)` que
+    escribe = "no verificable" con el archivo.
+  · **Entrega 2 — función segura:** el formulario de reservas guarda por `crear_reserva` (security definer, search_path
+    fijo, sólo insert, valida, devuelve el id) con `clientes.email` único; las tablas quedan sin política para anon; el
+    chat no ofrece botón. Seguridad: **cero hallazgos** sobre `has_role` y las funciones del módulo. Si la IA escribe una
+    función grave: se repara sola una vez y, si no sirve, el chat dice "Quité la función …" (consola `[FUNC_GUARD:…]`).
+  · **Entrega 3 — panel de cliente:** **una clienta con sesión sólo ve sus propias reservas** (otra clienta no ve las suyas);
+    una política abierta de una tabla del panel de cliente se quita y se repone con filas propias; `auth.uid()` contra la
+    columna equivocada = grave; `.from(variable)` en los paneles = aviso; el comentario de la política dice "panel de
+    cliente".
+  · **Entrega 4, parte B:** sitio en español sin `/about` ni `/services` (rutas en español, enlaces sin romper, sólo en la
+    primera construcción); "Acceso"/"Mi cuenta" (es) y "Sign in"/"My account" (en); enlace de cliente aunque el encabezado
+    no tenga menú ni `<nav>`; edición rápida con un enlace roto → se repara con IA (un intento); con el SQL de cuentas
+    propuesto y no aplicado (falló, se descartó) aparece la pregunta "La migración de cuentas no se aplicó. ¿La intento
+    otra vez?" y el "sí" escrito la vuelve a proponer sin IA.
+  · **Entrega 4, parte A (roles genéricos, fase 1):** el módulo de cuentas pasa a **2.0.0**: migración
+    `20000101000001_wyrd_accounts_roles.sql` (tabla `roles`, `user_roles.role` texto con llave, `has_role(uuid, text)`);
+    probada contra Postgres real (PGlite, carpeta temporal) en proyecto NUEVO y en uno que venía del enum. En el check:
+    Aplicar corre las dos migraciones del módulo sin error ni frase de borrado; Ajustes → Base de datos → Roles lista
+    "Administrador" y "Cliente" y, sin administradores, dice "Nadie es administrador todavía. Crea tu usuario administrador
+    aquí."; sin cuentas, "Este sitio todavía no tiene cuentas de usuario."; pedir "crea un rol llamado recepción" contesta
+    "Por ahora tu sitio maneja administrador y clientes…" sin gastar créditos. **Un proyecto VIEJO con el módulo 1.0** (Pilates
+    Brisa de hoy) recibe la 2.0.0 en su siguiente edición como migración pendiente: aplicarla conserva sus usuarios y roles.
+  **Límites declarados (no son fallos del check):** el cableado completo del orquestador sólo lo prueba el check (las piezas
+  tienen pruebas); la validación de funciones es aproximada; el guard acepta una política con `auth.uid()` contra una columna
+  llamada `user_id` sin llave (con nota de calidad de datos); "antes de la primera publicación" se aproxima con "primera
+  construcción"; no existe tope global de reparaciones por generación (cada reparación es de un solo intento y se cobra como
+  cualquier llamada); `form-safe` tiene 32 caracteres de margen bajo el tope de 7000 por paso (cualquier texto nuevo en
+  `form-safe`, `roles-has-role` o `client-owned-rows` rompe `patternRouting.test.js`).
+- **Roles genéricos, FASE 2 (siguiente bloque, ya diseñado por Samuel — parte A4):** la IA propone la especificación de un
+  rol nuevo (`{rol, nombre, areas, tablas: {…}}`, vocabulario y plantillas ya en `src/utils/roleSpec.js`); Wyrd la valida sin
+  IA (candado de cuentas, nada sobre roles/user_roles/auth, cadena hacia auth.users en cada permiso `_propias`, y se PREGUNTA
+  si falta); UNA pregunta de confirmación en palabras simples; Wyrd genera `<sello>_wyrd_roles_*.sql` (registro del rol +
+  políticas, `alter policy` si existe y `create policy` si no) y las rutas del área con `RequireRole` por el ensamblador;
+  quitar un rol con usuarios asignados no se hace en silencio. **Punto abierto:** quitar un permiso necesita `drop policy`,
+  que pide la frase de borrado — decidir si se exenta `wyrd_*` o se pide la frase.
 - **Tablas del panel de admin sólo-admin (2026-10-21, `5f8cd5a`) — ✓ checado en Pilates Brisa:** Aplicar sin error ni
   frase de borrado, Seguridad → Revisar sin amenazas, `/admin` por "Acceso" con Clientas y Reservas. El guard no tuvo
   nada que corregir (la IA ya escribió políticas sólo-admin); su comportamiento vivo sigue respaldado sólo por sus 10
@@ -250,13 +236,9 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 4. Siguiente, en orden (Samuel)
 
-1. **B** (cerrado, ✓) → **formularios públicos** (sección 1, próxima sesión) → mensaje en viñetas/tarjeta con scroll
-   → pendientes de B: rol nuevo por módulo+candado (`roleMigration`), validar rutas en el idioma del sitio, y la revisión de RLS
-   por rol en tablas del panel de CLIENTE (las del panel de admin quedaron el 2026-10-21; las de cliente —filas propias—
-   no tienen guard propio) →
-   **C** (compilar TODO src/ + páginas huérfanas como error) → **F** (almacenamiento en memoria
-   SÓLO en vista previa y copias de medición, nunca en el publicado) → **E** (contrato de a un archivo,
-   descartando el que llega cortado).
+1. **Cierre de B** (hecho en código, espera el check de arriba) → **roles genéricos fase 2** → mensaje en viñetas/tarjeta con
+   scroll → **C** (compilar TODO src/ + páginas huérfanas como error) → **F** (almacenamiento en memoria SÓLO en vista
+   previa y copias de medición, nunca en el publicado) → **E** (contrato de a un archivo, descartando el que llega cortado).
 2. **Resto del bloque de tiempo** (Raw Paw tardó 54 min): pasos del Implementer en paralelo cuando no dependen;
    reparaciones que editan el punto en vez de reescribir el archivo; que el plan no pida 15 recetas por archivo.
 3. **Página de producto** (antes del módulo de tienda): una URL por producto, sólo productos reales, se ve bien
@@ -305,8 +287,6 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   (`wa.me/…?text=`), decidir quién lo escribe; editor de código: "Guarda o descarta" al salir con cambios.
 - **Tutorial:** los bordes punteados son datos o botones que faltan (no se ven al publicar); login y panel sólo se
   prueban en el sitio publicado; el resto del panel debe poder recorrerse en el editor.
-- **Barra de páginas del preview** adivina rutas por el nombre del archivo (`derivePageEntries`): con B, leer la
-  lista de rutas de Wyrd.
 - Nada de "[ SCROLL ]" en ningún sitio (catálogo "nunca" + regla del revisor).
 - Detección de "construir desde cero" por `'App Name'` en el Header es frágil → usar hasBuiltProject.
 - Architect sin streaming: límite 10 min por intento.
@@ -421,6 +401,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## Hecho (una línea; el detalle está en git)
 
+- 2026-10-21: cierre de B en código (`71b5026`…`667bee7`): formularios públicos (revisor + función segura + B-2), guards de funciones, recetas con versión, tablas del panel de cliente, rutas/enlaces por idioma, reintento del SQL de un módulo, roles genéricos fase 1. Barra de páginas del preview: ya leía las rutas de Wyrd en proyectos nuevos (el pendiente estaba obsoleto).
 - 2026-10-19: estilos al reabrir (`bce1b10`) · paleta restringida sin IA (`4d8c9b0`) · avisos que no mienten
   (`59d9cfa`) · D2 páginas (`d190ec5`) · colores shadcn en el tema + moneda (`d65aa9c`) · búho arriba (`cc513da`).
 - 2026-10-18: cola de preguntas (`31be989`) · K5 carrito por WhatsApp (`a092c72`, `7ad6894`) · K4/K4b productos ·
