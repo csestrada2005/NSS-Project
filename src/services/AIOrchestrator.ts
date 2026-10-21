@@ -98,6 +98,9 @@ import {
   evaluateAdminTables,
   fixAdminTables,
   adminTableWarnings,
+  evaluateClientTables,
+  hasOwnRowsPolicy,
+  clientTableWarnings,
 } from '../utils/rlsPolicyGuard.js';
 import { evaluateStatusPins, applyStatusPins } from '../utils/statusPin.js';
 import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, moduleFunctionFingerprints, guardFunctionsInMigration } from '../utils/publicFunctionGuard.js';
@@ -3567,6 +3570,49 @@ export class AIOrchestrator {
         }
         adminWarnings.push(...adminTableWarnings(adminFindings, getForgeLang()));
       }
+      // 2026-10-21 (entrega 3 del cierre de B): tablas del panel de CLIENTE = filas propias (rlsPolicyGuard.js).
+      // Lo abierto a cualquier usuario con sesión se quita (queda el admin) y una reparación con IA agrega la política
+      // de filas propias, porque el guard no inventa la columna dueña. Después se revisa una vez: si abrió algo, se vuelve a quitar.
+      const clientWarnings: string[] = [];
+      {
+        const projectSrc = new Map<string, string>([...files, ...finalFiles]);
+        const hasRole = !!readModuleManifest(projectSrc, MODULE_MANIFEST_PATH)?.modules?.accounts;
+        const batchOf = () => [...rlsSourceByTarget].flatMap(([target, source]) => {
+          const sql = finalFiles.get(source) ?? files.get(source);
+          return typeof sql === 'string' ? [{ path: target, source, sql }] : [];
+        });
+        const closeOpen = () => {
+          const { findings } = evaluateClientTables(batchOf().map(({ path, sql }) => ({ path, sql })), projectSrc, { hasRole });
+          for (const b of batchOf()) {
+            const mine = findings.filter((f) => f.path === b.path);
+            const after = fixAdminTables(b.sql, mine);
+            if (after === b.sql) continue;
+            finalFiles.set(b.source, after);
+            this.notifyFileUpdate(b.path, after);
+            console.warn('[AIOrchestrator] tabla del panel de cliente: política abierta quitada en', b.path, ':', mine.map((f) => f.table).join(', '));
+          }
+          return findings;
+        };
+        const findings = closeOpen();
+        const ownMissing: string[] = [];
+        for (const b of batchOf()) {
+          const tables = [...new Set(findings.filter((f) => f.path === b.path && f.needsOwnPolicy).map((f) => f.table))];
+          if (tables.length === 0) continue;
+          console.warn('[AIOrchestrator] panel de cliente: falta la política de filas propias de', tables.join(', '), '→ reparando');
+          this.emitPhase('polishing');
+          const fixed = await Verifier.repairPublicFunctions(
+            b.sql, tables.map((t) => ({ kind: 'client-table-own', fn: t })), signal, designContext, blueprint,
+          );
+          if (fixed !== null && fixed !== b.sql) { finalFiles.set(b.source, fixed); this.notifyFileUpdate(b.path, fixed); }
+        }
+        closeOpen(); // si la IA volvió a abrir algo, se cierra otra vez
+        for (const b of batchOf()) {
+          for (const f of findings.filter((x) => x.path === b.path && x.needsOwnPolicy)) {
+            if (!hasOwnRowsPolicy(b.sql, f.table) && !ownMissing.includes(f.table)) ownMissing.push(f.table);
+          }
+        }
+        clientWarnings.push(...clientTableWarnings(findings, getForgeLang(), ownMissing));
+      }
       // 2026-10-21: funciones que un visitante puede ejecutar (publicFunctionGuard.js). Lo grave NUNCA llega a la base:
       // reparación automática con IA antes de proponer (el lote sigue retenido) y, si no basta, respaldo A (se quita la
       // función y el chat lo dice). Marca [FUNC_GUARD:repaired|fallback] en forge_intent_log.
@@ -3644,7 +3690,7 @@ export class AIOrchestrator {
       // tomada, no se retira el botón de aprobación), pero ahora queda
       // marcada en el log y avisada en el chat.
       const rlsUnreadableMark = rlsUnreadableTelemetry(rlsVerdict.findings);
-      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings, ...statusWarnings];
+      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings, ...statusWarnings, ...clientWarnings];
 
       // ----------------------------------------------------------------
       // G-6 — clientCodeGuard: el Verifier compila y repara, nunca inspecciona

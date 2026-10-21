@@ -1359,3 +1359,112 @@ export function adminTableWarnings(findings, lang = 'es') {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Tablas del panel de CLIENTE (2026-10-21, entrega 3 del cierre de B): filas propias.
+// Una tabla que lee `src/(pages|components)/cliente/` es de clientes con sesión: cada cliente ve SÓLO sus filas.
+// SELECT (o INSERT de authenticated) sin `auth.uid()` en la condición deja a cualquier cliente leer o escribir
+// los datos de todos los demás: grave. `has_role(auth.uid(), 'cliente')` solo NO limita por fila (cualquier cliente pasa).
+// El guard NO inventa la columna dueña: quita lo abierto, deja al admin (reutiliza fixAdminTables) y pide a la IA la
+// política de filas propias. Tabla que también lee una página pública: aviso, sin cambios.
+// ---------------------------------------------------------------------------
+
+const CLIENT_SRC_RE = /^src\/(?:pages|components)\/cliente\//;
+
+/** Tablas que leen el panel de cliente y las que leen páginas públicas (ni admin/ ni cliente/). */
+function clientTablesFromSrc(files) {
+  const client = new Set();
+  const pub = new Set();
+  for (const [path, content] of files ?? []) {
+    if (!/^src\/.+\.[jt]sx?$/.test(path) || /\.test\./.test(path) || typeof content !== 'string') continue;
+    if (ADMIN_SRC_RE.test(path)) continue;
+    const into = CLIENT_SRC_RE.test(path) ? client : pub;
+    for (const m of content.matchAll(SRC_TABLE_RE)) into.add(m[1].toLowerCase());
+  }
+  return { client, pub };
+}
+
+/** ¿La condición limita por el usuario? `auth.uid()` fuera de las llamadas a has_role (esas sólo miran el ROL). */
+function limitsToOwner(statement) {
+  const hasRoleCall = /\b(?:public\.)?has_role\s*\((?:[^()]|\([^()]*\))*\)/gi;
+  const conditions = statement.replace(/^[\s\S]*?\b(?=using\b|with\s+check\b)/i, '').replace(hasRoleCall, '');
+  return /\bauth\.uid\s*\(/i.test(conditions);
+}
+
+/**
+ * @param {Iterable<{ path: string, sql: unknown }>} migrations lote ya corregido por los otros guards
+ * @param {Iterable<[string, string]>} files todo src/ del proyecto
+ * @param {{ hasRole?: boolean }} [opts] hasRole: el módulo de cuentas está instalado
+ * @returns {{ findings: { path: string, table: string, policy: string, command: string, statement: string | null,
+ *   reason: 'client-table-open' | 'client-table-shared', fixable?: boolean, addAdminPolicy?: boolean, needsOwnPolicy?: boolean }[] }}
+ */
+export function evaluateClientTables(migrations, files, { hasRole = false } = {}) {
+  const { client, pub } = clientTablesFromSrc(files);
+  const batch = [];
+  for (const m of migrations ?? []) {
+    if (!m || typeof m.sql !== 'string') continue;
+    for (const p of findPoliciesInSql(m.sql)) batch.push({ path: m.path, ...p });
+  }
+  const adminAll = new Set(batch.filter((p) => p.command === 'ALL' && isAdminOnlyPolicy(p.statement)).map((p) => p.tableNorm));
+  const findings = [];
+  for (const p of batch) {
+    const t = p.tableNorm;
+    if (!client.has(t) || p.schema === 'storage' || isAdminOnlyPolicy(p.statement) || limitsToOwner(p.statement)) continue;
+    if (p.roles.length > 0 && p.roles.every((r) => r === 'service_role')) continue;
+    const base = { path: p.path, table: p.tableDisplay, policy: p.policy, command: p.command };
+    const open = p.command === 'SELECT' ||
+      (p.command === 'INSERT' && p.roles.includes('authenticated') && !p.roles.some((r) => PUBLIC_ROLES.has(r)));
+    if (!open) continue;
+    if (pub.has(t)) {
+      if (p.command === 'SELECT') findings.push({ ...base, statement: null, reason: 'client-table-shared' });
+      continue;
+    }
+    findings.push({
+      ...base, statement: p.statement, reason: 'client-table-open',
+      fixable: hasRole, addAdminPolicy: hasRole && !adminAll.has(t), needsOwnPolicy: hasRole,
+    });
+  }
+  return { findings };
+}
+
+/**
+ * ¿Alguna política de SELECT (o ALL) de `table` en este SQL deja a un usuario con sesión leer SÓLO sus filas?
+ * Sirve para comprobar que la reparación con IA dejó el panel de cliente con sus datos.
+ */
+export function hasOwnRowsPolicy(sql, table) {
+  const t = normalizeIdentifier(table);
+  return findPoliciesInSql(String(sql ?? '')).some((p) =>
+    p.tableNorm === t && ['SELECT', 'ALL'].includes(p.command) && !isAdminOnlyPolicy(p.statement) && limitsToOwner(p.statement));
+}
+
+/** Avisos para el usuario del panel de cliente (una línea por tabla). */
+export function clientTableWarnings(findings, lang = 'es', ownMissing = []) {
+  const en = lang === 'en';
+  const fixed = new Set();
+  const unfixed = new Set();
+  const shared = new Set();
+  for (const f of findings ?? []) {
+    if (!f || typeof f.table !== 'string' || f.table.length === 0) continue;
+    if (f.reason === 'client-table-shared') shared.add(f.table);
+    else if (f.reason === 'client-table-open') (f.fixable ? fixed : unfixed).add(f.table);
+  }
+  const out = [];
+  for (const table of fixed) {
+    if (ownMissing.includes(table)) {
+      out.push(en
+        ? `Security guard: ${table} belongs to the client panel and had a policy open to every signed-in user. I closed it (only admins get in) but I could not add the policy that lets each client see their own rows: the client panel will not show this data until it is added.`
+        : `Guard de seguridad: ${table} es del panel de cliente y tenía una política abierta a cualquier usuario con sesión. La cerré (sólo entra el admin), pero no pude agregar la que deja a cada cliente ver sus propias filas: el panel de cliente no mostrará estos datos hasta agregarla.`);
+    }
+  }
+  for (const table of unfixed) {
+    out.push(en
+      ? `Security warning: ${table} belongs to the client panel and has a policy open to every signed-in user (any client could read or write everyone's rows). I could not fix it on my own: review it before applying.`
+      : `Aviso de seguridad: ${table} es del panel de cliente y tiene una política abierta a cualquier usuario con sesión (cualquier cliente podría leer o escribir las filas de todos). No pude corregirla sola: revísala antes de aplicar.`);
+  }
+  for (const table of shared) {
+    out.push(en
+      ? `Security warning: ${table} is read by the client panel and by a public page. Check that the public page does not show other clients' rows.`
+      : `Aviso de seguridad: la tabla ${table} la leen el panel de cliente y una página pública. Revisa que la página pública no muestre filas de otros clientes.`);
+  }
+  return out;
+}

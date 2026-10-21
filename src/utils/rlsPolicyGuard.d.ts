@@ -185,3 +185,25 @@ export function fixAdminTables(
 ): string;
 
 export function adminTableWarnings(findings: Iterable<Partial<AdminTableFinding>>, lang?: 'es' | 'en'): string[];
+
+export interface ClientTableFinding {
+  path: string;
+  table: string;
+  policy: string;
+  command: string;
+  statement: string | null;
+  reason: 'client-table-open' | 'client-table-shared';
+  fixable?: boolean;
+  addAdminPolicy?: boolean;
+  needsOwnPolicy?: boolean;
+}
+
+export function evaluateClientTables(
+  migrations: Iterable<RlsMigrationInput>,
+  files: Iterable<[string, string]>,
+  opts?: { hasRole?: boolean }
+): { findings: ClientTableFinding[] };
+
+export function hasOwnRowsPolicy(sql: string, table: string): boolean;
+
+export function clientTableWarnings(findings: Iterable<Partial<ClientTableFinding>>, lang?: 'es' | 'en', ownMissing?: string[]): string[];

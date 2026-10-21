@@ -655,7 +655,8 @@ export class Verifier {
       .join('\n');
     const systemPrompt =
       'You are a PostgreSQL / Supabase security engineer. A migration has problems found by a security review ' +
-      '(functions that anonymous website visitors can execute, or status columns of tables visitors can insert into). ' +
+      '(functions that anonymous website visitors can execute, status columns of tables visitors can insert into, or ' +
+      'client-panel tables that need a policy so each client reads only their own rows). ' +
       'Rewrite ONLY what the problems list.\n' +
       'RULES for a function visitors can call: SECURITY DEFINER with "set search_path = public"; language plpgsql with $$ quoting; ' +
       'no dynamic SQL (no execute); never touch user_roles, the auth schema, grants or site settings; ONLY insert ' +

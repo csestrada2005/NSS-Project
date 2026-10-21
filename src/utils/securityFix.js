@@ -52,6 +52,8 @@ export function findingInstruction(f) {
       return `- Function ${q(f.table)} (callable by visitors) returns rows${f.detail ? ` (${f.detail})` : ''}. In a NEW migration re-create it returning only a confirmation (the new id as uuid, or boolean/void), never stored data.`;
     case 'fn_no_validation':
       return `- Function ${q(f.table)} (callable by visitors) does not validate its inputs. In a NEW migration re-create it checking lengths and email format and raising an exception on invalid data.`;
+    case 'client_table_own':
+      return `- Client panel table ${q(f.table)}: add, in this migration, ONE policy so each signed-in client reads ONLY their own rows: create policy "..." on public.${f.table} for select to authenticated using (<owner column> in (select id from public.clientes where user_id = auth.uid())) — or, when the table has user_id itself, using (user_id = auth.uid()). Use the column that really links the row to its owner (cliente_id, user_id). NEVER using (true), never a role check alone, and no INSERT/UPDATE/DELETE policy for clients (client actions go through security definer functions). Keep the admin policy (has_role admin) as it is.`;
     case 'status_no_default':
       return `- Status column ${q(f.table)} (table.column) has no default value and visitors can insert into its table. In the create table give that column a constant DEFAULT (the initial status, for example 'pendiente'); keep its check or enum.`;
     case 'fn_unreadable':
