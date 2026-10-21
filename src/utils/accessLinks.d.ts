@@ -2,4 +2,4 @@
 export function ensureAccessLinks(
   files: Map<string, string>,
   roles: { admin: boolean; cliente: boolean },
-): { files: Map<string, string>; added: string[]; missed: string[] };
+): { files: Map<string, string>; added: string[]; missed: string[]; langFallback: boolean };

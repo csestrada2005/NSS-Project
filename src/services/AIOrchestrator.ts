@@ -16,6 +16,7 @@ import {
 import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
 import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
 import { ensureAccessLinks } from '../utils/accessLinks.js';
+import { siteLangOf, planRouteRenames, linkFixesForRenames } from '../utils/routeLocale.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
@@ -1254,7 +1255,7 @@ export class AIOrchestrator {
    * src/App.tsx lo escribe Wyrd desde las páginas, y los enlaces del menú y del pie a
    * rutas que no existen se corrigen o se quitan, sin IA. Proyecto viejo: no se toca.
    */
-  private static withAppRoutes(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
+  private static withAppRoutes(modified: Map<string, string>, original: Map<string, string>, localize = false): Map<string, string> {
     const merged = new Map([...original, ...modified]);
     const manifest = readModuleManifest(merged, MODULE_MANIFEST_PATH);
     if (!manifest) return modified;
@@ -1267,6 +1268,27 @@ export class AIOrchestrator {
     const wrote = (path: string, content: string) => { out.set(path, content); merged.set(path, content); this.wyrdWrittenPaths.add(path); };
     if (modified.has('src/App.tsx') && modified.get('src/App.tsx') !== original.get('src/App.tsx') && modified.get('src/App.tsx') !== assembled.code) {
       console.warn('[App] la IA escribió src/App.tsx: descartado (lo arma Wyrd desde las páginas)');
+    }
+    // Rutas en el idioma del sitio (2026-10-21, sólo en la primera construcción: nunca se reescribe un sitio ya publicable).
+    if (localize) {
+      const { lang, fallback } = siteLangOf(merged);
+      if (fallback) console.warn('[App] idioma del sitio no reconocido en site.json: se usa inglés');
+      const plan = planRouteRenames(assembled.routes, lang);
+      for (const r of plan.renames) {
+        const entry = assembled.routes.find((x) => x.route === r.from);
+        if (!entry) continue;
+        const d = normalizeDeclared(declaredAll[entry.file]);
+        declaredAll[entry.file] = {
+          routes: d.routes.length > 0 ? d.routes.map((x) => (x === r.from ? r.to : x)) : [r.to],
+          ...(entry.access && entry.access !== 'public' ? { access: entry.access } : {}),
+        };
+      }
+      if (plan.renames.length > 0) {
+        assembled = assembleApp(merged, { accounts, routes: declaredAll as DeclaredRoutes });
+        for (const [path, content] of applyLinkFixes(merged, linkFixesForRenames(merged, plan.renames))) wrote(path, content);
+        console.log('[App] rutas al idioma del sitio (' + lang + '): ' + plan.renames.map((r) => `${r.from} → ${r.to}`).join(', '));
+      }
+      if (plan.unknown.length > 0) console.log('[App] rutas sin equivalencia en la tabla de idiomas, se dejan: ' + plan.unknown.join(', '));
     }
     for (const s of assembled.skipped) console.warn(`[App] página fuera del sitio: ${s.file} (${s.reason})`);
     // Una página con archivo pero sin `export default` no entra al sitio: cuenta como fallida.
@@ -1310,6 +1332,7 @@ export class AIOrchestrator {
     });
     for (const [p, content] of access.files) wrote(p, content);
     if (access.added.length > 0) console.log('[App] enlace de acceso agregado (sin IA): ' + access.added.join(', '));
+    if (access.langFallback) console.warn('[App] idioma del sitio no reconocido en site.json: el enlace de acceso va en inglés');
     for (const where of access.missed) console.warn(`[lint] hay panel pero no encontré dónde poner el enlace de acceso en el ${where}`);
 
     // Guardar en el manifiesto lo que declara la tabla de cada página que existe (las caídas no se guardan).
@@ -3122,7 +3145,7 @@ export class AIOrchestrator {
         }
       }
       verifyResult = await Verifier.verify(
-        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files, isInitialBuild), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
       );
       timer.mark('verify');
     } catch (e) {

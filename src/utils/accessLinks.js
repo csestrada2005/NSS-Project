@@ -9,15 +9,19 @@
  * en esa dirección. Si el menú o el pie ya enlazan a /login, /admin o /cliente (lo puso la IA),
  * no se agrega nada. Idempotente.
  *
- * shortcut: los textos van en español (como los del módulo de cuentas); cuando haya idioma por
- * proyecto, tomar el texto de ahí.
+ * Los textos salen del idioma de src/data/site.json (2026-10-21): "Acceso" / "Mi cuenta" en español,
+ * "Sign in" / "My account" en inglés; otro idioma: inglés, y se registra. Sin lista de menú ni <nav>, el
+ * enlace de cliente entra antes de </header>; si tampoco hay, se avisa (la revisión visual mide que no
+ * quede encimado o fuera de lugar).
  */
 
 import { collectLinks } from './linkAudit.js';
+import { siteLangOf } from './routeLocale.js';
 
 const HEADER = 'src/components/layout/Header.tsx';
 const FOOTER = 'src/components/layout/Footer.tsx';
 const LOGIN_OR = (role) => new RegExp(`^/(login|${role})(/|$)`);
+const TEXT = { es: { access: 'Acceso', account: 'Mi cuenta' }, en: { access: 'Sign in', account: 'My account' } };
 
 const hasLinkTo = (files, role) => [HEADER, FOOTER].some((f) =>
   typeof files.get(f) === 'string' && collectLinks(f, files.get(f)).some((l) => LOGIN_OR(role).test(l.path)));
@@ -30,11 +34,11 @@ function withLinkImport(src) {
   return `import { Link } from 'react-router-dom';\n${src}`;
 }
 
-function addFooterLink(src) {
+function addFooterLink(src, text) {
   const at = src.lastIndexOf('</footer>');
   if (at < 0) return null;
   const block = '      <div className="container mx-auto px-4 pb-6 text-center text-xs opacity-70">\n' +
-    '        <Link to="/admin" className="underline underline-offset-2 hover:opacity-100">Acceso</Link>\n' +
+    `        <Link to="/admin" className="underline underline-offset-2 hover:opacity-100">${text}</Link>\n` +
     '      </div>\n    ';
   return withLinkImport(src.slice(0, at) + block + src.slice(at));
 }
@@ -48,36 +52,41 @@ function menuKeys(arrayBody) {
   return { label: label?.key ?? 'label', link: link?.key ?? 'to' };
 }
 
-function addHeaderLink(src) {
+function addHeaderLink(src, text) {
   const arr = /(\bconst\s+\w+(?:\s*:\s*[^=]+?)?\s*=\s*\[)([\s\S]*?\b(?:to|href|path|url|link)\s*:[\s\S]*?)(\n?[ \t]*\]\s*(?:as\s+const\s*)?;)/.exec(src);
   if (arr) {
     const k = menuKeys(arr[2]);
     const body = arr[2].replace(/\s*$/, '');
-    const next = `${arr[1]}${body}${body.endsWith(',') ? '' : ','}\n  { ${k.label}: 'Mi cuenta', ${k.link}: '/cliente' },${arr[3]}`;
+    const next = `${arr[1]}${body}${body.endsWith(',') ? '' : ','}\n  { ${k.label}: '${text}', ${k.link}: '/cliente' },${arr[3]}`;
     return src.replace(arr[0], next);
   }
-  const at = src.lastIndexOf('</nav>');
-  if (at < 0) return null;
-  const link = '        <Link to="/cliente" className="text-sm font-medium hover:underline">Mi cuenta</Link>\n      ';
-  return withLinkImport(src.slice(0, at) + link + src.slice(at));
+  // Sin lista de menú: dentro del <nav>; sin <nav>, antes de </header>.
+  const link = `<Link to="/cliente" className="text-sm font-medium hover:underline">${text}</Link>`;
+  const nav = src.lastIndexOf('</nav>');
+  if (nav >= 0) return withLinkImport(src.slice(0, nav) + `        ${link}\n      ` + src.slice(nav));
+  const header = src.lastIndexOf('</header>');
+  if (header >= 0) return withLinkImport(src.slice(0, header) + `      ${link}\n    ` + src.slice(header));
+  return null;
 }
 
 /**
  * @param {Map<string,string>} files
  * @param {{ admin: boolean, cliente: boolean }} roles los paneles que tiene el sitio
- * @returns {{ files: Map<string,string>, added: string[], missed: string[] }} sólo los archivos que cambian
+ * @returns {{ files: Map<string,string>, added: string[], missed: string[], langFallback: boolean }} sólo los archivos que cambian
  */
 export function ensureAccessLinks(files, { admin, cliente }) {
   const out = new Map();
   const added = [];
   const missed = [];
+  const { lang, fallback } = siteLangOf(files);
+  const text = TEXT[lang];
   if (admin && !hasLinkTo(files, 'admin') && typeof files.get(FOOTER) === 'string') {
-    const next = addFooterLink(files.get(FOOTER));
-    if (next) { out.set(FOOTER, next); added.push('Acceso (pie) → /admin'); } else missed.push('pie');
+    const next = addFooterLink(files.get(FOOTER), text.access);
+    if (next) { out.set(FOOTER, next); added.push(`${text.access} (pie) → /admin`); } else missed.push('pie');
   }
   if (cliente && !hasLinkTo(files, 'cliente') && typeof files.get(HEADER) === 'string') {
-    const next = addHeaderLink(files.get(HEADER));
-    if (next) { out.set(HEADER, next); added.push('Mi cuenta (menú) → /cliente'); } else missed.push('menú');
+    const next = addHeaderLink(files.get(HEADER), text.account);
+    if (next) { out.set(HEADER, next); added.push(`${text.account} (menú) → /cliente`); } else missed.push('menú');
   }
-  return { files: out, added, missed };
+  return { files: out, added, missed, langFallback: fallback };
 }
