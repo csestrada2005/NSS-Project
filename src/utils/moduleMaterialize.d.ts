@@ -26,3 +26,9 @@ export function materializeModules(
 export function markSqlApplied(manifestText: string | undefined, appliedPaths: Iterable<string>, catalog: InfraModule[]): string | null;
 export function declaredRoutesOf(manifest: ModuleManifest | null): NonNullable<ModuleManifest['routes']>;
 export function withDeclaredRoutes(manifestText: string | undefined, routes: NonNullable<ModuleManifest['routes']>): string | null;
+export function moduleSqlRetryPaths(
+  manifest: ModuleManifest | null,
+  catalog: InfraModule[],
+  files: Map<string, string>,
+  chat?: { executable?: string[] | null; unapplied?: string[] | null },
+): string[];

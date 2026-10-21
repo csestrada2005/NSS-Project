@@ -10,7 +10,7 @@ import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalo
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
 import { MODULES, MODULE_MANIFEST_PATH, isUncatalogedWyrdSql } from './modules/catalog.js';
 import {
-  materializeModules, modulesToInstall, readModuleManifest, installedKinds, pendingModules,
+  materializeModules, modulesToInstall, readModuleManifest, installedKinds, pendingModules, moduleSqlRetryPaths,
   markSqlApplied, declaredRoutesOf, withDeclaredRoutes,
 } from '../utils/moduleMaterialize.js';
 import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
@@ -1966,9 +1966,17 @@ export class AIOrchestrator {
       console.log('[Preguntas] reintento de páginas: ' + retryPages.join(', '));
     }
     if (answers.length > 0) console.log('[Preguntas] contestó: ' + answers.map((a) => `${a.id}=${a.yes ? 'sí' : 'no'}`).join(', '));
+    // Reintentar el SQL de un módulo (2026-10-21): el "sí" escrito vuelve a proponer la migración pendiente, sin IA.
+    const sqlRetryPaths = moduleSqlRetryPaths(readModuleManifest(args[1], MODULE_MANIFEST_PATH), MODULES, args[1], {
+      executable: args[11] ?? null, unapplied: args[12] ?? null,
+    });
+    const retrySql = sqlRetryPaths.length > 0 && answers.some((a) => a.yes && a.id === 'module-sql');
     let result: OrchestratorResult;
     try {
-      result = await this.runUserCommand(...args);
+      if (retrySql) console.log('[Módulos] reintento del SQL pendiente: ' + sqlRetryPaths.join(', '));
+      result = retrySql
+        ? { modifiedFiles: sqlRetryPaths, outcome: 'success', chatResponse: tr('modules.sqlRetryDone') }
+        : await this.runUserCommand(...args);
       if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
         this.confirmUserContent(args[1], args[0]);
         if (!isFixButtonRequest(args[0])) {
@@ -1994,7 +2002,7 @@ export class AIOrchestrator {
     if (this.accountsInstalledNow && result.outcome !== 'failed' && result.outcome !== 'cancelled') {
       const line = tr('modules.accountsReady');
       result = { ...result, notice: result.notice ? `${result.notice}\n${line}` : line };
-    } else if (result.outcome !== 'failed' && result.outcome !== 'cancelled'
+    } else if (result.outcome !== 'failed' && result.outcome !== 'cancelled' && sqlRetryPaths.length === 0
       && pendingModules(readModuleManifest(args[1], MODULE_MANIFEST_PATH), MODULES).length > 0) {
       // El código del módulo está, pero su migración no se ha aplicado: el panel todavía no puede funcionar.
       const line = tr('modules.accountsPending');
@@ -2009,6 +2017,10 @@ export class AIOrchestrator {
     // Una pregunta sale de la cola cuando se contesta; las nuevas se suman.
     const answered = answers.map((a) => a.id);
     const fresh: Question[] = [];
+    // El SQL de un módulo ya se propuso y no se aplicó: una pregunta en la cola (sin botón; el "sí" escrito la contesta).
+    if (sqlRetryPaths.length > 0 && !retrySql && result.outcome !== 'failed' && result.outcome !== 'cancelled') {
+      fresh.push({ id: 'module-sql', text: tr('modules.sqlRetryQuestion'), action: tr('modules.sqlRetryAction'), short: tr('modules.sqlRetryShort') });
+    }
     if (result.outcome === 'success' && (result.modifiedFiles?.length ?? 0) > 0 && !isFixButtonRequest(args[0]) && !answered.includes('cart')) {
       const cartQuestion = this.cartOffer(args[1]);
       if (cartQuestion) fresh.push({ id: 'cart', text: cartQuestion, action: tr('cart.offerAction'), short: tr('cart.short') });

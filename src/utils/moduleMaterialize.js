@@ -166,3 +166,21 @@ export function withDeclaredRoutes(manifestText, routes) {
   if (Object.keys(sorted).length === 0) delete manifest.routes; else manifest.routes = sorted;
   return JSON.stringify(manifest, null, 2) + '\n';
 }
+
+/**
+ * Reintentar el SQL de un módulo (2026-10-21, B5): rutas de las migraciones de módulo que siguen pendientes
+ * en el manifiesto, cuyo archivo existe, que el chat YA propuso y no se aplicaron (falló, se descartó o la reemplazó
+ * otra propuesta) y que hoy no son una propuesta ejecutable. Una migración que nunca se propuso, o que se puede
+ * aplicar ahora mismo, no es un "reintento".
+ * @param {object | null} manifest
+ * @param {Array<{ id: string, sql: { path: string }[] }>} catalog
+ * @param {Map<string, string>} files
+ * @param {{ executable?: string[] | null, unapplied?: string[] | null }} chat paths del chat (ver migrationContext)
+ * @returns {string[]}
+ */
+export function moduleSqlRetryPaths(manifest, catalog, files, { executable = null, unapplied = null } = {}) {
+  const paths = pendingModules(manifest, catalog).flatMap((m) => m.sql.map((s) => s.path));
+  const tried = new Set(unapplied ?? []);
+  const live = new Set(executable ?? []);
+  return paths.filter((p) => typeof files.get(p) === 'string' && tried.has(p) && !live.has(p));
+}
