@@ -3165,6 +3165,7 @@ export class AIOrchestrator {
     // reparación. Va antes del diff-write, así lo que arregle se persiste solo.
     let contractMark = '';
     let contractLeft = 0;
+    let formFiles: string[] = [];
     if (verifyResult.success) {
       // Las revisiones de abajo pueden tardar minutos sin tocar los pasos: una línea propia en la pantalla.
       this.emitPhase('polishing');
@@ -3177,6 +3178,7 @@ export class AIOrchestrator {
       }
       contractMark = contractTelemetry(contract.before, contract.after);
       contractLeft = contract.after;
+      formFiles = [...new Set((contract.formIssues ?? []).map((i) => i.path))];
 
       // Revisor por dirección (2c, 2026-10-15): una vez, al final de la construcción.
       const lint = await Verifier.repairDirection(finalFiles, files, turnChanged, signal, designContext, blueprint);
@@ -3934,6 +3936,7 @@ export class AIOrchestrator {
         warnings.push(functionDeployWarning);
       }
       if (contractLeft > 0) warnings.push(tr('orch.contractLeft'));
+      if (formFiles.length > 0) warnings.push(tr('orch.publicFormRisk', { files: formFiles.join(', ') }));
 
       return {
         modifiedFiles: persistedPaths,

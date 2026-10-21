@@ -19,7 +19,7 @@ const MIGRATION = /^supabase\/migrations\/.+\.sql$/;
 const CODE = /^(src|supabase\/functions)\/.+\.(tsx?|jsx?)$/;
 const NOT_COLUMNS = new Set(['constraint', 'primary', 'unique', 'check', 'foreign', 'exclude', 'like']);
 
-const norm = (raw) => {
+export const norm = (raw) => {
   let s = String(raw ?? '').trim();
   s = s.split('.').pop().trim();
   if (s.startsWith('"') && s.endsWith('"')) s = s.slice(1, -1);
@@ -27,7 +27,7 @@ const norm = (raw) => {
 };
 
 /** Cuerpo entre el `(` de `open` y su `)`, respetando anidados. */
-function parenBody(text, open) {
+export function parenBody(text, open) {
   let depth = 0;
   for (let i = open; i < text.length; i++) {
     const ch = text[i];
@@ -41,7 +41,7 @@ function parenBody(text, open) {
 }
 
 /** Partes separadas por comas de nivel 0 (fuera de paréntesis, llaves, corchetes y comillas). */
-function splitTop(body) {
+export function splitTop(body) {
   const out = [];
   let depth = 0, quote = null, start = 0;
   for (let i = 0; i < body.length; i++) {
@@ -57,7 +57,7 @@ function splitTop(body) {
 }
 
 /** Sin comentarios SQL `--` (un comentario puede llevar comas o paréntesis). */
-const stripSqlComments = (sql) => sql.replace(/--[^\n]*/g, '');
+export const stripSqlComments = (sql) => sql.replace(/--[^\n]*/g, '');
 
 /**
  * Columnas por tabla según TODAS las migraciones del proyecto.
@@ -142,22 +142,73 @@ export function rpcCallsInCode(content) {
   return calls;
 }
 
-/** Claves de nivel 0 de un objeto literal `{ a: 1, b, 'c': 2 }` (sin `...spread`). */
-function objectKeys(text, openBrace) {
+/** Partes de nivel 0 de un objeto literal `{ a: 1, b, ...x }` (null si no cierra). */
+function objectParts(text, openBrace) {
   let depth = 0;
   for (let i = openBrace; i < text.length; i++) {
     if (text[i] === '{') depth++;
-    else if (text[i] === '}' && --depth === 0) {
-      return splitTop(text.slice(openBrace + 1, i))
-        .filter((p) => !p.startsWith('...'))
-        .map((p) => /^(?:['"`]?)([A-Za-z_]\w*)(?:['"`]?)\s*(?::|$)/.exec(p)?.[1])
-        .filter(Boolean);
-    }
+    else if (text[i] === '}' && --depth === 0) return splitTop(text.slice(openBrace + 1, i));
   }
-  return [];
+  return null;
 }
 
-const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+/** Claves de nivel 0 de un objeto literal `{ a: 1, b, 'c': 2 }` (sin `...spread`). */
+function objectKeys(text, openBrace) {
+  return (objectParts(text, openBrace) ?? [])
+    .filter((p) => !p.startsWith('...'))
+    .map((p) => /^(?:['"`]?)([A-Za-z_]\w*)(?:['"`]?)\s*(?::|$)/.exec(p)?.[1])
+    .filter(Boolean);
+}
+
+/**
+ * Objeto que recibe un insert/update/upsert, justo después del `(`: literal
+ * `{…}` / `[{…}]` o variable `const x = {…}` del mismo archivo (Pilates Brisa:
+ * `const payload = {…}; .insert(payload)`). null = no se puede ver.
+ * @returns {{ keys: string[], spread: boolean } | null}
+ */
+function writeObject(chain, afterParen, content) {
+  const rest = chain.slice(afterParen);
+  const info = (text, brace) => {
+    const parts = objectParts(text, brace);
+    return parts ? { keys: objectKeys(text, brace), spread: parts.some((p) => p.startsWith('...')) } : null;
+  };
+  const lit = /^\s*\[?\s*\{/.exec(rest);
+  if (lit) return info(chain, afterParen + lit[0].length - 1);
+  const ref = /^\s*([A-Za-z_$][\w$]*)\s*[,)]/.exec(rest);
+  const decl = ref && new RegExp(`\\b(?:const|let|var)\\s+${ref[1].replace(/\$/g, '\\$')}\\s*(?::[^=]+)?=\\s*\\{`).exec(content);
+  return decl ? info(content, decl.index + decl[0].length - 1) : null;
+}
+
+export const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+
+/** Cadenas `.from('tabla')…` del archivo, cada una cortada en el siguiente `.from`, un `;` o 2000 caracteres. */
+function fromChains(content) {
+  const starts = [...content.matchAll(/\.from\(\s*['"`]([\w.]+)['"`]\s*\)/g)];
+  return starts.map((m, k) => {
+    const begin = m.index + m[0].length;
+    let end = k + 1 < starts.length ? starts[k + 1].index : content.length;
+    const semi = content.indexOf(';', begin);
+    if (semi !== -1 && semi < end) end = semi;
+    end = Math.min(end, begin + 2000);
+    return { table: norm(m[1]), begin, chain: content.slice(begin, end) };
+  });
+}
+
+/**
+ * Escrituras a la base de un archivo: insert/update/upsert/delete por tabla.
+ * `keys` null = no se pudo ver el objeto (función, spread de otra fuente…).
+ * @returns {{ table: string, op: string, line: number, keys: string[] | null, spread: boolean }[]}
+ */
+export function writesInCode(content) {
+  const out = [];
+  for (const { table, begin, chain } of fromChains(content)) {
+    for (const w of chain.matchAll(/\.(insert|update|upsert|delete)\(/g)) {
+      const obj = w[1] === 'delete' ? { keys: [], spread: false } : writeObject(chain, w.index + w[0].length, content);
+      out.push({ table, op: w[1], line: lineOf(content, begin + w.index), keys: obj?.keys ?? null, spread: obj?.spread ?? false });
+    }
+  }
+  return out;
+}
 
 /**
  * Usos de columnas por tabla en un archivo de código.
@@ -165,21 +216,11 @@ const lineOf = (text, index) => text.slice(0, index).split('\n').length;
  */
 export function columnUsesInCode(content) {
   const uses = [];
-  const fromRe = /\.from\(\s*['"`]([\w.]+)['"`]\s*\)/g;
-  const starts = [...content.matchAll(fromRe)];
-  starts.forEach((m, k) => {
-    const table = norm(m[1]);
-    const begin = m.index + m[0].length;
-    let end = k + 1 < starts.length ? starts[k + 1].index : content.length;
-    const semi = content.indexOf(';', begin);
-    if (semi !== -1 && semi < end) end = semi;
-    end = Math.min(end, begin + 2000);
-    const chain = content.slice(begin, end);
+  for (const { table, begin, chain } of fromChains(content)) {
     const push = (column, at) => uses.push({ table, column: norm(column), line: lineOf(content, begin + at) });
 
-    for (const w of chain.matchAll(/\.(insert|update|upsert)\(\s*\[?\s*\{/g)) {
-      const brace = w.index + w[0].length - 1;
-      for (const key of objectKeys(chain, brace)) push(key, w.index);
+    for (const w of chain.matchAll(/\.(insert|update|upsert)\(/g)) {
+      for (const key of writeObject(chain, w.index + w[0].length, content)?.keys ?? []) push(key, w.index);
     }
     for (const s of chain.matchAll(/\.select\(\s*(['"`])([^'"`]*)\1/g)) {
       const list = s[2].replace(/\w+\s*!?\w*\s*\([^()]*\)/g, ''); // relaciones embebidas fuera
@@ -191,7 +232,7 @@ export function columnUsesInCode(content) {
     for (const f of chain.matchAll(/\.(eq|neq|gt|gte|lt|lte|like|ilike|is|in|contains|order)\(\s*['"`](\w+)['"`]/g)) {
       push(f[2], f.index);
     }
-  });
+  }
   return uses;
 }
 

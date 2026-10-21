@@ -2,7 +2,7 @@
 
 export interface ColumnMismatch {
   /** column/table: tablas; param/function: llamadas .rpc() a funciones de la base. */
-  kind: 'column' | 'table' | 'param' | 'function' | 'recovery';
+  kind: 'column' | 'table' | 'param' | 'function' | 'recovery' | 'fallback';
   path: string;
   line: number;
   table: string;
@@ -22,6 +22,10 @@ export function sqlFunctionsFromMigrations(
 export function rpcCallsInCode(content: string): { fn: string; args: string[]; line: number }[];
 
 export function columnUsesInCode(content: string): { table: string; column: string; line: number }[];
+
+export function writesInCode(
+  content: string,
+): { table: string; op: string; line: number; keys: string[] | null; spread: boolean }[];
 
 export function findColumnMismatches(
   files: Iterable<[string, string]>,

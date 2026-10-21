@@ -669,6 +669,7 @@ export const es: Record<ForgeKey, string> = {
   'orch.restoredDeletes': 'Restauré {files}: el plan lo borró pero seguía en uso.',
   'orch.fixedDuringVerify': 'Detecté y corregí errores de compilación durante la verificación.',
   'orch.movedMigrations': 'Moví {moves}: fuera de supabase/migrations/ el sistema no la reconocía como migración y no podía ofrecerte aplicarla desde el chat.',
+  'orch.publicFormRisk': 'Un formulario público ({files}) guarda sus datos de una forma que puede fallar al enviarse o dejar datos sin revisar. Todavía no lo arreglo solo: revísalo antes de publicar.',
   'orch.contractLeft': 'Parte del código usa datos que tu base no tiene (nombres de tablas o campos distintos). Lo intenté corregir solo y no quedó del todo: puede fallar al publicar. Pídeme "revisa que el código use los mismos nombres que la base".',
   'orch.misplacedSql': '{files} está fuera de supabase/migrations/, así que no puedo ofrecerte aplicarla desde el chat. Pídeme que la vuelva a crear y la escribiré en su sitio.',
   'orch.partial': 'Generé {done} de {total} pasos. Falló: {failed} por sobrecarga temporal del modelo. Puedes pedirme completar lo que falta.',

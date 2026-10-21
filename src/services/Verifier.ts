@@ -16,6 +16,9 @@ import { findDanglingRefs, syntheticDanglingErrors } from '../utils/danglingRefs
 import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
+import type { ColumnMismatch } from '../utils/columnContract';
+import { findPublicFormIssues, fakeFallbackMessage } from '../utils/publicFormGuard.js';
+import type { PublicFormIssue } from '../utils/publicFormGuard.js';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, autoFixGridLayout, autoFixPalette, lintRepairMessage } from '../utils/directionLint.js';
 import { renameJsxTsFiles } from '../utils/jsxInTs.js';
@@ -576,16 +579,26 @@ export class Verifier {
     signal?: AbortSignal,
     designContext: string = '',
     blueprint: string = '',
-  ): Promise<{ files: Map<string, string>; before: number; after: number }> {
+  ): Promise<{ files: Map<string, string>; before: number; after: number; formIssues: PublicFormIssue[] }> {
     const opts = { onlyPaths: changedPaths, checkUnknownTables: turnHasMigration };
+    const forms = (fs: Map<string, string>) => findPublicFormIssues(fs, { onlyPaths: changedPaths });
+    // Formularios públicos (2026-10-21): sólo el respaldo falso de @/data se repara aquí (es código);
+    // "debe ser función", update/delete público y "no verificable" se reportan (la función llega en la entrega 2).
+    const fallbacks = (fs: Map<string, string>): ColumnMismatch[] =>
+      forms(fs).filter((i) => i.kind === 'fake-fallback').map((i) => ({ kind: 'fallback', path: i.path, line: i.line, table: i.detail, column: null, migration: '', known: [] }));
+    const reported = (fs: Map<string, string>) => {
+      const issues = forms(fs).filter((i) => i.kind !== 'fake-fallback');
+      if (issues.length) console.warn('[Verifier] formularios públicos:', issues.map((i) => `${i.kind} ${i.path}:${i.line} ${i.table} ${i.detail}`).join(' | '));
+      return issues;
+    };
     // + login sin "¿Olvidaste tu contraseña?" (2026-10-14): misma reparación, un intento.
-    const check = (fs: Map<string, string>) => [...findColumnMismatches(fs, opts), ...findMissingPasswordRecovery(fs)];
+    const check = (fs: Map<string, string>) => [...findColumnMismatches(fs, opts), ...findMissingPasswordRecovery(fs), ...fallbacks(fs)];
     const mismatches = check(files);
-    if (mismatches.length === 0) return { files, before: 0, after: 0 };
+    if (mismatches.length === 0) return { files, before: 0, after: 0, formIssues: reported(files) };
     console.warn('[Verifier] contrato código↔base:', mismatches.map((m) => `${m.path}:${m.table}.${m.column ?? '(tabla)'}`).join(', '));
     try {
       const details: CompileErrorDetail[] = mismatches.map((m) => ({
-        message: contractErrorMessage(m),
+        message: m.kind === 'fallback' ? fakeFallbackMessage({ path: m.path, line: m.line, detail: m.table }) : contractErrorMessage(m),
         file: m.path,
         line: m.line,
         lineText: files.get(m.path)?.split('\n')[m.line - 1] ?? null,
@@ -602,15 +615,15 @@ export class Verifier {
       }
       if (current === files || !(await this.tryCompile(current, signal)).success) {
         console.warn('[Verifier] contrato: la reparación no compiló o no cambió nada; se conserva lo anterior');
-        return { files, before: mismatches.length, after: mismatches.length };
+        return { files, before: mismatches.length, after: mismatches.length, formIssues: reported(files) };
       }
       const after = check(current).length;
       console.log(`[Verifier] contrato reparado: ${mismatches.length} → ${after}`);
-      return { files: current, before: mismatches.length, after };
+      return { files: current, before: mismatches.length, after, formIssues: reported(current) };
     } catch (e) {
       if (isAbortError(e)) throw e;
       console.error('[Verifier] contrato: la reparación falló', e);
-      return { files, before: mismatches.length, after: mismatches.length };
+      return { files, before: mismatches.length, after: mismatches.length, formIssues: reported(files) };
     }
   }
 
