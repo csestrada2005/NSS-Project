@@ -4415,6 +4415,9 @@ export class AIOrchestrator {
         const lint = await Verifier.repairDirection(verifyResult.files, files, editChanged, signal, designContext);
         for (const [p, c] of lint.files) verifyResult.files.set(p, c);
         if (lint.report && projectId) void platformService.postLintRun(projectId, { ...lint.report, lane: 'edit' });
+        // Enlaces a rutas que no existen (2026-10-21): también en ediciones, un intento, sólo en lo que tocó el pedido.
+        const links = await Verifier.repairLinks(verifyResult.files, files, signal, designContext, '', editChanged);
+        for (const [p, c] of links.files) verifyResult.files.set(p, c);
         // Revisión visual: también en ediciones; sólo se repara lo que tocó el pedido.
         const visual = await Verifier.reviewVisual(verifyResult.files, files, editChanged, signal, designContext);
         for (const [p, c] of visual.files) verifyResult.files.set(p, c);

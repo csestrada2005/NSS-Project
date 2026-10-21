@@ -786,6 +786,7 @@ export class Verifier {
     signal?: AbortSignal,
     designContext: string = '',
     blueprint: string = '',
+    onlyPaths?: string[],
   ): Promise<{ files: Map<string, string>; found: number; remaining: number }> {
     const manifest = readModuleManifest(files, MODULE_MANIFEST_PATH);
     if (!manifest) return { files, found: 0, remaining: 0 };
@@ -793,7 +794,9 @@ export class Verifier {
     const table = (map: Map<string, string>) =>
       assembleApp(map, { accounts, routes: declaredRoutesOf(manifest) as DeclaredRoutes }).routes;
     const routes = table(files);
-    const first = auditLinks(files, routes).needsAi;
+    // onlyPaths (ediciones rápidas): sólo los archivos que tocó el pedido; un enlace roto viejo no cuesta una llamada en cada edición.
+    const scope = <T extends { file: string }>(list: T[]): T[] => (onlyPaths ? list.filter((p) => onlyPaths.includes(p.file)) : list);
+    const first = scope(auditLinks(files, routes).needsAi);
     if (first.length === 0) return { files, found: 0, remaining: 0 };
     console.warn(`[links] ${first.length} enlace(s) a rutas que no existen → reparación con IA`);
     let current = files;
@@ -819,7 +822,7 @@ export class Verifier {
       if (isAbortError(e)) throw e;
       console.error('[links] la reparación falló', e);
     }
-    const remaining = auditLinks(current, table(current)).needsAi.length;
+    const remaining = scope(auditLinks(current, table(current)).needsAi).length;
     console.log(`[links] reparado ${Math.max(0, first.length - remaining)}/${first.length}` + (remaining ? ` · quedan ${remaining}` : ''));
     return { files: current, found: first.length, remaining };
   }

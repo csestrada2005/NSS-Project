@@ -60,3 +60,33 @@ describe('Verifier.repairContract: send-fixed-field', () => {
     expect(r.formIssues).toEqual([]);
   });
 });
+
+// B4 (2026-10-21): la reparación de enlaces con IA también corre en ediciones rápidas, sólo en lo que tocó el pedido.
+describe('Verifier.repairLinks: onlyPaths', () => {
+  const page = (to: string) => `import { Link } from 'react-router-dom';\nexport default function P() {\n  return <Link to="${to}">x</Link>;\n}\n`;
+  const project = () => new Map([
+    ['src/modules/manifest.json', JSON.stringify({ version: 1, modules: {} })],
+    ['src/pages/Index.tsx', page('/')],
+    ['src/pages/Nosotros.tsx', page('/')],
+    ['src/components/A.tsx', page('/ruta-que-no-existe-a')],
+    ['src/components/B.tsx', page('/ruta-que-no-existe-b')],
+  ]);
+
+  it('sin onlyPaths ve los dos enlaces rotos; con onlyPaths sólo el del archivo editado (y sólo ese viaja a la IA)', async () => {
+    vi.spyOn(platformService, 'compileSrc').mockResolvedValue({ html: '<html></html>' });
+    const ai = vi.spyOn(platformService, 'callForgeChat').mockResolvedValue({
+      json: async () => ({ content: [{ text: '===FILE: src/components/A.tsx===\n' + page('/nosotros') + '===END===' }], usage: {} }),
+    } as unknown as Response);
+    const all = await Verifier.repairLinks(project(), project());
+    expect(all.found).toBe(2);
+    ai.mockClear();
+    const only = await Verifier.repairLinks(project(), project(), undefined, '', '', ['src/components/A.tsx']);
+    expect(only.found).toBe(1);
+    expect(JSON.stringify(ai.mock.calls.map((c) => c[0].messages))).not.toContain('ruta-que-no-existe-b');
+    expect(only.files.get('src/components/A.tsx')).toContain('/nosotros');
+    // un archivo que el pedido no tocó, aunque tenga un enlace roto viejo, no cuesta llamadas
+    ai.mockClear();
+    const none = await Verifier.repairLinks(project(), project(), undefined, '', '', ['src/pages/Nosotros.tsx']);
+    expect([none.found, ai.mock.calls.length]).toEqual([0, 0]);
+  });
+});
