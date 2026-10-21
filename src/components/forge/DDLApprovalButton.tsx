@@ -55,7 +55,7 @@ import {
   FAILED,
   OUTCOME_APPLIED,
   OUTCOME_UNVERIFIED,
-  stopsBatch,
+  continuesBatch,
   SKIPPED,
   SUPERSEDED,
   DISMISSED,
@@ -300,7 +300,7 @@ export function DDLApprovalButton({
       // posteriores al que detiene el lote NO se intentan.
       for (const path of proposal.paths) {
         const result = await MigrationRunner.applyMigration(projectId, path);
-        if (!stopsBatch(result.outcome)) {
+        if (continuesBatch(path, result)) {
           appliedPaths.push(path);
           for (const table of result.tables) {
             if (!tables.includes(table)) tables.push(table);

@@ -30,4 +30,5 @@ export function isWyrdRolesMigration(path: string): boolean;
 export function clientRoleMigration(
   files: Iterable<[string, string]>,
   schemas: Map<string, any>,
+  now?: number,
 ): { path: string; sql: string; policies: string[] } | null;

@@ -123,3 +123,26 @@ create table public.reservas (id uuid primary key, cliente_id uuid references pu
   assert.deepEqual(second.policies, ['wyrd_cliente_notas_leer_propias']);
   assert.ok(second.path > first.path);
 });
+
+// 2026-10-21 (primer check): el archivo de Wyrd salió con sello 20240601000001 y la migración de la IA se renombró a 20261021…:
+// el de Wyrd quedó ANTES de las tablas que usa. Ahora su sello va después de todo, también de lo que asigna el renombrado.
+import { resolveMigrationTargets } from '../src/utils/migrationPath.js';
+test('el sello de la migración de Wyrd queda DESPUÉS de la de la IA aunque el renombrado la mande al presente', async () => {
+  const STALE = 'supabase/migrations/20240601000000_create_pilates_brisa.sql'; // la fecha que escribió la IA
+  const out = pipeline(new Map([[STALE, AI], PAGE]));
+  const now = Date.parse('2026-10-21T08:27:57Z');
+  assert.ok(out.gen.path.split('/').pop() > '20261021083000', 'posterior a todo lo que el renombrado puede asignar');
+  // el renombrado real: sólo la de la IA se mueve (las de Wyrd no se renombran)
+  const renames = resolveMigrationTargets([STALE, out.gen.path], new Map(), now, { normalizeDir: true });
+  assert.equal(renames.get(STALE), 'supabase/migrations/20261021082757_create_pilates_brisa.sql');
+  assert.equal(renames.has(out.gen.path), false);
+  const finalPaths = [renames.get(STALE), out.gen.path].sort();
+  assert.equal(finalPaths[1], out.gen.path, 'Wyrd va última');
+
+  // Aplicado en el orden FINAL de los nombres, todo corre
+  const db = await newDb();
+  await applyModules(db);
+  const byFinal = new Map([[renames.get(STALE), out.ordered.find((m) => m.path === STALE).sql], [out.gen.path, out.gen.sql]]);
+  for (const p of finalPaths) await db.exec(`begin;\n${byFinal.get(p)}\ncommit;`);
+  assert.equal(await count(db, 'public.reservas'), 0);
+});

@@ -266,14 +266,18 @@ function existingWyrdPolicies(files) {
  * El sello es posterior a TODAS las migraciones del proyecto: las tablas ya existen cuando corre.
  * @returns {{ path: string, sql: string, policies: string[] } | null}
  */
-export function clientRoleMigration(files, schemas) {
+export function clientRoleMigration(files, schemas, now = Date.now()) {
   const derived = deriveClientSpec(files, schemas);
   if (!derived || Object.keys(derived.spec.tablas).length === 0) return null;
   const have = existingWyrdPolicies(files);
   const fresh = policiesFor(derived.spec, schemas).filter((p) => !have.has(p.name));
   if (fresh.length === 0) return null;
   const stamps = [...(files ?? [])].map(([p]) => /(?:^|\/)migrations\/(\d{14})_/.exec(p)?.[1]).filter(Boolean).map(BigInt);
-  const next = (stamps.length ? stamps.reduce((a, b) => (a > b ? a : b)) : 20000101000000n) + 1n;
+  // El sello va DESPUÉS de todo, también de lo que el renombrado de migraciones de la IA va a asignar (ahora + unos segundos por
+  // archivo): las de Wyrd no se renombran, y con el sello de antes quedó ANTES de las tablas que usa (Pilates Brisa).
+  const soon = BigInt(new Date(now + 10 * 60 * 1000).toISOString().replace(/\D/g, '').slice(0, 14));
+  const latest = stamps.length ? stamps.reduce((a, b) => (a > b ? a : b)) : 20000101000000n;
+  const next = (latest > soon ? latest : soon) + 1n;
   return {
     path: `supabase/migrations/${next}_wyrd_roles_cliente.sql`,
     policies: fresh.map((p) => p.name),

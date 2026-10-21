@@ -92,6 +92,8 @@ export function buildOutcomeMessage(result: {
 
 /** True when this per-file verdict stops the batch: anything but 'applied'. */
 export function stopsBatch(outcome: string): boolean;
+/** Como !stopsBatch, salvo que un archivo de Wyrd (idempotente) que no cambió el esquema NO frena el lote. */
+export function continuesBatch(path: string, result: { outcome?: string; reason?: string | null }): boolean;
 
 /** Migraciones propuestas y no aplicadas según el chat (excluye 'unverified'). */
 export function unappliedMigrationPaths(messages: ProposalSourceMessage[]): string[];

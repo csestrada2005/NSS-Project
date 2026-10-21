@@ -678,3 +678,21 @@ test('nextProposalPaths: la pendiente viaja con la nueva, en orden; lo borrado n
   assert.deepEqual(nextProposalPaths(pending, [C], [B]), [C], 'la pendiente borrada no se ofrece');
   assert.deepEqual(nextProposalPaths(null, [C]), [C]);
 });
+
+// 2026-10-21 (Pilates Brisa): un archivo de Wyrd (idempotente) que no cambia el esquema NO frena el lote.
+import { continuesBatch } from '../src/utils/ddlProposalState.js';
+test('continuesBatch: igual que !stopsBatch, salvo Wyrd + no_schema_change (el SQL de la IA sigue fail-closed)', () => {
+  const wyrd = 'supabase/migrations/20000101000000_wyrd_accounts.sql';
+  const roles = 'supabase/migrations/20261021090000_wyrd_roles_cliente.sql';
+  const ia = 'supabase/migrations/20261021082757_create_pilates_brisa.sql';
+  const noChange = { outcome: OUTCOME_UNVERIFIED, reason: 'no_schema_change' };
+  assert.equal(continuesBatch(ia, { outcome: OUTCOME_APPLIED }), true);
+  assert.equal(continuesBatch(wyrd, noChange), true, 'módulo ya aplicado: sigue');
+  assert.equal(continuesBatch(roles, noChange), true, 'roles de Wyrd ya aplicados: sigue');
+  assert.equal(continuesBatch(ia, noChange), false, 'el SQL de la IA que no cambia nada sigue siendo sospechoso');
+  // un fallo REAL de un archivo de Wyrd, o cualquier otro "no sé", frena
+  assert.equal(continuesBatch(wyrd, { outcome: OUTCOME_FAILED, reason: 'error:relation "x" does not exist' }), false);
+  assert.equal(continuesBatch(wyrd, { outcome: OUTCOME_UNVERIFIED, reason: 'schema_after:timeout' }), false);
+  assert.equal(continuesBatch(wyrd, { outcome: 'skipped', reason: 'no_db' }), false);
+  assert.equal(continuesBatch('supabase/migrations/20261021_wyrd_mia.sql', noChange), false, 'sello incompleto: no es un archivo de Wyrd');
+});

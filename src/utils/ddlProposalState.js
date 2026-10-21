@@ -371,6 +371,25 @@ export function stopsBatch(outcome) {
   return outcome !== OUTCOME_APPLIED;
 }
 
+const WYRD_SQL_PATH = /(?:^|\/)\d{14}_wyrd_[a-z0-9_]+\.sql$/;
+
+/**
+ * ¿El lote SIGUE después de este archivo? (2026-10-21, Pilates Brisa)
+ *
+ * Igual que `!stopsBatch`, con UNA excepción: el SQL que escribe Wyrd (módulos y roles: `<sello>_wyrd_*.sql`) es idempotente
+ * a propósito, y "el esquema no cambió" es lo ESPERADO cuando ya estaba aplicado. Frenar el lote por eso dejaba sin aplicar
+ * las migraciones de la IA que venían detrás (y el formulario sin su función). El freno fail-closed sigue para el SQL de la IA,
+ * donde un no-op silencioso sí es sospechoso, y para cualquier fallo REAL de un archivo de Wyrd.
+ *
+ * @param {string} path migración recién ejecutada
+ * @param {{ outcome?: string, reason?: string | null }} result lo que devolvió el runner
+ * @returns {boolean}
+ */
+export function continuesBatch(path, result) {
+  if (!stopsBatch(result?.outcome ?? '')) return true;
+  return WYRD_SQL_PATH.test(String(path ?? '')) && result?.outcome === OUTCOME_UNVERIFIED && String(result?.reason ?? '').includes('no_schema_change');
+}
+
 /**
  * ¿HASTA DÓNDE LLEGÓ la migración que no acabó aplicada?
  *

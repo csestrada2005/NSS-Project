@@ -382,6 +382,9 @@ export class MigrationRunner {
         '[MigrationRunner] el schema no cambió y la base no se quejó — veredicto no verificable ' +
         '(no-op, o RLS/índice/grant fuera de lo que mide information_schema.columns).'
       );
+      // Diagnóstico (2026-10-21, Pilates Brisa: una base NUEVA dijo "sin cambio" en la primera migración): qué veía el diff.
+      console.warn(`[MigrationRunner] sin cambio en ${migrationPath}: columnas antes=${before.length} después=${after.length}; ` +
+        `tablas antes: ${[...new Set(before.map((c) => c.table_name))].join(', ') || '(ninguna)'}`);
       const telemetry = await close(verdict.mark, verdict.outcome, verdict.reason, []);
       return {
         outcome: UNVERIFIED,

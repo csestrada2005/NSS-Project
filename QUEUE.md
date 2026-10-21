@@ -63,6 +63,14 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   vuelve a ponerlo al revés), `[Roles] políticas de filas propias de la IA descartadas` y `[Roles] panel de cliente: políticas …
   generadas por Wyrd`; Aplicar corre TODAS las migraciones sin error (incluida `…_wyrd_roles_cliente.sql`); la clienta con sesión
   ve sólo sus reservas.
+  **2.º intento del check (2026-10-21, proyecto NUEVO) — dos hallazgos:** (1) el archivo de Wyrd salió con sello `20240601000001`
+  y la migración de la IA se renombró a `20261021082757` → el de Wyrd quedaba ANTES de sus tablas (las migraciones `_wyrd_` no se
+  renombran). Arreglado: su sello va 10 min después de ahora y de todo lo existente (prueba con `resolveMigrationTargets` y
+  Postgres real). (2) la primera migración (`wyrd_accounts.sql`) dijo `no_schema_change` en una base nueva y el verificador frenó
+  el lote (la IA nunca se aplicó → `crear_reserva` no existía → PGRST202). La base SÍ tenía las dos `has_role` (v1 y v2 aplicadas),
+  pero el runner dijo no haber tocado la v2: **causa NO determinada** (hipótesis: una ejecución doble). Mitigación hecha: un archivo
+  `_wyrd_*` idempotente que no cambia el esquema ya NO frena el lote (`continuesBatch`; el SQL de la IA sigue fail-closed) y el runner
+  deja en consola `[MigrationRunner] sin cambio en …: columnas antes/después y tablas antes`. **Si vuelve, mirar ESA línea.**
   **Desviación declarada (decidir):** el diseño decía `escribir_propias` en el rol cliente cuando la página escribe; NO se
   deriva, porque choca con la regla vigente (una clienta nunca recibe UPDATE/DELETE: RLS no limita columnas y podría cambiarse
   el `estado` o el precio de su fila; sus acciones son funciones). Las escrituras de las páginas de cliente se REPORTAN
