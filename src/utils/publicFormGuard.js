@@ -13,7 +13,9 @@
  *    obligatoria hacia una tabla cerrada a anon, o valores que fija el servidor).
  *  - 'public-mutation': update/delete desde una página pública, siempre.
  *  - 'fake-fallback': ids de `@/data/…` donde va un id de la base.
- *  - 'unverifiable' (aviso, no bloquea): el objeto se arma en otro lado.
+ *  - 'send-fixed-field' (aviso): manda un estatus que la base ya fija (default o enum/check). Lo decide la
+ *    columna, no el nombre: `estado: 'Puebla'` sin default ni check es un dato legítimo.
+ *  - 'unverifiable' (aviso, no bloquea): el objeto se arma en otro lado, o la columna no está en las migraciones.
  *
  * shortcut: sólo `create table` (no `alter … add column not null references` ni
  * `foreign key (…)` de tabla) y `.from('literal')`; lo demás no se ve, subir si aparece.
@@ -24,14 +26,25 @@ const MIGRATION = /^supabase\/migrations\/.+\.sql$/;
 const PUBLIC_CODE = /^src\/.+\.(tsx?|jsx?)$/;
 const NOT_PUBLIC = /\/(admin|cliente)\/|^src\/modules\//;
 const NOT_COLUMNS = /^(constraint|primary|unique|check|foreign|exclude|like)$/i;
-const SERVER_VALUES = new Set(['estado', 'status', 'approved', 'aprobado', 'role', 'rol', 'total', 'monto', 'amount', 'precio', 'price', 'created_at']);
+// Valores que el servidor calcula: la base no los pone con un default y el visitante no debe mandarlos → función.
+const COMPUTED = new Set(['total', 'subtotal', 'monto', 'amount', 'precio', 'price', 'descuento', 'discount', 'disponibilidad', 'availability', 'stock']);
+// Nombres que PUEDEN ser un estatus fijado por la base. El nombre sólo da la sospecha ("estado" también es la
+// entidad federativa): lo decide la columna en la migración (default o enum/check) → ver `statusFieldIssue`.
+const STATUS_NAMES = new Set(['estado', 'status', 'approved', 'aprobado', 'role', 'rol', 'created_at', 'updated_at']);
 
 const migrationsOf = (files) =>
   files.filter(([p, c]) => MIGRATION.test(p) && typeof c === 'string').sort(([a], [b]) => a.localeCompare(b));
 
-/** Columnas obligatorias (not null, sin default) por tabla, con la tabla a la que apuntan si la hay. */
-function requiredColumns(files) {
+/**
+ * Por tabla: columnas obligatorias (not null, sin default; con la tabla a la que apuntan si la hay) y, de cada
+ * columna, si tiene default y si es un estatus (check … in (…) o enum de las migraciones).
+ */
+function tableSchemas(files) {
   const tables = new Map();
+  const enums = new Set();
+  for (const [, raw] of migrationsOf(files)) {
+    for (const e of stripSqlComments(raw).matchAll(/\bcreate\s+type\s+("[^"]+"|[\w.]+)\s+as\s+enum\b/gi)) enums.add(norm(e[1]));
+  }
   for (const [, raw] of migrationsOf(files)) {
     const sql = stripSqlComments(raw);
     const createRe = /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?("[^"]+"|[\w.]+)\s*\(/gi;
@@ -40,14 +53,22 @@ function requiredColumns(files) {
       const block = parenBody(sql, m.index + m[0].length - 1);
       if (!block) continue;
       const required = [];
-      for (const part of splitTop(block.body)) {
+      const cols = new Map();
+      const parts = splitTop(block.body);
+      for (const part of parts) {
         const col = part.split(/\s+/)[0];
         if (!col || NOT_COLUMNS.test(col)) continue;
+        const type = norm(part.split(/\s+/)[1] ?? '');
+        cols.set(norm(col), { hasDefault: /\bdefault\b/i.test(part), isStatus: enums.has(type) || /\bcheck\s*\([^)]*\bin\s*\(/i.test(part) });
         if (!/\bnot\s+null\b/i.test(part) || /\b(default|generated|primary\s+key)\b/i.test(part)) continue;
         const ref = /\breferences\s+("[^"]+"|[\w.]+)/i.exec(part);
         required.push({ column: norm(col), ref: ref ? norm(ref[1]) : null });
       }
-      tables.set(norm(m[1]), required);
+      for (const part of parts) {
+        const c = /\bcheck\s*\(\s*"?(\w+)"?\s+in\s*\(/i.exec(part);
+        if (c && cols.has(norm(c[1]))) cols.get(norm(c[1])).isStatus = true;
+      }
+      tables.set(norm(m[1]), { required, cols });
     }
   }
   return tables;
@@ -65,6 +86,17 @@ function anonWritableTables(files) {
     }
   }
   return open;
+}
+
+/**
+ * ¿El campo de estatus que manda el formulario lo fija la base? 'send-fixed-field' = sí (default o enum/check);
+ * null = es un dato del visitante (el estado de una dirección); 'unverifiable' = no se puede saber (sin migración).
+ * Sólo AVISO: quitar el campo es seguro únicamente si el default ya existe (B-2, entrega 2).
+ */
+function statusFieldIssue(schema, column) {
+  const info = schema?.cols.get(column);
+  if (!info) return 'unverifiable';
+  return info.hasDefault || info.isStatus ? 'send-fixed-field' : null;
 }
 
 /** Ids de `@/data/…` donde va un id de la base: `clases.map((c) => ({ id: c.id, … }))` en un archivo que también lee de la base. */
@@ -86,12 +118,12 @@ function fakeFallbacks(path, content) {
 /**
  * @param {Iterable<[string, string]>} files  path → contenido de todo el proyecto
  * @param {{ onlyPaths?: Iterable<string> }} [opts]  sólo se juzgan esos archivos
- * @returns {{ kind: 'must-be-function' | 'public-mutation' | 'fake-fallback' | 'unverifiable', path: string, line: number, table: string, detail: string }[]}
+ * @returns {{ kind: 'must-be-function' | 'public-mutation' | 'fake-fallback' | 'send-fixed-field' | 'unverifiable', path: string, line: number, table: string, detail: string }[]}
  */
 export function findPublicFormIssues(files, opts = {}) {
   const all = [...files];
   const only = opts.onlyPaths ? new Set(opts.onlyPaths) : null;
-  const required = requiredColumns(all);
+  const schemas = tableSchemas(all);
   const anonOpen = anonWritableTables(all);
   const out = [];
   for (const [path, content] of all) {
@@ -112,11 +144,15 @@ export function findPublicFormIssues(files, opts = {}) {
       }
       const why = [];
       if (inserted.size > 1) why.push(`escribe en varias tablas (${[...inserted].join(', ')})`);
-      const blocked = (required.get(w.table) ?? []).filter((r) => r.ref && !anonOpen.has(r.ref));
+      const blocked = (schemas.get(w.table)?.required ?? []).filter((r) => r.ref && !anonOpen.has(r.ref));
       if (blocked.length) why.push(`${blocked.map((r) => `${r.column} → ${r.ref}`).join(', ')} es obligatoria y apunta a una tabla cerrada a visitantes`);
-      const server = w.keys.filter((k) => SERVER_VALUES.has(k.toLowerCase()));
-      if (server.length) why.push(`manda ${server.join(', ')}, que debe fijar el servidor`);
+      const computed = w.keys.filter((k) => COMPUTED.has(k.toLowerCase()));
+      if (computed.length) why.push(`manda ${computed.join(', ')}, que debe calcular el servidor`);
       if (why.length) out.push({ kind: 'must-be-function', ...at, detail: why.join('; ') });
+      for (const k of w.keys.filter((key) => STATUS_NAMES.has(key.toLowerCase()))) {
+        const kind = statusFieldIssue(schemas.get(w.table), k.toLowerCase());
+        if (kind) out.push({ kind, ...at, detail: k });
+      }
     }
   }
   return out;

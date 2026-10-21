@@ -49,7 +49,7 @@ test('(a) ReservaForm real: debe ser función + respaldo de @/data/clases + colu
   const fn = issues.find((i) => i.kind === 'must-be-function');
   assert.equal(fn?.table, 'reservas');
   assert.match(fn.detail, /cliente_id → clientes/);
-  assert.match(fn.detail, /estado/);
+  assert.equal(issues.find((i) => i.kind === 'send-fixed-field')?.detail, 'estado'); // la base ya fija estado (default)
   assert.equal(issues.find((i) => i.kind === 'fake-fallback')?.detail, 'clases');
   // la variable ya no esconde la columna: el revisor de contrato la ve
   assert.ok(findColumnMismatches(files).some((m) => m.table === 'reservas' && m.column === 'clase_type_id'));
@@ -93,4 +93,52 @@ test('varias tablas desde una página pública → debe ser función; sólo se j
   const files = withCode('src/components/Multi.tsx', code);
   assert.ok(findPublicFormIssues(files).some((i) => i.kind === 'must-be-function' && /varias tablas/.test(i.detail)));
   assert.deepEqual(findPublicFormIssues(files, { onlyPaths: ['src/otro.tsx'] }), []);
+});
+
+// 2026-10-21 (corrección de Samuel): "estado" también es la entidad federativa. Decide la columna, no el nombre.
+const CONTACT = `
+create table public.cotizaciones (
+  id uuid primary key default gen_random_uuid(),
+  nombre text not null,
+  estado text not null,
+  total numeric,
+  created_at timestamptz not null default now()
+);
+create table public.pedidos_web (
+  id uuid primary key default gen_random_uuid(),
+  nombre text not null,
+  estado text not null default 'pendiente'
+);
+create policy "visitors" on public.cotizaciones for insert to anon with check (true);
+create policy "visitors2" on public.pedidos_web for insert to anon with check (true);
+`;
+const withContact = (code) => new Map([['supabase/migrations/20261021000001_c.sql', CONTACT], ['src/components/F.tsx', code]]);
+const kindsOf = (code) => findPublicFormIssues(withContact(code)).map((i) => `${i.kind}:${i.detail}`);
+
+test('estado = entidad federativa (sin default ni check) es un dato del visitante: sin aviso', () => {
+  assert.deepEqual(kindsOf(`await supabase.from('cotizaciones').insert({ nombre: n, estado: 'Puebla' });`), []);
+});
+
+test('estado con default en la base → aviso "send-fixed-field" (no función, no reparación)', () => {
+  assert.deepEqual(kindsOf(`await supabase.from('pedidos_web').insert({ nombre: n, estado: 'pendiente' });`), ['send-fixed-field:estado']);
+});
+
+test('estado con check … in (…) u enum → estatus aunque no tenga default', () => {
+  const mig = `create type public.estado_t as enum ('a','b');
+create table public.t1 (id uuid primary key default gen_random_uuid(), estado public.estado_t not null);
+create table public.t2 (id uuid primary key default gen_random_uuid(), estado text not null check (estado in ('x','y')));
+create table public.t3 (id uuid primary key default gen_random_uuid(), estado text not null, constraint t3_chk check (estado in ('x','y')));`;
+  for (const t of ['t1', 't2', 't3']) {
+    const files = new Map([['supabase/migrations/20261021000002_t.sql', mig], ['src/components/F.tsx', `await supabase.from('${t}').insert({ estado: v });`]]);
+    assert.deepEqual(findPublicFormIssues(files).map((i) => i.kind), ['send-fixed-field'], t);
+  }
+});
+
+test('columna que las migraciones no conocen → "no verificable" (aviso), nunca reparación', () => {
+  assert.deepEqual(kindsOf(`await supabase.from('otra').insert({ estado: 'Puebla' });`), ['unverifiable:estado']);
+});
+
+test('valores que calcula el servidor (total, precio, descuento…) → debe ser función, por nombre', () => {
+  const k = kindsOf(`await supabase.from('cotizaciones').insert({ nombre: n, total: 100 });`);
+  assert.ok(k[0].startsWith('must-be-function:') && /total/.test(k[0]));
 });

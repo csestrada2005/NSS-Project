@@ -1,7 +1,7 @@
 /** Type surface for src/utils/publicFormGuard.js (plain JS so node tests import it). 2026-10-21. */
 
 export interface PublicFormIssue {
-  kind: 'must-be-function' | 'public-mutation' | 'fake-fallback' | 'unverifiable';
+  kind: 'must-be-function' | 'public-mutation' | 'fake-fallback' | 'send-fixed-field' | 'unverifiable';
   path: string;
   line: number;
   table: string;
