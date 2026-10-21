@@ -422,7 +422,8 @@ export const en = {
   // Pestaña Roles (2026-10-14)
   'settings.db.roles': 'Roles',
   'roles.noDb': 'This project has no database yet.',
-  'roles.noRoles': 'This site has no roles in its database yet. If you already asked for a panel, first apply the accounts migration I proposed in the chat. If not, ask for it in the chat (for example: “add an admin panel”) and you will create your first user here.',
+  'roles.noRoles': 'This site has no user accounts yet.',
+  'roles.noAdmin': 'Nobody is an administrator yet. Create your administrator user here.',
   'roles.error': 'I couldn\'t read the roles from the database.',
   'roles.retry': 'Try again',
   'roles.intro': 'This site\'s roles: {roles}. Need a new role? First create it with the AI in the chat; then you assign users to it here.',

@@ -417,7 +417,8 @@ export const es: Record<ForgeKey, string> = {
   // Pestaña Roles (2026-10-14)
   'settings.db.roles': 'Roles',
   'roles.noDb': 'Este proyecto todavía no tiene base de datos.',
-  'roles.noRoles': 'Este sitio todavía no tiene roles en su base de datos. Si ya pediste un panel, aplica primero la migración de cuentas que te propuse en el chat. Si no, pídelo en el chat (por ejemplo: «añade un panel de administrador») y aquí crearás tu primer usuario.',
+  'roles.noRoles': 'Este sitio todavía no tiene cuentas de usuario.',
+  'roles.noAdmin': 'Nadie es administrador todavía. Crea tu usuario administrador aquí.',
   'roles.error': 'No pude leer los roles de la base.',
   'roles.retry': 'Reintentar',
   'roles.intro': 'Roles de este sitio: {roles}. ¿Necesitas un rol nuevo? Primero créalo con la IA en el chat; luego aquí le asignas usuarios.',

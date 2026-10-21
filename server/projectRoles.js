@@ -17,7 +17,15 @@
 // nunca por SQL armado con datos del usuario.
 // ---------------------------------------------------------------------------
 
-/** Tipo del `role` de user_roles y sus valores (el enum de Nebu, app_role). */
+/** ¿Existe la tabla de roles del módulo de cuentas 2.0 (public.roles)? */
+export const ROLES_TABLE_QUERY = "select to_regclass('public.roles') is not null as has_table";
+
+/** Los roles (módulo de cuentas 2.0): admin y cliente primero, luego por nombre. */
+export const ROLES_QUERY = `
+select id, nombre from public.roles
+order by (id = 'admin') desc, (id = 'cliente') desc, id`;
+
+/** Tipo del `role` de user_roles y sus valores (el enum de Nebu, app_role): proyectos con el módulo 1.0, antes de pasar a la tabla roles. */
 export const ROLE_TYPE_QUERY = `
 select t.typname as type_name,
        coalesce(json_agg(e.enumlabel order by e.enumsortorder) filter (where e.enumlabel is not null), '[]'::json) as labels
@@ -111,17 +119,30 @@ export function buildFichaRow(ficha, { userId, email, name, phone, extra = {} })
 
 /** Estado de la pestaña: roles, usuarios y fichas. Nunca lanza. */
 export async function readRolesState(run) {
-  const typeRows = await run(ROLE_TYPE_QUERY);
-  if (!typeRows.ok) return { status: 'error', error: typeRows.error };
-  const type = typeRows.rows[0];
-  if (!type) return { status: 'no-roles' };
-  const roles = Array.isArray(type.labels) ? type.labels : [];
+  // Los roles viven en la TABLA roles (módulo de cuentas 2.0); un proyecto que aún no la tiene usa el enum de antes.
+  const hasTable = await run(ROLES_TABLE_QUERY);
+  if (!hasTable.ok) return { status: 'error', error: hasTable.error };
+  let roles;
+  let names = {};
+  if (hasTable.rows[0]?.has_table === true) {
+    const rows = await run(ROLES_QUERY);
+    if (!rows.ok) return { status: 'error', error: rows.error };
+    roles = rows.rows.map((r) => r.id).filter((id) => typeof id === 'string');
+    names = Object.fromEntries(rows.rows.filter((r) => typeof r.id === 'string').map((r) => [r.id, r.nombre ?? r.id]));
+  } else {
+    const typeRows = await run(ROLE_TYPE_QUERY);
+    if (!typeRows.ok) return { status: 'error', error: typeRows.error };
+    const type = typeRows.rows[0];
+    if (!type) return { status: 'no-roles' };
+    roles = Array.isArray(type.labels) ? type.labels : [];
+  }
   if (roles.length === 0) return { status: 'no-roles' };
   const [users, linked] = await Promise.all([run(USERS_QUERY), run(LINKED_TABLES_QUERY)]);
   if (!users.ok) return { status: 'error', error: users.error };
   return {
     status: 'ready',
     roles,
+    roleNames: names,
     users: users.rows.map((u) => ({ id: u.id, email: u.email, createdAt: u.created_at, roles: Array.isArray(u.roles) ? u.roles : [] })),
     fichas: linked.ok ? fichaTablesFrom(linked.rows) : [],
   };

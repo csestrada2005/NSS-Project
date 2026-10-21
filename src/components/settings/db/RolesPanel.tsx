@@ -172,8 +172,14 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
 
   return (
     <div className="space-y-6">
+      {!ready.users.some((u) => u.roles.includes('admin')) && (
+        <div className="rounded-xl p-4 border border-amber-500/40 bg-amber-950/20 text-sm text-amber-200 flex gap-2">
+          <Info size={16} className="shrink-0 mt-0.5" />
+          <span>{t('roles.noAdmin')}</span>
+        </div>
+      )}
       <div className="bg-background/50 rounded-xl p-4 border border-border border-l-4 border-l-primary space-y-1.5">
-        <p className="text-sm text-foreground">{t('roles.intro', { roles: ready.roles.join(', ') })}</p>
+        <p className="text-sm text-foreground">{t('roles.intro', { roles: ready.roles.map((r) => ready.roleNames?.[r] ?? r).join(', ') })}</p>
         <p className="text-xs text-muted-foreground">{t('roles.loginNote')}</p>
       </div>
 

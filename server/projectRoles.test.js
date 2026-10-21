@@ -123,3 +123,26 @@ test('cambiar rol sólo a roles que existen; borrar exige el correo exacto', asy
   assert.equal((await deleteProjectUser(client, { userId: 'u1', confirmEmail: 'otra@x.com' })).error, 'confirm_mismatch');
   assert.deepEqual(await deleteProjectUser(client, { userId: 'u1', confirmEmail: ' ANA@x.com ' }), { ok: true });
 });
+
+// 2026-10-21 — módulo de cuentas 2.0: los roles son filas de public.roles (ya no el enum).
+test('estado con la tabla roles: ids y nombres, admin y cliente primero; sin tabla usa el enum de antes', async () => {
+  const run = fakeRun([
+    ['to_regclass', [{ has_table: true }]],
+    ['from public.roles', [{ id: 'admin', nombre: 'Administrador' }, { id: 'cliente', nombre: 'Cliente' }, { id: 'recepcion', nombre: 'Recepción' }]],
+    ['from auth.users', [{ id: 'u0', email: 'dueno@x.com', created_at: 't', roles: ['admin'] }]],
+    ['with linked', LINKED],
+  ]);
+  const state = await readRolesState(run);
+  assert.equal(state.status, 'ready');
+  assert.deepEqual(state.roles, ['admin', 'cliente', 'recepcion']);
+  assert.deepEqual(state.roleNames, { admin: 'Administrador', cliente: 'Cliente', recepcion: 'Recepción' });
+  // sin tabla: el enum de los proyectos con el módulo 1.0
+  const legacy = await readRolesState(READY_RUN);
+  assert.deepEqual(legacy.roles, ['admin', 'patient']);
+  assert.deepEqual(legacy.roleNames, {});
+  // la tabla existe pero vacía → no hay cuentas utilizables
+  const empty = await readRolesState(fakeRun([['to_regclass', [{ has_table: true }]]]));
+  assert.equal(empty.status, 'no-roles');
+  // un rol que no está en la tabla no se puede asignar
+  assert.equal(validateNewUser(state, { email: 'a@x.com', password: '12345678', role: 'inventado', fichas: [], name: 'A' }), 'bad_role');
+});

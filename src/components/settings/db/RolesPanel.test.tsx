@@ -16,11 +16,11 @@ const READY = {
 describe('RolesPanel', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('sin roles explica que primero se aplica la migración de cuentas o se pide el panel', async () => {
+  it('sin cuentas dice que el sitio todavía no tiene cuentas de usuario', async () => {
     setForgeLang('es');
     vi.spyOn(platformService, 'getProjectRoles').mockResolvedValue({ status: 'no-roles' });
     render(<RolesPanel projectId="p" />);
-    expect(await screen.findByText(/aplica primero la migración de cuentas/)).toBeInTheDocument();
+    expect(await screen.findByText('Este sitio todavía no tiene cuentas de usuario.')).toBeInTheDocument();
     expect(screen.queryByText(/Primero créalos con la IA/)).toBeNull();
   });
 
@@ -43,5 +43,20 @@ describe('RolesPanel', () => {
     expect(create).toHaveBeenCalledWith('p', expect.objectContaining({
       email: 'ana@x.com', password: '12345678', role: 'patient', name: 'Ana', fichas: ['clientes'],
     }));
+  });
+
+  it('con cuentas y sin ningún administrador avisa que nadie lo es todavía', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'getProjectRoles').mockResolvedValue({ ...READY, users: [{ id: 'u1', email: 'ana@x.com', createdAt: 't', roles: ['patient'] }] } as typeof READY);
+    render(<RolesPanel projectId="p" />);
+    expect(await screen.findByText('Nadie es administrador todavía. Crea tu usuario administrador aquí.')).toBeInTheDocument();
+  });
+
+  it('con un administrador no sale ese aviso', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'getProjectRoles').mockResolvedValue(READY);
+    render(<RolesPanel projectId="p" />);
+    expect(await screen.findByText('dueno@x.com')).toBeInTheDocument();
+    expect(screen.queryByText(/Nadie es administrador todavía/)).toBeNull();
   });
 });

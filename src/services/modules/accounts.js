@@ -15,7 +15,7 @@
 const AUTH_CONTEXT = String.raw`import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
 
-/** Nombre del rol tal como está en la base (enum app_role). */
+/** Nombre del rol tal como está en la base (id de public.roles). */
 export type AppRole = string;
 
 type Session = { user: { id: string; email?: string | null } };
@@ -282,6 +282,77 @@ export default function ResetPassword() {
  * los usa); un rol nuevo es OTRA migración de Wyrd (roleMigration). has_role
  * recibe app_role: una política con un rol mal escrito falla al crearse.
  */
+const SQL_V2 = `-- Wyrd · módulo de cuentas 2.0.0: roles como TABLA (idempotente: se puede aplicar más de una vez).
+-- Antes el rol era el enum app_role; ahora cada rol es una fila de public.roles y los nuevos no necesitan ALTER TYPE.
+-- (Sin DROP a propósito: el usuario aplica este SQL y un DROP le pediría la confirmación de borrado.)
+create table if not exists public.roles (
+  id text primary key,
+  nombre text not null
+);
+
+insert into public.roles (id, nombre) values ('admin', 'Administrador'), ('cliente', 'Cliente')
+  on conflict (id) do nothing;
+
+-- Proyectos que venían con el enum: sus roles pasan a la tabla.
+do $$ begin
+  if exists (select 1 from pg_type where typname = 'app_role') then
+    insert into public.roles (id, nombre)
+      select e.enumlabel, initcap(replace(e.enumlabel, '_', ' '))
+      from pg_enum e join pg_type t on t.oid = e.enumtypid
+      where t.typname = 'app_role'
+      on conflict (id) do nothing;
+  end if;
+end $$;
+
+alter table public.roles enable row level security;
+
+-- Lectura para quien tiene sesión; ninguna escritura desde el navegador (sólo el servidor de Wyrd, con la llave de servicio).
+do $$ begin
+  if not exists (
+    select 1 from pg_policies where schemaname = 'public' and tablename = 'roles' and policyname = 'read roles'
+  ) then
+    create policy "read roles" on public.roles for select to authenticated using (true);
+  end if;
+end $$;
+
+-- user_roles.role: de enum a texto, con llave a roles.
+do $$ begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'user_roles' and column_name = 'role' and data_type = 'USER-DEFINED'
+  ) then
+    alter table public.user_roles alter column role type text using role::text;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'user_roles_role_fkey') then
+    alter table public.user_roles
+      add constraint user_roles_role_fkey foreign key (role) references public.roles (id) on delete restrict;
+  end if;
+end $$;
+
+create or replace function public.has_role(_user_id uuid, _role text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.user_roles where user_id = _user_id and role = _role)
+$$;
+
+revoke all on function public.has_role(uuid, text) from public;
+grant execute on function public.has_role(uuid, text) to authenticated, service_role;
+
+-- Políticas y funciones que ya llaman has_role(uuid, app_role) siguen funcionando: misma lógica, ahora contra el texto.
+do $$ begin
+  if exists (select 1 from pg_type where typname = 'app_role') then
+    execute $f$create or replace function public.has_role(_user_id uuid, _role public.app_role)
+      returns boolean language sql stable security definer set search_path = public
+      as $b$ select exists (select 1 from public.user_roles where user_id = _user_id and role = _role::text) $b$ $f$;
+  end if;
+end $$;
+`;
+
+/** 1.0.0: el enum app_role. Queda como historia: los proyectos que ya la aplicaron pasan a 2.0.0 con SQL_V2. */
 const SQL_V1 = `-- Wyrd · módulo de cuentas 1.0.0 (idempotente: se puede aplicar más de una vez)
 do $$ begin
   create type public.app_role as enum ('admin', 'cliente');
@@ -327,7 +398,7 @@ grant execute on function public.has_role(uuid, public.app_role) to authenticate
 export const ACCOUNTS_MODULE = {
   id: 'accounts',
   kind: 'auth',
-  version: '1.0.0',
+  version: '2.0.0',
   files: [
     { path: 'src/modules/accounts/AuthContext.tsx', content: AUTH_CONTEXT },
     { path: 'src/modules/accounts/safeNext.ts', content: SAFE_NEXT },
@@ -340,11 +411,13 @@ export const ACCOUNTS_MODULE = {
   sql: [
     // La fecha es anterior a cualquier migración de la IA: se aplica primero.
     { since: '1.0.0', path: 'supabase/migrations/20000101000000_wyrd_accounts.sql', content: SQL_V1 },
+    // 2.0.0: roles como tabla. Sale justo después de la 1.0.0 y antes de cualquier migración de la IA.
+    { since: '2.0.0', path: 'supabase/migrations/20000101000001_wyrd_accounts_roles.sql', content: SQL_V2 },
   ],
   contract: {
-    what: 'Accounts: AuthProvider, useAuth, RequireAuth, RequireRole, LoginForm, /login, /reset-password, and the user_roles table + has_role(uuid, app_role).',
+    what: 'Accounts: AuthProvider, useAuth, RequireAuth, RequireRole, LoginForm, /login, /reset-password, and the roles + user_roles tables + has_role(uuid, text).',
     where: 'Wyrd wires them into src/App.tsx. Pages for the admin panel go in src/pages/admin/, for the client panel in src/pages/cliente/.',
     use: "import { useAuth } from '@/modules/accounts/AuthContext' (session, roles, hasRole, signIn, signOut). For a page that needs the signed-in user, read it with useAuth().",
-    whenNot: 'Never write, copy or edit any file under src/modules/accounts/ or the migration 20000101000000_wyrd_accounts.sql. Never create user_roles, has_role or app_role yourself.',
+    whenNot: 'Never write, copy or edit any file under src/modules/accounts/ or the migrations 20000101000000_wyrd_accounts.sql / 20000101000001_wyrd_accounts_roles.sql. Never create or write roles, user_roles or has_role yourself; a role is a row of the roles table that only Wyrd writes.',
   },
 };

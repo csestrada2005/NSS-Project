@@ -128,7 +128,9 @@ test('instalado ≠ aplicado: con el SQL pendiente el candado NO cuenta las cuen
   assert.equal(installedKinds(manifest, MODULES, { includePending: true }).has('auth'), true); // las rutas sí se cablean
   assert.deepEqual(pendingModules(manifest, MODULES).map((m) => m.id), ['accounts']);
 
-  const next = markSqlApplied(r.files.get(MODULE_MANIFEST_PATH), [accounts.sql[0].path], MODULES);
+  // Con UNA sola de las dos migraciones aplicada, el módulo sigue pendiente (2.0.0 trae dos).
+  assert.equal(markSqlApplied(r.files.get(MODULE_MANIFEST_PATH), [accounts.sql[0].path], MODULES), null);
+  const next = markSqlApplied(r.files.get(MODULE_MANIFEST_PATH), accounts.sql.map((s) => s.path), MODULES);
   const applied = new Map(r.files).set(MODULE_MANIFEST_PATH, next);
   assert.equal(readModuleManifest(applied, MODULE_MANIFEST_PATH).modules.accounts.sql, 'applied');
   assert.equal(existingInfra(applied).has('auth'), true);

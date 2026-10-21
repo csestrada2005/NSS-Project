@@ -79,6 +79,8 @@ export type ProjectRolesState =
   | {
       status: 'ready';
       roles: string[];
+      /** id → nombre para mostrar (módulo de cuentas 2.0; vacío con el enum de antes). */
+      roleNames?: Record<string, string>;
       users: { id: string; email: string; createdAt: string; roles: string[] }[];
       fichas: ProjectFichaTable[];
     };
