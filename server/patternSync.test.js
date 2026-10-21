@@ -5,13 +5,18 @@ import { embedText, loadActivePatterns, rowFromPattern, syncMissingPatterns } fr
 // 2026-10-12 (P4/S1): Render copia a forge_patterns los patrones activos que
 // falten. Sólo añade; nunca los bloqueados.
 
-function fakeDb(names) {
+// `rows`: nombres (fila igual al registro de P) o filas completas { name, description, code_example, tags }.
+function fakeDb(rows) {
   const inserted = [];
+  const updated = [];
+  const data = rows.map((r) => (typeof r === 'string' ? { ...rowFromPattern(P(r)), name: r } : r));
   return {
     inserted,
+    updated,
     from: () => ({
-      select: async () => ({ data: names.map((name) => ({ name })), error: null }),
+      select: async () => ({ data, error: null }),
       insert: async (row) => { inserted.push(row); return { error: null }; },
+      update: (patch) => ({ eq: async (col, name) => { updated.push({ col, name, patch }); return { error: null }; } }),
     }),
   };
 }
@@ -56,4 +61,39 @@ test('si Gemini falla, ese patrón queda en fallidos y no se inserta', async () 
 
 test('texto de huella igual al de scripts/embed-patterns.ts', () => {
   assert.equal(embedText(rowFromPattern(P('x'))), 'x. Category: catalog. desc x. Tags: react.');
+});
+
+test('registry.ts manda: una receta que cambió en el código se ACTUALIZA en la base (y una edición a mano se sobrescribe)', async () => {
+  const stale = { ...rowFromPattern(P('vieja')), name: 'vieja', code_example: 'texto viejo editado a mano' };
+  const sb = fakeDb([stale, 'igual']);
+  let embeds = 0;
+  const r = await syncMissingPatterns({ sb, patterns: [P('vieja'), P('igual')], embed: async () => { embeds++; return new Array(768).fill(0); } });
+  assert.deepEqual(r.changed, ['vieja']);
+  assert.deepEqual(r.updated, ['vieja']);
+  assert.equal(sb.updated.length, 1);
+  assert.deepEqual([sb.updated[0].col, sb.updated[0].name], ['name', 'vieja']);
+  assert.ok(sb.updated[0].patch.code_example.startsWith('code vieja'));
+  assert.equal(embeds, 0, 'sólo cambió el texto del código: la huella (nombre, descripción, etiquetas) no se recalcula');
+  assert.equal(sb.inserted.length, 0);
+});
+
+test('si cambia la descripción, la huella se recalcula', async () => {
+  const stale = { ...rowFromPattern(P('x')), name: 'x', description: 'descripción vieja' };
+  const sb = fakeDb([stale]);
+  let embeds = 0;
+  await syncMissingPatterns({ sb, patterns: [P('x')], embed: async () => { embeds++; return new Array(768).fill(0); } });
+  assert.equal(embeds, 1);
+  assert.equal(sb.updated[0].patch.embedding.length, 768);
+});
+
+test('vista previa (apply:false) no actualiza nada; y un fallo de Gemini deja la fila vieja', async () => {
+  const stale = { ...rowFromPattern(P('x')), name: 'x', description: 'vieja' };
+  const preview = fakeDb([stale]);
+  const r = await syncMissingPatterns({ sb: preview, patterns: [P('x')], embed: async () => [], apply: false });
+  assert.deepEqual(r.changed, ['x']);
+  assert.equal(preview.updated.length, 0);
+  const sb = fakeDb([stale]);
+  const f = await syncMissingPatterns({ sb, patterns: [P('x')], embed: async () => { throw new Error('Gemini 403'); } });
+  assert.deepEqual(f.failed, [{ id: 'x', error: 'Gemini 403' }]);
+  assert.equal(sb.updated.length, 0);
 });

@@ -8,7 +8,7 @@
 // /api/embed-and-search). Corre en Render porque desde la máquina de Samuel
 // (China) Google no responde.
 //
-// Sólo AÑADE: nunca cambia ni borra filas existentes. Nunca lanza.
+// Añade lo que falta y ACTUALIZA lo que cambió (registry.ts manda); nunca borra. Nunca lanza.
 // ---------------------------------------------------------------------------
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -58,17 +58,27 @@ export function geminiEmbedder(apiKey) {
   };
 }
 
+/** ¿La fila de la base ya dice lo mismo que el registro? (el registro manda) */
+function sameAsRegistry(existing, row) {
+  return String(existing.description ?? '').trim() === row.description.trim() &&
+    String(existing.code_example ?? '').trim() === row.code_example.trim() &&
+    JSON.stringify(existing.tags ?? []) === JSON.stringify(row.tags);
+}
+
 /**
- * Añade a forge_patterns los patrones que falten (por nombre).
+ * Deja forge_patterns igual al registro (registry.ts es la única fuente de verdad, 2026-10-21):
+ * añade los que faltan y ACTUALIZA los que cambiaron (con huella nueva si cambió lo que se busca).
+ * Una edición a mano en la base se sobrescribe a propósito. Nunca borra.
  * @param {{ sb: any, patterns: any[], embed: (text: string) => Promise<number[]>, apply?: boolean }} opts
- * @returns {Promise<{ before: number, missing: string[], added: string[], failed: { id: string, error: string }[] }>}
+ * @returns {Promise<{ before: number, missing: string[], added: string[], changed: string[], updated: string[], failed: { id: string, error: string }[] }>}
  */
 export async function syncMissingPatterns({ sb, patterns, embed, apply = true }) {
-  const { data: existing, error } = await sb.from('forge_patterns').select('name');
+  const { data: existing, error } = await sb.from('forge_patterns').select('name, description, code_example, tags');
   if (error) throw new Error(error.message);
-  const have = new Set((existing ?? []).map((r) => r.name));
+  const have = new Map((existing ?? []).map((r) => [r.name, r]));
   const missing = patterns.filter((p) => !have.has(p.id));
-  const result = { before: have.size, missing: missing.map((p) => p.id), added: [], failed: [] };
+  const changed = patterns.filter((p) => have.has(p.id) && !sameAsRegistry(have.get(p.id), rowFromPattern(p)));
+  const result = { before: have.size, missing: missing.map((p) => p.id), added: [], changed: changed.map((p) => p.id), updated: [], failed: [] };
   if (!apply) return result;
   for (const p of missing) {
     const row = rowFromPattern(p);
@@ -77,6 +87,21 @@ export async function syncMissingPatterns({ sb, patterns, embed, apply = true })
       const { error: insErr } = await sb.from('forge_patterns').insert({ ...row, embedding });
       if (insErr) throw new Error(insErr.message);
       result.added.push(p.id);
+    } catch (err) {
+      result.failed.push({ id: p.id, error: err?.message ?? String(err) });
+    }
+  }
+  for (const p of changed) {
+    const row = rowFromPattern(p);
+    try {
+      const patch = { description: row.description, tags: row.tags, code_example: row.code_example };
+      // La huella sólo depende del nombre, la descripción y las etiquetas.
+      if (embedText(row) !== embedText({ ...row, description: have.get(p.id).description ?? '', tags: have.get(p.id).tags ?? [] })) {
+        patch.embedding = await embed(embedText(row));
+      }
+      const { error: upErr } = await sb.from('forge_patterns').update(patch).eq('name', p.id);
+      if (upErr) throw new Error(upErr.message);
+      result.updated.push(p.id);
     } catch (err) {
       result.failed.push({ id: p.id, error: err?.message ?? String(err) });
     }
@@ -93,7 +118,7 @@ export async function syncPatternsOnBoot({ sb, geminiApiKey }) {
   try {
     const patterns = await loadActivePatterns();
     const r = await syncMissingPatterns({ sb, patterns, embed: geminiEmbedder(geminiApiKey) });
-    console.log(`[patterns] copiados ${r.added.length} · ya estaban ${patterns.length - r.missing.length} · fallidos ${r.failed.length}` +
+    console.log(`[patterns] copiados ${r.added.length} · actualizados ${r.updated.length}${r.updated.length ? ` (${r.updated.join(', ')})` : ''} · ya estaban ${patterns.length - r.missing.length - r.changed.length} · fallidos ${r.failed.length}` +
       (r.failed.length ? ` (${r.failed.map((f) => `${f.id}: ${f.error}`).join('; ')})` : ''));
   } catch (err) {
     console.warn('[patterns] copia falló:', err?.message ?? err);
