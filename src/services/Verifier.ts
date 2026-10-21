@@ -19,6 +19,7 @@ import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage
 import type { ColumnMismatch } from '../utils/columnContract';
 import { findPublicFormIssues, fakeFallbackMessage, fixedFieldMessage } from '../utils/publicFormGuard.js';
 import { findingInstruction } from '../utils/securityFix.js';
+import { findValueMismatches, applyValueFixes, valueMismatchMessage } from '../utils/valueContract.js';
 import type { PublicFormIssue } from '../utils/publicFormGuard.js';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, autoFixGridLayout, autoFixPalette, lintRepairMessage } from '../utils/directionLint.js';
@@ -582,6 +583,19 @@ export class Verifier {
     blueprint: string = '',
   ): Promise<{ files: Map<string, string>; before: number; after: number; formIssues: PublicFormIssue[] }> {
     const opts = { onlyPaths: changedPaths, checkUnknownTables: turnHasMigration };
+    // Valores del formulario ≠ valores que la base acepta (2026-10-21, Pilates Brisa: mandaba "pilates-mat" y la función sólo
+    // aceptaba "Pilates Mat"): lo que se puede leer se arregla SIN IA; lo demás va a la reparación de abajo.
+    const valueFixed = applyValueFixes(files, findValueMismatches(files, changedPaths));
+    if (valueFixed.size > 0) {
+      files = new Map([...files, ...valueFixed]);
+      console.log('[Verifier] valores del formulario ajustados a los que acepta la base (sin IA):', [...valueFixed.keys()].join(', '));
+    }
+    const valueMessages = new Map<string, string>();
+    const valueLeft = (fs: Map<string, string>): ColumnMismatch[] =>
+      findValueMismatches(fs, changedPaths).filter((m) => !m.fixKey).map((m) => {
+        valueMessages.set(`${m.path}:${m.line}`, valueMismatchMessage(m));
+        return { kind: 'value', path: m.path, line: m.line, table: m.fn, column: m.param, migration: '', known: m.closed } as ColumnMismatch;
+      });
     const forms = (fs: Map<string, string>) => findPublicFormIssues(fs, { onlyPaths: changedPaths });
     // Formularios públicos (2026-10-21): sólo el respaldo falso de @/data se repara aquí (es código);
     // "debe ser función", update/delete público y "no verificable" se reportan (la función llega en la entrega 2).
@@ -598,7 +612,7 @@ export class Verifier {
       return issues;
     };
     // + login sin "¿Olvidaste tu contraseña?" (2026-10-14): misma reparación, un intento.
-    const check = (fs: Map<string, string>) => [...findColumnMismatches(fs, opts), ...findMissingPasswordRecovery(fs), ...fallbacks(fs)];
+    const check = (fs: Map<string, string>) => [...findColumnMismatches(fs, opts), ...findMissingPasswordRecovery(fs), ...fallbacks(fs), ...valueLeft(fs)];
     const mismatches = check(files);
     if (mismatches.length === 0) return { files, before: 0, after: 0, formIssues: reported(files) };
     console.warn('[Verifier] contrato código↔base:', mismatches.map((m) => `${m.path}:${m.table}.${m.column ?? '(tabla)'}`).join(', '));
@@ -608,7 +622,9 @@ export class Verifier {
           ? fakeFallbackMessage({ path: m.path, line: m.line, detail: m.table })
           : m.kind === 'fixedfield'
             ? fixedFieldMessage({ path: m.path, line: m.line, table: m.table, detail: m.column ?? '' })
-            : contractErrorMessage(m),
+            : m.kind === 'value'
+              ? valueMessages.get(`${m.path}:${m.line}`) ?? contractErrorMessage(m)
+              : contractErrorMessage(m),
         file: m.path,
         line: m.line,
         lineText: files.get(m.path)?.split('\n')[m.line - 1] ?? null,

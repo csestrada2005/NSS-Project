@@ -143,7 +143,7 @@ export function rpcCallsInCode(content) {
 }
 
 /** Partes de nivel 0 de un objeto literal `{ a: 1, b, ...x }` (null si no cierra). */
-function objectParts(text, openBrace) {
+export function objectParts(text, openBrace) {
   let depth = 0;
   for (let i = openBrace; i < text.length; i++) {
     if (text[i] === '{') depth++;

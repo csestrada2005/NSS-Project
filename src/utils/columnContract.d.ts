@@ -2,7 +2,7 @@
 
 export interface ColumnMismatch {
   /** column/table: tablas; param/function: llamadas .rpc() a funciones de la base. */
-  kind: 'column' | 'table' | 'param' | 'function' | 'recovery' | 'fallback' | 'fixedfield';
+  kind: 'column' | 'table' | 'param' | 'function' | 'recovery' | 'fallback' | 'fixedfield' | 'value';
   path: string;
   line: number;
   table: string;
@@ -40,3 +40,7 @@ export function contractErrorMessage(m: ColumnMismatch): string;
 export function contractTelemetry(before: number, after: number): string;
 
 export function dynamicFromCalls(content: string): { line: number; chain: string }[];
+
+export function objectParts(text: string, openBrace: number): string[] | null;
+export function splitTop(body: string): string[];
+export function lineOf(text: string, index: number): number;

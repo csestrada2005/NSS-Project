@@ -313,12 +313,18 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 - **Tarjeta del chat que "tiembla" tras aplicar la migración (Samuel, 2026-10-21, 3.er intento del check):** error visual. La tarjeta
   donde Wyrd muestra la respuesta se mueve/parpadea después de aplicar. Sin investigar (¿re-render por el mensaje de resultado?
-  ¿la tarjeta crece al llegar el aviso de seguridad?). Va al bloque VISUAL (sección 4, ítem 5).
+  ¿la tarjeta crece al llegar el aviso de seguridad?). Va al bloque VISUAL (sección 4, ítem 5). **Dato de Samuel:** tiembla
+  MIENTRAS se muestra el resultado, antes no; al volver a entrar ya NO tiembla (intermitente; sólo anotado, sin investigar).
 - **Valores del formulario ≠ valores que la base acepta (3.er intento del check, 2026-10-21):** el formulario mandó `pilates-mat` (el id
   del dato) y la función `crear_reserva` de la IA sólo aceptaba los NOMBRES ("Pilates Mat"): `P0001 La clase "pilates-mat" no es
   válida`. Doble problema: (a) código y base no coinciden en valores; (b) la IA puso en la base una lista cerrada de clases
   (en la función y en un `check`), y si la dueña agrega una clase nueva las reservas fallan. Los valores no se ven sin IA
-  (columnContract lo declara). Ver decisión pendiente en el chat del 2026-10-21.
+  (columnContract lo declara). **Hecho (2026-10-21):** `valueContract.js` lo arregla SIN IA cuando los dos lados son texto leíble
+  (lista `not in (…)` de la función + `<option value={c.id}>` de un arreglo de `@/data` → cambia a la propiedad cuyos valores sí
+  están en la lista; si el archivo usa el valor en un `find`, o ninguna propiedad coincide, se reporta y va a la reparación con IA);
+  probado con el sitio REAL (`server/fixtures/pilates/`) y Postgres real. La receta `nebu-public-form-function` ahora dice: nada de
+  listas fijas de datos del negocio en la base (sólo el largo) y el `value` de cada opción = lo que acepta la función.
+  **Pendiente:** las listas `check (… in (…))` de una tabla (inserts directos) y los valores que vienen de la base no se ven.
 
 - **Búho:** que la mirada siga SIEMPRE al mouse (hoy a veces no) y una animación pequeña al hacerle clic; si sale
   la caja "Falta una llave", el búho va arriba de ella; el búho tapa el inicio del texto de la tarjeta.

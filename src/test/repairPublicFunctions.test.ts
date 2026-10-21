@@ -90,3 +90,24 @@ describe('Verifier.repairLinks: onlyPaths', () => {
     expect([none.found, ai.mock.calls.length]).toEqual([0, 0]);
   });
 });
+
+// 2026-10-21 — Pilates Brisa, 3.er intento: el formulario mandaba el id y la función sólo aceptaba los nombres. Sin IA.
+import { readFileSync } from 'node:fs';
+describe('Verifier.repairContract: valores del formulario', () => {
+  const read = (f: string) => readFileSync(`${process.cwd()}/server/fixtures/pilates/${f}`, 'utf8');
+  const FORM = 'src/components/sections/ReservationFormSection.tsx';
+  const files = () => new Map([
+    [FORM, read('ReservationFormSection.tsx')],
+    ['src/data/clases.ts', read('clases.ts')],
+    ['supabase/migrations/20261021104610_create_pilates_reservas.sql', read('20261021104610_create_pilates_reservas.sql')],
+  ]);
+
+  it('arregla el value de las opciones sin llamar a la IA', async () => {
+    const ai = vi.spyOn(platformService, 'callForgeChat');
+    const r = await Verifier.repairContract(files(), files(), [FORM], true);
+    expect(r.files.get(FORM)).toContain('value={c.nombre}');
+    expect(r.files.get(FORM)).toContain('clase: clases[0].nombre');
+    expect(r.files.get(FORM)).not.toContain('value={c.id}');
+    expect(ai).not.toHaveBeenCalled();
+  });
+});
