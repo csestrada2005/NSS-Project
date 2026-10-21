@@ -5,8 +5,9 @@ import { embedText, loadActivePatterns, rowFromPattern, syncMissingPatterns } fr
 // 2026-10-12 (P4/S1): Render copia a forge_patterns los patrones activos que
 // falten. Sólo añade; nunca los bloqueados.
 
-// `rows`: nombres (fila igual al registro de P) o filas completas { name, description, code_example, tags }.
-function fakeDb(rows) {
+// `rows`: nombres (fila igual al registro de P) o filas completas { name, category, description, code_example, tags }.
+// `noEmbedding`: nombres de filas retiradas (huella null).
+function fakeDb(rows, noEmbedding = []) {
   const inserted = [];
   const updated = [];
   const data = rows.map((r) => (typeof r === 'string' ? { ...rowFromPattern(P(r)), name: r } : r));
@@ -14,7 +15,11 @@ function fakeDb(rows) {
     inserted,
     updated,
     from: () => ({
-      select: async () => ({ data, error: null }),
+      select: (cols) => {
+        const q = { then: (res) => res({ data, error: null }) };
+        q.is = async () => ({ data: noEmbedding.map((name) => ({ name })), error: null });
+        return q;
+      },
       insert: async (row) => { inserted.push(row); return { error: null }; },
       update: (patch) => ({ eq: async (col, name) => { updated.push({ col, name, patch }); return { error: null }; } }),
     }),
@@ -96,4 +101,21 @@ test('vista previa (apply:false) no actualiza nada; y un fallo de Gemini deja la
   const f = await syncMissingPatterns({ sb, patterns: [P('x')], embed: async () => { throw new Error('Gemini 403'); } });
   assert.deepEqual(f.failed, [{ id: 'x', error: 'Gemini 403' }]);
   assert.equal(sb.updated.length, 0);
+});
+
+test('una receta que ya no está en el código se RETIRA (huella null); las de otra categoría no se tocan', async () => {
+  const gone = { ...rowFromPattern(P('borrada')), name: 'borrada' };
+  const seed = { ...rowFromPattern(P('vieja-semilla')), name: 'vieja-semilla', category: 'ui' };
+  const already = { ...rowFromPattern(P('ya-retirada')), name: 'ya-retirada' };
+  const sb = fakeDb(['queda', gone, seed, already], ['ya-retirada']);
+  const r = await syncMissingPatterns({ sb, patterns: [P('queda')], embed: async () => [] });
+  assert.deepEqual(r.retired, ['borrada']);
+  assert.deepEqual(sb.updated.map((u) => [u.name, u.patch.embedding]), [['borrada', null]]);
+});
+
+test('una receta retirada que VUELVE al código recupera su huella', async () => {
+  const sb = fakeDb(['vuelve'], ['vuelve']);
+  const r = await syncMissingPatterns({ sb, patterns: [P('vuelve')], embed: async () => new Array(768).fill(0) });
+  assert.deepEqual(r.updated, ['vuelve']);
+  assert.equal(sb.updated[0].patch.embedding.length, 768);
 });

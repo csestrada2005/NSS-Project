@@ -16,3 +16,4 @@ export function findPublicFormIssues(
 export function fakeFallbackMessage(i: Pick<PublicFormIssue, 'path' | 'line' | 'detail'>): string;
 
 export function fixedFieldMessage(i: Pick<PublicFormIssue, 'path' | 'line' | 'table' | 'detail'>): string;
+export function looksLikeStates(values: string[]): boolean;

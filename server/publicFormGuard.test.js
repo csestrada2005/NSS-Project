@@ -172,3 +172,14 @@ test('las recetas form-safe y form-function dicen las mismas tres condiciones qu
   }
   assert.doesNotMatch(text(fn), /status, total/); // el estatus lo fija la base, no obliga a usar función
 });
+
+test('una lista cerrada de entidades federativas (check o enum) NO es un estatus: CDMX, Chiapas, Baja California… cuentan igual que Puebla', () => {
+  const mig = `create type public.estado_mx as enum ('CDMX', 'Chiapas', 'Baja California', 'Puebla');
+create table public.a (id uuid primary key default gen_random_uuid(), estado text not null default 'Puebla' check (estado in ('Puebla', 'Ciudad de México', 'Chiapas', 'Baja California')));
+create table public.b (id uuid primary key default gen_random_uuid(), estado public.estado_mx not null default 'CDMX');
+create table public.c (id uuid primary key default gen_random_uuid(), estado text not null, constraint c_chk check (estado in ('Yucatán', 'Oaxaca', 'Sonora')));
+create table public.d (id uuid primary key default gen_random_uuid(), estado text not null default 'pendiente' check (estado in ('pendiente', 'activo', 'Puebla')));`;
+  const run = (t) => findPublicFormIssues(new Map([['supabase/migrations/20261021000009_mx.sql', mig], ['src/components/F.tsx', `await supabase.from('${t}').insert({ estado: v });`]])).map((i) => i.kind);
+  for (const t of ['a', 'b', 'c']) assert.deepEqual(run(t), [], t); // sin estatus, sin aviso, sin "no verificable"
+  assert.deepEqual(run('d'), ['send-fixed-field']); // un solo estado suelto entre estatus reales sigue siendo un estatus
+});

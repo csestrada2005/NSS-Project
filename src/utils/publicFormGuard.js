@@ -40,6 +40,20 @@ export function constantDefault(part) {
   return m ? m[1] : null;
 }
 
+// Entidades federativas de México (sin acentos, minúsculas): una lista cerrada de ellas (check … in, enum) es un
+// dato del visitante, no un estatus. Se decide por los VALORES de la lista, no por el nombre de la columna.
+const MX_STATES = new Set([
+  'aguascalientes', 'baja california', 'baja california sur', 'campeche', 'chiapas', 'chihuahua', 'ciudad de mexico', 'cdmx',
+  'coahuila', 'colima', 'durango', 'guanajuato', 'guerrero', 'hidalgo', 'jalisco', 'mexico', 'estado de mexico', 'edomex',
+  'michoacan', 'morelos', 'nayarit', 'nuevo leon', 'oaxaca', 'puebla', 'queretaro', 'quintana roo', 'san luis potosi',
+  'sinaloa', 'sonora', 'tabasco', 'tamaulipas', 'tlaxcala', 'veracruz', 'yucatan', 'zacatecas',
+  'bc', 'bcs', 'nl', 'slp', 'qro', 'qroo', 'gto', 'jal', 'pue', 'oax', 'chis', 'mich', 'son', 'sin', 'tab', 'tamps', 'ver', 'yuc', 'zac',
+]);
+const plain = (v) => String(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const quotedValues = (text) => [...String(text).matchAll(/'((?:[^']|'')*)'/g)].map((m) => m[1]);
+/** ¿La lista de valores permitidos es de entidades federativas (3 o más)? */
+export const looksLikeStates = (values) => values.filter((v) => MX_STATES.has(plain(v))).length >= 3;
+
 const migrationsOf = (files) =>
   files.filter(([p, c]) => MIGRATION.test(p) && typeof c === 'string').sort(([a], [b]) => a.localeCompare(b));
 
@@ -49,9 +63,9 @@ const migrationsOf = (files) =>
  */
 export function tableSchemas(files) {
   const tables = new Map();
-  const enums = new Set();
+  const enums = new Map(); // nombre del tipo → etiquetas
   for (const [, raw] of migrationsOf(files)) {
-    for (const e of stripSqlComments(raw).matchAll(/\bcreate\s+type\s+("[^"]+"|[\w.]+)\s+as\s+enum\b/gi)) enums.add(norm(e[1]));
+    for (const e of stripSqlComments(raw).matchAll(/\bcreate\s+type\s+("[^"]+"|[\w.]+)\s+as\s+enum\s*\(([^)]*)\)/gi)) enums.set(norm(e[1]), quotedValues(e[2]));
   }
   for (const [, raw] of migrationsOf(files)) {
     const sql = stripSqlComments(raw);
@@ -67,14 +81,16 @@ export function tableSchemas(files) {
         const col = part.split(/\s+/)[0];
         if (!col || NOT_COLUMNS.test(col)) continue;
         const type = norm(part.split(/\s+/)[1] ?? '');
-        cols.set(norm(col), { hasDefault: /\bdefault\b/i.test(part), defaultLiteral: constantDefault(part), isStatus: enums.has(type) || /\bcheck\s*\([^)]*\bin\s*\(/i.test(part) });
+        const inline = /\bcheck\s*\(([^)]*\bin\s*\((?:[^()]|\([^()]*\))*\))/i.exec(part);
+        const values = enums.has(type) ? enums.get(type) : inline ? quotedValues(inline[1]) : null;
+        cols.set(norm(col), { hasDefault: /\bdefault\b/i.test(part), defaultLiteral: constantDefault(part), isStatus: values !== null && !looksLikeStates(values) });
         if (!/\bnot\s+null\b/i.test(part) || /\b(default|generated|primary\s+key)\b/i.test(part)) continue;
         const ref = /\breferences\s+("[^"]+"|[\w.]+)/i.exec(part);
         required.push({ column: norm(col), ref: ref ? norm(ref[1]) : null });
       }
       for (const part of parts) {
-        const c = /\bcheck\s*\(\s*"?(\w+)"?\s+in\s*\(/i.exec(part);
-        if (c && cols.has(norm(c[1]))) cols.get(norm(c[1])).isStatus = true;
+        const c = /\bcheck\s*\(\s*"?(\w+)"?\s+in\s*\(((?:[^()]|\([^()]*\))*)\)/i.exec(part);
+        if (c && cols.has(norm(c[1])) && !looksLikeStates(quotedValues(c[2]))) cols.get(norm(c[1])).isStatus = true;
       }
       tables.set(norm(m[1]), { required, cols });
     }
