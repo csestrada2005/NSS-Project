@@ -46,7 +46,9 @@ export function maskSqlNoise(sql: string): string;
 export function splitStatements(sql: string): SqlStatement[];
 
 /** Every destructive operation in the SQL, in file order. */
-export function findDestructiveDDL(sql: string): DestructiveFinding[];
+export function findDestructiveDDL(sql: string, path?: string): DestructiveFinding[];
+/** drop policy de una política wyrd_<rol>_<tabla>_<nivel> dentro de una migración *_wyrd_roles_*: no pide la frase de borrado. */
+export function isWyrdPolicyDrop(statementText: string, path: string): boolean;
 
 /** True when the SQL contains at least one destructive operation. */
 export function isDestructiveDDL(sql: string): boolean;

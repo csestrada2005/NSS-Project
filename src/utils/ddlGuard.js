@@ -374,14 +374,43 @@ export function isTargetConfirmed(typed, required) {
   return String(typed ?? '').trim().toLowerCase() === expected;
 }
 
+// ---------------------------------------------------------------------------
+// Exención: quitar un permiso que generó Wyrd (2026-10-21, roles genéricos).
+//
+// La frase de borrado existe para lo que DESTRUYE DATOS. Borrar una política que generó Wyrd no destruye nada, y
+// quitar un permiso va hacia MENOS acceso (la dirección segura): pedir la frase cada vez que el dueño ajusta un rol
+// sería fricción sin beneficio. Sólo se exenta si se cumplen las TRES:
+//  1. la sentencia es `drop policy` y nada más: una política, sin cascade, sin nada detrás (nunca drop table,
+//     drop column ni otra operación);
+//  2. el nombre sigue EXACTAMENTE wyrd_<rol>_<tabla>_<nivel> (y la tabla del `on` es la del nombre);
+//  3. viene de una migración de módulo `<sello>_wyrd_roles_*.sql`, que Wyrd genera desde el cambio en la
+//     especificación. La IA no puede escribir esos archivos (se descartan), así que no puede usar la exención.
+// ---------------------------------------------------------------------------
+const WYRD_ROLES_MIGRATION = /(?:^|\/)\d{14}_wyrd_roles_[a-z0-9_]+\.sql$/;
+const WYRD_POLICY_NAME = /^wyrd_([a-z][a-z0-9_]{1,30})_(.+)_(leer|escribir|borrar)_(propias|todas)(?:_(crear|editar))?$/;
+const DROP_ONE_POLICY = /^drop\s+policy\s+(?:if\s+exists\s+)?("[^"]+"|[a-z_][a-z0-9_]*)\s+on\s+(?:"?public"?\s*\.\s*)?("[^"]+"|[a-z_][a-z0-9_]*)\s*;?\s*$/i;
+
+/** ¿Es un `drop policy` de una política de Wyrd, dentro de una migración `_wyrd_roles_`? */
+export function isWyrdPolicyDrop(statementText, path) {
+  if (!WYRD_ROLES_MIGRATION.test(String(path ?? ''))) return false;
+  const m = DROP_ONE_POLICY.exec(String(statementText ?? '').replace(/--[^\n]*/g, '').trim());
+  if (!m) return false;
+  const strip = (id) => (id.startsWith('"') ? id.slice(1, -1) : id.toLowerCase());
+  const name = strip(m[1]);
+  const table = strip(m[2]);
+  const parts = WYRD_POLICY_NAME.exec(name);
+  return !!parts && parts[2] === table;
+}
+
 /**
  * Hallazgos destructivos en un texto SQL. Determinista y sin red: mismo texto,
  * mismos hallazgos, en el mismo orden (por posición en el archivo).
  *
  * @param {string} sql
+ * @param {string} [path] ruta del archivo: una migración `_wyrd_roles_` puede quitar políticas wyrd_* sin la frase
  * @returns {{ kind: string, statement: string, line: number, match: string, target: string }[]}
  */
-export function findDestructiveDDL(sql) {
+export function findDestructiveDDL(sql, path = '') {
   const src = String(sql ?? '');
   const findings = [];
 
@@ -392,6 +421,7 @@ export function findDestructiveDDL(sql) {
     // `create table drop_log (…)` no dispara porque ahí `drop` no es el verbo.
     const drop = /^drop\s+/i.exec(m);
     if (drop) {
+      if (isWyrdPolicyDrop(stmt.text, path)) continue; // quitar un permiso de Wyrd no destruye datos
       findings.push({
         kind: DROP,
         statement: preview(stmt.text),

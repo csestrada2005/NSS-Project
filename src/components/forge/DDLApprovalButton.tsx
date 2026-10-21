@@ -246,7 +246,7 @@ export function DDLApprovalButton({
 
     const flagged: FlaggedStatement[] = [];
     for (const [path, sql] of sqlByPath) {
-      for (const finding of findDestructiveDDL(sql)) flagged.push({ path, finding });
+      for (const finding of findDestructiveDDL(sql, path)) flagged.push({ path, finding });
     }
 
     setPending({

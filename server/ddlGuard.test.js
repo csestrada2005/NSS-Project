@@ -283,3 +283,35 @@ test('sin hallazgos no se exige nada: la confirmación destructiva no aplica', (
   assert.equal(requiredTarget(findDestructiveDDL('create table users (id int);')), '');
   assert.equal(requiredTarget([]), '');
 });
+
+// 2026-10-21 — quitar un permiso que generó Wyrd no pide la frase de borrado (sólo con las TRES condiciones).
+import { isWyrdPolicyDrop } from '../src/utils/ddlGuard.js';
+const ROLES_FILE = 'supabase/migrations/20261021120000_wyrd_roles_recepcion.sql';
+const DROP_OK = 'drop policy if exists "wyrd_recepcion_reservas_leer_todas" on public.reservas;';
+
+test('exención: drop policy wyrd_<rol>_<tabla>_<nivel> en una migración _wyrd_roles_ NO es destructivo', () => {
+  assert.deepEqual(findDestructiveDDL(DROP_OK, ROLES_FILE), []);
+  assert.deepEqual(findDestructiveDDL('drop policy "wyrd_recepcion_reservas_escribir_todas_crear" on reservas;', ROLES_FILE), []);
+  assert.deepEqual(findDestructiveDDL('DROP POLICY wyrd_cliente_clientes_leer_propias ON public.clientes', ROLES_FILE), []);
+  assert.equal(isWyrdPolicyDrop(DROP_OK, ROLES_FILE), true);
+});
+
+test('exención: sin las tres condiciones sigue pidiendo la frase', () => {
+  // 3. otra ruta (la IA no puede escribir _wyrd_roles_; un archivo normal o uno _wyrd_ cualquiera no vale)
+  assert.equal(findDestructiveDDL(DROP_OK, 'supabase/migrations/20261021120000_ajuste.sql').length, 1);
+  assert.equal(findDestructiveDDL(DROP_OK, 'supabase/migrations/20261021120000_wyrd_loquesea.sql').length, 1);
+  assert.equal(findDestructiveDDL(DROP_OK).length, 1, 'sin ruta no hay exención');
+  // 2. el nombre no sigue el patrón, o la tabla del on no es la del nombre
+  assert.equal(findDestructiveDDL('drop policy "admins manage reservas" on public.reservas;', ROLES_FILE).length, 1);
+  assert.equal(findDestructiveDDL('drop policy "wyrd_recepcion_reservas_leer_todas" on public.pagos;', ROLES_FILE).length, 1);
+  assert.equal(findDestructiveDDL('drop policy "wyrd_recepcion_reservas_ver" on public.reservas;', ROLES_FILE).length, 1);
+  // 1. nada más que drop policy: ni drop table / drop column / drop function, ni varias políticas, ni cascade
+  assert.equal(findDestructiveDDL('drop table public.reservas;', ROLES_FILE).length, 1);
+  assert.equal(findDestructiveDDL('alter table public.reservas drop column fecha;', ROLES_FILE).length, 1);
+  assert.equal(findDestructiveDDL('drop function public.has_role(uuid, text);', ROLES_FILE).length, 1);
+  assert.equal(findDestructiveDDL('drop policy "wyrd_recepcion_reservas_leer_todas" on public.reservas cascade;', ROLES_FILE).length, 1);
+  assert.equal(findDestructiveDDL('drop policy "a" on public.reservas, drop policy "b" on public.reservas;', ROLES_FILE).length, 1);
+  // en el MISMO archivo, lo exento y lo que no: sólo se marca lo que no
+  const mixed = `${DROP_OK}\ndrop table public.clientes;`;
+  assert.deepEqual(findDestructiveDDL(mixed, ROLES_FILE).map((f) => f.target), ['clientes']);
+});

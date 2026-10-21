@@ -51,6 +51,13 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
     aquí."; sin cuentas, "Este sitio todavía no tiene cuentas de usuario."; pedir "crea un rol llamado recepción" contesta
     "Por ahora tu sitio maneja administrador y clientes…" sin gastar créditos. **Un proyecto VIEJO con el módulo 1.0** (Pilates
     Brisa de hoy) recibe la 2.0.0 en su siguiente edición como migración pendiente: aplicarla conserva sus usuarios y roles.
+  **Pruebas con Postgres real (2026-10-21):** `@electric-sql/pglite` (0.2.17, dependencia de desarrollo) corre en `npm test`
+  (`server/pg*.test.js`, ayuda en `server/pgHarness.js`): el SQL de TODOS los módulos del catálogo (la tienda entra sola),
+  cada nivel de permiso con quién ve/escribe qué filas, y los casos de los guards (with check fijado, función pública con
+  `on conflict do nothing`, el ataque a `user_roles` con y sin guard, tabla del panel cerrada). Encontró tres errores del
+  SQL/recetas que las pruebas de texto no veían.
+  **Quitar un permiso (decidido):** `drop policy` de una política `wyrd_<rol>_<tabla>_<nivel>` dentro de una migración
+  `*_wyrd_roles_*` NO pide la frase de borrado (`isWyrdPolicyDrop`); cualquier otra cosa, sí.
   **Límites declarados (no son fallos del check):** el cableado completo del orquestador sólo lo prueba el check (las piezas
   tienen pruebas); la validación de funciones es aproximada; el guard acepta una política con `auth.uid()` contra una columna
   llamada `user_id` sin llave (con nota de calidad de datos); "antes de la primera publicación" se aproxima con "primera
@@ -256,6 +263,9 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
    se llenan todos al terminar.
 6. **Cobro — bloqueante para lanzar:** contar caché (lectura y escritura) y cobrar el brief con la generación;
    margen 0 hoy + compra de créditos ("Próximamente"; el webhook de Stripe ya existe).
+   **También bloqueante para lanzar (decisión de Samuel 2026-10-21): contador/tope GLOBAL de reparaciones por generación**
+   (hoy no existe: cada reparación —funciones públicas, política de filas propias, estatus sin default, enlaces, contrato—
+   es de un solo intento y se cobra como cualquier llamada, sin tope común). Todavía no.
 7. **Bloques con diseño pendiente:** Wyrd en móvil (aviso en el Studio; ancho + `any-pointer: fine`, probar en
    iPad); "Actualizar kit" (aplicar la versión corregida a proyectos no personalizados); principios de Refero (rol
    del acento, titulares 400-500, lienzo ≠ blanco, neutros teñidos, 2 radios, un botón relleno por sección,
