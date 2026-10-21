@@ -1225,6 +1225,8 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
 
 import { dynamicFromCalls } from './columnContract.js';
 import { tableSchemas } from './publicFormGuard.js';
+import { functionsInSql } from './publicFunctionGuard.js';
+import { parenBody, splitTop } from './columnContract.js';
 
 const SRC_TABLE_RE = /\.from\(\s*['"`](?:public\.)?([A-Za-z_]\w*)['"`]\s*\)/g;
 const ADMIN_SRC_RE = /^src\/(?:pages|components)\/admin\//;
@@ -1422,10 +1424,12 @@ function clientTablesFromSrc(files) {
  * @param {string} statement la política
  * @param {string} table tabla de la política (normalizada)
  * @param {Map<string, any> | null} schemas de tableSchemas (publicFormGuard); sin esquema, basta con que filtre por auth.uid()
+ * @param {Map<string, { params: string[], body: string, sql: boolean }> | null} [fnDefs] funciones del proyecto (functionDefsOf): `cliente_de(auth.uid())`
+ *   cuenta como filas propias SÓLO si su cuerpo es exactamente el mapeo hacia una tabla con la cadena a auth.users
  * @param {{ table: string, column: string }[] | null} [notes] aquí se anotan las columnas aceptadas por su NOMBRE (user_id sin
  *   llave a auth.users): no es una fuga, pero pueden quedar filas huérfanas al borrar un usuario
  */
-export function ownerCheck(statement, table, schemas, notes = null) {
+export function ownerCheck(statement, table, schemas, notes = null, fnDefs = null) {
   const cond = statement.replace(/^[\s\S]*?\b(?=using\b|with\s+check\b)/i, '').replace(HAS_ROLE_CALL, '');
   if (!/\bauth\s*\.\s*uid\s*\(/i.test(cond)) return 'none';
   if (!schemas) return 'ok';
@@ -1450,6 +1454,10 @@ export function ownerCheck(statement, table, schemas, notes = null) {
     else if (OWNER_NAME.test(col)) { verdicts.push('ok'); notes?.push({ table: tableAt(m.index), column: col }); }
     else verdicts.push('unknown');
   }
+  // Una función que envuelve auth.uid(): `cliente_id = cliente_de(auth.uid())`.
+  for (const m of cond.matchAll(/("?[\w.]+"?)\s*=\s*(?:"?[\w]+"?\s*\.\s*)?"?(\w+)"?\s*\(\s*auth\s*\.\s*uid\s*\(\s*\)\s*\)/gi)) {
+    verdicts.push(wrapperVerdict(normalizeIdentifier(m[1]), normalizeIdentifier(m[2]), tableAt(m.index), schemas, fnDefs));
+  }
   // La cadena: `cliente_id in (select id from clientes where user_id = auth.uid())` → cliente_id tiene que apuntar a clientes.
   for (const m of cond.matchAll(/("?[\w.]+"?)\s+in\s*\(\s*select\s+[\w."]+\s+from\s+("[^"]+"|[\w.]+)/gi)) {
     const info = schemas.get(table)?.cols.get(normalizeIdentifier(m[1]));
@@ -1459,6 +1467,69 @@ export function ownerCheck(statement, table, schemas, notes = null) {
   if (verdicts.includes('wrong')) return 'wrong';
   if (verdicts.length === 0 || verdicts.includes('unknown')) return 'unknown';
   return 'ok';
+}
+
+/**
+ * Funciones del proyecto por nombre (la ÚLTIMA definición manda: si se redefine en una migración posterior, se vuelve a revisar).
+ * @returns {Map<string, { params: string[], body: string, sql: boolean }>}
+ */
+export function functionDefsOf(files, migrations) {
+  const byPath = new Map();
+  for (const [p, c] of files ?? []) if (/^supabase\/migrations\/.+\.sql$/.test(p) && typeof c === 'string') byPath.set(p, c);
+  for (const m of migrations ?? []) if (m && typeof m.sql === 'string') byPath.set(m.path, m.sql);
+  const defs = new Map();
+  for (const [, sql] of [...byPath].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const fn of functionsInSql(sql)) {
+      if (fn.unreadable) { defs.set(fn.name, { params: [], body: '', sql: false }); continue; }
+      const open = fn.header.indexOf('(');
+      const block = open >= 0 ? parenBody(fn.header, open) : null;
+      const params = block ? splitTop(block.body).map((p) => p.replace(/^\s*(?:in|out|inout|variadic)\s+/i, '').split(/\s+/)[0].replace(/"/g, '').toLowerCase()) : [];
+      defs.set(fn.name, { params, body: fn.body, sql: /\blanguage\s+sql\b/i.test(fn.header) });
+    }
+  }
+  return defs;
+}
+
+/**
+ * `col = fn(auth.uid())` cuenta como filas propias sólo si `fn` es EXACTAMENTE el mapeo: devuelve el id de una tabla filtrando
+ * su columna dueña (que referencia auth.users) por el argumento, y `col` apunta a esa tabla. Cualquier otra cosa (devuelve una
+ * constante o null, filtra por otra columna, no se puede leer) se queda en 'unknown'.
+ */
+function wrapperVerdict(col, fn, table, schemas, fnDefs) {
+  const def = fnDefs?.get(fn);
+  if (!def || !def.sql) return 'unknown';
+  const m = /^\s*select\s+"?(\w+)"?\s+from\s+(?:"?public"?\s*\.\s*)?"?(\w+)"?\s+where\s+"?(\w+)"?\s*=\s*"?(\w+)"?\s*(?:limit\s+1)?\s*;?\s*$/i.exec(def.body.replace(/\s+/g, ' '));
+  if (!m) return 'unknown';
+  const [, idCol, mapped, ownerCol, arg] = m.map((x, i) => (i === 0 ? x : x.toLowerCase()));
+  if (arg !== def.params[0]) return 'unknown';
+  const target = schemas.get(mapped);
+  const owner = target?.cols.get(ownerCol);
+  const key = target?.cols.get(idCol);
+  if (!owner?.refAuthUsers || !(key?.isPk || idCol === 'id')) return 'unknown';
+  return schemas.get(table)?.cols.get(col)?.refTable === mapped ? 'ok' : 'unknown';
+}
+
+/**
+ * Wyrd escribe las políticas de filas propias del panel de cliente (roleSpec.deriveClientSpec): las que la IA haya escrito
+ * sobre esas tablas se descartan, porque ya están cubiertas (y la de la IA puede estar mal: columna equivocada, función
+ * auxiliar que se crea después…). Sólo políticas que comparan con auth.uid(); las abiertas o por rol las atiende el guard
+ * de tablas del panel de cliente.
+ * @param {string} sql
+ * @param {Set<string>} coveredTables tablas que Wyrd cubre
+ * @returns {{ sql: string, removed: { table: string, policy: string }[] }}
+ */
+export function removeOwnRowPolicies(sql, coveredTables, schemas, fnDefs = null) {
+  let out = String(sql ?? '');
+  const removed = [];
+  for (const p of findPoliciesInSql(out)) {
+    if (!coveredTables.has(p.tableNorm) || isAdminOnlyPolicy(p.statement)) continue;
+    if (ownerCheck(p.statement, p.tableNorm, schemas, null, fnDefs) === 'none') continue;
+    const idx = out.indexOf(p.statement);
+    if (idx === -1) continue;
+    out = removeStatementAndAdjacentComment(out, idx, p.statement.length);
+    removed.push({ table: p.tableDisplay, policy: p.policy });
+  }
+  return { sql: out, removed };
 }
 
 /** Esquema del proyecto (todas sus migraciones) con el lote propuesto encima, para ownerCheck. */
@@ -1478,6 +1549,7 @@ export function evaluateClientTables(migrations, files, { hasRole = false } = {}
   const { client, pub, dynamic } = clientTablesFromSrc(files);
   const list = [...(migrations ?? [])];
   const schemas = schemasOf(files, list);
+  const fnDefs = functionDefsOf(files, list);
   const batch = [];
   for (const m of list) {
     if (!m || typeof m.sql !== 'string' || isWyrdMigration(m.path)) continue;
@@ -1493,7 +1565,7 @@ export function evaluateClientTables(migrations, files, { hasRole = false } = {}
     if (!client.has(t) || p.schema === 'storage' || isAdminOnlyPolicy(p.statement)) continue;
     if (p.roles.length > 0 && p.roles.every((r) => r === 'service_role')) continue;
     const notes = [];
-    const owner = ownerCheck(p.statement, t, schemas, notes);
+    const owner = ownerCheck(p.statement, t, schemas, notes, fnDefs);
     const base = { path: p.path, table: p.tableDisplay, policy: p.policy, command: p.command };
     if (owner === 'ok') {
       for (const n of notes) {
@@ -1526,11 +1598,11 @@ export function evaluateClientTables(migrations, files, { hasRole = false } = {}
  * ¿Alguna política de SELECT (o ALL) de `table` en este SQL deja a un usuario con sesión leer SÓLO sus filas?
  * 'unknown' cuenta como que sí (no se puede probar que esté mal). Sin `schemas`, basta con que filtre por auth.uid().
  */
-export function hasOwnRowsPolicy(sql, table, schemas = null) {
+export function hasOwnRowsPolicy(sql, table, schemas = null, fnDefs = null) {
   const t = normalizeIdentifier(table);
   return findPoliciesInSql(String(sql ?? '')).some((p) =>
     p.tableNorm === t && ['SELECT', 'ALL'].includes(p.command) && !isAdminOnlyPolicy(p.statement) &&
-    ['ok', 'unknown'].includes(ownerCheck(p.statement, t, schemas)));
+    ['ok', 'unknown'].includes(ownerCheck(p.statement, t, schemas, null, fnDefs)));
 }
 
 /**

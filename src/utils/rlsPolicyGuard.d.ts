@@ -208,8 +208,10 @@ export function evaluateClientTables(
   opts?: { hasRole?: boolean }
 ): { findings: ClientTableFinding[] };
 
-export function hasOwnRowsPolicy(sql: string, table: string, schemas?: Map<string, unknown> | null): boolean;
-export function ownerCheck(statement: string, table: string, schemas: Map<string, unknown> | null, notes?: { table: string; column: string }[] | null): 'none' | 'wrong' | 'unknown' | 'ok';
+export function hasOwnRowsPolicy(sql: string, table: string, schemas?: Map<string, unknown> | null, fnDefs?: Map<string, { params: string[]; body: string; sql: boolean }> | null): boolean;
+export function removeOwnRowPolicies(sql: string, coveredTables: Set<string>, schemas: Map<string, unknown> | null, fnDefs?: Map<string, { params: string[]; body: string; sql: boolean }> | null): { sql: string; removed: { table: string; policy: string }[] };
+export function functionDefsOf(files: Iterable<[string, string]>, migrations: Iterable<RlsMigrationInput>): Map<string, { params: string[]; body: string; sql: boolean }>;
+export function ownerCheck(statement: string, table: string, schemas: Map<string, unknown> | null, notes?: { table: string; column: string }[] | null, fnDefs?: Map<string, { params: string[]; body: string; sql: boolean }> | null): 'none' | 'wrong' | 'unknown' | 'ok';
 export function schemasOf(files: Iterable<[string, string]>, migrations: Iterable<RlsMigrationInput>): Map<string, unknown>;
 export function liveTablesWithOwnRows(policies: { table: string; cmd?: string; roles?: unknown; qual?: string | null }[]): Set<string>;
 

@@ -8,6 +8,8 @@ export interface PublicFormIssue {
   detail: string;
 }
 
+export function tableSchemas(files: Iterable<[string, string]>): Map<string, any>;
+
 export function findPublicFormIssues(
   files: Iterable<[string, string]>,
   opts?: { onlyPaths?: Iterable<string> },

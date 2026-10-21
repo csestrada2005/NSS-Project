@@ -86,7 +86,7 @@ test('ningún patrón da UPDATE/DELETE a clientes; sus acciones van por función
     }
   }
   const owned = patterns.find((p) => p.id === 'nebu-client-owned-rows');
-  assert.match(owned.codeContext, /security definer[\s\S]*cliente_de\(auth\.uid\(\)\) and estado = 'pendiente'/);
+  assert.match(owned.codeContext, /security definer[\s\S]*estado = 'pendiente'[\s\S]*user_id = auth\.uid\(\)\)/);
 });
 
 // 2026-10-20: el módulo de cuentas lo escribe Wyrd. Ninguna receta puede pedirle a la IA

@@ -16,6 +16,8 @@
  * Todo va en migraciones `<sello>_wyrd_roles_*.sql`, que la IA no puede escribir.
  */
 
+import { writesInCode } from './columnContract.js';
+
 export const LEVELS = Object.freeze(['leer_propias', 'leer_todas', 'escribir_propias', 'escribir_todas', 'borrar_propias', 'borrar_todas']);
 export const BASE_ROLES = Object.freeze(['admin', 'cliente']);
 
@@ -204,4 +206,79 @@ export function knownRoles(sqlTexts) {
     for (const m of sql.matchAll(/alter\s+type\s+(?:"?public"?\s*\.\s*)?"?app_role"?\s+add\s+value\s+(?:if\s+not\s+exists\s+)?'([^']+)'/gi)) roles.add(m[1]);
   }
   return roles;
+}
+
+// ---------------------------------------------------------------------------
+// El rol `cliente` se deriva solo (2026-10-21). Wyrd, no la IA, escribe las políticas de filas propias del panel de cliente:
+// toda tabla que leen las páginas de src/pages/cliente/ entra con `leer_propias`, siempre que tenga la cadena hacia
+// auth.users (si no la tiene, se PREGUNTA al dueño; no se inventa la columna). La IA sólo escribe las páginas y las tablas.
+//
+// Lo que NO se deriva: `escribir_propias` / `borrar_propias` aunque la página escriba. La regla vigente es que una clienta nunca
+// recibe UPDATE ni DELETE por política (RLS no limita columnas: podría cambiarse el `estado` o el precio de su propia fila); sus
+// acciones son funciones security definer. Las escrituras de la página se REPORTAN para que se conviertan en funciones.
+// ---------------------------------------------------------------------------
+
+const CLIENT_PAGE = /^src\/(?:pages|components)\/cliente\/.+\.[jt]sx?$/;
+const FROM_LITERAL = /\.from\(\s*['"`](?:public\.)?([A-Za-z_]\w*)['"`]\s*\)/g;
+
+/**
+ * @param {Iterable<[string, string]>} files todo el proyecto
+ * @param {Map<string, any>} schemas tableSchemas de las migraciones
+ * @returns {{ spec: any, ask: string[], writes: string[] } | null} null si ninguna página del panel de cliente lee una tabla
+ */
+export function deriveClientSpec(files, schemas) {
+  const tables = new Set();
+  const writes = new Set();
+  for (const [path, content] of files ?? []) {
+    if (!CLIENT_PAGE.test(path) || /\.test\./.test(path) || typeof content !== 'string') continue;
+    for (const m of content.matchAll(FROM_LITERAL)) tables.add(m[1].toLowerCase());
+    for (const w of writesInCode(content)) if (w.op !== 'select') writes.add(w.table);
+  }
+  const tablas = {};
+  const ask = [];
+  for (const table of [...tables].sort()) {
+    if (FORBIDDEN_TABLES.has(table) || !schemas?.has(table)) continue;
+    if (ownerChain(table, schemas)) tablas[table] = ['leer_propias']; else ask.push(table);
+  }
+  if (Object.keys(tablas).length === 0 && ask.length === 0) return null;
+  return {
+    spec: { rol: 'cliente', nombre: 'Cliente', tablas },
+    ask,
+    writes: [...writes].filter((t) => schemas?.has(t)).sort(),
+  };
+}
+
+const WYRD_ROLES_FILE = /(?:^|\/)\d{14}_wyrd_roles_[a-z0-9_]+\.sql$/;
+export const isWyrdRolesMigration = (path) => WYRD_ROLES_FILE.test(String(path ?? ''));
+
+/** Nombres de política wyrd_<rol>_… que ya están en las migraciones de roles del proyecto. */
+function existingWyrdPolicies(files) {
+  const names = new Set();
+  for (const [path, sql] of files ?? []) {
+    if (!isWyrdRolesMigration(path) || typeof sql !== 'string') continue;
+    for (const m of sql.matchAll(/\bpolicyname\s*=\s*'(wyrd_[a-z0-9_]+)'/g)) names.add(m[1]);
+  }
+  return names;
+}
+
+/**
+ * La migración `<sello>_wyrd_roles_cliente.sql` con las políticas que todavía no existen (nada si ya están todas).
+ * El sello es posterior a TODAS las migraciones del proyecto: las tablas ya existen cuando corre.
+ * @returns {{ path: string, sql: string, policies: string[] } | null}
+ */
+export function clientRoleMigration(files, schemas) {
+  const derived = deriveClientSpec(files, schemas);
+  if (!derived || Object.keys(derived.spec.tablas).length === 0) return null;
+  const have = existingWyrdPolicies(files);
+  const fresh = policiesFor(derived.spec, schemas).filter((p) => !have.has(p.name));
+  if (fresh.length === 0) return null;
+  const stamps = [...(files ?? [])].map(([p]) => /(?:^|\/)migrations\/(\d{14})_/.exec(p)?.[1]).filter(Boolean).map(BigInt);
+  const next = (stamps.length ? stamps.reduce((a, b) => (a > b ? a : b)) : 20000101000000n) + 1n;
+  return {
+    path: `supabase/migrations/${next}_wyrd_roles_cliente.sql`,
+    policies: fresh.map((p) => p.name),
+    sql: `-- Wyrd · roles: cada clienta ve SÓLO sus propias filas (lo genera Wyrd; no se edita a mano).\n` +
+      `-- Tablas que leen las páginas del panel de cliente: ${[...new Set(fresh.map((p) => p.table))].join(', ')}.\n\n` +
+      fresh.map((p) => p.sql).join('\n\n') + '\n',
+  };
 }

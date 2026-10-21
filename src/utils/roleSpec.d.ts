@@ -22,3 +22,12 @@ export function isNewRoleRequest(text: string): boolean;
 export function splitSqlStatements(sql: string): string[];
 export function stripRoleTableWrites(sql: string): { sql: string; removed: string[] };
 export function knownRoles(sqlTexts: Iterable<string>): Set<string>;
+export function deriveClientSpec(
+  files: Iterable<[string, string]>,
+  schemas: Map<string, any>,
+): { spec: RoleSpec; ask: string[]; writes: string[] } | null;
+export function isWyrdRolesMigration(path: string): boolean;
+export function clientRoleMigration(
+  files: Iterable<[string, string]>,
+  schemas: Map<string, any>,
+): { path: string; sql: string; policies: string[] } | null;

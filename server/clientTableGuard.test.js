@@ -202,3 +202,51 @@ test('Seguridad en la base real: las funciones de los módulos de Wyrd (todas) d
   assert.ok(functions.length > 0, 'el módulo de cuentas trae funciones');
   assert.deepEqual(evaluateDatabase({ tables: [], policies: [], columns: [], functions }), []);
 });
+
+// 2026-10-21 — funciones que envuelven auth.uid(): cliente_de(auth.uid()) cuenta como filas propias sólo si es EXACTAMENTE el mapeo.
+test('cliente_de(auth.uid()) con el cuerpo del mapeo → filas propias (la migración REAL de Pilates Brisa)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const real = readFileSync(new URL('./fixtures/pilatesBrisaAiMigration.sql', import.meta.url), 'utf8');
+  const files = new Map([['src/pages/cliente/MisReservas.tsx', "await supabase.from('reservas').select('*');"]]);
+  const r = evaluateClientTables([{ path: PATH, sql: real }], files, { hasRole: true });
+  assert.deepEqual(r.findings.filter((f) => f.reason === 'client-table-owner-unknown'), [], 'ya no hay el aviso falso');
+  assert.deepEqual(r.findings.filter((f) => f.reason === 'client-table-open'), []);
+});
+
+test('cliente_de(auth.uid()): constante, null, otra columna, otro argumento, o sin la cadena → "no pude confirmar"', () => {
+  const files = new Map([['src/pages/cliente/MisReservas.tsx', "await supabase.from('reservas').select('*');"]]);
+  const base = (fnBody, params = '_user_id uuid') => `create table public.clientes (id uuid primary key, user_id uuid references auth.users(id), otro uuid);
+create table public.reservas (id uuid primary key, cliente_id uuid references public.clientes(id));
+create function public.cliente_de(${params}) returns uuid language sql stable security definer set search_path = public as $$ ${fnBody} $$;
+create policy "own" on public.reservas for select to authenticated using (cliente_id = public.cliente_de(auth.uid()));`;
+  const kindsOf = (sql) => evaluateClientTables([{ path: PATH, sql }], files, { hasRole: true }).findings.map((f) => f.reason);
+  assert.deepEqual(kindsOf(base('select id from public.clientes where user_id = _user_id limit 1;')), []);
+  assert.deepEqual(kindsOf(base('select id from public.clientes where user_id = _user_id')), []);
+  for (const bad of [
+    'select (select id from public.clientes limit 1);',                         // devuelve cualquier cliente
+    'select null::uuid;',                                                         // null
+    "select '00000000-0000-0000-0000-000000000000'::uuid;",                     // constante
+    'select id from public.clientes where otro = _user_id limit 1;',            // filtra por otra columna
+    'select id from public.clientes limit 1;',                                   // no filtra
+    'select user_id from public.clientes where user_id = _user_id limit 1;',    // devuelve la columna dueña, no el id de la fila
+  ]) assert.deepEqual(kindsOf(base(bad)), ['client-table-owner-unknown'], bad);
+  assert.deepEqual(kindsOf(base('select id from public.clientes where user_id = _otro limit 1;', '_user_id uuid, _otro uuid')), ['client-table-owner-unknown'], 'filtra por otro argumento');
+  // tabla sin la cadena hacia auth.users
+  const noChain = base('select id from public.clientes where user_id = _user_id limit 1;').replace('user_id uuid references auth.users(id), ', 'user_id uuid, ');
+  assert.deepEqual(kindsOf(noChain), ['client-table-owner-unknown']);
+  // una función que no existe en el proyecto
+  assert.deepEqual(kindsOf(base('select 1;').replace('create function public.cliente_de', 'create function public.otra')), ['client-table-owner-unknown']);
+});
+
+test('si cliente_de se REDEFINE en una migración posterior, se vuelve a revisar con la última definición', () => {
+  const files = new Map([['src/pages/cliente/MisReservas.tsx', "await supabase.from('reservas').select('*');"]]);
+  const first = `create table public.clientes (id uuid primary key, user_id uuid references auth.users(id));
+create table public.reservas (id uuid primary key, cliente_id uuid references public.clientes(id));
+create function public.cliente_de(_user_id uuid) returns uuid language sql stable as $$ select id from public.clientes where user_id = _user_id limit 1 $$;
+create policy "own" on public.reservas for select to authenticated using (cliente_id = public.cliente_de(auth.uid()));`;
+  const second = "create or replace function public.cliente_de(_user_id uuid) returns uuid language sql stable as $$ select id from public.clientes limit 1 $$;";
+  const batch = [{ path: 'supabase/migrations/20261021000010_a.sql', sql: first }, { path: 'supabase/migrations/20261021000020_b.sql', sql: second }];
+  const reasons = evaluateClientTables(batch, files, { hasRole: true }).findings.map((f) => f.reason);
+  assert.deepEqual(reasons, ['client-table-owner-unknown']);
+  assert.deepEqual(evaluateClientTables([batch[0]], files, { hasRole: true }).findings, []);
+});

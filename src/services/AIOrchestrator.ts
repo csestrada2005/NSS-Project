@@ -100,6 +100,8 @@ import {
   fixAdminTables,
   adminTableWarnings,
   evaluateClientTables,
+  functionDefsOf,
+  removeOwnRowPolicies,
   isWyrdMigration,
   evaluateUnknownRoles,
   fixUnknownRoles,
@@ -109,7 +111,9 @@ import {
   clientTableWarnings,
 } from '../utils/rlsPolicyGuard.js';
 import { evaluateStatusPins, applyStatusPins } from '../utils/statusPin.js';
-import { stripRoleTableWrites, knownRoles, isNewRoleRequest } from '../utils/roleSpec.js';
+import { reorderMigrations } from '../utils/migrationOrder.js';
+import { stripRoleTableWrites, knownRoles, isNewRoleRequest, deriveClientSpec, clientRoleMigration, isWyrdRolesMigration } from '../utils/roleSpec.js';
+import { tableSchemas } from '../utils/publicFormGuard.js';
 import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, moduleFunctionFingerprints, guardFunctionsInMigration } from '../utils/publicFunctionGuard.js';
 import {
   evaluateClientCode,
@@ -1193,6 +1197,42 @@ export class AIOrchestrator {
    * lo permitió y deja sus archivos y su SQL siempre idénticos al catálogo: lo que
    * la IA escriba en ellos se descarta. Proyecto sin manifiesto (viejo): no hace nada.
    */
+  /** Panel de cliente (2026-10-21): tablas sin cadena hacia auth.users (se pregunta al dueño) y escrituras de las páginas (deben ser funciones). */
+  private static clientRoleNotes: { ask: string[]; writes: string[] } = { ask: [], writes: [] };
+
+  /**
+   * Las políticas de filas propias del panel de cliente las escribe WYRD, no la IA (roleSpec.deriveClientSpec): toda tabla que
+   * leen las páginas de src/pages/cliente/ y que llega a auth.users entra con leer_propias. Las que la IA haya escrito sobre
+   * esas tablas se descartan (ya están cubiertas) y se genera `<sello>_wyrd_roles_cliente.sql` con las que falten.
+   */
+  private static withClientRoles(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
+    const merged = new Map([...original, ...modified]);
+    const manifest = readModuleManifest(merged, MODULE_MANIFEST_PATH);
+    if (!manifest || !installedKinds(manifest, MODULES, { includePending: true }).has('auth')) return modified;
+    const schemas = tableSchemas([...merged].filter(([p]) => isMigrationPath(p)));
+    const derived = deriveClientSpec(merged, schemas);
+    if (!derived) return modified;
+    const out = new Map(modified);
+    const covered = new Set(Object.keys(derived.spec.tablas));
+    const fnDefs = functionDefsOf(merged, []);
+    for (const [path, sql] of modified) {
+      if (!isMigrationPath(path) || isWyrdMigration(path) || typeof sql !== 'string' || sql === original.get(path)) continue;
+      const r = removeOwnRowPolicies(sql, covered, schemas, fnDefs);
+      if (r.removed.length === 0) continue;
+      out.set(path, r.sql);
+      merged.set(path, r.sql);
+      console.log('[Roles] políticas de filas propias de la IA descartadas (las escribe Wyrd) en', path, ':', r.removed.map((x) => `${x.table}:${x.policy}`).join(', '));
+    }
+    const gen = clientRoleMigration(merged, schemas);
+    if (gen) {
+      out.set(gen.path, gen.sql);
+      this.wyrdWrittenPaths.add(gen.path);
+      console.log('[Roles] panel de cliente: políticas de filas propias generadas por Wyrd en', gen.path, ':', gen.policies.join(', '));
+    }
+    this.clientRoleNotes = { ask: derived.ask, writes: derived.writes };
+    return out;
+  }
+
   private static withModules(
     modified: Map<string, string>,
     original: Map<string, string>,
@@ -1958,6 +1998,7 @@ export class AIOrchestrator {
     this.pageFailures = [];
     this.plannedRoutes = {};
     this.wyrdWrittenPaths = new Set();
+    this.clientRoleNotes = { ask: [], writes: [] };
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
     const open = this.openQuestions;
@@ -3167,7 +3208,7 @@ export class AIOrchestrator {
         }
       }
       verifyResult = await Verifier.verify(
-        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files, isInitialBuild), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withClientRoles(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files), files, isInitialBuild), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
       );
       timer.mark('verify');
     } catch (e) {
@@ -3480,6 +3521,38 @@ export class AIOrchestrator {
         if (!isMigrationPath(target)) continue;
         rlsSourceByTarget.set(target, source);
       }
+      // 2026-10-21: dependencias en orden, sin IA (migrationOrder.js). Caso real (Pilates Brisa): una política usaba una función que
+      // se creaba DESPUÉS y Postgres rechazó la migración entera. Sólo se mueve lo imprescindible; las migraciones de Wyrd no entran.
+      // shortcut: sólo las migraciones de ESTE pedido forman la secuencia (las propuestas antes y aún sin aplicar no se reescriben).
+      const orderWarnings: string[] = [];
+      {
+        const sequence = () => [...rlsSourceByTarget].filter(([target]) => !isWyrdMigration(target)).sort(([a], [b]) => a.localeCompare(b))
+          .map(([target, source]) => ({ target, source, sql: finalFiles.get(source) ?? files.get(source) }))
+          .filter((m): m is { target: string; source: string; sql: string } => typeof m.sql === 'string');
+        const run = () => {
+          const seq = sequence();
+          const r = reorderMigrations(seq.map((m) => ({ path: m.target, sql: m.sql })));
+          for (const out of r.migrations) {
+            const m = seq.find((x) => x.target === out.path)!;
+            if (out.sql !== m.sql) { finalFiles.set(m.source, out.sql); this.notifyFileUpdate(m.target, out.sql); }
+          }
+          return { r, seq };
+        };
+        let { r, seq } = run();
+        if (r.moved.length > 0) console.log('[Migraciones] orden de dependencias corregido sin IA:', r.moved.map((m) => `${m.statement} (${m.from.split('/').pop()} → ${m.to.split('/').pop()})`).join(' | '));
+        if (r.cycles.length > 0) {
+          // Un ciclo (A necesita B y B necesita A) no se adivina: una reparación con IA y se vuelve a ordenar una vez.
+          console.warn('[Migraciones] dependencias en ciclo → reparando:', r.cycles.map((c) => c[0]).join(' | '));
+          this.emitPhase('polishing');
+          for (const m of seq) {
+            if (!r.cycles.some((c) => m.sql.includes(c[0].slice(0, 40)))) continue;
+            const fixed = await Verifier.repairPublicFunctions(m.sql, [{ kind: 'migration-cycle', fn: r.cycles[0][0] }], signal, designContext, blueprint);
+            if (fixed !== null && fixed !== m.sql) { finalFiles.set(m.source, fixed); this.notifyFileUpdate(m.target, fixed); }
+          }
+          ({ r, seq } = run());
+          if (r.cycles.length > 0) orderWarnings.push(tr('orch.migrationCycle'));
+        }
+      }
       // G-6 — nombrado y compartido con el guard de código de cliente
       // (clientCodeGuard): Comprobación 2 necesita el MISMO lote de
       // migraciones que ya arma este guard, para no reimplementar "qué
@@ -3642,6 +3715,8 @@ export class AIOrchestrator {
           if (current !== original) { finalFiles.set(source, current); this.notifyFileUpdate(target, current); }
         }
       }
+      if (this.clientRoleNotes.ask.length > 0) roleWarnings.push(tr('orch.clientRoleAsk', { tables: this.clientRoleNotes.ask.join(', ') }));
+      if (this.clientRoleNotes.writes.length > 0) roleWarnings.push(tr('orch.clientRoleWrites', { tables: this.clientRoleNotes.writes.join(', ') }));
       // 2026-10-21 (entrega 3 del cierre de B): tablas del panel de CLIENTE = filas propias (rlsPolicyGuard.js).
       // Lo abierto a cualquier usuario con sesión se quita (queda el admin) y una reparación con IA agrega la política
       // de filas propias, porque el guard no inventa la columna dueña. Después se revisa una vez: si abrió algo, se vuelve a quitar.
@@ -3653,6 +3728,11 @@ export class AIOrchestrator {
           const sql = finalFiles.get(source) ?? files.get(source);
           return typeof sql === 'string' ? [{ path: target, source, sql }] : [];
         });
+        const wyrdCovered = new Set<string>();
+        for (const [p, sql] of new Map<string, string>([...files, ...finalFiles])) {
+          if (!isWyrdRolesMigration(p) || typeof sql !== 'string') continue;
+          for (const m of sql.matchAll(/policyname = 'wyrd_cliente_(.+?)_(?:leer|escribir|borrar)_(?:propias|todas)/g)) wyrdCovered.add(m[1]);
+        }
         const closeOpen = () => {
           const { findings } = evaluateClientTables(batchOf().map(({ path, sql }) => ({ path, sql })), projectSrc, { hasRole });
           for (const b of batchOf()) {
@@ -3672,7 +3752,7 @@ export class AIOrchestrator {
         const liveOwned = new Set((needsOwn && projectId ? await platformService.ownRowTables(projectId) : null) ?? []);
         for (const b of batchOf()) {
           const tables = [...new Set(findings.filter((f) => f.path === b.path && f.needsOwnPolicy).map((f) => f.table))]
-            .filter((t) => !liveOwned.has(t.toLowerCase()));
+            .filter((t) => !liveOwned.has(t.toLowerCase()) && !wyrdCovered.has(t.toLowerCase()));
           if (tables.length === 0) continue;
           console.warn('[AIOrchestrator] panel de cliente: falta la política de filas propias de', tables.join(', '), '→ reparando');
           this.emitPhase('polishing');
@@ -3685,7 +3765,7 @@ export class AIOrchestrator {
         const schemas = schemasOf(new Map<string, string>([...files, ...finalFiles]), batchOf().map(({ path, sql }) => ({ path, sql })));
         for (const b of batchOf()) {
           for (const f of findings.filter((x) => x.path === b.path && x.needsOwnPolicy)) {
-            if (liveOwned.has(f.table.toLowerCase())) continue;
+            if (liveOwned.has(f.table.toLowerCase()) || wyrdCovered.has(f.table.toLowerCase())) continue;
             if (!hasOwnRowsPolicy(b.sql, f.table, schemas) && !ownMissing.includes(f.table)) ownMissing.push(f.table);
           }
         }
@@ -3768,7 +3848,7 @@ export class AIOrchestrator {
       // tomada, no se retira el botón de aprobación), pero ahora queda
       // marcada en el log y avisada en el chat.
       const rlsUnreadableMark = rlsUnreadableTelemetry(rlsVerdict.findings);
-      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings, ...statusWarnings, ...clientWarnings, ...roleWarnings];
+      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings, ...statusWarnings, ...clientWarnings, ...roleWarnings, ...orderWarnings];
 
       // ----------------------------------------------------------------
       // G-6 — clientCodeGuard: el Verifier compila y repara, nunca inspecciona

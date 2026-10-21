@@ -51,6 +51,24 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
     aquí."; sin cuentas, "Este sitio todavía no tiene cuentas de usuario."; pedir "crea un rol llamado recepción" contesta
     "Por ahora tu sitio maneja administrador y clientes…" sin gastar créditos. **Un proyecto VIEJO con el módulo 1.0** (Pilates
     Brisa de hoy) recibe la 2.0.0 en su siguiente edición como migración pendiente: aplicarla conserva sus usuarios y roles.
+  **Tras el primer intento del check (2026-10-21) — mundo inesperado y su arreglo:** la IA escribió la política
+  `cliente reads own reservas` ANTES de crear `cliente_de`; Postgres: «function public.cliente_de(uuid) does not exist»
+  (las dos migraciones del módulo 2.0.0 SÍ se aplicaron en la base real). Arreglo en tres piezas, probadas en Postgres real con
+  ESA migración (`server/fixtures/pilatesBrisaAiMigration.sql`): (1) **reordenar dependencias sin IA** (`migrationOrder.js`:
+  sólo se mueve lo imprescindible; lo ambiguo, los `do $$` y los ciclos no se tocan; los ciclos van a reparación con IA);
+  (2) `cliente_de(auth.uid())` cuenta como filas propias sólo si su cuerpo es EXACTAMENTE el mapeo (se acabó el aviso falso);
+  (3) **Wyrd escribe las políticas de filas propias del panel de cliente** (`wyrd_cliente_<tabla>_leer_propias` en
+  `<sello>_wyrd_roles_cliente.sql`); las de la IA sobre esas tablas se descartan; la receta ya no le pide `cliente_de`.
+  **En el check, de nuevo con proyecto NUEVO:** consola `[Migraciones] orden de dependencias corregido sin IA` (si la IA
+  vuelve a ponerlo al revés), `[Roles] políticas de filas propias de la IA descartadas` y `[Roles] panel de cliente: políticas …
+  generadas por Wyrd`; Aplicar corre TODAS las migraciones sin error (incluida `…_wyrd_roles_cliente.sql`); la clienta con sesión
+  ve sólo sus reservas.
+  **Desviación declarada (decidir):** el diseño decía `escribir_propias` en el rol cliente cuando la página escribe; NO se
+  deriva, porque choca con la regla vigente (una clienta nunca recibe UPDATE/DELETE: RLS no limita columnas y podría cambiarse
+  el `estado` o el precio de su fila; sus acciones son funciones). Las escrituras de las páginas de cliente se REPORTAN
+  (`orch.clientRoleWrites`). Si se quiere `escribir_propias`, hay que decidir qué columnas puede tocar.
+  **Límite:** el reordenamiento sólo usa las migraciones de ESTE pedido como secuencia (las propuestas antes y aún sin aplicar no
+  se reescriben).
   **Pruebas con Postgres real (2026-10-21):** `@electric-sql/pglite` (0.2.17, dependencia de desarrollo) corre en `npm test`
   (`server/pg*.test.js`, ayuda en `server/pgHarness.js`): el SQL de TODOS los módulos del catálogo (la tienda entra sola),
   cada nivel de permiso con quién ve/escribe qué filas, y los casos de los guards (with check fijado, función pública con
@@ -64,6 +82,11 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   construcción"; no existe tope global de reparaciones por generación (cada reparación es de un solo intento y se cobra como
   cualquier llamada); `form-safe` tiene 32 caracteres de margen bajo el tope de 7000 por paso (cualquier texto nuevo en
   `form-safe`, `roles-has-role` o `client-owned-rows` rompe `patternRouting.test.js`).
+- **Ensayar las migraciones en una copia antes de proponerlas (idea de Samuel, 2026-10-21; bloque aparte):** con PGlite ya
+  en el proyecto, la protección más fuerte es correr las migraciones pendientes en una copia del esquema actual de la base del
+  proyecto: si fallan ahí, se reparan ANTES de que el usuario vea el error. Requiere reproducir el esquema actual en la copia
+  (leer la base real: tablas, columnas, tipos, funciones, políticas) — por eso es un bloque. Cubriría el fallo de Pilates
+  Brisa y cualquier otro que el reordenamiento no vea (tipos, extensiones, nombres duplicados).
 - **Roles genéricos, FASE 2 (siguiente bloque, ya diseñado por Samuel — parte A4):** la IA propone la especificación de un
   rol nuevo (`{rol, nombre, areas, tablas: {…}}`, vocabulario y plantillas ya en `src/utils/roleSpec.js`); Wyrd la valida sin
   IA (candado de cuentas, nada sobre roles/user_roles/auth, cadena hacia auth.users en cada permiso `_propias`, y se PREGUNTA
