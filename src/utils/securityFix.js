@@ -40,6 +40,20 @@ export function findingInstruction(f) {
       return `- Table ${q(f.table)}: policy ${q(f.policy)} lets ANY logged-in user (clients included) read personal columns (${cols}) of every row. In a NEW migration, drop it. Admins read this data through an Edge Function that verifies their role; each user may read only their own rows with a policy like using (auth.uid() = user_id).`;
     case 'auth_write':
       return `- Table ${q(f.table)}: policy ${q(f.policy)} lets ANY logged-in user (clients included) ${f.cmd ?? 'change'} every row. In a NEW migration, drop it; allow it only on the user's own rows (using (auth.uid() = user_id)) or move it to an Edge Function that verifies the admin role.`;
+    case 'fn_search_path':
+      return `- Function ${q(f.table)} is SECURITY DEFINER and callable by visitors but has no fixed search_path. In a NEW migration re-create it (create or replace) with "set search_path = public" and keep the rest identical.`;
+    case 'fn_dynamic_sql':
+      return `- Function ${q(f.table)} (callable by visitors) runs dynamic SQL with execute. In a NEW migration re-create it with plain static insert statements and validated parameters; no execute.`;
+    case 'fn_forbidden_write':
+      return `- Function ${q(f.table)} (callable by visitors) writes accounts, roles, permissions or settings${f.detail ? ` (${f.detail})` : ''}. In a NEW migration re-create it so it only inserts the form data into the panel's data tables.`;
+    case 'fn_not_insert_only':
+      return `- Function ${q(f.table)} (callable by visitors) updates or deletes rows. In a NEW migration re-create it so it only INSERTs (on conflict do nothing, then read the existing id); no update, delete or do update.`;
+    case 'fn_returns_rows':
+      return `- Function ${q(f.table)} (callable by visitors) returns rows${f.detail ? ` (${f.detail})` : ''}. In a NEW migration re-create it returning only a confirmation (the new id as uuid, or boolean/void), never stored data.`;
+    case 'fn_no_validation':
+      return `- Function ${q(f.table)} (callable by visitors) does not validate its inputs. In a NEW migration re-create it checking lengths and email format and raising an exception on invalid data.`;
+    case 'fn_destination_open':
+      return `- A table written by function ${q(f.table)} also has an INSERT policy open to anon (${f.detail ?? ''}). In a NEW migration drop that policy: visitors must reach the table only through the function.`;
     case 'edge_bad_import':
       return `- Edge Function ${f.path} imports from a URL Supabase rejects (deno.land/x, skypack or esm.sh), so it is never deployed. Rewrite its imports with npm: or jsr: specifiers (e.g. npm:@supabase/supabase-js@2).`;
     default:

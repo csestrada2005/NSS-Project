@@ -36,6 +36,15 @@ export interface BuildStep {
   routes?: string[];
   /** Quién puede verla: abierta, panel de administración o panel de cliente. */
   access?: 'public' | 'admin' | 'cliente';
+  /** Sólo en la migración de una función de formulario público: las tablas que escribe (`["clientes","reservas"]`). */
+  writes?: string[];
+}
+
+/** Tablas que el plan dice que escribe la función de un formulario público (sólo nombres de tabla válidos). */
+function declaredWrites(step: object): Pick<BuildStep, 'writes'> {
+  const w = (step as Record<string, unknown>).writes;
+  const tables = Array.isArray(w) ? w.filter((t): t is string => typeof t === 'string' && /^[a-z_][a-z0-9_]*$/.test(t)) : [];
+  return tables.length > 0 ? { writes: [...new Set(tables)] } : {};
 }
 
 /** Lo que el plan declara sobre dónde vive una página, validado (rutas mal escritas se descartan). */
@@ -215,6 +224,7 @@ DOMAIN DATA RULE — a data file is a step, not a detail:
 
 DATABASE / MIGRATION RULE — the folder is not a matter of taste:
 - Any SQL migration step MUST have file_path exactly "supabase/migrations/<timestamp>_<what_it_does>.sql" (e.g. supabase/migrations/20240101000000_create_orders.sql). Never src/db/, never db/, never a bare migrations/ folder. That prefix is what makes the file a migration for the rest of the system; anywhere else it is an inert text file.
+- PUBLIC FORMS THAT SAVE (booking, quote, enrollment, contact): if the form writes to MORE THAN ONE table, a required column points to a table visitors cannot write (for example reservas.cliente_id -> clientes), or a value must be set by the server (status, total, price, discount, availability), plan ONE migration step that creates the tables AND a SECURITY DEFINER function (set search_path = public, insert-only, validates its inputs, returns only the new id), and declare in that step "writes": ["clientes", "reservas"] (the tables the function writes). The page that holds the form depends on that step (requires_steps) and calls supabase.rpc('<function>', {...}) with the function's exact parameter names; it NEVER inserts directly into those tables and never sends status/total/price. The client table needs a unique key (email). A form that saves to ONE table with no required key to a protected table keeps the simple insert policy.
 - Do not worry about the timestamp being accurate: it is rewritten client-side to the real UTC instant. Just keep the 14-digit_slug shape.
 - One migration = one step. A step that changes the database never also writes a component.
 
@@ -375,6 +385,7 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
               ? { summary: s.summary.trim() }
               : {}),
             ...declaredRouteFields(s),
+            ...declaredWrites(s),
           };
         });
 

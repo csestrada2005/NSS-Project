@@ -42,6 +42,7 @@ const isEdgeClientAction = (p) => EDGE.test(p) && EDGE_ACTION.test(edgeName(p)) 
 const SCOPES = {
   'nebu-roles-has-role': (p) => MIGRATION.test(p),
   'nebu-public-form-safe': (p, t) => MIGRATION.test(p) || isEdgeForm(p) || (p.startsWith('src/') && FORM_UI.test(t)),
+  'nebu-public-form-function': (p, t) => MIGRATION.test(p) || isEdgeForm(p) || (p.startsWith('src/') && FORM_UI.test(t)),
   // Pantalla: sólo archivos del panel de cliente (por ruta), no cualquier texto
   // que diga "pacientes", ni la pantalla del admin que gestiona pacientes.
   'nebu-client-owned-rows': (p) => MIGRATION.test(p) || isEdgeClientAction(p) || (p.startsWith('src/') && CLIENT_UI.test(p.toLowerCase()) && !ADMIN_UI.test(p.toLowerCase())),
@@ -73,6 +74,7 @@ const SCOPES = {
 export const PATTERN_PRIORITY = [
   'nebu-roles-has-role',
   'nebu-public-form-safe',
+  'nebu-public-form-function',
   'nebu-client-owned-rows',
   'nebu-admin-user-management',
   'nebu-server-priced-order',

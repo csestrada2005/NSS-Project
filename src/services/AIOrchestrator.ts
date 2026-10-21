@@ -99,6 +99,7 @@ import {
   fixAdminTables,
   adminTableWarnings,
 } from '../utils/rlsPolicyGuard.js';
+import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, fixFunctionSearchPath } from '../utils/publicFunctionGuard.js';
 import {
   evaluateClientCode,
   clientSecretTelemetry,
@@ -3559,6 +3560,30 @@ export class AIOrchestrator {
         }
         adminWarnings.push(...adminTableWarnings(adminFindings, getForgeLang()));
       }
+      // 2026-10-21: funciones que un visitante puede ejecutar (publicFunctionGuard.js). La ruta de búsqueda
+      // fija se agrega sola; lo demás se avisa aquí y, ya aplicado, el chequeo de Seguridad lo marca grave.
+      const functionWarnings: string[] = [];
+      {
+        const allSql = [...files].filter(([p]) => isMigrationPath(p)).map(([, sql]) => sql)
+          .concat([...rlsSourceByTarget.values()].map((src) => finalFiles.get(src) ?? files.get(src) ?? ''));
+        const anonInsertTables = new Set(allSql.flatMap((sql) => [...anonInsertTablesInSql(sql)]));
+        for (const [target, source] of rlsSourceByTarget) {
+          const before = finalFiles.get(source) ?? files.get(source);
+          if (typeof before !== 'string') continue;
+          const judge = (sql: string) => evaluatePublicFunctions(functionsInSql(sql, target), { anonInsertTables, grantsSql: sql });
+          const fixable = new Set(judge(before).filter((f) => f.fixable).map((f) => f.fn));
+          const after = fixable.size > 0 ? fixFunctionSearchPath(before, fixable) : before;
+          if (after !== before) {
+            finalFiles.set(source, after);
+            this.notifyFileUpdate(target, after);
+            console.warn('[AIOrchestrator] función pública: ruta de búsqueda fijada en', target, ':', [...fixable].join(', '));
+          }
+          const left = judge(after);
+          if (left.length === 0) continue;
+          console.warn('[AIOrchestrator] función pública con hallazgos en', target, ':', left.map((f) => `${f.kind}:${f.fn}`).join(', '));
+          functionWarnings.push(tr('orch.publicFunctionRisk', { functions: [...new Set(left.map((f) => f.fn).filter(Boolean))].join(', ') || target }));
+        }
+      }
       const rlsPolicyBlockedMark = rlsPolicyBlockedTelemetry(rlsVerdict.findings) +
         clientWritePolicyTelemetry(rlsVerdict.findings);
       const rlsEnabledMark = rlsEnabledTelemetry(rlsVerdict.findings);
@@ -3567,7 +3592,7 @@ export class AIOrchestrator {
       // tomada, no se retira el botón de aprobación), pero ahora queda
       // marcada en el log y avisada en el chat.
       const rlsUnreadableMark = rlsUnreadableTelemetry(rlsVerdict.findings);
-      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings];
+      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings];
 
       // ----------------------------------------------------------------
       // G-6 — clientCodeGuard: el Verifier compila y repara, nunca inspecciona

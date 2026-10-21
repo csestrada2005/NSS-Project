@@ -10,6 +10,8 @@ import { evaluateClientCode } from '../src/utils/clientCodeGuard.js';
 // Datos personales o secretos: leerlos "para cualquiera" es grave. Misma
 // regla que la guardia de migraciones nuevas (piiPublicGuard.js).
 import { PII_COLUMN } from '../src/utils/piiPublicGuard.js';
+// Funciones que un visitante puede ejecutar (formularios con función, 2026-10-21).
+import { functionsInSql, evaluatePublicFunctions } from '../src/utils/publicFunctionGuard.js';
 
 /** Una sola consulta de lectura: tablas (RLS), políticas y columnas de `public`. */
 export const SECURITY_REPORT_SQL = `
@@ -28,6 +30,12 @@ select json_build_object(
   'columns', (
     select coalesce(json_agg(json_build_object('table', table_name, 'column', column_name)), '[]'::json)
     from information_schema.columns where table_schema = 'public'
+  ),
+  'functions', (
+    select coalesce(json_agg(json_build_object('name', p.proname, 'def', pg_get_functiondef(p.oid))), '[]'::json)
+    from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prosecdef
+      and has_function_privilege('anon', p.oid, 'execute')
   )
 ) as report;
 `.trim();
@@ -108,6 +116,15 @@ export function evaluateDatabase(report) {
       const privileged = cols.filter((c) => PRIVILEGED_COLUMN.test(c));
       if (privileged.length > 0) findings.push({ severity: 'aviso', kind: 'public_insert_privileged', table: p.table, policy: p.name, columns: privileged });
     }
+  }
+  // Funciones de formulario que anon puede ejecutar: todo lo que falle es grave (no se publica).
+  const anonInsertTables = new Set(
+    (report?.policies ?? []).filter((p) => isPublic(p.roles) && ['INSERT', 'ALL'].includes(String(p.cmd ?? '').toUpperCase()))
+      .map((p) => String(p.table).toLowerCase())
+  );
+  const fns = (report?.functions ?? []).flatMap((f) => functionsInSql(f?.def, f?.name));
+  for (const f of evaluatePublicFunctions(fns, { anonInsertTables })) {
+    findings.push({ severity: 'grave', kind: f.kind.replace(/-/g, '_'), table: f.fn, ...(f.detail ? { detail: f.detail } : {}) });
   }
   return findings;
 }

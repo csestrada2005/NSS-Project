@@ -20,7 +20,7 @@ export const SECTION_RECIPES = [
     // una base de datos entera para una sección de teléfono y correo). Sólo
     // cuando el pedido pide el formulario ("formulario de contacto", "contact form").
     match: /\b(formularios?|forms?|lista de espera|waitlist|suscr[ií]b\w*|newsletter|reserv(a|ar|aciones?)|cotiza\w*|inscr[ií]b\w*|registr(o|ate|arse)|con correo|sign ?up)\b/i,
-    recipes: ['nebu-public-form-safe', 'rhf-zod-validation'],
+    recipes: ['nebu-public-form-safe', 'nebu-public-form-function', 'rhf-zod-validation'],
   },
 ];
 

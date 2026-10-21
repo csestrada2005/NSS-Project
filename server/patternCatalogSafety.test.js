@@ -13,7 +13,7 @@ const isEdgeFunction = (p) => /Deno\.serve\(/.test(p.codeContext);
 test('el catálogo activo tiene los 17 de Nebu y no los retirados', () => {
   const ids = new Set(patterns.map((p) => p.id));
   for (const id of ['nebu-roles-has-role', 'nebu-client-owned-rows', 'nebu-public-form-safe', 'nebu-admin-user-management',
-    'nebu-server-priced-order', 'nebu-password-recovery', 'nebu-audit-log', 'nebu-private-files',
+    'nebu-public-form-function', 'nebu-server-priced-order', 'nebu-password-recovery', 'nebu-audit-log', 'nebu-private-files',
     'supabase-react-auth-context', 'saas-protected-dashboard-shell', 'react-context-rbac', 'supabase-entity-crm-pattern',
     'supabase-tanstack-query-setup', 'supabase-realtime-subscription', 'supabase-ecommerce-subscription',
     'stripe-checkout-webhook', 'serverless-ai-integration-flow']) {

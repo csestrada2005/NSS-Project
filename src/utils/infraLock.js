@@ -17,6 +17,7 @@ export const INFRA_KINDS = ['data', 'auth', 'payments', 'files', 'ai', 'email'];
 /** Qué infraestructura trae cada receta (las que no están aquí son sólo interfaz). */
 export const PATTERN_KIND = {
   'nebu-public-form-safe': 'data',
+  'nebu-public-form-function': 'data',
   'supabase-realtime-subscription': 'data',
   'supabase-tanstack-query-setup': 'data',
   'tanstack-query-optimistic-update': 'data',
