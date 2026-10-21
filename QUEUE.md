@@ -92,7 +92,13 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   IA (candado de cuentas, nada sobre roles/user_roles/auth, cadena hacia auth.users en cada permiso `_propias`, y se PREGUNTA
   si falta); UNA pregunta de confirmación en palabras simples; Wyrd genera `<sello>_wyrd_roles_*.sql` (registro del rol +
   políticas, `alter policy` si existe y `create policy` si no) y las rutas del área con `RequireRole` por el ensamblador;
-  quitar un rol con usuarios asignados no se hace en silencio. **Punto abierto:** quitar un permiso necesita `drop policy`,
+  quitar un rol con usuarios asignados no se hace en silencio. **Decidido (Samuel, 2026-10-21) — antes de la fase 2:** los roles
+  que no son admin NUNCA escriben por política, sólo por funciones (RLS no limita columnas: un instructor con `escribir_propias`
+  sobre sus clases podría cambiar el precio). El vocabulario de escritura de `roleSpec.js` (`escribir_propias`,
+  `escribir_todas`, `borrar_*`) se sustituye por **acciones** que Wyrd genera desde plantillas de funciones `security definer`
+  (p. ej. `cambiar_estado` limitado a ciertos valores, `editar_campos` con una lista fija de columnas). Es consistente con el
+  panel de cliente. Hoy `policiesFor` todavía genera los niveles de escritura (sólo se usan en pruebas, ningún flujo los
+  emite): cambiarlo es lo PRIMERO de la fase 2. **Punto abierto:** quitar un permiso necesita `drop policy`,
   que pide la frase de borrado — decidir si se exenta `wyrd_*` o se pide la frase.
 - **Tablas del panel de admin sólo-admin (2026-10-21, `5f8cd5a`) — ✓ checado en Pilates Brisa:** Aplicar sin error ni
   frase de borrado, Seguridad → Revisar sin amenazas, `/admin` por "Acceso" con Clientas y Reservas. El guard no tuvo
