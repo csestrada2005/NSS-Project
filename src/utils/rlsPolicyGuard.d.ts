@@ -194,7 +194,7 @@ export interface ClientTableFinding {
   policy: string;
   command: string;
   statement: string | null;
-  reason: 'client-table-open' | 'client-table-shared' | 'client-table-owner-unknown' | 'client-table-unverifiable';
+  reason: 'client-table-open' | 'client-table-shared' | 'client-table-owner-unknown' | 'client-table-unverifiable' | 'client-table-owner-no-fk';
   panel?: 'cliente';
   detail?: string;
   fixable?: boolean;
@@ -209,7 +209,7 @@ export function evaluateClientTables(
 ): { findings: ClientTableFinding[] };
 
 export function hasOwnRowsPolicy(sql: string, table: string, schemas?: Map<string, unknown> | null): boolean;
-export function ownerCheck(statement: string, table: string, schemas: Map<string, unknown> | null): 'none' | 'wrong' | 'unknown' | 'ok';
+export function ownerCheck(statement: string, table: string, schemas: Map<string, unknown> | null, notes?: { table: string; column: string }[] | null): 'none' | 'wrong' | 'unknown' | 'ok';
 export function schemasOf(files: Iterable<[string, string]>, migrations: Iterable<RlsMigrationInput>): Map<string, unknown>;
 export function liveTablesWithOwnRows(policies: { table: string; cmd?: string; roles?: unknown; qual?: string | null }[]): Set<string>;
 

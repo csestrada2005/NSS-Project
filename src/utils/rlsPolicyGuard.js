@@ -1422,8 +1422,10 @@ function clientTablesFromSrc(files) {
  * @param {string} statement la política
  * @param {string} table tabla de la política (normalizada)
  * @param {Map<string, any> | null} schemas de tableSchemas (publicFormGuard); sin esquema, basta con que filtre por auth.uid()
+ * @param {{ table: string, column: string }[] | null} [notes] aquí se anotan las columnas aceptadas por su NOMBRE (user_id sin
+ *   llave a auth.users): no es una fuga, pero pueden quedar filas huérfanas al borrar un usuario
  */
-export function ownerCheck(statement, table, schemas) {
+export function ownerCheck(statement, table, schemas, notes = null) {
   const cond = statement.replace(/^[\s\S]*?\b(?=using\b|with\s+check\b)/i, '').replace(HAS_ROLE_CALL, '');
   if (!/\bauth\s*\.\s*uid\s*\(/i.test(cond)) return 'none';
   if (!schemas) return 'ok';
@@ -1445,7 +1447,8 @@ export function ownerCheck(statement, table, schemas) {
     if (!info) verdicts.push('unknown');
     else if (info.refAuthUsers) verdicts.push('ok');
     else if (info.isPk || col === 'id' || info.refTable) verdicts.push('wrong');
-    else verdicts.push(OWNER_NAME.test(col) ? 'ok' : 'unknown');
+    else if (OWNER_NAME.test(col)) { verdicts.push('ok'); notes?.push({ table: tableAt(m.index), column: col }); }
+    else verdicts.push('unknown');
   }
   // La cadena: `cliente_id in (select id from clientes where user_id = auth.uid())` → cliente_id tiene que apuntar a clientes.
   for (const m of cond.matchAll(/("?[\w.]+"?)\s+in\s*\(\s*select\s+[\w."]+\s+from\s+("[^"]+"|[\w.]+)/gi)) {
@@ -1468,7 +1471,7 @@ export function schemasOf(files, migrations) {
  * @param {Iterable<[string, string]>} files todo el proyecto (código y migraciones)
  * @param {{ hasRole?: boolean }} [opts] hasRole: el módulo de cuentas está instalado
  * @returns {{ findings: { path: string, table: string, policy: string, command: string, statement: string | null,
- *   reason: 'client-table-open' | 'client-table-shared' | 'client-table-owner-unknown' | 'client-table-unverifiable',
+ *   reason: 'client-table-open' | 'client-table-shared' | 'client-table-owner-unknown' | 'client-table-unverifiable' | 'client-table-owner-no-fk',
  *   panel?: 'cliente', detail?: string, fixable?: boolean, addAdminPolicy?: boolean, needsOwnPolicy?: boolean }[] }}
  */
 export function evaluateClientTables(migrations, files, { hasRole = false } = {}) {
@@ -1489,9 +1492,17 @@ export function evaluateClientTables(migrations, files, { hasRole = false } = {}
     const t = p.tableNorm;
     if (!client.has(t) || p.schema === 'storage' || isAdminOnlyPolicy(p.statement)) continue;
     if (p.roles.length > 0 && p.roles.every((r) => r === 'service_role')) continue;
-    const owner = ownerCheck(p.statement, t, schemas);
+    const notes = [];
+    const owner = ownerCheck(p.statement, t, schemas, notes);
     const base = { path: p.path, table: p.tableDisplay, policy: p.policy, command: p.command };
-    if (owner === 'ok') continue;
+    if (owner === 'ok') {
+      for (const n of notes) {
+        if (!findings.some((f) => f.reason === 'client-table-owner-no-fk' && f.detail === `${n.table}.${n.column}`)) {
+          findings.push({ ...base, statement: null, reason: 'client-table-owner-no-fk', detail: `${n.table}.${n.column}` });
+        }
+      }
+      continue;
+    }
     if (owner === 'unknown') {
       findings.push({ ...base, statement: null, reason: 'client-table-owner-unknown' });
       continue;
@@ -1547,8 +1558,10 @@ export function clientTableWarnings(findings, lang = 'es', ownMissing = []) {
   const shared = new Set();
   const ownerUnknown = new Set();
   const unverifiable = new Set();
+  const noFk = new Set();
   for (const f of findings ?? []) {
     if (!f) continue;
+    if (f.reason === 'client-table-owner-no-fk') { noFk.add(f.detail); continue; }
     if (f.reason === 'client-table-unverifiable') { unverifiable.add(f.path); continue; }
     if (typeof f.table !== 'string' || f.table.length === 0) continue;
     if (f.reason === 'client-table-shared') shared.add(f.table);
@@ -1582,6 +1595,12 @@ export function clientTableWarnings(findings, lang = 'es', ownMissing = []) {
     out.push(en
       ? `Security warning: ${path} reads a table that is built in the code, so I could not check its permissions. Review them before publishing.`
       : `Aviso de seguridad: ${path} lee una tabla que se arma en el código y no pude revisar sus permisos. Revísalos antes de publicar.`);
+  }
+  // Calidad de datos, no seguridad: la política sí limita por usuario.
+  for (const column of noFk) {
+    out.push(en
+      ? `Note: ${column} does not reference auth.users. It is not a security problem, but rows can be left orphaned when a user is deleted.`
+      : `Nota: ${column} no referencia a auth.users. No es un problema de seguridad, pero pueden quedar filas huérfanas cuando se borra un usuario.`);
   }
   return out;
 }

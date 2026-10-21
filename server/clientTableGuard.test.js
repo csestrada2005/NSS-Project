@@ -178,3 +178,27 @@ test('base real: tablas que YA tienen política de filas propias no piden repara
   ]);
   assert.deepEqual([...live], ['citas']);
 });
+
+test('user_id sin llave a auth.users: la política vale (no es fuga), con un aviso leve de calidad de datos', () => {
+  const schema = `create table public.notas (id uuid primary key, user_id uuid not null, texto text);\n`;
+  const pol = `create policy "own" on public.notas for select to authenticated using (user_id = auth.uid());`;
+  const files = new Map([['src/pages/cliente/Notas.tsx', "await supabase.from('notas').select('*');"]]);
+  const r = evaluateClientTables([{ path: PATH, sql: schema + pol }], files, { hasRole: true });
+  assert.deepEqual(r.findings.map((f) => [f.reason, f.detail, f.statement]), [['client-table-owner-no-fk', 'notas.user_id', null]]);
+  assert.equal(r.findings[0].needsOwnPolicy, undefined); // no se cierra ni se repara nada
+  assert.match(clientTableWarnings(r.findings, 'es')[0], /notas\.user_id no referencia a auth\.users/);
+  assert.match(clientTableWarnings(r.findings, 'es')[0], /No es un problema de seguridad/);
+  // con la llave, ni siquiera el aviso
+  const withFk = schema.replace('user_id uuid not null', 'user_id uuid not null references auth.users(id)');
+  assert.deepEqual(evaluateClientTables([{ path: PATH, sql: withFk + pol }], files, { hasRole: true }).findings, []);
+});
+
+test('Seguridad en la base real: las funciones de los módulos de Wyrd (todas) dan CERO hallazgos', async () => {
+  const { MODULES } = await import('../src/services/modules/catalog.js');
+  const { functionsInSql } = await import('../src/utils/publicFunctionGuard.js');
+  const { evaluateDatabase } = await import('./securityCheck.js');
+  const functions = MODULES.flatMap((m) => m.sql.flatMap((s) => functionsInSql(s.content)))
+    .map((f) => ({ name: f.name, def: `CREATE OR REPLACE FUNCTION public.${f.name}()\n RETURNS boolean\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$${f.body}$function$\n` }));
+  assert.ok(functions.length > 0, 'el módulo de cuentas trae funciones');
+  assert.deepEqual(evaluateDatabase({ tables: [], policies: [], columns: [], functions }), []);
+});
