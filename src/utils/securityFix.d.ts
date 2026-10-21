@@ -8,6 +8,7 @@ export function findingInstruction(finding: {
   columns?: string[];
   path?: string;
   identifier?: string | null;
+  detail?: string;
 }): string;
 export function buildSecurityFixPrompt(
   findings: { kind: string }[],

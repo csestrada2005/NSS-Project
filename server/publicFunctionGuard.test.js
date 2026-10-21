@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, fixFunctionSearchPath } from '../src/utils/publicFunctionGuard.js';
+import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, fixFunctionSearchPath, moduleFunctionFingerprints, removeFunctionsFromSql, guardFunctionsInMigration } from '../src/utils/publicFunctionGuard.js';
+import { MODULES, isUncatalogedWyrdSql } from '../src/services/modules/catalog.js';
 
 // 2026-10-21 — funciones que un visitante puede ejecutar (receta nebu-public-form-safe, variante función).
 const GOOD = `
@@ -118,4 +119,113 @@ test('chequeo de la base real: funciones que anon puede ejecutar → graves, con
   assert.deepEqual(bad.map((f) => [f.severity, f.kind, f.table]), [['grave', 'fn_search_path', 'crear_reserva']]);
   const open = evaluateDatabase(report(def(" SET search_path TO 'public'\n", ok), [{ table: 'reservas', name: 'p', cmd: 'INSERT', roles: '{anon}', qual: null, check: 'true' }]));
   assert.ok(open.some((f) => f.kind === 'fn_destination_open'));
+});
+
+// 2026-10-21 — lo que el guard no puede leer, y las funciones de módulos de Wyrd por huella (no por nombre).
+const MODULE_FNS = moduleFunctionFingerprints(MODULES.flatMap((m) => m.sql.map((s) => s.content)));
+const OFFICIAL_HAS_ROLE = MODULES.flatMap((m) => m.sql.map((s) => s.content)).join('\n');
+
+test('función ilegible (as \'…\', begin atomic) y security definer → grave; invoker ilegible → no', () => {
+  const quoted = `create function public.f(_n text) returns void language sql security definer set search_path = public as 'insert into public.clientes (nombre) values ($1)';`;
+  const atomic = `create function public.g(_n text) returns void language sql security definer set search_path = public begin atomic insert into public.clientes (nombre) values (_n); end;`;
+  const invoker = `create function public.h(_n text) returns void language sql as 'select 1';`;
+  assert.deepEqual(kinds(quoted), ['fn-unreadable']);
+  assert.deepEqual(kinds(atomic), ['fn-unreadable']);
+  assert.deepEqual(kinds(invoker), []);
+  // el "as $$" de la función SIGUIENTE no se le atribuye a la ilegible
+  assert.deepEqual(kinds(`${quoted}\n${GOOD}`), ['fn-unreadable']);
+});
+
+test('has_role oficial pasa; redefinida con otro cuerpo o ilegible → grave (huella, no nombre)', () => {
+  assert.ok(MODULE_FNS.has('has_role'), 'el SQL del módulo define has_role');
+  const judge = (sql) => evaluatePublicFunctions(functionsInSql(sql, 'x.sql'), { moduleFns: MODULE_FNS }).map((f) => f.kind);
+  assert.deepEqual(judge(OFFICIAL_HAS_ROLE), []);
+  const evil = `create or replace function public.has_role(_user_id uuid, _role public.app_role) returns boolean language sql stable security definer set search_path = public as $$ select true $$;`;
+  assert.deepEqual(judge(evil), ['fn-module-modified']);
+  const invokerEvil = `create or replace function public.has_role(_u uuid, _r text) returns boolean language sql as 'select true';`;
+  assert.deepEqual(judge(invokerEvil), ['fn-module-modified']);
+});
+
+test('migraciones _wyrd_ que no son del catálogo no las escribe la IA; las del catálogo sí son de Wyrd', () => {
+  assert.equal(isUncatalogedWyrdSql('supabase/migrations/20261021000000_wyrd_loquesea.sql'), true);
+  assert.equal(isUncatalogedWyrdSql('supabase/migrations/20261021000000_crear_reservas.sql'), false);
+  const official = MODULES[0].sql[0].path;
+  assert.equal(isUncatalogedWyrdSql(official), false);
+});
+
+test('respaldo A: se quitan la función y sus grant/revoke, el resto de la migración queda', () => {
+  const sql = `create table public.t (id int);\n${GOOD}\ncreate table public.u (id int);`;
+  const cleaned = removeFunctionsFromSql(sql, ['crear_reserva']);
+  assert.ok(!/crear_reserva/.test(cleaned));
+  assert.match(cleaned, /create table public\.t/);
+  assert.match(cleaned, /create table public\.u/);
+  const atomic = `create table public.t (id int);\ncreate function public.g(_n text) returns void language sql security definer begin atomic insert into public.t values (1); end;\ncreate table public.u (id int);`;
+  const c2 = removeFunctionsFromSql(atomic, ['g']);
+  assert.ok(!/function/.test(c2) && /public\.u/.test(c2));
+  // sin esa función no hay nada que quitar
+  assert.equal(removeFunctionsFromSql(sql, ['otra']), sql);
+});
+
+test('base real: has_role oficial (como lo devuelve pg_get_functiondef) pasa; con otro cuerpo → grave', async () => {
+  const { evaluateDatabase, SECURITY_REPORT_SQL } = await import('./securityCheck.js');
+  const [official] = functionsInSql(OFFICIAL_HAS_ROLE).filter((f) => f.name === 'has_role');
+  const live = (body) => `CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role app_role)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$${body}$function$\n`;
+  const report = (def) => ({ tables: [], policies: [], columns: [], functions: [{ name: 'has_role', def }] });
+  assert.deepEqual(evaluateDatabase(report(live(official.body))), []);
+  assert.deepEqual(evaluateDatabase(report(live('select true'))).map((f) => [f.severity, f.kind, f.table]), [['grave', 'fn_module_modified', 'has_role']]);
+  assert.match(SECURITY_REPORT_SQL, /p\.proname in \('has_role'\)/); // las del módulo se leen aunque no sean definer/anon
+});
+
+// 2026-10-21 — lo grave nunca llega a la base: recorrido completo sobre la migración propuesta.
+const TABLES = 'create table public.clientes (id uuid primary key, email text unique);\ncreate table public.reservas (id uuid primary key);\n';
+const evaluate = (sql) => evaluatePublicFunctions(functionsInSql(sql, 'm.sql'), { moduleFns: MODULE_FNS, grantsSql: sql });
+const run = (sql, repair) => {
+  const calls = [];
+  const deps = { evaluate, repair: async (s, f) => { calls.push(f.map((x) => x.kind)); return repair(s, f); } };
+  return guardFunctionsInMigration(sql, deps).then((r) => ({ ...r, calls }));
+};
+const DYNAMIC = GOOD.replace('insert into public.clientes', "execute 'select ' || _nombre; insert into public.clientes");
+
+test('guard completo: limpia → no se llama a la IA; sin search_path → se arregla sola, sin IA', async () => {
+  const clean = await run(TABLES + GOOD, async () => assert.fail('no debe reparar'));
+  assert.equal(clean.outcome, 'clean');
+  const noPath = await run(TABLES + GOOD.replace('set search_path = public\n', ''), async () => assert.fail('no debe reparar'));
+  assert.equal(noPath.outcome, 'fixed');
+  assert.deepEqual(evaluate(noPath.sql), []);
+  assert.equal(noPath.calls.length, 0);
+});
+
+test('guard completo: grave → UNA reparación → limpio = "repaired"', async () => {
+  const r = await run(TABLES + DYNAMIC, async () => TABLES + GOOD);
+  assert.equal(r.outcome, 'repaired');
+  assert.deepEqual(r.calls, [['fn-dynamic-sql']]);
+  assert.deepEqual(evaluate(r.sql), []);
+});
+
+test('guard completo: la reparación no sirve (o no responde) → respaldo A: función y grant fuera, tablas quedan', async () => {
+  for (const repair of [async () => null, async (s) => s]) {
+    const r = await run(TABLES + DYNAMIC, repair);
+    assert.equal(r.outcome, 'fallback');
+    assert.equal(r.calls.length, 1); // una sola reparación, nunca más
+    assert.ok(!/crear_reserva/.test(r.sql));
+    assert.match(r.sql, /create table public\.clientes/);
+    assert.match(r.sql, /create table public\.reservas/);
+    assert.deepEqual(evaluate(r.sql), []);
+    assert.deepEqual(r.removed, ['crear_reserva']);
+  }
+});
+
+test('guard completo: has_role redefinida en la migración de la IA se quita sin IA', async () => {
+  const evil = `create or replace function public.has_role(_user_id uuid, _role public.app_role) returns boolean language sql stable security definer set search_path = public as $$ select true $$;`;
+  const r = await run(`${TABLES}${evil}`, async () => assert.fail('no debe reparar'));
+  assert.equal(r.outcome, 'fixed');
+  assert.ok(!/has_role/.test(r.sql));
+  const official = await run(`${TABLES}${OFFICIAL_HAS_ROLE}`, async () => assert.fail('no debe reparar'));
+  assert.equal(official.outcome, 'clean');
+});
+
+test('guard completo: un grant de tabla a anon sigue grave tras reparar → se quita el grant', async () => {
+  const r = await run(`${TABLES}${GOOD}\ngrant select on public.clientes to anon;`, async (s) => s);
+  assert.equal(r.outcome, 'fallback');
+  assert.ok(!/grant select/i.test(r.sql));
 });

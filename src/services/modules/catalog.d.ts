@@ -14,3 +14,4 @@ export const MODULES: InfraModule[];
 export const MODULES_WITH_SUPABASE: readonly string[];
 export function roleMigration(role: string, stamp: string): { path: string; content: string } | null;
 export function isModulePath(path: string, catalog?: InfraModule[], manifestPath?: string): boolean;
+export function isUncatalogedWyrdSql(path: string, catalog?: InfraModule[]): boolean;

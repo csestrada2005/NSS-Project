@@ -52,6 +52,10 @@ export function findingInstruction(f) {
       return `- Function ${q(f.table)} (callable by visitors) returns rows${f.detail ? ` (${f.detail})` : ''}. In a NEW migration re-create it returning only a confirmation (the new id as uuid, or boolean/void), never stored data.`;
     case 'fn_no_validation':
       return `- Function ${q(f.table)} (callable by visitors) does not validate its inputs. In a NEW migration re-create it checking lengths and email format and raising an exception on invalid data.`;
+    case 'fn_unreadable':
+      return `- Function ${q(f.table)} (callable by visitors) has a body the security review cannot read. In a NEW migration re-create it in plpgsql with $$ quoting (language plpgsql, security definer, set search_path = public), insert-only, validating its inputs, returning only the new id.`;
+    case 'fn_module_modified':
+      return `- Function ${q(f.table)} belongs to the accounts module Wyrd installs and its body was changed. Do NOT write your own version. In a NEW migration put it back exactly as src/modules/accounts / the module migration defines it (the *_wyrd_accounts.sql migration has the official text).`;
     case 'fn_destination_open':
       return `- A table written by function ${q(f.table)} also has an INSERT policy open to anon (${f.detail ?? ''}). In a NEW migration drop that policy: visitors must reach the table only through the function.`;
     case 'edge_bad_import':

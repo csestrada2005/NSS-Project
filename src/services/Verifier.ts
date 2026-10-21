@@ -18,6 +18,7 @@ import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { ColumnMismatch } from '../utils/columnContract';
 import { findPublicFormIssues, fakeFallbackMessage } from '../utils/publicFormGuard.js';
+import { findingInstruction } from '../utils/securityFix.js';
 import type { PublicFormIssue } from '../utils/publicFormGuard.js';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, autoFixGridLayout, autoFixPalette, lintRepairMessage } from '../utils/directionLint.js';
@@ -624,6 +625,59 @@ export class Verifier {
       if (isAbortError(e)) throw e;
       console.error('[Verifier] contrato: la reparación falló', e);
       return { files, before: mismatches.length, after: mismatches.length, formIssues: reported(files) };
+    }
+  }
+
+  /**
+   * Reparación de UNA migración con una función que un visitante puede ejecutar y el guard marcó grave
+   * (2026-10-21). Un solo intento, una sola llamada: devuelve el SQL corregido o null si no sirve. Nunca
+   * lanza salvo abort. El que llama vuelve a revisar y, si sigue grave, quita la función (respaldo A).
+   * Se rechaza una respuesta que pierda alguna tabla de la migración original.
+   */
+  static async repairPublicFunctions(
+    sql: string,
+    findings: { kind: string; fn: string; detail?: string }[],
+    signal?: AbortSignal,
+    designContext: string = '',
+    blueprint: string = '',
+  ): Promise<string | null> {
+    const list = findings
+      .map((f) => findingInstruction({ kind: f.kind.replace(/-/g, '_'), table: f.fn, detail: f.detail }))
+      .join('\n');
+    const systemPrompt =
+      'You are a PostgreSQL / Supabase security engineer. A migration contains functions that anonymous website ' +
+      'visitors can execute, and a security review found problems. Rewrite ONLY the offending functions.\n' +
+      'RULES for a function visitors can call: SECURITY DEFINER with "set search_path = public"; language plpgsql with $$ quoting; ' +
+      'no dynamic SQL (no execute); never touch user_roles, the auth schema, grants or site settings; ONLY insert ' +
+      '(on conflict (key) do nothing, then read the existing id; never update, delete or do update); validate every input ' +
+      'and raise an exception on invalid data; return only the new id (uuid) or a boolean, never rows; the only grant to ' +
+      'anon is "grant execute on function ... to anon" for that function.\n' +
+      'Keep EVERYTHING else in the file exactly as it is (every table, policy, index). Keep the function names and parameter names ' +
+      'so the website code that calls them keeps working.\n' +
+      'OUTPUT: the COMPLETE corrected migration file, no markdown fences, no explanation.';
+    const userMessage = `PROBLEMS FOUND:\n${list}\n\nMIGRATION FILE:\n${sql}`;
+    const stablePrefix = (designContext || blueprint) ? buildProjectContextPrefix(designContext) : '';
+    try {
+      const response = await platformService.callForgeChat({
+        model: SONNET_MODEL,
+        max_tokens: 8192,
+        system: cachedSystemBlocks(stablePrefix, buildBlueprintBlock(blueprint), systemPrompt),
+        messages: [{ role: 'user', content: userMessage }],
+      }, signal);
+      const data = await response.json();
+      console.log('[Verifier] repairPublicFunctions usage:', data.usage?.input_tokens ?? 0, 'in /', data.usage?.output_tokens ?? 0, 'out');
+      if (data.error) return null;
+      const raw: string = data.content?.[0]?.text ?? '';
+      const fixed = (raw.match(/```(?:sql|pgsql|postgresql)?\s*([\s\S]*?)```/)?.[1] ?? raw).trim();
+      const tables = (text: string) => new Set([...text.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([\w."]+)/gi)].map((m) => m[1].toLowerCase()));
+      const before = tables(sql);
+      const after = tables(fixed);
+      if (fixed.length === 0 || [...before].some((t) => !after.has(t))) return null;
+      return fixed;
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      console.error('[Verifier] repairPublicFunctions falló', e);
+      return null;
     }
   }
 

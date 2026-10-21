@@ -8,7 +8,7 @@ import { PatternRetriever, type PatternSet } from './PatternRetriever';
 import { buildPatternRulesNote } from './patterns/planRules';
 import { KIT_PIECES, FIRMA_BY_DIRECTION, KIT_MANIFEST_PATH } from './kits/catalog.js';
 import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirectionOf } from '../utils/kitMaterialize.js';
-import { MODULES, MODULE_MANIFEST_PATH } from './modules/catalog.js';
+import { MODULES, MODULE_MANIFEST_PATH, isUncatalogedWyrdSql } from './modules/catalog.js';
 import {
   materializeModules, modulesToInstall, readModuleManifest, installedKinds, pendingModules,
   markSqlApplied, declaredRoutesOf, withDeclaredRoutes,
@@ -99,7 +99,7 @@ import {
   fixAdminTables,
   adminTableWarnings,
 } from '../utils/rlsPolicyGuard.js';
-import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, fixFunctionSearchPath } from '../utils/publicFunctionGuard.js';
+import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, moduleFunctionFingerprints, guardFunctionsInMigration } from '../utils/publicFunctionGuard.js';
 import {
   evaluateClientCode,
   clientSecretTelemetry,
@@ -1210,6 +1210,12 @@ export class AIOrchestrator {
           console.warn(`[Módulos] la IA escribió ${f.path} sin que el módulo ${m.id} esté instalado: descartado`);
         }
       }
+    }
+    // Migraciones con nombre de Wyrd que no son del catálogo: la IA no las escribe (si no, un archivo "_wyrd_" se saltaría el guard).
+    for (const [p, content] of [...out]) {
+      if (!isUncatalogedWyrdSql(p) || this.wyrdWrittenPaths.has(p) || content === original.get(p)) continue;
+      if (original.has(p)) out.set(p, original.get(p)!); else out.delete(p);
+      console.warn(`[Módulos] la IA escribió ${p}: descartado (las migraciones _wyrd_ son de Wyrd)`);
     }
     return out;
   }
@@ -3560,29 +3566,35 @@ export class AIOrchestrator {
         }
         adminWarnings.push(...adminTableWarnings(adminFindings, getForgeLang()));
       }
-      // 2026-10-21: funciones que un visitante puede ejecutar (publicFunctionGuard.js). La ruta de búsqueda
-      // fija se agrega sola; lo demás se avisa aquí y, ya aplicado, el chequeo de Seguridad lo marca grave.
+      // 2026-10-21: funciones que un visitante puede ejecutar (publicFunctionGuard.js). Lo grave NUNCA llega a la base:
+      // reparación automática con IA antes de proponer (el lote sigue retenido) y, si no basta, respaldo A (se quita la
+      // función y el chat lo dice). Marca [FUNC_GUARD:repaired|fallback] en forge_intent_log.
       const functionWarnings: string[] = [];
+      let funcGuardMark = '';
       {
+        const moduleFns = moduleFunctionFingerprints(MODULES.flatMap((m) => m.sql.map((s) => s.content)));
         const allSql = [...files].filter(([p]) => isMigrationPath(p)).map(([, sql]) => sql)
           .concat([...rlsSourceByTarget.values()].map((src) => finalFiles.get(src) ?? files.get(src) ?? ''));
         const anonInsertTables = new Set(allSql.flatMap((sql) => [...anonInsertTablesInSql(sql)]));
+        const marks = new Set<string>();
         for (const [target, source] of rlsSourceByTarget) {
-          const before = finalFiles.get(source) ?? files.get(source);
-          if (typeof before !== 'string') continue;
-          const judge = (sql: string) => evaluatePublicFunctions(functionsInSql(sql, target), { anonInsertTables, grantsSql: sql });
-          const fixable = new Set(judge(before).filter((f) => f.fixable).map((f) => f.fn));
-          const after = fixable.size > 0 ? fixFunctionSearchPath(before, fixable) : before;
-          if (after !== before) {
-            finalFiles.set(source, after);
-            this.notifyFileUpdate(target, after);
-            console.warn('[AIOrchestrator] función pública: ruta de búsqueda fijada en', target, ':', [...fixable].join(', '));
-          }
-          const left = judge(after);
-          if (left.length === 0) continue;
-          console.warn('[AIOrchestrator] función pública con hallazgos en', target, ':', left.map((f) => `${f.kind}:${f.fn}`).join(', '));
-          functionWarnings.push(tr('orch.publicFunctionRisk', { functions: [...new Set(left.map((f) => f.fn).filter(Boolean))].join(', ') || target }));
+          const original = finalFiles.get(source) ?? files.get(source);
+          if (typeof original !== 'string') continue;
+          const result = await guardFunctionsInMigration(original, {
+            evaluate: (sql) => evaluatePublicFunctions(functionsInSql(sql, target), { anonInsertTables, grantsSql: sql, moduleFns }),
+            repair: (sql, findings) => {
+              console.warn('[AIOrchestrator] función pública GRAVE en', target, ':', findings.map((f) => `${f.kind}:${f.fn}`).join(', '), '→ reparando');
+              this.emitPhase('polishing');
+              return Verifier.repairPublicFunctions(sql, findings, signal, designContext, blueprint);
+            },
+          });
+          if (result.sql !== original) { finalFiles.set(source, result.sql); this.notifyFileUpdate(target, result.sql); }
+          if (result.outcome === 'clean') continue;
+          console.warn('[AIOrchestrator] función pública en', target, ':', result.outcome, [...result.fixed, ...result.removed].join(', '));
+          if (result.outcome === 'repaired' || result.outcome === 'fallback') marks.add(result.outcome);
+          if (result.outcome === 'fallback') functionWarnings.push(tr('orch.funcGuardFallback', { functions: result.removed.join(', ') || target }));
         }
+        funcGuardMark = marks.has('fallback') ? ' [FUNC_GUARD:fallback]' : marks.has('repaired') ? ' [FUNC_GUARD:repaired]' : '';
       }
       const rlsPolicyBlockedMark = rlsPolicyBlockedTelemetry(rlsVerdict.findings) +
         clientWritePolicyTelemetry(rlsVerdict.findings);
@@ -3862,7 +3874,7 @@ export class AIOrchestrator {
           // PIEZA 3 — telemetría de fallo parcial: mismo patrón que
           // [CLARIFY_ASKED], sufijo en el prompt, sin tocar columnas ni enums.
           prompt: (hasPartial ? `${input} [PARTIAL:${partialOrders.join(',')}]` : input) +
-            targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark +
+            targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark + funcGuardMark +
             ddlMisplacedMark + planUnreadableMark + infraUnrequestedMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
             functionDeployFailedMark + rlsPolicyBlockedMark + rlsEnabledMark + rlsUnreadableMark +
             clientSecretMark + clientRoleWriteMark + typeCheckMark + contractMark,

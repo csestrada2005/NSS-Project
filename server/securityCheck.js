@@ -11,7 +11,12 @@ import { evaluateClientCode } from '../src/utils/clientCodeGuard.js';
 // regla que la guardia de migraciones nuevas (piiPublicGuard.js).
 import { PII_COLUMN } from '../src/utils/piiPublicGuard.js';
 // Funciones que un visitante puede ejecutar (formularios con función, 2026-10-21).
-import { functionsInSql, evaluatePublicFunctions } from '../src/utils/publicFunctionGuard.js';
+import { functionsInSql, evaluatePublicFunctions, moduleFunctionFingerprints } from '../src/utils/publicFunctionGuard.js';
+import { MODULES } from '../src/services/modules/catalog.js';
+
+// Funciones de los módulos de Wyrd: su cuerpo oficial sale del SQL que Wyrd instala, no del nombre.
+const MODULE_FNS = moduleFunctionFingerprints(MODULES.flatMap((m) => m.sql.map((s) => s.content)));
+const MODULE_FN_LIST = [...MODULE_FNS.keys()].map((n) => `'${n.replace(/'/g, "''")}'`).join(', ') || "''";
 
 /** Una sola consulta de lectura: tablas (RLS), políticas y columnas de `public`. */
 export const SECURITY_REPORT_SQL = `
@@ -34,8 +39,8 @@ select json_build_object(
   'functions', (
     select coalesce(json_agg(json_build_object('name', p.proname, 'def', pg_get_functiondef(p.oid))), '[]'::json)
     from pg_proc p
-    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prosecdef
-      and has_function_privilege('anon', p.oid, 'execute')
+    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+      and ((p.prosecdef and has_function_privilege('anon', p.oid, 'execute')) or p.proname in (${MODULE_FN_LIST}))
   )
 ) as report;
 `.trim();
@@ -123,7 +128,7 @@ export function evaluateDatabase(report) {
       .map((p) => String(p.table).toLowerCase())
   );
   const fns = (report?.functions ?? []).flatMap((f) => functionsInSql(f?.def, f?.name));
-  for (const f of evaluatePublicFunctions(fns, { anonInsertTables })) {
+  for (const f of evaluatePublicFunctions(fns, { anonInsertTables, moduleFns: MODULE_FNS })) {
     findings.push({ severity: 'grave', kind: f.kind.replace(/-/g, '_'), table: f.fn, ...(f.detail ? { detail: f.detail } : {}) });
   }
   return findings;

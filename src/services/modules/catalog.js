@@ -49,3 +49,12 @@ export function isModulePath(path, catalog = MODULES, manifestPath = MODULE_MANI
   if (p === manifestPath || /^supabase\/migrations\/\d{14}_wyrd_[a-z0-9_]+\.sql$/.test(p)) return true;
   return catalog.some((m) => m.files.some((f) => f.path === p));
 }
+
+/**
+ * Una migración con nombre de Wyrd (`<sello>_wyrd_*.sql`) que NO es del catálogo: si la escribió la IA se descarta.
+ * (Las del catálogo vuelven a su texto oficial en materializeModules.)
+ */
+export function isUncatalogedWyrdSql(path, catalog = MODULES) {
+  const p = String(path ?? '').trim().replace(/^\.?\//, '');
+  return /^supabase\/migrations\/\d{14}_wyrd_[a-z0-9_]+\.sql$/.test(p) && !catalog.some((m) => m.sql.some((s) => s.path === p));
+}

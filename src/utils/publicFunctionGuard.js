@@ -34,12 +34,20 @@ export function functionsInSql(sql, path = '') {
   const re = /\bcreate\s+(?:or\s+replace\s+)?function\s+("[^"]+"|[\w.]+)\s*\(/gi;
   let m;
   while ((m = re.exec(text))) {
-    const tag = /\bas\s+(\$[A-Za-z_]*\$)/i.exec(text.slice(m.index));
-    if (!tag) continue;
+    const rest = text.slice(m.index);
+    const tag = /\bas\s+(\$[A-Za-z_]*\$)/i.exec(rest);
+    // El "as $$" de ESTA función viene antes del primer ";" (el de otra función, no).
+    const semi = rest.indexOf(';');
+    const bodyEnd = tag && (semi === -1 || tag.index < semi) ? text.indexOf(tag[1], m.index + tag.index + tag[0].length) : -1;
+    if (!tag || bodyEnd === -1) {
+      // Cuerpo que no sabemos leer (`as '…'`, `begin atomic … end`): nunca se ignora en silencio.
+      const end = text.indexOf(';', m.index);
+      const statement = text.slice(m.index, end === -1 ? text.length : end + 1);
+      out.push({ path, name: norm(m[1]), statement, header: statement, body: '', tag: '', unreadable: true });
+      continue;
+    }
     const open = m.index + tag.index;
     const bodyStart = open + tag[0].length;
-    const bodyEnd = text.indexOf(tag[1], bodyStart);
-    if (bodyEnd === -1) continue;
     const stmtEnd = text.indexOf(';', bodyEnd + tag[1].length);
     out.push({
       path,
@@ -66,6 +74,27 @@ export function anonInsertTablesInSql(sql) {
   return open;
 }
 
+/** Cuerpo sin diferencias de formato (pg_get_functiondef conserva el cuerpo tal cual, no el encabezado). */
+export const normalizeBody = (body) => String(body ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * Huellas de las funciones de los módulos de Wyrd, del SQL que Wyrd instala (no del nombre de archivo ni del
+ * nombre de la función: la IA puede escribir un archivo _wyrd_ o redefinir has_role con otro cuerpo).
+ * @param {Iterable<string>} sqlTexts
+ * @returns {Map<string, Set<string>>} nombre → cuerpos oficiales normalizados
+ */
+export function moduleFunctionFingerprints(sqlTexts) {
+  const out = new Map();
+  for (const sql of sqlTexts ?? []) {
+    for (const fn of functionsInSql(sql)) {
+      if (fn.unreadable) continue;
+      if (!out.has(fn.name)) out.set(fn.name, new Set());
+      out.get(fn.name).add(normalizeBody(fn.body));
+    }
+  }
+  return out;
+}
+
 /** ¿La función es "de formulario"? Escribe y no depende de la identidad de quien llama. */
 function isFormFunction(fn) {
   const writes = /\b(?:insert\s+into|update\s+[\w."]+\s+set|delete\s+from)\b/i.test(fn.body);
@@ -85,11 +114,23 @@ function returnsOf(fn) {
  *   grantsSql: texto SQL a revisar por `grant` a anon (sólo en migraciones).
  * @returns {{ kind: string, fn: string, path: string, fixable?: boolean, detail?: string }[]}
  */
-export function evaluatePublicFunctions(fns, { anonInsertTables = new Set(), grantsSql = '' } = {}) {
+export function evaluatePublicFunctions(fns, { anonInsertTables = new Set(), grantsSql = '', moduleFns = new Map() } = {}) {
   const findings = [];
   for (const fn of fns ?? []) {
-    if (!isFormFunction(fn)) continue;
     const at = { fn: fn.name, path: fn.path ?? '' };
+    // Función de un módulo de Wyrd: sólo pasa si su cuerpo es EXACTAMENTE el del SQL del módulo.
+    const official = moduleFns.get(fn.name);
+    if (official) {
+      if (!fn.unreadable && official.has(normalizeBody(fn.body))) continue;
+      findings.push({ kind: 'fn-module-modified', ...at, removable: true });
+      continue;
+    }
+    // Cuerpo ilegible: no se adivina si escribe. Si es security definer (invoker corre con los permisos del visitante) → grave.
+    if (fn.unreadable) {
+      if (/\bsecurity\s+definer\b/i.test(fn.statement)) findings.push({ kind: 'fn-unreadable', ...at });
+      continue;
+    }
+    if (!isFormFunction(fn)) continue;
     const body = fn.body;
     const isDefiner = /\bsecurity\s+definer\b/i.test(fn.header);
     if (!isDefiner) continue; // invoker: corre con los permisos del visitante, y las políticas mandan
@@ -117,6 +158,38 @@ export function evaluatePublicFunctions(fns, { anonInsertTables = new Set(), gra
   return findings;
 }
 
+/**
+ * La migración sin esas funciones y sin sus grant/revoke (respaldo A: lo grave nunca llega a la base).
+ * Las ilegibles se cortan hasta su "end;" (begin atomic) o su primer ";".
+ */
+export function removeFunctionsFromSql(sql, fnNames) {
+  let out = String(sql ?? '');
+  const names = [...fnNames].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (names.length === 0) return out;
+  const alt = names.join('|');
+  const create = new RegExp(`\\bcreate\\s+(?:or\\s+replace\\s+)?function\\s+(?:"?public"?\\s*\\.\\s*)?"?(?:${alt})"?\\s*\\(`, 'i');
+  for (let guard = 0; guard < 50; guard++) {
+    const m = create.exec(out);
+    if (!m) break;
+    const rest = out.slice(m.index);
+    const tag = /\bas\s+(\$[A-Za-z_]*\$)/i.exec(rest);
+    const semi = rest.indexOf(';');
+    let end;
+    if (tag && (semi === -1 || tag.index < semi)) {
+      const close = rest.indexOf(tag[1], tag.index + tag[0].length);
+      end = close === -1 ? rest.length : (rest.indexOf(';', close) + 1 || rest.length);
+    } else if (/\bbegin\s+atomic\b/i.test(rest.slice(0, semi === -1 ? rest.length : semi + 200))) {
+      const e = /\bend\s*;/i.exec(rest);
+      end = e ? e.index + e[0].length : rest.length;
+    } else {
+      end = semi === -1 ? rest.length : semi + 1;
+    }
+    out = out.slice(0, m.index) + out.slice(m.index + end);
+  }
+  const on = new RegExp(`\\b(?:grant|revoke)\\b[^;]*?\\bon\\s+function\\s+(?:"?public"?\\s*\\.\\s*)?"?(?:${alt})"?\\s*\\([^;]*;`, 'gi');
+  return out.replace(on, '').replace(/\n{3,}/g, '\n\n');
+}
+
 /** `set search_path = public` antes del `as $$` de las funciones indicadas que no lo tienen. Idempotente. */
 export function fixFunctionSearchPath(sql, fnNames) {
   let out = sql;
@@ -132,4 +205,43 @@ export function fixFunctionSearchPath(sql, fnNames) {
     re.lastIndex = at;
   }
   return out;
+}
+
+/** Los grant a anon/public que el guard marca (tablas, "todas las funciones"), fuera de la migración. */
+export function removeAnonGrants(sql) {
+  return String(sql ?? '').replace(/\bgrant\s+([\s\S]*?)\s+to\s+([\w\s,"]+?)\s*;/gi, (whole, what, roles) => {
+    if (!/\b(?:anon|public)\b/i.test(roles)) return whole;
+    const fine = /\bon\s+function\b|\bon\s+schema\b|^usage\b/i.test(what) && !/\ball\s+functions\b/i.test(what);
+    return fine ? whole : '';
+  });
+}
+
+/**
+ * Lo grave NUNCA llega a la base: el recorrido completo sobre UNA migración propuesta.
+ *  1) sin IA: ruta de búsqueda fija; función de módulo redefinida, fuera.
+ *  2) lo que sigue grave: UNA reparación (repair) — hasta aquí nada se propone ni se aplica.
+ *  3) segunda revisión, una sola: limpio → 'repaired'; sigue grave → respaldo A: se quitan las funciones y
+ *     el grant a anon, y 'fallback' (el que llama avisa en el chat).
+ * @param {string} sql
+ * @param {{ evaluate: (sql: string) => ReturnType<typeof evaluatePublicFunctions>, repair: (sql: string, findings: object[]) => Promise<string | null> }} deps
+ * @returns {Promise<{ sql: string, outcome: 'clean' | 'fixed' | 'repaired' | 'fallback', removed: string[], fixed: string[] }>}
+ */
+export async function guardFunctionsInMigration(sql, { evaluate, repair }) {
+  let current = sql;
+  const first = evaluate(current);
+  const searchPath = new Set(first.filter((f) => f.fixable).map((f) => f.fn));
+  if (searchPath.size > 0) current = fixFunctionSearchPath(current, searchPath);
+  const redefined = first.filter((f) => f.removable).map((f) => f.fn);
+  if (redefined.length > 0) current = removeFunctionsFromSql(current, redefined);
+  const fixed = [...searchPath, ...redefined];
+  let left = evaluate(current);
+  if (left.length === 0) return { sql: current, outcome: current === sql ? 'clean' : 'fixed', removed: redefined, fixed };
+  const repaired = await repair(current, left);
+  if (repaired !== null && repaired !== undefined) current = repaired;
+  left = evaluate(current);
+  if (left.length === 0) return { sql: current, outcome: 'repaired', removed: redefined, fixed };
+  const names = [...new Set(left.map((f) => f.fn).filter(Boolean))];
+  let cleaned = removeFunctionsFromSql(current, names);
+  if (left.some((f) => f.kind === 'fn-grant-to-anon')) cleaned = removeAnonGrants(cleaned);
+  return { sql: cleaned, outcome: 'fallback', removed: [...redefined, ...names], fixed };
 }
