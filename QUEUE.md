@@ -311,6 +311,15 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 5. Notas abiertas (cortas)
 
+- **Tarjeta del chat que "tiembla" tras aplicar la migración (Samuel, 2026-10-21, 3.er intento del check):** error visual. La tarjeta
+  donde Wyrd muestra la respuesta se mueve/parpadea después de aplicar. Sin investigar (¿re-render por el mensaje de resultado?
+  ¿la tarjeta crece al llegar el aviso de seguridad?). Va al bloque VISUAL (sección 4, ítem 5).
+- **Valores del formulario ≠ valores que la base acepta (3.er intento del check, 2026-10-21):** el formulario mandó `pilates-mat` (el id
+  del dato) y la función `crear_reserva` de la IA sólo aceptaba los NOMBRES ("Pilates Mat"): `P0001 La clase "pilates-mat" no es
+  válida`. Doble problema: (a) código y base no coinciden en valores; (b) la IA puso en la base una lista cerrada de clases
+  (en la función y en un `check`), y si la dueña agrega una clase nueva las reservas fallan. Los valores no se ven sin IA
+  (columnContract lo declara). Ver decisión pendiente en el chat del 2026-10-21.
+
 - **Búho:** que la mirada siga SIEMPRE al mouse (hoy a veces no) y una animación pequeña al hacerle clic; si sale
   la caja "Falta una llave", el búho va arriba de ella; el búho tapa el inicio del texto de la tarjeta.
 - **Migración `create_clients` falló en el check 3 (2026-10-21):** `relation "clients" already exists` en una base
