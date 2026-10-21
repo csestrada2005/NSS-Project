@@ -37,3 +37,26 @@ describe('Verifier.repairPublicFunctions', () => {
     expect(await Verifier.repairPublicFunctions(SQL, FINDINGS)).toBeNull();
   });
 });
+
+// B-2 (2026-10-21): un estatus que la base fija (enum + default + política) se quita del formulario con la
+// reparación de código que ya existe (compila antes de aceptar), y el aviso "debe ser función" sigue siendo sólo aviso.
+describe('Verifier.repairContract: send-fixed-field', () => {
+  const MIG = "create type public.estado_t as enum ('pendiente','confirmada');\n" +
+    "create table public.reservas (id uuid primary key, nombre text not null, estado public.estado_t not null default 'pendiente');\n";
+  const FORM = "import { supabase } from '@/lib/supabase';\n" +
+    "export async function enviar(n: string) {\n  return supabase!.from('reservas').insert({ nombre: n, estado: 'pendiente' });\n}\n";
+  const FIXED = FORM.replace(", estado: 'pendiente'", '');
+  const files = () => new Map([['supabase/migrations/20261021000000_r.sql', MIG], ['src/components/F.tsx', FORM]]);
+
+  it('la IA recibe el campo a quitar; si compila y queda limpio, after = 0', async () => {
+    vi.spyOn(platformService, 'compileSrc').mockResolvedValue({ html: '<html></html>' });
+    const ai = vi.spyOn(platformService, 'callForgeChat').mockResolvedValue({
+      json: async () => ({ content: [{ text: `===FILE: src/components/F.tsx===\n${FIXED}===END===` }], usage: {} }),
+    } as unknown as Response);
+    const r = await Verifier.repairContract(files(), files(), ['src/components/F.tsx'], false);
+    expect(JSON.stringify(ai.mock.calls[0][0].messages)).toContain('database fixes');
+    expect(r.files.get('src/components/F.tsx')?.trim()).toBe(FIXED.trim());
+    expect([r.before, r.after]).toEqual([1, 0]);
+    expect(r.formIssues).toEqual([]);
+  });
+});

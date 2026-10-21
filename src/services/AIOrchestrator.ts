@@ -99,6 +99,7 @@ import {
   fixAdminTables,
   adminTableWarnings,
 } from '../utils/rlsPolicyGuard.js';
+import { evaluateStatusPins, applyStatusPins } from '../utils/statusPin.js';
 import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, moduleFunctionFingerprints, guardFunctionsInMigration } from '../utils/publicFunctionGuard.js';
 import {
   evaluateClientCode,
@@ -3596,6 +3597,45 @@ export class AIOrchestrator {
         }
         funcGuardMark = marks.has('fallback') ? ' [FUNC_GUARD:fallback]' : marks.has('repaired') ? ' [FUNC_GUARD:repaired]' : '';
       }
+      // 2026-10-21 (B-2): una política de INSERT abierta a visitantes fija lo que el visitante no debe elegir
+      // (statusPin.js; por columna, nunca por nombre). El estatus sin default se repara con IA ANTES de fijar.
+      const statusWarnings: string[] = [];
+      let statusPinMark = '';
+      {
+        const batchOf = () => [...rlsSourceByTarget].flatMap(([target, source]) => {
+          const sql = finalFiles.get(source) ?? files.get(source);
+          return typeof sql === 'string' ? [{ path: target, source, sql }] : [];
+        });
+        const evaluate = () => evaluateStatusPins(
+          new Map<string, string>([...files, ...finalFiles]), batchOf().map(({ path, sql }) => ({ path, sql })),
+        );
+        let verdict = evaluate();
+        for (const b of batchOf()) {
+          const mine = verdict.noDefault.filter((n) => n.path === b.path);
+          if (mine.length === 0) continue;
+          console.warn('[AIOrchestrator] estatus sin default en una tabla abierta a visitantes:', mine.map((n) => `${n.table}.${n.column}`).join(', '), '→ reparando');
+          this.emitPhase('polishing');
+          const fixed = await Verifier.repairPublicFunctions(
+            b.sql, mine.map((n) => ({ kind: 'status-no-default', fn: `${n.table}.${n.column}` })), signal, designContext, blueprint,
+          );
+          if (fixed !== null && fixed !== b.sql) { finalFiles.set(b.source, fixed); this.notifyFileUpdate(b.path, fixed); }
+        }
+        verdict = evaluate();
+        let pinned = 0;
+        for (const b of batchOf()) {
+          const after = applyStatusPins(b.sql, verdict.pins.filter((p) => p.path === b.path));
+          if (after === b.sql) continue;
+          finalFiles.set(b.source, after);
+          this.notifyFileUpdate(b.path, after);
+          pinned += verdict.pins.filter((p) => p.path === b.path).length;
+          console.warn('[AIOrchestrator] política de INSERT abierta: valores fijados en', b.path, ':',
+            verdict.pins.filter((p) => p.path === b.path).map((p) => `${p.table}.${p.column}=${p.literal}`).join(', '));
+        }
+        if (pinned > 0) statusPinMark = ` [STATUS_PIN:${pinned}]`;
+        if (verdict.noDefault.length > 0) {
+          statusWarnings.push(tr('orch.statusNoDefault', { columns: verdict.noDefault.map((n) => `${n.table}.${n.column}`).join(', ') }));
+        }
+      }
       const rlsPolicyBlockedMark = rlsPolicyBlockedTelemetry(rlsVerdict.findings) +
         clientWritePolicyTelemetry(rlsVerdict.findings);
       const rlsEnabledMark = rlsEnabledTelemetry(rlsVerdict.findings);
@@ -3604,7 +3644,7 @@ export class AIOrchestrator {
       // tomada, no se retira el botón de aprobación), pero ahora queda
       // marcada en el log y avisada en el chat.
       const rlsUnreadableMark = rlsUnreadableTelemetry(rlsVerdict.findings);
-      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings];
+      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings, ...statusWarnings];
 
       // ----------------------------------------------------------------
       // G-6 — clientCodeGuard: el Verifier compila y repara, nunca inspecciona
@@ -3874,7 +3914,7 @@ export class AIOrchestrator {
           // PIEZA 3 — telemetría de fallo parcial: mismo patrón que
           // [CLARIFY_ASKED], sufijo en el prompt, sin tocar columnas ni enums.
           prompt: (hasPartial ? `${input} [PARTIAL:${partialOrders.join(',')}]` : input) +
-            targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark + funcGuardMark +
+            targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark + funcGuardMark + statusPinMark +
             ddlMisplacedMark + planUnreadableMark + infraUnrequestedMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
             functionDeployFailedMark + rlsPolicyBlockedMark + rlsEnabledMark + rlsUnreadableMark +
             clientSecretMark + clientRoleWriteMark + typeCheckMark + contractMark,

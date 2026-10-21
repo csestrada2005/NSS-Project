@@ -17,7 +17,7 @@ import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { ColumnMismatch } from '../utils/columnContract';
-import { findPublicFormIssues, fakeFallbackMessage } from '../utils/publicFormGuard.js';
+import { findPublicFormIssues, fakeFallbackMessage, fixedFieldMessage } from '../utils/publicFormGuard.js';
 import { findingInstruction } from '../utils/securityFix.js';
 import type { PublicFormIssue } from '../utils/publicFormGuard.js';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
@@ -585,10 +585,15 @@ export class Verifier {
     const forms = (fs: Map<string, string>) => findPublicFormIssues(fs, { onlyPaths: changedPaths });
     // Formularios públicos (2026-10-21): sólo el respaldo falso de @/data se repara aquí (es código);
     // "debe ser función", update/delete público y "no verificable" se reportan (la función llega en la entrega 2).
+    // + (B-2) un estatus que la base ya fija (default + política): se quita del formulario.
+    const REPAIRABLE_FORM = new Set(['fake-fallback', 'send-fixed-field']);
     const fallbacks = (fs: Map<string, string>): ColumnMismatch[] =>
-      forms(fs).filter((i) => i.kind === 'fake-fallback').map((i) => ({ kind: 'fallback', path: i.path, line: i.line, table: i.detail, column: null, migration: '', known: [] }));
+      forms(fs).filter((i) => REPAIRABLE_FORM.has(i.kind)).map((i) => ({
+        kind: i.kind === 'fake-fallback' ? 'fallback' : 'fixedfield', path: i.path, line: i.line,
+        table: i.kind === 'fake-fallback' ? i.detail : i.table, column: i.kind === 'fake-fallback' ? null : i.detail, migration: '', known: [],
+      }));
     const reported = (fs: Map<string, string>) => {
-      const issues = forms(fs).filter((i) => i.kind !== 'fake-fallback');
+      const issues = forms(fs).filter((i) => !REPAIRABLE_FORM.has(i.kind));
       if (issues.length) console.warn('[Verifier] formularios públicos:', issues.map((i) => `${i.kind} ${i.path}:${i.line} ${i.table} ${i.detail}`).join(' | '));
       return issues;
     };
@@ -599,7 +604,11 @@ export class Verifier {
     console.warn('[Verifier] contrato código↔base:', mismatches.map((m) => `${m.path}:${m.table}.${m.column ?? '(tabla)'}`).join(', '));
     try {
       const details: CompileErrorDetail[] = mismatches.map((m) => ({
-        message: m.kind === 'fallback' ? fakeFallbackMessage({ path: m.path, line: m.line, detail: m.table }) : contractErrorMessage(m),
+        message: m.kind === 'fallback'
+          ? fakeFallbackMessage({ path: m.path, line: m.line, detail: m.table })
+          : m.kind === 'fixedfield'
+            ? fixedFieldMessage({ path: m.path, line: m.line, table: m.table, detail: m.column ?? '' })
+            : contractErrorMessage(m),
         file: m.path,
         line: m.line,
         lineText: files.get(m.path)?.split('\n')[m.line - 1] ?? null,
@@ -645,8 +654,9 @@ export class Verifier {
       .map((f) => findingInstruction({ kind: f.kind.replace(/-/g, '_'), table: f.fn, detail: f.detail }))
       .join('\n');
     const systemPrompt =
-      'You are a PostgreSQL / Supabase security engineer. A migration contains functions that anonymous website ' +
-      'visitors can execute, and a security review found problems. Rewrite ONLY the offending functions.\n' +
+      'You are a PostgreSQL / Supabase security engineer. A migration has problems found by a security review ' +
+      '(functions that anonymous website visitors can execute, or status columns of tables visitors can insert into). ' +
+      'Rewrite ONLY what the problems list.\n' +
       'RULES for a function visitors can call: SECURITY DEFINER with "set search_path = public"; language plpgsql with $$ quoting; ' +
       'no dynamic SQL (no execute); never touch user_roles, the auth schema, grants or site settings; ONLY insert ' +
       '(on conflict (key) do nothing, then read the existing id; never update, delete or do update); validate every input ' +

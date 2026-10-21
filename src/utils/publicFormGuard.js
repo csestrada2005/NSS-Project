@@ -13,8 +13,10 @@
  *    obligatoria hacia una tabla cerrada a anon, o valores que fija el servidor).
  *  - 'public-mutation': update/delete desde una página pública, siempre.
  *  - 'fake-fallback': ids de `@/data/…` donde va un id de la base.
- *  - 'send-fixed-field' (aviso): manda un estatus que la base ya fija (default o enum/check). Lo decide la
- *    columna, no el nombre: `estado: 'Puebla'` sin default ni check es un dato legítimo.
+ *  - 'send-fixed-field': manda un estatus que la base fija (enum/check con default constante): se quita del
+ *    formulario y la política lo fija (statusPin.js). Lo decide la columna, no el nombre: `estado: 'Puebla'`
+ *    (sin check de estatus) es un dato legítimo.
+ *  - 'status-no-default' / 'send-server-default' (aviso): estatus sin default, o default que no es constante.
  *  - 'unverifiable' (aviso, no bloquea): el objeto se arma en otro lado, o la columna no está en las migraciones.
  *
  * shortcut: sólo `create table` (no `alter … add column not null references` ni
@@ -32,6 +34,12 @@ const COMPUTED = new Set(['total', 'subtotal', 'monto', 'amount', 'precio', 'pri
 // entidad federativa): lo decide la columna en la migración (default o enum/check) → ver `statusFieldIssue`.
 const STATUS_NAMES = new Set(['estado', 'status', 'approved', 'aprobado', 'role', 'rol', 'created_at', 'updated_at']);
 
+/** El default de la columna si es una constante (texto, número, booleano); null si no hay o es una función (now(), uuid). */
+export function constantDefault(part) {
+  const m = /\bdefault\s+('(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?:\s*::\s*[\w."\[\]]+)?(?=[\s,)]|$)/i.exec(part);
+  return m ? m[1] : null;
+}
+
 const migrationsOf = (files) =>
   files.filter(([p, c]) => MIGRATION.test(p) && typeof c === 'string').sort(([a], [b]) => a.localeCompare(b));
 
@@ -39,7 +47,7 @@ const migrationsOf = (files) =>
  * Por tabla: columnas obligatorias (not null, sin default; con la tabla a la que apuntan si la hay) y, de cada
  * columna, si tiene default y si es un estatus (check … in (…) o enum de las migraciones).
  */
-function tableSchemas(files) {
+export function tableSchemas(files) {
   const tables = new Map();
   const enums = new Set();
   for (const [, raw] of migrationsOf(files)) {
@@ -59,7 +67,7 @@ function tableSchemas(files) {
         const col = part.split(/\s+/)[0];
         if (!col || NOT_COLUMNS.test(col)) continue;
         const type = norm(part.split(/\s+/)[1] ?? '');
-        cols.set(norm(col), { hasDefault: /\bdefault\b/i.test(part), isStatus: enums.has(type) || /\bcheck\s*\([^)]*\bin\s*\(/i.test(part) });
+        cols.set(norm(col), { hasDefault: /\bdefault\b/i.test(part), defaultLiteral: constantDefault(part), isStatus: enums.has(type) || /\bcheck\s*\([^)]*\bin\s*\(/i.test(part) });
         if (!/\bnot\s+null\b/i.test(part) || /\b(default|generated|primary\s+key)\b/i.test(part)) continue;
         const ref = /\breferences\s+("[^"]+"|[\w.]+)/i.exec(part);
         required.push({ column: norm(col), ref: ref ? norm(ref[1]) : null });
@@ -89,14 +97,15 @@ function anonWritableTables(files) {
 }
 
 /**
- * ¿El campo de estatus que manda el formulario lo fija la base? 'send-fixed-field' = sí (default o enum/check);
- * null = es un dato del visitante (el estado de una dirección); 'unverifiable' = no se puede saber (sin migración).
- * Sólo AVISO: quitar el campo es seguro únicamente si el default ya existe (B-2, entrega 2).
+ * ¿Qué pasa con una columna que el formulario manda? Lo decide la columna en la migración, no el nombre:
+ *  - estatus (enum o check … in) con default constante → 'send-fixed-field': la base lo fija, se quita del formulario;
+ *  - estatus sin default → 'status-no-default' (la reparación con IA agrega default y with check);
+ *  - default no constante (now(), uuid) → 'send-server-default' (aviso: no se puede fijar con igualdad);
+ *  - cualquier otra (el estado de una dirección, aunque tenga default) → null: es dato del visitante.
  */
-function statusFieldIssue(schema, column) {
-  const info = schema?.cols.get(column);
-  if (!info) return 'unverifiable';
-  return info.hasDefault || info.isStatus ? 'send-fixed-field' : null;
+function statusFieldIssue(info) {
+  if (info.isStatus) return info.defaultLiteral !== null ? 'send-fixed-field' : info.hasDefault ? null : 'status-no-default';
+  return info.hasDefault && info.defaultLiteral === null ? 'send-server-default' : null;
 }
 
 /** Ids de `@/data/…` donde va un id de la base: `clases.map((c) => ({ id: c.id, … }))` en un archivo que también lee de la base. */
@@ -118,7 +127,7 @@ function fakeFallbacks(path, content) {
 /**
  * @param {Iterable<[string, string]>} files  path → contenido de todo el proyecto
  * @param {{ onlyPaths?: Iterable<string> }} [opts]  sólo se juzgan esos archivos
- * @returns {{ kind: 'must-be-function' | 'public-mutation' | 'fake-fallback' | 'send-fixed-field' | 'unverifiable', path: string, line: number, table: string, detail: string }[]}
+ * @returns {{ kind: 'must-be-function' | 'public-mutation' | 'fake-fallback' | 'send-fixed-field' | 'status-no-default' | 'send-server-default' | 'unverifiable', path: string, line: number, table: string, detail: string }[]}
  */
 export function findPublicFormIssues(files, opts = {}) {
   const all = [...files];
@@ -149,8 +158,13 @@ export function findPublicFormIssues(files, opts = {}) {
       const computed = w.keys.filter((k) => COMPUTED.has(k.toLowerCase()));
       if (computed.length) why.push(`manda ${computed.join(', ')}, que debe calcular el servidor`);
       if (why.length) out.push({ kind: 'must-be-function', ...at, detail: why.join('; ') });
-      for (const k of w.keys.filter((key) => STATUS_NAMES.has(key.toLowerCase()))) {
-        const kind = statusFieldIssue(schemas.get(w.table), k.toLowerCase());
+      for (const k of w.keys) {
+        const lk = k.toLowerCase();
+        const info = schemas.get(w.table)?.cols.get(lk);
+        // Columna que no conocemos: sólo se avisa si el nombre suena a estatus; el resto es dato del visitante.
+        if (!info) { if (STATUS_NAMES.has(lk)) out.push({ kind: 'unverifiable', ...at, detail: k }); continue; }
+        const kind = statusFieldIssue(info);
+        if (kind === 'send-server-default' && !STATUS_NAMES.has(lk)) continue; // fecha con default: dato legítimo
         if (kind) out.push({ kind, ...at, detail: k });
       }
     }
@@ -164,4 +178,11 @@ export function fakeFallbackMessage(i) {
     '(from @/data) when the database read fails or is empty, so the ids it sends are not real database ids. ' +
     'Remove that fallback: when the read fails show an error message in the site\'s language and do not let the form be ' +
     'submitted; never use ids from @/data where a database id goes.';
+}
+
+/** Mensaje para el reparador: la base ya fija ese estatus (default + política), el formulario no debe mandarlo. */
+export function fixedFieldMessage(i) {
+  return `${i.path}(${i.line},0): error CONTRACT: the form sends "${i.detail}" to table "${i.table}", but the database fixes ` +
+    'that value itself (default + policy), so a visitor must never choose it. Remove the key "' + i.detail + '" from the object ' +
+    'passed to insert (and from the form state / zod schema / TypeScript type if nothing else uses it). Do not add it anywhere else.';
 }

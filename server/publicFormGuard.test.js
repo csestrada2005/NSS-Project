@@ -21,7 +21,7 @@ create table public.reservas (
   clase text,
   fecha date not null,
   hora time not null,
-  estado text not null default 'pendiente',
+  estado text not null default 'pendiente' check (estado in ('pendiente', 'confirmada', 'cancelada')),
   notas text
 );
 create table public.lista_espera (
@@ -107,7 +107,7 @@ create table public.cotizaciones (
 create table public.pedidos_web (
   id uuid primary key default gen_random_uuid(),
   nombre text not null,
-  estado text not null default 'pendiente'
+  estado text not null default 'pendiente' check (estado in ('pendiente', 'aprobado'))
 );
 create policy "visitors" on public.cotizaciones for insert to anon with check (true);
 create policy "visitors2" on public.pedidos_web for insert to anon with check (true);
@@ -123,15 +123,30 @@ test('estado con default en la base → aviso "send-fixed-field" (no función, n
   assert.deepEqual(kindsOf(`await supabase.from('pedidos_web').insert({ nombre: n, estado: 'pendiente' });`), ['send-fixed-field:estado']);
 });
 
-test('estado con check … in (…) u enum → estatus aunque no tenga default', () => {
+test('estado de tipo estatus (enum / check en la columna / check de tabla): con default constante → send-fixed-field; sin default → status-no-default', () => {
   const mig = `create type public.estado_t as enum ('a','b');
-create table public.t1 (id uuid primary key default gen_random_uuid(), estado public.estado_t not null);
-create table public.t2 (id uuid primary key default gen_random_uuid(), estado text not null check (estado in ('x','y')));
-create table public.t3 (id uuid primary key default gen_random_uuid(), estado text not null, constraint t3_chk check (estado in ('x','y')));`;
-  for (const t of ['t1', 't2', 't3']) {
-    const files = new Map([['supabase/migrations/20261021000002_t.sql', mig], ['src/components/F.tsx', `await supabase.from('${t}').insert({ estado: v });`]]);
-    assert.deepEqual(findPublicFormIssues(files).map((i) => i.kind), ['send-fixed-field'], t);
-  }
+create table public.t1 (id uuid primary key default gen_random_uuid(), estado public.estado_t not null default 'a');
+create table public.t2 (id uuid primary key default gen_random_uuid(), estado text not null default 'x' check (estado in ('x','y')));
+create table public.t3 (id uuid primary key default gen_random_uuid(), estado text not null default 'x', constraint t3_chk check (estado in ('x','y')));
+create table public.t4 (id uuid primary key default gen_random_uuid(), estado public.estado_t not null);
+create table public.t5 (id uuid primary key default gen_random_uuid(), estado text not null check (estado in ('x','y')));`;
+  const kindOf = (t) => findPublicFormIssues(new Map([['supabase/migrations/20261021000002_t.sql', mig], ['src/components/F.tsx', `await supabase.from('${t}').insert({ estado: v });`]]))
+    .map((i) => i.kind);
+  for (const t of ['t1', 't2', 't3']) assert.deepEqual(kindOf(t), ['send-fixed-field'], t);
+  for (const t of ['t4', 't5']) assert.deepEqual(kindOf(t), ['status-no-default'], t);
+});
+
+test('default constante que NO es un estatus (estado de una dirección) o default de fecha → dato del visitante; now() en created_at → aviso', () => {
+  const mig = `create table public.c (
+  id uuid primary key default gen_random_uuid(),
+  estado text not null default 'Puebla',
+  fecha date not null default current_date,
+  created_at timestamptz not null default now()
+);`;
+  const run = (keys) => findPublicFormIssues(new Map([['supabase/migrations/20261021000003_c.sql', mig], ['src/components/F.tsx', `await supabase.from('c').insert({ ${keys} });`]])).map((i) => `${i.kind}:${i.detail}`);
+  assert.deepEqual(run("estado: 'Puebla'"), []);
+  assert.deepEqual(run('fecha: f'), []);
+  assert.deepEqual(run('created_at: n'), ['send-server-default:created_at']);
 });
 
 test('columna que las migraciones no conocen → "no verificable" (aviso), nunca reparación', () => {

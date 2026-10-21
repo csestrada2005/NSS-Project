@@ -675,6 +675,7 @@ export const en = {
   'orch.fixedDuringVerify': 'I detected and fixed build errors during verification.',
   'orch.movedMigrations': "I moved {moves}: outside supabase/migrations/ the system didn't recognize it as a migration and couldn't offer to apply it from the chat.",
   'orch.publicFormRisk': 'A public form ({files}) saves its data in a way that may fail on submit or leave data unchecked. I do not fix it by myself yet: review it before publishing.',
+  'orch.statusNoDefault': 'Some status columns have no starting value in tables where any visitor can save ({columns}). I could not fix them by myself: review them before publishing.',
   'orch.funcGuardFallback': 'I removed the function {functions} because it was not safe. The form will not save until we fix it.',
   'orch.contractLeft': 'Part of the code uses data your database does not have (different table or field names). I tried to fix it myself and it is not fully fixed: it may fail once published. Ask me "check that the code uses the same names as the database".',
   'orch.misplacedSql': "{files} is outside supabase/migrations/, so I can't offer to apply it from the chat. Ask me to create it again and I'll write it in the right place.",
