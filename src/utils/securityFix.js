@@ -52,6 +52,8 @@ export function findingInstruction(f) {
       return `- Function ${q(f.table)} (callable by visitors) returns rows${f.detail ? ` (${f.detail})` : ''}. In a NEW migration re-create it returning only a confirmation (the new id as uuid, or boolean/void), never stored data.`;
     case 'fn_no_validation':
       return `- Function ${q(f.table)} (callable by visitors) does not validate its inputs. In a NEW migration re-create it checking lengths and email format and raising an exception on invalid data.`;
+    case 'unknown_role':
+      return `- Table ${q(f.table)}: policy ${q(f.policy)} uses has_role with a role that does not exist (${cols}). The roles of this site are admin and cliente. In a NEW migration replace that policy with one that uses admin or cliente, whichever the page really needs. Never create or insert roles yourself.`;
     case 'client_table_own':
       return `- Client panel table ${q(f.table)}: add, in this migration, ONE policy so each signed-in client reads ONLY their own rows: create policy "..." on public.${f.table} for select to authenticated using (<owner column> in (select id from public.clientes where user_id = auth.uid())) — or, when the table has user_id itself, using (user_id = auth.uid()). Use the column that really links the row to its owner (cliente_id, user_id). NEVER using (true), never a role check alone, and no INSERT/UPDATE/DELETE policy for clients (client actions go through security definer functions). Keep the admin policy (has_role admin) as it is.`;
     case 'status_no_default':

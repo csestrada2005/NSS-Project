@@ -100,11 +100,16 @@ import {
   fixAdminTables,
   adminTableWarnings,
   evaluateClientTables,
+  isWyrdMigration,
+  evaluateUnknownRoles,
+  fixUnknownRoles,
+  unknownRoleWarnings,
   hasOwnRowsPolicy,
   schemasOf,
   clientTableWarnings,
 } from '../utils/rlsPolicyGuard.js';
 import { evaluateStatusPins, applyStatusPins } from '../utils/statusPin.js';
+import { stripRoleTableWrites, knownRoles, isNewRoleRequest } from '../utils/roleSpec.js';
 import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, moduleFunctionFingerprints, guardFunctionsInMigration } from '../utils/publicFunctionGuard.js';
 import {
   evaluateClientCode,
@@ -1971,12 +1976,17 @@ export class AIOrchestrator {
       executable: args[11] ?? null, unapplied: args[12] ?? null,
     });
     const retrySql = sqlRetryPaths.length > 0 && answers.some((a) => a.yes && a.id === 'module-sql');
+    // Roles adicionales (fase 2 pendiente): por ahora sólo administrador y clientes; se contesta sin IA ni créditos.
+    const roleNotYet = !retrySql && !args[14] && readModuleManifest(args[1], MODULE_MANIFEST_PATH) !== null && isNewRoleRequest(args[0]);
     let result: OrchestratorResult;
     try {
       if (retrySql) console.log('[Módulos] reintento del SQL pendiente: ' + sqlRetryPaths.join(', '));
+      if (roleNotYet) console.log('[Roles] pedido de un rol nuevo: fase 2 pendiente');
       result = retrySql
         ? { modifiedFiles: sqlRetryPaths, outcome: 'success', chatResponse: tr('modules.sqlRetryDone') }
-        : await this.runUserCommand(...args);
+        : roleNotYet
+          ? { modifiedFiles: [], outcome: 'success', chatResponse: tr('orch.roleNotYet') }
+          : await this.runUserCommand(...args);
       if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
         this.confirmUserContent(args[1], args[0]);
         if (!isFixButtonRequest(args[0])) {
@@ -3606,6 +3616,32 @@ export class AIOrchestrator {
         }
         adminWarnings.push(...adminTableWarnings(adminFindings, getForgeLang()));
       }
+      // 2026-10-21 (roles genéricos, A5): los roles los escribe sólo Wyrd. De las migraciones de la IA se quita lo que escribe
+      // en roles / user_roles, y la política que usa has_role con un rol que no existe se quita (nunca deja pasar a nadie).
+      const roleWarnings: string[] = [];
+      {
+        const allSql = [...files].filter(([p]) => isMigrationPath(p)).map(([, sql]) => sql)
+          .concat([...rlsSourceByTarget.values()].map((src) => finalFiles.get(src) ?? files.get(src) ?? ''));
+        const known = knownRoles(allSql);
+        for (const [target, source] of rlsSourceByTarget) {
+          if (isWyrdMigration(target)) continue;
+          const original = finalFiles.get(source) ?? files.get(source);
+          if (typeof original !== 'string') continue;
+          const stripped = stripRoleTableWrites(original);
+          let current = stripped.sql;
+          if (stripped.removed.length > 0) {
+            console.warn('[AIOrchestrator] la migración escribía en roles/user_roles: quitado en', target, ':', stripped.removed.join(' | '));
+            roleWarnings.push(tr('orch.roleWritesRemoved', { file: target }));
+          }
+          const unknown = evaluateUnknownRoles([{ path: target, sql: current }], known).findings;
+          if (unknown.length > 0) {
+            current = fixUnknownRoles(current, unknown);
+            console.warn('[AIOrchestrator] política con un rol que no existe: quitada en', target, ':', unknown.map((f) => `${f.table}:${f.role}`).join(', '));
+            roleWarnings.push(...unknownRoleWarnings(unknown, getForgeLang()));
+          }
+          if (current !== original) { finalFiles.set(source, current); this.notifyFileUpdate(target, current); }
+        }
+      }
       // 2026-10-21 (entrega 3 del cierre de B): tablas del panel de CLIENTE = filas propias (rlsPolicyGuard.js).
       // Lo abierto a cualquier usuario con sesión se quita (queda el admin) y una reparación con IA agrega la política
       // de filas propias, porque el guard no inventa la columna dueña. Después se revisa una vez: si abrió algo, se vuelve a quitar.
@@ -3732,7 +3768,7 @@ export class AIOrchestrator {
       // tomada, no se retira el botón de aprobación), pero ahora queda
       // marcada en el log y avisada en el chat.
       const rlsUnreadableMark = rlsUnreadableTelemetry(rlsVerdict.findings);
-      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings, ...statusWarnings, ...clientWarnings];
+      const rlsWarnings = [...rlsPolicyWarnings(rlsVerdict.findings, getForgeLang()), ...piiWarnings, ...adminWarnings, ...functionWarnings, ...statusWarnings, ...clientWarnings, ...roleWarnings];
 
       // ----------------------------------------------------------------
       // G-6 — clientCodeGuard: el Verifier compila y repara, nunca inspecciona

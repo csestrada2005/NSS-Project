@@ -1264,7 +1264,7 @@ export function evaluateAdminTables(migrations, files, { hasRole = false, client
   }
   const batch = [];
   for (const m of migrations ?? []) {
-    if (!m || typeof m.sql !== 'string') continue;
+    if (!m || typeof m.sql !== 'string' || isWyrdMigration(m.path)) continue;
     for (const p of findPoliciesInSql(m.sql)) batch.push({ path: m.path, ...p });
   }
   const adminAll = new Set(
@@ -1480,7 +1480,7 @@ export function evaluateClientTables(migrations, files, { hasRole = false } = {}
   const schemas = schemasOf(files, list);
   const batch = [];
   for (const m of list) {
-    if (!m || typeof m.sql !== 'string') continue;
+    if (!m || typeof m.sql !== 'string' || isWyrdMigration(m.path)) continue;
     for (const p of findPoliciesInSql(m.sql)) batch.push({ path: m.path, ...p });
   }
   const adminAll = new Set(batch.filter((p) => p.command === 'ALL' && isAdminOnlyPolicy(p.statement)).map((p) => p.tableNorm));
@@ -1603,4 +1603,59 @@ export function clientTableWarnings(findings, lang = 'es', ownMissing = []) {
       : `Nota: ${column} no referencia a auth.users. No es un problema de seguridad, pero pueden quedar filas huérfanas cuando se borra un usuario.`);
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Roles genéricos (2026-10-21, parte A5): una política de la IA que usa has_role con un rol que no existe en `roles`.
+// Nunca deja pasar a nadie (la pantalla que depende de ella queda sin datos): grave. Se quita la política y se avisa.
+// Los roles que existen: admin y cliente (los crea el módulo), los que se insertan en `roles` y el enum de antes.
+// Las migraciones `<sello>_wyrd_*.sql` son de Wyrd (la IA no las escribe) y no se juzgan aquí.
+// ---------------------------------------------------------------------------
+
+const HAS_ROLE_LITERAL = /\bhas_role\s*\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*'([^']*)'/gi;
+
+/** ¿Es una migración de Wyrd (`<sello>_wyrd_*.sql`)? La escribe Wyrd, no la IA. */
+export const isWyrdMigration = (path) => /(?:^|\/)\d{14}_wyrd_[^/]*\.sql$/.test(String(path ?? ''));
+
+/**
+ * @param {Iterable<{ path: string, sql: unknown }>} migrations lote propuesto
+ * @param {Iterable<string>} allSql texto SQL de todas las migraciones del proyecto (de ahí salen los roles que existen)
+ * @param {Set<string>} known roles que existen (roleSpec.knownRoles)
+ * @returns {{ findings: { path: string, table: string, policy: string, command: string, statement: string, role: string, reason: 'unknown-role' }[] }}
+ */
+export function evaluateUnknownRoles(migrations, known) {
+  const findings = [];
+  for (const m of migrations ?? []) {
+    if (!m || typeof m.sql !== 'string' || isWyrdMigration(m.path)) continue;
+    for (const p of findPoliciesInSql(m.sql)) {
+      for (const hit of p.statement.matchAll(HAS_ROLE_LITERAL)) {
+        if (known.has(hit[1])) continue;
+        findings.push({
+          path: m.path, table: p.tableDisplay, policy: p.policy, command: p.command, statement: p.statement,
+          role: hit[1], reason: 'unknown-role',
+        });
+        break;
+      }
+    }
+  }
+  return { findings };
+}
+
+/** El SQL de UN archivo sin las políticas que usan un rol que no existe. */
+export function fixUnknownRoles(sql, findings) {
+  if (typeof sql !== 'string') return sql;
+  let out = sql;
+  for (const f of findings ?? []) {
+    if (typeof f?.statement !== 'string') continue;
+    const idx = out.indexOf(f.statement);
+    if (idx !== -1) out = removeStatementAndAdjacentComment(out, idx, f.statement.length);
+  }
+  return out;
+}
+
+export function unknownRoleWarnings(findings, lang = 'es') {
+  const en = lang === 'en';
+  return [...new Map((findings ?? []).map((f) => [`${f.table}:${f.role}`, f])).values()].map((f) => (en
+    ? `Security guard: a policy on ${f.table} used the role "${f.role}", which this site does not have (only admin and client exist for now). I removed that policy; ask me again with admin or client.`
+    : `Guard de seguridad: una política de ${f.table} usaba el rol "${f.role}", que este sitio no tiene (por ahora sólo existen administrador y cliente). La quité; pídemela de nuevo con administrador o cliente.`));
 }

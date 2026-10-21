@@ -214,3 +214,17 @@ export function schemasOf(files: Iterable<[string, string]>, migrations: Iterabl
 export function liveTablesWithOwnRows(policies: { table: string; cmd?: string; roles?: unknown; qual?: string | null }[]): Set<string>;
 
 export function clientTableWarnings(findings: Iterable<Partial<ClientTableFinding>>, lang?: 'es' | 'en', ownMissing?: string[]): string[];
+
+export function isWyrdMigration(path: string): boolean;
+export interface UnknownRoleFinding {
+  path: string;
+  table: string;
+  policy: string;
+  command: string;
+  statement: string;
+  role: string;
+  reason: 'unknown-role';
+}
+export function evaluateUnknownRoles(migrations: Iterable<RlsMigrationInput>, known: Set<string>): { findings: UnknownRoleFinding[] };
+export function fixUnknownRoles(sql: string, findings: Iterable<Pick<UnknownRoleFinding, 'statement'>>): string;
+export function unknownRoleWarnings(findings: Iterable<Pick<UnknownRoleFinding, 'table' | 'role'>>, lang?: 'es' | 'en'): string[];

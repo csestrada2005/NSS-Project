@@ -45,18 +45,29 @@ select json_build_object(
 ) as report;
 `.trim();
 
-/** Ejecuta SECURITY_REPORT_SQL contra el proyecto `ref`. Lanza si la API falla. */
-export async function fetchSecurityReport(ref, managementToken, fetchImpl = fetch) {
+async function runReadQuery(ref, managementToken, query, fetchImpl) {
   const response = await fetchImpl(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${managementToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: SECURITY_REPORT_SQL }),
+    body: JSON.stringify({ query }),
   });
   const raw = await response.text();
   if (!response.ok) throw new Error(`Management API ${response.status}: ${raw.slice(0, 200)}`);
-  const rows = JSON.parse(raw);
+  return JSON.parse(raw);
+}
+
+/** Ejecuta SECURITY_REPORT_SQL contra el proyecto `ref`. Lanza si la API falla. */
+export async function fetchSecurityReport(ref, managementToken, fetchImpl = fetch) {
+  const rows = await runReadQuery(ref, managementToken, SECURITY_REPORT_SQL, fetchImpl);
   const report = Array.isArray(rows) ? rows[0]?.report : rows?.report;
   if (!report || typeof report !== 'object') throw new Error('respuesta sin "report"');
+  // Roles genéricos (módulo de cuentas 2.0): los ids de la tabla roles, sólo si existe (otra consulta de lectura).
+  if ((report.tables ?? []).some((t) => t.name === 'roles')) {
+    try {
+      const r = await runReadQuery(ref, managementToken, 'select id from public.roles', fetchImpl);
+      if (Array.isArray(r)) report.roleIds = r.map((x) => x.id).filter((id) => typeof id === 'string');
+    } catch { /* sin la lista no se juzgan los roles */ }
+  }
   return report;
 }
 
@@ -120,6 +131,14 @@ export function evaluateDatabase(report) {
     if (cmd === 'INSERT' && isOpen(p.check)) {
       const privileged = cols.filter((c) => PRIVILEGED_COLUMN.test(c));
       if (privileged.length > 0) findings.push({ severity: 'aviso', kind: 'public_insert_privileged', table: p.table, policy: p.name, columns: privileged });
+    }
+  }
+  // Roles genéricos: una política que usa has_role con un rol que no está en la tabla roles nunca deja pasar a nadie.
+  if (Array.isArray(report?.roleIds)) {
+    const known = new Set(['admin', 'cliente', ...report.roleIds]);
+    for (const p of report.policies ?? []) {
+      const hit = [...`${p.qual ?? ''} ${p.check ?? ''}`.matchAll(/\bhas_role\s*\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*'([^']*)'/gi)].find((m) => !known.has(m[1]));
+      if (hit) findings.push({ severity: 'grave', kind: 'unknown_role', table: p.table, policy: p.name, columns: [hit[1]] });
     }
   }
   // Funciones de formulario que anon puede ejecutar: todo lo que falle es grave (no se publica).
