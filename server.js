@@ -27,6 +27,7 @@ import { looksSpanish } from './src/utils/heroPhoto.js';
 import { pickProjectUrl } from './server/vercelDeployUrl.js';
 import { createAuthCache } from './server/authCache.js';
 import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js';
+import { liveTablesWithOwnRows } from './src/utils/rlsPolicyGuard.js';
 import { applyIgnored, buildIgnoreEntry, withEntry, withoutKey } from './server/securityIgnored.js';
 import { buildPending, claimPending, buildUploads, PENDING_STATUS, waitingOnly, buildFailedRetry, claimRetry } from './server/pendingGeneration.js';
 import { buildLintRun } from './server/lintRuns.js';
@@ -2675,6 +2676,25 @@ app.post('/api/projects/:projectId/security-check', async (req, res) => {
   if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
   const { database, findings, ignored, checkedAt } = await runProjectSecurityCheck(projectId);
   res.json({ database, findings, ignored, checkedAt });
+});
+
+// Cierre de B, entrega 3 (2026-10-21): tablas de la BASE REAL que ya tienen una política de filas propias, para no pedir
+// una reparación de más al generar. Sólo lee (la misma consulta del agente de seguridad). Sin base o con error: null
+// (no se sabe → se repara como siempre).
+app.get('/api/projects/:projectId/own-row-tables', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  const { data: project } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref').eq('id', projectId).single();
+  const ref = project?.supabase_project_ref;
+  if (!ref || !SUPABASE_MANAGEMENT_TOKEN) return res.json({ tables: null });
+  try {
+    const report = await fetchSecurityReport(ref, SUPABASE_MANAGEMENT_TOKEN);
+    res.json({ tables: [...liveTablesWithOwnRows(report.policies)] });
+  } catch (err) {
+    console.warn(`[security] ${projectId} · own-row-tables: no se pudo leer la base:`, err?.message ?? err);
+    res.json({ tables: null });
+  }
 });
 
 // ---------------------------------------------------------------------------

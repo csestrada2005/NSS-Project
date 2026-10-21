@@ -168,7 +168,9 @@ export interface AdminTableFinding {
   policy: string | null;
   command: string;
   statement: string | null;
-  reason: 'admin-table-open' | 'admin-table-shared' | 'admin-table-grant';
+  reason: 'admin-table-open' | 'admin-table-shared' | 'admin-table-grant' | 'admin-table-unverifiable';
+  detail?: string;
+  panel?: 'cliente' | 'admin';
   fixable?: boolean;
   addAdminPolicy?: boolean;
 }
@@ -181,7 +183,7 @@ export function evaluateAdminTables(
 
 export function fixAdminTables(
   sql: string,
-  findings: Iterable<Pick<AdminTableFinding, 'table' | 'statement' | 'fixable' | 'addAdminPolicy'>>
+  findings: Iterable<Pick<AdminTableFinding, 'table' | 'statement' | 'fixable' | 'addAdminPolicy' | 'panel'>>
 ): string;
 
 export function adminTableWarnings(findings: Iterable<Partial<AdminTableFinding>>, lang?: 'es' | 'en'): string[];
@@ -192,7 +194,9 @@ export interface ClientTableFinding {
   policy: string;
   command: string;
   statement: string | null;
-  reason: 'client-table-open' | 'client-table-shared';
+  reason: 'client-table-open' | 'client-table-shared' | 'client-table-owner-unknown' | 'client-table-unverifiable';
+  panel?: 'cliente';
+  detail?: string;
   fixable?: boolean;
   addAdminPolicy?: boolean;
   needsOwnPolicy?: boolean;
@@ -204,6 +208,9 @@ export function evaluateClientTables(
   opts?: { hasRole?: boolean }
 ): { findings: ClientTableFinding[] };
 
-export function hasOwnRowsPolicy(sql: string, table: string): boolean;
+export function hasOwnRowsPolicy(sql: string, table: string, schemas?: Map<string, unknown> | null): boolean;
+export function ownerCheck(statement: string, table: string, schemas: Map<string, unknown> | null): 'none' | 'wrong' | 'unknown' | 'ok';
+export function schemasOf(files: Iterable<[string, string]>, migrations: Iterable<RlsMigrationInput>): Map<string, unknown>;
+export function liveTablesWithOwnRows(policies: { table: string; cmd?: string; roles?: unknown; qual?: string | null }[]): Set<string>;
 
 export function clientTableWarnings(findings: Iterable<Partial<ClientTableFinding>>, lang?: 'es' | 'en', ownMissing?: string[]): string[];

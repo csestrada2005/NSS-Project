@@ -867,6 +867,19 @@ class PlatformService {
     return response.json();
   }
 
+  /** Tablas de la base real que ya tienen política de filas propias (null = no se pudo saber). Sólo lee. */
+  async ownRowTables(projectId: string): Promise<string[] | null> {
+    try {
+      const headers = await this.getHeaders();
+      const response = await fetch(`/api/projects/${projectId}/own-row-tables`, { headers });
+      if (!response.ok) return null;
+      const body = await response.json();
+      return Array.isArray(body?.tables) ? body.tables : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Get deployment status for a project. */
   async getDeploymentStatus(projectId: string): Promise<{ url: string | null; lastDeployedAt: string | null; status: string }> {
     try {

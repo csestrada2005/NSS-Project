@@ -100,6 +100,7 @@ import {
   adminTableWarnings,
   evaluateClientTables,
   hasOwnRowsPolicy,
+  schemasOf,
   clientTableWarnings,
 } from '../utils/rlsPolicyGuard.js';
 import { evaluateStatusPins, applyStatusPins } from '../utils/statusPin.js';
@@ -3595,8 +3596,12 @@ export class AIOrchestrator {
         };
         const findings = closeOpen();
         const ownMissing: string[] = [];
+        // La base real: una tabla que YA tiene su política de filas propias no necesita otra reparación (null = no se sabe).
+        const needsOwn = findings.some((f) => f.needsOwnPolicy);
+        const liveOwned = new Set((needsOwn && projectId ? await platformService.ownRowTables(projectId) : null) ?? []);
         for (const b of batchOf()) {
-          const tables = [...new Set(findings.filter((f) => f.path === b.path && f.needsOwnPolicy).map((f) => f.table))];
+          const tables = [...new Set(findings.filter((f) => f.path === b.path && f.needsOwnPolicy).map((f) => f.table))]
+            .filter((t) => !liveOwned.has(t.toLowerCase()));
           if (tables.length === 0) continue;
           console.warn('[AIOrchestrator] panel de cliente: falta la política de filas propias de', tables.join(', '), '→ reparando');
           this.emitPhase('polishing');
@@ -3606,9 +3611,11 @@ export class AIOrchestrator {
           if (fixed !== null && fixed !== b.sql) { finalFiles.set(b.source, fixed); this.notifyFileUpdate(b.path, fixed); }
         }
         closeOpen(); // si la IA volvió a abrir algo, se cierra otra vez
+        const schemas = schemasOf(new Map<string, string>([...files, ...finalFiles]), batchOf().map(({ path, sql }) => ({ path, sql })));
         for (const b of batchOf()) {
           for (const f of findings.filter((x) => x.path === b.path && x.needsOwnPolicy)) {
-            if (!hasOwnRowsPolicy(b.sql, f.table) && !ownMissing.includes(f.table)) ownMissing.push(f.table);
+            if (liveOwned.has(f.table.toLowerCase())) continue;
+            if (!hasOwnRowsPolicy(b.sql, f.table, schemas) && !ownMissing.includes(f.table)) ownMissing.push(f.table);
           }
         }
         clientWarnings.push(...clientTableWarnings(findings, getForgeLang(), ownMissing));

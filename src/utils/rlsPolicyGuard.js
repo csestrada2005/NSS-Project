@@ -1223,6 +1223,9 @@ export function rlsPolicyWarnings(findings, lang = 'es') {
 // frase de borrado): la política abierta se quita y se agrega una nueva.
 // ---------------------------------------------------------------------------
 
+import { dynamicFromCalls } from './columnContract.js';
+import { tableSchemas } from './publicFormGuard.js';
+
 const SRC_TABLE_RE = /\.from\(\s*['"`](?:public\.)?([A-Za-z_]\w*)['"`]\s*\)/g;
 const ADMIN_SRC_RE = /^src\/(?:pages|components)\/admin\//;
 
@@ -1253,6 +1256,12 @@ function isRowScoped(statement) {
 export function evaluateAdminTables(migrations, files, { hasRole = false, clientWrite = [] } = {}) {
   const { admin, other } = tablesReadFromSrc(files);
   const findings = [];
+  for (const [path, content] of files ?? []) {
+    if (!ADMIN_SRC_RE.test(path) || !/^src\/.+\.[jt]sx?$/.test(path) || /\.test\./.test(path) || typeof content !== 'string') continue;
+    for (const d of dynamicFromCalls(content)) {
+      findings.push({ path, table: '', policy: '', command: '', statement: null, reason: 'admin-table-unverifiable', detail: `línea ${d.line}` });
+    }
+  }
   const batch = [];
   for (const m of migrations ?? []) {
     if (!m || typeof m.sql !== 'string') continue;
@@ -1305,19 +1314,22 @@ export function evaluateAdminTables(migrations, files, { hasRole = false, client
 export function fixAdminTables(sql, findings) {
   if (typeof sql !== 'string') return sql;
   let out = sql;
-  const grant = new Set();
+  const grant = new Map();
   for (const f of findings ?? []) {
     if (!f || !f.fixable) continue;
     if (typeof f.statement === 'string' && f.statement.length > 0) {
       const idx = out.indexOf(f.statement);
       if (idx !== -1) out = removeStatementAndAdjacentComment(out, idx, f.statement.length);
     }
-    if (f.addAdminPolicy) grant.add(normalizeIdentifier(f.table));
+    if (f.addAdminPolicy) grant.set(normalizeIdentifier(f.table), f.panel === 'cliente' ? 'cliente' : 'admin');
   }
-  for (const table of grant) {
+  for (const [table, panel] of grant) {
     const name = `wyrd_admin_${table}`;
     if (out.includes(name)) continue;
-    out = `${out.replace(/\s*$/, '')}\n\n-- Wyrd: ${table} es del panel de administración; sólo el admin la lee y la escribe.\n` +
+    const why = panel === 'cliente'
+      ? `${table} es del panel de cliente; hasta que exista su política de filas propias sólo el admin la lee y la escribe.`
+      : `${table} es del panel de administración; sólo el admin la lee y la escribe.`;
+    out = `${out.replace(/\s*$/, '')}\n\n-- Wyrd: ${why}\n` +
       `create policy "${name}" on public.${table} for all to authenticated\n` +
       "  using (public.has_role(auth.uid(), 'admin'))\n  with check (public.has_role(auth.uid(), 'admin'));\n";
   }
@@ -1330,7 +1342,9 @@ export function adminTableWarnings(findings, lang = 'es') {
   const fixed = new Map();
   const unfixed = new Map();
   const shared = new Set();
+  const unverifiable = new Set();
   for (const f of findings ?? []) {
+    if (f && f.reason === 'admin-table-unverifiable') { unverifiable.add(f.path); continue; }
     if (!f || typeof f.table !== 'string' || f.table.length === 0) continue;
     if (f.reason === 'admin-table-shared') shared.add(f.table);
     if (f.reason !== 'admin-table-open') continue;
@@ -1352,6 +1366,11 @@ export function adminTableWarnings(findings, lang = 'es') {
       ? `Security warning: ${table} belongs to the admin panel and has a ${list} policy open to any signed-in user. I could not fix it on my own: review it before applying.`
       : `Aviso de seguridad: ${table} es del panel de administración y tiene una política de ${list} abierta a cualquier usuario con sesión. No pude corregirla sola: revísala antes de aplicar.`);
   }
+  for (const path of unverifiable) {
+    out.push(en
+      ? `Security warning: ${path} reads a table that is built in the code, so I could not check its permissions. Review them before publishing.`
+      : `Aviso de seguridad: ${path} lee una tabla que se arma en el código y no pude revisar sus permisos. Revísalos antes de publicar.`);
+  }
   for (const table of shared) {
     out.push(en
       ? `Security warning: ${table} is read by the admin panel and by another page (public or client). Check which columns the public sees.`
@@ -1365,53 +1384,118 @@ export function adminTableWarnings(findings, lang = 'es') {
 // Una tabla que lee `src/(pages|components)/cliente/` es de clientes con sesión: cada cliente ve SÓLO sus filas.
 // SELECT (o INSERT de authenticated) sin `auth.uid()` en la condición deja a cualquier cliente leer o escribir
 // los datos de todos los demás: grave. `has_role(auth.uid(), 'cliente')` solo NO limita por fila (cualquier cliente pasa).
+// `auth.uid()` también tiene que compararse con una columna que LLEVE al usuario: una referencia a auth.users
+// (directa, o cliente_id → clientes.user_id → auth.users). Compararlo con el id de la propia fila, o con una
+// columna que apunta a otra tabla, no limita nada: grave. Se lee del esquema, sin IA.
 // El guard NO inventa la columna dueña: quita lo abierto, deja al admin (reutiliza fixAdminTables) y pide a la IA la
 // política de filas propias. Tabla que también lee una página pública: aviso, sin cambios.
+// `.from(variable)`: la tabla no se puede saber → "no verificable" (aviso con el archivo), nunca "bien".
 // ---------------------------------------------------------------------------
 
 const CLIENT_SRC_RE = /^src\/(?:pages|components)\/cliente\//;
+const HAS_ROLE_CALL = /\b(?:public\.)?has_role\s*\((?:[^()]|\([^()]*\))*\)/gi;
+// Sin llave a auth.users, el nombre puede decir que es el usuario (columnas que no se pueden confirmar pero tampoco son el id de la fila).
+const OWNER_NAME = /(^|_)user_id$|^owner(_id)?$|^created_by$|^auth_id$|^uid$/i;
 
-/** Tablas que leen el panel de cliente y las que leen páginas públicas (ni admin/ ni cliente/). */
+/** Tablas que leen el panel de cliente y las que leen páginas públicas (ni admin/ ni cliente/); y `.from(variable)` del panel. */
 function clientTablesFromSrc(files) {
   const client = new Set();
   const pub = new Set();
+  const dynamic = [];
   for (const [path, content] of files ?? []) {
     if (!/^src\/.+\.[jt]sx?$/.test(path) || /\.test\./.test(path) || typeof content !== 'string') continue;
     if (ADMIN_SRC_RE.test(path)) continue;
-    const into = CLIENT_SRC_RE.test(path) ? client : pub;
+    const isClient = CLIENT_SRC_RE.test(path);
+    const into = isClient ? client : pub;
     for (const m of content.matchAll(SRC_TABLE_RE)) into.add(m[1].toLowerCase());
+    if (isClient) for (const d of dynamicFromCalls(content)) dynamic.push({ path, line: d.line });
   }
-  return { client, pub };
+  return { client, pub, dynamic };
 }
 
-/** ¿La condición limita por el usuario? `auth.uid()` fuera de las llamadas a has_role (esas sólo miran el ROL). */
-function limitsToOwner(statement) {
-  const hasRoleCall = /\b(?:public\.)?has_role\s*\((?:[^()]|\([^()]*\))*\)/gi;
-  const conditions = statement.replace(/^[\s\S]*?\b(?=using\b|with\s+check\b)/i, '').replace(hasRoleCall, '');
-  return /\bauth\.uid\s*\(/i.test(conditions);
+/**
+ * ¿La condición limita por el usuario, y con la columna correcta?
+ *  'none'    sin auth.uid() fuera de has_role (abierta, o sólo por rol)
+ *  'wrong'   auth.uid() contra una columna que NO lleva al usuario (el id de la fila, una referencia a otra tabla)
+ *  'unknown' no se puede saber con el esquema (tabla o columna que las migraciones no traen)
+ *  'ok'      auth.uid() contra una columna que referencia auth.users (o la cadena cliente_id → clientes.user_id)
+ * @param {string} statement la política
+ * @param {string} table tabla de la política (normalizada)
+ * @param {Map<string, any> | null} schemas de tableSchemas (publicFormGuard); sin esquema, basta con que filtre por auth.uid()
+ */
+export function ownerCheck(statement, table, schemas) {
+  const cond = statement.replace(/^[\s\S]*?\b(?=using\b|with\s+check\b)/i, '').replace(HAS_ROLE_CALL, '');
+  if (!/\bauth\s*\.\s*uid\s*\(/i.test(cond)) return 'none';
+  if (!schemas) return 'ok';
+  // La tabla de cada comparación: la del `from` de la subconsulta que la contiene, o la de la política.
+  const tableAt = (index) => {
+    const before = cond.slice(0, index);
+    const froms = [...before.matchAll(/\bfrom\s+("[^"]+"|[\w.]+)/gi)];
+    const last = froms[froms.length - 1];
+    if (!last) return table;
+    const between = before.slice(last.index);
+    const depth = (between.match(/\(/g) ?? []).length - (between.match(/\)/g) ?? []).length;
+    return depth >= 0 ? normalizeIdentifier(last[1]) : table;
+  };
+  const verdicts = [];
+  const compare = /("?[\w.]+"?)\s*=\s*\(?\s*(?:select\s+)?auth\s*\.\s*uid\s*\(\s*\)\s*\)?|\bauth\s*\.\s*uid\s*\(\s*\)\s*\)?\s*=\s*("?[\w.]+"?)/gi;
+  for (const m of cond.matchAll(compare)) {
+    const col = normalizeIdentifier(m[1] ?? m[2]);
+    const info = schemas.get(tableAt(m.index))?.cols.get(col);
+    if (!info) verdicts.push('unknown');
+    else if (info.refAuthUsers) verdicts.push('ok');
+    else if (info.isPk || col === 'id' || info.refTable) verdicts.push('wrong');
+    else verdicts.push(OWNER_NAME.test(col) ? 'ok' : 'unknown');
+  }
+  // La cadena: `cliente_id in (select id from clientes where user_id = auth.uid())` → cliente_id tiene que apuntar a clientes.
+  for (const m of cond.matchAll(/("?[\w.]+"?)\s+in\s*\(\s*select\s+[\w."]+\s+from\s+("[^"]+"|[\w.]+)/gi)) {
+    const info = schemas.get(table)?.cols.get(normalizeIdentifier(m[1]));
+    if (!info) verdicts.push('unknown');
+    else if (info.refTable !== normalizeIdentifier(m[2])) verdicts.push(info.refTable || info.isPk ? 'wrong' : 'unknown');
+  }
+  if (verdicts.includes('wrong')) return 'wrong';
+  if (verdicts.length === 0 || verdicts.includes('unknown')) return 'unknown';
+  return 'ok';
+}
+
+/** Esquema del proyecto (todas sus migraciones) con el lote propuesto encima, para ownerCheck. */
+export function schemasOf(files, migrations) {
+  return tableSchemas([...(files ?? []), ...[...(migrations ?? [])].filter((m) => m && typeof m.sql === 'string').map((m) => [m.path, m.sql])]);
 }
 
 /**
  * @param {Iterable<{ path: string, sql: unknown }>} migrations lote ya corregido por los otros guards
- * @param {Iterable<[string, string]>} files todo src/ del proyecto
+ * @param {Iterable<[string, string]>} files todo el proyecto (código y migraciones)
  * @param {{ hasRole?: boolean }} [opts] hasRole: el módulo de cuentas está instalado
  * @returns {{ findings: { path: string, table: string, policy: string, command: string, statement: string | null,
- *   reason: 'client-table-open' | 'client-table-shared', fixable?: boolean, addAdminPolicy?: boolean, needsOwnPolicy?: boolean }[] }}
+ *   reason: 'client-table-open' | 'client-table-shared' | 'client-table-owner-unknown' | 'client-table-unverifiable',
+ *   panel?: 'cliente', detail?: string, fixable?: boolean, addAdminPolicy?: boolean, needsOwnPolicy?: boolean }[] }}
  */
 export function evaluateClientTables(migrations, files, { hasRole = false } = {}) {
-  const { client, pub } = clientTablesFromSrc(files);
+  const { client, pub, dynamic } = clientTablesFromSrc(files);
+  const list = [...(migrations ?? [])];
+  const schemas = schemasOf(files, list);
   const batch = [];
-  for (const m of migrations ?? []) {
+  for (const m of list) {
     if (!m || typeof m.sql !== 'string') continue;
     for (const p of findPoliciesInSql(m.sql)) batch.push({ path: m.path, ...p });
   }
   const adminAll = new Set(batch.filter((p) => p.command === 'ALL' && isAdminOnlyPolicy(p.statement)).map((p) => p.tableNorm));
   const findings = [];
+  for (const d of dynamic) {
+    findings.push({ path: d.path, table: '', policy: '', command: '', statement: null, reason: 'client-table-unverifiable', detail: `línea ${d.line}` });
+  }
   for (const p of batch) {
     const t = p.tableNorm;
-    if (!client.has(t) || p.schema === 'storage' || isAdminOnlyPolicy(p.statement) || limitsToOwner(p.statement)) continue;
+    if (!client.has(t) || p.schema === 'storage' || isAdminOnlyPolicy(p.statement)) continue;
     if (p.roles.length > 0 && p.roles.every((r) => r === 'service_role')) continue;
+    const owner = ownerCheck(p.statement, t, schemas);
     const base = { path: p.path, table: p.tableDisplay, policy: p.policy, command: p.command };
+    if (owner === 'ok') continue;
+    if (owner === 'unknown') {
+      findings.push({ ...base, statement: null, reason: 'client-table-owner-unknown' });
+      continue;
+    }
     const open = p.command === 'SELECT' ||
       (p.command === 'INSERT' && p.roles.includes('authenticated') && !p.roles.some((r) => PUBLIC_ROLES.has(r)));
     if (!open) continue;
@@ -1420,7 +1504,7 @@ export function evaluateClientTables(migrations, files, { hasRole = false } = {}
       continue;
     }
     findings.push({
-      ...base, statement: p.statement, reason: 'client-table-open',
+      ...base, statement: p.statement, reason: 'client-table-open', panel: 'cliente', ...(owner === 'wrong' ? { detail: 'owner-column' } : {}),
       fixable: hasRole, addAdminPolicy: hasRole && !adminAll.has(t), needsOwnPolicy: hasRole,
     });
   }
@@ -1429,31 +1513,54 @@ export function evaluateClientTables(migrations, files, { hasRole = false } = {}
 
 /**
  * ¿Alguna política de SELECT (o ALL) de `table` en este SQL deja a un usuario con sesión leer SÓLO sus filas?
- * Sirve para comprobar que la reparación con IA dejó el panel de cliente con sus datos.
+ * 'unknown' cuenta como que sí (no se puede probar que esté mal). Sin `schemas`, basta con que filtre por auth.uid().
  */
-export function hasOwnRowsPolicy(sql, table) {
+export function hasOwnRowsPolicy(sql, table, schemas = null) {
   const t = normalizeIdentifier(table);
   return findPoliciesInSql(String(sql ?? '')).some((p) =>
-    p.tableNorm === t && ['SELECT', 'ALL'].includes(p.command) && !isAdminOnlyPolicy(p.statement) && limitsToOwner(p.statement));
+    p.tableNorm === t && ['SELECT', 'ALL'].includes(p.command) && !isAdminOnlyPolicy(p.statement) &&
+    ['ok', 'unknown'].includes(ownerCheck(p.statement, t, schemas)));
 }
 
-/** Avisos para el usuario del panel de cliente (una línea por tabla). */
+/**
+ * Tablas de la BASE REAL que ya tienen una política de filas propias (para no pedir una reparación de más).
+ * @param {{ table: string, cmd?: string, roles?: unknown, qual?: string | null }[]} policies filas de pg_policies
+ */
+export function liveTablesWithOwnRows(policies) {
+  const out = new Set();
+  for (const p of policies ?? []) {
+    if (!['SELECT', 'ALL'].includes(String(p?.cmd ?? '').toUpperCase())) continue;
+    const roles = (Array.isArray(p.roles) ? p.roles : String(p.roles ?? '').replace(/[{}]/g, '').split(',')).map((r) => String(r).trim().toLowerCase());
+    if (roles.some((r) => PUBLIC_ROLES.has(r)) || (roles.length > 0 && !roles.includes('authenticated'))) continue;
+    if (ownerCheck(`create policy x on ${p.table} for select using (${p.qual ?? 'true'})`, String(p.table).toLowerCase(), null) === 'ok') {
+      out.add(String(p.table).toLowerCase());
+    }
+  }
+  return out;
+}
+
+/** Avisos para el usuario del panel de cliente (una línea por tabla o archivo). */
 export function clientTableWarnings(findings, lang = 'es', ownMissing = []) {
   const en = lang === 'en';
   const fixed = new Set();
   const unfixed = new Set();
   const shared = new Set();
+  const ownerUnknown = new Set();
+  const unverifiable = new Set();
   for (const f of findings ?? []) {
-    if (!f || typeof f.table !== 'string' || f.table.length === 0) continue;
+    if (!f) continue;
+    if (f.reason === 'client-table-unverifiable') { unverifiable.add(f.path); continue; }
+    if (typeof f.table !== 'string' || f.table.length === 0) continue;
     if (f.reason === 'client-table-shared') shared.add(f.table);
+    else if (f.reason === 'client-table-owner-unknown') ownerUnknown.add(f.table);
     else if (f.reason === 'client-table-open') (f.fixable ? fixed : unfixed).add(f.table);
   }
   const out = [];
   for (const table of fixed) {
     if (ownMissing.includes(table)) {
       out.push(en
-        ? `Security guard: ${table} belongs to the client panel and had a policy open to every signed-in user. I closed it (only admins get in) but I could not add the policy that lets each client see their own rows: the client panel will not show this data until it is added.`
-        : `Guard de seguridad: ${table} es del panel de cliente y tenía una política abierta a cualquier usuario con sesión. La cerré (sólo entra el admin), pero no pude agregar la que deja a cada cliente ver sus propias filas: el panel de cliente no mostrará estos datos hasta agregarla.`);
+        ? `Security guard: ${table} belongs to the client panel and had a policy open to every signed-in user (or tied to a column that does not identify the user). I closed it (only admins get in) but I could not add the policy that lets each client see their own rows: the client panel will not show this data until it is added.`
+        : `Guard de seguridad: ${table} es del panel de cliente y tenía una política abierta a cualquier usuario con sesión (o atada a una columna que no identifica al usuario). La cerré (sólo entra el admin), pero no pude agregar la que deja a cada cliente ver sus propias filas: el panel de cliente no mostrará estos datos hasta agregarla.`);
     }
   }
   for (const table of unfixed) {
@@ -1461,10 +1568,20 @@ export function clientTableWarnings(findings, lang = 'es', ownMissing = []) {
       ? `Security warning: ${table} belongs to the client panel and has a policy open to every signed-in user (any client could read or write everyone's rows). I could not fix it on my own: review it before applying.`
       : `Aviso de seguridad: ${table} es del panel de cliente y tiene una política abierta a cualquier usuario con sesión (cualquier cliente podría leer o escribir las filas de todos). No pude corregirla sola: revísala antes de aplicar.`);
   }
+  for (const table of ownerUnknown) {
+    out.push(en
+      ? `Security warning: I could not confirm that the policy on ${table} compares the signed-in user with the right column. Review it before applying.`
+      : `Aviso de seguridad: no pude confirmar que la política de ${table} compare al usuario con la columna correcta. Revísala antes de aplicar.`);
+  }
   for (const table of shared) {
     out.push(en
       ? `Security warning: ${table} is read by the client panel and by a public page. Check that the public page does not show other clients' rows.`
       : `Aviso de seguridad: la tabla ${table} la leen el panel de cliente y una página pública. Revisa que la página pública no muestre filas de otros clientes.`);
+  }
+  for (const path of unverifiable) {
+    out.push(en
+      ? `Security warning: ${path} reads a table that is built in the code, so I could not check its permissions. Review them before publishing.`
+      : `Aviso de seguridad: ${path} lee una tabla que se arma en el código y no pude revisar sus permisos. Revísalos antes de publicar.`);
   }
   return out;
 }

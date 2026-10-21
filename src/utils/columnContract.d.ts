@@ -38,3 +38,5 @@ export function findMissingPasswordRecovery(files: Iterable<[string, string]>): 
 export function contractErrorMessage(m: ColumnMismatch): string;
 
 export function contractTelemetry(before: number, after: number): string;
+
+export function dynamicFromCalls(content: string): { line: number; chain: string }[];

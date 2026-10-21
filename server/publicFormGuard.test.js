@@ -183,3 +183,11 @@ create table public.d (id uuid primary key default gen_random_uuid(), estado tex
   for (const t of ['a', 'b', 'c']) assert.deepEqual(run(t), [], t); // sin estatus, sin aviso, sin "no verificable"
   assert.deepEqual(run('d'), ['send-fixed-field']); // un solo estado suelto entre estatus reales sigue siendo un estatus
 });
+
+test('.from(variable) que escribe en una página pública → "no verificable" con el archivo; lecturas y Array.from no', () => {
+  const run = (code) => findPublicFormIssues(new Map([['supabase/migrations/20261021000010_v.sql', MIGRATION], ['src/components/V.tsx', code]]))
+    .map((i) => `${i.kind}:${i.path}:${i.detail}`);
+  assert.deepEqual(run(`await supabase.from(tabla).insert({ nombre: n });`), ['unverifiable:src/components/V.tsx:from(variable)']);
+  assert.deepEqual(run(`await supabase!\n  .from(cfg.table)\n  .upsert(row);`), ['unverifiable:src/components/V.tsx:from(variable)']);
+  assert.deepEqual(run(`const { data } = await supabase.from(tabla).select('*'); const a = Array.from(xs); supabase.storage.from(bucket).upload(f, b);`), []);
+});

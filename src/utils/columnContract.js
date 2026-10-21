@@ -357,3 +357,18 @@ export function contractTelemetry(before, after) {
   if (!before) return '';
   return ` [CONTRACT:${before}->${after}]`;
 }
+
+/**
+ * `.from(<variable>)`: la tabla se arma en el código y el revisor no puede saber cuál es. Nunca se da por buena:
+ * el que llama la reporta como "no verificable" con el archivo. `chain` = lo que sigue (para saber si escribe).
+ * @returns {{ line: number, chain: string }[]}
+ */
+export function dynamicFromCalls(content) {
+  const out = [];
+  for (const m of String(content ?? '').matchAll(/\b(?:supabase|sb|client|db|admin)\s*!?\s*\.\s*from\s*\(\s*(?!['"`)])/g)) {
+    const begin = m.index + m[0].length;
+    const semi = content.indexOf(';', begin);
+    out.push({ line: lineOf(content, m.index), chain: content.slice(begin, Math.min(semi === -1 ? content.length : semi, begin + 2000)) });
+  }
+  return out;
+}

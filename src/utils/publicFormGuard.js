@@ -22,7 +22,7 @@
  * shortcut: sólo `create table` (no `alter … add column not null references` ni
  * `foreign key (…)` de tabla) y `.from('literal')`; lo demás no se ve, subir si aparece.
  */
-import { norm, parenBody, splitTop, stripSqlComments, lineOf, writesInCode } from './columnContract.js';
+import { norm, parenBody, splitTop, stripSqlComments, lineOf, writesInCode, dynamicFromCalls } from './columnContract.js';
 
 const MIGRATION = /^supabase\/migrations\/.+\.sql$/;
 const PUBLIC_CODE = /^src\/.+\.(tsx?|jsx?)$/;
@@ -83,7 +83,12 @@ export function tableSchemas(files) {
         const type = norm(part.split(/\s+/)[1] ?? '');
         const inline = /\bcheck\s*\(([^)]*\bin\s*\((?:[^()]|\([^()]*\))*\))/i.exec(part);
         const values = enums.has(type) ? enums.get(type) : inline ? quotedValues(inline[1]) : null;
-        cols.set(norm(col), { hasDefault: /\bdefault\b/i.test(part), defaultLiteral: constantDefault(part), isStatus: values !== null && !looksLikeStates(values) });
+        const refTo = /\breferences\s+("[^"]+"|[\w.]+)/i.exec(part);
+        cols.set(norm(col), {
+          hasDefault: /\bdefault\b/i.test(part), defaultLiteral: constantDefault(part), isStatus: values !== null && !looksLikeStates(values),
+          // A quién apunta (para saber si una columna lleva al usuario de auth.users) y si es la llave primaria.
+          refAuthUsers: /\breferences\s+"?auth"?\s*\./i.test(part), refTable: refTo ? norm(refTo[1]) : null, isPk: /\bprimary\s+key\b/i.test(part),
+        });
         if (!/\bnot\s+null\b/i.test(part) || /\b(default|generated|primary\s+key)\b/i.test(part)) continue;
         const ref = /\breferences\s+("[^"]+"|[\w.]+)/i.exec(part);
         required.push({ column: norm(col), ref: ref ? norm(ref[1]) : null });
@@ -155,6 +160,10 @@ export function findPublicFormIssues(files, opts = {}) {
     if (!PUBLIC_CODE.test(path) || NOT_PUBLIC.test(path) || typeof content !== 'string') continue;
     if (only && !only.has(path)) continue;
     out.push(...fakeFallbacks(path, content));
+    for (const d of dynamicFromCalls(content)) {
+      // La tabla se arma en el código: si escribe, no se puede revisar y no se da por buena.
+      if (/\.(insert|update|upsert|delete)\(/.test(d.chain)) out.push({ kind: 'unverifiable', path, line: d.line, table: '', detail: 'from(variable)' });
+    }
     const writes = writesInCode(content);
     const inserted = new Set(writes.filter((w) => w.op === 'insert' || w.op === 'upsert').map((w) => w.table));
     for (const w of writes) {
