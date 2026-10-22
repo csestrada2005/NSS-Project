@@ -132,11 +132,11 @@ function whatsappOnly(kind, quote) {
 // ---------------------------------------------------------------------------
 
 /** Frases que piden guardar datos. */
-const DATA_SIGNALS = /formularios?\b|\bforms?\b|reservas?\b|reservar|reservacion|cotizacion|cotizar|lista de espera|registro de |agendar|agenda de|citas?\b|base de datos|database|guard(e|a|ar|an|en)\b|pedidos?\b|ordenes?\b|inventario|stock|suscri|newsletter|lista de (clientes|correos|contactos|precios)|comentarios?\b|resenas?\b|opiniones|seguimiento|historial|crm\b|\bbookings?\b|appointments?|\bsave\b|\bsubmit|panel de (administracion|admin|control)|dashboard/;
+const DATA_SIGNALS = /formularios?\b|\bforms?\b|reservas?\b|reservar|reservacion|cotizacion|cotizar|lista de espera|registro de |agendar|agenda de|citas?\b|base de datos|database|guard(e|a|ar|an|en)\b|pedidos?\b|ordenes?\b|inventario|stock|suscri|newsletter|lista de (clientes|correos|contactos|precios)|comentarios?\b|resenas?\b|opiniones|seguimiento|historial|crm\b|\bbookings?\b|appointments?|\bsave\b|\bsubmit|panel de (administracion|admin|control)|dashboard|\bleads?\b/;
 /** Frases que piden cuentas o panel (en solo-admin basta para el dueño). */
 const AUTH_SIGNALS = /panel de (administracion|admin|control|gestion)|panel administrativo|inici(ar|a|e|an|en)\w* sesion|crear (una |sus )?cuentas?|\blogin\b|log ?in\b|sign ?(in|up)|registrarse|registro de (usuarios|clientes|clientas)|contrasena|password|administrador/;
 /** Frases que piden cuentas de CLIENTES (la modalidad «clientes» sólo sale de aquí). */
-export const CLIENT_SIGNALS = /area de (clientes|clientas|usuarios)|panel (de|para) (clientes|clientas)|portal (de|del|para) (clientes|cliente|clientas)|\b(su|sus) cuentas?\b|\btengan? (su |una )?cuenta|cuentas? (propia|de (cliente|clienta|usuario)s?)|cuentas de (clientes|clientas|usuarios)|client (area|portal|account)|customer (account|portal)|own account/;
+export const CLIENT_SIGNALS = /area de (clientes|clientas|usuarios)|panel (de|para) (clientes|clientas)|portal (de|del|para) (clientes|cliente|clientas)|\b(su|sus) cuentas?\b|\btengan? (su |una )?cuenta|cuentas? (propia|de (cliente|clienta|usuario)s?)|cuentas de (clientes|clientas|usuarios)|client (area|portal|account)|customer (account|portal)|own account|client(e|es|a|as)\b.{0,40}\b(sesion|login|ingres\w*|acced\w*|entrar)|\bsus propi[oa]s (reservas|citas|pedidos|compras|pagos|datos)|ver sus (reservas|citas|pedidos)/;
 /** Fragmentos de UNA palabra que se aceptan solos (sin ambigüedad). */
 const SINGLE_OK = /^(login|stripe|checkout|formulario|reservas|paypal|oxxo)$/;
 

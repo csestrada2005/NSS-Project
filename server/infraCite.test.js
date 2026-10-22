@@ -113,3 +113,14 @@ test('lo negado o por WhatsApp no se pregunta', () => {
   assert.equal(v.rejected[0].reason, 'negated');
   assert.equal(infraAsk(v.rejected, v.allowed, 'es'), null);
 });
+
+test('«cada clienta pueda iniciar sesión» y «sus propias reservas» piden clientes; «login para ver las clientas» (el dueño) no', () => {
+  const r = 'Quiero un panel de administración con login para ver las clientas y las reservas, y que cada clienta pueda iniciar sesión para ver sus propias reservas.';
+  assert.equal(verdict(r, [{ kind: 'auth', fragments: ['cada clienta pueda iniciar sesión'] }]).accountsMode, 'clientes');
+  assert.equal(verdict(r, [{ kind: 'auth', fragments: ['sus propias reservas'] }]).accountsMode, 'clientes');
+  assert.equal(verdict(r, [{ kind: 'auth', fragments: ['panel de administración con login para ver las clientas'] }]).accountsMode, 'admin');
+});
+
+test('«leads» es una señal de guardar datos', () => {
+  assert.equal(verdict('No solo leads, también un área de clientes', [{ kind: 'data', fragments: ['No solo leads'] }]).allowed.has('data'), true);
+});
