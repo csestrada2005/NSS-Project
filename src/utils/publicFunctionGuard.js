@@ -17,6 +17,8 @@
  *
  * Una función es "de formulario" si ESCRIBE y no depende de quién llama (`auth.uid()`, `has_role(`): las que
  * dependen de la identidad (cancelar_pedido del panel de cliente) y las de sólo lectura (has_role) no se juzgan.
+ * Excepción (2026-10-22, reserva con cuenta): si SÓLO inserta, `auth.uid()` no la saca del juicio — la función de
+ * reservas usa la ficha de la sesión — y leer `auth.uid()` no cuenta como escribir en el esquema auth.
  *
  * shortcut: la comprobación de validación es aproximada y las funciones `language sql` con `$$` anidados no
  * se leen; subir a un parser SQL si aparecen falsos negativos.
@@ -96,9 +98,13 @@ export function moduleFunctionFingerprints(sqlTexts) {
 }
 
 /** ¿La función es "de formulario"? Escribe y no depende de la identidad de quien llama. */
+const MUTATES = /\bupdate\s+(?:only\s+)?[\w."]+\s+set\b|\bdelete\s+from\b|\bdo\s+update\b/i;
+const readsUid = (body) => body.replace(/\bauth\s*\.\s*uid\s*\(\s*\)/gi, ' ');
 function isFormFunction(fn) {
   const writes = /\b(?:insert\s+into|update\s+[\w."]+\s+set|delete\s+from)\b/i.test(fn.body);
-  return writes && !/\bauth\s*\.\s*uid\s*\(|\bhas_role\s*\(|\bauth\s*\.\s*jwt\s*\(/i.test(fn.body);
+  const identity = /\bhas_role\s*\(|\bauth\s*\.\s*jwt\s*\(/i.test(fn.body) ||
+    (/\bauth\s*\.\s*uid\s*\(/i.test(fn.body) && MUTATES.test(fn.body));
+  return writes && !identity;
 }
 
 function returnsOf(fn) {
@@ -136,9 +142,9 @@ export function evaluatePublicFunctions(fns, { anonInsertTables = new Set(), gra
     if (!isDefiner) continue; // invoker: corre con los permisos del visitante, y las políticas mandan
     if (!/\bset\s+search_path\b/i.test(fn.header)) findings.push({ kind: 'fn-search-path', ...at, fixable: true });
     if (/\bexecute\b(?!\s+(?:function|procedure))/i.test(body)) findings.push({ kind: 'fn-dynamic-sql', ...at });
-    const target = FORBIDDEN_TARGET.exec(body) ?? FORBIDDEN_DDL.exec(body);
+    const target = FORBIDDEN_TARGET.exec(readsUid(body)) ?? FORBIDDEN_DDL.exec(body);
     if (target) findings.push({ kind: 'fn-forbidden-write', ...at, detail: target[0].trim() });
-    if (/\bupdate\s+(?:only\s+)?[\w."]+\s+set\b|\bdelete\s+from\b|\bdo\s+update\b/i.test(body)) findings.push({ kind: 'fn-not-insert-only', ...at });
+    if (MUTATES.test(body)) findings.push({ kind: 'fn-not-insert-only', ...at });
     const returns = returnsOf(fn);
     if (!SAFE_RETURNS.has(returns) || /\breturn\s+query\b/i.test(body)) findings.push({ kind: 'fn-returns-rows', ...at, detail: returns });
     if (!/\braise\s+(?:exception|'|")|\bchar_length\s*\(|\blength\s*\(|\s~\*?\s|\bis\s+(?:not\s+)?null\b|\bcase\b/i.test(body)) {

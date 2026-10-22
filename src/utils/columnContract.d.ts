@@ -2,7 +2,7 @@
 
 export interface ColumnMismatch {
   /** column/table: tablas; param/function: llamadas .rpc() a funciones de la base. */
-  kind: 'column' | 'table' | 'param' | 'function' | 'recovery' | 'fallback' | 'fixedfield' | 'value';
+  kind: 'column' | 'table' | 'param' | 'function' | 'recovery' | 'fallback' | 'fixedfield' | 'readback' | 'value';
   path: string;
   line: number;
   table: string;

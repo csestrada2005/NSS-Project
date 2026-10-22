@@ -103,7 +103,9 @@ test('la receta nebu-public-form-function pasa su propio guard y trae la clave �
   const fns = functionsInSql(sql, 'recipe.sql');
   assert.equal(fns.length, 1);
   assert.deepEqual(evaluatePublicFunctions(fns, { anonInsertTables: anonInsertTablesInSql(sql), grantsSql: sql }), []);
-  assert.match(sql, /unique \(email\)/);
+  assert.match(sql, /unique \(user_id\)/);
+  assert.match(sql, /create unique index \w+ on public\.clientes \(lower\(trim\(email\)\)\) where user_id is null/);
+  assert.match(sql, /on conflict \(lower\(trim\(email\)\)\) where user_id is null do nothing/);
   // el navegador llama con los nombres exactos de los parámetros de la función
   const call = recipe.codeContext.split('// src/components')[1];
   for (const p of ['_nombre', '_email', '_telefono', '_clase', '_fecha', '_hora', '_notas']) assert.match(call, new RegExp(`${p}:`));

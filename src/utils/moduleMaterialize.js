@@ -24,6 +24,13 @@
 
 import { kitHash } from './kitMaterialize.js';
 
+/**
+ * Marca (junto con 'auth', en el conjunto de infraestructura permitida) de la modalidad SOLO-ADMIN del módulo de cuentas
+ * (2026-10-22, diseño «Formularios, cuentas…»): la señal «guardar datos» autoriza el módulo para que el dueño vea lo que
+ * llega, y NADA más (ni panel de cliente ni registro público). Con una señal explícita de cuentas, la modalidad es «clientes».
+ */
+export const ADMIN_ONLY = 'auth:admin-only';
+
 const emptyManifest = () => ({ version: 1, modules: {} });
 
 /** ¿La versión a es posterior a b? ("1.2.0" > "1.1.9") */
@@ -65,6 +72,9 @@ export function pendingModules(manifest, catalog) {
   return catalog.filter((m) => manifest?.modules?.[m.id]?.sql === 'pending');
 }
 
+/** Modalidad del módulo de cuentas: sólo las cuentas la tienen. */
+const modeOf = (m, allowed) => (m.kind === 'auth' ? { mode: allowed?.has(ADMIN_ONLY) ? 'admin' : 'clientes' } : {});
+
 const moduleHash = (m) => kitHash([...m.files.map((f) => f.content), ...m.sql.map((s) => s.content)].join('\u0000'));
 
 /** Módulos que esta llamada instalaría (para saber, antes de construir, si hará falta la base). */
@@ -97,10 +107,12 @@ export function materializeModules(files, catalog, manifestPath, { allowed, init
       if (!allowed?.has(m.kind)) continue; // nunca por omisión
       for (const f of m.files) { out.set(f.path, f.content); written.push(f.path); }
       for (const s of m.sql) { out.set(s.path, s.content); written.push(s.path); }
-      manifest.modules[m.id] = { version: m.version, hash: moduleHash(m), ...(m.sql.length > 0 ? { sql: 'pending' } : {}) };
+      manifest.modules[m.id] = { version: m.version, hash: moduleHash(m), ...(m.sql.length > 0 ? { sql: 'pending' } : {}), ...modeOf(m, allowed) };
       installed.push(m.id);
       continue;
     }
+    // Paso de solo-admin a «clientes» (señal explícita de cuentas): queda en el manifiesto, y al publicar se reactiva el registro.
+    if (entry.mode === 'admin' && m.kind === 'auth' && !allowed?.has(ADMIN_ONLY)) entry.mode = 'clientes';
     // Instalado: los archivos vuelven a la versión oficial.
     const upgrading = entry.version !== m.version;
     for (const f of m.files) {

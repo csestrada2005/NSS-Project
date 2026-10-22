@@ -204,7 +204,10 @@ export function writesInCode(content) {
   for (const { table, begin, chain } of fromChains(content)) {
     for (const w of chain.matchAll(/\.(insert|update|upsert|delete)\(/g)) {
       const obj = w[1] === 'delete' ? { keys: [], spread: false } : writeObject(chain, w.index + w[0].length, content);
-      out.push({ table, op: w[1], line: lineOf(content, begin + w.index), keys: obj?.keys ?? null, spread: obj?.spread ?? false });
+      // ¿Pide de vuelta la fila? (.insert(…).select()/.single()): un visitante no puede leer, la llamada falla.
+      const close = parenBody(chain, w.index + w[0].length - 1);
+      const readsBack = !!close && /^\s*\.(select|single|maybeSingle)\s*\(/.test(chain.slice(close.end + 1));
+      out.push({ table, op: w[1], line: lineOf(content, begin + w.index), keys: obj?.keys ?? null, spread: obj?.spread ?? false, readsBack });
     }
   }
   return out;

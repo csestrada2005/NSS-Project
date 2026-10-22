@@ -65,7 +65,7 @@ test('el rol nunca lo decide el navegador', () => {
 
 test('el formulario público fija el estado y no pide de vuelta la fila', () => {
   const p = patterns.find((x) => x.id === 'nebu-public-form-safe');
-  assert.match(p.codeContext, /with check \(\s*estado = 'pendiente'/);
+  assert.match(p.codeContext, /with check \(\s*estado = 'nuevo'/);
   assert.doesNotMatch(p.codeContext, /\.insert\([^)]*\)\s*\.select\(/);
 });
 

@@ -11,6 +11,7 @@ import { compileFiles } from './server/compiler.js';
 import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations } from './server/unsplash.js';
 import { computeCreditsFromTokens } from './server/credits.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from './server/projectRoles.js';
+import { readLinkable, previewLink, applyLink } from './server/linkFichas.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
 import { bootstrapProject, bootstrapProjectWithRetry } from './server/bootstrapProject.js';
 import { deleteProjectWithDatabase, refFromSupabaseUrl } from './server/projectDelete.js';
@@ -34,6 +35,7 @@ import { buildLintRun } from './server/lintRuns.js';
 import { buildPendingVisual, describeOutcome, OUTCOMES } from './server/pendingVisualReview.js';
 import { createAiHealth, anthropicProbe } from './server/aiHealth.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
+import { configureAuthSignup, signupWanted } from './server/authSignup.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -1645,6 +1647,18 @@ app.post('/api/deploy/:projectId', async (req, res) => {
         } catch (err) {
           console.warn('[deploy] Supabase Auth: no se pudo configurar el dominio:', err?.message ?? err);
         }
+        // Registro público según la modalidad del módulo de cuentas (bloque C): UN campo, con lectura de vuelta.
+        try {
+          const { data: manifestRow } = await supabaseAdmin
+            .from('forge_files').select('content').eq('project_id', projectId).eq('path', 'src/modules/manifest.json').maybeSingle();
+          const wanted = signupWanted(manifestRow?.content);
+          if (wanted) {
+            const r = await configureAuthSignup(authProject.supabase_project_ref, SUPABASE_MANAGEMENT_TOKEN, wanted.disableSignup);
+            console.log(`[deploy] Supabase Auth: registro público ${wanted.disableSignup ? 'apagado' : 'permitido'} (${r.verified ? 'confirmado' : 'NO confirmado al leerlo de vuelta'})`);
+          }
+        } catch (err) {
+          console.warn('[deploy] Supabase Auth: no se pudo fijar el registro público:', err?.message ?? err);
+        }
       }
     }
 
@@ -3079,6 +3093,7 @@ app.get('/api/projects/:projectId/roles', async (req, res) => {
   try {
     const state = await readRolesState(ctx.run);
     if (state.status === 'error') console.warn(`[roles] ${projectId} · no se pudo leer:`, state.error);
+    if (state.status === 'ready') state.linkable = await readLinkable(ctx.run, state);
     res.json(state.status === 'error' ? { status: 'error' } : state);
   } catch (err) {
     console.error(`[roles] ${projectId} · error:`, err?.message ?? err);
@@ -3097,6 +3112,32 @@ app.post('/api/projects/:projectId/roles/users', async (req, res) => {
     return res.status(400).json(result);
   }
   console.log(`[roles] ${projectId} · usuario creado rol=${req.body?.role} fichas=${(req.body?.fichas ?? []).join(',') || '-'}`);
+  res.json(result);
+});
+
+// «Vincular» (bloque D): primero se ve qué se junta, después se confirma. Mismo dueño-primero que el resto de Roles.
+app.post('/api/projects/:projectId/roles/link/preview', async (req, res) => {
+  const { projectId } = req.params;
+  const ctx = await projectRolesContext(req, res, projectId);
+  if (!ctx) return;
+  const state = await readRolesState(ctx.run);
+  const result = await previewLink(ctx.run, state, req.body ?? {});
+  if (!result.ok) return res.status(400).json(result);
+  const { plan } = result;
+  res.json({ ok: true, plan: { mode: plan.mode, table: plan.table, email: plan.email, orphanRows: plan.orphanRows, accountRows: plan.accountRows } });
+});
+
+app.post('/api/projects/:projectId/roles/link', async (req, res) => {
+  const { projectId } = req.params;
+  const ctx = await projectRolesContext(req, res, projectId);
+  if (!ctx) return;
+  const state = await readRolesState(ctx.run);
+  const result = await applyLink(ctx.run, state, req.body ?? {});
+  if (!result.ok) {
+    console.warn(`[roles] ${projectId} · vincular rechazado: ${result.error}${result.detail ? ` (${result.detail})` : ''}`);
+    return res.status(400).json({ ok: false, error: result.error });
+  }
+  console.log(`[roles] ${projectId} · vincular ${JSON.stringify({ ...result.log, email: undefined })}`);
   res.json(result);
 });
 

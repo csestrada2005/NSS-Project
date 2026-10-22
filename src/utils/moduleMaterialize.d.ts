@@ -4,10 +4,11 @@ import type { InfraModule } from '../services/modules/catalog';
 export interface ModuleManifest {
   version: number;
   /** `sql`: 'pending' = código instalado pero la migración aún no se aplicó; 'applied' = ya está en la base. */
-  modules: Record<string, { version: string; hash: string; sql?: 'pending' | 'applied' }>;
+  modules: Record<string, { version: string; hash: string; sql?: 'pending' | 'applied'; mode?: 'admin' | 'clientes' }>;
   /** Lo que declaró el plan para cada página: un texto ("/nosotros") o `{ routes, access }` (paneles, varias rutas). */
   routes?: Record<string, string | { routes: string[]; access?: string }>;
 }
+export const ADMIN_ONLY: string;
 export function readModuleManifest(files: Map<string, string> | undefined, manifestPath: string): ModuleManifest | null;
 export function installedKinds(manifest: ModuleManifest | null, catalog: InfraModule[], opts?: { includePending?: boolean }): Set<string>;
 export function pendingModules(manifest: ModuleManifest | null, catalog: InfraModule[]): InfraModule[];

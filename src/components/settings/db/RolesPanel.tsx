@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Plus, Trash2, X, Users, Info } from 'lucide-react';
-import { platformService, type ProjectRolesState, type ProjectFichaTable } from '@/services/PlatformService';
+import { platformService, type ProjectRolesState, type ProjectFichaTable, type ProjectLinkable } from '@/services/PlatformService';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
-import { wyrdPrompt } from '@/components/ui/wyrdDialog';
+import { wyrdPrompt, wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { WyrdSelect } from '@/components/ui/WyrdSelect';
 
 interface RolesPanelProps {
@@ -119,6 +119,30 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
     }
   };
 
+  // «Vincular»: ver primero qué se junta, confirmar después.
+  const link = async (item: ProjectLinkable) => {
+    if (!projectId) return;
+    setBusy(true);
+    try {
+      const plan = await platformService.previewProjectLink(projectId, item);
+      const items = plan.orphanRows.map((r) => `${r.count} ${r.table}`).join(', ') || '—';
+      const ok = await wyrdConfirm({
+        title: t('roles.link.confirmTitle', { email: plan.email }),
+        message: t(`roles.link.confirm.${plan.mode}` as ForgeKey, { email: plan.email, items }),
+        confirmLabel: t('roles.link.button'),
+        danger: plan.mode !== 'link',
+      });
+      if (!ok) return;
+      await platformService.linkProjectFicha(projectId, item);
+      toast.success(t('roles.link.done'));
+      await load();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (userId: string, userEmail: string) => {
     if (!projectId) return;
     const typed = await wyrdPrompt({
@@ -218,6 +242,24 @@ export function RolesPanel({ projectId }: RolesPanelProps) {
           </ul>
         )}
       </section>
+
+      {(ready.linkable ?? []).length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2"><Users size={14} />{t('roles.link.title')}</h3>
+          <p className="text-xs text-muted-foreground">{t('roles.link.intro')}</p>
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {(ready.linkable ?? []).map((l) => (
+              <li key={`${l.table}:${l.orphanId}`} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <span className="text-sm text-foreground mr-auto break-all">{l.email}</span>
+                <button type="button" disabled={busy} onClick={() => void link(l)}
+                  className="text-xs px-3 py-1.5 rounded-md border border-border hover:bg-accent disabled:opacity-50">
+                  {t('roles.link.button')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="space-y-3 rounded-lg border border-border p-4">
         <h3 className="text-sm font-semibold text-foreground flex items-center gap-2"><Plus size={14} />{t('roles.create')}</h3>

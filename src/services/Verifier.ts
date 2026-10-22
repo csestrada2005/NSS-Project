@@ -17,7 +17,7 @@ import type { DanglingRef } from '../utils/danglingRefs';
 import { runTypeRepair } from '../utils/typeRepairLoop';
 import { findColumnMismatches, findMissingPasswordRecovery, contractErrorMessage } from '../utils/columnContract';
 import type { ColumnMismatch } from '../utils/columnContract';
-import { findPublicFormIssues, fakeFallbackMessage, fixedFieldMessage } from '../utils/publicFormGuard.js';
+import { findPublicFormIssues, fakeFallbackMessage, fixedFieldMessage, insertReadBackMessage } from '../utils/publicFormGuard.js';
 import { findingInstruction } from '../utils/securityFix.js';
 import { findValueMismatches, applyValueFixes, valueMismatchMessage } from '../utils/valueContract.js';
 import type { PublicFormIssue } from '../utils/publicFormGuard.js';
@@ -600,10 +600,10 @@ export class Verifier {
     // Formularios públicos (2026-10-21): sólo el respaldo falso de @/data se repara aquí (es código);
     // "debe ser función", update/delete público y "no verificable" se reportan (la función llega en la entrega 2).
     // + (B-2) un estatus que la base ya fija (default + política): se quita del formulario.
-    const REPAIRABLE_FORM = new Set(['fake-fallback', 'send-fixed-field']);
+    const REPAIRABLE_FORM = new Set(['fake-fallback', 'send-fixed-field', 'insert-read-back']);
     const fallbacks = (fs: Map<string, string>): ColumnMismatch[] =>
       forms(fs).filter((i) => REPAIRABLE_FORM.has(i.kind)).map((i) => ({
-        kind: i.kind === 'fake-fallback' ? 'fallback' : 'fixedfield', path: i.path, line: i.line,
+        kind: i.kind === 'fake-fallback' ? 'fallback' : i.kind === 'insert-read-back' ? 'readback' : 'fixedfield', path: i.path, line: i.line,
         table: i.kind === 'fake-fallback' ? i.detail : i.table, column: i.kind === 'fake-fallback' ? null : i.detail, migration: '', known: [],
       }));
     const reported = (fs: Map<string, string>) => {
@@ -620,6 +620,8 @@ export class Verifier {
       const details: CompileErrorDetail[] = mismatches.map((m) => ({
         message: m.kind === 'fallback'
           ? fakeFallbackMessage({ path: m.path, line: m.line, detail: m.table })
+          : m.kind === 'readback'
+            ? insertReadBackMessage({ path: m.path, line: m.line, table: m.table })
           : m.kind === 'fixedfield'
             ? fixedFieldMessage({ path: m.path, line: m.line, table: m.table, detail: m.column ?? '' })
             : m.kind === 'value'

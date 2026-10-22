@@ -16,6 +16,8 @@
  *  - 'send-fixed-field': manda un estatus que la base fija (enum/check con default constante): se quita del
  *    formulario y la política lo fija (statusPin.js). Lo decide la columna, no el nombre: `estado: 'Puebla'`
  *    (sin check de estatus) es un dato legítimo.
+ *  - 'insert-read-back': `.insert(…).select()/.single()` en una página pública: el visitante no puede leer, la llamada falla
+ *    aunque la fila entre. Se quita la lectura (la reparación deja sólo `{ error }`).
  *  - 'status-no-default' / 'send-server-default' (aviso): estatus sin default, o default que no es constante.
  *  - 'unverifiable' (aviso, no bloquea): el objeto se arma en otro lado, o la columna no está en las migraciones.
  *
@@ -172,6 +174,8 @@ export function findPublicFormIssues(files, opts = {}) {
         out.push({ kind: 'public-mutation', ...at, detail: w.op });
         continue;
       }
+      // El visitante no tiene política de lectura: pedir la fila de vuelta falla aunque el insert entre (lead perdido).
+      if (w.readsBack) out.push({ kind: 'insert-read-back', ...at, detail: w.op });
       if (!w.keys || w.spread) {
         out.push({ kind: 'unverifiable', ...at, detail: w.op });
         continue;
@@ -210,4 +214,10 @@ export function fixedFieldMessage(i) {
   return `${i.path}(${i.line},0): error CONTRACT: the form sends "${i.detail}" to table "${i.table}", but the database fixes ` +
     'that value itself (default + policy), so a visitor must never choose it. Remove the key "' + i.detail + '" from the object ' +
     'passed to insert (and from the form state / zod schema / TypeScript type if nothing else uses it). Do not add it anywhere else.';
+}
+
+/** Mensaje para el reparador: un visitante no puede leer lo que acaba de insertar. */
+export function insertReadBackMessage(i) {
+  return `${i.path}(${i.line},0): error CONTRACT: the form reads the row back after inserting into "${i.table}" (.select() / .single()), but visitors have no read policy, so the call fails even though the row is saved. ` +
+    'Remove the .select()/.single()/.maybeSingle() after the insert and use only the error from the result ({ error }); do not use the returned data.';
 }

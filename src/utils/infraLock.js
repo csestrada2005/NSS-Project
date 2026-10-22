@@ -10,7 +10,9 @@
  */
 
 import { MODULES, MODULE_MANIFEST_PATH } from '../services/modules/catalog.js';
-import { readModuleManifest, installedKinds } from './moduleMaterialize.js';
+import { readModuleManifest, installedKinds, ADMIN_ONLY } from './moduleMaterialize.js';
+
+export { ADMIN_ONLY };
 
 export const INFRA_KINDS = ['data', 'auth', 'payments', 'files', 'ai', 'email'];
 
@@ -40,6 +42,9 @@ export const PATTERN_KIND = {
   'serverless-ai-integration-flow': 'ai',
   'integrated-conversational-ai-agent': 'ai',
 };
+
+/** Recetas del panel de cliente: no entran en la modalidad solo-admin. */
+const CLIENT_ONLY_PATTERNS = new Set(['nebu-client-owned-rows']);
 
 /** Etiqueta para la consola y los mensajes. */
 export const KIND_LABEL = {
@@ -142,7 +147,16 @@ export function allowedInfra({ claims, request, files }) {
       quoted.push({ kind: c.kind, quote: String(c.quote) });
     }
   }
-  return { allowed, quoted, rejected, existing };
+  // Modalidad del módulo de cuentas. Sin bajar nunca de «clientes» a «solo-admin».
+  const installedMode = readModuleManifest(files, MODULE_MANIFEST_PATH)?.modules?.accounts?.mode;
+  const explicitAuth = quoted.some((c) => c.kind === 'auth');
+  let accountsMode = null;
+  if (explicitAuth) accountsMode = 'clientes';
+  else if (installedMode) accountsMode = installedMode;
+  else if (allowed.has('auth')) accountsMode = 'clientes';
+  else if (quoted.some((c) => c.kind === 'data')) accountsMode = 'admin';
+  if (accountsMode === 'admin') { allowed.add('auth'); allowed.add(ADMIN_ONLY); }
+  return { allowed, quoted, rejected, existing, accountsMode };
 }
 
 /** Recetas sin su infraestructura permitida fuera; las de interfaz pasan siempre. */
@@ -151,7 +165,7 @@ export function filterPatterns(ids, allowed) {
   const removed = [];
   for (const id of ids ?? []) {
     const kind = PATTERN_KIND[id];
-    if (kind && !allowed.has(kind)) removed.push({ id, kind });
+    if (kind && (!allowed.has(kind) || (allowed.has(ADMIN_ONLY) && CLIENT_ONLY_PATTERNS.has(id)))) removed.push({ id, kind });
     else kept.push(id);
   }
   return { kept, removed };

@@ -16,6 +16,51 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 1. AHORA
 
+- **DISEÑO «Formularios, cuentas y preparación para correos» — A, B, C y D HECHOS EN CÓDIGO (2026-10-22), ESPERA UN SOLO CHECK.**
+  Por tiempo, Samuel pidió los 4 bloques de golpe (sin check por bloque); cada bloque quedó con sus pruebas automáticas.
+  Peras y manzanas: (A) un formulario de contacto guarda "leads" que sólo el dueño ve, nacen como «nuevo» y el sitio ya no pide
+  de vuelta la fila que guardó (eso hacía fallar el envío); (B) la ficha de la clienta se identifica por correo: dos reservas
+  sin cuenta = una ficha, con sesión se usa SU ficha, y al crearle la cuenta se enlaza la ficha vieja en vez de duplicarla;
+  (C) si el pedido sólo trae "guardar datos", se instala el módulo de cuentas en modalidad SOLO-ADMIN (registro público
+  apagado, sin panel de cliente); con cuentas explícitas, «clientes»; (D) «Vincular» en Roles para juntar dos fichas del mismo
+  correo, y el registro de formularios en `site.json` (aún no se envía ningún correo).
+  Pruebas: `npm test` = 1425 servidor + 307 interfaz; `npx tsc -b --force` limpio. SQL probado con PGlite (Postgres real):
+  `pgFichas`, `pgLinkFichas`, `pgGuards`. **Qué se tocó:** `registry.ts` (recetas form-safe/form-function/client-owned-rows),
+  `publicFormGuard.js` (+`insert-read-back`) y `Verifier.ts` (lo repara con IA), `publicFunctionGuard.js` (una función que SÓLO
+  inserta y lee `auth.uid()` ahora SÍ se juzga), `projectRoles.js` (ficha por correo, enlaza al crear), `linkFichas.js` +
+  rutas `/roles/link[/preview]` + `RolesPanel.tsx`, `infraLock.js`/`moduleMaterialize.js` (modalidad en el manifiesto),
+  `authSignup.js` + `server.js` (al publicar), `formRegistry.js` (+ `withFormRegistry` en `AIOrchestrator`).
+  **Mundos pre-registrados (proyectos NUEVOS, después del deploy; comparar `index-*.js`):**
+  A) «Landing con formulario de contacto que guarde los mensajes» (sin pedir cuentas): consola `[Módulos] instalados (sin IA): accounts`;
+     `src/modules/manifest.json` con `"mode": "admin"`; la migración crea la tabla con `estado … default 'nuevo'` y política de
+     insert fijando `estado = 'nuevo'`; el formulario NO trae `.select()`/`.single()` tras el insert; Aplicar sin error ni frase de
+     borrado; al Publicar, `[deploy] Supabase Auth: registro público apagado (confirmado)`. **Si dice «NO confirmado»: Supabase no
+     aceptó `disable_signup` por la Management API → NO es fallo del código, es el plan alterno de Samuel (registro abierto +
+     Seguridad lo avisa informativo); STOP y decidir.** `site.json` trae `formularios: [{ tipo: 'lead', … }]`.
+  B) Pilates Brisa otra vez (reservas + clientas + panel admin + panel cliente): modalidad `clientes`; dos reservas con el mismo
+     correo (mayúsculas/espacios distintos) = UNA ficha en `clientes`; crear la cuenta de esa clienta en Roles → `clientes.user_id`
+     se llena en la ficha que YA existía (no aparece una segunda) y su panel muestra sus reservas; una clienta que se registra sola
+     ve el panel vacío con «Tus reservas anteriores aparecerán cuando el negocio vincule tu cuenta.» (texto que debe poner la IA:
+     regla nueva en la receta, SIN verificar que la IA la siga); en Roles aparece «Cuentas con reservas anteriores» y «Vincular»
+     muestra qué se junta antes de pedir confirmar.
+  C) Proyecto en modalidad admin al que luego se le pide «que las clientas tengan su cuenta»: el manifiesto pasa a `"mode": "clientes"`
+     y el siguiente Publicar dice `registro público permitido`.
+  D) Proyecto viejo (Crumb and Hearth `ecd7929b`): un cambio pequeño NO agrega `mode` ni toca el registro público (sin línea
+     `Supabase Auth: registro público` en la consola).
+  **STOP ante:** un módulo de cuentas instalado sin que nadie pidiera datos ni cuentas; una página pública con `.select()` tras insert
+  que NO se repare; «Vincular» que pierda reservas (comparar conteos antes/después); la clienta de otra ficha viendo reservas ajenas;
+  cualquier mensaje o log con el token de gestión.
+  **Límites declarados (no son fallos del check):** (1) `disable_signup` por la Management API está SIN verificar contra Supabase real
+  (por eso la lectura de vuelta). (2) Proyectos con `unique(email)` de la receta vieja NO cambian solos (migración aparte, como decía
+  el diseño); sus fichas igual se detectan por correo en Roles. (3) La modalidad admin depende de que el clasificador CITE «guardar
+  datos» (`infraClaims`); el cableado completo del orquestador sólo lo prueba el check. (4) «Vincular» deja el registro en la consola
+  del servidor (`[roles] … vincular {…}`), no en una tabla. (5) La lista de pares vinculables lee hasta 500 fichas sin cuenta por tabla.
+  (6) Condiciones de seguridad del token de gestión: (a) cubierta por una prueba que busca el token en `console.*`/`res.*` de
+  `server.js`; (b) la ruta de publicar y las de Roles piden dueño ANTES; (c) rotación escrita en `server/authSignup.js`. El PATCH
+  de `authSignup.js` es de UN campo; `authSiteUrl.js` sigue con su lectura-modificación-escritura de `uri_allow_list` (carrera
+  posible entre los dos escritores, no tocada). **Siguen pendientes (fuera de A-D):** login único por rol, cerrar sesión y navegación
+  del kit del panel de admin (notas de Samuel de arriba).
+
 - **Bloque B CERRADO (2026-10-21, `dc43293`) — ✓ 3.er check de Samuel:** enlace "Acceso" abajo y el panel funcionó.
   Lo que queda de B es la lista de "pendientes de B" de la sección 4 (no bloquea). El texto largo de abajo es
   historia de los dos primeros checks.

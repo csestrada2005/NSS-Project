@@ -191,3 +191,14 @@ test('.from(variable) que escribe en una página pública → "no verificable" c
   assert.deepEqual(run(`await supabase!\n  .from(cfg.table)\n  .upsert(row);`), ['unverifiable:src/components/V.tsx:from(variable)']);
   assert.deepEqual(run(`const { data } = await supabase.from(tabla).select('*'); const a = Array.from(xs); supabase.storage.from(bucket).upload(f, b);`), []);
 });
+
+test('Bloque A: .insert(…).select()/.single() en una página pública → insert-read-back; insert solo, y select de otra consulta, no', () => {
+  const run = (code) => findPublicFormIssues(new Map([['supabase/migrations/20261021000011_rb.sql', MIGRATION], ['src/components/V.tsx', code]]))
+    .filter((i) => i.kind === 'insert-read-back').map((i) => i.table);
+  assert.deepEqual(run(`const { data } = await supabase.from('reservas').insert({ nombre: n }).select().single();`), ['reservas']);
+  assert.deepEqual(run(`await supabase.from('reservas')
+  .insert({ nombre: n })
+  .select('id');`), ['reservas']);
+  assert.deepEqual(run(`const { error } = await supabase.from('reservas').insert({ nombre: n });`), []);
+  assert.deepEqual(run(`const { error } = await supabase.from('reservas').insert({ nombre: n }); const r = await supabase.from('reservas').select('*');`), []);
+});

@@ -70,9 +70,18 @@ test('validación: rol inexistente, correo, contraseña corta, campo obligatorio
 });
 
 /** Cliente falso de supabase-js: registra lo que se hizo y puede fallar a propósito. */
-function fakeClient({ failTable } = {}) {
+function fakeClient({ failTable, orphans = [] } = {}) {
   const log = [];
   const table = (name) => ({
+    // fichas sin cuenta que ya existen (select … is(user_id, null) ilike(correo))
+    select: () => ({ is: () => ({ ilike: async () => ({ data: orphans, error: null }) }) }),
+    update: (patch) => ({
+      eq: (c, v) => {
+        log.push(['update', name, patch, { [c]: v }]);
+        const res = Promise.resolve({ error: null });
+        return Object.assign(res, { is: async () => ({ error: null }) });
+      },
+    }),
     insert: async (row) => { log.push(['insert', name, row]); return { error: name === failTable ? { message: 'boom' } : null }; },
     delete: () => ({
       eq: (c1, v1) => {
@@ -145,4 +154,36 @@ test('estado con la tabla roles: ids y nombres, admin y cliente primero; sin tab
   assert.equal(empty.status, 'no-roles');
   // un rol que no está en la tabla no se puede asignar
   assert.equal(validateNewUser(state, { email: 'a@x.com', password: '12345678', role: 'inventado', fichas: [], name: 'A' }), 'bad_role');
+});
+
+// 2026-10-22 (5.º intento del check) — la ficha que el formulario público creó por correo se ENLAZA a la cuenta, no se duplica.
+const NO_UNIQUE = LINKED.map((r) => ({ ...r, one_per_user: false, pk_column: 'id' }));
+
+test('fichas: clientes SIN llave única en user_id sigue siendo ficha porque tiene correo; appointments (sin correo) no', () => {
+  const fichas = fichaTablesFrom(NO_UNIQUE);
+  assert.deepEqual(fichas.map((f) => f.table), ['clientes']);
+  assert.equal(fichas[0].emailColumn, 'email');
+  assert.equal(fichas[0].pk, 'id');
+});
+
+test('alta con una ficha sin cuenta del mismo correo: se enlaza (no se inserta otra) y los espacios/mayúsculas no importan', async () => {
+  const state = await readRolesState(fakeRun([
+    ['to_regclass', [{ has_table: true }]],
+    ['from public.roles', [{ id: 'admin', nombre: 'Administrador' }, { id: 'cliente', nombre: 'Cliente' }]],
+    ['from auth.users', []],
+    ['with linked', NO_UNIQUE],
+  ]));
+  const client = fakeClient({ orphans: [{ id: 7, email: ' ANA@x.com ' }] });
+  const r = await createProjectUser(client, state, { email: 'Ana@X.com', password: '12345678', role: 'cliente', fichas: ['clientes'], name: 'Ana' });
+  assert.deepEqual(r, { ok: true, userId: 'new1' });
+  assert.deepEqual(client.log.filter(([k]) => k === 'insert').map(([, t]) => t), ['user_roles'], 'no se creó otra ficha');
+  assert.deepEqual(client.log.find(([k, t]) => k === 'update' && t === 'clientes'), ['update', 'clientes', { user_id: 'new1' }, { id: 7 }]);
+  // dos fichas sin cuenta con ese correo: no se adivina, se crea la nueva (las viejas quedan para «Vincular»)
+  const two = fakeClient({ orphans: [{ id: 7, email: 'ana@x.com' }, { id: 8, email: 'ana@x.com' }] });
+  await createProjectUser(two, state, { email: 'ana@x.com', password: '12345678', role: 'cliente', fichas: ['clientes'], name: 'Ana' });
+  assert.equal(two.log.filter(([k, t]) => k === 'insert' && t === 'clientes').length, 1);
+  // otro correo con el mismo prefijo no se toma
+  const other = fakeClient({ orphans: [{ id: 9, email: 'ana@x.com.mx' }] });
+  await createProjectUser(other, state, { email: 'ana@x.com', password: '12345678', role: 'cliente', fichas: ['clientes'], name: 'Ana' });
+  assert.equal(other.log.filter(([k, t]) => k === 'update' && t === 'clientes').length, 0);
 });

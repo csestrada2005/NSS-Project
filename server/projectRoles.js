@@ -43,12 +43,14 @@ left join public.user_roles r on r.user_id = u.id
 group by u.id, u.email, u.created_at
 order by u.created_at`;
 
-/** Tablas de public con UNA columna que apunta a auth.users, y todas sus columnas. */
+/** Tablas de public con UNA columna que apunta a auth.users, su llave primaria y todas sus columnas. */
 export const LINKED_TABLES_QUERY = `
 with linked as (
   select cl.relname as table_name, a.attname as link_column,
          exists (select 1 from pg_index i
-                 where i.indrelid = c.conrelid and i.indisunique and i.indnatts = 1 and i.indkey[0] = a.attnum) as one_per_user
+                 where i.indrelid = c.conrelid and i.indisunique and i.indnatts = 1 and i.indkey[0] = a.attnum) as one_per_user,
+         (select pa.attname from pg_index pi join pg_attribute pa on pa.attrelid = pi.indrelid and pa.attnum = pi.indkey[0]
+          where pi.indrelid = c.conrelid and pi.indisprimary and pi.indnatts = 1) as pk_column
   from pg_constraint c
   join pg_class cl on cl.oid = c.conrelid
   join pg_namespace n on n.oid = cl.relnamespace
@@ -56,7 +58,7 @@ with linked as (
   where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and n.nspname = 'public'
     and array_length(c.conkey, 1) = 1 and cl.relname <> 'user_roles'
 )
-select l.table_name, l.link_column, l.one_per_user,
+select l.table_name, l.link_column, l.one_per_user, l.pk_column,
        col.column_name, col.data_type, col.is_nullable, col.column_default, col.is_identity, col.is_generated
 from linked l
 join information_schema.columns col on col.table_schema = 'public' and col.table_name = l.table_name
@@ -74,16 +76,18 @@ const knownFieldOf = (column) =>
 const PROFILE_TABLE = /^(profiles?|perfil(es)?|users?_profiles?)$/;
 
 /**
- * Fichas: tablas con UNA fila por usuario (la columna enlazada es única o PK).
- * `citas.patient_id` (varias por usuario) no es ficha.
+ * Fichas: tablas con UNA fila por usuario (la columna enlazada es única o PK) o, aunque la receta vieja no pusiera la
+ * llave única, con la columna de correo (`clientes.user_id` + `clientes.email`, 5.º intento del check, 2026-10-22).
+ * `citas.patient_id` (varias por usuario y sin correo) no es ficha.
  * @param {object[]} rows  filas de LINKED_TABLES_QUERY
  */
 export function fichaTablesFrom(rows) {
+  const emailTables = new Set((rows ?? []).filter((r) => knownFieldOf(r.column_name) === 'email').map((r) => r.table_name));
   const byTable = new Map();
   for (const r of rows ?? []) {
-    if (!r.one_per_user) continue;
+    if (!r.one_per_user && !emailTables.has(r.table_name)) continue;
     if (!byTable.has(r.table_name)) {
-      byTable.set(r.table_name, { table: r.table_name, linkColumn: r.link_column, columns: [] });
+      byTable.set(r.table_name, { table: r.table_name, linkColumn: r.link_column, pk: r.pk_column || 'id', columns: [] });
     }
     const t = byTable.get(r.table_name);
     if (r.column_name === r.link_column) continue;
@@ -94,6 +98,7 @@ export function fichaTablesFrom(rows) {
   return [...byTable.values()].map((t) => ({
     ...t,
     profile: PROFILE_TABLE.test(t.table),
+    emailColumn: t.columns.find((c) => c.known === 'email')?.name ?? null,
     // Lo que el formulario tiene que preguntar: obligatorios que Wyrd no sabe rellenar.
     ask: t.columns.filter((c) => c.required && !c.known).map((c) => ({ name: c.name, type: c.type })),
     // Obligatorios que sí sabe rellenar pero sólo si el dueño los escribe (nombre, teléfono).
@@ -150,6 +155,24 @@ export async function readRolesState(run) {
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+/** Correo comparable: sin espacios ni mayúsculas (igual que el índice de la ficha sin cuenta). */
+export const normalizeEmail = (e) => String(e ?? '').trim().toLowerCase();
+const escapeLike = (s) => s.replace(/[\%_]/g, (c) => `\${c}`);
+
+/**
+ * La ficha SIN cuenta que ya tiene ese correo (la que el formulario público creó): se enlaza en vez de crear otra.
+ * Sólo si hay exactamente una; con dos o más no se adivina (queda para «Vincular»).
+ * @returns {Promise<object | null>} la fila (llave primaria y correo) o null
+ */
+async function orphanFichaByEmail(client, ficha, email) {
+  if (!ficha.emailColumn) return null;
+  const { data, error } = await client.from(ficha.table).select(`${ficha.pk},${ficha.emailColumn}`)
+    .is(ficha.linkColumn, null).ilike(ficha.emailColumn, escapeLike(email));
+  if (error || !Array.isArray(data)) return null;
+  const same = data.filter((r) => normalizeEmail(r[ficha.emailColumn]) === email);
+  return same.length === 1 ? same[0] : null;
+}
+
 /**
  * Valida un alta contra el estado real (roles y fichas leídos de la base).
  * @returns {string | null} código de error, o null si vale
@@ -181,14 +204,16 @@ export function validateNewUser(state, input) {
 export async function createProjectUser(client, state, input) {
   const invalid = validateNewUser(state, input);
   if (invalid) return { ok: false, error: invalid };
-  const email = String(input.email).trim().toLowerCase();
+  const email = normalizeEmail(input.email);
   const { data, error } = await client.auth.admin.createUser({ email, password: input.password, email_confirm: true });
   if (error || !data?.user) return { ok: false, error: 'create_failed', detail: error?.message };
   const userId = data.user.id;
   const created = [];
   const undo = async () => {
-    for (const { table, linkColumn } of created.reverse()) {
-      await client.from(table).delete().eq(linkColumn, userId);
+    for (const { table, linkColumn, linked } of created.reverse()) {
+      // Una ficha que ya existía no se borra: se le quita el enlace.
+      if (linked) await client.from(table).update({ [linkColumn]: null }).eq(linked.pk, linked.id);
+      else await client.from(table).delete().eq(linkColumn, userId);
     }
     await client.auth.admin.deleteUser(userId);
   };
@@ -196,6 +221,14 @@ export async function createProjectUser(client, state, input) {
   if (roleErr) { await undo(); return { ok: false, error: 'role_failed', detail: roleErr.message }; }
   for (const table of input.fichas ?? []) {
     const ficha = state.fichas.find((f) => f.table === table);
+    // Un rol de cliente con una ficha sin cuenta del mismo correo (la de su reserva) la toma; no se crea otra.
+    const orphan = await orphanFichaByEmail(client, ficha, email);
+    if (orphan) {
+      const { error: linkErr } = await client.from(table).update({ [ficha.linkColumn]: userId }).eq(ficha.pk, orphan[ficha.pk]).is(ficha.linkColumn, null);
+      if (linkErr) { await undo(); return { ok: false, error: 'ficha_failed', detail: `${table}: ${linkErr.message}` }; }
+      created.push({ ...ficha, linked: { pk: ficha.pk, id: orphan[ficha.pk] } });
+      continue;
+    }
     const row = buildFichaRow(ficha, { userId, email, name: input.name, phone: input.phone, extra: input.extra?.[table] });
     const { error: fichaErr } = await client.from(table).insert(row);
     if (fichaErr) { await undo(); return { ok: false, error: 'ficha_failed', detail: `${table}: ${fichaErr.message}` }; }

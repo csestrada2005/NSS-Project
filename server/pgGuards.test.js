@@ -60,6 +60,12 @@ test('receta nebu-public-form-safe (una tabla): el visitante envía, no lee y no
     assert.equal(await rejected(db, "insert into public.solicitudes (nombre, email, mensaje) values ('Eva', 'no-es-correo', 'hola')"), true);
     assert.equal(await count(db, 'public.solicitudes'), 0, 'no puede leer lo que envió');
   });
+  // Bloque A: el lead entra sin cuenta, queda como 'nuevo' aunque el visitante mande otro estatus, y sólo el admin lo ve.
+  assert.deepEqual((await db.query('select estado from public.solicitudes')).rows, [{ estado: 'nuevo' }]);
+  const admin = await addUser(db, 'a@x.com', ['admin']);
+  const cliente = await addUser(db, 'c@x.com', ['cliente']);
+  await asUser(db, cliente, async () => assert.equal(await count(db, 'public.solicitudes'), 0, 'una clienta no ve los leads'));
+  await asUser(db, admin, async () => assert.equal(await count(db, 'public.solicitudes'), 1, 'el admin sí'));
 });
 
 test('receta nebu-public-form-function: crea la clienta una vez (on conflict do nothing), guarda la reserva, devuelve sólo el id y el visitante no toca las tablas', async () => {

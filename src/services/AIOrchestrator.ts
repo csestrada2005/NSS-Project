@@ -144,6 +144,7 @@ import { createStageTimer, type StageTimer } from '../utils/stageTimer.js';
 import { buildAssetsNote } from '../utils/assetsNote.js';
 import { buildSavedReadingsNote, pickSavedReadings } from '../utils/savedReadings.js';
 import { buildSiteDataNote } from '../utils/siteDataFiles.js';
+import { siteJsonWithForms } from '../utils/formRegistry.js';
 import { stripEmoji } from '../utils/stripEmoji.js';
 import { compactAttachmentsNote } from '../utils/attachmentsNote.js';
 import { readAttachments } from './AttachmentReader';
@@ -1071,6 +1072,17 @@ export class AIOrchestrator {
     const { files, discarded } = withSiteData(modified, original);
     if (discarded.length > 0) console.warn(`[Datos] la IA escribió ${discarded.join(', ')}: descartado (lo genera Wyrd desde site.json)`);
     return files;
+  }
+
+  /** 2026-10-22: registro de los formularios públicos en site.json (lo calcula Wyrd del código; va DESPUÉS de withSiteData, que restaura site.json). */
+  private static withFormRegistry(modified: Map<string, string>, original: Map<string, string>): Map<string, string> {
+    const merged = new Map([...original, ...modified]);
+    const next = siteJsonWithForms(merged);
+    if (next === null) return modified;
+    const out = new Map(modified);
+    out.set(SITE_JSON, next);
+    this.wyrdWrittenPaths.add(SITE_JSON);
+    return out;
   }
 
   /** 2026-10-19: archivos cuyos colores genéricos pasó Wyrd a la marca en este pedido (aviso propio, no "reparación"). */
@@ -3208,7 +3220,7 @@ export class AIOrchestrator {
         }
       }
       verifyResult = await Verifier.verify(
-        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withClientRoles(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files), files, isInitialBuild), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+        this.withFormRegistry(this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withClientRoles(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files), files, isInitialBuild), files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
       );
       timer.mark('verify');
     } catch (e) {
