@@ -84,6 +84,16 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   **Otros datos del log (sin tocar):** 38 hallazgos visuales (contraste 2.66:1 en el menú/pie/«Saber más», 3 textos encimados en
   celular) y la reparación visual «no mejoró (3 → 3)»; total 626 s (implementar 391 s, guardar 154 s); `/reservar` sin equivalencia
   en la tabla de idiomas (agregada `reservar↔book`).
+  **5.º intento (proyecto NUEVO con los arreglos, 2026-10-22):** el formulario reserva y el panel de admin lo muestra (OK). Dos
+  reservas con el mismo correo + una de otro: correcto (1.ª comprobación). **2.ª comprobación SIN resolver:** las reservas se
+  confirmaron en admin y la cuenta de cliente AÚN no las ve en su panel. Causa más probable (SIN verificar): `clientes.user_id`
+  queda NULL porque la cuenta se creó sin ligar la ficha (la receta `admin-users` sólo liga si recibe `cliente_id`). Falta evidencia:
+  `select id, email, user_id from clientes` + `select user_id, role from user_roles` en el Supabase del proyecto, y cómo se creó la cuenta.
+  **Notas de Samuel para el kit/diseño (pendientes, sin tocar):**
+  - Un solo login: `/login` para todos los roles y que, al entrar, mande a su panel según el rol (admin → `/admin`, cliente → `/cliente`);
+    `/cliente` y `/admin` son PANELES protegidos, no páginas de login. Por verificar que hoy redirige por rol.
+  - Kit del panel de admin: botón de **cerrar sesión**.
+  - Kit del panel de admin: **navegación** propia (hoy sólo se navega con la barra del navegador).
   **Desviación declarada (decidir):** el diseño decía `escribir_propias` en el rol cliente cuando la página escribe; NO se
   deriva, porque choca con la regla vigente (una clienta nunca recibe UPDATE/DELETE: RLS no limita columnas y podría cambiarse
   el `estado` o el precio de su fila; sus acciones son funciones). Las escrituras de las páginas de cliente se REPORTAN
