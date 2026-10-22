@@ -16,6 +16,11 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 1. AHORA
 
+- **PRÓXIMA SESIÓN: empezar por el check C** (proyecto Galería: pedir «cada cliente pueda tener su cuenta» → manifiesto `"mode": "clientes"` y Render dice
+  `Supabase Auth: registro público permitido`; apagar ya está verificado). Después, en orden: **(1)** bloque de correo (en solo-admin no hay dónde leer los
+  mensajes; `campoCorreo/campoNombre` quedan `null` en los formularios tipo función; se quita el flujo de Eva/«Vincular»); **(2)** una lista vacía (ej. `clases`
+  sin filas) no debe bloquear el formulario de reserva. Detalle del cierre de A-D en la entrada de abajo.
+
 - **CIERRE DE LOS CHECKS DE A-D (2026-10-23).** Qué se midió y qué quedó. Evidencia: consola de Wyrd/Render de Samuel, `scripts/infraProbe.mjs` en Render, zips `pilates` y `galer-a`.
   **Hallazgo raíz (no era de A-D, pero lo tapaba todo):** el candado de infraestructura rechazaba pedidos reales porque el clasificador juntaba frases de lugares
   distintos con una «y» (motivo `not-in-request` en los 14 rechazos). Con el prompt de Pilates: 3/10 sin nada permitido (= «no la pediste», sin base ni cuentas), 4/10 en modo
