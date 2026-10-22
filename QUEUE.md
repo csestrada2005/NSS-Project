@@ -324,7 +324,9 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   están en la lista; si el archivo usa el valor en un `find`, o ninguna propiedad coincide, se reporta y va a la reparación con IA);
   probado con el sitio REAL (`server/fixtures/pilates/`) y Postgres real. La receta `nebu-public-form-function` ahora dice: nada de
   listas fijas de datos del negocio en la base (sólo el largo) y el `value` de cada opción = lo que acepta la función.
-  **Pendiente:** las listas `check (… in (…))` de una tabla (inserts directos) y los valores que vienen de la base no se ven.
+  **Camino de insert directo (2026-10-22, mismo comparador):** `check (x in (…))` de `create table` y de `alter table … add
+  column / add constraint` contra `.from('t').insert/upsert({ x: form.x })` (literal o `const payload = {…}`); probado con Postgres
+  real. **Pendiente (Samuel: así se queda):** los valores que vienen de la base (opciones leídas de una tabla) no se ven.
 
 - **Búho:** que la mirada siga SIEMPRE al mouse (hoy a veces no) y una animación pequeña al hacerle clic; si sale
   la caja "Falta una llave", el búho va arriba de ella; el búho tapa el inicio del texto de la tarjeta.

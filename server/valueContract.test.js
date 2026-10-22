@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { closedListsOfFunctions, findValueMismatches, applyValueFixes, valueMismatchMessage } from '../src/utils/valueContract.js';
+import { closedListsOfFunctions, closedListsOfTables, findValueMismatches, applyValueFixes, valueMismatchMessage } from '../src/utils/valueContract.js';
 import { newDb, applyModules, asAnon, count, rejected } from './pgHarness.js';
 
 // 2026-10-21 — Pilates Brisa, 3.er intento: el formulario mandó `pilates-mat` y la función sólo aceptaba "Pilates Mat".
@@ -83,4 +83,117 @@ test('lo que ya coincide no se toca; sin propiedad que coincida o con otro uso d
   const open = project();
   open.set(MIG, open.get(MIG).replace(/if p_clase not in \([^)]*\) then/, 'if length(p_clase) < 1 then'));
   assert.deepEqual(findValueMismatches(open), []);
+});
+
+// 2026-10-22 — el MISMO problema en el camino de una sola tabla (insert directo): la lista cerrada es un `check` de la tabla.
+const LISTA = `create table public.lista_espera (
+  id uuid primary key default gen_random_uuid(),
+  email text not null,
+  nivel text not null check (nivel in ('Principiante', 'Intermedio', 'Avanzado'))
+);
+alter table public.lista_espera enable row level security;
+create policy "visitors join" on public.lista_espera for insert to anon with check (length(email) between 3 and 200);`;
+const NIVELES = `export const niveles = [
+  { id: 'principiante', nombre: 'Principiante', detalle: 'Sin experiencia' },
+  { id: 'intermedio', nombre: 'Intermedio', detalle: 'Ya practicas' },
+  { id: 'avanzado', nombre: 'Avanzado', detalle: 'Mucha práctica' },
+];`;
+const formDirect = (insert) => `import { useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { niveles } from '@/data/niveles';
+export function Espera() {
+  const [form, setForm] = useState({ email: '', nivel: niveles[0].id });
+  async function enviar() {
+    ${insert}
+  }
+  return (
+    <form onSubmit={enviar}>
+      <input name="email" value={form.email} />
+      <select name="nivel" value={form.nivel}>
+        {niveles.map((n) => (
+          <option key={n.id} value={n.id}>{n.nombre}</option>
+        ))}
+      </select>
+    </form>
+  );
+}`;
+const WF = 'src/components/Espera.tsx';
+const waitlist = (insert, extra = {}) => new Map([
+  ['supabase/migrations/20261022000000_espera.sql', LISTA], ['src/data/niveles.ts', NIVELES], [WF, formDirect(insert)], ...Object.entries(extra),
+]);
+
+test('las listas check de las tablas se leen (create table y alter table add constraint)', () => {
+  const lists = closedListsOfTables(new Map([
+    ['supabase/migrations/20261022000000_a.sql', LISTA],
+    ['supabase/migrations/20261022000001_b.sql', "alter table public.otra add constraint otra_tipo_chk check (tipo in ('x', 'y'));\nalter table public.otra add column nivel text check (nivel in ('a', 'b'));"],
+  ]));
+  assert.deepEqual(lists.get('lista_espera').get('nivel'), ['Principiante', 'Intermedio', 'Avanzado']);
+  assert.deepEqual(lists.get('otra').get('tipo'), ['x', 'y']);
+  assert.deepEqual(lists.get('otra').get('nivel'), ['a', 'b']);
+  assert.equal(lists.get('lista_espera').has('email'), false);
+});
+
+test('insert directo: el formulario manda el id y el check sólo acepta los nombres → se detecta y se arregla sin IA', () => {
+  for (const insert of [
+    "await supabase.from('lista_espera').insert({ email: form.email, nivel: form.nivel });",
+    "const payload = { email: form.email.trim(), nivel: form.nivel };\n    await supabase.from('lista_espera').insert(payload);",
+    "await supabase.from('lista_espera').upsert([{ email: form.email, nivel: form.nivel }]);",
+  ]) {
+    const files = waitlist(insert);
+    const [m, ...rest] = findValueMismatches(files);
+    assert.equal(rest.length, 0, insert);
+    assert.deepEqual([m.via, m.fn, m.param, m.field, m.valueKey, m.fixKey], ['insert', 'lista_espera', 'nivel', 'nivel', 'id', 'nombre']);
+    const after = applyValueFixes(files, [m]).get(WF);
+    assert.match(after, /<option key=\{n\.id\} value=\{n\.nombre\}>/);
+    assert.match(after, /nivel: niveles\[0\]\.nombre/);
+    assert.deepEqual(findValueMismatches(new Map([...files, [WF, after]])), []);
+  }
+});
+
+test('Postgres real, insert directo: con el id el check rechaza; con el nombre (ya arreglado) entra', async () => {
+  const db = await newDb();
+  await applyModules(db);
+  await db.exec(LISTA);
+  await asAnon(db, async () => {
+    assert.equal(await rejected(db, "insert into public.lista_espera (email, nivel) values ('a@x.com', 'principiante')"), true);
+    const files = waitlist("await supabase.from('lista_espera').insert({ email: form.email, nivel: form.nivel });");
+    const after = applyValueFixes(files, findValueMismatches(files)).get(WF);
+    const sent = /nivel: niveles\[0\]\.(\w+)/.exec(after)[1];
+    assert.equal(sent, 'nombre');
+    for (const nombre of ['Principiante', 'Intermedio', 'Avanzado']) {
+      assert.equal(await rejected(db, 'insert into public.lista_espera (email, nivel) values ($1, $2)', [`${nombre}@x.com`, nombre]), false);
+    }
+  });
+  assert.equal((await db.query('select count(*)::int n from public.lista_espera')).rows[0].n, 3);
+});
+
+test('insert directo: lo que coincide, lo que no es una lista cerrada, y lo que no se puede arreglar', () => {
+  // ya coincide
+  const ok = waitlist("await supabase.from('lista_espera').insert({ email: form.email, nivel: form.nivel });");
+  ok.set(WF, ok.get(WF).replace('value={n.id}', 'value={n.nombre}').replace('niveles[0].id', 'niveles[0].nombre'));
+  assert.deepEqual(findValueMismatches(ok), []);
+  // una columna sin lista cerrada, o una tabla sin check: nada
+  const noList = waitlist("await supabase.from('lista_espera').insert({ email: form.email, nivel: form.nivel });");
+  noList.set('supabase/migrations/20261022000000_espera.sql', LISTA.replace(/ check \(nivel in \([^)]*\)\)/, ''));
+  assert.deepEqual(findValueMismatches(noList), []);
+  // otro uso del campo → se reporta
+  const used = waitlist("await supabase.from('lista_espera').insert({ email: form.email, nivel: form.nivel });");
+  used.set(WF, `${used.get(WF)}\nconst n = niveles.find((x) => x.id === form.nivel);\n`);
+  const [u] = findValueMismatches(used);
+  assert.equal(u.fixKey, null);
+  assert.equal(applyValueFixes(used, [u]).size, 0);
+  assert.match(valueMismatchMessage(u), /column "nivel" of table "lista_espera"/);
+  // ninguna propiedad coincide
+  const none = waitlist("await supabase.from('lista_espera').insert({ email: form.email, nivel: form.nivel });");
+  none.set('supabase/migrations/20261022000000_espera.sql', LISTA.replace("'Principiante', 'Intermedio', 'Avanzado'", "'A', 'B', 'C'"));
+  assert.equal(findValueMismatches(none)[0].fixKey, null);
+});
+
+test('los dos caminos en el MISMO proyecto se detectan cada uno por su lado', () => {
+  const files = project();
+  for (const [p, c] of waitlist("await supabase.from('lista_espera').insert({ email: form.email, nivel: form.nivel });")) files.set(p, c);
+  const found = findValueMismatches(files).map((m) => `${m.via}:${m.fn}`).sort();
+  assert.deepEqual(found, ['insert:lista_espera', 'rpc:crear_reserva']);
+  const changed = applyValueFixes(files, findValueMismatches(files));
+  assert.deepEqual([...changed.keys()].sort(), [WF, FORM].sort());
 });
