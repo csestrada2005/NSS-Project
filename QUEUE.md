@@ -94,6 +94,42 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
     `/cliente` y `/admin` son PANELES protegidos, no páginas de login. Por verificar que hoy redirige por rol.
   - Kit del panel de admin: botón de **cerrar sesión**.
   - Kit del panel de admin: **navegación** propia (hoy sólo se navega con la barra del navegador).
+  **Diagnóstico del 5.º intento (2026-10-22):** CONFIRMADO. `clientes` = 3 fichas, las 3 con `user_id` null; `user_roles` = admin + 2 cliente.
+  La pestaña Roles (`server/projectRoles.js`, `fichaTablesFrom`) sólo trata como ficha las tablas con `user_id` ÚNICO (la receta no lo
+  exige) y NUNCA busca la ficha que el formulario ya creó por correo → cuenta sin ficha enlazada → panel vacío. Corrección puntual del
+  proyecto: UPDATE por id de las 2 fichas (Samuel: «Sí se ven las reservas»).
+  **DISEÑO ACORDADO «Formularios, cuentas y preparación para correos» (pendiente; bloques A→B→C→D, un check por bloque):**
+  - Tipos: a) lead (insert directo a una tabla, anon sólo insert, `estado` default 'nuevo' fijado en el with check, sin `.select()/.single()`
+    en inserts públicos —lint—, lista en el panel de admin); b) reserva sin cuenta (función actual; datos del negocio sin listas fijas, sólo
+    estatus); c) reserva con cuenta (misma función + panel de cliente).
+  - c mínima: Roles enlaza por correo normalizado una ficha sin cuenta, o la crea; la clienta que se registra sola NO se enlaza (panel vacío con
+    texto «Tus reservas anteriores aparecerán cuando el negocio vincule tu cuenta.»); reserva con sesión usa la ficha de su `user_id` y la crea
+    si falta, NUNCA se pega a una ficha sin cuenta por coincidir el correo; políticas `wyrd_cliente_<tabla>_leer_propias` las genera Wyrd.
+  - Esquema de ficha: `unique(user_id)` + índice parcial `unique(lower(trim(email))) where user_id is null`; la receta y la función de reserva
+    deben usar `on conflict (lower(trim(email))) where user_id is null do nothing` EXACTO (si no coincide Postgres no encuentra el índice y la
+    reserva falla); la prueba PGlite usa la función REAL de la receta, no una copia. La ficha la identifica la especificación del rol cliente.
+    Proyectos ya creados con `unique(email)` NO cambian solos (migración aparte).
+  - «Vincular» (panel de admin, transacción): aparece con cuenta y ficha sin cuenta del mismo correo; ficha de la cuenta vacía → se borra y la
+    anterior recibe el `user_id`; si ambas tienen datos → mueve todas las llaves a `clientes.id` (leídas del esquema) y borra la sobrante. ANTES
+    el dueño ve qué se junta («La ficha de Ana sin cuenta tiene 3 reservas y 1 pago…») y confirma; queda REGISTRO de qué se movió/borró. Si una
+    llave única choca → se cancela todo y dice «No pude vincular automáticamente porque las dos fichas tienen datos que no se pueden juntar.»
+  - Módulo de cuentas: modalidades solo-admin (registro público desactivado) / con clientes (registro permitido, sin enlace automático hasta que
+    haya verificación de correo). Candado: la señal «guardar datos» (a o b) autoriza el módulo en modalidad SOLO-ADMIN y nada más; con clientes
+    exige señal explícita. Paso de solo-admin a con clientes: la actualización del módulo REACTIVA el registro y queda en el manifiesto.
+  - Registro de formularios en `site.json` (`formularios: [{id, tipo, tabla|funcion, campoCorreo, campoNombre}]`); hoy no se envía ningún correo.
+    Contrato futuro (correos): acuse + aviso con Resend; verificación única; enlace automático al confirmar correo (trigger con huella oficial,
+    sólo si el proyecto exige confirmación; email_confirmed_at vacío→lleno o cuenta creada ya confirmada; nunca en cambio de correo);
+    límite de envío por formulario/IP.
+  - Pruebas PGlite: lead entra sin cuenta, visitante no lee, estado 'nuevo' aunque mande otro; lint de `.select()`; Ana sin cuenta → Roles →
+    ve sus reservas; Ana se registra sola → vacío → «Vincular» → ve todo; atacante con el correo de Ana no ve nada; dos reservas con mismo
+    correo (mayúsculas/espacios) → una ficha; vincular con reservas y pagos hacia cuenta con reserva → todo en una ficha; llave única que choca →
+    transacción cancelada, nada se pierde.
+  **Investigación C (Auth), 2026-10-22:** Wyrd YA llama a `GET/PATCH https://api.supabase.com/v1/projects/<ref>/config/auth` con
+  `SUPABASE_MANAGEMENT_TOKEN` (token de la cuenta de Wyrd, no la llave del proyecto) en `server/authSiteUrl.js` (`configureAuthSiteUrl`,
+  disparado al publicar, `server.js` ~1638). Es el mismo endpoint de Auth → C es viable tal cual. SIN verificar todavía: que el PATCH acepte
+  `disable_signup` en estos proyectos (probar en un proyecto de prueba con lectura posterior); si no, plan alterno de Samuel: registro abierto
+  también en solo-admin, Roles separa «cuentas sin rol», Seguridad lo muestra como aviso INFORMATIVO. El mismo GET da la confirmación de correo
+  (para decidir el enlace automático futuro).
   **Desviación declarada (decidir):** el diseño decía `escribir_propias` en el rol cliente cuando la página escribe; NO se
   deriva, porque choca con la regla vigente (una clienta nunca recibe UPDATE/DELETE: RLS no limita columnas y podría cambiarse
   el `estado` o el precio de su fila; sus acciones son funciones). Las escrituras de las páginas de cliente se REPORTAN
