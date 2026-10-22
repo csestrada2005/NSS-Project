@@ -130,6 +130,13 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   `disable_signup` en estos proyectos (probar en un proyecto de prueba con lectura posterior); si no, plan alterno de Samuel: registro abierto
   también en solo-admin, Roles separa «cuentas sin rol», Seguridad lo muestra como aviso INFORMATIVO. El mismo GET da la confirmación de correo
   (para decidir el enlace automático futuro).
+  **Condiciones de seguridad para tocar la config de Auth (Samuel, 2026-10-22; SIN verificar, revisar al abrir el bloque C):**
+  1. `SUPABASE_MANAGEMENT_TOKEN` es la credencial más poderosa de Wyrd (controla TODOS los proyectos de TODOS los usuarios). Confirmar:
+     (a) sólo vive en el servidor y nunca sale en logs, respuestas ni mensajes de error; (b) cada llamada verifica ANTES que el usuario es
+     dueño del proyecto que se toca (como la pestaña Roles); (c) plan de rotación escrito: dónde se cambia y qué se rompe al cambiarlo.
+  2. Al escribir la config de Auth: PATCH de UN solo campo (registro público o confirmación de correo), nunca la config completa a partir de una
+     copia leída antes (pisaría lo que cambió `authSiteUrl.js`). Dato ya visto: `configureAuthSiteUrl` ya manda un cuerpo parcial
+     (`site_url` + `uri_allow_list`), pero su `uri_allow_list` se lee-modifica-escribe (carrera posible entre dos escritores).
   **Desviación declarada (decidir):** el diseño decía `escribir_propias` en el rol cliente cuando la página escribe; NO se
   deriva, porque choca con la regla vigente (una clienta nunca recibe UPDATE/DELETE: RLS no limita columnas y podría cambiarse
   el `estado` o el precio de su fila; sus acciones son funciones). Las escrituras de las páginas de cliente se REPORTAN
