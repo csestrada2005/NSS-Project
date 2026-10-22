@@ -92,6 +92,9 @@ export function buildOutcomeMessage(result: {
 
 /** True when this per-file verdict stops the batch: anything but 'applied'. */
 export function stopsBatch(outcome: string): boolean;
+/** Candado sincrónico del Aplicar: un solo lote a la vez por proyecto (un doble clic no lo aplica dos veces). */
+export function tryAcquireApply(key: string): boolean;
+export function releaseApply(key: string): void;
 /** Como !stopsBatch, salvo que un archivo de Wyrd (idempotente) que no cambió el esquema NO frena el lote. */
 export function continuesBatch(path: string, result: { outcome?: string; reason?: string | null }): boolean;
 

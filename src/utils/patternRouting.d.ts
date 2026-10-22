@@ -1,4 +1,5 @@
 export const MAX_PATTERN_CHARS_PER_STEP: number;
+export const MAX_PATTERN_CHARS_FOR_MIGRATIONS: number;
 export const PATTERN_PRIORITY: string[];
 export function sortByPriority(ids: string[]): string[];
 /** Los patrones pedidos + los que siempre los acompañan (login → recuperar contraseña). */

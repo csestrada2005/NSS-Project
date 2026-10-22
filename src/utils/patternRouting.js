@@ -9,6 +9,13 @@
 // ---------------------------------------------------------------------------
 
 export const MAX_PATTERN_CHARS_PER_STEP = 7000;
+/**
+ * El paso de la MIGRACIÓN es el más delicado (políticas, funciones públicas, roles) y reúne varias recetas grandes. Con 7000 la
+ * receta de la función de formulario (~4900) nunca cabía junto a roles + formulario y se SALTABA en silencio (Pilates Brisa,
+ * 2026-10-22: "patrones para …create_pilates_brisa.sql → roles-has-role, public-form-safe, client-owned-rows"). Sólo para
+ * migraciones; el resto de los pasos sigue en 7000.
+ */
+export const MAX_PATTERN_CHARS_FOR_MIGRATIONS = 12000;
 
 const MIGRATION = /^supabase\/migrations\//;
 const EDGE = /^supabase\/functions\//;
@@ -132,7 +139,7 @@ export function appliesTo(id, filePath, description = '') {
  * @param {number} [maxChars]
  * @returns {{ text: string, ids: string[] }}
  */
-export function patternsForStep(blocks, filePath, description = '', maxChars = MAX_PATTERN_CHARS_PER_STEP) {
+export function patternsForStep(blocks, filePath, description = '', maxChars = /^supabase\/migrations\//.test(String(filePath ?? '')) ? MAX_PATTERN_CHARS_FOR_MIGRATIONS : MAX_PATTERN_CHARS_PER_STEP) {
   let text = '';
   const ids = [];
   for (const b of blocks ?? []) {

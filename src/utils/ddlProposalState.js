@@ -371,6 +371,27 @@ export function stopsBatch(outcome) {
   return outcome !== OUTCOME_APPLIED;
 }
 
+// ---------------------------------------------------------------------------
+// Candado del "Aplicar" (2026-10-22, Pilates Brisa). El botón sólo se bloqueaba cuando la fase pasaba a 'applying', DESPUÉS de leer
+// los archivos del servidor: en esa ventana (cientos de milisegundos) un segundo clic o un Enter lanzaba un SEGUNDO lote. Cada
+// migración corría dos veces: la segunda "sin cambio" (UNVERIFIED) o con "relation already exists", y el aviso de fallo borraba del
+// proyecto el archivo de una migración que SÍ se había aplicado. El candado es sincrónico y vale para todo el proceso: dos
+// botones, dos clics o dos renders no pueden aplicar el mismo proyecto a la vez.
+// ---------------------------------------------------------------------------
+const APPLYING = new Set();
+
+/** @returns {boolean} true si este llamador se quedó con el candado; false si ya hay un lote aplicándose. */
+export function tryAcquireApply(key) {
+  const k = String(key ?? '');
+  if (k === '' || APPLYING.has(k)) return false;
+  APPLYING.add(k);
+  return true;
+}
+
+export function releaseApply(key) {
+  APPLYING.delete(String(key ?? ''));
+}
+
 const WYRD_SQL_PATH = /(?:^|\/)\d{14}_wyrd_[a-z0-9_]+\.sql$/;
 
 /**

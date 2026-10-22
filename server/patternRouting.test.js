@@ -165,3 +165,24 @@ test('con cualquier patrón de login se añade nebu-password-recovery; sin login
   assert.equal(withRequiredCompanions([...fisio, 'nebu-password-recovery']).filter((id) => id === 'nebu-password-recovery').length, 1);
   assert.ok(!withRequiredCompanions(['framer-motion-hero-entrance', 'nebu-public-form-safe']).includes('nebu-password-recovery'));
 });
+
+// 2026-10-22 (Pilates Brisa, 3.er intento): la receta de la función de formulario NO llegaba al paso de la migración (no cabía bajo 7000
+// y se saltaba en silencio). La selección REAL de ese pedido:
+const PILATES_PICK = [
+  'nebu-roles-has-role', 'nebu-public-form-safe', 'nebu-public-form-function', 'nebu-client-owned-rows', 'supabase-react-auth-context',
+  'nebu-password-recovery', 'saas-protected-dashboard-shell', 'scroll-reveal-interaction', 'rhf-zod-validation', 'react-spa-provider-routing',
+  'react-context-rbac', 'supabase-entity-crm-pattern',
+];
+test('el paso de la migración recibe la receta de la función de formulario (tope propio de 12000); los demás pasos siguen en 7000', () => {
+  const blocks = sortByPriority(PILATES_PICK).map((id) => {
+    const p = real.get(id);
+    const rules = p.rules.map((r, i) => `${i + 1}. ${r}`).join('\n');
+    return { id, text: `=== PATTERN: ${p.id} ===\n${p.triggerDescription}\n${p.codeContext}\nRULES:\n${rules}\n=== END PATTERN ===` };
+  });
+  const mig = patternsForStep(blocks, 'supabase/migrations/20240601000000_create_pilates_brisa.sql', 'clientes y reservas con RLS');
+  assert.ok(mig.ids.includes('nebu-public-form-function'), mig.ids.join(','));
+  assert.deepEqual(mig.ids.slice(0, 2), ['nebu-roles-has-role', 'nebu-public-form-safe']);
+  assert.ok(mig.text.length <= 12000, String(mig.text.length));
+  const page = patternsForStep(blocks, 'src/components/sections/ReservaFormSection.tsx', 'formulario de reservas');
+  assert.ok(page.text.length <= 7000, String(page.text.length));
+});

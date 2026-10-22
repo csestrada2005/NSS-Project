@@ -17,7 +17,7 @@ const PAIRS = [
   ['servicios', 'services'], ['clases', 'classes'], ['productos', 'products'], ['galeria', 'gallery'],
   ['equipo', 'team'], ['precios', 'pricing'], ['tarifas', 'rates'], ['preguntas-frecuentes', 'faq'],
   ['horarios', 'schedule'], ['ubicacion', 'location'], ['resenas', 'reviews'], ['testimonios', 'testimonials'],
-  ['reservas', 'booking'], ['citas', 'appointments'], ['cursos', 'courses'], ['habitaciones', 'rooms'],
+  ['reservas', 'booking'], ['reservar', 'book'], ['citas', 'appointments'], ['cursos', 'courses'], ['habitaciones', 'rooms'],
   ['tienda', 'shop'], ['carrito', 'cart'], ['noticias', 'news'], ['eventos', 'events'], ['menu', 'menu'],
   ['terminos', 'terms'], ['privacidad', 'privacy'], ['historia', 'story'], ['proyectos', 'projects'],
   ['portafolio', 'portfolio'], ['especialidades', 'specialties'], ['planes', 'plans'], ['membresias', 'memberships'],

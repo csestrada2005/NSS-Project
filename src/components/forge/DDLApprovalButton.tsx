@@ -56,6 +56,8 @@ import {
   OUTCOME_APPLIED,
   OUTCOME_UNVERIFIED,
   continuesBatch,
+  tryAcquireApply,
+  releaseApply,
   SKIPPED,
   SUPERSEDED,
   DISMISSED,
@@ -257,7 +259,17 @@ export function DDLApprovalButton({
     setPhase('confirming');
   };
 
+  // Un solo lote a la vez por proyecto: el candado se toma ANTES de cualquier await (ver tryAcquireApply).
   const handleConfirm = async () => {
+    if (!projectId || !pending || !tryAcquireApply(projectId)) return;
+    try {
+      await runConfirm();
+    } finally {
+      releaseApply(projectId);
+    }
+  };
+
+  const runConfirm = async () => {
     if (!projectId || !pending) return;
 
     // Segunda re-verificación, ya con el modal abierto: leer el SQL y

@@ -696,3 +696,32 @@ test('continuesBatch: igual que !stopsBatch, salvo Wyrd + no_schema_change (el S
   assert.equal(continuesBatch(wyrd, { outcome: 'skipped', reason: 'no_db' }), false);
   assert.equal(continuesBatch('supabase/migrations/20261021_wyrd_mia.sql', noChange), false, 'sello incompleto: no es un archivo de Wyrd');
 });
+
+// 2026-10-22 (Pilates Brisa, 3.er intento): un doble clic en "Confirmar" lanzaba el lote DOS veces (cada migración corría dos veces).
+import { tryAcquireApply, releaseApply } from '../src/utils/ddlProposalState.js';
+test('candado del Aplicar: un solo lote a la vez por proyecto; se libera siempre; proyectos distintos no se estorban', async () => {
+  assert.equal(tryAcquireApply('p1'), true);
+  assert.equal(tryAcquireApply('p1'), false, 'el segundo clic no entra');
+  assert.equal(tryAcquireApply('p2'), true, 'otro proyecto sí');
+  releaseApply('p1');
+  assert.equal(tryAcquireApply('p1'), true, 'liberado, vuelve a poder');
+  releaseApply('p1'); releaseApply('p2');
+  assert.equal(tryAcquireApply(''), false, 'sin clave no hay candado que tomar');
+  assert.equal(tryAcquireApply(undefined), false);
+
+  // La forma que usa el botón: dos "clics" casi simultáneos con un await en medio -> el lote corre UNA vez
+  let batches = 0;
+  const click = async () => {
+    if (!tryAcquireApply('proyecto')) return;
+    try { await new Promise((r) => setTimeout(r, 20)); batches += 1; } finally { releaseApply('proyecto'); }
+  };
+  await Promise.all([click(), click(), click()]);
+  assert.equal(batches, 1);
+  await click();
+  assert.equal(batches, 2, 'después de terminar, un clic nuevo sí aplica');
+  // aunque el lote falle, el candado se libera
+  const failing = async () => { if (!tryAcquireApply('x')) return; try { throw new Error('boom'); } finally { releaseApply('x'); } };
+  await failing().catch(() => {});
+  assert.equal(tryAcquireApply('x'), true);
+  releaseApply('x');
+});

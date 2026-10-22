@@ -71,6 +71,19 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   pero el runner dijo no haber tocado la v2: **causa NO determinada** (hipótesis: una ejecución doble). Mitigación hecha: un archivo
   `_wyrd_*` idempotente que no cambia el esquema ya NO frena el lote (`continuesBatch`; el SQL de la IA sigue fail-closed) y el runner
   deja en consola `[MigrationRunner] sin cambio en …: columnas antes/después y tablas antes`. **Si vuelve, mirar ESA línea.**
+  **4.º intento del check (2026-10-22, proyecto NUEVO) — todo se aplicó, y dos hallazgos:** (1) **cada migración corrió DOS veces**
+  (log: «sin cambio en …wyrd_accounts.sql: columnas antes=3», y la de la IA, la 2.ª vez: «relation "clientes" already exists»): al
+  pulsar «Confirmar», el botón sólo se bloqueaba al pasar a `applying`, DESPUÉS de leer los archivos del servidor; un segundo clic /
+  Enter en esa ventana lanzaba un 2.º lote, y el aviso de fallo de la 2.ª pasada BORRÓ del proyecto el archivo de una migración que
+  sí estaba aplicada. Explica también el «sin cambio» y el `has_role` ×2 de los intentos anteriores. Arreglo: candado sincrónico
+  por proyecto (`tryAcquireApply`/`releaseApply`). **Ojo con ese proyecto:** su migración de la IA ya no está en los archivos
+  (recuperable del historial de versiones) aunque la base la tiene. (2) la receta `nebu-public-form-function` NO llegó al paso de la
+  migración (log: «patrones para …create_pilates_brisa.sql → roles-has-role, public-form-safe, client-owned-rows»): no cabía bajo
+  7000 y se saltaba en silencio. Arreglo: los pasos de migración tienen su propio tope (`MAX_PATTERN_CHARS_FOR_MIGRATIONS` = 12000;
+  cuesta unos ~1.2k tokens más sólo en ese paso); el resto sigue en 7000.
+  **Otros datos del log (sin tocar):** 38 hallazgos visuales (contraste 2.66:1 en el menú/pie/«Saber más», 3 textos encimados en
+  celular) y la reparación visual «no mejoró (3 → 3)»; total 626 s (implementar 391 s, guardar 154 s); `/reservar` sin equivalencia
+  en la tabla de idiomas (agregada `reservar↔book`).
   **Desviación declarada (decidir):** el diseño decía `escribir_propias` en el rol cliente cuando la página escribe; NO se
   deriva, porque choca con la regla vigente (una clienta nunca recibe UPDATE/DELETE: RLS no limita columnas y podría cambiarse
   el `estado` o el precio de su fila; sus acciones son funciones). Las escrituras de las páginas de cliente se REPORTAN
