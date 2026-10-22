@@ -16,6 +16,29 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 1. AHORA
 
+- **CIERRE DE LOS CHECKS DE A-D (2026-10-23).** Qué se midió y qué quedó. Evidencia: consola de Wyrd/Render de Samuel, `scripts/infraProbe.mjs` en Render, zips `pilates` y `galer-a`.
+  **Hallazgo raíz (no era de A-D, pero lo tapaba todo):** el candado de infraestructura rechazaba pedidos reales porque el clasificador juntaba frases de lugares
+  distintos con una «y» (motivo `not-in-request` en los 14 rechazos). Con el prompt de Pilates: 3/10 sin nada permitido (= «no la pediste», sin base ni cuentas), 4/10 en modo
+  solo-admin equivocado, 3/10 bien. **Arreglo (`9190cb0`, `d12a5d3`):** citas por FRAGMENTOS (`infra[].fragments`), cada uno validado sin IA (literal, 2+ palabras, sin
+  «no/sin/ni» cerca), señal por FRASE (`DATA_SIGNALS`, `AUTH_SIGNALS`, `CLIENT_SIGNALS` en `src/utils/infraLock.js`), la modalidad «clientes» sólo con su propia señal,
+  reintento del clasificador si todo se rechaza, pregunta honesta (`infraAsk`) y marca `[INFRA_CITE:accepted|rejected|asked:motivo]` en `forge_intent_log`. Medido en Render
+  (10 corridas): Pilates 10/10 `clientes`, variante explícita 10/10 `clientes`, fotografía 10/10 `admin`, control y paneles solares 10/10 nada, «no necesito cuentas» 10/10 `admin`.
+  **A (fotografía) ✓:** `INFRA_CITE:accepted`, módulo `accounts`, `"mode": "admin"`, tabla con `estado default 'nuevo'`, Aplicar sin error, `site.json` con `formularios`
+  (`lead`, `contact_messages`, `email`, `name`), Render: `registro público apagado (confirmado)` (el límite (1) de arriba queda VERIFICADO contra Supabase real).
+  **B (Pilates) ✓ con límites:** ficha por correo y `user_id` ✓ (migración con índice parcial y `registrar_reserva` con rama `auth.uid()`), dos reservas del mismo correo = UNA
+  ficha ✓, crear la cuenta de Ana enlazó la ficha y su panel muestra las 2 reservas ✓. El texto del panel vacío SÍ lo puso la IA («Tus reservas anteriores aparecerán cuando el
+  negocio vincule tu cuenta»). **Sin medir en vivo:** «Vincular» (sólo PGlite), Eva. **Decisión de Samuel:** el flujo de Eva/«Vincular» se va a QUITAR con el trabajo de correo (era
+  para algo que no va a pasar). **C (subir de admin a clientes) y D (proyecto viejo): NO se probaron** (Samuel: D no importa; C queda por medir la próxima vez que se toque).
+  **Hallazgos abiertos (fuera de A-D):** (1) **El 404 del hosting en rutas directas (`/login`, `/admin`) SIGUE:** `scripts/vercelInspect.mjs` en el despliegue
+  `nebu-13ba8525…` (creado 18:10Z) dice `vercel.json en el despliegue: NO` (el listado de archivos de la API sólo mostró `src`: puede ser incompleto) y `projectSettings.framework = "vite"`
+  aunque `server.js` manda `framework: null`. `withSpaFallback` (`2584436`) está en el código; falta saber si Render ya tenía ese commit al publicar (`/api/health` da el commit)
+  o si Vercel ignora el `vercel.json`. Plan B si persiste: `public/404.html` que reenvía a `/?__p=ruta` y `index.html` que la restaura. (2) **Solo-admin no construye dónde leer los
+  mensajes** (no existe `/admin`, y por eso tampoco el «Acceso» del pie): decisión de Samuel = B (avisarlo en el chat) ahora y la solución de fondo con el bloque de correo.
+  (3) La lista de opciones vacía (`clases` sin filas) se trata como error y deshabilita el formulario de reserva, y la IA no siembra filas: el sitio nuevo no deja reservar
+  hasta que alguien crea una clase (y el panel necesita login). Mejorar la receta: lista vacía ≠ error, mensaje claro. (4) `site.json` → `formularios[].campoCorreo/campoNombre`
+  quedan `null` para los formularios de TIPO función (`reserva`): rellenarlos desde `p_email`/`p_nombre` al hacer el correo. (5) El marco del panel (`PanelLayout`), el login único
+  por rol y el «Acceso» del pie (`2584436`) no se han podido ver en vivo todavía (el 404 del hosting y la falta de `/admin` lo impidieron).
+
 - **DISEÑO «Formularios, cuentas y preparación para correos» — A, B, C y D HECHOS EN CÓDIGO (2026-10-22), ESPERA UN SOLO CHECK.**
   Por tiempo, Samuel pidió los 4 bloques de golpe (sin check por bloque); cada bloque quedó con sus pruebas automáticas.
   Peras y manzanas: (A) un formulario de contacto guarda "leads" que sólo el dueño ve, nacen como «nuevo» y el sitio ya no pide
