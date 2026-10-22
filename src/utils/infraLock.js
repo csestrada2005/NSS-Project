@@ -124,6 +124,61 @@ function whatsappOnly(kind, quote) {
   return !INFRA_CUES[kind].test(rest);
 }
 
+// ---------------------------------------------------------------------------
+// Citas por FRAGMENTOS (2026-10-22). El clasificador juntaba frases de lugares distintos con una «y» y el candado
+// rechazaba hasta el 40 % de los pedidos reales (Render, 10 corridas). Ahora devuelve una lista de fragmentos y cada uno se
+// valida solo, sin IA: literal en el texto, 2+ palabras, sin negación cerca. La señal se busca por FRASE, nunca por una
+// palabra ambigua («panel», «cuenta»: «paneles solares», «cuenta con 20 años»).
+// ---------------------------------------------------------------------------
+
+/** Frases que piden guardar datos. */
+const DATA_SIGNALS = /formularios?\b|\bforms?\b|reservas?\b|reservar|reservacion|cotizacion|cotizar|lista de espera|registro de |agendar|agenda de|citas?\b|base de datos|database|guard(e|a|ar|an|en)\b|pedidos?\b|ordenes?\b|inventario|stock|suscri|newsletter|lista de (clientes|correos|contactos|precios)|comentarios?\b|resenas?\b|opiniones|seguimiento|historial|crm\b|\bbookings?\b|appointments?|\bsave\b|\bsubmit|panel de (administracion|admin|control)|dashboard/;
+/** Frases que piden cuentas o panel (en solo-admin basta para el dueño). */
+const AUTH_SIGNALS = /panel de (administracion|admin|control|gestion)|panel administrativo|inici(ar|a|e|an|en)\w* sesion|crear (una |sus )?cuentas?|\blogin\b|log ?in\b|sign ?(in|up)|registrarse|registro de (usuarios|clientes|clientas)|contrasena|password|administrador/;
+/** Frases que piden cuentas de CLIENTES (la modalidad «clientes» sólo sale de aquí). */
+export const CLIENT_SIGNALS = /area de (clientes|clientas|usuarios)|panel (de|para) (clientes|clientas)|portal (de|del|para) (clientes|cliente|clientas)|\b(su|sus) cuentas?\b|\btengan? (su |una )?cuenta|cuentas? (propia|de (cliente|clienta|usuario)s?)|cuentas de (clientes|clientas|usuarios)|client (area|portal|account)|customer (account|portal)|own account/;
+/** Fragmentos de UNA palabra que se aceptan solos (sin ambigüedad). */
+const SINGLE_OK = /^(login|stripe|checkout|formulario|reservas|paypal|oxxo)$/;
+
+const FRAGMENT_SIGNALS = { data: DATA_SIGNALS, auth: new RegExp(`${AUTH_SIGNALS.source}|${CLIENT_SIGNALS.source}`) };
+
+/** Los fragmentos de una cita: `fragments` (esquema nuevo) o la `quote` de siempre como uno solo. */
+export function fragmentsOf(claim) {
+  const list = Array.isArray(claim?.fragments) ? claim.fragments : claim?.quote != null ? [claim.quote] : [];
+  return list.map((f) => String(f ?? '').trim()).filter(Boolean).slice(0, 8);
+}
+
+const wordsOf = (s) => norm(s).split(/[^a-z0-9ñ]+/).filter(Boolean);
+
+/** ¿Alguna aparición del fragmento en el texto NO viene precedida por «no», «sin» o «ni» (2–3 palabras antes)? «no solo» no niega. */
+function notNegated(fragment, text) {
+  const t = wordsOf(text);
+  const f = wordsOf(fragment);
+  if (f.length === 0) return false;
+  for (let i = 0; i + f.length <= t.length; i++) {
+    if (!f.every((w, j) => t[i + j] === w)) continue;
+    const start = Math.max(0, i - 3);
+    const negated = t.slice(start, i).some((w, k) => /^(no|sin|ni)$/.test(w) && t[start + k + 1] !== 'solo');
+    if (!negated) return true;
+  }
+  return false;
+}
+
+/** Un fragmento vale si es literal, no es demasiado corto y no está negado. Sin IA. */
+export function fragmentVerdict(fragment, request) {
+  if (!quotedIn(fragment, request)) return { ok: false, reason: 'not-in-request' };
+  const words = wordsOf(fragment);
+  if (words.length < 2 && !SINGLE_OK.test(words[0] ?? '')) return { ok: false, reason: 'too-short' };
+  if (!notNegated(fragment, request)) return { ok: false, reason: 'negated' };
+  return { ok: true };
+}
+
+/** ¿Algún fragmento válido trae una frase-señal de su tipo? (datos y cuentas: por frase; el resto, la lista de siempre.) */
+function hasSignal(kind, validFragments) {
+  const re = FRAGMENT_SIGNALS[kind] ?? INFRA_CUES[kind];
+  return validFragments.some((f) => re.test(norm(f)));
+}
+
 /**
  * Qué infraestructura queda permitida.
  * @param {{ claims?: {kind:string, quote:string}[], request: string, files?: Map<string,string> }} input
@@ -134,29 +189,44 @@ export function allowedInfra({ claims, request, files }) {
   const allowed = new Set(existing);
   const quoted = [];
   const rejected = [];
+  const discarded = []; // fragmentos que no valieron, uno por uno (registro INFRA_CITE)
   for (const c of Array.isArray(claims) ? claims : []) {
     if (!c || !INFRA_KINDS.includes(c.kind)) continue;
-    if (!quotedIn(c.quote, request)) {
-      rejected.push({ kind: c.kind, quote: String(c.quote ?? ''), reason: 'not-in-request' });
-    } else if (!INFRA_CUES[c.kind].test(norm(c.quote))) {
-      rejected.push({ kind: c.kind, quote: String(c.quote), reason: 'no-cue' });
-    } else if (whatsappOnly(c.kind, c.quote)) {
-      rejected.push({ kind: c.kind, quote: String(c.quote), reason: 'whatsapp' });
+    const fragments = fragmentsOf(c);
+    const valid = [];
+    let firstReason = 'not-in-request';
+    for (const f of fragments) {
+      const v = fragmentVerdict(f, request);
+      if (v.ok) valid.push(f);
+      else {
+        if (valid.length === 0) firstReason = v.reason;
+        discarded.push({ kind: c.kind, fragment: f, reason: v.reason });
+      }
+    }
+    const joined = valid.join(' … ');
+    if (valid.length === 0) {
+      rejected.push({ kind: c.kind, quote: fragments.join(' … '), reason: firstReason });
+    } else if (!hasSignal(c.kind, valid)) {
+      rejected.push({ kind: c.kind, quote: joined, reason: 'no-cue' });
+      discarded.push({ kind: c.kind, fragment: joined, reason: 'no-cue' });
+    } else if (whatsappOnly(c.kind, joined)) {
+      rejected.push({ kind: c.kind, quote: joined, reason: 'whatsapp' });
     } else {
       allowed.add(c.kind);
-      quoted.push({ kind: c.kind, quote: String(c.quote) });
+      quoted.push({ kind: c.kind, quote: joined });
     }
   }
-  // Modalidad del módulo de cuentas. Sin bajar nunca de «clientes» a «solo-admin».
+  // Modalidad del módulo de cuentas. Sin bajar nunca de «clientes» a «solo-admin», y NUNCA se sube a «clientes»
+  // sin su propia señal verificada (área de clientes, "tenga su cuenta"…): un panel o un login no la dan.
   const installedMode = readModuleManifest(files, MODULE_MANIFEST_PATH)?.modules?.accounts?.mode;
-  const explicitAuth = quoted.some((c) => c.kind === 'auth');
+  const clientsSignal = quoted.some((c) => CLIENT_SIGNALS.test(norm(c.quote)));
   let accountsMode = null;
-  if (explicitAuth) accountsMode = 'clientes';
+  if (clientsSignal) accountsMode = 'clientes';
   else if (installedMode) accountsMode = installedMode;
-  else if (allowed.has('auth')) accountsMode = 'clientes';
-  else if (quoted.some((c) => c.kind === 'data')) accountsMode = 'admin';
+  else if (existing.has('auth')) accountsMode = 'clientes'; // proyecto viejo, sin manifiesto
+  else if (quoted.some((c) => c.kind === 'auth' || c.kind === 'data')) accountsMode = 'admin';
   if (accountsMode === 'admin') { allowed.add('auth'); allowed.add(ADMIN_ONLY); }
-  return { allowed, quoted, rejected, existing, accountsMode };
+  return { allowed, quoted, rejected, existing, accountsMode, discarded };
 }
 
 /** Recetas sin su infraestructura permitida fuera; las de interfaz pasan siempre. */
@@ -226,4 +296,38 @@ export function dropPoliciesWithUndefinedRoleFns(sql, allSql) {
     return '';
   });
   return { sql: out, removed };
+}
+
+/**
+ * Pregunta honesta cuando una cita no se pudo confirmar (2026-10-22). Nunca «no la pediste»: se dice qué no se pudo
+ * confirmar. El botón manda un texto que TRAE su propia señal (el candado lo verifica igual que cualquier mensaje).
+ * Una sola pregunta abierta: cuentas de clientes primero, después guardar datos.
+ */
+export function infraAsk(rejected, allowed, lang) {
+  // Lo que el usuario negó («no necesito cuentas») o es por WhatsApp no se pregunta: ya contestó.
+  const kinds = new Set((rejected ?? []).filter((r) => r.reason !== 'negated' && r.reason !== 'whatsapp').map((r) => r.kind));
+  const es = lang !== 'en';
+  if (kinds.has('auth')) {
+    return es
+      ? { text: 'No pude confirmar en tu pedido que quieras cuentas de clientes. ¿Las agrego?',
+          action: 'Sí, agrega las cuentas de clientes: que cada cliente tenga su cuenta y un área de clientes', label: 'Sí, agregar cuentas de clientes' }
+      : { text: "I couldn't confirm in your request that you want client accounts. Should I add them?",
+          action: 'Yes, add client accounts: each client has their own account and a client area', label: 'Yes, add client accounts' };
+  }
+  if (kinds.has('data') && !allowed?.has('data')) {
+    return es
+      ? { text: 'No pude confirmar en tu pedido que quieras guardar información en una base de datos. ¿La creo?',
+          action: 'Sí, crea la base de datos para guardar la información de este cambio', label: 'Sí, crear la base de datos' }
+      : { text: "I couldn't confirm in your request that you want to save information in a database. Should I create it?",
+          action: 'Yes, create the database to save the information of this change', label: 'Yes, create the database' };
+  }
+  return null;
+}
+
+/** Marca para forge_intent_log: [INFRA_CITE:accepted|rejected|asked] + motivo de cada fragmento descartado. */
+export function infraCiteMark(verdict, asked) {
+  if (!verdict || (verdict.quoted.length === 0 && verdict.rejected.length === 0 && (verdict.discarded ?? []).length === 0)) return '';
+  const state = asked ? 'asked' : verdict.rejected.length > 0 || (verdict.discarded ?? []).length > 0 ? 'rejected' : 'accepted';
+  const why = [...new Set([...(verdict.discarded ?? []), ...verdict.rejected].map((d) => `${d.kind}=${d.reason}`))].join(',');
+  return `[INFRA_CITE:${state}${why ? `:${why}` : ''}]`.slice(0, 160);
 }

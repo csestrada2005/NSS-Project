@@ -253,7 +253,7 @@ describe('G-4 — [DDL_PROPOSED:] en forge_intent_log ya no depende de intent.ty
       expect(expectedMark).not.toBe('');
 
       expect(intentLogBody).not.toBeNull();
-      expect(String(intentLogBody!.user_prompt)).toBe(`Agrega la tabla de pedidos${expectedMark}`);
+      expect(String(intentLogBody!.user_prompt)).toBe(`Agrega la tabla de pedidos${expectedMark}[INFRA_CITE:accepted]`); // 2026-10-22: el candado deja su marca
     },
     15000
   );

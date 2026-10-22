@@ -54,7 +54,7 @@ export interface Intent {
    * usuario PIDE, la frase exacta de su mensaje que lo pide. utils/infraLock.js
    * verifica que la cita esté tal cual; sin cita válida no se construye.
    */
-  infraClaims?: { kind: string; quote: string }[];
+  infraClaims?: { kind: string; quote: string; fragments?: string[] }[];
   /** Infraestructura útil que el usuario NO pidió: se ofrece al final, nunca se construye sola. */
   infraSuggestion?: { kind: string; feature: string } | null;
   /**
@@ -89,12 +89,18 @@ const DEFAULT_INTENT: Intent = {
 };
 
 /** `infra` del clasificador, con forma válida (el candado verifica las citas después). */
-function readInfraClaims(raw: unknown): { kind: string; quote: string }[] {
+function readInfraClaims(raw: unknown): { kind: string; quote: string; fragments: string[] }[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((c): c is { kind: string; quote: string } =>
-      !!c && typeof c === 'object' && typeof (c as { kind?: unknown }).kind === 'string' && typeof (c as { quote?: unknown }).quote === 'string')
-    .map((c) => ({ kind: c.kind, quote: c.quote.slice(0, 200) }));
+  const out: { kind: string; quote: string; fragments: string[] }[] = [];
+  for (const c of raw as { kind?: unknown; quote?: unknown; fragments?: unknown }[]) {
+    if (!c || typeof c !== 'object' || typeof c.kind !== 'string') continue;
+    // 2026-10-22: `fragments` (esquema nuevo); la `quote` de siempre vale como un solo fragmento.
+    const fragments = Array.isArray(c.fragments)
+      ? c.fragments.filter((f): f is string => typeof f === 'string').map((f) => f.slice(0, 200)).slice(0, 8)
+      : typeof c.quote === 'string' ? [c.quote.slice(0, 200)] : [];
+    if (fragments.length > 0) out.push({ kind: c.kind, quote: fragments.join(' … '), fragments });
+  }
+  return out;
 }
 
 function readContentClaims(raw: unknown): { kind: string; quote: string }[] {
@@ -191,7 +197,7 @@ AVAILABLE ARCHITECTURE PATTERNS: ${PATTERN_SUMMARY}
 Additionally output these two fields in your JSON response:
 * requiredPatternIds: string[] — select EVERY pattern ID from the list above whose code this request will need (up to 8; each build step receives only the ones for its own file). If none apply, return an empty array. Only use IDs exactly as listed above. Do not invent IDs.
 * domain: one of 'auth' | 'payments' | 'realtime' | 'forms' | 'data' | 'ui' | 'general'
-* infra: array of { "kind": "data" | "auth" | "payments" | "files" | "ai" | "email", "quote": string } — ONLY infrastructure the USER PROMPT ASKS FOR: data = forms or bookings that must be saved, online orders, a database; auth = login, user accounts, an admin or client panel; payments = online payments, cart, checkout; files = users uploading or downloading documents; ai = an AI feature (chatbot, generated text); email = the site sending emails. "quote" is the EXACT words copied from the USER PROMPT that ask for it (3+ words when possible), never paraphrased. Words used in another sense are NOT a request: "paneles solares", "cuenta con 20 años", "registro sanitario", "asistente dental", "roles de canela", "aceptamos tarjeta" (a fact about the shop, not online payments). If the prompt asks for none, return [].
+* infra: array of { "kind": "data" | "auth" | "payments" | "files" | "ai" | "email", "fragments": string[] } — ONLY infrastructure the USER PROMPT ASKS FOR: data = forms or bookings that must be saved, online orders, a database; auth = login, user accounts, an admin or client panel; payments = online payments, cart, checkout; files = users uploading or downloading documents; ai = an AI feature (chatbot, generated text); email = the site sending emails. "fragments" is a LIST of pieces of the USER PROMPT that ask for it. Each fragment is copied EXACTLY and contiguous from the USER PROMPT (2+ words), never paraphrased and never joined with words of your own. If the request is spread over two places of the prompt, give two fragments; NEVER glue them into one string with "y"/"and". Words used in another sense are NOT a request: "paneles solares", "cuenta con 20 años", "registro sanitario", "asistente dental", "roles de canela", "aceptamos tarjeta" (a fact about the shop, not online payments). If the prompt asks for none, return [].
 * suggest: { "kind": same kinds, "feature": string } or null — ONE piece of infrastructure the user did NOT ask for but that this business would clearly benefit from (bookings for a restaurant or clinic, online orders for a bakery). "feature" is 2-6 words in ${replyLanguage} naming what the visitors could do online (e.g. "reservar mesa en línea"). null when nothing clearly fits or it was already asked for.
 * facts: object or null — contact data of THE USER'S OWN BUSINESS that the USER PROMPT gives, each value copied EXACTLY as written: { "phone"?, "whatsapp"?, "email"?, "street"?, "city"?, "country"?, "hours"?: [{ "days", "open", "close" }], "social"?: { "instagram"?, "facebook"?, "tiktok"?, "x"?, "linkedin"?, "youtube"? } }. Only keys the prompt states; never guess or complete a value. "whatsapp" only when the prompt says WhatsApp. A correction ("no, es 222 765 4321") refers to the field the RECENT CHAT HISTORY just saved. Numbers that belong to someone else (a supplier, a friend, an example) are NOT the business's: leave them out. Delivery cost the business defines goes in "shipping": { "cost"?, "free_from"?, "confirm"?: true } — also in the very first request ("el envío cuesta $40" → cost "$40"; "envío gratis desde $300" → free_from "$300"; "envío gratis" → cost 0; "el envío se confirma por WhatsApp" → confirm true). When the prompt says the WhatsApp is the same number as the phone without writing it ("también es mi WhatsApp", "my WhatsApp is the same"), output "whatsapp": { "same_as": "phone" } (or "phone": { "same_as": "whatsapp" } the other way round). null when the prompt gives none.
 * products: array — changes to THE BUSINESS'S OWN product list (its catalog/menu) that the USER PROMPT asks for, every value copied EXACTLY as written: { "op": "add", "name", "price"?, "category"?, "description"?, "variants"? } (ONE PER PRODUCT the prompt names as something the business sells, also in the very first request: "vendemos conchas y pan de masa madre" → two adds, "Conchas" and "Pan de masa madre"; "mis panes son concha, hogaza y pan de campo" → three); { "op": "edit", "match", "name"?, "price"?, "category"?, "description"? } ("cambia el precio de la concha a $15", "la hogaza ahora se llama hogaza de centeno", "la concha va en pan dulce" → category); sizes or flavors of ONE product go in "variants": [{ "name", "price"? }] on add/edit, also in the very first request — they are NOT separate products ("vendemos conchas de vainilla y chocolate" → ONE add "Conchas" with variants [{"name":"Vainilla"},{"name":"Chocolate"}]; "la concha tiene sabor vainilla y chocolate" → edit match "concha" variants [{"name":"Vainilla"},{"name":"Chocolate"}]; "la hogaza grande cuesta $80" → variants [{"name":"Grande","price":"$80"}]); removing one: "remove_variants": ["Chocolate"]; { "op": "remove", "match" }; { "op": "move", "match", "to": "first" | "last" | position number }; { "op": "photo", "match" } (the attached image is that product's photo); { "op": "describe", "match"? } (the user asks you to WRITE descriptions; no "match" = all products). "match" is the product name as the prompt says it. Never add a field the prompt does not state; never invent products. Asking to build or redesign a products section is NOT a product change. [] when none.

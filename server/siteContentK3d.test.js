@@ -159,5 +159,6 @@ test('candado: "Vendemos pan de caja y conchas" no pide base de datos', () => {
     claims: [{ kind: 'data', quote: 'formulario de contacto que guarde los mensajes' }, { kind: 'auth', quote: 'panel para ver las citas' }],
     request: 'Quiero un formulario de contacto que guarde los mensajes y un panel para ver las citas.',
   });
-  assert.deepEqual([...real.allowed].sort(), ['auth', 'data']);
+  // «panel para ver las citas» es el panel del dueño: modalidad solo-admin (2026-10-22), sin cuentas de clientes.
+  assert.deepEqual([...real.allowed].sort(), ['auth', 'auth:admin-only', 'data']);
 });

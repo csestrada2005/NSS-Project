@@ -68,7 +68,7 @@ import {
   openDrafts, catalogNamedByUser, catalogNames, truncateCatalog, DRAFT_CATALOG_MAX,
 } from '../utils/siteContent.js';
 import { savedFactsReply, copyMissingReply, formatShipping } from '../utils/siteFactsText';
-import { allowedInfra, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
+import { allowedInfra, infraAsk, infraCiteMark, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
 import { planNeedsDatabase } from '../utils/planDatabase.js';
 import {
@@ -2307,11 +2307,24 @@ export class AIOrchestrator {
     // CANDADO DE INFRAESTRUCTURA (2026-10-16): base, cuentas, pagos, archivos,
     // IA y correo sólo con una cita literal del pedido o si el proyecto ya los
     // tiene. Sin eso, ni recetas de infraestructura ni lógica de servidor.
-    const infraVerdict = allowedInfra({ claims: intent.infraClaims, request: input, files });
+    let infraVerdict = allowedInfra({ claims: intent.infraClaims, request: input, files });
+    // 2026-10-22: si TODAS las citas se rechazaron, un reintento del clasificador (antes: "no la pediste" a la primera).
+    if (memory && infraVerdict.rejected.length > 0 && infraVerdict.quoted.length === 0 && !signal?.aborted) {
+      console.warn('[Infra] todas las citas se rechazaron: un reintento del clasificador');
+      const retry = await IntentClassifier.classify(input, memory, chatHistory, signal, this.replyLanguage(), planModeEnabled);
+      const again = allowedInfra({ claims: retry.infraClaims, request: input, files });
+      if (again.quoted.length > 0 || again.rejected.length < infraVerdict.rejected.length) {
+        intent = { ...intent, infraClaims: retry.infraClaims };
+        infraVerdict = again;
+      }
+    }
+    const infraAsked = infraAsk(infraVerdict.rejected, infraVerdict.allowed, getForgeLang());
+    const infraCite = infraCiteMark(infraVerdict, !!infraAsked);
+    if (infraCite) console.log('[Infra] ' + infraCite);
     if (infraVerdict.quoted.length > 0 || infraVerdict.rejected.length > 0) {
       console.log('[Infra] pedido: ' + (infraVerdict.quoted.map((c) => `${c.kind} ("${c.quote}")`).join(', ') || '—') +
         (infraVerdict.rejected.length ? ' · no cuenta: ' + infraVerdict.rejected.map((c) =>
-          `${c.kind} ("${c.quote}", ${c.reason === 'no-cue' ? 'la frase no pide eso' : c.reason === 'whatsapp' ? 'es por WhatsApp: sin base ni cobro' : 'no está en el pedido'})`).join(', ') : ''));
+          `${c.kind} ("${c.quote}", ${c.reason === 'no-cue' ? 'la frase no pide eso' : c.reason === 'too-short' ? 'muy corta' : c.reason === 'negated' ? 'está negada' : c.reason === 'whatsapp' ? 'es por WhatsApp: sin base ni cobro' : 'no está en el pedido'})`).join(', ') : ''));
     }
     if (intent.needs_server && infraVerdict.allowed.size === 0) {
       console.warn(`[Infra] lógica de servidor sin pedirla ("${intent.server_reason}"): no se planea`);
@@ -4131,7 +4144,7 @@ export class AIOrchestrator {
           // [CLARIFY_ASKED], sufijo en el prompt, sin tocar columnas ni enums.
           prompt: (hasPartial ? `${input} [PARTIAL:${partialOrders.join(',')}]` : input) +
             targetsMark + rejectedDeleteMark + restoredMark + danglingMark + ddlProposedMark + funcGuardMark + statusPinMark +
-            ddlMisplacedMark + planUnreadableMark + infraUnrequestedMark + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
+            ddlMisplacedMark + planUnreadableMark + infraUnrequestedMark + infraCite + planRepairedMark + truncatedMark + missingBuiltMark + orphanCreatedMark +
             functionDeployFailedMark + rlsPolicyBlockedMark + rlsEnabledMark + rlsUnreadableMark +
             clientSecretMark + clientRoleWriteMark + typeCheckMark + contractMark,
           intentType: intent.type,
@@ -4250,7 +4263,7 @@ export class AIOrchestrator {
         ].filter(Boolean).join('\n\n') || undefined),
         typeErrors: verifyResult.typeErrors ?? [],
         typeCheck: verifyResult.typeCheck,
-        offer: infraOffer({ holdDatabase, lang: getForgeLang() }),
+        offer: infraAsked ?? infraOffer({ holdDatabase, lang: getForgeLang() }),
       };
     } else {
       // ----------------------------------------------------------------
@@ -4282,7 +4295,7 @@ export class AIOrchestrator {
           // falla el verify sería invisible — y son justamente los planes
           // recortados los que más probablemente fallan.
           prompt: input + targetsMark + rejectedDeleteMark + restoredMark + danglingMark +
-            planUnreadableMark + infraUnrequestedMark + planRepairedMark + truncatedMark + missingBuiltMark,
+            planUnreadableMark + infraUnrequestedMark + infraCite + planRepairedMark + truncatedMark + missingBuiltMark,
           intentType: intent.type,
           intentRisk: intent.risk,
           planSteps: steps,
