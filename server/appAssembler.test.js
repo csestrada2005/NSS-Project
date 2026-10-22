@@ -217,3 +217,41 @@ test('barra de páginas: en un proyecto de Wyrd usa las rutas reales; en uno vie
   const legacy = base({ 'src/pages/SobreNosotros.tsx': page('SobreNosotros') });
   assert.ok(derivePageEntries(legacy).some((e) => e.route === '/sobrenosotros'));
 });
+
+// 2026-10-23 — navegación de los paneles (check de Pilates): menú propio y cerrar sesión, sin depender de la IA.
+test('panel sin layout propio: marco del módulo con el menú de sus rutas ("Inicio" primero) y cerrar sesión', async () => {
+  const files = materializeModules(base({
+    'src/pages/admin/Index.tsx': page('Index'),
+    'src/pages/admin/Clases.tsx': page('Clases'),
+    'src/pages/admin/Clientas.tsx': page('Clientas'),
+    'src/pages/cliente/MisReservas.tsx': page('MisReservas'),
+  }), MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(['auth']), init: true }).files;
+  files.set('src/lib/supabase.ts', 'export const supabase: any = null;\n');
+  const { code } = assembleApp(files, { accounts: true });
+  assert.match(code, /import \{ PanelLayout \} from '\.\/modules\/accounts\/PanelLayout';/);
+  assert.match(code, /<PanelLayout title=\{"Panel de administración"\} siteLabel=\{"Ir al sitio"\} signOutLabel=\{"Cerrar sesión"\} links=\{\[\{"to":"\/admin","label":"Inicio"\},\{"to":"\/admin\/clases","label":"Clases"\},\{"to":"\/admin\/clientas","label":"Clientas"\}\]\}/);
+  assert.match(code, /<PanelLayout title=\{"Mi cuenta"\}[^>]*links=\{\[\{"to":"\/cliente\/mis-reservas","label":"Mis Reservas"\}\]\}/);
+  const panel = files.get('src/modules/accounts/PanelLayout.tsx');
+  assert.match(panel, /signOut\(\)/);
+  assert.match(panel, /<Outlet \/>/);
+  files.set('src/App.tsx', code);
+  const r = await compileFiles(Object.fromEntries(files));
+  assert.equal(r.error, undefined, r.error);
+});
+
+test('con layout propio de la IA no se usa el marco del módulo', () => {
+  const files = materializeModules(base({
+    'src/components/admin/AdminLayout.tsx': "import { Outlet } from 'react-router-dom';\nexport function AdminLayout() { return <div><Outlet /></div>; }\n",
+    'src/pages/admin/Index.tsx': page('Index'),
+  }), MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(['auth']), init: true }).files;
+  const { code } = assembleApp(files, { accounts: true });
+  assert.match(code, /<AdminLayout \/>/);
+  assert.doesNotMatch(code, /PanelLayout/);
+});
+
+test('/login es UNO para todos: sin ?next lleva al panel de su rol', () => {
+  const files = materializeModules(base(), MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(['auth']), init: true }).files;
+  const login = files.get('src/modules/accounts/LoginPage.tsx');
+  assert.match(login, /roles\.includes\('admin'\) \? '\/admin' : roles\.includes\('cliente'\) \? '\/cliente' : '\/'/);
+  assert.match(login, /next \? safeNext\(next\) : panel/);
+});

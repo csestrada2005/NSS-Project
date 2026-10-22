@@ -69,7 +69,10 @@ test('idempotente, y si el menú o el pie ya enlazan a /login o al panel (lo pus
   const again = ensureAccessLinks(new Map([...site(), ...first.files]), { admin: true, cliente: true });
   assert.deepEqual([again.files.size, again.added], [0, []]);
   const withLogin = site({ 'src/components/layout/Header.tsx': HEADER.replace("{ label: 'Contacto', to: '/contacto' },", "{ label: 'Contacto', to: '/contacto' },\n  { label: 'Entrar', to: '/login' },") });
-  assert.equal(ensureAccessLinks(withLogin, { admin: true, cliente: true }).files.size, 0);
+  // 2026-10-23: un "Entrar" → /login sirve para clientes, pero NO sustituye el "Acceso" del pie (la entrada del dueño).
+  const r = ensureAccessLinks(withLogin, { admin: true, cliente: true });
+  assert.deepEqual(r.added, ['Acceso (pie) → /admin']);
+  assert.equal(ensureAccessLinks(withLogin, { admin: false, cliente: true }).files.size, 0);
 });
 
 test('menú con otras claves ({ name, href }) y sin arreglo (sólo <nav>): se adapta o cae al <nav>', () => {

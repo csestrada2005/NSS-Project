@@ -209,12 +209,19 @@ import { useAuth } from './AuthContext';
 import { LoginForm } from './LoginForm';
 import { safeNext } from './safeNext';
 
-/** Ruta /login. Con sesión, vuelve a la página que se intentaba abrir (?next=, sólo rutas internas). */
+/**
+ * Ruta /login: UN solo acceso para todos los roles. Con sesión, vuelve a la página que se intentaba abrir (?next=, sólo
+ * rutas internas); sin ?next, lleva al panel de su rol (admin → /admin, cliente → /cliente) y sin rol, al inicio.
+ */
 export default function LoginPage() {
-  const { session, loading } = useAuth();
+  const { session, roles, loading } = useAuth();
   const [params] = useSearchParams();
   if (loading) return ${LOADING};
-  if (session) return <Navigate to={safeNext(params.get('next'))} replace />;
+  if (session) {
+    const next = params.get('next');
+    const panel = roles.includes('admin') ? '/admin' : roles.includes('cliente') ? '/cliente' : '/';
+    return <Navigate to={next ? safeNext(next) : panel} replace />;
+  }
   return <LoginForm />;
 }
 `;
@@ -395,6 +402,46 @@ revoke all on function public.has_role(uuid, public.app_role) from public;
 grant execute on function public.has_role(uuid, public.app_role) to authenticated, service_role;
 `;
 
+const PANEL_LAYOUT = String.raw`import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useAuth } from './AuthContext';
+
+export interface PanelLink { to: string; label: string }
+
+/** Marco de los paneles (lo escribe Wyrd): menú del panel, volver al sitio y cerrar sesión. Las páginas del panel van dentro (<Outlet />). */
+export function PanelLayout({ links, title, siteLabel, signOutLabel }: { links: PanelLink[]; title: string; siteLabel: string; signOutLabel: string }) {
+  const { session, signOut } = useAuth();
+  const navigate = useNavigate();
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+          <span className="text-sm font-semibold">{title}</span>
+          <nav className="flex flex-wrap items-center gap-4 text-sm" aria-label={title}>
+            {links.map((l) => (
+              <NavLink key={l.to} to={l.to} end className={({ isActive }) => (isActive ? 'font-semibold underline underline-offset-4' : 'text-muted-foreground hover:text-foreground')}>
+                {l.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="ml-auto flex flex-wrap items-center gap-3 text-sm">
+            <Link to="/" className="text-muted-foreground hover:text-foreground">{siteLabel}</Link>
+            {session?.user?.email && <span className="hidden text-muted-foreground sm:inline">{session.user.email}</span>}
+            <button type="button" onClick={async () => { await signOut(); navigate('/', { replace: true }); }} className="rounded-md border border-border px-3 py-1.5 hover:bg-accent">
+              {signOutLabel}
+            </button>
+          </div>
+        </div>
+      </header>
+      <main>
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+export default PanelLayout;
+`;
+
 export const ACCOUNTS_MODULE = {
   id: 'accounts',
   kind: 'auth',
@@ -407,6 +454,7 @@ export const ACCOUNTS_MODULE = {
     { path: 'src/modules/accounts/RequireRole.tsx', content: REQUIRE_ROLE },
     { path: 'src/modules/accounts/LoginPage.tsx', content: LOGIN_PAGE },
     { path: 'src/modules/accounts/ResetPassword.tsx', content: RESET_PASSWORD },
+    { path: 'src/modules/accounts/PanelLayout.tsx', content: PANEL_LAYOUT },
   ],
   sql: [
     // La fecha es anterior a cualquier migración de la IA: se aplica primero.

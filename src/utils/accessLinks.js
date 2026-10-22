@@ -20,7 +20,8 @@ import { siteLangOf } from './routeLocale.js';
 
 const HEADER = 'src/components/layout/Header.tsx';
 const FOOTER = 'src/components/layout/Footer.tsx';
-const LOGIN_OR = (role) => new RegExp(`^/(login|${role})(/|$)`);
+// El pie "Acceso" es la entrada del dueño: un "Mi cuenta" → /login (lo puso la IA) no lo sustituye (2026-10-23, check de Pilates).
+const LOGIN_OR = (role) => new RegExp(role === 'admin' ? '^/admin(/|$)' : `^/(login|${role})(/|$)`);
 const TEXT = { es: { access: 'Acceso', account: 'Mi cuenta' }, en: { access: 'Sign in', account: 'My account' } };
 
 const hasLinkTo = (files, role) => [HEADER, FOOTER].some((f) =>

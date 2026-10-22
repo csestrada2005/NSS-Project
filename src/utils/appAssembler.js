@@ -18,6 +18,7 @@
  *    módulos), no de buscar nombres en el código.
  */
 
+import { siteLangOf } from './routeLocale.js';
 const PAGE = /^src\/pages\/([^/]+)\.tsx$/;
 const PANEL_PAGE = /^src\/pages\/(admin|cliente)\/([^/]+)\.tsx$/;
 const PANEL_INDEX = /^(admin|cliente)?(index|dashboard|resumen|panel|home|inicio)$/i;
@@ -107,6 +108,26 @@ export function siteRoutesNote(entries) {
 export function pageTitle(file) {
   const base = String(file).replace(/^.*\//, '').replace(/\.tsx?$/, '');
   return base.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+}
+
+const SHELL_TEXT = {
+  es: { admin: 'Panel de administración', cliente: 'Mi cuenta', home: 'Inicio', site: 'Ir al sitio', out: 'Cerrar sesión' },
+  en: { admin: 'Admin panel', cliente: 'My account', home: 'Home', site: 'Back to site', out: 'Sign out' },
+};
+
+/** Props del marco del panel: el menú sale de las rutas del rol (una por página, sin parámetros), "Inicio" primero. */
+function panelShellProps(role, list, files) {
+  const t = SHELL_TEXT[siteLangOf(files).lang] ?? SHELL_TEXT.en;
+  const seen = new Set();
+  const links = [];
+  for (const { route, pg } of list) {
+    if (route.includes(':') || seen.has(pg.file)) continue;
+    seen.add(pg.file);
+    const label = route === '/' + role ? t.home : (pageTitle(pg.file).replace(new RegExp('^' + role + '\\s*', 'i'), '').trim() || pageTitle(pg.file));
+    links.push({ to: route, label });
+  }
+  links.sort((a, b) => (a.to === '/' + role ? -1 : b.to === '/' + role ? 1 : a.to.localeCompare(b.to)));
+  return 'title={' + JSON.stringify(t[role]) + '} siteLabel={' + JSON.stringify(t.site) + '} signOutLabel={' + JSON.stringify(t.out) + '} links={' + JSON.stringify(links) + '}';
 }
 
 const ident = (base) => base.replace(/[^A-Za-z0-9]/g, '') || 'Page';
@@ -206,6 +227,8 @@ export function assembleApp(files, { accounts, routes: declared }) {
     for (const pg of panels[role]) lazy.push(`const ${pg.name} = lazy(() => import('${rel(pg.file)}'));`);
     if (panelRoutes[role].length > 0 && hasFile(layoutOf[role])) imports.push(`import { ${layoutName[role]} } from '${rel(layoutOf[role])}';`);
   }
+  // Sin layout propio de la IA, el panel usa el marco del módulo (menú del panel + cerrar sesión).
+  if (accounts && ROLES.some((role) => panelRoutes[role].length > 0 && !hasFile(layoutOf[role]))) imports.push("import { PanelLayout } from './modules/accounts/PanelLayout';");
 
   const routes = [];
   // Con Layout las rutas cuelgan de "/" (relativas); sin él, absolutas.
@@ -234,9 +257,9 @@ export function assembleApp(files, { accounts, routes: declared }) {
     const list = panelRoutes[role];
     if (list.length === 0) continue;
     const withLayout = hasFile(layoutOf[role]);
-    const pad = withLayout ? '            ' : '          ';
+    const pad = '            ';
     body.push(`        <Route element={<RequireRole allow={['${role}']} />}>`);
-    if (withLayout) body.push(`          <Route element={<${layoutName[role]} />}>`);
+    body.push(withLayout ? `          <Route element={<${layoutName[role]} />}>` : `          <Route element={<PanelLayout ${panelShellProps(role, list, files)} />}>`);
     for (const { route, pg } of list) {
       body.push(`${pad}<Route path="${route}" element={<${pg.name} />} />`);
       routes.push({ route, file: pg.file, access: role });
@@ -246,7 +269,7 @@ export function assembleApp(files, { accounts, routes: declared }) {
       // `redirect`: no es una ruta declarada por el plan, no se guarda en el manifiesto.
       routes.push({ route: `/${role}`, file: list.find((x) => x.route === rd.to).pg.file, access: role, redirect: true });
     }
-    if (withLayout) body.push('          </Route>');
+    body.push('          </Route>');
     body.push('        </Route>');
   }
 
