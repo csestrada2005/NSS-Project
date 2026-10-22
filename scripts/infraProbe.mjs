@@ -60,5 +60,6 @@ for (const [id, prompt] of Object.entries(PROMPTS)) {
     const claims = intent.infraClaims ?? [];
     const v = allowedInfra({ claims, request: prompt, files: new Map() });
     console.log(`  ${i}. tipo=${intent.type} cita=[${claims.map((c) => c.kind).join(',')}] permitido=${[...v.allowed].join('+') || '(nada)'} modo=${v.accountsMode}`);
+    for (const r of v.rejected) console.log(`       RECHAZADA ${r.kind} (${r.reason}): «${r.quote}»`);
   }
 }
