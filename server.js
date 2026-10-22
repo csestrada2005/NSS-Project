@@ -23,6 +23,7 @@ import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
 import { describeLogFetch, fetchVercelTypeErrors } from './server/vercelBuildLog.js';
+import { withSpaFallback } from './server/spaFallback.js';
 import { DEPLOY_BUILD_COMMAND, withCurrentSiteFact, describeTypeMetric } from './server/deployBuild.js';
 import { looksSpanish } from './src/utils/heroPhoto.js';
 import { pickProjectUrl } from './server/vercelDeployUrl.js';
@@ -1549,8 +1550,10 @@ app.post('/api/deploy/:projectId', async (req, res) => {
     // Bloque 2 (2026-10-06): el ícono propio, si lo hay, entra al publicar.
     // Fail-open: si no se puede leer, se publica con el automático.
     const favicon = await loadCustomFavicon(projectId);
-    const filesToShip = favicon ? withCustomFavicon(deployFiles, favicon) : deployFiles;
+    // 2026-10-23: toda dirección cae en index.html (sin esto, escribir /cliente o recargar daba 404 del hosting).
+    const filesToShip = withSpaFallback(favicon ? withCustomFavicon(deployFiles, favicon) : deployFiles);
     console.log(`[deploy] favicon: ${favicon ? 'propio' : 'automático'}`);
+    console.log(`[deploy] rutas directas: vercel.json ${filesToShip['vercel.json'] ? 'sí' : 'no'} · 404.html ${filesToShip['public/404.html'] || filesToShip['404.html'] ? 'sí' : 'no'} · index.html ${String(filesToShip['index.html'] ?? '').includes('__spa=') ? 'con restauración' : 'SIN restauración'}`);
 
     // Build Vercel file list with base64 encoding
     const vercelFiles = Object.entries(filesToShip).map(([filePath, content]) => ({
