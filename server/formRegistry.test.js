@@ -21,6 +21,12 @@ test('lead (insert directo) y reserva (función) se registran con sus campos de 
   ]);
 });
 
+test('una función con parámetros p_email / p_nombre también deja registrados su correo y su nombre', () => {
+  const forms = collectForms(new Map([['src/components/ReservaForm.tsx', RESERVA.replace('_nombre', 'p_nombre').replace('_email', 'p_email')]]));
+  assert.equal(forms[0].campoCorreo, 'p_email');
+  assert.equal(forms[0].campoNombre, 'p_nombre');
+});
+
 test('el mismo formulario en dos archivos se registra una vez; un insert que no se puede leer no se inventa', () => {
   assert.equal(collectForms(new Map([['src/a.tsx', CONTACTO], ['src/b.tsx', CONTACTO]])).length, 1);
   assert.deepEqual(collectForms(new Map([['src/a.tsx', "await supabase.from('solicitudes').insert(payload);"]])), []);

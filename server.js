@@ -11,7 +11,6 @@ import { compileFiles } from './server/compiler.js';
 import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations } from './server/unsplash.js';
 import { computeCreditsFromTokens } from './server/credits.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from './server/projectRoles.js';
-import { readLinkable, previewLink, applyLink } from './server/linkFichas.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
 import { bootstrapProject, bootstrapProjectWithRetry } from './server/bootstrapProject.js';
 import { deleteProjectWithDatabase, refFromSupabaseUrl } from './server/projectDelete.js';
@@ -3096,7 +3095,6 @@ app.get('/api/projects/:projectId/roles', async (req, res) => {
   try {
     const state = await readRolesState(ctx.run);
     if (state.status === 'error') console.warn(`[roles] ${projectId} · no se pudo leer:`, state.error);
-    if (state.status === 'ready') state.linkable = await readLinkable(ctx.run, state);
     res.json(state.status === 'error' ? { status: 'error' } : state);
   } catch (err) {
     console.error(`[roles] ${projectId} · error:`, err?.message ?? err);
@@ -3115,32 +3113,6 @@ app.post('/api/projects/:projectId/roles/users', async (req, res) => {
     return res.status(400).json(result);
   }
   console.log(`[roles] ${projectId} · usuario creado rol=${req.body?.role} fichas=${(req.body?.fichas ?? []).join(',') || '-'}`);
-  res.json(result);
-});
-
-// «Vincular» (bloque D): primero se ve qué se junta, después se confirma. Mismo dueño-primero que el resto de Roles.
-app.post('/api/projects/:projectId/roles/link/preview', async (req, res) => {
-  const { projectId } = req.params;
-  const ctx = await projectRolesContext(req, res, projectId);
-  if (!ctx) return;
-  const state = await readRolesState(ctx.run);
-  const result = await previewLink(ctx.run, state, req.body ?? {});
-  if (!result.ok) return res.status(400).json(result);
-  const { plan } = result;
-  res.json({ ok: true, plan: { mode: plan.mode, table: plan.table, email: plan.email, orphanRows: plan.orphanRows, accountRows: plan.accountRows } });
-});
-
-app.post('/api/projects/:projectId/roles/link', async (req, res) => {
-  const { projectId } = req.params;
-  const ctx = await projectRolesContext(req, res, projectId);
-  if (!ctx) return;
-  const state = await readRolesState(ctx.run);
-  const result = await applyLink(ctx.run, state, req.body ?? {});
-  if (!result.ok) {
-    console.warn(`[roles] ${projectId} · vincular rechazado: ${result.error}${result.detail ? ` (${result.detail})` : ''}`);
-    return res.status(400).json({ ok: false, error: result.error });
-  }
-  console.log(`[roles] ${projectId} · vincular ${JSON.stringify({ ...result.log, email: undefined })}`);
   res.json(result);
 });
 

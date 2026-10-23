@@ -178,7 +178,7 @@ test('alta con una ficha sin cuenta del mismo correo: se enlaza (no se inserta o
   assert.deepEqual(r, { ok: true, userId: 'new1' });
   assert.deepEqual(client.log.filter(([k]) => k === 'insert').map(([, t]) => t), ['user_roles'], 'no se creó otra ficha');
   assert.deepEqual(client.log.find(([k, t]) => k === 'update' && t === 'clientes'), ['update', 'clientes', { user_id: 'new1' }, { id: 7 }]);
-  // dos fichas sin cuenta con ese correo: no se adivina, se crea la nueva (las viejas quedan para «Vincular»)
+  // dos fichas sin cuenta con ese correo: no se adivina, se crea la nueva (las viejas quedan como están)
   const two = fakeClient({ orphans: [{ id: 7, email: 'ana@x.com' }, { id: 8, email: 'ana@x.com' }] });
   await createProjectUser(two, state, { email: 'ana@x.com', password: '12345678', role: 'cliente', fichas: ['clientes'], name: 'Ana' });
   assert.equal(two.log.filter(([k, t]) => k === 'insert' && t === 'clientes').length, 1);

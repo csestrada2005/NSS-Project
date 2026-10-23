@@ -161,7 +161,7 @@ const escapeLike = (s) => s.replace(/[\%_]/g, (c) => `\${c}`);
 
 /**
  * La ficha SIN cuenta que ya tiene ese correo (la que el formulario público creó): se enlaza en vez de crear otra.
- * Sólo si hay exactamente una; con dos o más no se adivina (queda para «Vincular»).
+ * Sólo si hay exactamente una; con dos o más no se adivina (se crea la ficha nueva).
  * @returns {Promise<object | null>} la fila (llave primaria y correo) o null
  */
 async function orphanFichaByEmail(client, ficha, email) {

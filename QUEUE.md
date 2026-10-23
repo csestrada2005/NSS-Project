@@ -16,8 +16,10 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 1. AHORA
 
-- **PRÓXIMA SESIÓN: empezar por el check C** (proyecto Galería: pedir «cada cliente pueda tener su cuenta» → manifiesto `"mode": "clientes"` y Render dice
-  `Supabase Auth: registro público permitido`; apagar ya está verificado). Después, en orden: **(1)** bloque de correo (en solo-admin no hay dónde leer los
+- **Check C ✓ (2026-10-23, `index-BQf3I3vc.js`):** Galería en `admin` → «que cada cliente pueda tener su cuenta» → manifiesto `"mode": "clientes"`, `sql: applied`,
+  ruta `/cliente`, Render `registro público permitido (confirmado)`, sin pregunta. Samuel vio que en el publicado ya se navega escribiendo rutas en la barra (posible
+  confirmación del plan B del 404; falta probar `/login` directo).
+- **PRÓXIMA SESIÓN, en orden:** **(1)** bloque de correo (en solo-admin no hay dónde leer los
   mensajes; `campoCorreo/campoNombre` quedan `null` en los formularios tipo función; se quita el flujo de Eva/«Vincular»); **(2)** una lista vacía (ej. `clases`
   sin filas) no debe bloquear el formulario de reserva. Detalle del cierre de A-D en la entrada de abajo.
 

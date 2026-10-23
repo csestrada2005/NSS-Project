@@ -83,16 +83,7 @@ export type ProjectRolesState =
       roleNames?: Record<string, string>;
       users: { id: string; email: string; createdAt: string; roles: string[] }[];
       fichas: ProjectFichaTable[];
-      /** Cuentas con una ficha SIN cuenta del mismo correo (reservó antes de registrarse): se pueden vincular. */
-      linkable?: ProjectLinkable[];
     };
-export interface ProjectLinkable { table: string; userId: string; email: string; orphanId: string }
-export interface ProjectLinkPreview {
-  mode: 'link' | 'replace' | 'merge';
-  email: string;
-  orphanRows: { table: string; count: number }[];
-  accountRows: { table: string; count: number }[];
-}
 export interface NewProjectUser {
   email: string;
   password: string;
@@ -653,24 +644,6 @@ class PlatformService {
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.detail || body?.error || `HTTP ${response.status}`), { code: body?.error });
-  }
-
-  /** «Vincular»: qué se juntaría (no cambia nada). */
-  async previewProjectLink(projectId: string, link: ProjectLinkable): Promise<ProjectLinkPreview> {
-    const headers = await this.getHeaders();
-    const response = await fetch(`/api/projects/${projectId}/roles/link/preview`, { method: 'POST', headers, body: JSON.stringify(link) });
-    this.handleAuthError(response);
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.error || `HTTP ${response.status}`), { code: body?.error });
-    return body.plan;
-  }
-
-  async linkProjectFicha(projectId: string, link: ProjectLinkable): Promise<void> {
-    const headers = await this.getHeaders();
-    const response = await fetch(`/api/projects/${projectId}/roles/link`, { method: 'POST', headers, body: JSON.stringify(link) });
-    this.handleAuthError(response);
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.error || `HTTP ${response.status}`), { code: body?.error });
   }
 
   async setProjectUserRole(projectId: string, userId: string, role: string, assign: boolean): Promise<void> {

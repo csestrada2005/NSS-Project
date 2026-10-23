@@ -418,7 +418,7 @@ export const PATTERN_DATA: InjectionPattern[] = [
     "rules": [
       "Wyrd writes the own-row policies (wyrd_cliente_<table>_leer_propias) for every table src/pages/cliente/ reads: never write a policy comparing auth.uid() or a helper like cliente_de(). A client table must reach the user: user_id -> auth.users, or cliente_id -> clientes (clientes.user_id -> auth.users).",
       "Keep the admin policy alongside. Clients NEVER get an UPDATE/DELETE policy (RLS cannot limit columns): each client action is a SECURITY DEFINER function that checks the owner through clientes.user_id = auth.uid() and the status, called via supabase.rpc.",
-      "Browser .eq() filters are UX only; RLS already returns only the client's rows. A client with no rows sees an empty state: \"Tus reservas anteriores aparecerán cuando el negocio vincule tu cuenta.\""
+      "Browser .eq() filters are UX only; RLS already returns only the client's rows. A client with no rows sees an empty state: \"Aún no tienes reservas.\""
     ],
     "maxTokenEstimate": 640,
     "incompatibleWith": []

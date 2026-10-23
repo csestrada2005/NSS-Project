@@ -18,8 +18,8 @@ import { parseSiteData, SITE_JSON } from './siteData.js';
 
 const PUBLIC_CODE = /^src\/.+\.(tsx?|jsx?)$/;
 const NOT_PUBLIC = /\/(admin|cliente)\/|^src\/modules\/|\.test\./;
-const EMAIL_KEY = /^_?(email|correo|mail|correo_electronico)$/i;
-const NAME_KEY = /^_?(nombre|name|full_name|nombre_completo)$/i;
+const EMAIL_KEY = /^(_|p_)?(email|correo|mail|correo_electronico)$/i;
+const NAME_KEY = /^(_|p_)?(nombre|name|full_name|nombre_completo)$/i;
 const RPC = /\.rpc\(\s*(['"`])([A-Za-z_]\w*)\1\s*,\s*\{([^}]*)\}/g;
 
 const keysOf = (objectBody) => [...objectBody.matchAll(/(?:^|[,{\s])([A-Za-z_]\w*)\s*(?::|,|$)/g)].map((m) => m[1]);
