@@ -87,6 +87,8 @@ export function tableSchemas(files) {
         const values = enums.has(type) ? enums.get(type) : inline ? quotedValues(inline[1]) : null;
         const refTo = /\breferences\s+("[^"]+"|[\w.]+)/i.exec(part);
         cols.set(norm(col), {
+          // type y values los usa el panel de admin automático (adminPanel.js): cómo mostrar la columna y qué estados ofrecer.
+          type, values: values !== null && !looksLikeStates(values) ? values : null,
           hasDefault: /\bdefault\b/i.test(part), defaultLiteral: constantDefault(part), isStatus: values !== null && !looksLikeStates(values),
           // A quién apunta (para saber si una columna lleva al usuario de auth.users) y si es la llave primaria.
           refAuthUsers: /\breferences\s+"?auth"?\s*\./i.test(part), refTable: refTo ? norm(refTo[1]) : null, isPk: /\bprimary\s+key\b/i.test(part),
@@ -97,7 +99,7 @@ export function tableSchemas(files) {
       }
       for (const part of parts) {
         const c = /\bcheck\s*\(\s*"?(\w+)"?\s+in\s*\(((?:[^()]|\([^()]*\))*)\)/i.exec(part);
-        if (c && cols.has(norm(c[1])) && !looksLikeStates(quotedValues(c[2]))) cols.get(norm(c[1])).isStatus = true;
+        if (c && cols.has(norm(c[1])) && !looksLikeStates(quotedValues(c[2]))) Object.assign(cols.get(norm(c[1])), { isStatus: true, values: quotedValues(c[2]) });
       }
       tables.set(norm(m[1]), { required, cols });
     }

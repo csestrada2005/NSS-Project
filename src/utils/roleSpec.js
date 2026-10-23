@@ -252,13 +252,25 @@ const WYRD_ROLES_FILE = /(?:^|\/)\d{14}_wyrd_roles_[a-z0-9_]+\.sql$/;
 export const isWyrdRolesMigration = (path) => WYRD_ROLES_FILE.test(String(path ?? ''));
 
 /** Nombres de política wyrd_<rol>_… que ya están en las migraciones de roles del proyecto. */
-function existingWyrdPolicies(files) {
+export function existingWyrdPolicies(files) {
   const names = new Set();
   for (const [path, sql] of files ?? []) {
     if (!isWyrdRolesMigration(path) || typeof sql !== 'string') continue;
     for (const m of sql.matchAll(/\bpolicyname\s*=\s*'(wyrd_[a-z0-9_]+)'/g)) names.add(m[1]);
   }
   return names;
+}
+
+/**
+ * Sello de 14 dígitos para una migración de Wyrd que usa tablas de la IA. Va DESPUÉS de todo, también de lo que el renombrado
+ * de migraciones de la IA va a asignar (ahora + unos segundos por archivo): las de Wyrd no se renombran, y con el sello de antes
+ * quedó ANTES de las tablas que usa (Pilates Brisa).
+ */
+export function wyrdStampAfter(files, now = Date.now()) {
+  const stamps = [...(files ?? [])].map(([p]) => /(?:^|\/)migrations\/(\d{14})_/.exec(p)?.[1]).filter(Boolean).map(BigInt);
+  const soon = BigInt(new Date(now + 10 * 60 * 1000).toISOString().replace(/\D/g, '').slice(0, 14));
+  const latest = stamps.length ? stamps.reduce((a, b) => (a > b ? a : b)) : 20000101000000n;
+  return String((latest > soon ? latest : soon) + 1n);
 }
 
 /**
@@ -272,14 +284,8 @@ export function clientRoleMigration(files, schemas, now = Date.now()) {
   const have = existingWyrdPolicies(files);
   const fresh = policiesFor(derived.spec, schemas).filter((p) => !have.has(p.name));
   if (fresh.length === 0) return null;
-  const stamps = [...(files ?? [])].map(([p]) => /(?:^|\/)migrations\/(\d{14})_/.exec(p)?.[1]).filter(Boolean).map(BigInt);
-  // El sello va DESPUÉS de todo, también de lo que el renombrado de migraciones de la IA va a asignar (ahora + unos segundos por
-  // archivo): las de Wyrd no se renombran, y con el sello de antes quedó ANTES de las tablas que usa (Pilates Brisa).
-  const soon = BigInt(new Date(now + 10 * 60 * 1000).toISOString().replace(/\D/g, '').slice(0, 14));
-  const latest = stamps.length ? stamps.reduce((a, b) => (a > b ? a : b)) : 20000101000000n;
-  const next = (latest > soon ? latest : soon) + 1n;
   return {
-    path: `supabase/migrations/${next}_wyrd_roles_cliente.sql`,
+    path: `supabase/migrations/${wyrdStampAfter(files, now)}_wyrd_roles_cliente.sql`,
     policies: fresh.map((p) => p.name),
     sql: `-- Wyrd · roles: cada clienta ve SÓLO sus propias filas (lo genera Wyrd; no se edita a mano).\n` +
       `-- Tablas que leen las páginas del panel de cliente: ${[...new Set(fresh.map((p) => p.table))].join(', ')}.\n\n` +

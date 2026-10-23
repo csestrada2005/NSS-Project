@@ -75,7 +75,7 @@ export function pendingModules(manifest, catalog) {
 /** Modalidad del módulo de cuentas: sólo las cuentas la tienen. */
 const modeOf = (m, allowed) => (m.kind === 'auth' ? { mode: allowed?.has(ADMIN_ONLY) ? 'admin' : 'clientes' } : {});
 
-const moduleHash = (m) => kitHash([...m.files.map((f) => f.content), ...m.sql.map((s) => s.content)].join('\u0000'));
+export const moduleHash = (m) => kitHash([...m.files.map((f) => f.content), ...m.sql.map((s) => s.content)].join('\u0000'));
 
 /** Módulos que esta llamada instalaría (para saber, antes de construir, si hará falta la base). */
 export function modulesToInstall(files, catalog, manifestPath, { allowed, init }) {

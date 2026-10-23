@@ -19,6 +19,14 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Check C ✓ (2026-10-23, `index-BQf3I3vc.js`):** Galería en `admin` → «que cada cliente pueda tener su cuenta» → manifiesto `"mode": "clientes"`, `sql: applied`,
   ruta `/cliente`, Render `registro público permitido (confirmado)`, sin pregunta. Samuel vio que en el publicado ya se navega escribiendo rutas en la barra (posible
   confirmación del plan B del 404; falta probar `/login` directo).
+- **Mecánico del bloque de correo HECHO (2026-10-23, `4a6df49`), check manual APLAZADO por Samuel:** quitado Vincular/Eva (servidor, Roles, textos, 2 archivos); `formRegistry`
+  acepta `p_email`/`p_nombre`; panel de cliente vacío = «Aún no tienes reservas.» (receta). Al checar (proyecto NUEVO con reservas): Roles sin «Vincular»; `site.json` con
+  `campoCorreo/campoNombre` rellenos en el `reserva-…`; panel vacío con el texto nuevo (depende de que la IA siga la receta). Prueba `wyrdDialog.test.tsx` falla 3 en la corrida completa y pasa sola (sospecha: carga).
+  Sigue: panel de mensajes en solo-admin, y después correo con Resend (A + B acordados).
+- **Panel de admin automático P1–P4 HECHO EN CÓDIGO (2026-10-23), ESPERA UN SOLO CHECK (proyectos NUEVOS):** módulo `admin-panel` (`useAdminTable`, `<AdminTable>`),
+  `src/utils/adminPanel.js` (página por formulario, `forms.ts`, `<sello>_wyrd_roles_admin.sql` sólo si la tabla no tiene ya política sólo-admin), lint/personalizada/quitar
+  con pregunta, CSV. Mundos y límites en el resumen del 2026-10-23 (chat). **Bug viejo encontrado, SIN arreglar:** una edición rápida (`withModules(…, new Set())`,
+  AIOrchestrator ~l.4600) pasa un sitio solo-admin a `clientes` → el siguiente Publicar reabre el registro público. Reproducido con `materializeModules`.
 - **PRÓXIMA SESIÓN, en orden:** **(1)** bloque de correo (en solo-admin no hay dónde leer los
   mensajes; `campoCorreo/campoNombre` quedan `null` en los formularios tipo función; se quita el flujo de Eva/«Vincular»); **(2)** una lista vacía (ej. `clases`
   sin filas) no debe bloquear el formulario de reserva. Detalle del cierre de A-D en la entrada de abajo.

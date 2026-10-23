@@ -35,13 +35,23 @@ function withLinkImport(src) {
   return `import { Link } from 'react-router-dom';\n${src}`;
 }
 
+const footerBlock = (text) => '      <div className="container mx-auto px-4 pb-6 text-center text-xs opacity-70">\n' +
+  `        <Link to="/admin" className="underline underline-offset-2 hover:opacity-100">${text}</Link>\n` +
+  '      </div>\n    ';
+
 function addFooterLink(src, text) {
   const at = src.lastIndexOf('</footer>');
   if (at < 0) return null;
-  const block = '      <div className="container mx-auto px-4 pb-6 text-center text-xs opacity-70">\n' +
-    `        <Link to="/admin" className="underline underline-offset-2 hover:opacity-100">${text}</Link>\n` +
-    '      </div>\n    ';
-  return withLinkImport(src.slice(0, at) + block + src.slice(at));
+  return withLinkImport(src.slice(0, at) + footerBlock(text) + src.slice(at));
+}
+
+/** El pie sin el bloque «Acceso» EXACTO que puso Wyrd (un enlace de la IA no se toca); null si no está. */
+function dropFooterLink(src) {
+  for (const text of Object.values(TEXT).map((t) => t.access)) {
+    const at = src.indexOf(footerBlock(text));
+    if (at >= 0) return src.slice(0, at) + src.slice(at + footerBlock(text).length);
+  }
+  return null;
 }
 
 /** Claves de los objetos del menú ({ label, to } u otras): la del texto y la del destino. */
@@ -72,15 +82,20 @@ function addHeaderLink(src, text) {
 
 /**
  * @param {Map<string,string>} files
- * @param {{ admin: boolean, cliente: boolean }} roles los paneles que tiene el sitio
+ * @param {{ admin: boolean, cliente: boolean, dropAdmin?: boolean }} roles los paneles que tiene el sitio; dropAdmin: se
+ *   quitó la última página del panel en este pedido, y sin panel se quita el «Acceso» que puso Wyrd (2026-10-23)
  * @returns {{ files: Map<string,string>, added: string[], missed: string[], langFallback: boolean }} sólo los archivos que cambian
  */
-export function ensureAccessLinks(files, { admin, cliente }) {
+export function ensureAccessLinks(files, { admin, cliente, dropAdmin = false }) {
   const out = new Map();
   const added = [];
   const missed = [];
   const { lang, fallback } = siteLangOf(files);
   const text = TEXT[lang];
+  if (!admin && dropAdmin && typeof files.get(FOOTER) === 'string') {
+    const next = dropFooterLink(files.get(FOOTER));
+    if (next) out.set(FOOTER, next);
+  }
   if (admin && !hasLinkTo(files, 'admin') && typeof files.get(FOOTER) === 'string') {
     const next = addFooterLink(files.get(FOOTER), text.access);
     if (next) { out.set(FOOTER, next); added.push(`${text.access} (pie) → /admin`); } else missed.push('pie');
@@ -89,5 +104,5 @@ export function ensureAccessLinks(files, { admin, cliente }) {
     const next = addHeaderLink(files.get(HEADER), text.account);
     if (next) { out.set(HEADER, next); added.push(`${text.account} (menú) → /cliente`); } else missed.push('menú');
   }
-  return { files: out, added, missed, langFallback: fallback };
+  return { files: out, added, missed, langFallback: fallback, dropped: !admin && out.has(FOOTER) };
 }

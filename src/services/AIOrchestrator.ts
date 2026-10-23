@@ -16,6 +16,7 @@ import {
 import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
 import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
 import { ensureAccessLinks } from '../utils/accessLinks.js';
+import { planAdminPanels } from '../utils/adminPanel.js';
 import { siteLangOf, planRouteRenames, linkFixesForRenames } from '../utils/routeLocale.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
@@ -1245,6 +1246,43 @@ export class AIOrchestrator {
     return out;
   }
 
+  /** 2026-10-23: panel de admin automático (adminPanel.js): lo que pasó en este pedido, para el chat. */
+  private static adminPanelNotes: { added: string[]; removed: string[]; reverted: string[]; ask: { id: string; title: string }[] } = { added: [], removed: [], reverted: [], ask: [] };
+  /** Páginas del panel que Wyrd quitó en este pedido (formulario que ya no está): no entran a App.tsx. */
+  private static panelRemoved: Set<string> = new Set();
+
+  /**
+   * Panel de admin automático (2026-10-23, diseño de Samuel): una página por formulario registrado, su configuración
+   * (forms.ts) y la política sólo-admin. Sólo proyectos nuevos (el manifiesto trae `adminPanels`). Va DESPUÉS de
+   * withModules (el módulo de cuentas ya está) y ANTES de withAppRoutes (que monta las páginas y pone «Acceso»).
+   */
+  private static withAdminPanels(modified: Map<string, string>, original: Map<string, string>, init: boolean, deleted: string[]): Map<string, string> {
+    const merged = new Map([...original, ...modified]);
+    const plan = planAdminPanels(merged, original, { init, deleted });
+    if (!plan) return modified;
+    const out = new Map(modified);
+    for (const [p, content] of plan.writes) { out.set(p, content); this.wyrdWrittenPaths.add(p); }
+    for (const p of plan.removed) {
+      out.delete(p);
+      if (!deleted.includes(p)) deleted.push(p);
+      this.panelRemoved.add(p);
+    }
+    if (plan.install) console.log('[Módulos] instalados (sin IA): admin-panel');
+    if (plan.added.length > 0) console.log('[Panel] páginas del panel (sin IA): ' + plan.added.map((a) => `${a.title} → ${a.page}`).join(', '));
+    if (plan.policy?.length) console.log('[Panel] política sólo-admin generada por Wyrd para: ' + plan.policy.join(', '));
+    if (plan.customized.length > 0) console.log('[Panel] personalizadas (no se tocan): ' + plan.customized.join(', '));
+    if (plan.reverted.length > 0) console.warn('[Panel] la IA leía la tabla a mano en una página de Wyrd: descartado en ' + plan.reverted.map((r) => `${r.page} (${r.table})`).join(', '));
+    if (plan.removed.length > 0) console.log('[Panel] páginas quitadas (su formulario ya no está): ' + plan.removed.join(', '));
+    const name = (p: string) => p.replace(/^.*\/|\.tsx$/g, '');
+    this.adminPanelNotes = {
+      added: plan.added.map((a) => a.title),
+      removed: plan.removed.map(name),
+      reverted: plan.reverted.map((r) => name(r.page)),
+      ask: plan.ask.map((q) => ({ id: q.id, title: q.title })),
+    };
+    return out;
+  }
+
   private static withModules(
     modified: Map<string, string>,
     original: Map<string, string>,
@@ -1314,6 +1352,7 @@ export class AIOrchestrator {
    */
   private static withAppRoutes(modified: Map<string, string>, original: Map<string, string>, localize = false): Map<string, string> {
     const merged = new Map([...original, ...modified]);
+    for (const p of this.panelRemoved) merged.delete(p);
     const manifest = readModuleManifest(merged, MODULE_MANIFEST_PATH);
     if (!manifest) return modified;
     // Con el código del módulo instalado ya hay rutas y guardias, aunque su SQL siga pendiente de aplicar.
@@ -1386,9 +1425,12 @@ export class AIOrchestrator {
     const access = ensureAccessLinks(merged, {
       admin: assembled.routes.some((r) => r.access === 'admin'),
       cliente: assembled.routes.some((r) => r.access === 'cliente'),
+      // Se quitó la última página del panel: el «Acceso» que puso Wyrd se va con ella.
+      dropAdmin: this.panelRemoved.size > 0,
     });
     for (const [p, content] of access.files) wrote(p, content);
     if (access.added.length > 0) console.log('[App] enlace de acceso agregado (sin IA): ' + access.added.join(', '));
+    if (access.dropped) console.log('[App] enlace «Acceso» del pie quitado (sin IA): ya no hay panel de administración');
     if (access.langFallback) console.warn('[App] idioma del sitio no reconocido en site.json: el enlace de acceso va en inglés');
     for (const where of access.missed) console.warn(`[lint] hay panel pero no encontré dónde poner el enlace de acceso en el ${where}`);
 
@@ -2011,6 +2053,8 @@ export class AIOrchestrator {
     this.plannedRoutes = {};
     this.wyrdWrittenPaths = new Set();
     this.clientRoleNotes = { ask: [], writes: [] };
+    this.adminPanelNotes = { added: [], removed: [], reverted: [], ask: [] };
+    this.panelRemoved = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
     const open = this.openQuestions;
@@ -2022,6 +2066,12 @@ export class AIOrchestrator {
     if (retryPages.length > 0) {
       args[0] = tr('pages.retryRequest', { names: joinList(retryPages.map(pageTitle)) });
       console.log('[Preguntas] reintento de páginas: ' + retryPages.join(', '));
+    }
+    // "Sí" a «¿Borro también su página del panel?» (2026-10-23): ese sí es el pedido de borrarla.
+    const dropPanelPages = answers.filter((a) => a.yes && a.id.startsWith('panel-page:')).map((a) => a.id.slice('panel-page:'.length));
+    if (dropPanelPages.length > 0 && retryPages.length === 0) {
+      args[0] = tr('adminPanel.removeRequest', { files: joinList(dropPanelPages) });
+      console.log('[Preguntas] borrar páginas del panel: ' + dropPanelPages.join(', '));
     }
     if (answers.length > 0) console.log('[Preguntas] contestó: ' + answers.map((a) => `${a.id}=${a.yes ? 'sí' : 'no'}`).join(', '));
     // Reintentar el SQL de un módulo (2026-10-21): el "sí" escrito vuelve a proponer la migración pendiente, sin IA.
@@ -2071,6 +2121,16 @@ export class AIOrchestrator {
       const line = tr('modules.accountsPending');
       result = { ...result, notice: result.notice ? `${result.notice}\n${line}` : line };
     }
+    // Panel de admin automático (2026-10-23): qué se agregó, quitó o descartó.
+    if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
+      const p = this.adminPanelNotes;
+      const lines = [
+        p.added.length > 0 ? tr('adminPanel.added', { names: joinList(p.added) }) : null,
+        p.removed.length > 0 ? tr('adminPanel.removed', { names: joinList(p.removed) }) : null,
+        p.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(p.reverted) }) : null,
+      ].filter((l): l is string => l !== null);
+      if (lines.length > 0) result = { ...result, notice: [result.notice, ...lines].filter(Boolean).join('\n') };
+    }
     // UNA sola pregunta abierta por mensaje (2026-10-18, Samuel): si no hay otra (base
     // retenida, sugerencia), la de escribir descripciones. Va en el texto, sin botones
     // (sólo lo de base de datos lleva botón); guardada como offer para que un "sí" escrito
@@ -2103,6 +2163,11 @@ export class AIOrchestrator {
       });
       stale = open.filter((q) => q.id.startsWith('pages:')).map((q) => q.id);
       console.log('[Preguntas] páginas que fallaron: ' + this.pageFailures.join(', '));
+    }
+    if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
+      for (const q of this.adminPanelNotes.ask) {
+        if (!answered.includes(q.id)) fresh.push({ id: q.id, text: tr('adminPanel.removeAsk', { name: q.title }), action: tr('adminPanel.removeAction'), short: tr('adminPanel.removeShort') });
+      }
     }
     const queue = nextQueue(open, result.outcome === 'failed' || result.outcome === 'cancelled' ? [] : [...answered, ...stale], fresh);
     if (queue.length > 0) result = { ...result, questions: queue };
@@ -3233,7 +3298,7 @@ export class AIOrchestrator {
         }
       }
       verifyResult = await Verifier.verify(
-        this.withFormRegistry(this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withClientRoles(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files), files, isInitialBuild), files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+        this.withFormRegistry(this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withAdminPanels(this.withClientRoles(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files), files, isInitialBuild, deletedPaths), files, isInitialBuild), files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
       );
       timer.mark('verify');
     } catch (e) {

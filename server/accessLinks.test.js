@@ -109,3 +109,15 @@ test('SITE ROUTES: lista cada ruta una vez, con el panel marcado', () => {
   assert.equal((note.match(/editar\/:id/g) ?? []).length, 1);
   assert.match(note, /\/admin\/clientes\/editar\/:id {2}— pages\/admin\/ClientForm\.tsx \(admin panel/);
 });
+
+test('sin panel (se quitó su última página): el «Acceso» que puso Wyrd se va; un enlace de la IA al panel no se toca', () => {
+  const files = new Map([['src/components/layout/Footer.tsx', FOOTER]]);
+  const withLink = ensureAccessLinks(files, { admin: true, cliente: false }).files.get('src/components/layout/Footer.tsx');
+  const dropped = ensureAccessLinks(new Map([['src/components/layout/Footer.tsx', withLink]]), { admin: false, cliente: false, dropAdmin: true });
+  assert.equal(dropped.dropped, true);
+  assert.doesNotMatch(dropped.files.get('src/components/layout/Footer.tsx'), /to="\/admin"/);
+  // Sin dropAdmin (o con panel) no se quita nada.
+  assert.equal(ensureAccessLinks(new Map([['src/components/layout/Footer.tsx', withLink]]), { admin: false, cliente: false }).files.size, 0);
+  const aiLink = FOOTER.replace('</footer>', '<Link to="/admin">Panel</Link></footer>');
+  assert.equal(ensureAccessLinks(new Map([['src/components/layout/Footer.tsx', aiLink]]), { admin: false, cliente: false, dropAdmin: true }).files.size, 0);
+});

@@ -1248,6 +1248,16 @@ function isRowScoped(statement) {
   return /\bauth\.uid\s*\(|\bhas_role\s*\(/i.test(conditions);
 }
 
+/** Tablas que ya tienen una política `for all` sólo-admin (cualquier nombre) en esos textos SQL. */
+export function adminOnlyTables(sqlTexts) {
+  const out = new Set();
+  for (const sql of sqlTexts ?? []) {
+    if (typeof sql !== 'string') continue;
+    for (const p of findPoliciesInSql(sql)) if (p.command === 'ALL' && isAdminOnlyPolicy(p.statement)) out.add(p.tableNorm);
+  }
+  return out;
+}
+
 /**
  * @param {Iterable<{ path: string, sql: unknown }>} migrations lote ya corregido por los otros guards
  * @param {Iterable<[string, string]>} files todo src/ del proyecto
@@ -1265,13 +1275,13 @@ export function evaluateAdminTables(migrations, files, { hasRole = false, client
     }
   }
   const batch = [];
+  const own = [];
   for (const m of migrations ?? []) {
     if (!m || typeof m.sql !== 'string' || isWyrdMigration(m.path)) continue;
+    own.push(m.sql);
     for (const p of findPoliciesInSql(m.sql)) batch.push({ path: m.path, ...p });
   }
-  const adminAll = new Set(
-    batch.filter((p) => p.command === 'ALL' && isAdminOnlyPolicy(p.statement)).map((p) => p.tableNorm)
-  );
+  const adminAll = adminOnlyTables(own);
   for (const p of batch) {
     const t = p.tableNorm;
     if (!admin.has(t) || p.schema === 'storage' || isAdminOnlyPolicy(p.statement)) continue;

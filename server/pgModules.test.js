@@ -6,7 +6,8 @@ import { newDb, applyModules, addUser, asUser, asAnon, count, rejected } from '.
 // 2026-10-21 — el SQL de TODOS los módulos del catálogo contra un Postgres real. Cuando llegue la tienda, entra sola:
 // estas pruebas recorren MODULES, no un módulo con nombre.
 
-for (const m of MODULES) {
+// Sólo los módulos con SQL fijo: el de admin-panel genera su política por proyecto (la prueba es pgAdminPanel.test.js).
+for (const m of MODULES.filter((x) => x.sql.length > 0)) {
   test(`módulo ${m.id}: su SQL, en orden, corre sin error en una base nueva`, async () => {
     const db = await newDb();
     await applyModules(db);
