@@ -23,7 +23,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   acepta `p_email`/`p_nombre`; panel de cliente vacío = «Aún no tienes reservas.» (receta). Al checar (proyecto NUEVO con reservas): Roles sin «Vincular»; `site.json` con
   `campoCorreo/campoNombre` rellenos en el `reserva-…`; panel vacío con el texto nuevo (depende de que la IA siga la receta). Prueba `wyrdDialog.test.tsx` falla 3 en la corrida completa y pasa sola (sospecha: carga).
   Sigue: panel de mensajes en solo-admin, y después correo con Resend (A + B acordados).
-- **Panel de admin automático P1–P4 HECHO EN CÓDIGO (2026-10-23), ESPERA UN SOLO CHECK (proyectos NUEVOS):** módulo `admin-panel` (`useAdminTable`, `<AdminTable>`),
+- **Panel de admin automático P1–P4 HECHO EN CÓDIGO (2026-10-23), CHECADO ✓ el 2026-10-24 (ver abajo):** módulo `admin-panel` (`useAdminTable`, `<AdminTable>`),
   `src/utils/adminPanel.js` (página por formulario, `forms.ts`, `<sello>_wyrd_roles_admin.sql` sólo si la tabla no tiene ya política sólo-admin), lint/personalizada/quitar
   con pregunta, CSV. Mundos y límites en el resumen del 2026-10-23 (chat). **Bug viejo encontrado, SIN arreglar:** una edición rápida (`withModules(…, new Set())`,
   AIOrchestrator ~l.4600) pasa un sitio solo-admin a `clientes` → el siguiente Publicar reabre el registro público. Reproducido con `materializeModules`.
@@ -33,8 +33,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   **DISEÑO APROBADO, se construye DESPUÉS del flujo de correo: panel de cliente automático** (como el de admin). «Mi cuenta» en el menú puesto por el módulo, `useMisRegistros`/`<MisRegistros>`,
   `/cliente` por defecto, datos internos en tabla aparte + guard por nombre. Partición: C1 lectura (acceso, ficha, pieza, página, regla), C2 acciones con comprobación de propiedad, C3 personalización + lint.
   Motivo del orden: «Crear cuenta» debe traer el correo de confirmación. Bug de edición rápida: Samuel dice que en vivo funcionó; pendiente confirmar el caso exacto.
-- **PRÓXIMA SESIÓN, en orden:** **(1)** bloque de correo (en solo-admin no hay dónde leer los
-  mensajes; `campoCorreo/campoNombre` quedan `null` en los formularios tipo función; se quita el flujo de Eva/«Vincular»); **(2)** una lista vacía (ej. `clases`
+- **PRÓXIMA SESIÓN, en orden:** **(1)** correos **E1** (diseño en frío primero; diseño y E0 en «DISEÑO DE CORREOS», sección 2, línea ~399; el panel de mensajes ya existe = P1–P4 ✓); **(2)** una lista vacía (ej. `clases`
   sin filas) no debe bloquear el formulario de reserva. Detalle del cierre de A-D en la entrada de abajo.
 
 - **CIERRE DE LOS CHECKS DE A-D (2026-10-23).** Qué se midió y qué quedó. Evidencia: consola de Wyrd/Render de Samuel, `scripts/infraProbe.mjs` en Render, zips `pilates` y `galer-a`.
