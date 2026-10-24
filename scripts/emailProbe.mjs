@@ -3,6 +3,7 @@
  * por la API de gestión, crear una llave de Resend restringida, y mandar el correo de confirmación por Resend?
  * Escribe en el Supabase de UN proyecto de PRUEBA (no en la DB principal de Wyrd) y lo RESTAURA al terminar.
  * Nunca imprime el token de gestión, la llave de Resend ni las llaves del proyecto (`show` las enmascara).
+ * HERRAMIENTA DE DIAGNÓSTICO: se queda en el repo para cuando algo de los correos de cuenta falle (ref y correo son argumentos).
  * Uso (Shell de Render, desde la raíz):  node scripts/emailProbe.mjs <ref-del-proyecto> <correo-de-prueba>
  * Necesita SUPABASE_MANAGEMENT_TOKEN y RESEND_API_KEY (acceso completo: dominios y llaves) en el entorno;
  * RESEND_SEND_KEY (sólo envío) es la contraseña del SMTP; si falta, usa RESEND_API_KEY.

@@ -27,6 +27,12 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   `src/utils/adminPanel.js` (página por formulario, `forms.ts`, `<sello>_wyrd_roles_admin.sql` sólo si la tabla no tiene ya política sólo-admin), lint/personalizada/quitar
   con pregunta, CSV. Mundos y límites en el resumen del 2026-10-23 (chat). **Bug viejo encontrado, SIN arreglar:** una edición rápida (`withModules(…, new Set())`,
   AIOrchestrator ~l.4600) pasa un sitio solo-admin a `clientes` → el siguiente Publicar reabre el registro público. Reproducido con `materializeModules`.
+- **Check P1–P4 ✓ (2026-10-24, Samuel):** Mensajes.tsx + forms.ts, `"mode": "admin"`, Aplicar, Roles, `registro público apagado (confirmado)`, tabla y CSV en vivo. **Mundo inesperado SIN resolver:** al pedir
+  «en Mensajes, cámbiale el título a Bandeja» el chat dijo «Cambié 3 archivos: LoginForm, manifest, Mensajes» — `LoginForm` es del módulo de cuentas (la IA no debería escribirlo). Aclarado: el login también dice «Bandeja» (la edición rápida cambió de más). Samuel lo aplaza: va con la mejora de la IA que modifica/arregla archivos, no con la generativa. Consola ✓: `accounts` y `admin-panel` instalados sin IA.
+- **Check mecánico del correo ✓ (2026-10-24):** sin «Vincular»; `site.json` con `campoCorreo: p_correo`, `campoNombre: p_nombre` (la IA usó `p_correo`); panel vacío «Aún no tienes reservas.».
+  **DISEÑO APROBADO, se construye DESPUÉS del flujo de correo: panel de cliente automático** (como el de admin). «Mi cuenta» en el menú puesto por el módulo, `useMisRegistros`/`<MisRegistros>`,
+  `/cliente` por defecto, datos internos en tabla aparte + guard por nombre. Partición: C1 lectura (acceso, ficha, pieza, página, regla), C2 acciones con comprobación de propiedad, C3 personalización + lint.
+  Motivo del orden: «Crear cuenta» debe traer el correo de confirmación. Bug de edición rápida: Samuel dice que en vivo funcionó; pendiente confirmar el caso exacto.
 - **PRÓXIMA SESIÓN, en orden:** **(1)** bloque de correo (en solo-admin no hay dónde leer los
   mensajes; `campoCorreo/campoNombre` quedan `null` en los formularios tipo función; se quita el flujo de Eva/«Vincular»); **(2)** una lista vacía (ej. `clases`
   sin filas) no debe bloquear el formulario de reserva. Detalle del cierre de A-D en la entrada de abajo.
@@ -389,6 +395,21 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   puras: su prueba real es este check.
 - **Estilos al reabrir un proyecto (`bce1b10`) — ✓ checado 2026-10-20** (línea `[Tema] reparado al abrir: 15 alias…`,
   resto bien). Pasa a Checados.
+
+- **DISEÑO DE CORREOS (2026-10-24, aprobado en papel; nada construido). Orden E0→E4.** Cuenta (confirmar, recuperar) = Supabase Auth del proyecto + SMTP de Resend, plantilla escrita al GUARDAR en Ajustes → Correo
+  (variables propias `{{enlace}} {{correo}} {{sitio}}`, `{{` literal escapado). Formulario (mensaje nuevo, acuse, reserva) = cola `wyrd_correos_salida` en la base del proyecto (trigger; `pg_net` avisa a Wyrd,
+  `pg_cron` del proyecto reavisa pendientes; sin barrido global; id de fila = idempotencia en Resend; columna `enviar_en`). Acuse APAGADO por defecto, sólo texto fijo, 1 por correo/día; límites por correo y por
+  formulario (sin IP); campo trampa → fila «sospechosa», sin correo. Marca en campos (logo, 2–3 colores, textos) + HTML opcional; «Aprobar estilo» y dominio verificado = dos interruptores. Llave Resend por proyecto
+  (plan B: sin restricción de dominio, rotable). **E0 = sólo verificar** (SMTP/plantillas de Auth por la API de gestión, llave Resend por API, `pg_net`/`pg_cron` en un Supabase real), sin tocar producto. Aviso: cualquier texto
+  nuevo en las recetas de formulario (campo trampa) rompe el tope de 7000 de `patternRouting.test.js`.
+  **E0 corrido (2026-10-24, proyecto de prueba ref `otqaxrglainhjxtwgrbw`, `scripts/emailProbe.mjs`):** ✓ campos de Auth presentes (también `hook_send_email_*`), SMTP aceptado, `pg_net`/`pg_cron` disponibles (sin instalar).
+  **1.ª corrida:** llave de Resend sólo de envío (401 en `/domains`) y correo por Supabase con asunto por defecto. **2.ª corrida ✓ (llaves separadas: `RESEND_API_KEY` completa + `RESEND_SEND_KEY` sólo envío; script con espera de 15 s):**
+  llave restringida creada y borrada; los campos «extra» son los interruptores `*_custom_contents` que Supabase prende solo al escribir un asunto/plantilla (esperado); correo por Resend con asunto y remitente `nebustudio.com`; restauración sin diferencias.
+  **E0 = Camino 1 viable.** Causa de la 1.ª falla: consistente con retraso de propagación tras escribir (≤15 s, no medido) → E1: esperar antes del primer envío de prueba. **Sin medir:** el hook (Camino 2), `create extension` de `pg_net`/`pg_cron`
+  (E2), y `rate_limit_email_sent` vale 2 por hora con SMTP propio → E1 debe subirlo y verificar que se deja escribir.
+  **Notas de Samuel para E1:** (1) sin espera fija: al guardar dice «Se activa en unos segundos»; «Enviarme una prueba» relee Auth y espera a que asunto y SMTP coincidan (tope ~60 s) y si no, lo dice sin mandar; (2) cada
+  escritura de config compara antes/después y registra campos que cambiaron sin escribirlos (salvo los dos `*_custom_contents`); (3) límite de envío por defecto razonable para correos de cuenta, ajustable por proyecto, sin pasar
+  del plan gratis de Resend (no se paga por ahora); (4) `emailProbe.mjs` revisado: sin llaves ni ids, sólo el remitente `noreply@nebustudio.com`; queda como herramienta de diagnóstico.
 
 ## 2. En main, esperan check en vivo
 
