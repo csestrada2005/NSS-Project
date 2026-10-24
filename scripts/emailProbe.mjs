@@ -4,11 +4,13 @@
  * Escribe en el Supabase de UN proyecto de PRUEBA (no en la DB principal de Wyrd) y lo RESTAURA al terminar.
  * Nunca imprime el token de gestión, la llave de Resend ni las llaves del proyecto (`show` las enmascara).
  * Uso (Shell de Render, desde la raíz):  node scripts/emailProbe.mjs <ref-del-proyecto> <correo-de-prueba>
- * Necesita SUPABASE_MANAGEMENT_TOKEN y RESEND_API_KEY en el entorno.
+ * Necesita SUPABASE_MANAGEMENT_TOKEN y RESEND_API_KEY (acceso completo: dominios y llaves) en el entorno;
+ * RESEND_SEND_KEY (sólo envío) es la contraseña del SMTP; si falta, usa RESEND_API_KEY.
  */
 const [ref, email] = process.argv.slice(2);
 const MGMT = process.env.SUPABASE_MANAGEMENT_TOKEN;
 const RESEND = process.env.RESEND_API_KEY;
+const SEND_KEY = process.env.RESEND_SEND_KEY || RESEND;
 if (!/^[a-z]{20}$/.test(ref || '') || !/^[^@\s]+@[^@\s]+$/.test(email || '')) { console.error('Uso: node scripts/emailProbe.mjs <ref> <correo>'); process.exit(1); }
 if (!MGMT || !RESEND) { console.error('Falta SUPABASE_MANAGEMENT_TOKEN o RESEND_API_KEY'); process.exit(1); }
 
@@ -43,10 +45,13 @@ try {
   Object.keys(w2).forEach((k) => restoreKeys.add(k));
   const p2 = await patch(w2);
   const g2 = await getCfg();
-  say('2 un campo', `patch http ${p2.status}; campos que cambiaron: ${changed(snap, g2.body).join(', ') || '(ninguno)'} (esperado: los 2 escritos)`);
+  const ch2 = changed(snap, g2.body);
+  ch2.forEach((k) => restoreKeys.add(k));
+  say('2 un campo', `patch http ${p2.status}; campos que cambiaron: ${ch2.join(', ') || '(ninguno)'} (esperado: los 2 escritos)`);
+  for (const k of ch2.filter((k) => !(k in w2))) say('2 un campo', `extra ${k}: antes=${show(snap[k])?.slice(0, 120)} después=${show(g2.body[k])?.slice(0, 120)}`);
 
   // 3. SMTP de Resend
-  const w3 = { smtp_host: 'smtp.resend.com', smtp_port: '465', smtp_user: 'resend', smtp_pass: RESEND, smtp_admin_email: 'noreply@nebustudio.com', smtp_sender_name: 'Wyrd E0' };
+  const w3 = { smtp_host: 'smtp.resend.com', smtp_port: '465', smtp_user: 'resend', smtp_pass: SEND_KEY, smtp_admin_email: 'noreply@nebustudio.com', smtp_sender_name: 'Wyrd E0' };
   Object.keys(w3).forEach((k) => restoreKeys.add(k));
   const p3 = await patch(w3);
   const g3 = await getCfg();
@@ -73,6 +78,9 @@ try {
   const anon = keys.body?.find?.((x) => x.name === 'anon')?.api_key;
   const svc = keys.body?.find?.((x) => x.name === 'service_role')?.api_key;
   if (!anon || !svc) { say('6 correo', `sin llaves del proyecto (http ${keys.status})`); } else {
+    await new Promise((r) => setTimeout(r, 15000));
+    const pre = (await getCfg()).body || {};
+    say('6 correo', `justo antes de mandar: asunto=${pre.mailer_subjects_confirmation} smtp_host=${pre.smtp_host} smtp_admin_email=${pre.smtp_admin_email} hook_send_email_enabled=${pre.hook_send_email_enabled}`);
     const base = `https://${ref}.supabase.co/auth/v1`;
     const u = await call(`${base}/admin/users`, { method: 'POST', headers: { apikey: svc, Authorization: `Bearer ${svc}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: `E0-${Math.random().toString(36).slice(2)}Aa1!`, email_confirm: false }) });
     userId = u.body?.id;
