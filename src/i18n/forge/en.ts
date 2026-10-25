@@ -778,7 +778,7 @@ export const en = {
   'orch.cancelled.kept_other': 'Generation cancelled — {count} completed files were kept.',
   'orch.cancelled.plain': 'Generation cancelled.',
   'orch.attachmentTruncated': 'I only read the first part of {names}: it was too long. If something is missing, send me that part in another PDF.',
-  'orch.noActiveError': "The project compiles and I don't see any active errors — what behavior looks wrong to you?",
+  'orch.noLead': "I checked the project and found nothing in the code that matches what you describe (it compiles without errors). To go straight to the cause, tell me: which page, what did you do right before, and what did you expect to see? If text shows on screen, copy it exactly.",
   'orch.planRejected': 'Plan rejected — nothing was changed.',
   'orch.step': 'step {order}',
   'orch.completeMissing': 'Complete what was missing: {description}',

@@ -18,6 +18,7 @@ import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
 import { ensureAccessLinks } from '../utils/accessLinks.js';
 import { planAdminPanels } from '../utils/adminPanel.js';
 import { planClientPanels } from '../utils/clientPanel.js';
+import { findFixLead } from '../utils/fixLead.js';
 import { siteLangOf, planRouteRenames, linkFixesForRenames } from '../utils/routeLocale.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
@@ -2599,7 +2600,15 @@ export class AIOrchestrator {
       // no significa "no hay nada que arreglar" para "Arreglar ahora".
       !isFixButtonRequest(input)
     ) {
-      const compiles = await this.currentStateCompiles(files, signal);
+      // 2026-10-25 (bloque 4): «arregla x» casi nunca es un error de compilación. Antes de rendirse se busca,
+      // sin IA, el texto que cita la persona en el código y lo que el SQL dice de lo que ese código toca. Con
+      // pista el pedido sigue el flujo normal con esos hechos; sin pista, pregunta algo concreto.
+      const lead = findFixLead(input, files, chatHistory);
+      if (lead) {
+        attachmentsNote = [attachmentsNote, lead.note].filter(Boolean).join('\n\n');
+        console.log('[Fix] pista encontrada sin IA: ' + lead.hits.map((h) => `${h.path}:${h.line}`).join(', ') + (lead.tables.length ? ' · tablas: ' + lead.tables.join(', ') : ''));
+      }
+      const compiles = lead ? false : await this.currentStateCompiles(files, signal);
       if (signal?.aborted) {
         return await this.finalizeCancelled({
           input, intent, writtenPaths: [], projectId, creditUserId, startTime,
@@ -2626,7 +2635,7 @@ export class AIOrchestrator {
         return {
           modifiedFiles: [],
           outcome: 'success',
-          chatResponse: tr('orch.noActiveError'),
+          chatResponse: tr('orch.noLead'),
         };
       }
     }

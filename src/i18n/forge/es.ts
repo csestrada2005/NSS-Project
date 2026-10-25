@@ -773,7 +773,7 @@ export const es: Record<ForgeKey, string> = {
   'orch.cancelled.kept_other': 'Generación cancelada — se conservaron {count} archivos completados.',
   'orch.cancelled.plain': 'Generación cancelada.',
   'orch.attachmentTruncated': 'Sólo leí la primera parte de {names}: era muy largo. Si falta algo, pásame esa parte en otro PDF.',
-  'orch.noActiveError': 'El proyecto compila y no encuentro errores activos — ¿qué comportamiento ves mal?',
+  'orch.noLead': 'Revisé el proyecto y no encontré en el código nada que coincida con lo que me dices (compila sin errores). Para ir directo a la causa, dime: ¿en qué página pasa, qué hiciste justo antes y qué esperabas ver? Si aparece un texto en pantalla, cópialo tal cual.',
   'orch.planRejected': 'Plan rechazado — no se modificó nada.',
   'orch.step': 'paso {order}',
   'orch.completeMissing': 'Completa lo que faltó: {description}',
