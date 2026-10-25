@@ -8,6 +8,7 @@ describe('userFacingPaths', () => {
     expect(userFacingPaths([
       'src/theme.css', 'DESIGN.md', 'src/data/site.json', 'src/data/site.ts', 'src/data/catalog.ts', 'src/data/checkout.ts',
       'src/components/SiteFact.tsx', 'src/components/Cart.tsx', 'src/kits/escena/BrandPhoto.tsx', 'src/kits/manifest.json',
+      'src/modules/accounts/LoginForm.tsx', 'src/modules/manifest.json',
       'src/components/sections/ContactBannerSection.tsx', 'src/data/catalog.examples.ts', 'src/index.css',
     ])).toEqual(['src/components/sections/ContactBannerSection.tsx', 'src/data/catalog.examples.ts', 'src/index.css']);
   });
