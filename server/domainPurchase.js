@@ -24,6 +24,8 @@ async function call(fetchImpl, url, init) {
 }
 const err = (code, message, extra = {}) => Object.assign(new Error(message ?? code), { code, ...extra });
 const price = (d) => Number(d?.pricing?.registration_cost);
+/** Los errores que Cloudflare devuelve («código: mensaje»), para decirle al usuario el motivo real. Nunca lleva el token. */
+const cfDetail = (body) => (body?.errors ?? []).map((e) => (e.code ? `${e.code}: ${e.message}` : e.message)).filter(Boolean).join(' | ') || null;
 // Cloudflare devuelve la lista como result.domains o como result (se vieron las dos formas en el probe).
 const domainsOf = (body) => body?.result?.domains ?? (Array.isArray(body?.result) ? body.result : body?.domains ?? []);
 
@@ -77,14 +79,14 @@ export async function purchaseDomain({ token, accountId, name: rawName, confirm,
     if (await accountZoneFor({ token, accountId, domain: name, fetchImpl })) throw err('ALREADY_OWNED', 'already in the account');
     const acc = encodeURIComponent(accountId);
     const c = await call(fetchImpl, `${CF}/accounts/${acc}/registrar/domain-check`, { method: 'POST', headers: headers(token), body: JSON.stringify({ domains: [name] }) });
-    if (!c.ok) throw err('REGISTER_FAILED', `cloudflare check ${c.status}`);
+    if (!c.ok) throw err('REGISTER_FAILED', `cloudflare check ${c.status}`, { detail: cfDetail(c.body) });
     const entry = domainsOf(c.body).find((d) => d.name === name);
     if (!entry?.registrable) throw err('NOT_REGISTRABLE', 'not registrable', { reason: entry?.reason ?? 'unavailable' });
     const d = describeResult(entry, maxPrice);
     if (!d.buyable) throw err('NOT_BUYABLE', 'not buyable', { reason: d.reason, price: d.price });
 
     const reg = await call(fetchImpl, `${CF}/accounts/${acc}/registrar/registrations`, { method: 'POST', headers: headers(token), body: JSON.stringify({ domain_name: name }) });
-    if (!reg.ok) throw err('REGISTER_FAILED', `cloudflare register ${reg.status}`, { detail: reg.body?.errors?.[0]?.message });
+    if (!reg.ok) throw err('REGISTER_FAILED', `cloudflare register ${reg.status}`, { detail: cfDetail(reg.body) });
     let state = reg.body?.result?.state ?? (reg.status === 201 ? 'succeeded' : 'in_progress');
     for (let i = 0; state === 'in_progress' && i < pollTimes; i += 1) {
       await sleep(pollMs);

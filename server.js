@@ -1865,7 +1865,7 @@ app.post('/api/domains/:projectId/purchase', async (req, res) => {
     res.json({ domain: r.domain, price: r.price, state: r.state });
   } catch (err) {
     const code = err?.code;
-    console.warn(`[Domains] ${projectId} · compra no realizada: ${code ?? err?.message}${err?.state ? ` (${err.state})` : ''}`);
+    console.warn(`[Domains] ${projectId} · compra no realizada: ${code ?? err?.message}${code ? ` · ${err?.message}` : ''}${err?.state ? ` (${err.state})` : ''}${err?.detail ? ` · Cloudflare dice: ${err.detail}` : ''}`);
     const map = { BAD_DOMAIN: 400, CONFIRM_MISMATCH: 400, ALREADY_OWNED: 409, BUSY: 409, NOT_REGISTRABLE: 409, NOT_BUYABLE: 422 };
     if (map[code]) return res.status(map[code]).json({ error: 'No se compró', code, reason: err.reason ?? null, price: err.price ?? null });
     if (code === 'NOT_COMPLETED') return res.status(502).json({ error: 'El registro no terminó. Revisa Cloudflare antes de volver a intentar.', code, state: err.state });

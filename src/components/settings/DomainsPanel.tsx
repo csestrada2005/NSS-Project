@@ -67,7 +67,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
       const response = await fetch(`/api/domains/${projectId}/purchase`, { method: 'POST', headers, body: JSON.stringify({ domain: picked.name, confirm: confirmText }) });
       const data = await response.json();
       if (!response.ok) {
-        setBuyNote(data.code === 'NOT_COMPLETED' ? `${data.error} (${data.state})` : data.code === 'BOUGHT_NOT_ASSIGNED' ? data.error : (t(`domains.buy.err.${data.code}` as ForgeKey) !== `domains.buy.err.${data.code}` ? t(`domains.buy.err.${data.code}` as ForgeKey) : data.error || t('domains.buy.failed')));
+        setBuyNote(data.code === 'NOT_COMPLETED' ? `${data.error} (${data.state})` : data.code === 'BOUGHT_NOT_ASSIGNED' ? data.error : data.detail ? `${data.error}: ${data.detail}` : (t(`domains.buy.err.${data.code}` as ForgeKey) !== `domains.buy.err.${data.code}` ? t(`domains.buy.err.${data.code}` as ForgeKey) : data.error || t('domains.buy.failed')));
         return;
       }
       const bought = picked.name;
