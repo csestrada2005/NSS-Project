@@ -35,11 +35,11 @@ export function grantCovering(grants, domain) {
 
 /**
  * Qué hacer con un pedido de conectar (sin red). `zone` = la zona de la cuenta que cubre el dominio (o null).
- * @returns {{ kind: 'granted', zoneId: string|null } | { kind: 'not_granted' } | { kind: 'external' }}
+ * @returns {{ kind: 'granted', zoneId: string|null, zoneName: string } | { kind: 'not_granted' } | { kind: 'external' }}
  */
 export function decideConnect({ projectId, domain, grants, zone }) {
   const g = grantCovering(grants, domain);
-  if (g) return g.project_id === projectId ? { kind: 'granted', zoneId: g.zone_id ?? zone?.id ?? null } : { kind: 'not_granted' };
+  if (g) return g.project_id === projectId ? { kind: 'granted', zoneId: g.zone_id ?? zone?.id ?? null, zoneName: g.domain } : { kind: 'not_granted' };
   if (zone) return { kind: 'not_granted' };
   return { kind: 'external' };
 }
@@ -86,7 +86,8 @@ export async function zoneInfo({ token, zoneId, fetchImpl = fetch }) {
 /**
  * Conectar un dominio a un proyecto. Las lecturas y escrituras de la base llegan como funciones (el servidor pasa las de
  * Supabase; las pruebas, las suyas). Lanza Error con `code` (BAD_DOMAIN, NOT_GRANTED, ZONE_CREATE_FAILED) sin secretos.
- * @returns {Promise<{ domain: string, status: 'active'|'pending', nameServers?: string[], external: boolean }>}
+ * La fila de `forge_domains` nace SIEMPRE «pending»: pasa a «active» cuando Vercel verifica el dominio (F2), no antes.
+ * @returns {Promise<{ domain: string, status: 'pending', zone: { id: string|null, name: string }, nameServers?: string[], external: boolean }>}
  */
 export async function connectDomain({ projectId, rawDomain, token, accountId, grantsFor, insertGrant, insertDomain, fetchImpl = fetch }) {
   const domain = normalizeDomain(rawDomain);
@@ -96,12 +97,12 @@ export async function connectDomain({ projectId, rawDomain, token, accountId, gr
   const decision = decideConnect({ projectId, domain, grants, zone });
   if (decision.kind === 'not_granted') throw Object.assign(new Error('not granted'), { code: 'NOT_GRANTED' });
   if (decision.kind === 'granted') {
-    await insertDomain({ project_id: projectId, domain, status: zone?.status === 'active' ? 'active' : 'pending' });
-    return { domain, status: zone?.status === 'active' ? 'active' : 'pending', external: false };
+    await insertDomain({ project_id: projectId, domain, status: 'pending' });
+    return { domain, status: 'pending', zone: { id: decision.zoneId, name: decision.zoneName }, external: false };
   }
   // De afuera: la zona es el dominio principal (sin «www.»); queda asignada a este proyecto para que nadie más la tome.
   const created = await createZone({ token, accountId, name: domain.replace(/^www\./, ''), fetchImpl });
   await insertGrant({ domain: created.name, project_id: projectId, zone_id: created.id, source: 'external' });
   await insertDomain({ project_id: projectId, domain, status: 'pending' });
-  return { domain, status: 'pending', nameServers: created.nameServers, external: true };
+  return { domain, status: 'pending', zone: { id: created.id, name: created.name }, nameServers: created.nameServers, external: true };
 }

@@ -26,7 +26,7 @@ test('la asignación cubre el dominio y sus subdominios, nunca a un vecino que s
 
 test('decidir: asignado a mí = sí; asignado a otro o de la cuenta sin asignar = no; de afuera = zona nueva', () => {
   const zone = { id: 'z1', name: 'rawpaw.mx', status: 'active' };
-  assert.deepEqual(decideConnect({ projectId: 'P-raw', domain: 'www.rawpaw.mx', grants: G, zone }), { kind: 'granted', zoneId: 'z1' });
+  assert.deepEqual(decideConnect({ projectId: 'P-raw', domain: 'www.rawpaw.mx', grants: G, zone }), { kind: 'granted', zoneId: 'z1', zoneName: 'rawpaw.mx' });
   assert.deepEqual(decideConnect({ projectId: 'P-otro', domain: 'rawpaw.mx', grants: G, zone }), { kind: 'not_granted' });
   assert.deepEqual(decideConnect({ projectId: 'P-otro', domain: 'papachoa.mx', grants: G, zone: { id: 'z9', name: 'papachoa.mx' } }), { kind: 'not_granted' });
   assert.deepEqual(decideConnect({ projectId: 'P-otro', domain: 'midominio.com', grants: G, zone: null }), { kind: 'external' });
@@ -75,12 +75,12 @@ test('asignado a OTRO proyecto: rechazo sin escrituras', async () => {
   assert.deepEqual(writes, { cf: [], grants: [], domains: [] });
 });
 
-test('asignado a ESTE proyecto: se conecta sin tocar el DNS (eso es F2)', async () => {
+test('asignado a ESTE proyecto: se registra como pendiente (el DNS y Vercel los hace connectSite, F2)', async () => {
   const { deps, writes } = world({ zones: ZONES, grants: [{ domain: 'nebustudio.com', project_id: 'P-neb', zone_id: 'z2' }] });
   const r = await connectDomain({ ...deps, projectId: 'P-neb', rawDomain: 'NebuStudio.com' });
-  assert.deepEqual(r, { domain: 'nebustudio.com', status: 'active', external: false });
+  assert.deepEqual(r, { domain: 'nebustudio.com', status: 'pending', zone: { id: 'z2', name: 'nebustudio.com' }, external: false });
   assert.deepEqual(writes.cf, []);
-  assert.deepEqual(writes.domains, [{ project_id: 'P-neb', domain: 'nebustudio.com', status: 'active' }]);
+  assert.deepEqual(writes.domains, [{ project_id: 'P-neb', domain: 'nebustudio.com', status: 'pending' }]);
 });
 
 test('de afuera: zona nueva (sin www), queda asignada a quien la trajo y devuelve los nameservers; otro proyecto ya no la toma', async () => {

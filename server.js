@@ -37,6 +37,8 @@ import { createAiHealth, anthropicProbe } from './server/aiHealth.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { configureAuthSignup, signupWanted } from './server/authSignup.js';
 import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js';
+import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './server/domainSite.js';
+import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
@@ -1646,8 +1648,9 @@ app.post('/api/deploy/:projectId', async (req, res) => {
         .from('forge_projects').select('supabase_project_ref').eq('id', projectId).single();
       if (authProject?.supabase_project_ref) {
         try {
-          await configureAuthSiteUrl(authProject.supabase_project_ref, SUPABASE_MANAGEMENT_TOKEN, deploymentUrl);
-          console.log(`[deploy] Supabase Auth: dominio del sitio configurado (${deploymentUrl})`);
+          const siteUrl = await siteUrlFor(projectId, deploymentUrl);
+          await configureAuthSiteUrl(authProject.supabase_project_ref, SUPABASE_MANAGEMENT_TOKEN, siteUrl);
+          console.log(`[deploy] Supabase Auth: dominio del sitio configurado (${siteUrl})`);
         } catch (err) {
           console.warn('[deploy] Supabase Auth: no se pudo configurar el dominio:', err?.message ?? err);
         }
@@ -1711,20 +1714,6 @@ app.get('/api/deploy/:projectId/status', async (req, res) => {
 
 const DOMAIN_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9-_.]+\.[a-zA-Z]{2,}$/;
 
-async function getCloudflarZoneId(domain) {
-  // Extract root domain (last two parts)
-  const parts = domain.split('.');
-  const rootDomain = parts.slice(-2).join('.');
-  const response = await fetch(`https://api.cloudflare.com/client/v4/zones?name=${rootDomain}`, {
-    headers: {
-      Authorization: `Bearer ${CLOUDFLARE_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-  });
-  const data = await response.json();
-  return data.result?.[0]?.id ?? null;
-}
-
 app.post('/api/domains/:projectId', async (req, res) => {
   const { projectId } = req.params;
   if (!(await requireProjectOwnership(req, res, projectId))) return;
@@ -1759,7 +1748,8 @@ app.post('/api/domains/:projectId', async (req, res) => {
   }
 
   // F1 (2026-10-25): sólo dominios ASIGNADOS a este proyecto (forge_domain_grants) o traídos de afuera; los demás dominios de
-  // la cuenta de Cloudflare de Nebu (de otros clientes) se rechazan sin escribir nada. Aquí no se escribe DNS del sitio (F2).
+  // la cuenta de Cloudflare de Nebu (de otros clientes) se rechazan sin escribir nada. F2: ya asignado, se registra en el
+  // proyecto de Vercel y se escriben (sin proxy) SÓLO los registros del sitio; «activo» llega cuando Vercel verifica.
   if (!CLOUDFLARE_ACCOUNT_ID) return res.status(503).json({ error: 'Cloudflare account not configured', code: 'UNAVAILABLE' });
   let row = null;
   try {
@@ -1780,8 +1770,24 @@ app.post('/api/domains/:projectId', async (req, res) => {
         row = data;
       },
     });
-    console.log(`[Domains] ${projectId} · ${r.domain} conectado (${r.external ? 'de afuera, zona nueva' : 'asignado'}, ${r.status})`);
-    res.json({ id: row?.id, domain: r.domain, status: r.status, nameServers: r.nameServers ?? null });
+    let status = 'pending';
+    const v = vercelFor(projectId);
+    if (v) {
+      try {
+        const site = await connectSite({ domain: r.domain, zone: r.zone, v, cfToken: CLOUDFLARE_API_KEY });
+        if (site.verified) status = 'active';
+      } catch (siteErr) {
+        // Sin sitio conectado no queda una fila a medias: se quita (lo que Wyrd escribió ya se deshizo dentro de connectSite).
+        if (row?.id) await supabaseAdmin.from('forge_domains').delete().eq('id', row.id);
+        throw siteErr;
+      }
+      if (status === 'active') {
+        await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', row.id);
+        void syncAuthSiteUrl(projectId, `https://${siteTargets(r.domain, r.zone.name).primary}`);
+      }
+    }
+    console.log(`[Domains] ${projectId} · ${r.domain} conectado (${r.external ? 'de afuera, zona nueva' : 'asignado'}, ${status}${v ? '' : ', sin Vercel configurado'})`);
+    res.json({ id: row?.id, domain: r.domain, status, nameServers: r.nameServers ?? null });
   } catch (err) {
     const code = err?.code;
     if (code === 'BAD_DOMAIN') return res.status(400).json({ error: 'Invalid domain format', code });
@@ -1790,8 +1796,79 @@ app.post('/api/domains/:projectId', async (req, res) => {
       return res.status(403).json({ error: 'Este dominio no está asignado a este proyecto.', code });
     }
     if (code === 'GRANTS_UNAVAILABLE') return res.status(503).json({ error: 'Domain assignments not available', code });
+    if (code === 'DNS_CONFLICT') {
+      console.warn(`[Domains] ${projectId} · el dominio ya tiene registros que chocan; no se escribió nada`);
+      return res.status(409).json({ error: 'El dominio ya tiene registros DNS que chocan con el sitio. Quítalos y vuelve a intentar.', code, conflicts: err.conflicts ?? [] });
+    }
     console.error('[Domains] no se pudo conectar:', err?.message ?? err);
-    res.status(502).json({ error: 'No se pudo conectar el dominio', code: code ?? 'CONNECT_FAILED' });
+    res.status(502).json({ error: 'No se pudo conectar el dominio', code: code ?? 'CONNECT_FAILED', vercelCode: err?.vercelCode ?? null });
+  }
+});
+
+/** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */
+function vercelFor(projectId) {
+  return VERCEL_TOKEN ? { token: VERCEL_TOKEN, teamId: VERCEL_TEAM_ID, projectName: `nebu-${projectId}` } : null;
+}
+
+/** Supabase Auth del proyecto conoce el dominio propio (los enlaces de los correos de cuenta llevan al dominio). No lanza. */
+async function syncAuthSiteUrl(projectId, siteUrl) {
+  try {
+    if (!supabaseAdmin || !SUPABASE_MANAGEMENT_TOKEN) return;
+    const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref').eq('id', projectId).single();
+    if (data?.supabase_project_ref) await configureAuthSiteUrl(data.supabase_project_ref, SUPABASE_MANAGEMENT_TOKEN, siteUrl);
+  } catch (err) {
+    console.warn('[Domains] no se pudo avisar a Supabase Auth del dominio:', err?.message ?? err);
+  }
+}
+
+/** Dirección principal del sitio: el dominio propio activo (sin www) o, si no hay, la de Vercel. */
+async function siteUrlFor(projectId, deploymentUrl) {
+  try {
+    const { data } = await supabaseAdmin.from('forge_domains').select('domain').eq('project_id', projectId).eq('status', 'active').order('created_at', { ascending: true });
+    const first = (data ?? []).map((d) => String(d.domain).replace(/^www\./, ''))[0];
+    return first ? `https://${first}` : deploymentUrl;
+  } catch { return deploymentUrl; }
+}
+
+// Comprar un dominio por la API de Registrar de Cloudflare (F4). GASTA DINERO REAL de Nebu: tope de precio, confirmación escrita,
+// sólo `standard` (server/domainPurchase.js). El dominio comprado queda asignado a ESTE proyecto.
+const MAX_DOMAIN_PRICE = Number(process.env.DOMAIN_MAX_PRICE_USD) || DEFAULT_MAX_PRICE_USD;
+
+app.get('/api/domains/:projectId/search', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!CLOUDFLARE_API_KEY || !CLOUDFLARE_ACCOUNT_ID) return res.status(503).json({ error: 'Domain purchase not configured', code: 'UNAVAILABLE' });
+  try {
+    const results = await searchDomains({ token: CLOUDFLARE_API_KEY, accountId: CLOUDFLARE_ACCOUNT_ID, q: req.query.q, maxPrice: MAX_DOMAIN_PRICE });
+    res.json({ maxPrice: MAX_DOMAIN_PRICE, results });
+  } catch (err) {
+    if (err?.code === 'BAD_QUERY') return res.status(400).json({ error: 'Escribe un nombre para buscar', code: 'BAD_QUERY' });
+    console.warn(`[Domains] ${projectId} · falló la búsqueda:`, err?.message ?? err);
+    res.status(502).json({ error: 'No se pudo buscar', code: 'SEARCH_FAILED' });
+  }
+});
+
+app.post('/api/domains/:projectId/purchase', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin || !CLOUDFLARE_API_KEY || !CLOUDFLARE_ACCOUNT_ID) return res.status(503).json({ error: 'Domain purchase not configured', code: 'UNAVAILABLE' });
+  const { domain, confirm } = req.body ?? {};
+  try {
+    const r = await purchaseDomain({ token: CLOUDFLARE_API_KEY, accountId: CLOUDFLARE_ACCOUNT_ID, name: domain, confirm, maxPrice: MAX_DOMAIN_PRICE });
+    console.log(`[Domains] COMPRA ${projectId} · ${r.domain} · ${r.price} USD · ${r.state}`);
+    const { error } = await supabaseAdmin.from('forge_domain_grants').insert({ domain: r.domain, project_id: projectId, zone_id: r.zone.id, source: 'assigned' });
+    if (error) {
+      console.error(`[Domains] ¡${r.domain} SE COMPRÓ pero no se pudo asignar al proyecto ${projectId}! Asígnalo con scripts/domainAssign.mjs:`, error.message);
+      return res.status(500).json({ error: 'El dominio se compró pero no se pudo asignar al proyecto. Avisa al equipo.', code: 'BOUGHT_NOT_ASSIGNED', domain: r.domain });
+    }
+    res.json({ domain: r.domain, price: r.price, state: r.state });
+  } catch (err) {
+    const code = err?.code;
+    console.warn(`[Domains] ${projectId} · compra no realizada: ${code ?? err?.message}${err?.state ? ` (${err.state})` : ''}`);
+    const map = { BAD_DOMAIN: 400, CONFIRM_MISMATCH: 400, ALREADY_OWNED: 409, BUSY: 409, NOT_REGISTRABLE: 409, NOT_BUYABLE: 422 };
+    if (map[code]) return res.status(map[code]).json({ error: 'No se compró', code, reason: err.reason ?? null, price: err.price ?? null });
+    if (code === 'NOT_COMPLETED') return res.status(502).json({ error: 'El registro no terminó. Revisa Cloudflare antes de volver a intentar.', code, state: err.state });
+    res.status(502).json({ error: 'No se pudo comprar', code: code ?? 'PURCHASE_FAILED', detail: err?.detail ?? null });
   }
 });
 
@@ -1817,36 +1894,37 @@ app.get('/api/domains/:projectId', async (req, res) => {
 
   if (!domains) return res.json([]);
 
-  // F1: un dominio traído de afuera está «pendiente» hasta que Cloudflare ve sus nameservers; mientras, se muestran.
+  // F2: «activo» = Vercel dice que el dominio está verificado (no sólo que el nombre resuelva). Un dominio traído de afuera
+  // muestra sus nameservers mientras Cloudflare no active la zona.
   const { data: grants } = CLOUDFLARE_API_KEY
     ? await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id, source').eq('project_id', projectId)
     : { data: [] };
+  const v = vercelFor(projectId);
 
-  // Check DNS propagation for pending domains
   const updated = await Promise.all(
     domains.map(async (d) => {
-      const g = d.status === 'pending' ? grantCovering(grants ?? [], d.domain) : null;
+      if (d.status !== 'pending') return d;
+      const g = grantCovering(grants ?? [], d.domain);
       if (g?.zone_id) {
-        const z = await zoneInfo({ token: CLOUDFLARE_API_KEY, zoneId: g.zone_id });
-        if (z?.status === 'active') {
-          await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', d.id);
-          return { ...d, status: 'active' };
+        if (v) {
+          let st = null;
+          try { st = await verifyVercelDomain({ v, domain: siteTargets(d.domain, g.domain).primary }); } catch { /* se queda pendiente */ }
+          if (st?.verified) {
+            await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', d.id);
+            void syncAuthSiteUrl(projectId, `https://${siteTargets(d.domain, g.domain).primary}`);
+            return { ...d, status: 'active' };
+          }
         }
-        return { ...d, nameServers: g.source === 'external' ? z?.nameServers ?? null : null };
+        const z = g.source === 'external' ? await zoneInfo({ token: CLOUDFLARE_API_KEY, zoneId: g.zone_id }) : null;
+        return { ...d, nameServers: z && z.status !== 'active' ? z.nameServers : null };
       }
-      if (d.status === 'pending') {
-        try {
-          await dns.resolve(d.domain);
-          await supabaseAdmin
-            .from('forge_domains')
-            .update({ status: 'active' })
-            .eq('id', d.id);
-          return { ...d, status: 'active' };
-        } catch {
-          return d;
-        }
+      try {
+        await dns.resolve(d.domain);
+        await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', d.id);
+        return { ...d, status: 'active' };
+      } catch {
+        return d;
       }
-      return d;
     })
   );
 
@@ -1869,18 +1947,15 @@ app.delete('/api/domains/:domainId', async (req, res) => {
     return res.status(403).json({ error: 'Forbidden' });
   }
 
-  // Delete from Cloudflare if we have the record ID
-  if (CLOUDFLARE_API_KEY && domain.cloudflare_record_id) {
+  // F2: se quita de Vercel y SÓLO los registros que Wyrd creó (con su marca); nada más de la zona se toca.
+  const v = vercelFor(domain.project_id);
+  if (CLOUDFLARE_API_KEY && v) {
     try {
-      const zoneId = await getCloudflarZoneId(domain.domain);
-      if (zoneId) {
-        await fetch(`https://api.cloudflare.com/client/v4/zones/${zoneId}/dns_records/${domain.cloudflare_record_id}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${CLOUDFLARE_API_KEY}` },
-        });
-      }
+      const { data: gs } = await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').eq('project_id', domain.project_id);
+      const g = grantCovering(gs ?? [], domain.domain);
+      if (g?.zone_id) await disconnectSite({ domain: domain.domain, zone: { id: g.zone_id, name: g.domain }, v, cfToken: CLOUDFLARE_API_KEY });
     } catch (err) {
-      console.error('[Domains] Failed to delete CF record:', err);
+      console.error('[Domains] no se pudo desconectar del sitio:', err?.message ?? err);
     }
   }
 

@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
-import { Globe, Plus, Trash2, CheckCircle, Clock, AlertCircle, Info, Copy } from 'lucide-react';
+import { Globe, Plus, Trash2, CheckCircle, Clock, AlertCircle, Info, Search, ShoppingCart } from 'lucide-react';
 import { SupabaseService } from '@/services/SupabaseService';
 import NebuLoader from '../brand/NebuLoader';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
+import type { ForgeKey } from '@/i18n/forge/en';
 
 interface Domain {
   id: string;
@@ -31,10 +32,51 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
   const [isConnecting, setIsConnecting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [deploymentUrl, setDeploymentUrl] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Dominios que el equipo de Nebu asignó a ESTE proyecto (los demás de la cuenta no se ven).
   const [assigned, setAssigned] = useState<string[]>([]);
+
+  // Comprar un dominio (F4): buscar → elegir → escribir el nombre para confirmar → comprar → conectar.
+  interface SearchResult { name: string; registrable: boolean; price: number | null; renewal: number | null; buyable: boolean; reason: string | null }
+  const [buyQuery, setBuyQuery] = useState('');
+  const [results, setResults] = useState<SearchResult[] | null>(null);
+  const [maxPrice, setMaxPrice] = useState(15);
+  const [searching, setSearching] = useState(false);
+  const [picked, setPicked] = useState<SearchResult | null>(null);
+  const [confirmText, setConfirmText] = useState('');
+  const [buying, setBuying] = useState(false);
+  const [buyNote, setBuyNote] = useState<string | null>(null);
+
+  const search = async () => {
+    if (!projectId || !buyQuery.trim()) return;
+    setSearching(true); setBuyNote(null); setPicked(null); setConfirmText('');
+    try {
+      const response = await fetch(`/api/domains/${projectId}/search?q=${encodeURIComponent(buyQuery.trim())}`, { headers: await getAuthHeader() });
+      const data = await response.json();
+      if (!response.ok) { setBuyNote(data.error || t('domains.buy.searchFailed')); setResults(null); return; }
+      setResults(data.results ?? []);
+      if (typeof data.maxPrice === 'number') setMaxPrice(data.maxPrice);
+    } catch { setBuyNote(t('domains.buy.searchFailed')); } finally { setSearching(false); }
+  };
+
+  const buy = async () => {
+    if (!projectId || !picked) return;
+    setBuying(true); setBuyNote(null);
+    try {
+      const headers = await getAuthHeader();
+      const response = await fetch(`/api/domains/${projectId}/purchase`, { method: 'POST', headers, body: JSON.stringify({ domain: picked.name, confirm: confirmText }) });
+      const data = await response.json();
+      if (!response.ok) {
+        setBuyNote(data.code === 'NOT_COMPLETED' ? `${data.error} (${data.state})` : data.code === 'BOUGHT_NOT_ASSIGNED' ? data.error : (t(`domains.buy.err.${data.code}` as ForgeKey) !== `domains.buy.err.${data.code}` ? t(`domains.buy.err.${data.code}` as ForgeKey) : data.error || t('domains.buy.failed')));
+        return;
+      }
+      const bought = picked.name;
+      setPicked(null); setConfirmText(''); setResults(null); setBuyQuery('');
+      setBuyNote(t('domains.buy.done', { domain: bought }));
+      await loadAssigned();
+      await connectDomain(bought); // se conecta al sitio de una vez
+    } catch { setBuyNote(t('domains.buy.failed')); } finally { setBuying(false); }
+  };
 
   const loadAssigned = async () => {
     if (!projectId) return;
@@ -49,7 +91,6 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
     if (!projectId) { setIsLoading(false); return; }
     loadDomains();
     loadAssigned();
-    loadDeploymentUrl();
     return () => { if (pollRef.current) clearTimeout(pollRef.current); };
   }, [projectId]);
 
@@ -61,16 +102,6 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
     }
     return () => { if (pollRef.current) clearTimeout(pollRef.current); };
   }, [domains]);
-
-  const loadDeploymentUrl = async () => {
-    if (!projectId) return;
-    try {
-      const headers = await getAuthHeader();
-      const response = await fetch(`/api/deploy/${projectId}/status`, { headers });
-      const data = await response.json();
-      setDeploymentUrl(data.url);
-    } catch { /* ignore */ }
-  };
 
   const loadDomains = async () => {
     if (!projectId) return;
@@ -100,7 +131,10 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
       });
       const data = await response.json();
       if (!response.ok) {
-        setError(data.error || t('domains.connectFailed'));
+        const clash = Array.isArray(data.conflicts) && data.conflicts.length > 0
+          ? ` (${data.conflicts.map((c: { type: string; name: string; content: string }) => `${c.type} ${c.name} → ${c.content}`).join('; ')})`
+          : '';
+        setError((data.error || t('domains.connectFailed')) + clash);
         return;
       }
       setNewDomain('');
@@ -198,6 +232,54 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
         <p className="mt-3 text-xs text-muted-foreground">{t('domains.externalHint')}</p>
       </div>
 
+      {/* Comprar un dominio por Wyrd (se cobra a la tarjeta de Nebu en Cloudflare) */}
+      <div className="bg-background/50 rounded-lg p-4 border border-border border-l-4 border-l-primary space-y-3">
+        <h3 className="text-sm font-semibold text-foreground flex items-center gap-2"><ShoppingCart size={14} />{t('domains.buy.title')}</h3>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            placeholder={t('domains.buy.placeholder')}
+            value={buyQuery}
+            onChange={(e) => setBuyQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void search()}
+            className="flex-1 bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+          />
+          <button onClick={() => void search()} disabled={searching || !buyQuery.trim()} className="px-4 py-2 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm disabled:opacity-50 flex items-center gap-2">
+            {searching ? <LoadingSquares size={14} /> : <Search size={14} />}
+            {t('domains.buy.search')}
+          </button>
+        </div>
+        {results && results.length === 0 && <p className="text-xs text-muted-foreground">{t('domains.buy.none')}</p>}
+        {results && results.length > 0 && (
+          <div className="space-y-1.5">
+            {results.map((r) => (
+              <div key={r.name} className="flex items-center gap-3 text-sm">
+                <span className="flex-1 font-mono text-foreground">{r.name}</span>
+                {r.registrable && r.price != null && <span className="text-xs text-muted-foreground">${r.price.toFixed(2)} USD{r.renewal != null && r.renewal !== r.price ? ` · ${t('domains.buy.renews', { price: r.renewal.toFixed(2) })}` : ''}</span>}
+                {r.buyable
+                  ? <button onClick={() => { setPicked(r); setConfirmText(''); setBuyNote(null); }} className="px-3 py-1 bg-secondary hover:bg-accent text-foreground border border-border rounded text-xs">{t('domains.buy.choose')}</button>
+                  : <span className="text-xs text-muted-foreground">{r.reason === 'too_expensive' ? t('domains.buy.tooExpensive', { max: String(maxPrice) }) : r.reason === 'premium' ? t('domains.buy.premium') : t('domains.buy.unavailable')}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+        {picked && (
+          <div className="rounded border border-border bg-muted p-3 space-y-2">
+            <p className="text-sm text-foreground">{t('domains.buy.confirmIntro', { domain: picked.name, price: (picked.price ?? 0).toFixed(2) })}</p>
+            <p className="text-xs text-muted-foreground">{t('domains.buy.confirmType', { domain: picked.name })}</p>
+            <div className="flex gap-2">
+              <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} className="flex-1 bg-background border border-border rounded px-3 py-2 text-sm font-mono text-foreground focus:border-primary focus:outline-none" />
+              <button onClick={() => void buy()} disabled={buying || confirmText.trim().toLowerCase() !== picked.name} className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded text-sm font-medium flex items-center gap-2">
+                {buying ? <LoadingSquares size={14} /> : <ShoppingCart size={14} />}
+                {t('domains.buy.confirm')}
+              </button>
+              <button onClick={() => { setPicked(null); setConfirmText(''); }} disabled={buying} className="px-3 py-2 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm disabled:opacity-50">{t('common.cancel')}</button>
+            </div>
+          </div>
+        )}
+        {buyNote && <p role="status" className="text-xs text-muted-foreground">{buyNote}</p>}
+      </div>
+
       {error && (
         <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-3 text-sm text-red-400">
           {error}
@@ -244,31 +326,13 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
         </div>
       )}
 
-      {/* Info box for manual DNS */}
-      {deploymentUrl && (
-        <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-lg p-4">
-          <div className="flex items-start gap-2">
-            <Info size={14} className="text-primary mt-0.5 shrink-0" />
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-foreground">{t('domains.howTo')}</p>
-              <p className="text-xs text-muted-foreground">{t('domains.cname')}</p>
-              <div className="flex items-center gap-2 mt-2">
-                <code className="text-xs font-mono text-foreground bg-muted px-2 py-1 rounded flex-1">
-                  CNAME → {new URL(deploymentUrl).hostname}
-                </code>
-                <button
-                  onClick={() => navigator.clipboard.writeText(new URL(deploymentUrl).hostname)}
-                  className="p-1 text-muted-foreground hover:text-foreground transition-colors"
-                  title={t('domains.copyHost')}
-                  aria-label={t('domains.copyHost')}
-                >
-                  <Copy size={12} />
-                </button>
-              </div>
-            </div>
-          </div>
+      {/* Los registros DNS los pone Wyrd solo (sin proxy, con su marca); el dueño no copia nada */}
+      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-lg p-4">
+        <div className="flex items-start gap-2">
+          <Info size={14} className="text-primary mt-0.5 shrink-0" />
+          <p className="text-xs text-muted-foreground">{t('domains.autoDns')}</p>
         </div>
-      )}
+      </div>
     </div>
   );
 }
