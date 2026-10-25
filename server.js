@@ -43,6 +43,7 @@ import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './serve
 import { emailLogoUrl } from './server/emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
+import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
 import { withCustomFavicon } from './src/utils/deployFavicon.js';
@@ -2368,6 +2369,37 @@ app.get('/api/db/:projectId/schema', async (req, res) => {
   } catch (err) {
     console.error('[DB Schema] Error:', err);
     res.status(500).json({ error: 'Schema fetch failed' });
+  }
+});
+
+// Filas de una tabla de public DEL PROYECTO (server/dbRows.js): sólo lectura, tope de filas.
+app.get('/api/db/:projectId/rows', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  const sql = rowsSql(req.query.table);
+  if (!sql) return res.status(400).json({ error: 'invalid_table' });
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+
+  const { data: project } = await supabaseAdmin
+    .from('forge_projects')
+    .select('supabase_project_url, supabase_service_role_key_enc')
+    .eq('id', projectId)
+    .single();
+  if (!project?.supabase_project_url || !project?.supabase_service_role_key_enc) {
+    return res.status(400).json({ error: 'Project database not provisioned' });
+  }
+
+  try {
+    const serviceRoleKey = decryptAES256(project.supabase_service_role_key_enc);
+    const projectClient = createClient(project.supabase_project_url, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { data, error } = await projectClient.rpc('exec_sql', { query: sql });
+    if (error) return res.json({ data: null, error: error.message || String(error) });
+    res.json({ data: shapeRows(data), error: null });
+  } catch (err) {
+    console.error('[DB Rows] Error:', err.message || err);
+    res.status(500).json({ error: 'Rows fetch failed' });
   }
 });
 

@@ -104,6 +104,13 @@ class ProjectDBService {
     return response.json();
   }
 
+  /** Primeras filas de una tabla del proyecto (sólo lectura, con tope). */
+  async getRows(projectId: string, table: string): Promise<{ data: { rows: Record<string, unknown>[]; truncated: boolean } | null; error: unknown }> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/db/${projectId}/rows?table=${encodeURIComponent(table)}`, { headers });
+    return response.json();
+  }
+
   /** Resumen de la base DEL PROYECTO (tablas, personas registradas, latencia). */
   async getOverview(projectId: string): Promise<ProjectDBOverview> {
     const headers = await this.getHeaders();

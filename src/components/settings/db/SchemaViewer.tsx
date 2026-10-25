@@ -17,6 +17,14 @@ interface TableGroup {
   columns: Column[];
 }
 
+type RowsState = { loading: boolean; rows?: Record<string, unknown>[]; truncated?: boolean; error?: boolean };
+
+const cell = (v: unknown) => {
+  if (v === null || v === undefined) return 'null';
+  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return s.length > 80 ? s.slice(0, 80) + '…' : s;
+};
+
 interface SchemaViewerProps {
   projectId?: string | null;
 }
@@ -29,6 +37,7 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
+  const [rowsOf, setRowsOf] = useState<Record<string, RowsState | undefined>>({});
 
   useEffect(() => {
     const load = async () => {
@@ -77,6 +86,18 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
     };
     load();
   }, [resolvedProjectId]);
+
+  const toggleRows = async (name: string) => {
+    if (rowsOf[name]) { setRowsOf(prev => ({ ...prev, [name]: undefined })); return; }
+    if (!resolvedProjectId) return;
+    setRowsOf(prev => ({ ...prev, [name]: { loading: true } }));
+    try {
+      const { data, error: rError } = await projectDBService.getRows(resolvedProjectId, name);
+      setRowsOf(prev => ({ ...prev, [name]: rError || !data ? { loading: false, error: true } : { loading: false, rows: data.rows, truncated: data.truncated } }));
+    } catch {
+      setRowsOf(prev => ({ ...prev, [name]: { loading: false, error: true } }));
+    }
+  };
 
   const filtered = tables.filter(tbl => tbl.name.toLowerCase().includes(search.toLowerCase()));
 
@@ -134,6 +155,42 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
                     <span className="text-xs text-neutral-500 ml-auto">{col.data_type}</span>
                   </div>
                 ))}
+                {resolvedProjectId && (
+                  <button
+                    onClick={() => toggleRows(table.name)}
+                    className="mt-2 text-xs text-primary hover:underline"
+                  >
+                    {rowsOf[table.name] ? t('schema.hideRows') : t('schema.viewRows')}
+                  </button>
+                )}
+                {rowsOf[table.name] && (() => {
+                  const st = rowsOf[table.name]!;
+                  if (st.loading) return <p className="text-xs text-neutral-500 pt-1">{t('schema.rowsLoading')}</p>;
+                  if (st.error) return <p role="alert" className="text-xs text-amber-300 pt-1">{t('schema.rowsError')}</p>;
+                  if (!st.rows || st.rows.length === 0) return <p className="text-xs text-neutral-500 pt-1">{t('schema.rowsEmpty')}</p>;
+                  const cols = table.columns.map(c => c.column_name);
+                  return (
+                    <div className="pt-1">
+                      <div className="overflow-x-auto border border-neutral-700 rounded-lg">
+                        <table className="text-xs font-mono text-neutral-200 w-full">
+                          <thead>
+                            <tr className="bg-neutral-800/60 text-neutral-400">
+                              {cols.map(c => <th key={c} className="text-left px-2 py-1 font-medium whitespace-nowrap">{c}</th>)}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {st.rows.map((r, i) => (
+                              <tr key={i} className="border-t border-neutral-800">
+                                {cols.map(c => <td key={c} className="px-2 py-1 whitespace-nowrap">{cell(r[c])}</td>)}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {st.truncated && <p className="text-xs text-neutral-500 pt-1">{t('schema.rowsMore', { count: st.rows.length })}</p>}
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </div>
