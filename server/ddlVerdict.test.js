@@ -135,3 +135,25 @@ test('entradas vacías o basura no revientan', () => {
 test('determinismo: mismas señales, mismo veredicto', () => {
   assert.deepEqual(ddlVerdict(['a'], SYNTAX), ddlVerdict(['a'], SYNTAX));
 });
+
+// 2026-10-25 — migración sólo de datos (seed): el diff del schema no ve filas, así que no es «no verificable».
+import { dataOnlyTables } from '../src/utils/ddlVerdict.js';
+
+test('dataOnlyTables: seed con textos que traen ; y comillas → tablas; cualquier DDL, $$ o vacío → null', () => {
+  const seed = "-- semilla\ninsert into public.clases (id, nombre, descripcion) values ('1', 'Mat; suave', 'it''s; fine') on conflict (id) do nothing;\nupdate public.config set a = 1;";
+  assert.deepEqual(dataOnlyTables(seed), ['clases', 'config']);
+  assert.equal(dataOnlyTables('create table t (id int); insert into t values (1);'), null);
+  assert.equal(dataOnlyTables("insert into t values (1); alter table t add column x int;"), null);
+  assert.equal(dataOnlyTables('do $$ begin insert into t values (1); end $$;'), null);
+  assert.equal(dataOnlyTables('-- sólo un comentario'), null);
+  assert.equal(dataOnlyTables(''), null);
+});
+
+test('seed sin error y sin cambio de schema → APPLIED con las tablas; con error sigue FAILED', () => {
+  const ok = ddlVerdict([], null, ['clases']);
+  assert.equal(ok.verdict, APPLIED);
+  assert.equal(ok.outcome, 'success');
+  assert.equal(ok.mark, ' [DDL_APPLIED:clases]');
+  assert.equal(ddlVerdict([], 'duplicate key', ['clases']).verdict, FAILED);
+  assert.equal(ddlVerdict([], null, null).verdict, UNVERIFIED);
+});

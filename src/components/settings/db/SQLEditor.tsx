@@ -156,25 +156,6 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
         />
       </div>
 
-      {/* Actions */}
-      <div className="flex gap-2">
-        <button
-          onClick={runQuery}
-          disabled={isRunning || !query.trim()}
-          className="nebu-cta flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors"
-        >
-          {isRunning ? <LoadingSquares size={14} /> : <Play size={14} />}
-          {isRunning ? t('sql.running') : t('sql.run')}
-        </button>
-        <button
-          onClick={() => { setResults(null); setError(null); setRowCount(null); }}
-          className="flex items-center gap-2 px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-sm rounded-lg transition-colors"
-        >
-          <Trash2 size={14} />
-          {t('logs.clear')}
-        </button>
-      </div>
-
       {/* Error */}
       {error && (
         <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-3 text-sm text-red-400 whitespace-pre-wrap">
@@ -214,6 +195,25 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
           )}
         </div>
       )}
+
+      {/* Actions */}
+      <div className="flex gap-2">
+        <button
+          onClick={runQuery}
+          disabled={isRunning || !query.trim()}
+          className="nebu-cta flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors"
+        >
+          {isRunning ? <LoadingSquares size={14} /> : <Play size={14} />}
+          {isRunning ? t('sql.running') : t('sql.run')}
+        </button>
+        <button
+          onClick={() => { setResults(null); setError(null); setRowCount(null); }}
+          className="flex items-center gap-2 px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-sm rounded-lg transition-colors"
+        >
+          <Trash2 size={14} />
+          {t('logs.clear')}
+        </button>
+      </div>
     </div>
   );
 }

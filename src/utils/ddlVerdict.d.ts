@@ -28,4 +28,7 @@ export interface DdlVerdict {
 export function sanitizeReason(reason: unknown): string;
 
 /** Verdict from the schema diff plus the execution error, if any. */
-export function ddlVerdict(tables: Iterable<string>, executionError: unknown): DdlVerdict;
+export function ddlVerdict(tables: Iterable<string>, executionError: unknown, dataTables?: string[] | null): DdlVerdict;
+
+/** Tables a data-only migration (INSERT/UPDATE/DELETE) writes to, or null when it is anything else. */
+export function dataOnlyTables(sql: unknown): string[] | null;

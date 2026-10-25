@@ -44,7 +44,7 @@
 import { SupabaseService } from './SupabaseService';
 import { projectDBService } from './ProjectDBService';
 import { AIOrchestrator } from './AIOrchestrator';
-import { UNVERIFIED, ddlVerdict, sanitizeReason } from '../utils/ddlVerdict.js';
+import { UNVERIFIED, dataOnlyTables, ddlVerdict, sanitizeReason } from '../utils/ddlVerdict.js';
 import { withTelemetryFailure } from '../utils/migrationIntent.js';
 
 /** Una fila del schema, tal como la sirve GET /api/db/:projectId/schema. */
@@ -375,7 +375,7 @@ export class MigrationRunner {
     //    pura y con tests, porque la etiqueta ES el diagnóstico: nadie va a
     //    mirar la base para saber qué pasó, van a mirar forge_intent_log.
     // ------------------------------------------------------------------
-    const verdict = ddlVerdict(tables, transportError);
+    const verdict = ddlVerdict(tables, transportError, dataOnlyTables(sql));
 
     if (verdict.verdict === UNVERIFIED) {
       console.warn(
@@ -403,12 +403,14 @@ export class MigrationRunner {
       };
     }
 
-    console.log('[MigrationRunner] migración aplicada, tablas tocadas:', tables.join(', '));
+    // Migración sólo de datos: el diff no ve filas, las tablas salen del propio SQL.
+    const touchedTables = tables.length > 0 ? tables : (dataOnlyTables(sql) ?? []);
+    console.log('[MigrationRunner] migración aplicada, tablas tocadas:', touchedTables.join(', '));
     const telemetry = await close(verdict.mark, verdict.outcome, verdict.reason, [migrationPath]);
     return {
       outcome: 'applied',
       reason: withTelemetryFailure(verdict.reason ?? undefined, telemetry),
-      tables,
+      tables: touchedTables,
     };
   }
 }

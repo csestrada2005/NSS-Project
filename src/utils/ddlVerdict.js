@@ -84,7 +84,39 @@ export function sanitizeReason(reason) {
  * @param {unknown} executionError error de la ejecución, o null/'' si no hubo
  * @returns {{ verdict: string, outcome: 'success'|'failed', reason: string|null, mark: string }}
  */
-export function ddlVerdict(tables, executionError) {
+/**
+ * Tablas a las que una migración SÓLO de datos (INSERT / UPDATE / DELETE) escribe, o null si no lo es.
+ * (2026-10-25.) Sembrar filas no cambia information_schema.columns: sin esto cada seed salía «no verificable».
+ * Conservador: cualquier sentencia que no sea de datos, o un $$ (cuerpo de función), devuelve null.
+ *
+ * @param {unknown} sql
+ * @returns {string[] | null}
+ */
+export function dataOnlyTables(sql) {
+  const text = String(sql ?? '').replace(/\/\*[\s\S]*?\*\//g, ' ');
+  if (text.includes('$')) return null;
+  const statements = [];
+  let cur = '';
+  let quote = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (!quote && c === '-' && text[i + 1] === '-') { while (i < text.length && text[i] !== '\n') i += 1; continue; }
+    if (c === "'") quote = !quote; // '' dentro de un texto alterna dos veces: el estado final es el correcto
+    if (c === ';' && !quote) { statements.push(cur); cur = ''; } else cur += c;
+  }
+  statements.push(cur);
+  const tables = new Set();
+  let any = false;
+  for (const s of statements.map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(?:insert\s+into|update|delete\s+from)\s+(?:public\.)?"?([A-Za-z_]\w*)"?/i.exec(s);
+    if (!m) return null;
+    tables.add(m[1]);
+    any = true;
+  }
+  return any ? [...tables].sort() : null;
+}
+
+export function ddlVerdict(tables, executionError, dataTables = null) {
   const touched = [];
   for (const t of tables ?? []) {
     if (typeof t === 'string' && t.length > 0 && !touched.includes(t)) touched.push(t);
@@ -120,6 +152,11 @@ export function ddlVerdict(tables, executionError) {
       reason: `error:${error}`,
       mark: ` [DDL_FAILED:error:${error}]`,
     };
+  }
+
+  // Migración SÓLO de datos y la base no se quejó: el schema no iba a cambiar, y el error es la señal de rechazo.
+  if (dataTables && dataTables.length > 0) {
+    return { verdict: APPLIED, outcome: 'success', reason: null, mark: ` [DDL_APPLIED:${dataTables.join(',')}]` };
   }
 
   // Ni cambio ni queja. O era un no-op, o tocó algo que information_schema.columns
