@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import LoadingSquares from '../brand/LoadingSquares';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { useBusy } from '@/utils/busyRegistry';
 import { AccountEmailService, type AccountEmailDetails, type AccountEmailKind, type AccountEmailTexts } from '@/services/AccountEmailService';
@@ -25,7 +26,9 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
   };
   useEffect(() => { void refresh(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!projectId || !info || info.state === 'none') return null;
+  if (!projectId) return null;
+  if (!info) return <div className="flex items-center gap-2 text-xs text-muted-foreground"><LoadingSquares size={12} />{t('email.acct.loading')}</div>;
+  if (info.state === 'none') return <p className="text-sm text-muted-foreground">{t('email.acct.none')}</p>;
 
   const setup = async () => {
     setBusy('retry'); setNote(null);
@@ -65,13 +68,20 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
 
       {active && texts && (
         <>
+          <p className="text-xs font-medium text-muted-foreground">{t('email.acct.kindLabel')}</p>
           <div className="flex gap-2">
             {(['confirmation', 'recovery'] as const).map((k) => (
               <button key={k} onClick={() => { setKind(k); setNote(null); }} className={`${btn} ${kind === k ? 'border-primary' : ''}`}>{t(`email.acct.kind.${k}` as ForgeKey)}</button>
             ))}
           </div>
-          <input className={input} value={texts[kind].subject} onChange={(e) => edit('subject', e.target.value)} placeholder={t('email.tpl.subject')} />
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">{t('email.acct.titleLabel')}</span>
+            <input className={input} value={texts[kind].subject} onChange={(e) => edit('subject', e.target.value)} />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">{t('email.acct.bodyLabel')}</span>
           <textarea className={`${input} font-mono resize-y`} rows={7} value={texts[kind].html} onChange={(e) => edit('html', e.target.value)} />
+          </label>
           <p className="text-xs text-muted-foreground">{t('email.acct.vars')}</p>
           <div className="flex gap-2">
             <button onClick={save} disabled={busy !== null} className={btn}>{t('common.save')}</button>

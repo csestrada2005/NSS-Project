@@ -131,6 +131,7 @@ export function LoginForm() {
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -141,7 +142,7 @@ export function LoginForm() {
     } else if (mode === 'signup') {
       const failed = await signUp(email.trim(), password);
       // Misma respuesta exista o no el correo: no revela quién tiene cuenta.
-      setMessage(failed ?? 'Revisa tu correo para confirmar tu cuenta. Si ya tenías una, entra o recupera tu contraseña.');
+      if (failed) setMessage(failed); else setSent(true);
     } else if (!supabase) {
       setMessage('Recuperar la contraseña funciona en el sitio publicado.');
     } else {
@@ -151,6 +152,19 @@ export function LoginForm() {
     }
     setBusy(false);
   };
+
+  // Cuenta pedida: el formulario se va y queda el aviso (como en las reservas).
+  if (sent) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4 py-10">
+        <div role="status" className="w-full max-w-sm space-y-3 rounded-lg border border-border bg-muted p-6 text-center text-foreground">
+          <h1 className="text-xl font-semibold">Revisa tu correo</h1>
+          <p className="text-sm text-muted-foreground">Te mandamos un correo para activar tu cuenta. Abre tu bandeja (y el spam) y toca el botón para confirmarla.</p>
+          <button type="button" onClick={() => { setSent(false); setMode('login'); setMessage(null); }} className="text-sm text-muted-foreground underline">Volver a iniciar sesión</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-[60vh] items-center justify-center px-4 py-10">

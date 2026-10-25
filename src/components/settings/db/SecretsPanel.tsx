@@ -131,18 +131,18 @@ export function SecretsPanel({ projectId }: SecretsPanelProps) {
         <p className="text-xs text-muted-foreground mt-3">{t('secrets.platformNote')}</p>
       </div>
 
-      {/* Llave de los correos de cuenta: sólo se muestra que existe (nunca el valor; la crea y rota Wyrd) */}
-      {projectId && mailKey.on && (
-        <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-          <CheckCircle size={12} className="text-emerald-500 shrink-0" />
-          {t('secrets.mailKey')}{mailKey.since ? ` · ${new Date(mailKey.since).toLocaleDateString()}` : ''}
-        </p>
-      )}
-
       {/* Llaves del proyecto: viven en el servidor del proyecto */}
       {projectId && (
         <div className="bg-background/50 rounded-lg p-4 border border-border border-l-4 border-l-primary space-y-4">
           <p className="text-sm text-muted-foreground">{t('secrets.projectIntro')}</p>
+
+          {/* Llave de los correos de cuenta: sólo se muestra que existe (nunca el valor; la crea y rota Wyrd) */}
+          {mailKey.on && (
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <CheckCircle size={12} className="text-emerald-500 shrink-0" />
+              {t('secrets.mailKey')}{mailKey.since ? ` · ${new Date(mailKey.since).toLocaleDateString()}` : ''}
+            </p>
+          )}
 
           {/* Las SUPABASE_* se ocultan a propósito (las pone Supabase solo y
               reemplazarlas rompería el proyecto): sólo esta línea, sin nombres

@@ -18,7 +18,9 @@ const RESEND = 'https://api.resend.com';
 // Sin llaves: el nombre del sitio va dentro de una plantilla de Go y no puede abrir una variable.
 const cleanSite = (name) => String(name || '').replace(/[{}]/g, '').trim().slice(0, 60) || 'Tu sitio';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const CUSTOM = /_custom_contents$/; // Supabase los prende solo al escribir un asunto/plantilla (visto en E0)
+// Supabase los cambia solo: los *_custom_contents se prenden al escribir un asunto/plantilla (E0) y custom_oauth_max_providers
+// pasa de 3 a 32767 al poner SMTP propio (visto en el check del 2026-10-25).
+const CUSTOM = /_custom_contents$|^custom_oauth_max_providers$/;
 
 export const keyName = (ref) => `wyrd-${ref}`;
 

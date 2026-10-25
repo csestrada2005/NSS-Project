@@ -109,3 +109,15 @@ test('fecha de la llave: sale de Resend por nombre; si falla, null', async () =>
   assert.equal(await accountKeyCreatedAt({ ref: 'abc', resendKey: 'rk', fetchImpl: f }), '2026-10-25');
   assert.equal(await accountKeyCreatedAt({ ref: 'abc', resendKey: 'rk', fetchImpl: async () => { throw new Error('red'); } }), null);
 });
+
+test('custom_oauth_max_providers (3 → 32767 al poner SMTP propio) ya no se avisa como cambio ajeno', async () => {
+  const w = world({ custom_oauth_max_providers: 3 }, { onRead: (n, set) => { if (n === 2) set({ custom_oauth_max_providers: 32767 }); } });
+  assert.deepEqual((await writeAccountTemplate({ ...base, ...ok, fetchImpl: w.fetchImpl })).unexpected, []);
+});
+
+test('crear cuenta: tras pedirla el formulario se cambia por el aviso «Revisa tu correo»', async () => {
+  const { MODULES } = await import('../src/services/modules/catalog.js');
+  const form = MODULES.find((m) => m.id === 'accounts').files.find((f) => f.path.endsWith('LoginForm.tsx')).content;
+  assert.match(form, /if \(failed\) setMessage\(failed\); else setSent\(true\)/);
+  assert.match(form, /if \(sent\) \{[\s\S]*Revisa tu correo[\s\S]*\n  \}\n\n  return \(/);
+});
