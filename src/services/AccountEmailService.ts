@@ -9,8 +9,10 @@ export interface AccountEmailDetails {
   state: AccountEmailState;
   /** Dominio desde el que salen hoy los correos. */
   domain: string | null;
-  /** Dominio que el dueño verificó en el panel Correo; si es otro que `domain`, se ofrece «Usar mi dominio». */
+  /** Dominio propio ya verificado en Resend y distinto del actual: se ofrece «Usar este dominio». */
   verifiedDomain: string | null;
+  /** Dominios propios conectados al sitio y su estado para enviar correos. */
+  candidates: { domain: string; state: 'none' | 'pending' | 'failed' | 'verified' }[];
   /** Fecha de creación de la llave del proyecto (nunca la llave). */
   keyCreated: string | null;
 }
@@ -27,11 +29,11 @@ export const AccountEmailService = {
   async details(projectId: string): Promise<AccountEmailDetails> {
     try {
       const r = await fetch(`${base(projectId)}/account-status`, { headers: await headers() });
-      if (!r.ok) return { state: 'unknown', domain: null, verifiedDomain: null, keyCreated: null };
+      if (!r.ok) return { state: 'unknown', domain: null, verifiedDomain: null, candidates: [], keyCreated: null };
       const b = await r.json();
-      return { state: b.state, domain: b.domain ?? null, verifiedDomain: b.verifiedDomain ?? null, keyCreated: b.keyCreated ?? null };
+      return { state: b.state, domain: b.domain ?? null, verifiedDomain: b.verifiedDomain ?? null, candidates: b.candidates ?? [], keyCreated: b.keyCreated ?? null };
     } catch {
-      return { state: 'unknown', domain: null, verifiedDomain: null, keyCreated: null };
+      return { state: 'unknown', domain: null, verifiedDomain: null, candidates: [], keyCreated: null };
     }
   },
 
@@ -40,12 +42,27 @@ export const AccountEmailService = {
   },
 
   /** Crea la llave del proyecto y configura SMTP + plantillas (también rota la llave y cambia de dominio). true = quedó activo. */
-  async activate(projectId: string): Promise<boolean> {
+  async activate(projectId: string, domain?: string): Promise<boolean> {
     try {
-      const r = await fetch(`${base(projectId)}/account-setup`, { method: 'POST', headers: await headers() });
+      const r = await fetch(`${base(projectId)}/account-setup`, { method: 'POST', headers: await headers(), body: JSON.stringify(domain ? { domain } : {}) });
       return r.ok;
     } catch {
       return false;
+    }
+  },
+
+  /** Registra el dominio en Resend y escribe sus registros en Cloudflare ('prepare'), o revisa si ya verificó ('check'). */
+  async domain(projectId: string, action: 'prepare' | 'check', domain: string): Promise<{ state: string } | { error: string }> {
+    try {
+      const r = await fetch(`${base(projectId)}/domain/${action}`, { method: 'POST', headers: await headers(), body: JSON.stringify({ domain }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const clash = Array.isArray(b.conflicts) && b.conflicts.length ? ` (${b.conflicts.map((c: { type: string; name: string; content: string }) => `${c.type} ${c.name} → ${c.content}`).join('; ')})` : '';
+        return { error: `${b.error ?? b.code ?? 'error'}${b.detail ? `: ${b.detail}` : ''}${clash}` };
+      }
+      return { state: String(b.state) };
+    } catch {
+      return { error: 'error' };
     }
   },
 

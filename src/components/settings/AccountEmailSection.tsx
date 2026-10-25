@@ -25,7 +25,7 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
   const [texts, setTexts] = useState<AccountEmailTexts | null>(null);
   const [kind, setKind] = useState<AccountEmailKind>('confirmation');
   const [advanced, setAdvanced] = useState(false);
-  const [busy, setBusy] = useState<'retry' | 'save' | 'test' | null>(null);
+  const [busy, setBusy] = useState<'retry' | 'save' | 'test' | 'domain' | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useBusy('email', busy !== null);
 
@@ -50,6 +50,24 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
     const ok = await AccountEmailService.activate(projectId);
     await refresh();
     setNote(t(ok ? 'email.acct.activated' : 'email.acct.retryFailed'));
+    setBusy(null);
+  };
+  // F3: enviar desde el dominio propio. none → «Preparar» (Resend + registros en Cloudflare); pending/failed → «Revisar»;
+  // verified → «Usar este dominio» (cambia el remitente y rota la llave de este proyecto).
+  const domainAction = async (domain: string, state: string) => {
+    setBusy('domain'); setNote(null);
+    if (state === 'verified') {
+      const ok = await AccountEmailService.activate(projectId, domain);
+      await refresh();
+      setNote(ok ? t('email.acct.domain.switched', { domain }) : t('email.acct.retryFailed'));
+    } else {
+      const r = await AccountEmailService.domain(projectId, state === 'none' ? 'prepare' : 'check', domain);
+      if ('error' in r) setNote(r.error);
+      else {
+        await refresh();
+        setNote(t(r.state === 'verified' ? 'email.acct.domain.verified' : 'email.acct.domain.pending'));
+      }
+    }
     setBusy(null);
   };
   const pick = (k: AccountEmailKind) => { setKind(k); setNote(null); if (texts) setAdvanced(!texts[k].design); };
@@ -84,7 +102,6 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
   };
 
   const active = info.state === 'active';
-  const switchDomain = active && info.verifiedDomain && info.verifiedDomain !== info.domain;
   const cur = texts?.[kind];
   const d = cur?.design ?? null;
   const preview = cur ? (advanced || !d ? previewAdvanced(cur.html) : previewHtml(renderDesign(d))) : '';
@@ -97,8 +114,28 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
           {active && info.domain ? ` · ${info.domain}` : ''}
         </span>
         {!active && <button onClick={setup} disabled={busy !== null} className={btn}>{t('email.acct.retry')}</button>}
-        {switchDomain && <button onClick={setup} disabled={busy !== null} className={btn}>{t('email.acct.useDomain', { domain: info.verifiedDomain! })}</button>}
       </div>
+
+      {active && (
+        <div className="space-y-2">
+          <p className={label}>{t('email.acct.domain.title')}</p>
+          {info.candidates.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t('email.acct.domain.none')}</p>
+          ) : (
+            info.candidates.map((c) => (
+              <div key={c.domain} className="flex items-center gap-3 text-sm">
+                <span className="flex-1 font-mono text-foreground">{c.domain}{c.domain === info.domain ? ` · ${t('email.acct.domain.current')}` : ''}</span>
+                <span className="text-xs text-muted-foreground">{t(`email.acct.domain.state.${c.state}` as ForgeKey)}</span>
+                {c.domain !== info.domain && (
+                  <button onClick={() => void domainAction(c.domain, c.state)} disabled={busy !== null} className={btn}>
+                    {t(`email.acct.domain.action.${c.state}` as ForgeKey)}
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
 
       {active && cur && (
         <>

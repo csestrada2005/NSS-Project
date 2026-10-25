@@ -39,6 +39,7 @@ import { configureAuthSignup, signupWanted } from './server/authSignup.js';
 import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js';
 import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './server/domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
+import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './server/domainEmail.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
@@ -3296,17 +3297,20 @@ app.delete('/api/projects/:projectId/secrets/:name', async (req, res) => {
 // Correos de cuenta (confirmar, recuperar) por Resend, llave POR proyecto (server/accountEmail.js, E1a 2026-10-25).
 // Dominio: el que el dueño ya verificó en el panel Correo; si no, el de Nebu. Nada se guarda en Wyrd: el estado se lee de Auth.
 async function accountEmailContext(projectId) {
-  const [{ data: project }, { data: cfg }, { data: manifestRow }] = await Promise.all([
+  const [{ data: project }, { data: manifestRow }, { data: doms }, { data: grants }] = await Promise.all([
     supabaseAdmin.from('forge_projects').select('name, supabase_project_ref').eq('id', projectId).single(),
-    supabaseAdmin.from('forge_email_configs').select('sending_domain, status').eq('project_id', projectId).maybeSingle(),
     supabaseAdmin.from('forge_files').select('content').eq('project_id', projectId).eq('path', 'src/modules/manifest.json').maybeSingle(),
+    supabaseAdmin.from('forge_domains').select('domain, status').eq('project_id', projectId).eq('status', 'active'),
+    supabaseAdmin.from('forge_domain_grants').select('domain, zone_id').eq('project_id', projectId),
   ]);
   let accounts = null;
   try { accounts = JSON.parse(manifestRow?.content ?? '').modules?.accounts ?? null; } catch { /* sin manifiesto */ }
+  // Dominios desde los que se puede enviar (F3): la ZONA de cada dominio propio ya conectado y activo en este proyecto.
+  const zones = (grants ?? []).filter((g) => g.zone_id && (doms ?? []).some((d) => grantCovering([g], d.domain))).map((g) => ({ name: g.domain, id: g.zone_id }));
   return {
     ref: project?.supabase_project_ref ?? null,
     siteName: project?.name ?? '',
-    domain: cfg?.status === 'verified' && cfg.sending_domain ? cfg.sending_domain : undefined,
+    zones,
     hasAccounts: Boolean(accounts),
   };
 }
@@ -3319,9 +3323,18 @@ app.get('/api/projects/:projectId/email/account-status', async (req, res) => {
   if (!ctx.ref || !ctx.hasAccounts) return res.json({ state: 'none' });
   try {
     const { active, sender } = await accountEmailStatus({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });
-    // domain = desde el que sale hoy; verifiedDomain = el que el dueño verificó en el panel Correo (si hay y es otro, se ofrece «Usar mi dominio»).
+    // domain = desde el que sale hoy; candidates = dominios propios ya conectados con su estado en Resend (none|pending|failed|verified);
+    // verifiedDomain = uno verificado que no es el actual (se ofrece «Usar este dominio»).
     const keyCreated = active && RESEND_API_KEY ? await accountKeyCreatedAt({ ref: ctx.ref, resendKey: RESEND_API_KEY }) : null;
-    res.json({ state: active ? 'active' : 'inactive', sender, domain: sender?.split('@')[1] ?? null, verifiedDomain: ctx.domain ?? null, keyCreated });
+    let candidates = [];
+    if (RESEND_API_KEY && ctx.zones.length) {
+      try {
+        const states = await emailDomainStates({ resendKey: RESEND_API_KEY, names: ctx.zones.map((z) => z.name) });
+        candidates = ctx.zones.map((z) => ({ domain: z.name, state: states[z.name] ?? 'none' }));
+      } catch (e) { console.warn(`[correo] ${projectId} · no se pudo leer Resend:`, e?.message ?? e); }
+    }
+    const domain = sender?.split('@')[1] ?? null;
+    res.json({ state: active ? 'active' : 'inactive', sender, domain, candidates, verifiedDomain: candidates.find((c) => c.state === 'verified' && c.domain !== domain)?.domain ?? null, keyCreated });
   } catch (err) {
     console.warn(`[correo] ${projectId} · no se pudo leer el estado:`, err?.message ?? err);
     res.json({ state: 'unknown' });
@@ -3381,6 +3394,26 @@ app.post('/api/projects/:projectId/email/account-test', async (req, res) => {
   }
 });
 
+// F3: preparar un dominio propio para enviar (Resend + registros en Cloudflare) y revisar si ya verificó.
+app.post('/api/projects/:projectId/email/domain/:action(prepare|check)', async (req, res) => {
+  const { projectId, action } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin || !RESEND_API_KEY || !CLOUDFLARE_API_KEY) return res.status(503).json({ error: 'Email domain not configured', code: 'UNAVAILABLE' });
+  const ctx = await accountEmailContext(projectId);
+  const zone = ctx.zones.find((z) => z.name === req.body?.domain);
+  if (!zone) return res.status(403).json({ error: 'Ese dominio no está conectado y activo en este proyecto.', code: 'NOT_CONNECTED' });
+  try {
+    if (action === 'check') return res.json(await checkEmailDomain({ resendKey: RESEND_API_KEY, name: zone.name }));
+    const r = await prepareEmailDomain({ resendKey: RESEND_API_KEY, cfToken: CLOUDFLARE_API_KEY, zone });
+    console.log(`[correo] ${projectId} · dominio ${zone.name} preparado (${r.state}, ${r.wrote} registros escritos)`);
+    res.json(r);
+  } catch (err) {
+    if (err?.code === 'DNS_CONFLICT') return res.status(409).json({ error: 'El dominio ya tiene registros DNS que chocan con los del correo. Quítalos y vuelve a intentar.', code: 'DNS_CONFLICT', conflicts: err.conflicts ?? [] });
+    console.warn(`[correo] ${projectId} · falló ${action} del dominio ${zone.name}:`, err?.message ?? err);
+    res.status(502).json({ error: 'No se pudo preparar el dominio de correo', code: err?.code ?? 'DOMAIN_FAILED', detail: err?.detail ?? null });
+  }
+});
+
 app.post('/api/projects/:projectId/email/account-setup', async (req, res) => {
   const { projectId } = req.params;
   if (!(await requireProjectOwnership(req, res, projectId))) return;
@@ -3389,7 +3422,18 @@ app.post('/api/projects/:projectId/email/account-setup', async (req, res) => {
   if (!ctx.ref) return res.status(409).json({ error: 'project has no database', code: 'NO_SERVER' });
   if (!ctx.hasAccounts) return res.status(409).json({ error: 'project has no accounts module', code: 'NO_ACCOUNTS' });
   try {
-    const r = await setupAccountEmail({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, resendKey: RESEND_API_KEY, siteName: ctx.siteName, domain: ctx.domain, logoBase: process.env.APP_URL });
+    // Dominio de envío: el pedido (debe ser una zona propia ya VERIFICADA en Resend); si no se pide, el que ya está en uso; si no, el de Nebu.
+    let domain;
+    const asked = typeof req.body?.domain === 'string' ? req.body.domain : null;
+    if (asked) {
+      const zone = ctx.zones.find((z) => z.name === asked);
+      const state = zone ? (await emailDomainStates({ resendKey: RESEND_API_KEY, names: [asked] }))[asked] : null;
+      if (state !== 'verified') return res.status(409).json({ error: 'Ese dominio aún no está verificado para enviar correos', code: 'DOMAIN_NOT_VERIFIED' });
+      domain = asked;
+    } else {
+      domain = (await accountEmailStatus({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN }).catch(() => ({ sender: null }))).sender?.split('@')[1] || undefined;
+    }
+    const r = await setupAccountEmail({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, resendKey: RESEND_API_KEY, siteName: ctx.siteName, domain, logoBase: process.env.APP_URL });
     console.log(`[correo] ${projectId} · llave del proyecto creada · SMTP y plantillas configurados · tope ${r.rateLimit ? 'fijado' : 'NO se pudo fijar'}${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
     res.json({ ok: true, rateLimit: r.rateLimit });
   } catch (err) {
