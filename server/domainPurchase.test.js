@@ -78,6 +78,18 @@ test('premium, caro o no registrable: se rechaza ANTES de registrar', async () =
   assert.equal(registered(w).length, 0);
 });
 
+test('.uk/.us/.ca piden datos extra del registrante: se avisan sin intentar, y si Cloudflare lo pide en otra extensión se traduce', async () => {
+  assert.equal(describeResult(std('ana.uk', '5.30')).buyable, false);
+  assert.equal(describeResult(std('ana.uk', '5.30')).reason, 'needs_data');
+  assert.equal(describeResult(std('ana.co.uk', '5.30')).reason, 'needs_data');
+  const w = world();
+  await assert.rejects(purchaseDomain({ ...base, name: 'ana.uk', confirm: 'ana.uk', fetchImpl: w.fetchImpl }), (e) => e.code === 'NOT_BUYABLE' && e.reason === 'needs_data');
+  assert.equal(registered(w).length, 0);
+  // una extensión que Wyrd no conocía y que Cloudflare rechaza por el mismo motivo
+  const x = world({ registerStatus: 400, registerBody: { errors: [{ code: 10000, message: 'object at root is missing required properties: contact_extensions' }] } });
+  await assert.rejects(purchaseDomain({ ...base, name: 'ana.xx', confirm: 'ana.xx', fetchImpl: x.fetchImpl }), (e) => e.code === 'EXTENSION_NEEDS_DATA' && /contact_extensions/.test(e.detail));
+});
+
 test('un dominio que ya está en la cuenta no se compra otra vez', async () => {
   const w = world({ zones: [{ id: 'z1', name: 'rawpaw.mx', status: 'active' }] });
   await assert.rejects(purchaseDomain({ ...base, name: 'rawpaw.mx', confirm: 'rawpaw.mx', fetchImpl: w.fetchImpl }), (e) => e.code === 'ALREADY_OWNED');

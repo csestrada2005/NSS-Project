@@ -511,6 +511,8 @@ export const en = {
   'domains.buy.tooExpensive': 'Over the {max} USD limit',
   'domains.buy.premium': "Premium domain: can't be bought here",
   'domains.buy.unavailable': 'Not available',
+  'domains.buy.needsData': "Needs extra registrant data: can't be bought here yet",
+  'domains.buy.err.EXTENSION_NEEDS_DATA': "That extension needs extra registrant data (.uk, .us, .ca…). For now buy a .com, .net or .org.",
   'domains.buy.confirmIntro': "You're about to buy {domain} for ${price} USD (1 year, no auto-renew). It's charged to Nebu's card in Cloudflare.",
   'domains.buy.confirmType': 'To confirm, type the exact domain: {domain}',
   'domains.buy.confirm': 'Confirm purchase',

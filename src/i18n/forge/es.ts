@@ -506,6 +506,8 @@ export const es: Record<ForgeKey, string> = {
   'domains.buy.tooExpensive': 'Pasa del tope de {max} USD',
   'domains.buy.premium': 'Dominio premium: no se compra aquí',
   'domains.buy.unavailable': 'No disponible',
+  'domains.buy.needsData': 'Pide datos extra del registrante: aún no se compra aquí',
+  'domains.buy.err.EXTENSION_NEEDS_DATA': 'Esa extensión pide datos extra del registrante (.uk, .us, .ca…). Por ahora compra un .com, .net u .org.',
   'domains.buy.confirmIntro': 'Vas a comprar {domain} por ${price} USD (1 año, sin renovación automática). Se cobra a la tarjeta de Nebu en Cloudflare.',
   'domains.buy.confirmType': 'Para confirmar, escribe el dominio exacto: {domain}',
   'domains.buy.confirm': 'Confirmar compra',

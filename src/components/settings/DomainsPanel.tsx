@@ -258,7 +258,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
                 {r.registrable && r.price != null && <span className="text-xs text-muted-foreground">${r.price.toFixed(2)} USD{r.renewal != null && r.renewal !== r.price ? ` · ${t('domains.buy.renews', { price: r.renewal.toFixed(2) })}` : ''}</span>}
                 {r.buyable
                   ? <button onClick={() => { setPicked(r); setConfirmText(''); setBuyNote(null); }} className="px-3 py-1 bg-secondary hover:bg-accent text-foreground border border-border rounded text-xs">{t('domains.buy.choose')}</button>
-                  : <span className="text-xs text-muted-foreground">{r.reason === 'too_expensive' ? t('domains.buy.tooExpensive', { max: String(maxPrice) }) : r.reason === 'premium' ? t('domains.buy.premium') : t('domains.buy.unavailable')}</span>}
+                  : <span className="text-xs text-muted-foreground">{r.reason === 'too_expensive' ? t('domains.buy.tooExpensive', { max: String(maxPrice) }) : r.reason === 'premium' ? t('domains.buy.premium') : r.reason === 'needs_data' ? t('domains.buy.needsData') : t('domains.buy.unavailable')}</span>}
               </div>
             ))}
           </div>

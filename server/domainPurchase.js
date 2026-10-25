@@ -29,6 +29,11 @@ const cfDetail = (body) => (body?.errors ?? []).map((e) => (e.code ? `${e.code}:
 // Cloudflare devuelve la lista como result.domains o como result (se vieron las dos formas en el probe).
 const domainsOf = (body) => body?.result?.domains ?? (Array.isArray(body?.result) ? body.result : body?.domains ?? []);
 
+// Extensiones que Cloudflare registra sólo con datos extra del registrante (`contact_extensions`: tipo de registrante, etc.).
+// Hoy Wyrd no los pide: se avisan antes de intentar. Si aparece otra, el rechazo de Cloudflare se traduce igual (EXTENSION_NEEDS_DATA).
+export const NEEDS_CONTACT_DATA = new Set(['uk', 'us', 'ca']);
+const tldOf = (name) => String(name ?? '').split('.').pop();
+
 /** Lo que se le muestra al usuario por cada resultado. `buyable` = se puede comprar con las reglas de arriba. */
 export function describeResult(d, maxPrice = DEFAULT_MAX_PRICE_USD) {
   const p = price(d);
@@ -39,8 +44,8 @@ export function describeResult(d, maxPrice = DEFAULT_MAX_PRICE_USD) {
     price: Number.isFinite(p) ? p : null,
     renewal: Number.isFinite(Number(d?.pricing?.renewal_cost)) ? Number(d.pricing.renewal_cost) : null,
     currency: d?.pricing?.currency ?? 'USD',
-    buyable: Boolean(d.registrable) && standard && Number.isFinite(p) && p <= maxPrice,
-    reason: d.registrable ? (!standard ? 'premium' : p > maxPrice ? 'too_expensive' : null) : d.reason ?? 'unavailable',
+    buyable: Boolean(d.registrable) && standard && Number.isFinite(p) && p <= maxPrice && !NEEDS_CONTACT_DATA.has(tldOf(d.name)),
+    reason: d.registrable ? (!standard ? 'premium' : NEEDS_CONTACT_DATA.has(tldOf(d.name)) ? 'needs_data' : p > maxPrice ? 'too_expensive' : null) : d.reason ?? 'unavailable',
   };
 }
 
@@ -86,7 +91,11 @@ export async function purchaseDomain({ token, accountId, name: rawName, confirm,
     if (!d.buyable) throw err('NOT_BUYABLE', 'not buyable', { reason: d.reason, price: d.price });
 
     const reg = await call(fetchImpl, `${CF}/accounts/${acc}/registrar/registrations`, { method: 'POST', headers: headers(token), body: JSON.stringify({ domain_name: name }) });
-    if (!reg.ok) throw err('REGISTER_FAILED', `cloudflare register ${reg.status}`, { detail: cfDetail(reg.body) });
+    if (!reg.ok) {
+      const detail = cfDetail(reg.body);
+      if (/contact_extensions/.test(detail ?? '')) throw err('EXTENSION_NEEDS_DATA', 'extension needs registrant data', { detail });
+      throw err('REGISTER_FAILED', `cloudflare register ${reg.status}`, { detail });
+    }
     let state = reg.body?.result?.state ?? (reg.status === 201 ? 'succeeded' : 'in_progress');
     for (let i = 0; state === 'in_progress' && i < pollTimes; i += 1) {
       await sleep(pollMs);
