@@ -51,7 +51,7 @@ async function call(fetchImpl, url, init) {
 
 /**
  * Crea la llave del proyecto, escribe SMTP + plantillas en su Auth, lee de vuelta, rota las llaves viejas.
- * @returns {Promise<{ active: true, rateLimit: boolean, unexpected: string[] }>} lanza Error(motivo) sin secretos;
+ * @returns {Promise<{ active: true, rateLimit: boolean, unexpected: string[] }>} `unexpected` = «campo (antes → después)», secretos como ***; lanza Error(motivo) sin secretos;
  *   si algo falla después de crear la llave, la borra (no quedan llaves sueltas).
  */
 export async function setupAccountEmail({ ref, mgmtToken, resendKey, siteName, domain = DEFAULT_MAIL_DOMAIN, fetchImpl = fetch }) {
@@ -92,8 +92,11 @@ export async function setupAccountEmail({ ref, mgmtToken, resendKey, siteName, d
 
   // Campos que cambiaron sin que los escribiéramos (salvo los *_custom_contents): se avisan por nombre.
   const written = new Set([...Object.keys(fields), 'smtp_pass']);
+  const SECRET = /pass|secret|key|token|jwt/i;
+  const shown = (k, v) => (SECRET.test(k) && v ? '***' : String(JSON.stringify(v)).slice(0, 80));
   const unexpected = [...new Set([...Object.keys(before.body ?? {}), ...Object.keys(after.body ?? {})])]
-    .filter((k) => !written.has(k) && !CUSTOM.test(k) && JSON.stringify(before.body?.[k]) !== JSON.stringify(after.body?.[k]));
+    .filter((k) => !written.has(k) && !CUSTOM.test(k) && JSON.stringify(before.body?.[k]) !== JSON.stringify(after.body?.[k]))
+    .map((k) => `${k} (${shown(k, before.body?.[k])} → ${shown(k, after.body?.[k])})`);
 
   // Tope de envío en un PATCH aparte: si Supabase no lo deja escribir, los correos igual quedan activos.
   const rl = await call(fetchImpl, cfgUrl, { method: 'PATCH', headers: mh, body: JSON.stringify({ rate_limit_email_sent: ACCOUNT_EMAIL_RATE_LIMIT }) });

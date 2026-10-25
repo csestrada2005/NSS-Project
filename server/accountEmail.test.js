@@ -74,7 +74,7 @@ test('si el tope no se deja escribir, los correos igual quedan activos', async (
 
 test('un campo ajeno que cambió solo se avisa por nombre (los *_custom_contents no)', async () => {
   const r = await run(world({ sideEffect: { site_url: 'x', mailer_templates_recovery_custom_contents: true } }));
-  assert.deepEqual(r.unexpected, ['site_url']);
+  assert.deepEqual(r.unexpected, ['site_url (undefined → "x")']);
 });
 
 test('el nombre del sitio va escapado en la plantilla y limpio en el remitente', () => {
