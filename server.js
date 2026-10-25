@@ -40,6 +40,7 @@ import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js
 import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './server/domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
 import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './server/domainEmail.js';
+import { emailLogoUrl } from './server/emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
@@ -3378,8 +3379,21 @@ app.put('/api/projects/:projectId/email/account-templates', async (req, res) => 
   if (!supabaseAdmin || !SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Email not configured', code: 'UNAVAILABLE' });
   const ctx = await accountEmailContext(projectId);
   if (!ctx.ref || !ctx.hasAccounts) return res.status(409).json({ error: 'no accounts', code: 'NO_ACCOUNTS' });
-  const { kind, subject, html, design } = req.body ?? {};
+  const { kind, subject, html } = req.body ?? {};
+  let design = req.body?.design;
   try {
+    // El logo va en PNG (Outlook de escritorio no muestra WebP): si es un WebP del almacén del proyecto se crea la copia PNG.
+    if (design?.logo) {
+      const store = supabaseAdmin.storage.from(ASSET_BUCKET);
+      design = { ...design, logo: await emailLogoUrl({
+        logo: String(design.logo), projectId, publicBase: store.getPublicUrl('x').data.publicUrl.replace(/x$/, ''),
+        upload: async (path, png) => {
+          const { error } = await store.upload(path, png, { contentType: 'image/png', upsert: true, cacheControl: '31536000' });
+          if (error) throw new Error(error.message);
+          return store.getPublicUrl(path).data.publicUrl;
+        },
+      }) };
+    }
     const r = await writeAccountTemplate({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, kind, subject, html, design, siteName: ctx.siteName });
     console.log(`[correo] ${projectId} · texto «${kind}» guardado${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
     res.json({ ok: true });

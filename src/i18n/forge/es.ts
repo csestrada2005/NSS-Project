@@ -553,6 +553,8 @@ export const es: Record<ForgeKey, string> = {
   'email.acct.bandLabel': 'Color de la banda de arriba',
   'email.acct.accentLabel': 'Color del botón',
   'email.acct.logoLabel': 'Logo del correo',
+  'email.acct.logoPngNote': 'Al guardar, Wyrd crea una copia en PNG de tu logo para el correo: Outlook de escritorio no muestra las imágenes WebP con las que se guardan las fotos. Tu archivo original no cambia.',
+  'email.acct.err.LOGO_CONVERT': 'No se pudo preparar el logo para el correo. Prueba con otra imagen o súbela de nuevo.',
   'email.acct.logoNone': 'Sin logo (sale el nombre)',
   'email.acct.logoUpload': 'Subir logo',
   'email.acct.logoNebu': 'Usar el logo de Nebu',

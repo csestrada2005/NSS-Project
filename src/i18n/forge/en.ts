@@ -558,6 +558,8 @@ export const en = {
   'email.acct.bandLabel': 'Top band color',
   'email.acct.accentLabel': 'Button color',
   'email.acct.logoLabel': 'Email logo',
+  'email.acct.logoPngNote': "When you save, Wyrd makes a PNG copy of your logo for the email: desktop Outlook doesn't show the WebP images photos are stored as. Your original file doesn't change.",
+  'email.acct.err.LOGO_CONVERT': "The logo couldn't be prepared for the email. Try another image or upload it again.",
   'email.acct.logoNone': 'No logo (the name shows)',
   'email.acct.logoUpload': 'Upload logo',
   'email.acct.logoNebu': 'Use the Nebu logo',

@@ -72,6 +72,7 @@ function LogoField({ projectId, logo, onChange }: { projectId: string; logo: str
           </div>
         </>
       )}
+      <p className="text-xs text-muted-foreground">{t('email.acct.logoPngNote')}</p>
       {msg && <p className="text-xs text-red-400">{msg}</p>}
     </div>
   );
