@@ -389,6 +389,8 @@ export const en = {
   'ddl.abort.readFailed': "I couldn't read {file} from the project ({error}). I haven't applied anything.",
   'ddl.abort.newerWhileConfirming': "A newer proposal arrived while you were confirming. I haven't applied anything: check the latest one in the chat.",
   'ddl.abort.changed': "{file} changed since I reviewed its SQL, so I haven't applied anything. Click again to review the current version.",
+  'ddl.accountEmail.on': 'Your site emails (confirm account, reset password) are now active. You can customize them in Settings → Email.',
+  'ddl.accountEmail.off': "Your site emails (confirm account, reset password) weren't activated. Retry in Settings → Email.",
   'ddl.notRecorded': "The migration ran but I couldn't record the result in the chat. Check your database before clicking again.",
   'ddl.button.title': "Apply {names} to the project's database",
   'ddl.button.reviewing': 'Reviewing the SQL…',
@@ -507,6 +509,12 @@ export const en = {
   'domains.copyHost': 'Copy hostname',
 
   // Ajustes: correo (EmailPanel)
+  'email.acct.label': 'Account emails',
+  'email.acct.active': 'active',
+  'email.acct.inactive': 'inactive',
+  'email.acct.unknown': "couldn't be checked",
+  'email.acct.retry': 'Retry',
+  'email.acct.retryFailed': "Account emails couldn't be activated. Try again in a few minutes.",
   'email.setupFailed': 'Setup failed',
   'email.verifiedMsg': 'Domain verified!',
   'email.deleteConfirm': 'Delete this template?',
@@ -782,7 +790,9 @@ export const en = {
   'security.kind.client_secret.why': 'Anything in the browser is public: that key would let anyone act with full permissions.',
   'security.kind.client_role_write': 'The browser writes roles in "{table}" ({path})',
   'security.kind.client_role_write.why': 'Roles must only change on the server; otherwise anyone can make themselves admin.',
-  'security.kind.edge_no_caller_check': "Server function doesn't check who calls it ({path})",
+  'security.kind.account_email_off': 'Account emails are inactive (confirm account, reset password)',
+  'security.kind.account_email_off.why': 'Without them, anyone who signs up or forgets their password gets no email. Turn them on in Settings → Email → Retry.',
+  'security.kind.edge_no_caller_check':"Server function doesn't check who calls it ({path})",
   'security.kind.edge_no_caller_check.why': 'It uses full database permissions without checking the session, so anyone could use it.',
 
   // Seguridad: Arreglar y estado guardado, S2 (2026-10-01)

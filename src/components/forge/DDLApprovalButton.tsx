@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { MigrationRunner } from '@/services/MigrationRunner';
 import { AIOrchestrator } from '@/services/AIOrchestrator';
+import { AccountEmailService } from '@/services/AccountEmailService';
 import { MODULE_MANIFEST_PATH } from '@/services/modules/catalog.js';
 import { destructiveTargets, findDestructiveDDL } from '@/utils/ddlGuard.js';
 import {
@@ -346,10 +347,15 @@ export function DDLApprovalButton({
 
     // Si entre lo aplicado está el SQL de un módulo de Wyrd (cuentas), el manifiesto pasa de
     // "pendiente" a "aplicado" (2026-10-20). Aunque el lote se haya cortado más adelante.
+    // Con el SQL de cuentas aplicado, los correos de cuenta se activan solos (E1a): si falla no bloquea, queda
+    // «inactivos · Reintentar» en Ajustes → Correo y un aviso en Seguridad.
+    let emailNote = '';
     if (appliedPaths.length > 0) {
       try {
         const manifest = await MigrationRunner.readMigrationSql(projectId, MODULE_MANIFEST_PATH);
-        AIOrchestrator.markModulesApplied(manifest.sql, appliedPaths);
+        if (AIOrchestrator.markModulesApplied(manifest.sql, appliedPaths)) {
+          emailNote = (await AccountEmailService.activate(projectId)) ? t('ddl.accountEmail.on') : t('ddl.accountEmail.off');
+        }
       } catch (e) {
         console.warn('[DDLApprovalButton] no se pudo registrar el módulo como aplicado:', e);
       }
@@ -367,7 +373,7 @@ export function DDLApprovalButton({
     setPending(null);
     setPhase('idle');
     if (content) {
-      onOutcome(content);
+      onOutcome(emailNote ? `${content}\n\n${emailNote}` : content);
       // Las migraciones que ya no se van a aplicar salen del proyecto; el
       // mensaje de arriba ya lo dice con la misma regla.
       AIOrchestrator.removeProjectFiles(

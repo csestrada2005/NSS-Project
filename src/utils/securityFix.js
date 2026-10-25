@@ -68,6 +68,8 @@ export function findingInstruction(f) {
       return `- A table written by function ${q(f.table)} also has an INSERT policy open to anon (${f.detail ?? ''}). In a NEW migration drop that policy: visitors must reach the table only through the function.`;
     case 'edge_bad_import':
       return `- Edge Function ${f.path} imports from a URL Supabase rejects (deno.land/x, skypack or esm.sh), so it is never deployed. Rewrite its imports with npm: or jsr: specifiers (e.g. npm:@supabase/supabase-js@2).`;
+    case 'account_email_off':
+      return '- Account emails are off. This is NOT a code or database problem: change nothing for it (the owner retries it in Settings → Email).';
     default:
       return `- ${f.kind}: ${f.table ?? f.path ?? ''}`;
   }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Mail, Plus, Trash2, CheckCircle, Clock, Send, Save, Edit2, X } from 'lucide-react';
 import { SupabaseService } from '@/services/SupabaseService';
+import { AccountEmailService, type AccountEmailState } from '@/services/AccountEmailService';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
@@ -46,12 +47,26 @@ export function EmailPanel({ projectId }: EmailPanelProps) {
   const [testEmail, setTestEmail] = useState('');
   const [testTemplate, setTestTemplate] = useState('');
   const [isSending, setIsSending] = useState(false);
-  useBusy('email', isSettingUp || isSending);
+  const [isRetrying, setIsRetrying] = useState(false);
+  useBusy('email', isSettingUp || isSending || isRetrying);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  const [acctState, setAcctState] = useState<AccountEmailState | null>(null);
+
+  const retryAccountEmail = async () => {
+    if (!projectId) return;
+    setIsRetrying(true);
+    setError(null);
+    const ok = await AccountEmailService.activate(projectId);
+    setAcctState(await AccountEmailService.status(projectId));
+    if (!ok) setError(t('email.acct.retryFailed'));
+    setIsRetrying(false);
+  };
+
   useEffect(() => {
     if (!projectId) return;
+    AccountEmailService.status(projectId).then(setAcctState);
     loadStatus();
     loadTemplates();
   }, [projectId]);
@@ -226,6 +241,24 @@ export function EmailPanel({ projectId }: EmailPanelProps) {
         <div className="bg-emerald-900/20 border border-emerald-700/40 rounded-lg p-3 text-sm text-emerald-400 flex items-center gap-2">
           <CheckCircle size={14} />
           {successMsg}
+        </div>
+      )}
+
+      {/* Correos de cuenta (confirmar, recuperar contraseña): sólo en sitios con cuentas */}
+      {acctState !== 'none' && acctState !== null && (
+        <div className="bg-background/50 rounded-lg p-4 border border-border border-l-4 border-l-primary flex items-center justify-between gap-3">
+          <span className="text-sm text-foreground">
+            {t('email.acct.label')}: {t(acctState === 'active' ? 'email.acct.active' : acctState === 'inactive' ? 'email.acct.inactive' : 'email.acct.unknown')}
+          </span>
+          {acctState !== 'active' && (
+            <button
+              onClick={retryAccountEmail}
+              disabled={isRetrying}
+              className="px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm transition-colors disabled:opacity-50"
+            >
+              {t('email.acct.retry')}
+            </button>
+          )}
         </div>
       )}
 

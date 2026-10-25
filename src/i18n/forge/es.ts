@@ -384,6 +384,8 @@ export const es: Record<ForgeKey, string> = {
   'ddl.abort.readFailed': 'No pude leer {file} del proyecto ({error}). No he aplicado nada.',
   'ddl.abort.newerWhileConfirming': 'Mientras confirmabas llegó una propuesta más reciente. No he aplicado nada: revisa la última del chat.',
   'ddl.abort.changed': '{file} cambió desde que revisé su SQL, así que no he aplicado nada. Vuelve a pulsar para revisar la versión actual.',
+  'ddl.accountEmail.on': 'Los correos de tu sitio (confirmar cuenta, recuperar contraseña) ya están activos. Puedes personalizarlos en Ajustes → Correo.',
+  'ddl.accountEmail.off': 'Los correos de tu sitio (confirmar cuenta, recuperar contraseña) no se activaron. Reinténtalo en Ajustes → Correo.',
   'ddl.notRecorded': 'La migración se ejecutó pero no pude registrar el resultado en el chat. Revisa el estado de tu base de datos antes de volver a pulsar.',
   'ddl.button.title': 'Aplicar {names} contra la base de datos del proyecto',
   'ddl.button.reviewing': 'Revisando el SQL…',
@@ -502,6 +504,12 @@ export const es: Record<ForgeKey, string> = {
   'domains.copyHost': 'Copiar hostname',
 
   // Ajustes: correo (EmailPanel)
+  'email.acct.label': 'Correos de cuenta',
+  'email.acct.active': 'activos',
+  'email.acct.inactive': 'inactivos',
+  'email.acct.unknown': 'no se pudo comprobar',
+  'email.acct.retry': 'Reintentar',
+  'email.acct.retryFailed': 'No se pudieron activar los correos de cuenta. Intenta de nuevo en unos minutos.',
   'email.setupFailed': 'La configuración falló',
   'email.verifiedMsg': '¡Dominio verificado!',
   'email.deleteConfirm': '¿Eliminar esta plantilla?',
@@ -777,7 +785,9 @@ export const es: Record<ForgeKey, string> = {
   'security.kind.client_secret.why': 'Todo lo que está en el navegador es público: esa llave permitiría a cualquiera actuar con todos los permisos.',
   'security.kind.client_role_write': 'El navegador escribe roles en "{table}" ({path})',
   'security.kind.client_role_write.why': 'Los roles sólo deben cambiar en el servidor; si no, cualquiera puede hacerse admin.',
-  'security.kind.edge_no_caller_check': 'Una función de servidor no verifica quién la llama ({path})',
+  'security.kind.account_email_off': 'Los correos de cuenta están inactivos (confirmar cuenta, recuperar contraseña)',
+  'security.kind.account_email_off.why': 'Sin ellos, quien se registre o olvide su contraseña no recibe ningún correo. Actívalos en Ajustes → Correo → Reintentar.',
+  'security.kind.edge_no_caller_check':'Una función de servidor no verifica quién la llama ({path})',
   'security.kind.edge_no_caller_check.why': 'Usa permisos totales de la base sin verificar la sesión, así que cualquiera podría usarla.',
 
   // Seguridad: Arreglar y estado guardado, S2 (2026-10-01)

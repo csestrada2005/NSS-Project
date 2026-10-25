@@ -36,6 +36,7 @@ import { buildPendingVisual, describeOutcome, OUTCOMES } from './server/pendingV
 import { createAiHealth, anthropicProbe } from './server/aiHealth.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { configureAuthSignup, signupWanted } from './server/authSignup.js';
+import { setupAccountEmail, accountEmailStatus } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -2443,6 +2444,12 @@ async function runProjectSecurityCheck(projectId) {
     }
   }
   const all = runSecurityCheck({ report, files: fileRows ?? [] });
+  // Sitio con cuentas y correos de cuenta apagados: la clienta no recibiría el correo de confirmar/recuperar (E1a).
+  if (ref && SUPABASE_MANAGEMENT_TOKEN && (fileRows ?? []).some((f) => f.path === 'src/modules/manifest.json' && /"accounts"/.test(f.content ?? ''))) {
+    try {
+      if (!(await accountEmailStatus({ ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN })).active) all.push({ severity: 'aviso', kind: 'account_email_off' });
+    } catch { /* sin lectura de Auth: no se inventa el aviso */ }
+  }
   // Lo ignorado (2026-10-14) deja de contar aquí: en la pestaña y en Publicar.
   const ignored = await readSecurityIgnored(projectId);
   const { active: findings, hidden } = applyIgnored(all, ignored.list);
@@ -3189,6 +3196,56 @@ app.delete('/api/projects/:projectId/secrets/:name', async (req, res) => {
   }
   console.log(`[secrets] ${projectId} · ${name} · borrada`);
   res.json({ ok: true });
+});
+
+// Correos de cuenta (confirmar, recuperar) por Resend, llave POR proyecto (server/accountEmail.js, E1a 2026-10-25).
+// Dominio: el que el dueño ya verificó en el panel Correo; si no, el de Nebu. Nada se guarda en Wyrd: el estado se lee de Auth.
+async function accountEmailContext(projectId) {
+  const [{ data: project }, { data: cfg }, { data: manifestRow }] = await Promise.all([
+    supabaseAdmin.from('forge_projects').select('name, supabase_project_ref').eq('id', projectId).single(),
+    supabaseAdmin.from('forge_email_configs').select('sending_domain, status').eq('project_id', projectId).maybeSingle(),
+    supabaseAdmin.from('forge_files').select('content').eq('project_id', projectId).eq('path', 'src/modules/manifest.json').maybeSingle(),
+  ]);
+  let accounts = null;
+  try { accounts = JSON.parse(manifestRow?.content ?? '').modules?.accounts ?? null; } catch { /* sin manifiesto */ }
+  return {
+    ref: project?.supabase_project_ref ?? null,
+    siteName: project?.name ?? '',
+    domain: cfg?.status === 'verified' && cfg.sending_domain ? cfg.sending_domain : undefined,
+    hasAccounts: Boolean(accounts),
+  };
+}
+
+app.get('/api/projects/:projectId/email/account-status', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin || !SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Email not configured' });
+  const ctx = await accountEmailContext(projectId);
+  if (!ctx.ref || !ctx.hasAccounts) return res.json({ state: 'none' });
+  try {
+    const { active, sender } = await accountEmailStatus({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });
+    res.json({ state: active ? 'active' : 'inactive', sender });
+  } catch (err) {
+    console.warn(`[correo] ${projectId} · no se pudo leer el estado:`, err?.message ?? err);
+    res.json({ state: 'unknown' });
+  }
+});
+
+app.post('/api/projects/:projectId/email/account-setup', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin || !SUPABASE_MANAGEMENT_TOKEN || !RESEND_API_KEY) return res.status(503).json({ error: 'Email not configured', code: 'UNAVAILABLE' });
+  const ctx = await accountEmailContext(projectId);
+  if (!ctx.ref) return res.status(409).json({ error: 'project has no database', code: 'NO_SERVER' });
+  if (!ctx.hasAccounts) return res.status(409).json({ error: 'project has no accounts module', code: 'NO_ACCOUNTS' });
+  try {
+    const r = await setupAccountEmail({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, resendKey: RESEND_API_KEY, siteName: ctx.siteName, domain: ctx.domain });
+    console.log(`[correo] ${projectId} · llave del proyecto creada · SMTP y plantillas configurados · tope ${r.rateLimit ? 'fijado' : 'NO se pudo fijar'}${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
+    res.json({ ok: true, rateLimit: r.rateLimit });
+  } catch (err) {
+    console.warn(`[correo] ${projectId} · no se activaron los correos de cuenta:`, err?.message ?? err);
+    res.status(502).json({ error: 'No se activaron los correos de cuenta', code: 'SETUP_FAILED' });
+  }
 });
 
 app.get('/api/projects/:projectId/usage', async (req, res) => {
