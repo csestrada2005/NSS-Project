@@ -175,7 +175,20 @@ test('base real: has_role oficial (como lo devuelve pg_get_functiondef) pasa; co
   const report = (def) => ({ tables: [], policies: [], columns: [], functions: [{ name: 'has_role', def }] });
   assert.deepEqual(evaluateDatabase(report(live(official.body))), []);
   assert.deepEqual(evaluateDatabase(report(live('select true'))).map((f) => [f.severity, f.kind, f.table]), [['grave', 'fn_module_modified', 'has_role']]);
-  assert.match(SECURITY_REPORT_SQL, /p\.proname in \('has_role'\)/); // las del módulo se leen aunque no sean definer/anon
+  assert.match(SECURITY_REPORT_SQL, /p\.proname in \('has_role', 'wyrd_assign_cliente_on_confirm'\)/); // las del módulo se leen aunque no sean definer/anon
+
+  // 2.1.0: el disparador que da «cliente» al confirmar el correo también tiene huella: si la IA lo redefine (p. ej. para dar admin), es grave.
+  const [trig] = functionsInSql(OFFICIAL_HAS_ROLE).filter((f) => f.name === 'wyrd_assign_cliente_on_confirm');
+  const liveTrig = (body) => `CREATE OR REPLACE FUNCTION public.wyrd_assign_cliente_on_confirm()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$${body}$function$
+`;
+  const rep = (def) => ({ tables: [], policies: [], columns: [], functions: [{ name: 'wyrd_assign_cliente_on_confirm', def }] });
+  assert.deepEqual(evaluateDatabase(rep(liveTrig(trig.body))), []);
+  assert.deepEqual(evaluateDatabase(rep(liveTrig(trig.body.replace("'cliente'", "'admin'")))).map((f) => [f.severity, f.kind, f.table]), [['grave', 'fn_module_modified', 'wyrd_assign_cliente_on_confirm']]);
 });
 
 // 2026-10-21 — lo grave nunca llega a la base: recorrido completo sobre la migración propuesta.

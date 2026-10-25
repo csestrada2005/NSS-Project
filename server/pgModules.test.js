@@ -81,3 +81,74 @@ create policy "admins" on public.clientes for all to authenticated
     assert.equal(await rejected(db, "insert into public.clientes (nombre) values ('Intruso')"), true, 'y sigue cerrada a los demás');
   });
 });
+
+// --- Cuentas 2.1.0: «cliente» automático al confirmar el correo -----------------------------------------------------
+
+const roleRows = async (db, id) => (await db.query('select role from public.user_roles where user_id = $1 order by role', [id])).rows.map((r) => r.role);
+const confirm = (db, id) => db.query('update auth.users set email_confirmed_at = now() where id = $1', [id]);
+
+test('crear cuenta: sin rol mientras no confirma; al confirmar recibe «cliente» y ve sus roles con su sesión', async () => {
+  const db = await newDb();
+  await applyModules(db);
+  const ana = await addUser(db, 'ana@x.com');
+  assert.deepEqual(await roleRows(db, ana), []);
+  await confirm(db, ana);
+  assert.deepEqual(await roleRows(db, ana), ['cliente']);
+  await asUser(db, ana, async () => {
+    assert.equal((await db.query("select public.has_role($1, 'cliente') c, public.has_role($1, 'admin') a", [ana])).rows[0].c, true);
+    assert.equal((await db.query("select public.has_role($1, 'admin') a", [ana])).rows[0].a, false);
+  });
+});
+
+test('cuenta creada por el dueño (ya confirmada desde el inicio) NO recibe «cliente» de más', async () => {
+  const db = await newDb();
+  await applyModules(db);
+  const id = (await db.query("insert into auth.users (email, email_confirmed_at) values ('duena@x.com', now()) returning id")).rows[0].id;
+  await db.query("insert into public.user_roles (user_id, role) values ($1, 'admin')", [id]);
+  await db.query("update auth.users set email_confirmed_at = now() + interval '1 day' where id = $1", [id]);
+  assert.deepEqual(await roleRows(db, id), ['admin'], 'cambiar la fecha de una cuenta ya confirmada no dispara nada');
+});
+
+test('quien ya tiene un rol no recibe «cliente» al confirmar; confirmar dos veces no duplica; un cambio de correo no dispara', async () => {
+  const db = await newDb();
+  await applyModules(db);
+  const adm = await addUser(db, 'adm@x.com', ['admin']);
+  await confirm(db, adm);
+  assert.deepEqual(await roleRows(db, adm), ['admin']);
+  const bea = await addUser(db, 'bea@x.com');
+  await confirm(db, bea);
+  await confirm(db, bea);
+  await db.query("update auth.users set email = 'otro@x.com' where id = $1", [bea]);
+  assert.deepEqual(await roleRows(db, bea), ['cliente']);
+  // y si el dueño le quita el rol a bea, un cambio de correo posterior no se lo devuelve
+  await db.query('delete from public.user_roles where user_id = $1', [bea]);
+  await db.query("update auth.users set email = 'otro2@x.com' where id = $1", [bea]);
+  assert.deepEqual(await roleRows(db, bea), []);
+});
+
+test('la función del disparador no la llama nadie (ni visitante ni cliente), y no se puede usar para darse otro rol', async () => {
+  const db = await newDb();
+  await applyModules(db);
+  const ana = await addUser(db, 'ana@x.com');
+  assert.equal(await rejected(db, 'select public.wyrd_assign_cliente_on_confirm()'), true, 'el dueño de la base tampoco: es función de disparador');
+  await asAnon(db, async () => assert.equal(await rejected(db, 'select public.wyrd_assign_cliente_on_confirm()'), true));
+  await asUser(db, ana, async () => {
+    assert.equal(await rejected(db, 'select public.wyrd_assign_cliente_on_confirm()'), true);
+    assert.equal(await rejected(db, "insert into public.user_roles (user_id, role) values ($1, 'admin')", [ana]), true);
+  });
+  assert.deepEqual(await roleRows(db, ana), []);
+  const fn = (await db.query("select prosecdef, proconfig from pg_proc where proname = 'wyrd_assign_cliente_on_confirm'")).rows[0];
+  assert.equal(fn.prosecdef, true);
+  assert.ok(fn.proconfig.includes('search_path=public'));
+});
+
+test('proyecto con la 2.0.0 ya aplicada: la 2.1.0 se suma sin tocar usuarios ni roles, y reaplicarla no duplica el disparador', async () => {
+  const db = await newDb();
+  const sql = MODULES.find((m) => m.id === 'accounts').sql.map((s) => s.content);
+  for (const s of sql.slice(0, 2)) await db.exec(s);
+  const duena = await addUser(db, 'duena@x.com', ['admin']);
+  await db.exec(sql[2]);
+  await db.exec(sql[2]);
+  assert.deepEqual(await roleRows(db, duena), ['admin']);
+  assert.equal((await db.query("select count(*)::int n from pg_trigger where tgname = 'wyrd_assign_cliente_on_confirm'")).rows[0].n, 1);
+});

@@ -28,6 +28,8 @@ interface AuthState {
   hasRole: (role: AppRole) => boolean;
   /** null si entró; si no, el mensaje para mostrar. */
   signIn: (email: string, password: string) => Promise<string | null>;
+  /** null si se envió el correo de confirmación; si no, el mensaje para mostrar. */
+  signUp: (email: string, password: string) => Promise<string | null>;
   signOut: () => Promise<void>;
 }
 
@@ -79,6 +81,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       return error ? 'Correo o contraseña incorrectos.' : null;
     },
+    signUp: async (email, password) => {
+      if (!supabase) return 'Crear la cuenta funciona en el sitio publicado.';
+      const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + '/login' } });
+      return error ? 'No pudimos crear la cuenta. Revisa el correo y que la contraseña tenga al menos 8 caracteres.' : null;
+    },
     signOut: async () => { await supabase?.auth.signOut(); },
   };
 
@@ -109,13 +116,17 @@ export function safeNext(raw: string | null | undefined): string {
 const LOGIN_FORM = String.raw`import { useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from './AuthContext';
+import manifest from '../manifest.json';
+
+// Crear cuenta sólo en la modalidad «clientes» (en «admin» el registro público está apagado). Proyecto sin modalidad: no se ofrece.
+const CAN_SIGN_UP = (manifest as { modules?: { accounts?: { mode?: string } } }).modules?.accounts?.mode === 'clientes';
 
 const field = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary';
 
 /** Formulario de acceso. Se muestra EN SU LUGAR: la dirección no cambia, así que al entrar se ve la página que se quería abrir. */
 export function LoginForm() {
-  const { signIn } = useAuth();
-  const [mode, setMode] = useState<'login' | 'forgot'>('login');
+  const { signIn, signUp } = useAuth();
+  const [mode, setMode] = useState<'login' | 'forgot' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<string | null>(null);
@@ -127,6 +138,10 @@ export function LoginForm() {
     setMessage(null);
     if (mode === 'login') {
       setMessage(await signIn(email.trim(), password));
+    } else if (mode === 'signup') {
+      const failed = await signUp(email.trim(), password);
+      // Misma respuesta exista o no el correo: no revela quién tiene cuenta.
+      setMessage(failed ?? 'Revisa tu correo para confirmar tu cuenta. Si ya tenías una, entra o recupera tu contraseña.');
     } else if (!supabase) {
       setMessage('Recuperar la contraseña funciona en el sitio publicado.');
     } else {
@@ -140,24 +155,29 @@ export function LoginForm() {
   return (
     <div className="flex min-h-[60vh] items-center justify-center px-4 py-10">
       <form onSubmit={submit} className="w-full max-w-sm space-y-4">
-        <h1 className="text-2xl font-semibold text-foreground">{mode === 'login' ? 'Iniciar sesión' : 'Recuperar contraseña'}</h1>
+        <h1 className="text-2xl font-semibold text-foreground">{mode === 'login' ? 'Iniciar sesión' : mode === 'signup' ? 'Crear cuenta' : 'Recuperar contraseña'}</h1>
         <label className="block space-y-1 text-sm text-foreground">
           <span>Correo</span>
           <input className={field} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        {mode === 'login' && (
+        {mode !== 'forgot' && (
           <label className="block space-y-1 text-sm text-foreground">
             <span>Contraseña</span>
-            <input className={field} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input className={field} type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={mode === 'signup' ? 8 : undefined} required value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
         )}
         {message && <p role="alert" className="text-sm text-muted-foreground">{message}</p>}
         <button type="submit" disabled={busy} className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">
-          {mode === 'login' ? 'Entrar' : 'Enviar enlace'}
+          {mode === 'login' ? 'Entrar' : mode === 'signup' ? 'Crear cuenta' : 'Enviar enlace'}
         </button>
         <button type="button" onClick={() => { setMode(mode === 'login' ? 'forgot' : 'login'); setMessage(null); }} className="w-full text-sm text-muted-foreground underline">
           {mode === 'login' ? '¿Olvidaste tu contraseña?' : 'Volver a iniciar sesión'}
         </button>
+        {CAN_SIGN_UP && mode !== 'signup' && (
+          <button type="button" onClick={() => { setMode('signup'); setMessage(null); }} className="w-full text-sm text-muted-foreground underline">
+            ¿No tienes cuenta? Crear cuenta
+          </button>
+        )}
       </form>
     </div>
   );
@@ -359,6 +379,40 @@ do $$ begin
 end $$;
 `;
 
+/**
+ * 2.1.0: la clienta que crea su cuenta y CONFIRMA su correo recibe el rol «cliente». Sólo al pasar email_confirmed_at de vacío a
+ * lleno (la primera confirmación): una cuenta que el dueño crea desde Roles nace ya confirmada y no dispara nada, y un cambio
+ * de correo tampoco. Nunca agrega «cliente» a quien ya tiene algún rol (un admin que confirma sigue siendo sólo admin).
+ * La función no es llamable por nadie (revoke) y no recibe parámetros: no hay forma de pedirle otro rol ni otro usuario.
+ * Sin DROP a propósito (un drop pediría la frase de borrado): el trigger se crea sólo si falta.
+ */
+const SQL_V3 = `-- Wyrd · módulo de cuentas 2.1.0 (idempotente: se puede aplicar más de una vez)
+create or replace function public.wyrd_assign_cliente_on_confirm()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if old.email_confirmed_at is null and new.email_confirmed_at is not null
+     and not exists (select 1 from public.user_roles where user_id = new.id) then
+    insert into public.user_roles (user_id, role) values (new.id, 'cliente') on conflict do nothing;
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.wyrd_assign_cliente_on_confirm() from public;
+
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgname = 'wyrd_assign_cliente_on_confirm') then
+    create trigger wyrd_assign_cliente_on_confirm
+      after update of email_confirmed_at on auth.users
+      for each row execute function public.wyrd_assign_cliente_on_confirm();
+  end if;
+end $$;
+`;
+
 /** 1.0.0: el enum app_role. Queda como historia: los proyectos que ya la aplicaron pasan a 2.0.0 con SQL_V2. */
 const SQL_V1 = `-- Wyrd · módulo de cuentas 1.0.0 (idempotente: se puede aplicar más de una vez)
 do $$ begin
@@ -445,7 +499,7 @@ export default PanelLayout;
 export const ACCOUNTS_MODULE = {
   id: 'accounts',
   kind: 'auth',
-  version: '2.0.0',
+  version: '2.1.0',
   files: [
     { path: 'src/modules/accounts/AuthContext.tsx', content: AUTH_CONTEXT },
     { path: 'src/modules/accounts/safeNext.ts', content: SAFE_NEXT },
@@ -461,11 +515,13 @@ export const ACCOUNTS_MODULE = {
     { since: '1.0.0', path: 'supabase/migrations/20000101000000_wyrd_accounts.sql', content: SQL_V1 },
     // 2.0.0: roles como tabla. Sale justo después de la 1.0.0 y antes de cualquier migración de la IA.
     { since: '2.0.0', path: 'supabase/migrations/20000101000001_wyrd_accounts_roles.sql', content: SQL_V2 },
+    // 2.1.0: «cliente» automático al confirmar el correo (crear cuenta).
+    { since: '2.1.0', path: 'supabase/migrations/20000101000002_wyrd_accounts_signup.sql', content: SQL_V3 },
   ],
   contract: {
     what: 'Accounts: AuthProvider, useAuth, RequireAuth, RequireRole, LoginForm, /login, /reset-password, and the roles + user_roles tables + has_role(uuid, text).',
     where: 'Wyrd wires them into src/App.tsx. Pages for the admin panel go in src/pages/admin/, for the client panel in src/pages/cliente/.',
-    use: "import { useAuth } from '@/modules/accounts/AuthContext' (session, roles, hasRole, signIn, signOut). For a page that needs the signed-in user, read it with useAuth().",
+    use: "import { useAuth } from '@/modules/accounts/AuthContext' (session, roles, hasRole, signIn, signUp, signOut). For a page that needs the signed-in user, read it with useAuth().",
     whenNot: 'Never write, copy or edit any file under src/modules/accounts/ or the migrations 20000101000000_wyrd_accounts.sql / 20000101000001_wyrd_accounts_roles.sql. Never create or write roles, user_roles or has_role yourself; a role is a row of the roles table that only Wyrd writes.',
   },
 };

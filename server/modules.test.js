@@ -24,7 +24,7 @@ test('módulos de infraestructura: sólo importan lo permitido; nunca createClie
       assert.doesNotMatch(f.content, /createClient|import\.meta\.env|process\.env|dangerouslySetInnerHTML|<script|eval\(|new Function/, f.path);
       for (const spec of f.content.matchAll(/from\s+['"]([^'"]+)['"]/g)) {
         const s = spec[1];
-        const ok = ['react', 'react-router-dom', '@/lib/supabase'].includes(s) || s.startsWith('./');
+        const ok = ['react', 'react-router-dom', '@/lib/supabase'].includes(s) || s.startsWith('./') || s === '../manifest.json';
         assert.ok(ok, `${f.path} importa ${s}`);
         if (s === '@/lib/supabase') assert.ok(MODULES_WITH_SUPABASE.includes(m.id), `${m.id} no está en la lista de módulos con base`);
       }
@@ -233,4 +233,15 @@ test('un sitio con el módulo compila con el compilador real del preview', async
   ].join('\n'));
   const result = await compileFiles(Object.fromEntries(files));
   assert.equal(result.error, undefined, result.error);
+});
+
+test('crear cuenta (2.1.0): sólo en modalidad «clientes», con redirección interna, sin revelar si el correo existe', () => {
+  const form = accounts.files.find((f) => f.path.endsWith('LoginForm.tsx')).content;
+  const ctx = accounts.files.find((f) => f.path.endsWith('AuthContext.tsx')).content;
+  assert.match(form, /mode === 'clientes'/);
+  assert.match(form, /CAN_SIGN_UP && mode !== 'signup'/);
+  assert.match(ctx, /emailRedirectTo: window\.location\.origin \+ '\/login'/);
+  assert.doesNotMatch(form, /already registered|ya existe/i);
+  assert.equal(accounts.version, '2.1.0');
+  assert.deepEqual(accounts.sql.map((s) => s.since), ['1.0.0', '2.0.0', '2.1.0']);
 });

@@ -352,6 +352,7 @@ function virtualFilesPlugin(files, oidMap, oidLines) {
         else if (ext === '.js') loader = 'js';
         else if (ext === '.jsx') loader = 'jsx';
         else if (ext === '.css') loader = 'css';
+        else if (ext === '.json') loader = 'json'; // el módulo de cuentas lee su modalidad de src/modules/manifest.json
 
         // CAMBIO 1 — inyección de data-oid en compile-time. SÓLO archivos .tsx/.jsx
         // del proyecto (namespace 'virtual'); nunca vendored/node_modules/esm.sh
