@@ -3254,9 +3254,9 @@ app.put('/api/projects/:projectId/email/account-templates', async (req, res) => 
   if (!supabaseAdmin || !SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Email not configured', code: 'UNAVAILABLE' });
   const ctx = await accountEmailContext(projectId);
   if (!ctx.ref || !ctx.hasAccounts) return res.status(409).json({ error: 'no accounts', code: 'NO_ACCOUNTS' });
-  const { kind, subject, html } = req.body ?? {};
+  const { kind, subject, html, design } = req.body ?? {};
   try {
-    const r = await writeAccountTemplate({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, kind, subject, html, siteName: ctx.siteName });
+    const r = await writeAccountTemplate({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, kind, subject, html, design, siteName: ctx.siteName });
     console.log(`[correo] ${projectId} · texto «${kind}» guardado${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
     res.json({ ok: true });
   } catch (err) {
@@ -3294,7 +3294,7 @@ app.post('/api/projects/:projectId/email/account-setup', async (req, res) => {
   if (!ctx.ref) return res.status(409).json({ error: 'project has no database', code: 'NO_SERVER' });
   if (!ctx.hasAccounts) return res.status(409).json({ error: 'project has no accounts module', code: 'NO_ACCOUNTS' });
   try {
-    const r = await setupAccountEmail({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, resendKey: RESEND_API_KEY, siteName: ctx.siteName, domain: ctx.domain });
+    const r = await setupAccountEmail({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, resendKey: RESEND_API_KEY, siteName: ctx.siteName, domain: ctx.domain, logoBase: process.env.APP_URL });
     console.log(`[correo] ${projectId} · llave del proyecto creada · SMTP y plantillas configurados · tope ${r.rateLimit ? 'fijado' : 'NO se pudo fijar'}${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
     res.json({ ok: true, rateLimit: r.rateLimit });
   } catch (err) {

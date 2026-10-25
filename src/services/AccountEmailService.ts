@@ -1,8 +1,10 @@
 import { SupabaseService } from './SupabaseService';
+import type { AccountEmailDesign } from '@/utils/accountEmailDesign.js';
 
 export type AccountEmailState = 'active' | 'inactive' | 'none' | 'unknown';
 export type AccountEmailKind = 'confirmation' | 'recovery';
-export type AccountEmailTexts = Record<AccountEmailKind, { subject: string; html: string }>;
+/** design = los campos del diseño simple; null = el HTML ya es propio (sólo modo avanzado). */
+export type AccountEmailTexts = Record<AccountEmailKind, { subject: string; html: string; design: AccountEmailDesign | null }>;
 export interface AccountEmailDetails {
   state: AccountEmailState;
   /** Dominio desde el que salen hoy los correos. */
@@ -57,9 +59,9 @@ export const AccountEmailService = {
   },
 
   /** null = guardado; si no, el código del motivo (MISSING_LINK, UNKNOWN_VARIABLE, SUBJECT, SCRIPT, HTML, SAVE_FAILED…). */
-  async saveText(projectId: string, kind: AccountEmailKind, subject: string, html: string): Promise<string | null> {
+  async saveText(projectId: string, kind: AccountEmailKind, subject: string, body: { html: string } | { design: AccountEmailDesign }): Promise<string | null> {
     try {
-      const r = await fetch(`${base(projectId)}/account-templates`, { method: 'PUT', headers: await headers(), body: JSON.stringify({ kind, subject, html }) });
+      const r = await fetch(`${base(projectId)}/account-templates`, { method: 'PUT', headers: await headers(), body: JSON.stringify({ kind, subject, ...body }) });
       return r.ok ? null : String((await r.json().catch(() => ({}))).code ?? 'SAVE_FAILED');
     } catch {
       return 'SAVE_FAILED';

@@ -11,6 +11,8 @@
 // Rotación de RESEND_API_KEY: sólo en Render; al cambiarla no se pueden crear llaves nuevas (las ya escritas siguen sirviendo).
 // ---------------------------------------------------------------------------
 
+import { defaultDesign, renderDesign, parseDesign, normalizeDesign } from '../src/utils/accountEmailDesign.js';
+
 export const DEFAULT_MAIL_DOMAIN = 'nebustudio.com';
 export const ACCOUNT_EMAIL_RATE_LIMIT = 30; // por hora; el plan gratis de Resend aguanta 100 al día
 const RESEND = 'https://api.resend.com';
@@ -24,14 +26,8 @@ const CUSTOM = /_custom_contents$|^custom_oauth_max_providers$/;
 
 export const keyName = (ref) => `wyrd-${ref}`;
 
-function html(site, text, button) {
-  return `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto"><h2>${esc(site)}</h2><p>${text}</p>`
-    + `<p><a href="{{ .ConfirmationURL }}" style="background:#111;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">${button}</a></p>`
-    + `<p style="color:#666;font-size:12px">Si no fuiste tú, ignora este correo.</p></div>`;
-}
-
-/** Campos de Auth que se escriben (menos la contraseña del SMTP, que se agrega al escribir). */
-export function accountEmailFields({ siteName, domain = DEFAULT_MAIL_DOMAIN }) {
+/** Campos de Auth que se escriben (menos la contraseña del SMTP, que se agrega al escribir). `logoBase` = APP_URL de Wyrd (el logo de Nebu). */
+export function accountEmailFields({ siteName, domain = DEFAULT_MAIL_DOMAIN, logoBase = '' }) {
   const site = cleanSite(siteName);
   return {
     smtp_host: 'smtp.resend.com',
@@ -40,11 +36,17 @@ export function accountEmailFields({ siteName, domain = DEFAULT_MAIL_DOMAIN }) {
     smtp_admin_email: `noreply@${domain}`,
     smtp_sender_name: site.replace(/[\r\n<>"]/g, ''),
     mailer_subjects_confirmation: `Confirma tu correo en ${site}`.replace(/[\r\n]/g, ' '),
-    mailer_templates_confirmation_content: html(site, 'Gracias por crear tu cuenta. Confirma tu correo para entrar.', 'Confirmar mi correo'),
+    mailer_templates_confirmation_content: renderDesign(defaultDesign('confirmation', site, logoBase)),
     mailer_subjects_recovery: `Recupera tu contraseña de ${site}`.replace(/[\r\n]/g, ' '),
-    mailer_templates_recovery_content: html(site, 'Recibimos una solicitud para cambiar tu contraseña.', 'Cambiar mi contraseña'),
+    mailer_templates_recovery_content: renderDesign(defaultDesign('recovery', site, logoBase)),
   };
 }
+
+// Plantillas que Wyrd puede reemplazar sin pisar trabajo del desarrollador: vacías, las de fábrica de Supabase o la de E1a.
+// Cualquier otra (diseño de Wyrd editado, HTML propio) se conserva al reintentar o cambiar de dominio.
+const FACTORY = /Confirm your signup|Confirm Your Signup|Reset Password|Reset your password|max-width:480px;margin:auto/;
+const replaceable = (html) => !String(html ?? '').trim() || FACTORY.test(String(html));
+const PAIRS = [['mailer_subjects_confirmation', 'mailer_templates_confirmation_content'], ['mailer_subjects_recovery', 'mailer_templates_recovery_content']];
 
 async function call(fetchImpl, url, init) {
   const r = await fetchImpl(url, init);
@@ -58,7 +60,7 @@ async function call(fetchImpl, url, init) {
  * @returns {Promise<{ active: true, rateLimit: boolean, unexpected: string[] }>} `unexpected` = «campo (antes → después)», secretos como ***; lanza Error(motivo) sin secretos;
  *   si algo falla después de crear la llave, la borra (no quedan llaves sueltas).
  */
-export async function setupAccountEmail({ ref, mgmtToken, resendKey, siteName, domain = DEFAULT_MAIL_DOMAIN, fetchImpl = fetch }) {
+export async function setupAccountEmail({ ref, mgmtToken, resendKey, siteName, domain = DEFAULT_MAIL_DOMAIN, logoBase = '', fetchImpl = fetch }) {
   const rh = { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' };
   const mh = { Authorization: `Bearer ${mgmtToken}`, 'Content-Type': 'application/json' };
   const cfgUrl = `https://api.supabase.com/v1/projects/${ref}/config/auth`;
@@ -79,7 +81,8 @@ export async function setupAccountEmail({ ref, mgmtToken, resendKey, siteName, d
   const newId = made.body.id;
   const dropNew = () => call(fetchImpl, `${RESEND}/api-keys/${newId}`, { method: 'DELETE', headers: rh }).catch(() => null);
 
-  const fields = accountEmailFields({ siteName, domain });
+  const fields = accountEmailFields({ siteName, domain, logoBase });
+  for (const [subj, tpl] of PAIRS) if (!replaceable(before.body?.[tpl])) { delete fields[subj]; delete fields[tpl]; }
   let after;
   try {
     const patched = await call(fetchImpl, cfgUrl, { method: 'PATCH', headers: mh, body: JSON.stringify({ ...fields, smtp_pass: made.body.token }) });
@@ -87,7 +90,7 @@ export async function setupAccountEmail({ ref, mgmtToken, resendKey, siteName, d
     after = await call(fetchImpl, cfgUrl, { headers: mh });
     if (!after.ok) throw new Error(`GET config/auth ${after.status}`);
     const wrong = ['smtp_host', 'smtp_user', 'smtp_admin_email', 'mailer_subjects_confirmation', 'mailer_subjects_recovery']
-      .filter((k) => after.body?.[k] !== fields[k]);
+      .filter((k) => k in fields && after.body?.[k] !== fields[k]);
     if (wrong.length) throw new Error(`not_applied: ${wrong.join(',')}`);
   } catch (e) {
     await dropNew();
@@ -159,16 +162,32 @@ const cfgOf = async (fetchImpl, ref, mgmtToken) => {
 /** Textos actuales (con las variables propias) para la pantalla. */
 export async function readAccountTemplates({ ref, mgmtToken, fetchImpl = fetch }) {
   const c = await cfgOf(fetchImpl, ref, mgmtToken);
-  return Object.fromEntries(Object.entries(KINDS).map(([kind, k]) => [kind, { subject: toEditable(c[k.subject]), html: toEditable(c[k.html]) }]));
+  // design = los campos del diseño simple, o null si el HTML ya no corresponde (modo avanzado).
+  return Object.fromEntries(Object.entries(KINDS).map(([kind, k]) => [kind, { subject: toEditable(c[k.subject]), html: toEditable(c[k.html]), design: parseDesign(c[k.html]) }]));
 }
 
 /** Escribe UN texto (asunto + plantilla de un tipo) y lo lee de vuelta. Lanza con el motivo, sin secretos. */
-export async function writeAccountTemplate({ ref, mgmtToken, kind, subject, html, siteName, fetchImpl = fetch }) {
-  const parsed = parseAccountTemplate({ kind, subject, html, siteName });
-  if (parsed.error) throw Object.assign(new Error(`invalid_${parsed.error}`), { code: parsed.error });
+export async function writeAccountTemplate({ ref, mgmtToken, kind, subject, html, design, siteName, fetchImpl = fetch }) {
   const url = `https://api.supabase.com/v1/projects/${ref}/config/auth`;
   const mh = { Authorization: `Bearer ${mgmtToken}`, 'Content-Type': 'application/json' };
   const before = await cfgOf(fetchImpl, ref, mgmtToken);
+  const fail = (code) => Object.assign(new Error(`invalid_${code}`), { code });
+  let parsed;
+  if (design) {
+    // Modo simple: los campos se validan y Wyrd dibuja el HTML. El asunto se valida con las mismas reglas que en avanzado.
+    const d = normalizeDesign(design);
+    if (d.error) throw fail(d.error);
+    const sub = parseAccountTemplate({ kind, subject, html: '{{enlace}}', siteName });
+    if (sub.error) throw fail(sub.error);
+    parsed = { fields: { ...sub.fields, [KINDS[kind].html]: renderDesign(d.design) } };
+    // El otro tipo de correo comparte el estilo (logo, colores, pie): si también es de diseño simple, se vuelve a dibujar con el estilo nuevo.
+    const other = kind === 'confirmation' ? 'recovery' : 'confirmation';
+    const od = parseDesign(before[KINDS[other].html]);
+    if (od) parsed.fields[KINDS[other].html] = renderDesign({ ...od, band: d.design.band, accent: d.design.accent, footer: d.design.footer, logo: d.design.logo });
+  } else {
+    parsed = parseAccountTemplate({ kind, subject, html, siteName });
+    if (parsed.error) throw fail(parsed.error);
+  }
   const p = await call(fetchImpl, url, { method: 'PATCH', headers: mh, body: JSON.stringify(parsed.fields) });
   if (!p.ok) throw new Error(`PATCH config/auth ${p.status}`);
   const after = await cfgOf(fetchImpl, ref, mgmtToken);
