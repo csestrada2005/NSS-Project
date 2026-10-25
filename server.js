@@ -36,6 +36,7 @@ import { buildPendingVisual, describeOutcome, OUTCOMES } from './server/pendingV
 import { createAiHealth, anthropicProbe } from './server/aiHealth.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { configureAuthSignup, signupWanted } from './server/authSignup.js';
+import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
@@ -1746,9 +1747,6 @@ app.post('/api/domains/:projectId', async (req, res) => {
     return res.status(400).json({ error: 'Deploy the project first before adding a domain' });
   }
 
-  // Extract hostname from deployment URL
-  const deploymentHostname = new URL(project.deployment_url).hostname;
-
   if (!CLOUDFLARE_API_KEY) {
     // Insert as pending without CF record
     const { data: domainRow, error } = await supabaseAdmin
@@ -1760,42 +1758,50 @@ app.post('/api/domains/:projectId', async (req, res) => {
     return res.json({ id: domainRow.id, domain, status: 'pending' });
   }
 
+  // F1 (2026-10-25): sólo dominios ASIGNADOS a este proyecto (forge_domain_grants) o traídos de afuera; los demás dominios de
+  // la cuenta de Cloudflare de Nebu (de otros clientes) se rechazan sin escribir nada. Aquí no se escribe DNS del sitio (F2).
+  if (!CLOUDFLARE_ACCOUNT_ID) return res.status(503).json({ error: 'Cloudflare account not configured', code: 'UNAVAILABLE' });
+  let row = null;
   try {
-    const zoneId = await getCloudflarZoneId(domain);
-    if (!zoneId) {
-      return res.status(400).json({ error: 'Could not find Cloudflare zone for this domain. Make sure your domain is added to Cloudflare.' });
-    }
-
-    const cfResponse = await fetch(`https://api.cloudflare.com/client/v4/zones/${zoneId}/dns_records`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${CLOUDFLARE_API_KEY}`,
-        'Content-Type': 'application/json',
+    const r = await connectDomain({
+      projectId, rawDomain: domain, token: CLOUDFLARE_API_KEY, accountId: CLOUDFLARE_ACCOUNT_ID,
+      grantsFor: async (names) => {
+        const { data, error } = await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').in('domain', names);
+        if (error) throw Object.assign(new Error(`grants: ${error.message}`), { code: 'GRANTS_UNAVAILABLE' }); // sin tabla: nada pasa
+        return data ?? [];
       },
-      body: JSON.stringify({
-        type: 'CNAME',
-        name: domain,
-        content: deploymentHostname,
-        proxied: true,
-        ttl: 1,
-      }),
+      insertGrant: async (g) => {
+        const { error } = await supabaseAdmin.from('forge_domain_grants').insert(g);
+        if (error) throw new Error(`grant insert: ${error.message}`);
+      },
+      insertDomain: async (d) => {
+        const { data, error } = await supabaseAdmin.from('forge_domains').insert(d).select().single();
+        if (error) throw new Error(`domain insert: ${error.message}`);
+        row = data;
+      },
     });
-
-    const cfData = await cfResponse.json();
-    const cloudflareRecordId = cfData.result?.id ?? null;
-
-    const { data: domainRow, error } = await supabaseAdmin
-      .from('forge_domains')
-      .insert({ project_id: projectId, domain, status: 'pending', cloudflare_record_id: cloudflareRecordId })
-      .select()
-      .single();
-
-    if (error) return res.status(500).json({ error: error.message });
-    res.json({ id: domainRow.id, domain, status: 'pending' });
+    console.log(`[Domains] ${projectId} · ${r.domain} conectado (${r.external ? 'de afuera, zona nueva' : 'asignado'}, ${r.status})`);
+    res.json({ id: row?.id, domain: r.domain, status: r.status, nameServers: r.nameServers ?? null });
   } catch (err) {
-    console.error('[Domains] Cloudflare error:', err);
-    res.status(500).json({ error: 'Failed to configure domain' });
+    const code = err?.code;
+    if (code === 'BAD_DOMAIN') return res.status(400).json({ error: 'Invalid domain format', code });
+    if (code === 'NOT_GRANTED') {
+      console.warn(`[Domains] ${projectId} · rechazado: dominio no asignado a este proyecto`);
+      return res.status(403).json({ error: 'Este dominio no está asignado a este proyecto.', code });
+    }
+    if (code === 'GRANTS_UNAVAILABLE') return res.status(503).json({ error: 'Domain assignments not available', code });
+    console.error('[Domains] no se pudo conectar:', err?.message ?? err);
+    res.status(502).json({ error: 'No se pudo conectar el dominio', code: code ?? 'CONNECT_FAILED' });
   }
+});
+
+// Dominios asignados a este proyecto (para elegir en «Ajustes → Dominio»). Nunca lista los de otros proyectos.
+app.get('/api/domains/:projectId/grants', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.json([]);
+  const { data, error } = await supabaseAdmin.from('forge_domain_grants').select('domain, source').eq('project_id', projectId).order('domain');
+  res.json(error ? [] : data ?? []);
 });
 
 app.get('/api/domains/:projectId', async (req, res) => {
@@ -1811,9 +1817,23 @@ app.get('/api/domains/:projectId', async (req, res) => {
 
   if (!domains) return res.json([]);
 
+  // F1: un dominio traído de afuera está «pendiente» hasta que Cloudflare ve sus nameservers; mientras, se muestran.
+  const { data: grants } = CLOUDFLARE_API_KEY
+    ? await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id, source').eq('project_id', projectId)
+    : { data: [] };
+
   // Check DNS propagation for pending domains
   const updated = await Promise.all(
     domains.map(async (d) => {
+      const g = d.status === 'pending' ? grantCovering(grants ?? [], d.domain) : null;
+      if (g?.zone_id) {
+        const z = await zoneInfo({ token: CLOUDFLARE_API_KEY, zoneId: g.zone_id });
+        if (z?.status === 'active') {
+          await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', d.id);
+          return { ...d, status: 'active' };
+        }
+        return { ...d, nameServers: g.source === 'external' ? z?.nameServers ?? null : null };
+      }
       if (d.status === 'pending') {
         try {
           await dns.resolve(d.domain);

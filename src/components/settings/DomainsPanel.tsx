@@ -11,6 +11,8 @@ interface Domain {
   domain: string;
   status: 'pending' | 'active' | 'error';
   created_at: string;
+  /** Dominio traído de otro proveedor y aún sin apuntar a Cloudflare: los nameservers que el dueño debe poner. */
+  nameServers?: string[] | null;
 }
 
 interface DomainsPanelProps {
@@ -31,10 +33,22 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [deploymentUrl, setDeploymentUrl] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Dominios que el equipo de Nebu asignó a ESTE proyecto (los demás de la cuenta no se ven).
+  const [assigned, setAssigned] = useState<string[]>([]);
+
+  const loadAssigned = async () => {
+    if (!projectId) return;
+    try {
+      const response = await fetch(`/api/domains/${projectId}/grants`, { headers: await getAuthHeader() });
+      const data = await response.json();
+      setAssigned(Array.isArray(data) ? data.map((g: { domain: string }) => g.domain) : []);
+    } catch { /* ignore */ }
+  };
 
   useEffect(() => {
     if (!projectId) { setIsLoading(false); return; }
     loadDomains();
+    loadAssigned();
     loadDeploymentUrl();
     return () => { if (pollRef.current) clearTimeout(pollRef.current); };
   }, [projectId]);
@@ -72,8 +86,9 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
     }
   };
 
-  const connectDomain = async () => {
-    if (!newDomain.trim() || !projectId) return;
+  const connectDomain = async (picked?: string) => {
+    const value = (picked ?? newDomain).trim();
+    if (!value || !projectId) return;
     setIsConnecting(true);
     setError(null);
     try {
@@ -81,7 +96,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
       const response = await fetch(`/api/domains/${projectId}`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ domain: newDomain.trim() }),
+        body: JSON.stringify({ domain: value }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -89,7 +104,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
         return;
       }
       setNewDomain('');
-      await loadDomains();
+      await Promise.all([loadDomains(), loadAssigned()]);
     } catch (e: any) {
       setError(e?.message || t('domains.connectFailed'));
     } finally {
@@ -155,11 +170,11 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
             placeholder={t('domains.placeholder')}
             value={newDomain}
             onChange={(e) => setNewDomain(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && connectDomain()}
+            onKeyDown={(e) => e.key === 'Enter' && void connectDomain()}
             className="flex-1 bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
           />
           <button
-            onClick={connectDomain}
+            onClick={() => void connectDomain()}
             disabled={isConnecting || !newDomain.trim()}
             className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded text-sm font-medium transition-colors flex items-center gap-2"
           >
@@ -167,6 +182,20 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
             {t('domains.connect')}
           </button>
         </div>
+        {assigned.filter((a) => !domains.some((d) => d.domain === a)).length > 0 && (
+          <div className="mt-3 space-y-1.5">
+            <p className="text-xs text-muted-foreground">{t('domains.assigned')}</p>
+            <div className="flex flex-wrap gap-2">
+              {assigned.filter((a) => !domains.some((d) => d.domain === a)).map((a) => (
+                <button key={a} onClick={() => void connectDomain(a)} disabled={isConnecting}
+                  className="px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border border-border rounded text-xs font-mono transition-colors disabled:opacity-50">
+                  {a}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <p className="mt-3 text-xs text-muted-foreground">{t('domains.externalHint')}</p>
       </div>
 
       {error && (
@@ -188,18 +217,28 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
       ) : (
         <div className="space-y-2">
           {domains.map((domain) => (
-            <div key={domain.id} className="flex items-center gap-3 bg-neutral-800/50 p-3 rounded border border-neutral-700 group">
-              <Globe size={14} className="text-neutral-500 shrink-0" />
-              <span className="flex-1 font-mono text-sm text-neutral-200">{domain.domain}</span>
-              <StatusBadge status={domain.status} />
-              <button
-                onClick={() => deleteDomain(domain.id)}
-                className="p-1.5 text-neutral-600 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                title={t('domains.remove')}
-                aria-label={t('domains.remove')}
-              >
-                <Trash2 size={14} />
-              </button>
+            <div key={domain.id} className="bg-neutral-800/50 p-3 rounded border border-neutral-700 group space-y-2">
+              <div className="flex items-center gap-3">
+                <Globe size={14} className="text-neutral-500 shrink-0" />
+                <span className="flex-1 font-mono text-sm text-neutral-200">{domain.domain}</span>
+                <StatusBadge status={domain.status} />
+                <button
+                  onClick={() => deleteDomain(domain.id)}
+                  className="p-1.5 text-neutral-600 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  title={t('domains.remove')}
+                  aria-label={t('domains.remove')}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+              {domain.nameServers && domain.nameServers.length > 0 && (
+                <div className="text-xs text-muted-foreground space-y-1">
+                  <p>{t('domains.nameservers')}</p>
+                  {domain.nameServers.map((ns) => (
+                    <code key={ns} className="block font-mono text-foreground bg-muted px-2 py-1 rounded">{ns}</code>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </div>
