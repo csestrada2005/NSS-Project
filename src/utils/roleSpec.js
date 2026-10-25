@@ -219,6 +219,7 @@ export function knownRoles(sqlTexts) {
 // ---------------------------------------------------------------------------
 
 const CLIENT_PAGE = /^src\/(?:pages|components)\/cliente\/.+\.[jt]sx?$/;
+const CLIENT_FORMS_FILE = 'src/modules/client-panel/forms.ts';
 const FROM_LITERAL = /\.from\(\s*['"`](?:public\.)?([A-Za-z_]\w*)['"`]\s*\)/g;
 
 /**
@@ -230,6 +231,8 @@ export function deriveClientSpec(files, schemas) {
   const tables = new Set();
   const writes = new Set();
   for (const [path, content] of files ?? []) {
+    // El panel de cliente automático (clientPanel.js) lee por un módulo, no con .from() en la página: sus tablas están en forms.ts.
+    if (path === CLIENT_FORMS_FILE && typeof content === 'string') for (const m of content.matchAll(/"table":\s*"([a-z_][a-z0-9_]*)"/g)) tables.add(m[1]);
     if (!CLIENT_PAGE.test(path) || /\.test\./.test(path) || typeof content !== 'string') continue;
     for (const m of content.matchAll(FROM_LITERAL)) tables.add(m[1].toLowerCase());
     for (const w of writesInCode(content)) if (w.op !== 'select') writes.add(w.table);

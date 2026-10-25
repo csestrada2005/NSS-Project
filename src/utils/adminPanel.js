@@ -37,6 +37,7 @@ import { MODULES } from '../services/modules/catalog.js';
 export const ADMIN_FORMS_PATH = 'src/modules/admin-panel/forms.ts';
 const MANIFEST = 'src/modules/manifest.json';
 const ADMIN_SRC = /^src\/(?:pages|components)\/admin\/.+\.[jt]sx?$/;
+export const CLIENT_SRC = /^src\/(?:pages|components)\/cliente\/.+\.[jt]sx?$/;
 const FROM_LITERAL = /\.from\(\s*['"`](?:public\.)?([A-Za-z_]\w*)['"`]\s*\)/g;
 const MIGRATION = /^supabase\/migrations\/.+\.sql$/;
 
@@ -68,19 +69,19 @@ const LABELS = {
   },
 };
 
-const humanize = (name) => {
+export const humanize = (name) => {
   const s = String(name).replace(/_id$/, '').replace(/_/g, ' ').trim();
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
-const labelOf = (name, lang) => LABELS[lang][name] ?? humanize(name);
-const pascal = (title) => title.normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean)
+export const labelOf = (name, lang) => LABELS[lang][name] ?? humanize(name);
+export const pascal = (title) => title.normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean)
   .map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('') || 'Formulario';
 
-/** Tablas que lee cada página de admin que NO es de Wyrd (un panel propio que pidió el usuario). */
-function ownPanelTables(files, wyrdPages) {
+/** Tablas que lee cada página del panel (admin o cliente) que NO es de Wyrd (un panel propio que pidió el usuario). */
+function ownPanelTables(files, wyrdPages, srcRe) {
   const out = new Set();
   for (const [path, content] of files) {
-    if (!ADMIN_SRC.test(path) || /\.test\./.test(path) || wyrdPages.has(path) || typeof content !== 'string') continue;
+    if (!srcRe.test(path) || /\.test\./.test(path) || wyrdPages.has(path) || typeof content !== 'string') continue;
     for (const m of content.matchAll(FROM_LITERAL)) out.add(m[1].toLowerCase());
   }
   return out;
@@ -219,7 +220,7 @@ end $$;`;
 }
 
 /** Lee o escribe a mano una tabla de formulario (prohibido en una página de Wyrd). */
-function handTableAccess(content, tables) {
+export function handTableAccess(content, tables) {
   for (const m of String(content).matchAll(FROM_LITERAL)) if (tables.has(m[1].toLowerCase())) return m[1];
   return null;
 }
@@ -232,25 +233,33 @@ function handTableAccess(content, tables) {
  * @returns {null | { writes: Map<string,string>, removed: string[], ask: { id: string, page: string, title: string }[],
  *   added: { title: string, page: string }[], reverted: { page: string, table: string }[], customized: string[], install: boolean }}
  */
-export function planAdminPanels(files, original, { init = false, deleted = [], now = Date.now() } = {}) {
+export function planAdminPanels(files, original, opts = {}) {
+  return planPanels(ADMIN_KIND, files, original, opts);
+}
+
+/**
+ * El mismo planificador sirve al panel de admin y al de cliente (clientPanel.js); `kind` dice qué cambia: la llave del
+ * manifiesto, el módulo, las páginas que cuentan como «propias», cuándo aplica y qué migración extra lleva.
+ */
+export function planPanels(kind, files, original, { init = false, deleted = [], now = Date.now() } = {}) {
   const manifest = readModuleManifest(files, MANIFEST);
-  if (!manifest || !manifest.modules?.accounts) {
-    // Sin cuentas todavía: el proyecto nuevo igual queda marcado para cuando las tenga.
-    if (!manifest || !init || manifest.adminPanels) return null;
-    const next = { ...manifest, adminPanels: {} };
+  if (!manifest || !kind.gate(manifest)) {
+    // Sin cuentas (o sin la modalidad que pide) todavía: el proyecto nuevo igual queda marcado para cuando las tenga.
+    if (!manifest || !init || manifest[kind.key]) return null;
+    const next = { ...manifest, [kind.key]: {} };
     return { writes: new Map([[MANIFEST, JSON.stringify(next, null, 2) + '\n']]), removed: [], ask: [], added: [], reverted: [], customized: [], install: false };
   }
-  if (!manifest.adminPanels && !init) return null; // proyecto de antes de este bloque: no se toca
-  const panels = { ...(manifest.adminPanels ?? {}) };
+  if (!manifest[kind.key] && !init) return null; // proyecto de antes de este bloque: no se toca
+  const panels = { ...(manifest[kind.key] ?? {}) };
   const gone = new Set(deleted);
   const { lang } = siteLangOf(files);
   const schemas = tableSchemas([...files]);
   const wyrdPages = new Set(Object.values(panels).map((p) => p.page));
-  const own = ownPanelTables(files, wyrdPages);
+  const own = ownPanelTables(files, wyrdPages, kind.src);
   const configs = [];
   const usedPages = new Set();
   for (const form of collectForms(files)) {
-    const cfg = panelConfig(form, schemas, lang === 'en' ? 'en' : 'es');
+    const cfg = kind.config(form, schemas, lang === 'en' ? 'en' : 'es');
     if (!cfg || own.has(cfg.table)) continue;
     if (panels[cfg.id]?.page) cfg.page = panels[cfg.id].page;
     else if (usedPages.has(cfg.page)) cfg.page = cfg.page.replace(/\.tsx$/, `${pascal(cfg.table)}.tsx`);
@@ -267,7 +276,7 @@ export function planAdminPanels(files, original, { init = false, deleted = [], n
   const live = [];
   for (const cfg of configs) {
     const rec = panels[cfg.id];
-    const source = adminPageSource(cfg);
+    const source = kind.pageSource(cfg);
     const current = files.get(cfg.page);
     if (rec?.quitada) continue; // el dueño la borró: no vuelve
     if (rec && gone.has(cfg.page)) { panels[cfg.id] = { ...rec, quitada: true }; continue; }
@@ -311,22 +320,34 @@ export function planAdminPanels(files, original, { init = false, deleted = [], n
     }
   }
 
-  const install = live.length > 0 && !manifest.modules['admin-panel'];
-  if (live.length > 0 || typeof files.get(ADMIN_FORMS_PATH) === 'string') {
-    const forms = formsModuleSource(live);
-    if (files.get(ADMIN_FORMS_PATH) !== forms) writes.set(ADMIN_FORMS_PATH, forms);
+  const install = live.length > 0 && !manifest.modules[kind.moduleId];
+  if (live.length > 0 || typeof files.get(kind.formsPath) === 'string') {
+    const forms = kind.formsSource(live);
+    if (files.get(kind.formsPath) !== forms) writes.set(kind.formsPath, forms);
   }
-  const policy = adminPolicyMigration(files, live.flatMap((c) => [c.table, c.ficha?.table].filter(Boolean)), now);
+  const policy = kind.migration(files, live, now);
   if (policy) writes.set(policy.path, policy.sql);
   const modules = { ...manifest.modules };
   if (install) {
     // El módulo entra con el primer panel. Directo y no por materializeModules: con otro `allowed`, ese paso pasaría las
     // cuentas de solo-admin a «clientes» (registro público abierto). Lo encontró server/adminPanel.test.js.
-    const m = MODULES.find((x) => x.id === 'admin-panel');
+    const m = MODULES.find((x) => x.id === kind.moduleId);
     for (const f of m.files) writes.set(f.path, f.content);
     modules[m.id] = { version: m.version, hash: moduleHash(m) };
   }
-  const nextManifest = JSON.stringify({ ...manifest, modules, adminPanels: panels }, null, 2) + '\n';
+  const nextManifest = JSON.stringify({ ...manifest, modules, [kind.key]: panels }, null, 2) + '\n';
   if (nextManifest !== files.get(MANIFEST)) writes.set(MANIFEST, nextManifest);
-  return { writes, removed, ask, added, reverted, customized, install, policy: policy ? policy.tables : [] };
+  return { writes, removed, ask, added, reverted, customized, install, policy: policy ? policy.tables : [], live };
 }
+
+const ADMIN_KIND = {
+  key: 'adminPanels',
+  moduleId: 'admin-panel',
+  formsPath: ADMIN_FORMS_PATH,
+  src: ADMIN_SRC,
+  gate: (manifest) => Boolean(manifest.modules?.accounts),
+  config: panelConfig,
+  pageSource: adminPageSource,
+  formsSource: formsModuleSource,
+  migration: (files, live, now) => adminPolicyMigration(files, live.flatMap((c) => [c.table, c.ficha?.table].filter(Boolean)), now),
+};

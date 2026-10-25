@@ -17,14 +17,15 @@
 
 import { ACCOUNTS_MODULE } from './accounts.js';
 import { ADMIN_PANEL_MODULE } from './adminPanel.js';
+import { CLIENT_PANEL_MODULE } from './clientPanel.js';
 
 export const MODULE_MANIFEST_PATH = 'src/modules/manifest.json';
 
 /** @type {Array<{ id: string, kind: string, version: string, files: {path:string,content:string}[], sql: {since:string,path:string,content:string}[], contract: object }>} */
-export const MODULES = [ACCOUNTS_MODULE, ADMIN_PANEL_MODULE];
+export const MODULES = [ACCOUNTS_MODULE, ADMIN_PANEL_MODULE, CLIENT_PANEL_MODULE];
 
 /** Los únicos módulos que pueden importar { supabase } from '@/lib/supabase'. */
-export const MODULES_WITH_SUPABASE = Object.freeze(['accounts', 'admin-panel']);
+export const MODULES_WITH_SUPABASE = Object.freeze(['accounts', 'admin-panel', 'client-panel']);
 
 const ROLE_NAME = /^[a-z][a-z0-9_]{1,30}$/;
 

@@ -169,7 +169,8 @@ WYRD-ASSEMBLED ROUTING — MANDATORY (overrides every rule above about editing s
 - EVERY internal link (<Link to>, href, navigate()) in every page MUST use exactly the routes declared in this plan or the routes of pages that already exist (the SITE ROUTES block lists them). Never invent a route.
 - Header and Footer links MUST use exactly the "route" values declared in this plan (or the routes of pages that already exist), and may only point to pages this plan creates or that already exist.
 - Every page file ends with "export default <PageName>;" (Wyrd loads pages lazily).
-- Accounts, login and roles are installed by Wyrd (src/modules/accounts/*, /login, /reset-password, the user_roles table and has_role()). NEVER plan steps that create them, and never create files under src/modules/ or src/contexts/AuthContext.tsx. When the site has an admin panel, its pages go in src/pages/admin/<Name>.tsx and the client panel pages in src/pages/cliente/<Name>.tsx — Wyrd mounts them under the right role guard.`
+- Accounts, login and roles are installed by Wyrd (src/modules/accounts/*, /login, /reset-password, the user_roles table and has_role()). NEVER plan steps that create them, and never create files under src/modules/ or src/contexts/AuthContext.tsx. When the site has an admin panel, its pages go in src/pages/admin/<Name>.tsx and the client panel pages in src/pages/cliente/<Name>.tsx — Wyrd mounts them under the right role guard.
+- The client's own list of what they booked or requested through a site form ("Mis reservas" / "My bookings", with cancelling) is built by Wyrd automatically: do NOT plan a page for it in src/pages/cliente/. Plan client pages only for other content (profile, documents, payments, custom dashboards).`
       : '';
     const initialBuildRule = isInitialBuild
       ? `

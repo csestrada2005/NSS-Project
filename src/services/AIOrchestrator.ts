@@ -17,6 +17,7 @@ import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, 
 import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
 import { ensureAccessLinks } from '../utils/accessLinks.js';
 import { planAdminPanels } from '../utils/adminPanel.js';
+import { planClientPanels } from '../utils/clientPanel.js';
 import { siteLangOf, planRouteRenames, linkFixesForRenames } from '../utils/routeLocale.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
@@ -1248,6 +1249,8 @@ export class AIOrchestrator {
 
   /** 2026-10-23: panel de admin automático (adminPanel.js): lo que pasó en este pedido, para el chat. */
   private static adminPanelNotes: { added: string[]; removed: string[]; reverted: string[]; ask: { id: string; title: string }[] } = { added: [], removed: [], reverted: [], ask: [] };
+  /** 2026-10-25: panel de cliente automático (clientPanel.js): lo que pasó en este pedido, para el chat. */
+  private static clientPanelNotes: { added: string[]; cancel: string[]; reverted: string[]; internal: { tables: string[]; columns: string[] } } = { added: [], cancel: [], reverted: [], internal: { tables: [], columns: [] } };
   /** Páginas del panel que Wyrd quitó en este pedido (formulario que ya no está): no entran a App.tsx. */
   private static panelRemoved: Set<string> = new Set();
 
@@ -1279,6 +1282,38 @@ export class AIOrchestrator {
       removed: plan.removed.map(name),
       reverted: plan.reverted.map((r) => name(r.page)),
       ask: plan.ask.map((q) => ({ id: q.id, title: q.title })),
+    };
+    return out;
+  }
+
+  /**
+   * Panel de cliente automático (2026-10-25, diseño de Samuel): una página «Mis …» por formulario cuyas filas son de una
+   * clienta, su configuración (forms.ts) y la función de cancelar. Sólo proyectos nuevos en modalidad «clientes». Va DESPUÉS
+   * de withModules y ANTES de withClientRoles (que lee forms.ts para escribir la política de filas propias).
+   */
+  private static withClientPanels(modified: Map<string, string>, original: Map<string, string>, init: boolean, deleted: string[]): Map<string, string> {
+    const merged = new Map([...original, ...modified]);
+    const plan = planClientPanels(merged, original, { init, deleted });
+    if (!plan) return modified;
+    const out = new Map(modified);
+    for (const [p, content] of plan.writes) { out.set(p, content); this.wyrdWrittenPaths.add(p); }
+    for (const p of plan.removed) {
+      out.delete(p);
+      if (!deleted.includes(p)) deleted.push(p);
+      this.panelRemoved.add(p);
+    }
+    if (plan.install) console.log('[Módulos] instalados (sin IA): client-panel');
+    if (plan.added.length > 0) console.log('[Panel] páginas del panel de cliente (sin IA): ' + plan.added.map((a) => `${a.title} → ${a.page}`).join(', '));
+    if (plan.policy?.length) console.log('[Panel] función de cancelar generada por Wyrd para: ' + plan.policy.join(', '));
+    if (plan.customized.length > 0) console.log('[Panel] de cliente personalizadas (no se tocan): ' + plan.customized.join(', '));
+    if (plan.reverted.length > 0) console.warn('[Panel] la IA leía la tabla a mano en una página de cliente de Wyrd: descartado en ' + plan.reverted.map((r) => `${r.page} (${r.table})`).join(', '));
+    if (plan.removed.length > 0) console.log('[Panel] páginas de cliente quitadas (su formulario ya no está): ' + plan.removed.join(', '));
+    const live = (plan.live ?? []) as { table: string; title: string; cancel: unknown; internal: string[] }[];
+    this.clientPanelNotes = {
+      added: plan.added.map((a) => a.title),
+      cancel: live.filter((c) => c.cancel && plan.policy?.includes(c.table)).map((c) => c.title.replace(/^(Mis|My) /, '')),
+      reverted: plan.reverted.map((r) => r.page.replace(/^.*\/|\.tsx$/g, '')),
+      internal: { tables: live.filter((c) => c.internal.length > 0).map((c) => c.table), columns: live.flatMap((c) => c.internal) },
     };
     return out;
   }
@@ -2054,6 +2089,7 @@ export class AIOrchestrator {
     this.wyrdWrittenPaths = new Set();
     this.clientRoleNotes = { ask: [], writes: [] };
     this.adminPanelNotes = { added: [], removed: [], reverted: [], ask: [] };
+    this.clientPanelNotes = { added: [], cancel: [], reverted: [], internal: { tables: [], columns: [] } };
     this.panelRemoved = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
@@ -2124,10 +2160,15 @@ export class AIOrchestrator {
     // Panel de admin automático (2026-10-23): qué se agregó, quitó o descartó.
     if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
       const p = this.adminPanelNotes;
+      const c = this.clientPanelNotes;
       const lines = [
         p.added.length > 0 ? tr('adminPanel.added', { names: joinList(p.added) }) : null,
         p.removed.length > 0 ? tr('adminPanel.removed', { names: joinList(p.removed) }) : null,
         p.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(p.reverted) }) : null,
+        c.added.length > 0 ? tr('clientPanel.added', { names: joinList(c.added) }) : null,
+        c.cancel.length > 0 ? tr('clientPanel.cancel', { names: joinList(c.cancel) }) : null,
+        c.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(c.reverted) }) : null,
+        c.internal.columns.length > 0 ? tr('clientPanel.internal', { tables: joinList(c.internal.tables), columns: joinList(c.internal.columns) }) : null,
       ].filter((l): l is string => l !== null);
       if (lines.length > 0) result = { ...result, notice: [result.notice, ...lines].filter(Boolean).join('\n') };
     }
@@ -3298,7 +3339,7 @@ export class AIOrchestrator {
         }
       }
       verifyResult = await Verifier.verify(
-        this.withFormRegistry(this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withAdminPanels(this.withClientRoles(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files), files, isInitialBuild, deletedPaths), files, isInitialBuild), files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
+        this.withFormRegistry(this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withAdminPanels(this.withClientRoles(this.withClientPanels(this.withModules(this.withKitPieces(modifiedFilesMap, files), files, infraVerdict.allowed, isInitialBuild), files, isInitialBuild, deletedPaths), files), files, isInitialBuild, deletedPaths), files, isInitialBuild), files), files), files), files, onRetry, signal, 3, designContext, blueprint, deletedPaths, patterns
       );
       timer.mark('verify');
     } catch (e) {

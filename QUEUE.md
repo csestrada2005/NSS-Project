@@ -14,6 +14,32 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ---
 
+## 0. PLAN HASTA EL 31 Y ARRANQUE DEL SÁBADO (decidido por Samuel, 2026-10-25)
+
+**REGLA DE ARRANQUE:** si Samuel dice «Qué sigue de QUEUE.md» y la fecha es **sábado 2026-10-31 o después**, NO seguir esta lista: se arranca con el
+**rediseño del CRM de Nebu Studio** (sección 7). Es un bloque grande con muchas ideas, pero son conectores; Samuel espera sábado y domingo. Wyrd y el CRM siguen separados.
+Antes del sábado (domingo 25 a viernes 30), «qué sigue» = el primer bloque sin tachar de esta lista. Una sesión por bloque.
+
+1. ~~Correos de formulario (E2)~~ **ELIMINADO del plan (Samuel, 2026-10-25):** los correos de formulario NO se instalan solos. Sólo se construyen si el dueño del negocio lo pide explícitamente (ej. «quiero correos cuando alguien se suscriba»); con volumen, mejor un resumen que un correo por mensaje. El acuse al visitante NO se hace (en tiendas lo manda Stripe/Mercado Pago). Con ver todo en /admin basta. El diseño en papel (sección 1, «DISEÑO DE CORREOS») queda guardado por si un cliente lo pide.
+2. **Panel de cliente automático — C1+C2+C3 HECHOS EN CÓDIGO (2026-10-25), ESPERA CHECK.** Módulo `client-panel`, `src/utils/clientPanel.js` (comparte `planPanels` con admin), página `Mis <x>` en `src/pages/cliente/`, cancelar = función `wyrd_cancelar_<tabla>` (regla: estado no cancelado/terminado y fecha no pasada), personalización = página con colores del tema + huella. Regla nueva en Architect: la IA ya no planea «Mis reservas». Mundos abajo.
+3. **Dos arreglos chicos:** (a) lista vacía (ej. `clases` sin filas) no debe bloquear el formulario de reserva; (b) edición rápida que pasa un sitio solo-admin a `clientes` (reabre el registro público).
+4. **IA del modal que cambia/arregla archivos (NO la generativa):** hoy, ante «…arréglalo», contesta «el sitio compila bien, qué error ves» en vez de buscar el problema. Incluye el caso del check P1–P4: una edición rápida tocó
+   `LoginForm` (módulo de cuentas, que la IA no debe escribir). Diseño pendiente: Samuel trae ejemplos reales de «arréglalo» que fallaron.
+5. **Roles fase 2 (entra antes de noviembre):** el dueño pide un rol nuevo («recepción») y Wyrd lo valida sin IA, hace UNA pregunta y genera permisos y rutas. Detalle en sección 4. Lo primero: cambiar los niveles de escritura por acciones.
+6. **Bloque «IA generativa: calidad de productos»:** Samuel trae el diseño y las referencias. Incluye (a) **página de producto**, (b) **bloque de tiempo** (pasos en paralelo, reparaciones que editan el punto, plan sin 15 recetas por archivo),
+   (c) calidad de los sitios, (d) **pestaña «Pagos» en Ajustes** (Stripe / Mercado Pago: «conectado / falta», pegar o cambiar la llave; reutiliza el almacén del modal «Falta una llave»; la llave vive sólo en el servidor del proyecto). Antes de diseñarla, confirmar que el modal guarda las llaves de forma reutilizable.
+7. **Ajustes → Analíticas funcional:** hoy el panel no funciona del todo (estado SIN revisar; primero ver qué hay y qué falla). Diseño pendiente.
+8. **Cobro (bloqueante para lanzar):** contar caché y cobrar el brief con la generación; comprar créditos; tope global de reparaciones por generación. Está al final y es lo MÁS probable que no quepa: si no cabe, decirlo el viernes.
+9. **Limpieza chica:** borrar fila `cuatre.net` en Ajustes → Dominio de Pilates y `node scripts/domainAssign.mjs revoke cuatre.net`; correo de la empresa como admin de Cloudflare; leer términos de Cloudflare sobre registrar a nombre de terceros.
+
+**Riesgo declarado:** son 9 bloques en 6 días y el CRM empieza el sábado sin importar lo que falte. Orden en el que se cae lo que no alcance: 8 (cobro) → 7 (analíticas) → C3 del bloque 2 → 6 → 5. Lo que se caiga pasa a la sección 4 con fecha de noviembre.
+
+**Decidido NO antes del 31 / fuera:** ensayar migraciones en una copia (bloque grande, noviembre o después) · módulo de tienda (ELIMINADO) · Wyrd en móvil (ELIMINADO, no va a existir) · cumplimiento legal (sección 9, anotado) ·
+**D2** (página que se cae: ya construido y medido; seguimiento pasivo, se mide cuando ocurra una caída real) · pendiente de check: **Unsplash para Victor** (crear un proyecto sólo para esto y mandarle las pruebas; ver sección 2).
+Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galería, fotos y mapa, K5 con WhatsApp real, paleta (casi todo).
+
+---
+
 ## 1. AHORA
 
 - **Check C ✓ (2026-10-23, `index-BQf3I3vc.js`):** Galería en `admin` → «que cada cliente pueda tener su cuenta» → manifiesto `"mode": "clientes"`, `sql: applied`,
@@ -43,8 +69,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Límites y abiertos:** `.uk/.us/.ca` piden datos extra del registrante → **decisión de Samuel: NO se van a comprar, no se construye**; hoy se avisan sin intentar; `.mx` sin probar (precio 30.70 > tope 15); la dirección `…vercel.app` sigue abriendo (no hay redirección por API); renovación automática de dominios APAGADA (renovar a mano); leer términos de Cloudflare sobre registrar a nombre de terceros antes del primer cliente;
   cuenta de Cloudflare es personal → agregar correo de la empresa como admin; las rutas nuevas de `server.js` (correo, dominios) sólo se prueban por las piezas (`server/accountEmail*.js`, `domain*.js`); el log `cambiaron sin escribirse` ya no avisa `*_custom_contents` ni `custom_oauth_max_providers` (efecto de Supabase). Limpieza pendiente: borrar la fila `cuatre.net` de Ajustes → Dominio de Pilates y `node scripts/domainAssign.mjs revoke cuatre.net`.
 - **En Render deben existir:** `CLOUDFLARE_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `RESEND_API_KEY`, `APP_URL` (logo de Nebu); opcional `DOMAIN_MAX_PRICE_USD` (por defecto 15). Migración `20240113000000_forge_domain_grants.sql` ya aplicada en la DB principal.
-- **PRÓXIMA SESIÓN, en orden:** **(1)** (check único ya ✓); **(2)** correos de formulario **E2** (acuse + aviso de mensaje nuevo; diseño en «DISEÑO DE CORREOS», sección 2, y marca en campos = logo/colores del negocio);
-  **(3)** panel de cliente automático (C1–C3, diseño aprobado arriba); **(4)** una lista vacía (ej. `clases` sin filas) no debe bloquear el formulario de reserva. Detalle del cierre de A-D en la entrada de abajo.
+- **PRÓXIMA SESIÓN:** ver sección 0 (plan hasta el 31; el sábado 31 arranca el CRM).
 
 - **CIERRE DE LOS CHECKS DE A-D (2026-10-23).** Qué se midió y qué quedó. Evidencia: consola de Wyrd/Render de Samuel, `scripts/infraProbe.mjs` en Render, zips `pilates` y `galer-a`.
   **Hallazgo raíz (no era de A-D, pero lo tapaba todo):** el candado de infraestructura rechazaba pedidos reales porque el clasificador juntaba frases de lugares
@@ -254,12 +279,12 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   construcción"; no existe tope global de reparaciones por generación (cada reparación es de un solo intento y se cobra como
   cualquier llamada); `form-safe` tiene 32 caracteres de margen bajo el tope de 7000 por paso (cualquier texto nuevo en
   `form-safe`, `roles-has-role` o `client-owned-rows` rompe `patternRouting.test.js`).
-- **Ensayar las migraciones en una copia antes de proponerlas (idea de Samuel, 2026-10-21; bloque aparte):** con PGlite ya
+- **Ensayar las migraciones en una copia antes de proponerlas (idea de Samuel, 2026-10-21; bloque aparte; decidido 2026-10-25: NO antes del 31):** con PGlite ya
   en el proyecto, la protección más fuerte es correr las migraciones pendientes en una copia del esquema actual de la base del
   proyecto: si fallan ahí, se reparan ANTES de que el usuario vea el error. Requiere reproducir el esquema actual en la copia
   (leer la base real: tablas, columnas, tipos, funciones, políticas) — por eso es un bloque. Cubriría el fallo de Pilates
   Brisa y cualquier otro que el reordenamiento no vea (tipos, extensiones, nombres duplicados).
-- **Roles genéricos, FASE 2 (siguiente bloque, ya diseñado por Samuel — parte A4):** la IA propone la especificación de un
+- **Roles genéricos, FASE 2 (ENTRA antes de noviembre, bloque 5 de la sección 0; ya diseñado por Samuel — parte A4):** la IA propone la especificación de un
   rol nuevo (`{rol, nombre, areas, tablas: {…}}`, vocabulario y plantillas ya en `src/utils/roleSpec.js`); Wyrd la valida sin
   IA (candado de cuentas, nada sobre roles/user_roles/auth, cadena hacia auth.users en cada permiso `_propias`, y se PREGUNTA
   si falta); UNA pregunta de confirmación en palabras simples; Wyrd genera `<sello>_wyrd_roles_*.sql` (registro del rol +
@@ -405,7 +430,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Estilos al reabrir un proyecto (`bce1b10`) — ✓ checado 2026-10-20** (línea `[Tema] reparado al abrir: 15 alias…`,
   resto bien). Pasa a Checados.
 
-- **DISEÑO DE CORREOS (2026-10-24, aprobado en papel; nada construido). Orden E0→E4.** Cuenta (confirmar, recuperar) = Supabase Auth del proyecto + SMTP de Resend, plantilla escrita al GUARDAR en Ajustes → Correo
+- **DISEÑO DE CORREOS (2026-10-24, en papel; nada construido; 2026-10-25: la parte de FORMULARIO sólo se construye si un cliente lo pide explícitamente, ni aviso ni acuse por defecto).** Cuenta (confirmar, recuperar) = Supabase Auth del proyecto + SMTP de Resend, plantilla escrita al GUARDAR en Ajustes → Correo
   (variables propias `{{enlace}} {{correo}} {{sitio}}`, `{{` literal escapado). Formulario (mensaje nuevo, acuse, reserva) = cola `wyrd_correos_salida` en la base del proyecto (trigger; `pg_net` avisa a Wyrd,
   `pg_cron` del proyecto reavisa pendientes; sin barrido global; id de fila = idempotencia en Resend; columna `enviar_en`). Acuse APAGADO por defecto, sólo texto fijo, 1 por correo/día; límites por correo y por
   formulario (sin IP); campo trampa → fila «sospechosa», sin correo. Marca en campos (logo, 2–3 colores, textos) + HTML opcional; «Aprobar estilo» y dominio verificado = dos interruptores. Llave Resend por proyecto
@@ -422,24 +447,12 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 2. En main, esperan check en vivo
 
-- **Check con base de datos** (UNA generación con formulario + panel de cliente con citas, sin pedir testimonios):
-  el aviso del búho "Tienes algo pendiente" no vuelve tras aplicar; opcional, corte a propósito al crear la base;
-  `nebu-public-form-safe` en funciones de formulario; sin políticas UPDATE/DELETE del cliente; contrato código↔base
-  (`[Verifier] contrato…`) incluidos parámetros de `.rpc()`; "Arreglarlo" crea la función de cancelar (N4);
-  "¿Olvidaste tu contraseña?" (`nebu-password-recovery` + /reset-password); el sitio comprueba el rol en pantalla.
+- ✓ HECHOS (Samuel, 2026-10-25): check con base de datos, Publicar = vista previa, galería, fotos y mapa, K5 con WhatsApp real, paleta (casi todo).
 - **Seguridad "Ignorar"** (I1–I4, Vertigo `087ddaf3`): aplazados por Samuel.
-- **Unsplash para Victor:** log de Render `[images/downloads] … usadas N`, enlaces UTM en el pie (captura), el
-  contador de Downloads sube; luego responder a Victor.
-- **Publicar = vista previa:** línea `[deploy] tipos (no bloquea)` en Render; republicar un proyecto viejo.
-- **Galería** (3+ fotos marcadas Galería; un sitio editorial sin falsas alarmas de `grid-gap`) y **reparaciones que
-  no se tiran** (un desenlace real `applied`/`not-better` en Render).
-- **Fotos y mapa:** búsqueda en inglés (`[images/search] … en español` si no), hero que comparte palabra con lo
-  buscado, mapa oculto sin dirección real.
-- **K5 con WhatsApp real:** con número y país, "Enviar pedido" abre wa.me con el pedido armado; "no" a la pregunta
-  del carrito y no vuelve a salir.
+- **Unsplash para Victor — PENDIENTE:** crear un proyecto sólo para esto y mandarle las pruebas. Medir: log de Render `[images/downloads] … usadas N`, enlaces UTM en el pie (captura), el contador de Downloads sube.
 - **Paleta:** el mapeo sin IA en vivo (cuando una generación escriba `gray-*`/`blue-*`: `[Tema] colores genéricos →
   marca` o `[lint] … sin IA`); un sitio de dirección oscura conserva sus bandas oscuras.
-- **D2:** una página que de verdad se caiga (aún no ocurrió): hallazgo con la ruta y reparación.
+- **D2:** ANOTADO (Samuel 2026-10-25), seguimiento pasivo: una página que de verdad se caiga (aún no ocurrió): hallazgo con la ruta y reparación.
 
 ## 3. Checados (✓)
 
@@ -459,6 +472,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 4. Siguiente, en orden (Samuel)
 
+0. **El orden vigente está en la sección 0** (plan hasta el 31, Samuel 2026-10-25). Lo de abajo es el detalle y lo que pasa a noviembre.
 1. **Cierre de B** (hecho en código, espera el check de arriba) → **roles genéricos fase 2** → mensaje en viñetas/tarjeta con
    scroll → **C** (compilar TODO src/ + páginas huérfanas como error) → **F** (almacenamiento en memoria SÓLO en vista
    previa y copias de medición, nunca en el publicado) → **E** (contrato de a un archivo, descartando el que llega cortado).
@@ -468,10 +482,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
    con nombre + precio + foto ilustrativa sin descripción (la IA no la inventa), plantilla de Wyrd por dirección
    con los tokens del tema. Referencias: `_extraidos/centenario-duo-hub` (`/joyeria/:id`), `s-pi-cy`
    (`/producto/$handle`), `sweet-nest-core.zip` (Papachoa).
-4. **Módulo de tienda y paneles:** inventario de paneles en nebu-referencias → Mercado Pago/Stripe (checkout,
-   webhooks verificados, idempotencia) → módulo versionado como los kits, activado por el candado de
-   infraestructura; los productos pasan a la base como única fuente; el carrito de K5 cambia sólo su destino
-   (`src/data/checkout.ts` → "Pagar"); la sugerencia de base regresa apuntando al módulo.
+4. **MÓDULO DE TIENDA: ELIMINADO de la cola (Samuel, 2026-10-25).**
 5. **Paso VISUAL:** acomodo de 1/2/3/4… productos (2 tarjetas salieron sin centrar); bolsita en la barra de
    navegación; desplegable de variantes con el estilo del sitio; ningún panel transparente; contrastes de MonoLabel
    y del pie (créditos de Unsplash 2.67:1 y encimados en celular); fotos que no corresponden al producto; miniatura
@@ -482,8 +493,8 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
    **También bloqueante para lanzar (decisión de Samuel 2026-10-21): contador/tope GLOBAL de reparaciones por generación**
    (hoy no existe: cada reparación —funciones públicas, política de filas propias, estatus sin default, enlaces, contrato—
    es de un solo intento y se cobra como cualquier llamada, sin tope común). Todavía no.
-7. **Bloques con diseño pendiente:** Wyrd en móvil (aviso en el Studio; ancho + `any-pointer: fine`, probar en
-   iPad); "Actualizar kit" (aplicar la versión corregida a proyectos no personalizados); principios de Refero (rol
+7. **Bloques con diseño pendiente:** (Wyrd en móvil: ELIMINADO 2026-10-25, no va a existir)
+   "Actualizar kit" (aplicar la versión corregida a proyectos no personalizados); principios de Refero (rol
    del acento, titulares 400-500, lienzo ≠ blanco, neutros teñidos, 2 radios, un botón relleno por sección,
    composiciones); Logo (sacar colores + menú, pie, favicon); retomar la generación si se cierra la pestaña
    (`pending_generation`); kit de cuentas (si no entra en B); 50–100 variantes de diseño mostrando 2.
@@ -557,7 +568,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ## 7. Producto e ideas sin diseño
 
-- Rediseño completo del CRM (Nebu Studio) con sus 7 `<select>` nativos; Wyrd y el CRM siguen separados.
+- **Rediseño completo del CRM (Nebu Studio) con sus 7 `<select>` nativos — ARRANCA EL SÁBADO 2026-10-31** (sábado y domingo; muchas ideas, pero son conectores). Wyrd y el CRM siguen separados.
 - Dictado por micrófono en el chat.
 - "Nuevo proyecto": cambiar el paso de colores por "¿Tienes archivos relevantes?" (brandbook, logo, PDF).
 - Correos con la marca del sitio (confirmación, bienvenida, recuperar contraseña). **Invitación por correo**: hoy el
@@ -581,7 +592,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Calidad de los sitios + cumplimiento legal:** que no parezcan plantilla; aviso de privacidad (ARCO), términos,
   cookies, terceros y uso de IA, borrar cuenta y archivos, almacenes privados, sin testimonios falsos, cancelar
   fácil, darse de baja, precios con IVA e identidad (PROFECO), WCAG 2.1 AA, menores, licencias, avisos por giro, IA
-  ante autolesiones. Falta decidir qué se genera solo, qué revisa el agente y qué bloquea publicar.
+  ante autolesiones. Falta decidir qué se genera solo, qué revisa el agente y qué bloquea publicar. **Samuel 2026-10-25: queda ANOTADO, no entra antes del 31.**
 
 ## 10. Aparcado / sin confirmar
 
@@ -640,7 +651,7 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   permite; sólo importan `{ supabase } from '@/lib/supabase'`; SQL idempotente, versionado, sin `DROP`; la IA no
   escribe sus archivos. Lo "ya instalado" sale del manifiesto `src/modules/manifest.json`, no de buscar palabras en
   el código. Las migraciones `<sello>_wyrd_*.sql` son de Wyrd y no se renombran. El primer admin se crea en
-  Ajustes → Base de datos → Roles (servidor + llave de servicio). Siguiente módulo: la tienda.
+  Ajustes → Base de datos → Roles (servidor + llave de servicio). La tienda se eliminó de la cola (2026-10-25).
 
 ## Hecho (una línea; el detalle está en git)
 
@@ -654,3 +665,5 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
   plan sin tope, patrones Nebu, tarjetas que sobreviven a recargar, Modo Plan.
 - 2026-10-05/08: archivos y adjuntos, llaves "como Lovable", ventanas propias, preview = publicado, favicon.
 - Septiembre–octubre: publicar en Vercel, agente de seguridad S1–S5, guards RLS/DDL/borrados/código de cliente.
+
+   **Mundos del check (proyecto NUEVO tipo Pilates, modalidad clientes; comparar `index-*.js`):** consola `[Módulos] instalados (sin IA): … client-panel` y `[Panel] páginas del panel de cliente`; menú con «Mi cuenta» y login → `/cliente`; Ana ve SUS reservas, Eva «Aún no tienes reservas.»; desde la consola del navegador `from('reservas').select()` con Ana = sólo las suyas, sin sesión = 0; Ana cancela una futura (estado cancelada, confirmación en la tarjeta); id ajeno/ya cancelada/pasada/sin sesión = rechazo; sitio solo-admin SIN «Mi cuenta»; Crumb and Hearth sin cambios; página personalizada no se reescribe. **Cambio vs. lo pre-registrado:** columnas internas (`notas_internas`…) se ocultan y el chat avisa (NO hay aviso en el panel de Seguridad). **STOP:** Ana ve/cancela algo ajeno, UPDATE directo de la clienta, «Mi cuenta» en solo-admin, módulo en proyecto viejo, llaves en logs. **Límites:** RLS no limita columnas; sin cerrar sesión en el panel; llaves a otras tablas no se muestran (ids ilegibles); el wiring del orquestador sólo lo prueba el check; si la IA igual escribe su propia página de cliente, Wyrd no agrega la suya.

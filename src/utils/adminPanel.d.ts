@@ -9,6 +9,7 @@ export interface AdminPanelPlan {
   customized: string[];
   install: boolean;
   policy?: string[];
+  live?: unknown[];
 }
 export function planAdminPanels(
   files: Map<string, string>,
