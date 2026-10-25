@@ -19,6 +19,7 @@ import { ensureAccessLinks } from '../utils/accessLinks.js';
 import { planAdminPanels } from '../utils/adminPanel.js';
 import { planClientPanels } from '../utils/clientPanel.js';
 import { findFixLead } from '../utils/fixLead.js';
+import { emptyCatalogTables } from '../utils/emptyCatalog.js';
 import { siteLangOf, planRouteRenames, linkFixesForRenames } from '../utils/routeLocale.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
@@ -1252,6 +1253,8 @@ export class AIOrchestrator {
   private static adminPanelNotes: { added: string[]; removed: string[]; reverted: string[]; ask: { id: string; title: string }[] } = { added: [], removed: [], reverted: [], ask: [] };
   /** 2026-10-25: panel de cliente automático (clientPanel.js): lo que pasó en este pedido, para el chat. */
   private static clientPanelNotes: { added: string[]; cancel: string[]; reverted: string[]; taken: string[]; internal: { tables: string[]; columns: string[] } } = { added: [], cancel: [], reverted: [], taken: [], internal: { tables: [], columns: [] } };
+  /** 2026-10-25 (bloque 3a): tablas de opciones que este pedido dejó vacías (las lee una página pública y nada las llena), para avisar en el chat. */
+  private static emptyCatalogs: string[] = [];
   /** Páginas del panel que Wyrd quitó en este pedido (formulario que ya no está): no entran a App.tsx. */
   private static panelRemoved: Set<string> = new Set();
 
@@ -1294,6 +1297,9 @@ export class AIOrchestrator {
    */
   private static withClientPanels(modified: Map<string, string>, original: Map<string, string>, init: boolean, deleted: string[]): Map<string, string> {
     const merged = new Map([...original, ...modified]);
+    // Aviso de tablas de opciones vacías (no es del panel de cliente: aquí ya está el proyecto completo; sólo las que este pedido dejó así).
+    const before = new Set(emptyCatalogTables(original));
+    this.emptyCatalogs = emptyCatalogTables(merged).filter((t) => !before.has(t));
     const plan = planClientPanels(merged, original, { init, deleted });
     if (!plan) return modified;
     const out = new Map(modified);
@@ -2094,6 +2100,7 @@ export class AIOrchestrator {
     this.clientRoleNotes = { ask: [], writes: [] };
     this.adminPanelNotes = { added: [], removed: [], reverted: [], ask: [] };
     this.clientPanelNotes = { added: [], cancel: [], reverted: [], taken: [], internal: { tables: [], columns: [] } };
+    this.emptyCatalogs = [];
     this.panelRemoved = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
@@ -2173,6 +2180,7 @@ export class AIOrchestrator {
         c.cancel.length > 0 ? tr('clientPanel.cancel', { names: joinList(c.cancel) }) : null,
         c.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(c.reverted) }) : null,
         c.taken.length > 0 ? tr('clientPanel.taken', { names: joinList(c.taken) }) : null,
+        this.emptyCatalogs.length > 0 ? tr('catalog.empty', { tables: joinList(this.emptyCatalogs) }) : null,
         c.internal.columns.length > 0 ? tr('clientPanel.internal', { tables: joinList(c.internal.tables), columns: joinList(c.internal.columns) }) : null,
       ].filter((l): l is string => l !== null);
       if (lines.length > 0) result = { ...result, notice: [result.notice, ...lines].filter(Boolean).join('\n') };

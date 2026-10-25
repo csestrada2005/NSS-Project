@@ -1129,6 +1129,7 @@ export const en = {
   'pages.retryRequest': 'Generate {names} again. Also add its link to the menu and the footer.',
   'clientPanel.added': 'Your client panel now shows: {names}. Your clients get in from "My account" in the published site menu and only see their own.',
   'clientPanel.taken': 'I wrote my own version of {names}, but the Wyrd one replaced it: that way each client sees only her own and entries made earlier with the same email join her account. To change how it looks, ask me and only the design changes.',
+  'catalog.empty': 'The options in {tables} are empty: nothing fills them, so the form that reads them cannot offer anything. Add them in Settings → Database, or ask me to add them with the names you give me.',
   'clientPanel.cancel': 'Each client can cancel their {names} as long as they are not cancelled, finished or in the past.',
   'clientPanel.internal': '{tables} has internal columns ({columns}). They are not shown to the client, but she could read them with a direct query: keep them in a separate table for the admin only.',
   'adminPanel.added': 'Your admin panel now shows: {names}. Get in from "Sign in" at the bottom of the published site with your admin user (create it in Settings → Database → Roles).',
