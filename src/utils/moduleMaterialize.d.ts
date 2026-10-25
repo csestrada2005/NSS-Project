@@ -9,6 +9,7 @@ export interface ModuleManifest {
   routes?: Record<string, string | { routes: string[]; access?: string }>;
 }
 export const ADMIN_ONLY: string;
+export function allowedKeepingMode(files: Map<string, string>, manifestPath: string): Set<string>;
 export function readModuleManifest(files: Map<string, string> | undefined, manifestPath: string): ModuleManifest | null;
 export function installedKinds(manifest: ModuleManifest | null, catalog: InfraModule[], opts?: { includePending?: boolean }): Set<string>;
 export function pendingModules(manifest: ModuleManifest | null, catalog: InfraModule[]): InfraModule[];

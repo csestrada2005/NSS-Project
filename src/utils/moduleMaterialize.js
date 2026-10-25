@@ -75,6 +75,17 @@ export function pendingModules(manifest, catalog) {
 /** Modalidad del módulo de cuentas: sólo las cuentas la tienen. */
 const modeOf = (m, allowed) => (m.kind === 'auth' ? { mode: allowed?.has(ADMIN_ONLY) ? 'admin' : 'clientes' } : {});
 
+/**
+ * Permisos para una edición que NO pasa por la lectura del pedido (edición rápida): conservan la modalidad
+ * ya instalada. Con un Set vacío, materializeModules sube un sitio solo-admin a «clientes» (2026-10-25).
+ * @param {Map<string,string>} files
+ * @param {string} manifestPath
+ * @returns {Set<string>}
+ */
+export function allowedKeepingMode(files, manifestPath) {
+  return readModuleManifest(files, manifestPath)?.modules?.accounts?.mode === 'admin' ? new Set(['auth', ADMIN_ONLY]) : new Set();
+}
+
 export const moduleHash = (m) => kitHash([...m.files.map((f) => f.content), ...m.sql.map((s) => s.content)].join('\u0000'));
 
 /** Módulos que esta llamada instalaría (para saber, antes de construir, si hará falta la base). */

@@ -82,3 +82,17 @@ test('el token de gestión nunca va a un log ni a una respuesta (condición de s
     && !/!SUPABASE_MANAGEMENT_TOKEN/.test(l));
   assert.deepEqual(leaks, []);
 });
+
+// 2026-10-25 — bloque 3b: una edición rápida (sin lectura del pedido) NO sube un sitio solo-admin a «clientes».
+import { allowedKeepingMode } from '../src/utils/moduleMaterialize.js';
+
+test('edición rápida: con los permisos que conservan la modalidad el sitio solo-admin sigue solo-admin (con un Set vacío subía a «clientes»)', () => {
+  const v = allowedInfra(lead);
+  const installed = materializeModules(new Map(), MODULES, MODULE_MANIFEST_PATH, { allowed: v.allowed, init: true }).files;
+  const modeOf = (files) => JSON.parse(files.get(MODULE_MANIFEST_PATH)).modules.accounts.mode;
+  assert.equal(modeOf(installed), 'admin');
+  assert.equal(modeOf(materializeModules(installed, MODULES, MODULE_MANIFEST_PATH, { allowed: new Set() }).files), 'clientes', 'el bug que había');
+  assert.equal(modeOf(materializeModules(installed, MODULES, MODULE_MANIFEST_PATH, { allowed: allowedKeepingMode(installed, MODULE_MANIFEST_PATH) }).files), 'admin');
+  // sitio ya en «clientes» o sin manifiesto: nada que conservar
+  assert.equal(allowedKeepingMode(new Map(), MODULE_MANIFEST_PATH).size, 0);
+});

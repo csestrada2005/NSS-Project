@@ -11,7 +11,7 @@ import { materializeKits, offeredKitPieces, buildKitContractsNote, designDirecti
 import { MODULES, MODULE_MANIFEST_PATH, isUncatalogedWyrdSql } from './modules/catalog.js';
 import {
   materializeModules, modulesToInstall, readModuleManifest, installedKinds, pendingModules, moduleSqlRetryPaths,
-  markSqlApplied, declaredRoutesOf, withDeclaredRoutes,
+  markSqlApplied, declaredRoutesOf, withDeclaredRoutes, allowedKeepingMode,
 } from '../utils/moduleMaterialize.js';
 import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
 import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
@@ -4663,7 +4663,7 @@ export class AIOrchestrator {
       // ----------------------------------------------------------------
       this.emitPhase('checking');
       const verifyResult = await Verifier.verify(
-        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withModules(this.withKitPieces(new Map([[target.path, newContent]]), files), files, new Set(), false), files), files), files),
+        this.withSiteData(this.withDesignTheme(this.withAppRoutes(this.withModules(this.withKitPieces(new Map([[target.path, newContent]]), files), files, allowedKeepingMode(files, MODULE_MANIFEST_PATH), false), files), files), files),
         files,
         undefined,
         signal,
