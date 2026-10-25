@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import { Play, Trash2, History } from 'lucide-react';
+import LoadingSquares from '../../brand/LoadingSquares';
 import { projectDBService } from '@/services/ProjectDBService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { useBusy } from '@/utils/busyRegistry';
@@ -162,7 +163,7 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
           disabled={isRunning || !query.trim()}
           className="nebu-cta flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors"
         >
-          <Play size={14} />
+          {isRunning ? <LoadingSquares size={14} /> : <Play size={14} />}
           {isRunning ? t('sql.running') : t('sql.run')}
         </button>
         <button

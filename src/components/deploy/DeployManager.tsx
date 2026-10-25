@@ -98,6 +98,8 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
   // Hasta saber si el proyecto ya se publicó, el botón no ofrece "Publicar"
   // (2026-09-30, Samuel: decía "Publicar" 5 s y luego "Actualizar").
   const [statusKnown, setStatusKnown] = useState(saved !== null || !projectId);
+  // Dominio propio que se está conectando (Vercel aún no lo verifica): mientras tanto se muestra la URL de Vercel.
+  const [connecting, setConnecting] = useState<string | null>(null);
   // Los archivos por ref: tras "Arreglar ahora" se vuelve a publicar desde el
   // mismo handler, cuyo closure vería los archivos de ANTES del arreglo.
   const filesRef = useRef(files);
@@ -106,7 +108,8 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
-    platformService.getDeploymentStatus(projectId)
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => platformService.getDeploymentStatus(projectId)
       .then((status) => {
         if (cancelled) return;
         const next = { url: status?.url ?? null, lastDeployedAt: status?.lastDeployedAt ?? null };
@@ -115,10 +118,13 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
           setDeploymentUrl(next.url);
           setLastDeployedAt(next.lastDeployedAt);
         }
+        setConnecting(status?.connectingDomain ?? null);
+        if (status?.connectingDomain) timer = setTimeout(load, 10000); // se vuelve a mirar hasta que el dominio quede activo
       })
       .catch(() => { /* sin estado: se ofrece "Publicar" como siempre */ })
       .finally(() => { if (!cancelled) setStatusKnown(true); });
-    return () => { cancelled = true; };
+    load();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [projectId]);
 
   const handleDeploy = async (confirmed = false, afterFix = false) => {
@@ -427,6 +433,12 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
         <div className="bg-background/50 rounded-lg border border-border border-l-4 border-l-primary p-3">
           <p className="text-xs text-muted-foreground mb-1">{t('deploy.url')}</p>
           <p className="text-sm font-mono text-foreground break-all">{deploymentUrl}</p>
+          {connecting && (
+            <p role="status" className="mt-2 flex items-center gap-2 text-xs text-amber-400">
+              <LoadingSquares size={12} />
+              {t('deploy.connectingDomain', { domain: connecting })}
+            </p>
+          )}
           {lastDeployedAt && (
             <p className="text-xs text-muted-foreground mt-2">
               {t('deploy.lastDeployed', { when: formatRelativeDate(lastDeployedAt, lang) })}

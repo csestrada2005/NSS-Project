@@ -1678,7 +1678,7 @@ app.post('/api/deploy/:projectId', async (req, res) => {
         .eq('id', projectId);
     }
 
-    res.json({ url: deploymentUrl, deploymentId });
+    res.json({ url: await siteUrlFor(projectId, deploymentUrl), deploymentId });
 
     // Métrica de tipos (no bloquea, después de responder): cuántos errores dejó
     // `tsc -b` en el log del build ya publicado.
@@ -1702,8 +1702,18 @@ app.get('/api/deploy/:projectId/status', async (req, res) => {
     .select('deployment_url, last_deployed_at')
     .eq('id', projectId)
     .single();
+  // Dominio propio (2026-10-25): la URL publicada es el dominio activo; mientras se conecta se sigue mostrando la de Vercel
+  // y se avisa cuál se está conectando.
+  let connectingDomain = null;
+  try {
+    const { data: rows } = await supabaseAdmin.from('forge_domains').select('*').eq('project_id', projectId).order('created_at', { ascending: true });
+    const fresh = await refreshPendingDomains(projectId, rows ?? []);
+    connectingDomain = fresh.find((d) => d.status === 'pending')?.domain ?? null;
+  } catch { /* sin dominios: se muestra la de Vercel */ }
   res.json({
-    url: data?.deployment_url ?? null,
+    url: data?.deployment_url ? await siteUrlFor(projectId, data.deployment_url) : null,
+    vercelUrl: data?.deployment_url ?? null,
+    connectingDomain,
     lastDeployedAt: data?.last_deployed_at ?? null,
     status: data?.deployment_url ? 'deployed' : 'never',
   });
@@ -1882,27 +1892,17 @@ app.get('/api/domains/:projectId/grants', async (req, res) => {
   res.json(error ? [] : data ?? []);
 });
 
-app.get('/api/domains/:projectId', async (req, res) => {
-  const { projectId } = req.params;
-  if (!(await requireProjectOwnership(req, res, projectId))) return;
-  if (!supabaseAdmin) return res.json([]);
-
-  const { data: domains } = await supabaseAdmin
-    .from('forge_domains')
-    .select('*')
-    .eq('project_id', projectId)
-    .order('created_at', { ascending: true });
-
-  if (!domains) return res.json([]);
-
-  // F2: «activo» = Vercel dice que el dominio está verificado (no sólo que el nombre resuelva). Un dominio traído de afuera
-  // muestra sus nameservers mientras Cloudflare no active la zona.
+/**
+ * F2: «activo» = Vercel dice que el dominio está verificado (no sólo que el nombre resuelva). Un dominio traído de afuera
+ * muestra sus nameservers mientras Cloudflare no active la zona. Devuelve las filas con el estado al día.
+ */
+async function refreshPendingDomains(projectId, domains) {
   const { data: grants } = CLOUDFLARE_API_KEY
     ? await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id, source').eq('project_id', projectId)
     : { data: [] };
   const v = vercelFor(projectId);
 
-  const updated = await Promise.all(
+  return Promise.all(
     domains.map(async (d) => {
       if (d.status !== 'pending') return d;
       const g = grantCovering(grants ?? [], d.domain);
@@ -1928,6 +1928,22 @@ app.get('/api/domains/:projectId', async (req, res) => {
       }
     })
   );
+}
+
+app.get('/api/domains/:projectId', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.json([]);
+
+  const { data: domains } = await supabaseAdmin
+    .from('forge_domains')
+    .select('*')
+    .eq('project_id', projectId)
+    .order('created_at', { ascending: true });
+
+  if (!domains) return res.json([]);
+
+  const updated = await refreshPendingDomains(projectId, domains);
 
   res.json(updated);
 });

@@ -883,7 +883,7 @@ class PlatformService {
   }
 
   /** Get deployment status for a project. */
-  async getDeploymentStatus(projectId: string): Promise<{ url: string | null; lastDeployedAt: string | null; status: string }> {
+  async getDeploymentStatus(projectId: string): Promise<{ url: string | null; lastDeployedAt: string | null; status: string; vercelUrl?: string | null; connectingDomain?: string | null }> {
     try {
       const headers = await this.getHeaders();
       const response = await fetch(`/api/deploy/${projectId}/status`, { headers });

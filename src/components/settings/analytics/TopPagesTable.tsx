@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Working } from '../Working';
 import { SupabaseService } from '@/services/SupabaseService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
@@ -88,7 +89,7 @@ export function TopPagesTable({ projectId, dateRange }: TopPagesTableProps) {
       )}
 
       {isLoading ? (
-        <div className="text-center text-neutral-500 text-sm py-6">{t('common.loading')}</div>
+        <div className="flex justify-center py-6"><Working label={t('common.loading')} /></div>
       ) : pages.length === 0 ? (
         <div className="text-center text-neutral-500 text-sm py-6">{t('pages.empty')}</div>
       ) : (

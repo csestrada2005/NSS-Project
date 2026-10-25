@@ -190,8 +190,32 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
     );
   };
 
+  // Con dominio propio, lo primero que se ve es CUÁL es; conectar/comprar otro queda plegado.
+  const own = domains.find((d) => d.status === 'active') ?? null;
+  const connectingOwn = !own ? domains.find((d) => d.status === 'pending') ?? null : null;
+  const hasDomain = domains.length > 0;
+
   return (
     <div className="space-y-6">
+      {own && (
+        <div role="status" className="rounded-lg border border-emerald-800/50 bg-emerald-950/30 p-4 flex items-center gap-3">
+          <CheckCircle size={18} className="text-emerald-400 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">{t('domains.hasOwn')}</p>
+            <a href={`https://${own.domain.replace(/^www\./, '')}`} target="_blank" rel="noreferrer" className="text-sm font-mono text-emerald-300 hover:underline break-all">{own.domain.replace(/^www\./, '')}</a>
+          </div>
+        </div>
+      )}
+      {connectingOwn && (
+        <div role="status" className="rounded-lg border border-amber-700/50 bg-amber-900/20 p-4 flex items-center gap-3">
+          <LoadingSquares size={16} />
+          <p className="text-sm text-amber-300">{t('domains.connectingOwn', { domain: connectingOwn.domain })}</p>
+        </div>
+      )}
+
+      <details open={!hasDomain && !isLoading} className="group">
+        <summary className={`${hasDomain ? '' : 'hidden'} cursor-pointer text-sm text-muted-foreground hover:text-foreground select-none`}>{t('domains.addAnother')}</summary>
+        <div className="space-y-6 mt-4">
       {/* Add domain */}
       <div className="bg-background/50 rounded-lg p-4 border border-border border-l-4 border-l-primary">
         <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
@@ -279,6 +303,9 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
         )}
         {buyNote && <p role="status" className="text-xs text-muted-foreground">{buyNote}</p>}
       </div>
+
+        </div>
+      </details>
 
       {error && (
         <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-3 text-sm text-red-400">

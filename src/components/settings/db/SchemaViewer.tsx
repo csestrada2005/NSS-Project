@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { Working } from '../Working';
 import { SupabaseService } from '@/services/SupabaseService';
 import { projectDBService } from '@/services/ProjectDBService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
@@ -80,7 +81,7 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
   const filtered = tables.filter(tbl => tbl.name.toLowerCase().includes(search.toLowerCase()));
 
   if (isLoading) {
-    return <div className="flex items-center justify-center py-10 text-neutral-500 text-sm">{t('schema.loading')}</div>;
+    return <div className="flex items-center justify-center py-10"><Working label={t('schema.loading')} /></div>;
   }
 
   if (error) {
