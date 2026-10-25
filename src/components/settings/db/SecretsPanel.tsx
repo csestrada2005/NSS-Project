@@ -6,6 +6,7 @@ import { wyrdToast as toast } from '@/utils/wyrdToast';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { SecretValueForm } from './SecretValueForm';
+import { AccountEmailService } from '@/services/AccountEmailService';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 
 interface SecretsPanelProps {
@@ -45,6 +46,7 @@ export function SecretsPanel({ projectId }: SecretsPanelProps) {
   const [newName, setNewName] = useState('');
   const [platformServices, setPlatformServices] = useState<Record<string, boolean> | null>(null);
   const [loadingPlatform, setLoadingPlatform] = useState(true);
+  const [mailKey, setMailKey] = useState<{ on: boolean; since: string | null }>({ on: false, since: null });
 
   const load = useCallback(async () => {
     if (!projectId) { setResult(null); return; }
@@ -60,6 +62,7 @@ export function SecretsPanel({ projectId }: SecretsPanelProps) {
 
   useEffect(() => {
     void load();
+    if (projectId) void AccountEmailService.details(projectId).then((d) => setMailKey({ on: d.state === 'active', since: d.keyCreated }));
     platformService.checkPlatformServices()
       .then(setPlatformServices)
       .catch(() => setPlatformServices({}))
@@ -127,6 +130,14 @@ export function SecretsPanel({ projectId }: SecretsPanelProps) {
         )}
         <p className="text-xs text-muted-foreground mt-3">{t('secrets.platformNote')}</p>
       </div>
+
+      {/* Llave de los correos de cuenta: sólo se muestra que existe (nunca el valor; la crea y rota Wyrd) */}
+      {projectId && mailKey.on && (
+        <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+          <CheckCircle size={12} className="text-emerald-500 shrink-0" />
+          {t('secrets.mailKey')}{mailKey.since ? ` · ${new Date(mailKey.since).toLocaleDateString()}` : ''}
+        </p>
+      )}
 
       {/* Llaves del proyecto: viven en el servidor del proyecto */}
       {projectId && (

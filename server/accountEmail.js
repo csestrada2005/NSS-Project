@@ -15,6 +15,8 @@ export const DEFAULT_MAIL_DOMAIN = 'nebustudio.com';
 export const ACCOUNT_EMAIL_RATE_LIMIT = 30; // por hora; el plan gratis de Resend aguanta 100 al día
 const RESEND = 'https://api.resend.com';
 
+// Sin llaves: el nombre del sitio va dentro de una plantilla de Go y no puede abrir una variable.
+const cleanSite = (name) => String(name || '').replace(/[{}]/g, '').trim().slice(0, 60) || 'Tu sitio';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const CUSTOM = /_custom_contents$/; // Supabase los prende solo al escribir un asunto/plantilla (visto en E0)
 
@@ -28,7 +30,7 @@ function html(site, text, button) {
 
 /** Campos de Auth que se escriben (menos la contraseña del SMTP, que se agrega al escribir). */
 export function accountEmailFields({ siteName, domain = DEFAULT_MAIL_DOMAIN }) {
-  const site = String(siteName || '').trim().slice(0, 60) || 'Tu sitio';
+  const site = cleanSite(siteName);
   return {
     smtp_host: 'smtp.resend.com',
     smtp_port: '465',
@@ -116,4 +118,96 @@ export async function accountEmailStatus({ ref, mgmtToken, fetchImpl = fetch }) 
   if (!r.ok) throw new Error(`GET config/auth ${r.status}`);
   const c = r.body ?? {};
   return { active: c.smtp_host === 'smtp.resend.com' && c.smtp_user === 'resend', sender: c.smtp_admin_email ?? null };
+}
+
+// --- E1b: editar textos, prueba, estado ampliado --------------------------------------------------------------------------
+
+const KINDS = {
+  confirmation: { subject: 'mailer_subjects_confirmation', html: 'mailer_templates_confirmation_content' },
+  recovery: { subject: 'mailer_subjects_recovery', html: 'mailer_templates_recovery_content' },
+};
+// Variables propias que ve el dueño → las de Supabase (Go templates). Cualquier otra `{{` se rechaza: una plantilla de Go puede
+// leer más datos del usuario de lo que el dueño cree.
+const VARS = { enlace: '{{ .ConfirmationURL }}', correo: '{{ .Email }}' };
+const toAuth = (text, site, asHtml) => text.replace(/\{\{\s*(enlace|correo|sitio)\s*\}\}/g, (_, v) => (v === 'sitio' ? (asHtml ? esc(site) : site) : VARS[v]));
+const toEditable = (text) => String(text ?? '').replaceAll('{{ .ConfirmationURL }}', '{{enlace}}').replaceAll('{{ .Email }}', '{{correo}}');
+const leftover = (text) => /\{\{|\}\}/.test(text.replace(/\{\{\s*\.(?:ConfirmationURL|Email)\s*\}\}/g, ''));
+
+/** Valida lo que escribió el dueño y lo pasa a campos de Auth. `{ error }` = motivo corto, sin tocar nada. */
+export function parseAccountTemplate({ kind, subject, html, siteName }) {
+  const k = KINDS[kind];
+  const site = cleanSite(siteName);
+  if (!k) return { error: 'kind' };
+  if (typeof subject !== 'string' || !subject.trim() || subject.length > 150 || /[\r\n]/.test(subject)) return { error: 'subject' };
+  if (typeof html !== 'string' || !html.trim() || html.length > 20000) return { error: 'html' };
+  if (/<\s*script/i.test(html)) return { error: 'script' };
+  if (!/\{\{\s*enlace\s*\}\}/.test(html)) return { error: 'missing_link' }; // sin el enlace el correo no sirve
+  const s = toAuth(subject.trim(), site, false);
+  const h = toAuth(html, site, true);
+  if (leftover(s) || leftover(h) || /\{\{\s*\.ConfirmationURL/.test(s)) return { error: 'unknown_variable' };
+  return { fields: { [k.subject]: s, [k.html]: h } };
+}
+
+const cfgOf = async (fetchImpl, ref, mgmtToken) => {
+  const r = await call(fetchImpl, `https://api.supabase.com/v1/projects/${ref}/config/auth`, { headers: { Authorization: `Bearer ${mgmtToken}` } });
+  if (!r.ok) throw new Error(`GET config/auth ${r.status}`);
+  return r.body ?? {};
+};
+
+/** Textos actuales (con las variables propias) para la pantalla. */
+export async function readAccountTemplates({ ref, mgmtToken, fetchImpl = fetch }) {
+  const c = await cfgOf(fetchImpl, ref, mgmtToken);
+  return Object.fromEntries(Object.entries(KINDS).map(([kind, k]) => [kind, { subject: toEditable(c[k.subject]), html: toEditable(c[k.html]) }]));
+}
+
+/** Escribe UN texto (asunto + plantilla de un tipo) y lo lee de vuelta. Lanza con el motivo, sin secretos. */
+export async function writeAccountTemplate({ ref, mgmtToken, kind, subject, html, siteName, fetchImpl = fetch }) {
+  const parsed = parseAccountTemplate({ kind, subject, html, siteName });
+  if (parsed.error) throw Object.assign(new Error(`invalid_${parsed.error}`), { code: parsed.error });
+  const url = `https://api.supabase.com/v1/projects/${ref}/config/auth`;
+  const mh = { Authorization: `Bearer ${mgmtToken}`, 'Content-Type': 'application/json' };
+  const before = await cfgOf(fetchImpl, ref, mgmtToken);
+  const p = await call(fetchImpl, url, { method: 'PATCH', headers: mh, body: JSON.stringify(parsed.fields) });
+  if (!p.ok) throw new Error(`PATCH config/auth ${p.status}`);
+  const after = await cfgOf(fetchImpl, ref, mgmtToken);
+  const wrong = Object.keys(parsed.fields).filter((f) => after[f] !== parsed.fields[f]);
+  if (wrong.length) throw new Error(`not_applied: ${wrong.join(',')}`);
+  const unexpected = Object.keys({ ...before, ...after })
+    .filter((f) => !(f in parsed.fields) && !CUSTOM.test(f) && JSON.stringify(before[f]) !== JSON.stringify(after[f]));
+  return { unexpected };
+}
+
+/**
+ * «Enviarme una prueba»: espera a que Auth muestre el remitente de Resend (tope attempts × intervalMs) y SÓLO entonces manda
+ * el correo (por Resend, con el asunto y la plantilla actuales de Auth, el enlace de relleno). Si no coincide, no manda nada.
+ * @returns {Promise<{ sent: boolean, reason?: 'not_active' }>}
+ */
+export async function sendAccountTest({ ref, mgmtToken, resendKey, to, kind = 'confirmation', siteName, domain = DEFAULT_MAIL_DOMAIN, siteUrl = '#',
+  attempts = 12, intervalMs = 5000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), fetchImpl = fetch }) {
+  const k = KINDS[kind];
+  if (!k) throw new Error('invalid_kind');
+  const site = cleanSite(siteName);
+  for (let i = 0; i < attempts; i += 1) {
+    const c = await cfgOf(fetchImpl, ref, mgmtToken);
+    if (c.smtp_host === 'smtp.resend.com' && c.smtp_admin_email === `noreply@${domain}` && c[k.subject] && c[k.html]) {
+      const subject = String(c[k.subject]).replaceAll('{{ .Email }}', to);
+      const body = String(c[k.html]).replaceAll('{{ .ConfirmationURL }}', siteUrl).replaceAll('{{ .Email }}', esc(to));
+      const r = await call(fetchImpl, `${RESEND}/emails`, {
+        method: 'POST', headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: `${c.smtp_sender_name || site} <noreply@${domain}>`, to: [to], subject: `[Prueba] ${subject}`, html: body }),
+      });
+      if (!r.ok) throw new Error(`resend send ${r.status}`);
+      return { sent: true };
+    }
+    if (i < attempts - 1) await sleep(intervalMs);
+  }
+  return { sent: false, reason: 'not_active' };
+}
+
+/** Fecha de creación de la llave `wyrd-<ref>` (para Secretos). null si no se pudo ver. Nunca lanza. */
+export async function accountKeyCreatedAt({ ref, resendKey, fetchImpl = fetch }) {
+  try {
+    const r = await call(fetchImpl, `${RESEND}/api-keys`, { headers: { Authorization: `Bearer ${resendKey}` } });
+    return r.body?.data?.find?.((k) => k.name === keyName(ref))?.created_at ?? null;
+  } catch { return null; }
 }

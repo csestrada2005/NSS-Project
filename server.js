@@ -36,7 +36,7 @@ import { buildPendingVisual, describeOutcome, OUTCOMES } from './server/pendingV
 import { createAiHealth, anthropicProbe } from './server/aiHealth.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { configureAuthSignup, signupWanted } from './server/authSignup.js';
-import { setupAccountEmail, accountEmailStatus } from './server/accountEmail.js';
+import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -3224,10 +3224,65 @@ app.get('/api/projects/:projectId/email/account-status', async (req, res) => {
   if (!ctx.ref || !ctx.hasAccounts) return res.json({ state: 'none' });
   try {
     const { active, sender } = await accountEmailStatus({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });
-    res.json({ state: active ? 'active' : 'inactive', sender });
+    // domain = desde el que sale hoy; verifiedDomain = el que el dueño verificó en el panel Correo (si hay y es otro, se ofrece «Usar mi dominio»).
+    const keyCreated = active && RESEND_API_KEY ? await accountKeyCreatedAt({ ref: ctx.ref, resendKey: RESEND_API_KEY }) : null;
+    res.json({ state: active ? 'active' : 'inactive', sender, domain: sender?.split('@')[1] ?? null, verifiedDomain: ctx.domain ?? null, keyCreated });
   } catch (err) {
     console.warn(`[correo] ${projectId} · no se pudo leer el estado:`, err?.message ?? err);
     res.json({ state: 'unknown' });
+  }
+});
+
+app.get('/api/projects/:projectId/email/account-templates', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin || !SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Email not configured', code: 'UNAVAILABLE' });
+  const ctx = await accountEmailContext(projectId);
+  if (!ctx.ref || !ctx.hasAccounts) return res.status(409).json({ error: 'no accounts', code: 'NO_ACCOUNTS' });
+  try {
+    const texts = await readAccountTemplates({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });
+    res.json(texts);
+  } catch (err) {
+    console.warn(`[correo] ${projectId} · no se pudieron leer los textos:`, err?.message ?? err);
+    res.status(502).json({ error: 'No se pudieron leer los textos', code: 'READ_FAILED' });
+  }
+});
+
+app.put('/api/projects/:projectId/email/account-templates', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin || !SUPABASE_MANAGEMENT_TOKEN) return res.status(503).json({ error: 'Email not configured', code: 'UNAVAILABLE' });
+  const ctx = await accountEmailContext(projectId);
+  if (!ctx.ref || !ctx.hasAccounts) return res.status(409).json({ error: 'no accounts', code: 'NO_ACCOUNTS' });
+  const { kind, subject, html } = req.body ?? {};
+  try {
+    const r = await writeAccountTemplate({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, kind, subject, html, siteName: ctx.siteName });
+    console.log(`[correo] ${projectId} · texto «${kind}» guardado${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
+    res.json({ ok: true });
+  } catch (err) {
+    if (err?.code) return res.status(400).json({ error: 'Texto no válido', code: String(err.code).toUpperCase() });
+    console.warn(`[correo] ${projectId} · no se pudo guardar el texto:`, err?.message ?? err);
+    res.status(502).json({ error: 'No se pudo guardar el texto', code: 'SAVE_FAILED' });
+  }
+});
+
+// «Enviarme una prueba»: espera (tope ~60 s) a que Auth muestre el remitente de Resend; si no, lo dice y no manda nada.
+app.post('/api/projects/:projectId/email/account-test', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin || !SUPABASE_MANAGEMENT_TOKEN || !RESEND_API_KEY) return res.status(503).json({ error: 'Email not configured', code: 'UNAVAILABLE' });
+  const to = req.user?.email;
+  if (!to) return res.status(400).json({ error: 'no email on session', code: 'NO_EMAIL' });
+  const ctx = await accountEmailContext(projectId);
+  if (!ctx.ref || !ctx.hasAccounts) return res.status(409).json({ error: 'no accounts', code: 'NO_ACCOUNTS' });
+  try {
+    const current = await accountEmailStatus({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });
+    const r = await sendAccountTest({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, resendKey: RESEND_API_KEY, to, kind: req.body?.kind === 'recovery' ? 'recovery' : 'confirmation', siteName: ctx.siteName, domain: current.sender?.split('@')[1] });
+    console.log(`[correo] ${projectId} · prueba ${r.sent ? 'enviada' : 'NO enviada (Auth aún no coincide)'}`);
+    res.json(r);
+  } catch (err) {
+    console.warn(`[correo] ${projectId} · falló la prueba:`, err?.message ?? err);
+    res.status(502).json({ error: 'No se pudo enviar la prueba', code: 'TEST_FAILED' });
   }
 });
 
