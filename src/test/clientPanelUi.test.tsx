@@ -15,13 +15,14 @@ const CITAS = `create table public.citas (
   user_id uuid not null references auth.users(id),
   created_at timestamptz not null default now(),
   servicio text not null,
+  email text,
   fecha date,
   notas_internas text,
   estado text not null default 'pendiente' check (estado in ('pendiente', 'confirmada', 'cancelada', 'completada'))
 );`;
 
 type Row = Record<string, unknown>;
-const db: { rows: Row[]; rpcs: { fn: string; args: Row }[]; rpcError: { code: string; message: string } | null } = { rows: [], rpcs: [], rpcError: null };
+const db: { rows: Row[]; rpcs: { fn: string; args: Row }[]; rpcError: { code: string; message: string } | null; linkError: { code: string; message: string } | null } = { rows: [], rpcs: [], rpcError: null, linkError: null };
 (globalThis as Record<string, unknown>).__clientFakeDb = db;
 
 const FAKE = `
@@ -35,7 +36,7 @@ function query() {
 }
 export const supabase = {
   from: query,
-  rpc: async (fn: string, args: Record<string, unknown>) => { db.rpcs.push({ fn, args }); return { data: null, error: db.rpcError }; },
+  rpc: async (fn: string, args: Record<string, unknown>) => { db.rpcs.push({ fn, args }); return { data: null, error: fn === 'wyrd_vincular_cuenta' ? db.linkError : db.rpcError }; },
   auth: { getUser: async () => ({ data: { user: { email: 'ana@x.com' } } }) },
 };
 `;
@@ -54,11 +55,26 @@ beforeAll(async () => {
   MisRegistros = (await import(/* @vite-ignore */ at('MisRegistros'))).MisRegistros;
 });
 afterAll(() => rmSync(DIR, { recursive: true, force: true }));
-beforeEach(() => { db.rows = []; db.rpcs = []; db.rpcError = null; });
+beforeEach(() => { db.rows = []; db.rpcs = []; db.rpcError = null; db.linkError = null; });
+const cancels = () => db.rpcs.filter((r) => r.fn.startsWith('wyrd_cancelar_'));
 
 const cita = (over: Row = {}): Row => ({ id: 'c1', created_at: '2026-10-25T10:00:00Z', servicio: 'Masaje', fecha: '2099-01-10', notas_internas: 'VIP, no cobrar', estado: 'pendiente', ...over });
 
 describe('MisRegistros (módulo client-panel)', () => {
+  it('antes de leer adopta lo guardado con su correo confirmado (wyrd_vincular_cuenta), una vez por apertura', async () => {
+    db.rows = [cita()];
+    render(<MisRegistros formulario="lead-citas" />);
+    expect(await screen.findByText('Masaje')).toBeInTheDocument();
+    expect(db.rpcs.filter((r) => r.fn === 'wyrd_vincular_cuenta')).toEqual([{ fn: 'wyrd_vincular_cuenta', args: undefined }]);
+  });
+
+  it('si vincular falla, el panel se lee igual', async () => {
+    db.rows = [cita()];
+    db.linkError = { code: '42883', message: 'function does not exist' };
+    render(<MisRegistros formulario="lead-citas" />);
+    expect(await screen.findByText('Masaje')).toBeInTheDocument();
+  });
+
   it('tarjetas con las columnas del registro y el estado; sin columnas internas; con el correo de la sesión', async () => {
     db.rows = [cita()];
     render(<MisRegistros formulario="lead-citas" />);
@@ -92,9 +108,9 @@ describe('MisRegistros (módulo client-panel)', () => {
     render(<MisRegistros formulario="lead-citas" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
     expect(screen.getByText('¿Seguro que quieres cancelar?')).toBeInTheDocument();
-    expect(db.rpcs).toEqual([]);
+    expect(cancels()).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'Sí, cancelar' }));
-    await waitFor(() => expect(db.rpcs).toEqual([{ fn: 'wyrd_cancelar_citas', args: { p_id: 'c1' } }]));
+    await waitFor(() => expect(cancels()).toEqual([{ fn: 'wyrd_cancelar_citas', args: { p_id: 'c1' } }]));
     expect(confirmSpy).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
@@ -105,7 +121,7 @@ describe('MisRegistros (módulo client-panel)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
     await userEvent.click(screen.getByRole('button', { name: 'No' }));
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
-    expect(db.rpcs).toEqual([]);
+    expect(cancels()).toEqual([]);
   });
 
   it('si el servidor rechaza (ya no se puede cancelar) se dice el motivo', async () => {

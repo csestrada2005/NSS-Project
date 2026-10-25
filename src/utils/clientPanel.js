@@ -29,6 +29,24 @@ const DATE_COLS = ['fecha', 'date', 'dia', 'fecha_reserva', 'fecha_cita'];
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
 const KEY_TYPES = /^(uuid|int|integer|bigint|smallint|text)\b/i;
 
+const EMAIL_COL = /^(email|correo|e_?mail|correo_electronico)$/i;
+const TEXTISH = /^(text|character varying|varchar|citext|character)\b/i;
+
+/**
+ * Dónde se vincula la cuenta a lo que ya se guardó con su correo (2026-10-25, check del panel de cliente: reservó SIN cuenta y
+ * al crearla no veía nada). La tabla que lleva el user_id (la propia, o la ficha a la que apunta) y su columna de correo, o null.
+ */
+function linkTarget(table, schemas) {
+  const chain = ownerChain(table, schemas);
+  if (!chain) return null;
+  const root = chain.kind === 'direct' ? table : chain.table;
+  const ownerColumn = chain.kind === 'direct' ? chain.column : chain.ownerColumn;
+  const cols = schemas.get(root)?.cols;
+  const emailColumn = [...(cols ?? [])].find(([n, i]) => EMAIL_COL.test(n) && TEXTISH.test(String(i.type ?? '').trim()))?.[0];
+  if (!emailColumn || !IDENT.test(root) || !IDENT.test(ownerColumn) || !IDENT.test(emailColumn)) return null;
+  return { table: root, ownerColumn, emailColumn };
+}
+
 /** Cómo se cancela una fila de esta tabla, o null si no se puede decir sin adivinar. */
 function cancelRule(table, schema, estado, key) {
   if (!estado?.values || !key || !IDENT.test(table) || !IDENT.test(estado.column) || !IDENT.test(key)) return null;
@@ -63,6 +81,7 @@ export function clientConfig(form, schemas, lang = 'es') {
     empty: lang === 'en' ? `You have no ${noun} yet.` : `Aún no tienes ${noun}.`,
     file: base.file, table: base.table, key: base.key, orderBy: base.orderBy,
     columns, estado: base.estado, cancel: cancelRule(base.table, schema, base.estado, base.key), internal, lang,
+    link: linkTarget(base.table, schemas),
     page: `src/pages/cliente/${pascal(title)}.tsx`,
   };
 }
@@ -71,7 +90,7 @@ export function clientConfig(form, schemas, lang = 'es') {
 export function clientFormsSource(configs) {
   const data = Object.fromEntries(configs.map((c) => [c.id, {
     id: c.id, title: c.title, empty: c.empty, file: c.file, table: c.table, key: c.key, orderBy: c.orderBy,
-    columns: c.columns, estado: c.estado, cancel: c.cancel, lang: c.lang,
+    columns: c.columns, estado: c.estado, cancel: c.cancel, link: Boolean(c.link), lang: c.lang,
   }]));
   return `// Lo escribe Wyrd desde los formularios registrados (site.json) y las migraciones. No se edita: se regenera.
 export interface ClientColumn { name: string; label: string; type: string }
@@ -86,6 +105,8 @@ export interface ClientForm {
   columns: ClientColumn[];
   estado: { column: string; label: string; values: string[] | null } | null;
   cancel: { fn: string; param: string; paramType: string; cancelled: string; states: string[]; dateColumn: string | null } | null;
+  /** true: antes de leer se llama a wyrd_vincular_cuenta (adopta lo guardado con el correo confirmado de la clienta). */
+  link: boolean;
   lang: 'es' | 'en';
 }
 
@@ -160,6 +181,40 @@ grant execute on function ${fn} to authenticated;`;
   return sql;
 }
 
+export const LINK_FN = 'wyrd_vincular_cuenta';
+
+/**
+ * La función que vincula la cuenta (security definer): SOLO con el correo CONFIRMADO de quien la llama (auth.users, no un dato
+ * que mande el navegador) y SOLO filas sin dueño con ese mismo correo. Sin correo confirmado no hace nada.
+ */
+export function linkFunctionSql(targets) {
+  const blocks = targets.map((t) => `  begin
+    update public.${t.table} set ${t.ownerColumn} = auth.uid()
+     where ${t.ownerColumn} is null and lower(trim(${t.emailColumn}::text)) = v_email;
+  exception when unique_violation then null; -- la cuenta ya tiene su propia ficha: no se mezclan
+  end;`).join('\n');
+  const fn = `public.${LINK_FN}()`;
+  return `create or replace function ${fn}
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text;
+begin
+  if auth.uid() is null then return; end if;
+  select lower(trim(u.email)) into v_email from auth.users u where u.id = auth.uid() and u.email_confirmed_at is not null;
+  if v_email is null or v_email = '' then return; end if;
+${blocks}
+end;
+$$;
+
+revoke all on function ${fn} from public;
+revoke all on function ${fn} from anon;
+grant execute on function ${fn} to authenticated;`;
+}
+
 /** La migración `<sello>_wyrd_roles_cliente_acciones.sql` con las funciones que faltan o cambiaron, o null. */
 export function clientActionsMigration(files, live, now = Date.now()) {
   const schemas = tableSchemas([...files]);
@@ -170,11 +225,16 @@ export function clientActionsMigration(files, live, now = Date.now()) {
     const sql = cancelFunctionSql(cfg, chain);
     return have.includes(sql) ? [] : [{ table: cfg.table, sql }];
   });
+  const targets = [...new Map(live.filter((cfg) => cfg.link).map((cfg) => [cfg.link.table, cfg.link])).values()];
+  if (targets.length > 0) {
+    const sql = linkFunctionSql(targets);
+    if (!have.includes(sql)) fresh.push({ table: targets.map((t) => t.table).join('+'), sql });
+  }
   if (fresh.length === 0) return null;
   return {
     path: `supabase/migrations/${wyrdStampAfter(files, now)}_wyrd_roles_cliente_acciones.sql`,
     tables: fresh.map((f) => f.table),
-    sql: `-- Wyrd · panel de cliente: la clienta cancela SUS registros con una función que comprueba que sean suyos (lo genera Wyrd; no se edita a mano).\n` +
+    sql: `-- Wyrd · panel de cliente: la clienta cancela SUS registros y adopta lo guardado con su correo confirmado, con funciones que lo comprueban (lo genera Wyrd; no se edita a mano).\n` +
       `-- Tablas: ${fresh.map((f) => f.table).join(', ')}.\n\n${fresh.map((f) => f.sql).join('\n\n')}\n`,
   };
 }

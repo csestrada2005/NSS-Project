@@ -2260,7 +2260,12 @@ app.post('/api/db/:projectId/query', async (req, res) => {
                coalesce(obj_description(c.oid,'pg_class') like '%wyrd:read=public%', false) as marked_public,
                exists (select 1 from pg_policies p
                        where p.schemaname='public' and p.tablename=c.relname
-                         and p.policyname='wyrd_public_read') as has_read_policy
+                         and p.policyname='wyrd_public_read') as has_read_policy,
+               -- 2026-10-25: «lectura pública» también para quien inició sesión (antes sólo anon: una clienta con cuenta veía MENOS que una visitante)
+               exists (select 1 from pg_policies p
+                       where p.schemaname='public' and p.tablename=c.relname
+                         and p.policyname='wyrd_public_read'
+                         and p.roles @> array['authenticated']::name[]) as read_covers_auth
         from pg_class c
         join pg_namespace n on n.oid = c.relnamespace
         where n.nspname='public' and c.relkind='r'
@@ -2272,7 +2277,7 @@ app.post('/api/db/:projectId/query', async (req, res) => {
       let tables = stateResult.data ?? [];
 
       const needsSweepTables = tables.filter(
-        (t) => t.rls_on === false || (t.marked_public === true && t.has_read_policy === false)
+        (t) => t.rls_on === false || (t.marked_public === true && (t.has_read_policy === false || t.read_covers_auth === false))
       );
 
       if (needsSweepTables.length > 0) {
@@ -2297,7 +2302,20 @@ app.post('/api/db/:projectId/query', async (req, res) => {
                                 where p.schemaname='public' and p.tablename=c.relname
                                   and p.policyname='wyrd_public_read')
             loop
-              execute format('create policy wyrd_public_read on public.%I for select to anon using (true)', r.relname);
+              execute format('create policy wyrd_public_read on public.%I for select to anon, authenticated using (true)', r.relname);
+            end loop;
+
+            for r in
+              select c.relname from pg_class c
+              join pg_namespace n on n.oid = c.relnamespace
+              where n.nspname='public' and c.relkind='r'
+                and obj_description(c.oid,'pg_class') like '%wyrd:read=public%'
+                and exists (select 1 from pg_policies p
+                            where p.schemaname='public' and p.tablename=c.relname
+                              and p.policyname='wyrd_public_read'
+                              and not (p.roles @> array['authenticated']::name[]))
+            loop
+              execute format('alter policy wyrd_public_read on public.%I to anon, authenticated', r.relname);
             end loop;
           end
           $wyrd_rls$;

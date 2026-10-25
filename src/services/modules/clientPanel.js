@@ -59,6 +59,8 @@ export function useMisRegistros(formulario: string) {
     if (!client) { setError(t.preview); setLoading(false); return; }
     setLoading(true);
     setError(null);
+    // Adopta lo que se guardó con su correo ya confirmado antes de tener cuenta. Si falla, se lee igual.
+    if (form.link) await client.rpc('wyrd_vincular_cuenta').then(() => undefined, () => undefined);
     let query = client.from(form.table).select('*');
     if (form.orderBy) query = query.order(form.orderBy, { ascending: false });
     const { data, error: failed } = await query.limit(MAX_ROWS);
@@ -205,7 +207,7 @@ export default MisRegistros;
 export const CLIENT_PANEL_MODULE = {
   id: 'client-panel',
   kind: 'client-panel',
-  version: '1.0.0',
+  version: '1.1.0',
   files: [
     { path: 'src/modules/client-panel/useMisRegistros.ts', content: USE_MIS_REGISTROS },
     { path: 'src/modules/client-panel/MisRegistros.tsx', content: MIS_REGISTROS },

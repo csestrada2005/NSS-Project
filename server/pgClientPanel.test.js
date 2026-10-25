@@ -49,8 +49,12 @@ test('Pilates REAL: el panel de cliente se aplica, la clienta ve SÓLO lo suyo y
   const ana = await addUser(db, 'ana@x.com', ['cliente']);
   const bob = await addUser(db, 'bob@x.com', ['cliente']);
   const eva = await addUser(db, 'eva@x.com', ['cliente']);
-  await db.query("update public.clientes set user_id = $1 where email = 'ana@x.com'", [ana]);
-  await db.query("update public.clientes set user_id = $1 where email = 'bob@x.com'", [bob]);
+  // Reservaron SIN cuenta: hasta que la cuenta adopta lo guardado con su correo confirmado, no ven nada (check del 2026-10-25).
+  await asUser(db, ana, async () => assert.equal(await count(db, 'public.reservas'), 0, 'sin vincular, Ana no ve nada'));
+  for (const id of [ana, bob]) await db.query('update auth.users set email_confirmed_at = now() where id = $1', [id]);
+  await asUser(db, ana, () => db.query('select public.wyrd_vincular_cuenta()'));
+  await asUser(db, bob, () => db.query('select public.wyrd_vincular_cuenta()'));
+  await asUser(db, ana, () => db.query('select public.wyrd_vincular_cuenta()')); // llamarla otra vez no cambia nada
 
   await asUser(db, ana, async () => assert.equal(await count(db, 'public.reservas'), 3, 'Ana ve las suyas'));
   await asUser(db, eva, async () => assert.equal(await count(db, 'public.reservas'), 0, 'Eva, sin reservas, no ve ninguna'));
@@ -93,4 +97,28 @@ test('un id que no existe se rechaza igual que uno ajeno (no revela si existe)',
     assert.match(String(err.message), /No encontramos ese registro/);
     assert.equal(err.code, 'P0002');
   });
+});
+
+test('vincular: sólo con correo CONFIRMADO, sólo filas con SU correo, sin quitarle a otra cuenta; anon no puede', async () => {
+  const { db } = await build();
+  await reservar(db, 'Ana', 'ANA@X.com', '2099-01-10'); // otra escritura del mismo correo
+  await reservar(db, 'Bob', 'bob@x.com', '2099-01-10');
+  const ana = await addUser(db, 'ana@x.com', ['cliente']);
+  const bob = await addUser(db, 'bob@x.com', ['cliente']);
+  // sin confirmar: no vincula
+  await asUser(db, ana, () => db.query('select public.wyrd_vincular_cuenta()'));
+  assert.equal((await db.query('select count(*)::int n from public.clientes where user_id is not null')).rows[0].n, 0, 'sin confirmar no se vincula nada');
+  // confirmada: vincula SU ficha (mayúsculas y espacios aparte) y no la de Bob
+  await db.query('update auth.users set email_confirmed_at = now() where id = $1', [ana]);
+  await asUser(db, ana, () => db.query('select public.wyrd_vincular_cuenta()'));
+  assert.equal((await db.query("select user_id from public.clientes where email like 'ana%'")).rows[0].user_id, ana);
+  assert.equal((await db.query("select user_id from public.clientes where email = 'bob@x.com'")).rows[0].user_id, null, 'la de Bob sigue sin dueño');
+  await asUser(db, bob, async () => assert.equal(await count(db, 'public.reservas'), 0, 'Bob, sin confirmar, no ve las de Ana ni las suyas'));
+  // un tercero con otro correo confirmado no se lleva la ficha de Bob
+  const eva = await addUser(db, 'eva@x.com', ['cliente']);
+  await db.query('update auth.users set email_confirmed_at = now() where id = $1', [eva]);
+  await asUser(db, eva, () => db.query('select public.wyrd_vincular_cuenta()'));
+  assert.equal((await db.query("select user_id from public.clientes where email = 'bob@x.com'")).rows[0].user_id, null);
+  // sin sesión: ni se ejecuta
+  await asAnon(db, async () => assert.equal(await rejected(db, 'select public.wyrd_vincular_cuenta()'), true));
 });

@@ -69,7 +69,8 @@ test('sin valor «cancelada» (o sin estado) no hay botón ni función', () => {
   files.set(MIG, sql);
   const plan = planClientPanels(files, files, { now: NOW });
   assert.equal(formsOf(plan)['reserva-crear_reserva'].cancel, null);
-  assert.ok(![...plan.writes.keys()].some((p) => /cliente_acciones/.test(p)));
+  const acciones = [...plan.writes].filter(([p]) => /cliente_acciones/.test(p)).map(([, c]) => c).join('');
+  assert.ok(!/wyrd_cancelar_/.test(acciones), 'sin cancelar no hay función de cancelar (queda la de vincular la cuenta)');
 });
 
 test('segunda pasada: no escribe nada (ni otra migración de la función)', () => {
