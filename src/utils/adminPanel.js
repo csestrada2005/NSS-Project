@@ -77,12 +77,16 @@ export const labelOf = (name, lang) => LABELS[lang][name] ?? humanize(name);
 export const pascal = (title) => title.normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean)
   .map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('') || 'Formulario';
 
-/** Tablas que lee cada página del panel (admin o cliente) que NO es de Wyrd (un panel propio que pidió el usuario). */
-function ownPanelTables(files, wyrdPages, srcRe) {
-  const out = new Set();
+/** Tabla → páginas del panel (admin o cliente) que NO son de Wyrd y la leen a mano (un panel propio, o el que escribió la IA). */
+function ownPanelPages(files, wyrdPages, srcRe) {
+  const out = new Map();
   for (const [path, content] of files) {
     if (!srcRe.test(path) || /\.test\./.test(path) || wyrdPages.has(path) || typeof content !== 'string') continue;
-    for (const m of content.matchAll(FROM_LITERAL)) out.add(m[1].toLowerCase());
+    for (const m of content.matchAll(FROM_LITERAL)) {
+      const table = m[1].toLowerCase();
+      if (!out.has(table)) out.set(table, []);
+      if (!out.get(table).includes(path)) out.get(table).push(path);
+    }
   }
   return out;
 }
@@ -255,7 +259,14 @@ export function planPanels(kind, files, original, { init = false, deleted = [], 
   const { lang } = siteLangOf(files);
   const schemas = tableSchemas([...files]);
   const wyrdPages = new Set(Object.values(panels).map((p) => p.page));
-  const own = ownPanelTables(files, wyrdPages, kind.src);
+  const ownPages = ownPanelPages(files, wyrdPages, kind.src);
+  // kind.takeover (panel de cliente, 2026-10-25): las páginas que la IA escribió EN ESTE pedido para una tabla que Wyrd ya sabe armar
+  // se sustituyen por la de Wyrd (la clienta tiene que ver lo suyo y vincular su correo igual en todos los sitios). Una página que ya
+  // estaba antes y no cambió se respeta.
+  const takeover = new Map();
+  if (kind.takeover) for (const [table, paths] of ownPages) if (paths.every((p) => init || original.get(p) !== files.get(p))) takeover.set(table, paths);
+  const own = new Set([...ownPages.keys()].filter((t) => !takeover.has(t)));
+  const taken = [];
   const configs = [];
   const usedPages = new Set();
   for (const form of collectForms(files)) {
@@ -281,11 +292,17 @@ export function planPanels(kind, files, original, { init = false, deleted = [], 
     if (rec?.quitada) continue; // el dueño la borró: no vuelve
     if (rec && gone.has(cfg.page)) { panels[cfg.id] = { ...rec, quitada: true }; continue; }
     if (!rec) {
-      if (typeof current === 'string') continue; // ya hay una página con ese nombre que no es de Wyrd
+      const replacing = takeover.get(cfg.table) ?? [];
+      if (typeof current === 'string' && !replacing.includes(cfg.page)) continue; // ya hay una página con ese nombre que no es de Wyrd
       writes.set(cfg.page, source);
       panels[cfg.id] = { page: cfg.page, hash: kitHash(source) };
       added.push({ title: cfg.title, page: cfg.page });
       live.push(cfg);
+      if (replacing.length > 0) {
+        taken.push({ page: cfg.page, table: cfg.table, replaced: replacing });
+        for (const p of replacing) if (p !== cfg.page && !removed.includes(p)) removed.push(p);
+        takeover.delete(cfg.table);
+      }
       continue;
     }
     live.push(cfg);
@@ -337,7 +354,7 @@ export function planPanels(kind, files, original, { init = false, deleted = [], 
   }
   const nextManifest = JSON.stringify({ ...manifest, modules, [kind.key]: panels }, null, 2) + '\n';
   if (nextManifest !== files.get(MANIFEST)) writes.set(MANIFEST, nextManifest);
-  return { writes, removed, ask, added, reverted, customized, install, policy: policy ? policy.tables : [], live };
+  return { writes, removed, ask, added, reverted, customized, install, policy: policy ? policy.tables : [], live, taken };
 }
 
 const ADMIN_KIND = {

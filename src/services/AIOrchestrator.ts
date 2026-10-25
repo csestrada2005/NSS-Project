@@ -1251,7 +1251,7 @@ export class AIOrchestrator {
   /** 2026-10-23: panel de admin automático (adminPanel.js): lo que pasó en este pedido, para el chat. */
   private static adminPanelNotes: { added: string[]; removed: string[]; reverted: string[]; ask: { id: string; title: string }[] } = { added: [], removed: [], reverted: [], ask: [] };
   /** 2026-10-25: panel de cliente automático (clientPanel.js): lo que pasó en este pedido, para el chat. */
-  private static clientPanelNotes: { added: string[]; cancel: string[]; reverted: string[]; internal: { tables: string[]; columns: string[] } } = { added: [], cancel: [], reverted: [], internal: { tables: [], columns: [] } };
+  private static clientPanelNotes: { added: string[]; cancel: string[]; reverted: string[]; taken: string[]; internal: { tables: string[]; columns: string[] } } = { added: [], cancel: [], reverted: [], taken: [], internal: { tables: [], columns: [] } };
   /** Páginas del panel que Wyrd quitó en este pedido (formulario que ya no está): no entran a App.tsx. */
   private static panelRemoved: Set<string> = new Set();
 
@@ -1308,12 +1308,15 @@ export class AIOrchestrator {
     if (plan.policy?.length) console.log('[Panel] función de cancelar generada por Wyrd para: ' + plan.policy.join(', '));
     if (plan.customized.length > 0) console.log('[Panel] de cliente personalizadas (no se tocan): ' + plan.customized.join(', '));
     if (plan.reverted.length > 0) console.warn('[Panel] la IA leía la tabla a mano en una página de cliente de Wyrd: descartado en ' + plan.reverted.map((r) => `${r.page} (${r.table})`).join(', '));
-    if (plan.removed.length > 0) console.log('[Panel] páginas de cliente quitadas (su formulario ya no está): ' + plan.removed.join(', '));
+    const taken = plan.taken ?? [];
+    if (taken.length > 0) console.log('[Panel] la IA escribió su propio panel de cliente: lo sustituye el de Wyrd en ' + taken.map((x) => x.page).join(', '));
+    else if (plan.removed.length > 0) console.log('[Panel] páginas de cliente quitadas (su formulario ya no está): ' + plan.removed.join(', '));
     const live = (plan.live ?? []) as { table: string; title: string; cancel: unknown; internal: string[] }[];
     this.clientPanelNotes = {
       added: plan.added.map((a) => a.title),
       cancel: live.filter((c) => c.cancel && plan.policy?.includes(c.table)).map((c) => c.title.replace(/^(Mis|My) /, '')),
       reverted: plan.reverted.map((r) => r.page.replace(/^.*\/|\.tsx$/g, '')),
+      taken: taken.map((x) => x.page.replace(/^.*\/|\.tsx$/g, '')),
       internal: { tables: live.filter((c) => c.internal.length > 0).map((c) => c.table), columns: live.flatMap((c) => c.internal) },
     };
     return out;
@@ -2090,7 +2093,7 @@ export class AIOrchestrator {
     this.wyrdWrittenPaths = new Set();
     this.clientRoleNotes = { ask: [], writes: [] };
     this.adminPanelNotes = { added: [], removed: [], reverted: [], ask: [] };
-    this.clientPanelNotes = { added: [], cancel: [], reverted: [], internal: { tables: [], columns: [] } };
+    this.clientPanelNotes = { added: [], cancel: [], reverted: [], taken: [], internal: { tables: [], columns: [] } };
     this.panelRemoved = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
@@ -2169,6 +2172,7 @@ export class AIOrchestrator {
         c.added.length > 0 ? tr('clientPanel.added', { names: joinList(c.added) }) : null,
         c.cancel.length > 0 ? tr('clientPanel.cancel', { names: joinList(c.cancel) }) : null,
         c.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(c.reverted) }) : null,
+        c.taken.length > 0 ? tr('clientPanel.taken', { names: joinList(c.taken) }) : null,
         c.internal.columns.length > 0 ? tr('clientPanel.internal', { tables: joinList(c.internal.tables), columns: joinList(c.internal.columns) }) : null,
       ].filter((l): l is string => l !== null);
       if (lines.length > 0) result = { ...result, notice: [result.notice, ...lines].filter(Boolean).join('\n') };

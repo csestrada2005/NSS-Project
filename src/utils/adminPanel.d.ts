@@ -10,6 +10,8 @@ export interface AdminPanelPlan {
   install: boolean;
   policy?: string[];
   live?: unknown[];
+  /** Páginas del cliente que escribió la IA y que Wyrd sustituyó por la suya (panel de cliente). */
+  taken?: { page: string; table: string; replaced: string[] }[];
 }
 export function planAdminPanels(
   files: Map<string, string>,

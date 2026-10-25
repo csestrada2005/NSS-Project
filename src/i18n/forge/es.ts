@@ -1123,6 +1123,7 @@ export const es: Record<ForgeKey, string> = {
   'pages.retryShort': 'las páginas que fallaron',
   'pages.retryRequest': 'Genera de nuevo {names}. Agrega también su enlace en el menú y en el pie de página.',
   'clientPanel.added': 'Tu panel de cliente ya muestra: {names}. Tus clientas entran desde «Mi cuenta», en el menú del sitio publicado, y ven sólo lo suyo.',
+  'clientPanel.taken': 'Escribí mi propia versión de {names}, pero la sustituyó la de Wyrd: así cada clienta ve solo lo suyo y sus reservas hechas antes con el mismo correo se unen a su cuenta. Para cambiar cómo se ve, pídemelo y solo cambio el diseño.',
   'clientPanel.cancel': 'Cada clienta puede cancelar sus {names} mientras no estén canceladas, terminadas ni pasadas.',
   'clientPanel.internal': 'En {tables} hay columnas internas ({columns}). No se muestran a la clienta, pero ella podría leerlas con una consulta directa: guárdalas en una tabla aparte, sólo para el administrador.',
   'adminPanel.added': 'Tu panel de administración ya muestra: {names}. Entra desde «Acceso», al pie del sitio publicado, con tu usuario administrador (se crea en Ajustes → Base de datos → Roles).',

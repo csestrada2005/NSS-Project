@@ -249,6 +249,7 @@ const CLIENT_KIND = {
   pageSource: clientPageSource,
   formsSource: clientFormsSource,
   migration: clientActionsMigration,
+  takeover: true,
 };
 
 /** Qué hacer con el panel de cliente en este pedido (mismo resultado que planAdminPanels; `live` trae las configuraciones). */

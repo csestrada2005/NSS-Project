@@ -119,6 +119,47 @@ test('si la IA ya escribió su propia página de cliente para la tabla, Wyrd no 
   assert.deepEqual(plan.added, []);
 });
 
+// 2026-10-25 (check del panel de cliente): la IA escribió su propia «Mis reservas» y Wyrd se apartó; ahora la de Wyrd la sustituye.
+const IA_PAGE = "export default function MisReservas() { supabase.from('reservas').select('*'); return null; }";
+const iaProject = (entries) => {
+  const original = project();
+  return { original, files: new Map([...original, ...entries]) };
+};
+
+test('relevo: la página que la IA escribió en ESTE pedido, con el mismo nombre, se sustituye por la de Wyrd', () => {
+  const { original, files } = iaProject([['src/pages/cliente/MisReservas.tsx', IA_PAGE]]);
+  const plan = planClientPanels(files, original, { init: true, now: NOW });
+  assert.equal(plan.added.length, 1);
+  assert.match(plan.writes.get('src/pages/cliente/MisReservas.tsx'), /<MisRegistros formulario="reserva-crear_reserva" \/>/);
+  assert.deepEqual(plan.taken, [{ page: 'src/pages/cliente/MisReservas.tsx', table: 'reservas', replaced: ['src/pages/cliente/MisReservas.tsx'] }]);
+  assert.deepEqual(plan.removed, [], 'el mismo archivo se sobrescribe, no se borra');
+  assert.ok(JSON.parse(plan.writes.get(MANIFEST)).modules['client-panel']);
+});
+
+test('relevo: con otro nombre, la página de la IA se quita y la de Wyrd entra', () => {
+  const { original, files } = iaProject([['src/pages/cliente/Reservas.tsx', IA_PAGE]]);
+  const plan = planClientPanels(files, original, { init: true, now: NOW });
+  assert.deepEqual(plan.removed, ['src/pages/cliente/Reservas.tsx']);
+  assert.equal(plan.taken[0].page, 'src/pages/cliente/MisReservas.tsx');
+});
+
+test('relevo: una página que ya estaba antes y no cambió (de otro pedido) se respeta', () => {
+  const files = project([['src/pages/cliente/MisReservas.tsx', IA_PAGE]]);
+  const plan = planClientPanels(files, files, { now: NOW });
+  assert.deepEqual(plan.added, []);
+  assert.deepEqual(plan.taken, []);
+  assert.deepEqual(plan.removed, []);
+});
+
+test('relevo: el panel de ADMIN no cambia (una página propia de admin se respeta aunque sea de este pedido)', () => {
+  const man = manifest('clientes', { adminPanels: {} });
+  const original = project([], man);
+  const files = new Map([...original, ['src/pages/admin/Reservas.tsx', "export default function A() { supabase.from('reservas').select('*'); return null; }"]]);
+  const plan = planAdminPanels(files, original, { init: true, now: NOW });
+  assert.deepEqual(plan.added, []);
+  assert.deepEqual(plan.taken, []);
+});
+
 test('C3: una página personalizada no se reescribe; una que lee la tabla a mano se descarta', () => {
   const files = project();
   const once = apply(files, planClientPanels(files, files, { now: NOW }));
