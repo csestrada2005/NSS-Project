@@ -62,3 +62,28 @@ test('sólo mira código de src/: el mismo texto en un .md o en el SQL no cuenta
   const f = new Map([['README.md', 'No pudimos cargar las clases en este momento.'], [MIG, '-- No pudimos cargar las clases en este momento.']]);
   assert.equal(findFixLead(SAY, f), null);
 });
+
+// 2026-10-25 — pistas por NOMBRE (sin citar texto): «no salen las clases» → la tabla `clases` y lo que el SQL dice de ella.
+const SQL_POL = "create table public.clases (id uuid primary key, nombre text);\nalter table public.clases enable row level security;\ncreate policy \"admins manage clases\" on public.clases for all to authenticated using (true);";
+
+test('nombre sin texto citado: «no salen las clases» llega a la tabla, su vacío, RLS y políticas', () => {
+  const lead = findFixLead('no salen las clases en la página de reservas', base(SQL_POL));
+  assert.ok(lead);
+  assert.deepEqual(lead.hits, []);
+  assert.ok(lead.tables.includes('clases'));
+  assert.match(lead.note, /The user mentions table `clases`/);
+  assert.match(lead.note, /created EMPTY/);
+  assert.match(lead.note, /Row level security: on/);
+  assert.match(lead.note, /admins manage clases \(all to authenticated\)/);
+  assert.match(lead.note, /ReservaForm\.tsx is named like something the user mentions/);
+});
+
+test('singular y plural coinciden; otra tabla cualquiera funciona igual', () => {
+  const files = new Map([['src/pages/Citas.tsx', 'export default () => null;'], ['supabase/migrations/1.sql', 'create table public.tipos_de_reunion (id int);']]);
+  const lead = findFixLead('arregla el tipo de reunion que no se guarda', files);
+  assert.ok(lead.tables.includes('tipos_de_reunion'));
+});
+
+test('palabras genéricas no son pista: «el botón del formulario de la página no funciona» → null', () => {
+  assert.equal(findFixLead('el botón del formulario de la página no funciona', base(SQL_POL)), null);
+});
