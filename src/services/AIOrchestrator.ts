@@ -1279,7 +1279,9 @@ export class AIOrchestrator {
     if (plan.policy?.length) console.log('[Panel] política sólo-admin generada por Wyrd para: ' + plan.policy.join(', '));
     if (plan.customized.length > 0) console.log('[Panel] personalizadas (no se tocan): ' + plan.customized.join(', '));
     if (plan.reverted.length > 0) console.warn('[Panel] la IA leía la tabla a mano en una página de Wyrd: descartado en ' + plan.reverted.map((r) => `${r.page} (${r.table})`).join(', '));
-    if (plan.removed.length > 0) console.log('[Panel] páginas quitadas (su formulario ya no está): ' + plan.removed.join(', '));
+    const taken = plan.taken ?? [];
+    if (taken.length > 0) console.log('[Panel] la IA escribió su propio panel de admin: lo sustituye el de Wyrd en ' + taken.map((x) => x.page).join(', '));
+    else if (plan.removed.length > 0) console.log('[Panel] páginas quitadas (su formulario ya no está): ' + plan.removed.join(', '));
     const name = (p: string) => p.replace(/^.*\/|\.tsx$/g, '');
     this.adminPanelNotes = {
       added: plan.added.map((a) => a.title),

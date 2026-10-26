@@ -8,6 +8,8 @@
 // shortcut: pistas por texto y por nombre; no sigue importaciones ni llamadas (eso sería una fase de investigación con IA).
 // ---------------------------------------------------------------------------
 
+import { tableSchemas } from './publicFormGuard.js';
+
 const CODE = /^src\/.*\.[jt]sx?$/;
 const SQL = /\.sql$/;
 const MAX_HITS = 5;
@@ -69,6 +71,49 @@ function tableFacts(t, sql, why) {
   return `- ${why} table \`${t}\` (created in ${create[0]}). ${seeds.length === 0 ? 'No SQL file inserts any row into it: the table is created EMPTY.' : `Rows are inserted in ${seeds.map(([p]) => p).join(', ')}.`} Row level security: ${rls ? 'on' : 'not enabled in the migrations'}. Policies: ${policies.length > 0 ? policies.join('; ') : 'none in the migrations'}.`;
 }
 
+/** Parte «a, b(c, d), e» por las comas de primer nivel. */
+function splitSelect(s) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of s) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
+/** Lo que un `select('a, b(c)')` pide y no existe: tablas anidadas sin crear, columnas que la tabla no tiene. */
+function selectProblems(table, str, schemas, added, out) {
+  const cols = schemas.get(table)?.cols;
+  if (!cols) return;
+  for (const item of splitSelect(str)) {
+    if (item === '*') continue;
+    const emb = /^(?:\w+\s*:\s*)?(\w+)(?:![\w.]+)?\s*\(([\s\S]*)\)$/.exec(item);
+    if (emb) {
+      if (schemas.has(emb[1].toLowerCase())) selectProblems(emb[1].toLowerCase(), emb[2], schemas, added, out);
+      else if (!cols.has(emb[1].toLowerCase())) out.push(`a nested table \`${emb[1]}\` (inside the select on \`${table}\`) that does not exist: no migration creates it`);
+      continue;
+    }
+    const col = item.replace(/^\w+\s*:\s*/, '').replace(/::.*$/, '').replace(/!.*$/, '').trim().toLowerCase();
+    if (/^\w+$/.test(col) && !cols.has(col) && !added.has(col)) out.push(`a column \`${col}\` that \`${table}\` does not have (its columns: ${[...cols.keys()].join(', ')})`);
+  }
+}
+
+/** Para cada `.from('t').select('…')` de un archivo: lo que pide y la base no tiene (con la línea). */
+function selectFacts(path, text, schemas, added) {
+  const facts = [];
+  for (const m of text.matchAll(/\.from\(\s*['"`](?:public\.)?(\w+)['"`]\s*\)\s*\.select\(\s*(['"`])([\s\S]*?)\2/g)) {
+    const problems = [];
+    selectProblems(m[1].toLowerCase(), m[3], schemas, added, problems);
+    const line = text.slice(0, m.index).split('\n').length;
+    for (const p of problems) facts.push(`- ${path}:${line} reads \`${m[1]}\` and asks for ${p}. The request fails as a whole.`);
+  }
+  return facts;
+}
+
 /**
  * @param {string} input pedido de la persona
  * @param {Map<string, string>} files proyecto completo
@@ -124,6 +169,10 @@ export function findFixLead(input, files, chatHistory = []) {
   for (const h of hits) facts.push(`- The text the user quotes is in ${h.path}:${h.line}.`);
   for (const p of byName) facts.push(`- ${p} is named like something the user mentions (match by name only).`);
   for (const t of tables) facts.push(tableFacts(t, sql, mentioned.includes(t) ? 'The user mentions' : 'That code reads'));
+  // Lo que el `select` de esos archivos pide y las migraciones no tienen (columnas añadidas con alter table no cuentan como faltantes).
+  const schemas = tableSchemas(sql);
+  const added = new Set(sql.flatMap(([, s]) => [...s.matchAll(/add\s+column\s+(?:if\s+not\s+exists\s+)?"?(\w+)"?/gi)].map((m) => m[1].toLowerCase())));
+  for (const path of new Set([...hits.map((h) => h.path), ...byName])) facts.push(...selectFacts(path, files.get(path) ?? '', schemas, added));
   for (const r of rpcs) {
     const def = sql.find(([, s]) => new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+(?:public\\.)?"?${r}"?\\s*\\(`, 'i').test(s));
     facts.push(def ? `- That code calls function \`${r}\` (defined in ${def[0]}).` : `- That code calls function \`${r}\`; no migration defines it.`);

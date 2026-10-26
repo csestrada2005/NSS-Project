@@ -151,13 +151,29 @@ test('relevo: una página que ya estaba antes y no cambió (de otro pedido) se r
   assert.deepEqual(plan.removed, []);
 });
 
-test('relevo: el panel de ADMIN no cambia (una página propia de admin se respeta aunque sea de este pedido)', () => {
-  const man = manifest('clientes', { adminPanels: {} });
-  const original = project([], man);
-  const files = new Map([...original, ['src/pages/admin/Reservas.tsx', "export default function A() { supabase.from('reservas').select('*'); return null; }"]]);
+// 2026-10-26 (check conjunto): la IA escribió /admin/reservas con `clases(...)` y `clientes.nombre`, que no existen; el relevo llega al admin.
+const adminSetup = (extra) => {
+  const original = project([], manifest('clientes', { adminPanels: {} }));
+  return { original, files: new Map([...original, ...extra]) };
+};
+
+test('relevo en ADMIN: la página de admin que la IA escribió en este pedido se sustituye por la de Wyrd', () => {
+  const { original, files } = adminSetup([['src/pages/admin/Reservas.tsx', "export default function A() { supabase.from('reservas').select('*, clases(nombre)'); return null; }"]]);
   const plan = planAdminPanels(files, original, { init: true, now: NOW });
-  assert.deepEqual(plan.added, []);
-  assert.deepEqual(plan.taken, []);
+  assert.equal(plan.added.length, 1);
+  assert.equal(plan.taken.length, 1);
+  assert.equal(plan.taken[0].table, 'reservas');
+  assert.match(plan.writes.get(plan.taken[0].page), /AdminTable/);
+});
+
+test('relevo en ADMIN: un Dashboard que sólo CUENTA filas (head: true) no es un panel y no se quita', () => {
+  const dash = "export default function D() { supabase.from('reservas').select('id', { count: 'exact', head: true }); return null; }";
+  const { original, files } = adminSetup([['src/pages/admin/Dashboard.tsx', dash], ['src/pages/admin/Reservas.tsx', "export default function A() { supabase.from('reservas').select('*'); return null; }"]]);
+  const plan = planAdminPanels(files, original, { init: true, now: NOW });
+  assert.equal(plan.taken.length, 1);
+  assert.equal(plan.removed.includes('src/pages/admin/Dashboard.tsx'), false);
+  const only = adminSetup([['src/pages/admin/Dashboard.tsx', dash]]);
+  assert.equal(planAdminPanels(only.files, only.original, { init: true, now: NOW }).added.length, 1, 'con sólo el conteo, el panel de Wyrd sí entra');
 });
 
 test('C3: una página personalizada no se reescribe; una que lee la tabla a mano se descarta', () => {

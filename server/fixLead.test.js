@@ -87,3 +87,20 @@ test('singular y plural coinciden; otra tabla cualquiera funciona igual', () => 
 test('palabras genéricas no son pista: «el botón del formulario de la página no funciona» → null', () => {
   assert.equal(findFixLead('el botón del formulario de la página no funciona', base(SQL_POL)), null);
 });
+
+// 2026-10-26 (check conjunto): /admin/reservas pedía `clases(...)` y `clientes.nombre`; la pista ahora lo dice leyendo el select contra las migraciones.
+const SQL_JOIN = "create table public.clientes (id uuid primary key, name text, email text);\ncreate table public.reservas (id uuid primary key, cliente_id uuid references public.clientes(id), clase text);";
+const adminPage = (sel) => `export default function R() {\n  supabase.from('reservas').select('${sel}');\n}`;
+const joinFiles = (sel, sql = SQL_JOIN) => new Map([['src/pages/admin/Reservas.tsx', adminPage(sel)], [MIG, sql]]);
+
+test('select con tabla anidada inexistente y columna que no existe → la pista los dice con la línea', () => {
+  const lead = findFixLead('en /reservas no veo ninguna', joinFiles('id, clientes(nombre, email), clases(nombre)'));
+  assert.match(lead.note, /Reservas\.tsx:2 reads `reservas` and asks for a column `nombre` that `clientes` does not have \(its columns: id, name, email\)/);
+  assert.match(lead.note, /a nested table `clases` .* that does not exist/);
+});
+
+test('select correcto, o con columna añadida por alter table → sin aviso', () => {
+  assert.doesNotMatch(findFixLead('en /reservas no veo ninguna', joinFiles('id, clase, clientes(name, email)')).note, /does not have|does not exist: no migration/);
+  const alter = `${SQL_JOIN}\nalter table public.clientes add column nombre text;`;
+  assert.doesNotMatch(findFixLead('en /reservas no veo ninguna', joinFiles('id, clientes(nombre)', alter)).note, /does not have/);
+});

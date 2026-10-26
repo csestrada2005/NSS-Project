@@ -83,6 +83,8 @@ function ownPanelPages(files, wyrdPages, srcRe) {
   for (const [path, content] of files) {
     if (!srcRe.test(path) || /\.test\./.test(path) || wyrdPages.has(path) || typeof content !== 'string') continue;
     for (const m of content.matchAll(FROM_LITERAL)) {
+      // Un conteo (`head: true`, p. ej. las tarjetas del Dashboard) no lista filas: no es un panel de la tabla ni se sustituye.
+      if (/head\s*:\s*true/.test(content.slice(m.index, m.index + 200).split(';')[0])) continue;
       const table = m[1].toLowerCase();
       if (!out.has(table)) out.set(table, []);
       if (!out.get(table).includes(path)) out.get(table).push(path);
@@ -367,4 +369,7 @@ const ADMIN_KIND = {
   pageSource: adminPageSource,
   formsSource: formsModuleSource,
   migration: (files, live, now) => adminPolicyMigration(files, live.flatMap((c) => [c.table, c.ficha?.table].filter(Boolean)), now),
+  // 2026-10-26: igual que el panel de cliente. La página de admin que la IA escribe en este pedido para una tabla que Wyrd sabe armar
+  // se sustituye (Pilates: la IA pidió `clases(...)` y `clientes.nombre`, que no existen, y /admin/reservas salía vacío).
+  takeover: true,
 };
