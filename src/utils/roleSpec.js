@@ -53,6 +53,7 @@ export function ownerChain(table, schemas) {
 }
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const BOOKKEEPING = /^(created_at|updated_at|creado_en|actualizado_en|inserted_at|fecha_creacion)$/;
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
 const SQL_TYPE = /^[a-z][a-z0-9_.]*$/;
 
@@ -111,9 +112,15 @@ export function resolveSpec(spec, schemas) {
     if (!Array.isArray(list)) continue;
     const skip = protectedColumns(table, schemas, Array.isArray(tablas[table]) ? scopeOf(tablas[table]) : null);
     accs[table] = list.map((a) => {
-      if (!isObj(a) || a.columnas !== '*' || !schemas.has(table)) return a;
-      const all = [...schemas.get(table).cols.keys()].filter((c) => a.tipo === 'crear' ? !schemas.get(table).cols.get(c).refAuthUsers : !skip.has(c));
-      return { ...a, columnas: all };
+      if (!isObj(a) || (a.tipo !== 'crear' && a.tipo !== 'editar_campos') || !schemas.has(table)) return a;
+      const cols = schemas.get(table).cols;
+      // Bookkeeping de la base (llave con default, created_at…): no es algo que una persona escriba. Se quita sin más;
+      // lo que lleva al usuario (auth.users) NO se quita aquí: sigue siendo un rechazo del validador.
+      const soft = (c) => BOOKKEEPING.test(c) || Boolean(cols.get(c)?.isPk && (a.tipo === 'editar_campos' || cols.get(c).hasDefault));
+      if (a.columnas === '*') {
+        return { ...a, columnas: [...cols.keys()].filter((c) => !soft(c) && (a.tipo === 'crear' ? !cols.get(c).refAuthUsers : !skip.has(c))) };
+      }
+      return Array.isArray(a.columnas) ? { ...a, columnas: a.columnas.filter((c) => !soft(c)) } : a;
     });
   }
   return { ...spec, tablas, ...(Object.keys(accs).length > 0 || spec.acciones !== undefined ? { acciones: accs } : {}) };

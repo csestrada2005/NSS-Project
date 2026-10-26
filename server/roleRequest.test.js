@@ -62,7 +62,8 @@ test('planRole rechaza lo peligroso y lo dice; un pedido _propias sin dueño dev
   assert.deepEqual(bad({ ...R, tablas: { user_roles: ['leer_todas'] } }).errors.map((e) => e.code), ['forbidden_table']);
   assert.deepEqual(bad({ ...R, tablas: { fantasma: ['leer_todas'] } }).errors.map((e) => e.code), ['unknown_table']);
   assert.deepEqual(bad({ ...R, acciones: { reservas: [{ tipo: 'cambiar_estado', columna: 'estado', valores: ['gratis'] }] } }).errors.map((e) => e.code), ['bad_status_value']);
-  assert.deepEqual(bad({ ...R, acciones: { reservas: [{ tipo: 'editar_campos', columnas: ['id'] }] } }).errors.map((e) => e.code), ['protected_column']);
+  assert.deepEqual(bad({ ...R, acciones: { reservas: [{ tipo: 'editar_campos', columnas: ['user_id'] }] } }).errors.map((e) => e.code), ['bad_column'], 'user_id no existe en reservas');
+  assert.deepEqual(bad({ ...R, tablas: { clientes: ['leer_todas'] }, acciones: { clientes: [{ tipo: 'editar_campos', columnas: ['user_id'] }] } }).errors.map((e) => e.code), ['protected_column'], 'lo que lleva al usuario sí se rechaza');
   const own = bad({ ...R, tablas: { pagos: ['leer_propias'] } });
   assert.deepEqual([own.errors, own.ask], [[], [{ table: 'pagos', level: 'leer_propias' }]]);
   assert.equal(planRole(null, FILES).ok, false);
@@ -88,7 +89,8 @@ test('los textos de roles existen en español e inglés y cubren todos los códi
   const codes = ['base_role', 'admin_is_fixed', 'bad_role_id', 'bad_name', 'bad_area', 'forbidden_table', 'unknown_table', 'action_needs_read', 'bad_action',
     'dup_action', 'bad_columns', 'bad_column', 'protected_column', 'no_pk', 'name_too_long', 'unsupported_type', 'bad_status_value', 'wildcard_action', 'action_scope', 'route_taken', 'no_accounts'];
   const keys = [...codes.map((c) => `roles.err.${c}`), 'roles.err.invalidSpec', 'roles.bad', 'roles.askOwner', 'roles.invalid',
-    ...['head', 'readAll', 'readOwn', 'crear', 'editar', 'estado', 'borrar', 'never', 'uncovered', 'zone', 'apply'].map((k) => `roles.summary.${k}`)];
+    ...['head', 'readAll', 'readOwn', 'crear', 'editar', 'estado', 'borrar', 'never', 'uncovered', 'zone', 'apply'].map((k) => `roles.summary.${k}`),
+    ...['question', 'action', 'short', 'waiting', 'done', 'none', 'taken'].map((k) => `roles.zone.${k}`)];
   for (const k of keys) for (const [name, dict] of [['es', es], ['en', en]]) assert.ok(dict.includes(`'${k}':`), `${name}: falta ${k}`);
   // un código desconocido cae en el texto genérico en lugar de mostrar la clave
   const real = (k) => (k === 'roles.err.invalidSpec' ? 'GENÉRICO' : k);

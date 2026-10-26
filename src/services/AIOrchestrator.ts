@@ -118,7 +118,7 @@ import { evaluateStatusPins, applyStatusPins } from '../utils/statusPin.js';
 import { reorderMigrations } from '../utils/migrationOrder.js';
 import { stripRoleTableWrites, knownRoles, isNewRoleRequest, deriveClientSpec, clientRoleMigration, isWyrdRolesMigration } from '../utils/roleSpec.js';
 import { tableSchemas } from '../utils/publicFormGuard.js';
-import { roleSystemPrompt, parseRoleAnswer, planRole, describeRole, explainRoleErrors } from '../utils/roleRequest.js';
+import { roleSystemPrompt, parseRoleAnswer, planRole, describeRole, explainRoleErrors, applyRoleZone } from '../utils/roleRequest.js';
 import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, moduleFunctionFingerprints, guardFunctionsInMigration } from '../utils/publicFunctionGuard.js';
 import {
   evaluateClientCode,
@@ -2104,6 +2104,7 @@ export class AIOrchestrator {
     this.adminPanelNotes = { added: [], removed: [], reverted: [], ask: [] };
     this.clientPanelNotes = { added: [], cancel: [], reverted: [], taken: [], internal: { tables: [], columns: [] } };
     this.emptyCatalogs = [];
+    this.roleZoneAsk = [];
     this.panelRemoved = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
@@ -2133,13 +2134,16 @@ export class AIOrchestrator {
     // Sólo con el módulo de cuentas 2.x (tabla `roles`); con el viejo se avisa sin IA ni créditos. Una pregunta pendiente de un
     // pedido anterior hace que este mensaje se lea como su respuesta.
     const accountsVersion = parseInt(String(readModuleManifest(args[1], MODULE_MANIFEST_PATH)?.modules?.accounts?.version ?? '0'), 10);
-    const roleFlow = !retrySql && !args[14] && readModuleManifest(args[1], MODULE_MANIFEST_PATH) !== null
+    // «Sí» a «¿creo ya la zona del rol?» (2026-10-26): la zona se crea DESPUÉS de aplicar la migración del rol, no antes.
+    const zoneRoles = answers.filter((a) => a.yes && a.id.startsWith('role-zone:')).map((a) => a.id.slice('role-zone:'.length));
+    const roleFlow = !retrySql && zoneRoles.length === 0 && !args[14] && readModuleManifest(args[1], MODULE_MANIFEST_PATH) !== null
       && ((args[3] !== undefined && this.pendingRoleAsk.has(args[3])) || isNewRoleRequest(args[0]));
     let result: OrchestratorResult;
     try {
       if (retrySql) console.log('[Módulos] reintento del SQL pendiente: ' + sqlRetryPaths.join(', '));
       let roleResult: OrchestratorResult | null = null;
-      if (roleFlow) {
+      if (zoneRoles.length > 0 && !retrySql) roleResult = this.runRoleZone(zoneRoles, args[1], [...(args[11] ?? []), ...(args[12] ?? [])]);
+      else if (roleFlow) {
         console.log('[Roles] pedido de un rol nuevo');
         roleResult = accountsVersion >= 2
           ? await this.runRoleRequest(args[0], args[1], args[3], args[8])
@@ -2229,6 +2233,12 @@ export class AIOrchestrator {
       stale = open.filter((q) => q.id.startsWith('pages:')).map((q) => q.id);
       console.log('[Preguntas] páginas que fallaron: ' + this.pageFailures.join(', '));
     }
+    // La zona de un rol espera a que su migración se aplique: una pregunta en la cola (el «sí» escrito la contesta).
+    if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
+      for (const z of this.roleZoneAsk) {
+        fresh.push({ id: 'role-zone:' + z.rol, text: tr('roles.zone.question', { name: z.name, route: z.route }), action: tr('roles.zone.action'), short: tr('roles.zone.short', { name: z.name }) });
+      }
+    }
     if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
       for (const q of this.adminPanelNotes.ask) {
         if (!answered.includes(q.id)) fresh.push({ id: q.id, text: tr('adminPanel.removeAsk', { name: q.title }), action: tr('adminPanel.removeAction'), short: tr('adminPanel.removeShort') });
@@ -2281,16 +2291,50 @@ export class AIOrchestrator {
       if (plan.errors.length === 0 && plan.ask.length > 0) return ask(tr('roles.askOwner', { table: plan.ask[0].table }));
       return say(tr('roles.invalid', { issues: explainRoleErrors(plan.errors, (k, v) => tr(k as never, v)) }));
     }
+    // Sólo la migración (y la nota de «zona pendiente» en el manifiesto): la zona se crea cuando el dueño la haya aplicado.
     for (const [path, content] of plan.writes) {
       this.wyrdWrittenPaths.add(path);
       this.notifyFileUpdate(path, content);
     }
-    console.log('[Roles] rol «' + plan.spec.rol + '»: ' + plan.policies.length + ' políticas de lectura, ' + plan.actions.length + ' acciones en ' + plan.path + '; zona ' + plan.route);
+    this.roleZoneAsk.push({ rol: plan.spec.rol, name: plan.spec.nombre, route: plan.route });
+    console.log('[Roles] rol «' + plan.spec.rol + '»: ' + plan.policies.length + ' políticas de lectura, ' + plan.actions.length + ' acciones en ' + plan.path + '; la zona ' + plan.route + ' espera a que se aplique');
     return {
       modifiedFiles: [...plan.writes.keys()],
       outcome: 'success',
       chatResponse: describeRole(plan, answer.uncovered, (k, v) => tr(k as never, v)),
     };
+  }
+
+  /** Roles cuya zona espera a que se aplique su migración (una pregunta en la cola por cada uno). */
+  private static roleZoneAsk: { rol: string; name: string; route: string }[] = [];
+
+  /**
+   * «Sí, ya la apliqué» (2026-10-26): crea la zona de cada rol cuya migración ya no está pendiente. Sin IA ni créditos.
+   * Si todavía no se aplicó, lo dice y la pregunta sigue en la cola.
+   */
+  private static runRoleZone(roles: string[], files: Map<string, string>, unapplied: string[]): OrchestratorResult {
+    const done: string[] = [];
+    const lines: string[] = [];
+    const written = new Map<string, string>();
+    let merged = new Map(files);
+    for (const rol of roles) {
+      const z = applyRoleZone(rol, merged, unapplied);
+      if (z.kind === 'none') lines.push(tr('roles.zone.none'));
+      else if (z.kind === 'waiting') { lines.push(tr('roles.zone.waiting', { name: z.nombre })); this.roleZoneAsk.push({ rol, name: z.nombre, route: z.route }); }
+      else if (z.kind === 'error') lines.push(tr('roles.zone.taken', { name: rol, route: z.route }));
+      else {
+        for (const [p, c] of z.writes) { written.set(p, c); }
+        merged = new Map([...merged, ...z.writes]);
+        done.push(rol);
+        lines.push(tr('roles.zone.done', { name: z.nombre, route: z.route }));
+      }
+    }
+    for (const [path, content] of written) {
+      this.wyrdWrittenPaths.add(path);
+      this.notifyFileUpdate(path, content);
+    }
+    if (done.length > 0) console.log('[Roles] zona creada tras aplicar la migración: ' + done.join(', '));
+    return { modifiedFiles: [...written.keys()], outcome: 'success', chatResponse: lines.join('\n') };
   }
 
   private static async runUserCommand(

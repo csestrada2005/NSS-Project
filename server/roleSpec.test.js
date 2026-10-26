@@ -100,7 +100,8 @@ test('acciones: se rechaza lo peligroso o mal armado', () => {
   assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'inventada' }] })), ['bad_action']);
   assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'borrar' }, { tipo: 'borrar' }] })), ['dup_action']);
   assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'editar_campos', columnas: ['no_existe'] }] })), ['bad_column']);
-  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'editar_campos', columnas: ['id'] }] })), ['protected_column']);
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'editar_campos', columnas: ['id'] }] })), ['bad_columns'], 'la llave se quita sola y queda sin columnas');
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'editar_campos', columnas: ['id', 'fecha'] }] })), [], 'id y created_at no son de una persona: se quitan sin error');
   assert.deepEqual(codes(spec('r1', { clientes: ['leer_todas'] }, { clientes: [{ tipo: 'editar_campos', columnas: ['user_id'] }] })), ['protected_column']);
   assert.deepEqual(codes(spec('r1', { clientes: ['leer_todas'] }, { clientes: [{ tipo: 'crear', columnas: ['user_id'] }] })), ['protected_column']);
   assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'editar_campos', columnas: [] }] })), ['bad_columns']);
@@ -174,4 +175,15 @@ test('A5: los roles conocidos salen de admin, cliente, lo insertado en roles y e
     "alter type public.app_role add value if not exists 'chofer';",
   ]);
   assert.deepEqual([...known].sort(), ['admin', 'chofer', 'cliente', 'contador', 'empleado', 'recepcion']);
+});
+
+test('id con valor por defecto y created_at no son de una persona: se quitan de crear/editar (comodín y lista explícita), sin error', () => {
+  const sc = tableSchemas([['supabase/migrations/20261021000000_x.sql',
+    'create table public.clases (id uuid primary key default gen_random_uuid(), nombre text, created_at timestamptz default now());']]);
+  const crear = (columnas) => resolveSpec(spec('r1', { clases: ['leer_todas'] }, { clases: [{ tipo: 'crear', columnas }, { tipo: 'editar_campos', columnas }] }), sc).acciones.clases.map((a) => a.columnas);
+  assert.deepEqual(crear('*'), [['nombre'], ['nombre']]);
+  assert.deepEqual(crear(['id', 'nombre', 'created_at']), [['nombre'], ['nombre']]);
+  assert.equal(validateRoleSpec(spec('r1', { clases: ['leer_todas'] }, { clases: [{ tipo: 'crear', columnas: ['id', 'nombre', 'created_at'] }] }), { schemas: sc }).ok, true);
+  // una columna que no existe NO se quita en silencio: sigue siendo error
+  assert.deepEqual(validateRoleSpec(spec('r1', { clases: ['leer_todas'] }, { clases: [{ tipo: 'crear', columnas: ['nombre', 'fantasma'] }] }), { schemas: sc }).errors.map((e) => e.code), ['bad_column']);
 });

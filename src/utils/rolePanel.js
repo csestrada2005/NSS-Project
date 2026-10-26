@@ -87,8 +87,10 @@ export default function Zone${pascal(rol)}() {
 `;
 }
 
+export const MANIFEST_PATH = MANIFEST;
+
 /**
- * Todo lo que hay que escribir para que el rol tenga su zona.
+ * Todo lo que hay que escribir para que el rol tenga su zona (se llama DESPUÉS de aplicar la migración del rol).
  * @param {any} spec especificación YA resuelta y validada (planRole)
  * @param {Map<string,string>} files el proyecto
  * @returns {{ writes: Map<string,string>, route: string, page: string } | { error: 'route_taken' | 'no_accounts' }}
@@ -114,7 +116,13 @@ export function planRolePanel(spec, files) {
     for (const f of mod.files) writes.set(f.path, f.content);
     modules[mod.id] = { version: mod.version, hash: moduleHash(mod) };
   }
-  const next = { ...manifest, modules, rolePanels: { ...(manifest.rolePanels ?? {}), [spec.rol]: { nombre: spec.nombre, page } } };
+  // La zona ya se crea: el rol deja de estar «pendiente» (rolesPending lo escribe roleRequest.js al proponer la migración).
+  const { [spec.rol]: _done, ...stillPending } = manifest.rolesPending ?? {};
+  const { rolesPending: _old, ...rest } = manifest;
+  const next = {
+    ...rest, modules, rolePanels: { ...(manifest.rolePanels ?? {}), [spec.rol]: { nombre: spec.nombre, page } },
+    ...(Object.keys(stillPending).length > 0 ? { rolesPending: stillPending } : {}),
+  };
   writes.set(MANIFEST, JSON.stringify(next, null, 2) + '\n');
 
   // App.tsx: lo arma el ensamblador; si la ruta del rol choca con una página del sitio, no entra (y se avisa).

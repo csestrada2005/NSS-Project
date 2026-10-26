@@ -11,7 +11,7 @@ import { isMigrationPath } from './migrationPath.js';
 import {
   BASE_ROLES, validateRoleSpec, resolveSpec, policiesFor, actionsFor, roleRowSql, wyrdStampAfter,
 } from './roleSpec.js';
-import { planRolePanel } from './rolePanel.js';
+import { planRolePanel, MANIFEST_PATH } from './rolePanel.js';
 import { roleSegment } from './appAssembler.js';
 
 const HIDDEN_TABLES = new Set(['roles', 'user_roles']);
@@ -101,14 +101,37 @@ export function planRole(spec, files, now = Date.now()) {
     + `-- La lectura va por política; la escritura sólo por las funciones de abajo (cada una comprueba el rol y sus columnas).\n\n`
     + [roleRowSql(resolved), ...policies.map((p) => p.sql), ...actions.map((a) => a.sql)].join('\n\n') + '\n';
   const path = `supabase/migrations/${wyrdStampAfter(all, now)}_wyrd_roles_${resolved.rol}.sql`;
-  // La zona del rol (página, módulo, manifiesto, App.tsx): sin ella el rol existiría en la base pero nadie podría usarlo.
+  // La zona del rol (página, módulo, App.tsx) NO se escribe ahora: primero se aprueba y se aplica la migración, y entonces se crea
+  // (applyRoleZone). Aquí sólo se comprueba que la ruta esté libre, para avisar antes, y se deja anotado qué rol espera su zona.
   const zone = planRolePanel(resolved, new Map(all));
   if ('error' in zone) return { ok: false, errors: [{ code: zone.error, detail: '/' + roleSegment(resolved.rol) }], ask: [] };
+  const manifest = JSON.parse(all.find(([p]) => p === MANIFEST_PATH)[1]);
+  const pending = { ...manifest, rolesPending: { ...(manifest.rolesPending ?? {}), [resolved.rol]: { path, spec: resolved } } };
   return {
     ok: true, spec: resolved, sql, path, route: zone.route,
-    writes: new Map([[path, sql], ...zone.writes]),
+    writes: new Map([[path, sql], [MANIFEST_PATH, JSON.stringify(pending, null, 2) + '\n']]),
     policies: policies.map((p) => p.name), actions: actions.map((a) => a.name),
   };
+}
+
+/**
+ * Crea la zona de un rol cuya migración ya se aplicó (el dueño dijo «sí» a la pregunta de la cola).
+ * @param {string} rol
+ * @param {Map<string,string>} files el proyecto
+ * @param {string[]} unapplied migraciones propuestas y NO aplicadas (según el chat)
+ * @returns {{ kind: 'none' } | { kind: 'waiting', nombre: string, route: string }
+ *   | { kind: 'error', code: string, route: string } | { kind: 'ok', nombre: string, route: string, writes: Map<string,string> }}
+ */
+export function applyRoleZone(rol, files, unapplied = []) {
+  let rec;
+  try { rec = JSON.parse(files.get(MANIFEST_PATH))?.rolesPending?.[rol]; } catch { rec = null; }
+  if (!rec?.spec || typeof rec.path !== 'string') return { kind: 'none' };
+  const route = '/' + roleSegment(rol);
+  const nombre = String(rec.spec.nombre ?? rol);
+  if (unapplied.includes(rec.path) || typeof files.get(rec.path) !== 'string') return { kind: 'waiting', nombre, route };
+  const zone = planRolePanel(rec.spec, files);
+  if ('error' in zone) return { kind: 'error', code: zone.error, route };
+  return { kind: 'ok', nombre, route, writes: zone.writes };
 }
 
 const list = (a) => a.join(', ');
