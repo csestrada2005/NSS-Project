@@ -252,6 +252,6 @@ test('con layout propio de la IA no se usa el marco del módulo', () => {
 test('/login es UNO para todos: sin ?next lleva al panel de su rol', () => {
   const files = materializeModules(base(), MODULES, MODULE_MANIFEST_PATH, { allowed: new Set(['auth']), init: true }).files;
   const login = files.get('src/modules/accounts/LoginPage.tsx');
-  assert.match(login, /roles\.includes\('admin'\) \? '\/admin' : roles\.includes\('cliente'\) \? '\/cliente' : '\/'/);
+  assert.match(login, /roles\.includes\('admin'\) \? '\/admin' : roles\.includes\('cliente'\) \? '\/cliente' : roles\.length > 0 \? '\/' \+ roles\[0\]\.replace\(\/_\/g, '-'\) : '\/'/);
   assert.match(login, /next \? safeNext\(next\) : panel/);
 });

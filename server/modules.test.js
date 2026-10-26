@@ -242,6 +242,6 @@ test('crear cuenta (2.1.0): sólo en modalidad «clientes», con redirección in
   assert.match(form, /CAN_SIGN_UP && mode !== 'signup'/);
   assert.match(ctx, /emailRedirectTo: window\.location\.origin \+ '\/login'/);
   assert.doesNotMatch(form, /already registered|ya existe/i);
-  assert.equal(accounts.version, '2.1.0');
+  assert.equal(accounts.version, '2.2.0');
   assert.deepEqual(accounts.sql.map((s) => s.since), ['1.0.0', '2.0.0', '2.1.0']);
 });

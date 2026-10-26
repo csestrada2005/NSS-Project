@@ -4,9 +4,16 @@
  * Cada rol es una ESPECIFICACIÓN:
  *   { rol: 'recepcion', nombre: 'Recepción', areas: ['/recepcion'],
  *     tablas: { reservas: ['leer_todas', 'escribir_todas'], clientes: ['leer_todas'], pagos: [] } }
- * Niveles por tabla: leer_propias, leer_todas, escribir_propias, escribir_todas (crear y editar), borrar_propias,
- * borrar_todas. Lista vacía = sin acceso. `admin` tiene todo, siempre, y no se puede modificar ni quitar; `cliente` es
- * una especificación más (leer_propias sobre sus tablas).
+ * Niveles por tabla (sólo LECTURA): leer_propias, leer_todas. Lista vacía = sin acceso. `admin` tiene todo, siempre, y no se
+ * puede modificar ni quitar; `cliente` es una especificación más (leer_propias sobre sus tablas).
+ *
+ * Fase 2 (2026-10-26): un rol que no es admin NUNCA escribe por política (RLS no limita columnas: con "editar" podría cambiar
+ * el precio). Escribe por ACCIONES cerradas, declaradas al crear el rol en `acciones: { tabla: [{ tipo, … }] }`:
+ *   crear { columnas } · editar_campos { columnas } · cambiar_estado { columna, valores } · borrar.
+ * Cada acción es una función security definer `wyrd_<rol>_<tabla>_<tipo>` que comprueba el rol, las columnas y (si el rol
+ * sólo lee lo suyo) la propiedad de la fila. El alcance de una acción es el de la lectura de esa tabla. Nada depende del
+ * nombre del rol: sólo la especificación. Comodín `"*"` (tablas y acciones): todas las tablas del proyecto menos las vedadas;
+ * `columnas: '*'` = todas las que se pueden tocar. Se expande a una lista explícita ANTES de validar y de generar.
  *
  * Una plantilla fija de política por nivel, con nombre fijo `wyrd_<rol>_<tabla>_<nivel>`. Las _propias usan la cadena
  * hacia auth.users (directa: columna que referencia auth.users; o vía cliente_id → clientes.user_id). Si una tabla no
@@ -18,7 +25,8 @@
 
 import { writesInCode } from './columnContract.js';
 
-export const LEVELS = Object.freeze(['leer_propias', 'leer_todas', 'escribir_propias', 'escribir_todas', 'borrar_propias', 'borrar_todas']);
+export const LEVELS = Object.freeze(['leer_propias', 'leer_todas']);
+export const ACTIONS = Object.freeze(['crear', 'editar_campos', 'cambiar_estado', 'borrar']);
 export const BASE_ROLES = Object.freeze(['admin', 'cliente']);
 
 const ROLE_ID = /^[a-z][a-z0-9_]{1,30}$/;
@@ -44,6 +52,73 @@ export function ownerChain(table, schemas) {
   return null;
 }
 
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
+const SQL_TYPE = /^[a-z][a-z0-9_.]*$/;
+
+/** La llave primaria de una tabla (la columna marcada, o `id`). */
+export function pkOf(table, schemas) {
+  const cols = schemas?.get(table)?.cols;
+  if (!cols) return null;
+  for (const [column, info] of cols) if (info.isPk) return { column, type: info.type };
+  return cols.has('id') ? { column: 'id', type: cols.get('id').type } : null;
+}
+
+/** Alcance de las acciones de una tabla = el de su lectura: 'todas' si lee todas las filas, 'propias' si sólo las suyas. */
+const scopeOf = (levels) => (levels.includes('leer_todas') ? 'todas' : levels.includes('leer_propias') ? 'propias' : null);
+
+/** Columnas que ninguna acción toca: la llave, las que apuntan a auth.users y, en alcance propio, la que lleva al dueño. */
+function protectedColumns(table, schemas, scope) {
+  const out = new Set();
+  const pk = pkOf(table, schemas);
+  if (pk) out.add(pk.column);
+  for (const [column, info] of schemas?.get(table)?.cols ?? []) if (info.refAuthUsers) out.add(column);
+  const chain = scope === 'propias' ? ownerChain(table, schemas) : null;
+  if (chain) out.add(chain.column);
+  return out;
+}
+
+/**
+ * Expande el comodín `"*"` y `columnas: '*'` a listas explícitas (lo explícito de una tabla gana sobre el comodín).
+ * Sin esquema o con una especificación rara se devuelve tal cual (la validación la rechaza).
+ */
+export function resolveSpec(spec, schemas) {
+  if (!isObj(spec) || !schemas || !isObj(spec.tablas)) return spec;
+  const wildLevels = Array.isArray(spec.tablas['*']) ? spec.tablas['*'] : null;
+  const acciones = isObj(spec.acciones) ? spec.acciones : {};
+  const wildActs = Array.isArray(acciones['*']) ? acciones['*'].filter((a) => a?.tipo !== 'cambiar_estado') : [];
+  const tablas = {};
+  const accs = {};
+  if (wildLevels) {
+    for (const table of schemas.keys()) {
+      if (FORBIDDEN_TABLES.has(table)) continue;
+      const levels = wildLevels.filter((l) => !String(l).endsWith('_propias') || ownerChain(table, schemas));
+      if (levels.length > 0) tablas[table] = levels;
+    }
+  }
+  const explicitTables = Object.fromEntries(Object.entries(spec.tablas).filter(([t]) => t !== '*'));
+  Object.assign(tablas, explicitTables);
+  for (const table of Object.keys(tablas)) {
+    if (Object.prototype.hasOwnProperty.call(acciones, table)) continue;
+    const scope = Array.isArray(tablas[table]) ? scopeOf(tablas[table]) : null;
+    if (!scope || wildActs.length === 0 || !schemas.has(table)) continue;
+    const chain = scope === 'propias' ? ownerChain(table, schemas) : null;
+    const fits = wildActs.filter((a) => (a?.tipo === 'crear' ? !(chain && chain.kind !== 'direct') : a?.tipo === 'editar_campos' || a?.tipo === 'borrar' ? pkOf(table, schemas) : true));
+    if (fits.length > 0) accs[table] = fits;
+  }
+  for (const [table, list] of Object.entries(acciones)) if (table !== '*') accs[table] = list;
+  for (const [table, list] of Object.entries(accs)) {
+    if (!Array.isArray(list)) continue;
+    const skip = protectedColumns(table, schemas, Array.isArray(tablas[table]) ? scopeOf(tablas[table]) : null);
+    accs[table] = list.map((a) => {
+      if (!isObj(a) || a.columnas !== '*' || !schemas.has(table)) return a;
+      const all = [...schemas.get(table).cols.keys()].filter((c) => a.tipo === 'crear' ? !schemas.get(table).cols.get(c).refAuthUsers : !skip.has(c));
+      return { ...a, columnas: all };
+    });
+  }
+  return { ...spec, tablas, ...(Object.keys(accs).length > 0 || spec.acciones !== undefined ? { acciones: accs } : {}) };
+}
+
 /**
  * Valida una especificación SIN IA.
  * @param {any} spec
@@ -51,11 +126,13 @@ export function ownerChain(table, schemas) {
  * @returns {{ ok: boolean, errors: { code: string, detail?: string }[], ask: { table: string, level: string }[] }}
  *   ask: permisos _propias en tablas sin cadena hacia auth.users (se pregunta al dueño, no se inventa la columna)
  */
-export function validateRoleSpec(spec, { schemas = null } = {}) {
+export function validateRoleSpec(rawSpec, { schemas = null } = {}) {
   const errors = [];
   const ask = [];
   const fail = (code, detail) => errors.push({ code, ...(detail ? { detail } : {}) });
-  if (!spec || typeof spec !== 'object') return { ok: false, errors: [{ code: 'bad_spec' }], ask };
+  if (!rawSpec || typeof rawSpec !== 'object') return { ok: false, errors: [{ code: 'bad_spec' }], ask };
+  if (isObj(rawSpec.acciones) && Array.isArray(rawSpec.acciones['*']) && rawSpec.acciones['*'].some((a) => a?.tipo === 'cambiar_estado')) fail('wildcard_action', 'cambiar_estado');
+  const spec = resolveSpec(rawSpec, schemas);
   if (!ROLE_ID.test(String(spec.rol ?? ''))) fail('bad_role_id', String(spec.rol));
   else if (spec.rol === 'admin') fail('admin_is_fixed');
   if (typeof spec.nombre !== 'string' || spec.nombre.trim() === '' || spec.nombre.length > 60) fail('bad_name');
@@ -74,7 +151,57 @@ export function validateRoleSpec(spec, { schemas = null } = {}) {
       if (own.length > 0 && !ownerChain(table, schemas)) for (const level of own) ask.push({ table, level });
     }
   }
+  validateActions(spec, schemas, fail);
   return { ok: errors.length === 0, errors, ask };
+}
+
+function validateActions(spec, schemas, fail) {
+  if (spec.acciones === undefined) return;
+  if (!isObj(spec.acciones)) { fail('bad_actions'); return; }
+  const tablas = isObj(spec.tablas) ? spec.tablas : {};
+  for (const [table, list] of Object.entries(spec.acciones)) {
+    if (!IDENT.test(table) || FORBIDDEN_TABLES.has(table)) { fail('forbidden_table', table); continue; }
+    const scope = Array.isArray(tablas[table]) ? scopeOf(tablas[table]) : null;
+    if (!scope) { fail('action_needs_read', table); continue; }
+    if (!Array.isArray(list) || list.length === 0) { fail('bad_actions', table); continue; }
+    if (!schemas) continue;
+    if (!schemas.has(table)) { fail('unknown_table', table); continue; }
+    const chain = ownerChain(table, schemas);
+    if (scope === 'propias' && !chain) continue; // la lectura ya pregunta (ask); sin dueño no hay acción propia
+    const cols = schemas.get(table).cols;
+    const blocked = protectedColumns(table, schemas, scope);
+    const pk = pkOf(table, schemas);
+    const seen = new Set();
+    for (const a of list) {
+      const tipo = isObj(a) ? a.tipo : undefined;
+      if (!ACTIONS.includes(tipo)) { fail('bad_action', `${table}: ${String(tipo)}`); continue; }
+      if (seen.has(tipo)) { fail('dup_action', `${table}: ${tipo}`); continue; }
+      seen.add(tipo);
+      if (`wyrd_${spec.rol}_${table}_${tipo}`.length > 63) fail('name_too_long', `${table}: ${tipo}`);
+      if (tipo !== 'crear' && (!pk || !SQL_TYPE.test(pk.type))) { fail('no_pk', table); continue; }
+      const checkColumns = (names, allowPk) => {
+        if (!Array.isArray(names) || names.length === 0) { fail('bad_columns', `${table}: ${tipo}`); return; }
+        for (const c of names) {
+          if (typeof c !== 'string' || !cols.has(c)) fail('bad_column', `${table}.${String(c)}`);
+          else if (tipo === 'crear' ? cols.get(c).refAuthUsers : blocked.has(c) && !(allowPk && c === pk?.column)) fail('protected_column', `${table}.${c}`);
+        }
+      };
+      if (tipo === 'crear') {
+        checkColumns(a.columnas, false);
+        if (scope === 'propias' && chain.kind !== 'direct') fail('action_scope', `${table}: crear`);
+      } else if (tipo === 'editar_campos') checkColumns(a.columnas, false);
+      else if (tipo === 'cambiar_estado') {
+        const info = typeof a.columna === 'string' ? cols.get(a.columna) : null;
+        if (!info) fail('bad_column', `${table}.${String(a.columna)}`);
+        else {
+          if (blocked.has(a.columna)) fail('protected_column', `${table}.${a.columna}`);
+          if (!SQL_TYPE.test(info.type)) fail('unsupported_type', `${table}.${a.columna}`);
+          if (!Array.isArray(a.valores) || a.valores.length === 0 || a.valores.some((v) => typeof v !== 'string' || v === '' || v.length > 60)) fail('bad_status_value', table);
+          else for (const v of a.valores) if (info.values && !info.values.includes(v)) fail('bad_status_value', `${table}.${a.columna}: ${v}`);
+        }
+      }
+    }
+  }
 }
 
 const q = (s) => `"${s}"`;
@@ -102,8 +229,9 @@ end $$;`;
  * Las políticas de una especificación, una plantilla fija por nivel.
  * @returns {{ name: string, table: string, level: string, sql: string }[]}  [] si la especificación no es válida
  */
-export function policiesFor(spec, schemas) {
-  if (!validateRoleSpec(spec, { schemas }).ok) return [];
+export function policiesFor(rawSpec, schemas) {
+  if (!validateRoleSpec(rawSpec, { schemas }).ok) return [];
+  const spec = resolveSpec(rawSpec, schemas);
   const rol = spec.rol;
   const out = [];
   const bridges = new Set(); // tablas puente de la cadena (clientes): el rol también debe poder leer SU propia ficha
@@ -114,13 +242,8 @@ export function policiesFor(spec, schemas) {
       if (own && !chain) continue; // se pregunta al dueño (validateRoleSpec.ask); nunca se inventa la columna
       if (own && chain.kind === 'chain') bridges.add(JSON.stringify([chain.table, chain.ownerColumn]));
       const rule = own ? `public.has_role(auth.uid(), '${rol}') and ${ownCondition(chain)}` : `public.has_role(auth.uid(), '${rol}')`;
-      const add = (command, part, using, check) => {
-        const name = policyName(rol, table, level, part);
-        out.push({ name, table, level, sql: upsertPolicy({ name, table, command, using, check }) });
-      };
-      if (level.startsWith('leer')) add('select', '', rule, null);
-      else if (level.startsWith('escribir')) { add('insert', 'crear', null, rule); add('update', 'editar', rule, rule); }
-      else add('delete', '', rule, null);
+      const name = policyName(rol, table, level);
+      out.push({ name, table, level, sql: upsertPolicy({ name, table, command: 'select', using: rule, check: null }) });
     }
   }
   // La subconsulta de la cadena (select id from clientes where user_id = auth.uid()) también pasa por RLS: sin una política
@@ -134,6 +257,77 @@ export function policiesFor(spec, schemas) {
   }
   return out;
 }
+
+const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
+
+/**
+ * Las funciones de las acciones de una especificación (security definer, search_path fijo, sólo `authenticated`).
+ * Idempotentes (`create or replace`). [] si la especificación no es válida.
+ * @returns {{ name: string, table: string, tipo: string, sql: string }[]}
+ */
+export function actionsFor(rawSpec, schemas) {
+  if (!validateRoleSpec(rawSpec, { schemas }).ok) return [];
+  const spec = resolveSpec(rawSpec, schemas);
+  const rol = spec.rol;
+  const out = [];
+  for (const [table, list] of Object.entries(spec.acciones ?? {})) {
+    const scope = scopeOf(spec.tablas[table]);
+    const chain = ownerChain(table, schemas);
+    if (scope === 'propias' && !chain) continue;
+    const pk = pkOf(table, schemas);
+    const own = scope === 'propias'
+      ? ` and ${chain.kind === 'direct' ? `x.${chain.column} = auth.uid()` : `x.${chain.column} in (select id from public.${chain.table} where ${chain.ownerColumn} = auth.uid())`}`
+      : '';
+    for (const a of list) {
+      const name = `wyrd_${rol}_${table}_${a.tipo}`;
+      const args = a.tipo === 'crear' ? 'p_datos jsonb' : a.tipo === 'editar_campos' ? `p_id ${pk.type}, p_datos jsonb` : a.tipo === 'cambiar_estado' ? `p_id ${pk.type}, p_estado text` : `p_id ${pk.type}`;
+      const sig = args.split(',').map((p) => p.trim().split(/\s+/).slice(1).join(' ')).join(', ');
+      const gate = `if not public.has_role(auth.uid(), ${lit(rol)}) then raise exception 'sin permiso' using errcode = '42501'; end if;`;
+      const found = `if not found then raise exception 'no encontrado o sin permiso' using errcode = '42501'; end if;`;
+      let body;
+      if (a.tipo === 'crear') {
+        const keys = `array[${a.columnas.map(lit).join(', ')}]`;
+        const ownCol = scope === 'propias' ? chain.column : null;
+        body = `declare v_cols text;
+begin
+  ${gate}
+  if exists (select 1 from jsonb_object_keys(p_datos) k where k <> all (${keys})) then raise exception 'columna no permitida' using errcode = '22023'; end if;
+  select string_agg(quote_ident(k), ', ') into v_cols from jsonb_object_keys(p_datos) k;
+  if v_cols is null then raise exception 'sin datos' using errcode = '22023'; end if;
+  execute format('insert into public.${table} (%s${ownCol ? `, ${ownCol}` : ''}) select %s${ownCol ? ', auth.uid()' : ''} from jsonb_populate_record(null::public.${table}, $1) as n', v_cols, v_cols) using p_datos;
+end;`;
+      } else if (a.tipo === 'editar_campos') {
+        const sets = a.columnas.map((c) => `${c} = case when p_datos ? ${lit(c)} then n.${c} else x.${c} end`).join(', ');
+        body = `begin
+  ${gate}
+  update public.${table} as x set ${sets} from jsonb_populate_record(null::public.${table}, p_datos) as n where x.${pk.column} = p_id${own};
+  ${found}
+end;`;
+      } else if (a.tipo === 'cambiar_estado') {
+        body = `begin
+  ${gate}
+  if p_estado is null or p_estado <> all (array[${a.valores.map(lit).join(', ')}]) then raise exception 'valor no permitido' using errcode = '22023'; end if;
+  update public.${table} as x set ${a.columna} = p_estado::${typeOf(schemas, table, a.columna)} where x.${pk.column} = p_id${own};
+  ${found}
+end;`;
+      } else {
+        body = `begin
+  ${gate}
+  delete from public.${table} as x where x.${pk.column} = p_id${own};
+  ${found}
+end;`;
+      }
+      out.push({
+        name, table, tipo: a.tipo,
+        sql: `create or replace function public.${name}(${args}) returns void language plpgsql security definer set search_path = public as $fn$\n${body}\n$fn$;\n`
+          + `revoke all on function public.${name}(${sig}) from public, anon;\n`
+          + `grant execute on function public.${name}(${sig}) to authenticated;`,
+      });
+    }
+  }
+  return out;
+}
+const typeOf = (schemas, table, column) => schemas.get(table).cols.get(column).type;
 
 /** El registro del rol (la tabla roles); `admin` y `cliente` ya los crea el módulo. */
 export function roleRowSql(spec) {

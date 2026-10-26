@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  validateRoleSpec, policiesFor, ownerChain, roleRowSql, isNewRoleRequest, splitSqlStatements, stripRoleTableWrites, knownRoles, policyName,
+  validateRoleSpec, policiesFor, actionsFor, resolveSpec, ownerChain, roleRowSql, isNewRoleRequest, splitSqlStatements, stripRoleTableWrites, knownRoles, policyName,
 } from '../src/utils/roleSpec.js';
 import { tableSchemas } from '../src/utils/publicFormGuard.js';
 
 // 2026-10-21 — roles genéricos, fase 1: vocabulario de permisos y plantillas de políticas.
+// 2026-10-26 — fase 2: la escritura es por ACCIONES (funciones), nunca por política; nada depende del nombre del rol.
 const SQL = `
 create table public.clientes (id uuid primary key, user_id uuid references auth.users(id), nombre text);
 create table public.reservas (id uuid primary key, cliente_id uuid references public.clientes(id), fecha date);
@@ -15,7 +16,8 @@ create table public.notas (id uuid primary key, user_id uuid references auth.use
 const schemas = tableSchemas([['supabase/migrations/20261021000000_x.sql', SQL]]);
 const RECEPCION = {
   rol: 'recepcion', nombre: 'Recepción', areas: ['/recepcion'],
-  tablas: { reservas: ['leer_todas', 'escribir_todas'], clientes: ['leer_todas'], pagos: [] },
+  tablas: { reservas: ['leer_todas'], clientes: ['leer_todas'], pagos: [] },
+  acciones: { reservas: [{ tipo: 'editar_campos', columnas: ['fecha'] }] },
 };
 
 test('la cadena hacia auth.users: directa, vía cliente_id → clientes.user_id, o ninguna', () => {
@@ -30,11 +32,10 @@ test('una especificación válida pasa; admin no se modifica; roles/user_roles/a
   const codes = (spec) => validateRoleSpec(spec, { schemas }).errors.map((e) => e.code);
   assert.deepEqual(codes({ ...RECEPCION, rol: 'admin' }), ['admin_is_fixed']);
   assert.deepEqual(codes({ ...RECEPCION, rol: 'Mi Rol' }), ['bad_role_id']);
-  assert.deepEqual(codes({ ...RECEPCION, tablas: { roles: ['leer_todas'] } }), ['forbidden_table']);
-  assert.deepEqual(codes({ ...RECEPCION, tablas: { user_roles: ['escribir_todas'] } }), ['forbidden_table']);
-  assert.deepEqual(codes({ ...RECEPCION, tablas: { 'auth.users': ['leer_todas'] } }), ['forbidden_table']);
-  assert.deepEqual(codes({ ...RECEPCION, tablas: { reservas: ['borrar_todo'] } }), ['bad_level']);
-  assert.deepEqual(codes({ ...RECEPCION, tablas: { fantasma: ['leer_todas'] } }), ['unknown_table']);
+  assert.deepEqual(codes({ ...RECEPCION, tablas: { roles: ['leer_todas'] }, acciones: undefined }), ['forbidden_table']);
+  assert.deepEqual(codes({ ...RECEPCION, tablas: { user_roles: ['leer_todas'] }, acciones: undefined }), ['forbidden_table']);
+  assert.deepEqual(codes({ ...RECEPCION, tablas: { 'auth.users': ['leer_todas'] }, acciones: undefined }), ['forbidden_table']);
+  assert.deepEqual(codes({ ...RECEPCION, tablas: { fantasma: ['leer_todas'] }, acciones: undefined }), ['unknown_table']);
   assert.deepEqual(codes({ ...RECEPCION, areas: ['/admin'] }), ['bad_area']);
   assert.deepEqual(codes({ ...RECEPCION, areas: ['recepcion'] }), ['bad_area']);
   assert.deepEqual(codes({ ...RECEPCION, nombre: '' }), ['bad_name']);
@@ -42,40 +43,92 @@ test('una especificación válida pasa; admin no se modifica; roles/user_roles/a
 });
 
 test('un permiso _propias en una tabla sin cadena hacia auth.users se PREGUNTA, no se inventa la columna', () => {
-  const spec = { ...RECEPCION, tablas: { pagos: ['leer_propias'], notas: ['leer_propias'] } };
+  const spec = { ...RECEPCION, acciones: undefined, tablas: { pagos: ['leer_propias'], notas: ['leer_propias'] } };
   const v = validateRoleSpec(spec, { schemas });
   assert.equal(v.ok, true);
   assert.deepEqual(v.ask, [{ table: 'pagos', level: 'leer_propias' }]);
   // y no genera la política de esa tabla
   assert.deepEqual(policiesFor(spec, schemas).map((p) => p.name), ['wyrd_recepcion_notas_leer_propias']);
   // la cadena cliente_id → clientes.user_id: el rol también lee SU ficha en clientes (la subconsulta pasa por RLS)
-  const chain = policiesFor({ ...RECEPCION, tablas: { reservas: ['leer_propias'] } }, schemas);
+  const chain = policiesFor({ ...RECEPCION, acciones: undefined, tablas: { reservas: ['leer_propias'] } }, schemas);
   assert.deepEqual(chain.map((p) => p.name), ['wyrd_recepcion_reservas_leer_propias', 'wyrd_recepcion_clientes_leer_propias']);
   assert.match(chain[1].sql, /has_role\(auth\.uid\(\), 'recepcion'\) and user_id = auth\.uid\(\)/);
   // si el rol ya lee clientes (leer_todas), no se repite
-  const already = policiesFor({ ...RECEPCION, tablas: { reservas: ['leer_propias'], clientes: ['leer_todas'] } }, schemas).map((p) => p.name);
+  const already = policiesFor({ ...RECEPCION, acciones: undefined, tablas: { reservas: ['leer_propias'], clientes: ['leer_todas'] } }, schemas).map((p) => p.name);
   assert.deepEqual(already, ['wyrd_recepcion_reservas_leer_propias', 'wyrd_recepcion_clientes_leer_todas']);
 });
 
-test('plantillas: un nombre fijo por nivel; escribir = crear + editar; _propias llevan la cadena', () => {
+test('plantillas: un nombre fijo por nivel de lectura; _propias llevan la cadena; nunca DROP', () => {
   const ps = policiesFor(RECEPCION, schemas);
-  assert.deepEqual(ps.map((p) => p.name), [
-    'wyrd_recepcion_reservas_leer_todas',
-    'wyrd_recepcion_reservas_escribir_todas_crear',
-    'wyrd_recepcion_reservas_escribir_todas_editar',
-    'wyrd_recepcion_clientes_leer_todas',
-  ]);
+  assert.deepEqual(ps.map((p) => p.name), ['wyrd_recepcion_reservas_leer_todas', 'wyrd_recepcion_clientes_leer_todas']);
   assert.equal(policyName('recepcion', 'reservas', 'leer_todas'), 'wyrd_recepcion_reservas_leer_todas');
   assert.ok(ps.every((p) => !/\bdrop\b/i.test(p.sql)), 'nunca DROP (pediría la frase de borrado)');
   assert.ok(ps.every((p) => /alter policy/.test(p.sql) && /create policy/.test(p.sql)), 'alter si existe, create si no');
-  const own = policiesFor({ ...RECEPCION, tablas: { reservas: ['leer_propias', 'borrar_propias'] } }, schemas).map((p) => p.sql).join('\n');
+  assert.ok(ps.every((p) => /for select/.test(p.sql)), 'sólo lectura por política');
+  const own = policiesFor({ ...RECEPCION, acciones: undefined, tablas: { reservas: ['leer_propias'] } }, schemas).map((p) => p.sql).join('\n');
   assert.match(own, /public\.has_role\(auth\.uid\(\), 'recepcion'\) and cliente_id in \(select id from public\.clientes where user_id = auth\.uid\(\)\)/);
-  assert.match(own, /for delete/);
-  const direct = policiesFor({ ...RECEPCION, tablas: { notas: ['escribir_propias'] } }, schemas).map((p) => p.sql).join('\n');
-  assert.match(direct, /user_id = auth\.uid\(\)/);
-  assert.match(direct, /for insert[\s\S]*with check/);
-  // especificación inválida → ninguna política
-  assert.deepEqual(policiesFor({ ...RECEPCION, tablas: { roles: ['leer_todas'] } }, schemas), []);
+  assert.deepEqual(policiesFor({ ...RECEPCION, acciones: undefined, tablas: { roles: ['leer_todas'] } }, schemas), []);
+});
+
+test('fase 2: escribir_* y borrar_* ya no existen como nivel (la escritura es por acciones)', () => {
+  const codes = (spec) => validateRoleSpec(spec, { schemas }).errors.map((e) => e.code);
+  for (const l of ['escribir_todas', 'escribir_propias', 'borrar_todas', 'borrar_propias']) {
+    assert.deepEqual(codes({ ...RECEPCION, acciones: undefined, tablas: { reservas: [l] } }), ['bad_level'], l);
+  }
+});
+
+const spec = (rol, tablas, acciones) => ({ rol, nombre: rol, tablas, acciones });
+const names = (s) => actionsFor(s, schemas).map((a) => a.name);
+
+test('acciones: se generan sólo las declaradas, con el nombre de rol que sea (nada depende del nombre)', () => {
+  for (const rol of ['recepcion', 'sub_admin', 'contador', 'x1']) {
+    const s = spec(rol, { reservas: ['leer_todas'] }, { reservas: [{ tipo: 'editar_campos', columnas: ['fecha'] }, { tipo: 'borrar' }] });
+    assert.deepEqual(names(s), [`wyrd_${rol}_reservas_editar_campos`, `wyrd_${rol}_reservas_borrar`]);
+  }
+  const sql = actionsFor(spec('contador', { reservas: ['leer_todas'] }, { reservas: [{ tipo: 'borrar' }] }), schemas)[0].sql;
+  assert.match(sql, /security definer set search_path = public/);
+  assert.match(sql, /has_role\(auth\.uid\(\), 'contador'\)/);
+  assert.match(sql, /revoke all on function public\.wyrd_contador_reservas_borrar\(uuid\) from public, anon/);
+  assert.deepEqual(names(spec('r1', { reservas: ['leer_todas'] })), [], 'sin acciones declaradas no hay funciones');
+});
+
+test('acciones: se rechaza lo peligroso o mal armado', () => {
+  const codes = (s) => validateRoleSpec(s, { schemas }).errors.map((e) => e.code);
+  const R = { reservas: ['leer_todas'] };
+  assert.deepEqual(codes(spec('r1', R, { pagos: [{ tipo: 'borrar' }] })), ['action_needs_read']);
+  assert.deepEqual(codes(spec('r1', R, { user_roles: [{ tipo: 'borrar' }] })), ['forbidden_table']);
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'inventada' }] })), ['bad_action']);
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'borrar' }, { tipo: 'borrar' }] })), ['dup_action']);
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'editar_campos', columnas: ['no_existe'] }] })), ['bad_column']);
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'editar_campos', columnas: ['id'] }] })), ['protected_column']);
+  assert.deepEqual(codes(spec('r1', { clientes: ['leer_todas'] }, { clientes: [{ tipo: 'editar_campos', columnas: ['user_id'] }] })), ['protected_column']);
+  assert.deepEqual(codes(spec('r1', { clientes: ['leer_todas'] }, { clientes: [{ tipo: 'crear', columnas: ['user_id'] }] })), ['protected_column']);
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'editar_campos', columnas: [] }] })), ['bad_columns']);
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'cambiar_estado', columna: 'fecha', valores: [] }] })), ['bad_status_value']);
+  const longTable = `reservas_${'x'.repeat(40)}`;
+  const longSchemas = tableSchemas([['supabase/migrations/20261021000000_x.sql', `create table public.${longTable} (id uuid primary key, fecha date);`]]);
+  assert.deepEqual(validateRoleSpec(spec('recepcion', { [longTable]: ['leer_todas'] }, { [longTable]: [{ tipo: 'editar_campos', columnas: ['fecha'] }] }), { schemas: longSchemas }).errors.map((e) => e.code), ['name_too_long']);
+  assert.deepEqual(codes(spec('r1', R, { reservas: [{ tipo: 'borrar' }], '*': [{ tipo: 'cambiar_estado', columna: 'fecha', valores: ['a'] }] })), ['wildcard_action']);
+  assert.deepEqual(actionsFor(spec('r1', R, { pagos: [{ tipo: 'borrar' }] }), schemas), [], 'inválida → ninguna función');
+  // en alcance propio: crear sólo con dueño directo; la columna del dueño no se edita
+  assert.deepEqual(codes(spec('r1', { reservas: ['leer_propias'] }, { reservas: [{ tipo: 'crear', columnas: ['fecha'] }] })), ['action_scope']);
+  assert.deepEqual(codes(spec('r1', { reservas: ['leer_propias'] }, { reservas: [{ tipo: 'editar_campos', columnas: ['cliente_id'] }] })), ['protected_column']);
+  assert.deepEqual(codes(spec('r1', { notas: ['leer_propias'] }, { notas: [{ tipo: 'crear', columnas: ['texto'] }] })), []);
+});
+
+test('comodín: "*" se expande a todas las tablas menos las vedadas, y lo explícito gana', () => {
+  const s = spec('sub_admin', { '*': ['leer_todas'] }, { '*': [{ tipo: 'crear', columnas: '*' }, { tipo: 'editar_campos', columnas: '*' }, { tipo: 'borrar' }], pagos: [{ tipo: 'borrar' }] });
+  const r = resolveSpec(s, schemas);
+  assert.deepEqual(Object.keys(r.tablas).sort(), ['clientes', 'notas', 'pagos', 'reservas']);
+  assert.deepEqual(r.acciones.pagos, [{ tipo: 'borrar' }], 'lo explícito gana');
+  assert.deepEqual(r.acciones.clientes.find((a) => a.tipo === 'editar_campos').columnas, ['nombre'], 'sin la llave ni user_id');
+  assert.deepEqual(r.acciones.clientes.find((a) => a.tipo === 'crear').columnas, ['id', 'nombre'], 'crear sin user_id');
+  assert.equal(validateRoleSpec(s, { schemas }).ok, true);
+  assert.equal(names(s).length, 3 * 3 + 1);
+  // el comodín _propias se salta las tablas sin dueño en vez de preguntar por cada una
+  const own = validateRoleSpec(spec('p', { '*': ['leer_propias'] }), { schemas });
+  assert.deepEqual(own.ask, []);
+  assert.deepEqual(Object.keys(resolveSpec(spec('p', { '*': ['leer_propias'] }), schemas).tablas).sort(), ['clientes', 'notas', 'reservas']);
 });
 
 test('el registro del rol escapa comillas', () => {

@@ -28,3 +28,4 @@ export function repairLinks(
   routes: { route: string }[],
   failedRoutes?: string[],
 ): { files: Map<string, string>; removed: string[]; fixed: string[]; unresolved: { file: string; target: string }[] };
+export function roleSegment(rol: string): string;

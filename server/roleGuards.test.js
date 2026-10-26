@@ -46,7 +46,7 @@ test('las políticas que genera Wyrd (_wyrd_roles_) no las marcan los guards de 
   const app = `create table public.clientes (id uuid primary key, user_id uuid references auth.users(id), nombre text);
 create table public.reservas (id uuid primary key, cliente_id uuid references public.clientes(id), fecha date);`;
   const schemas = tableSchemas([['supabase/migrations/20261021000000_app.sql', app]]);
-  const spec = { rol: 'recepcion', nombre: 'Recepción', tablas: { reservas: ['leer_todas', 'escribir_todas'], clientes: ['leer_todas'] } };
+  const spec = { rol: 'recepcion', nombre: 'Recepción', tablas: { reservas: ['leer_todas'], clientes: ['leer_todas'] } };
   const sql = policiesFor(spec, schemas).map((p) => p.sql).join('\n');
   const files = new Map([
     ['src/pages/cliente/Mis.tsx', "await supabase.from('reservas').select('*'); await supabase.from('clientes').select('*');"],

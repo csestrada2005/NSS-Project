@@ -132,6 +132,20 @@ function panelShellProps(role, list, files) {
 
 const ident = (base) => base.replace(/[^A-Za-z0-9]/g, '') || 'Page';
 
+/** La ruta de la zona de un rol creado por el dueño: su id con guiones (el login lleva a la misma, módulo de cuentas 2.2.0). */
+export const roleSegment = (rol) => String(rol).replace(/_/g, '-');
+const ROLE_ID = /^[a-z][a-z0-9_]{1,30}$/;
+
+/** Roles creados por el dueño (manifiesto `rolePanels`: { rol: { nombre, page } }); su zona la escribe rolePanel.js. */
+function rolePanelsOf(files) {
+  try {
+    const m = JSON.parse(files.get('src/modules/manifest.json'));
+    return m?.rolePanels && typeof m.rolePanels === 'object' && !Array.isArray(m.rolePanels) ? m.rolePanels : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * @param {Map<string,string>} files  estado final del proyecto
  * @param {{ accounts: boolean, routes?: Record<string,unknown> }} opts
@@ -202,6 +216,20 @@ export function assembleApp(files, { accounts, routes: declared }) {
     }
   }
 
+  // Zonas de los roles creados por el dueño: una página por rol, ruta `/<rol>`, guardia propia. Una ruta tomada la deja fuera.
+  const zones = [];
+  if (accounts) {
+    for (const [rol, rec] of Object.entries(rolePanelsOf(files)).sort(([a], [b]) => a.localeCompare(b))) {
+      const page = rec?.page;
+      const seg = roleSegment(rol);
+      if (!ROLE_ID.test(rol) || ROLES.includes(rol) || typeof page !== 'string' || !hasFile(page) || !goodPage(page)) continue;
+      if (taken.has(seg)) { skipped.push({ file: page, reason: 'ruta-repetida' }); continue; }
+      taken.add(seg);
+      // El id del rol ya es [a-z0-9_]: 'Zone_<rol>' es un identificador válido y distinto por rol.
+      zones.push({ rol, seg, page, name: 'Zone_' + rol, nombre: typeof rec.nombre === 'string' && rec.nombre.trim() ? rec.nombre : rol });
+    }
+  }
+
   const lines = [];
   const imports = [];
   const lazy = [];
@@ -228,7 +256,8 @@ export function assembleApp(files, { accounts, routes: declared }) {
     if (panelRoutes[role].length > 0 && hasFile(layoutOf[role])) imports.push(`import { ${layoutName[role]} } from '${rel(layoutOf[role])}';`);
   }
   // Sin layout propio de la IA, el panel usa el marco del módulo (menú del panel + cerrar sesión).
-  if (accounts && ROLES.some((role) => panelRoutes[role].length > 0 && !hasFile(layoutOf[role]))) imports.push("import { PanelLayout } from './modules/accounts/PanelLayout';");
+  if (accounts && (zones.length > 0 || ROLES.some((role) => panelRoutes[role].length > 0 && !hasFile(layoutOf[role])))) imports.push("import { PanelLayout } from './modules/accounts/PanelLayout';");
+  for (const z of zones) lazy.push(`const ${z.name} = lazy(() => import('${rel(z.page)}'));`);
 
   const routes = [];
   // Con Layout las rutas cuelgan de "/" (relativas); sin él, absolutas.
@@ -271,6 +300,19 @@ export function assembleApp(files, { accounts, routes: declared }) {
     }
     body.push('          </Route>');
     body.push('        </Route>');
+  }
+
+  // Cada zona de rol: fuera del Layout público, bajo la guardia de ESE rol (no del admin: sus funciones comprueban el rol).
+  for (const z of zones) {
+    const t = SHELL_TEXT[siteLangOf(files).lang] ?? SHELL_TEXT.en;
+    const shell = 'title={' + JSON.stringify(z.nombre) + '} siteLabel={' + JSON.stringify(t.site) + '} signOutLabel={' + JSON.stringify(t.out) + '} links={' + JSON.stringify([{ to: '/' + z.seg, label: z.nombre }]) + '}';
+    body.push(`        <Route element={<RequireRole allow={['${z.rol}']} />}>`);
+    body.push(`          <Route element={<PanelLayout ${shell} />}>`);
+    body.push(`            <Route path="/${z.seg}" element={<${z.name} />} />`);
+    body.push('          </Route>');
+    body.push('        </Route>');
+    // `redirect`: lo arma rolePanel.js desde el manifiesto (`rolePanels`); no es una ruta declarada por el plan.
+    routes.push({ route: '/' + z.seg, file: z.page, access: z.rol, redirect: true });
   }
 
   const tree = [

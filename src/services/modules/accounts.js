@@ -245,7 +245,8 @@ import { safeNext } from './safeNext';
 
 /**
  * Ruta /login: UN solo acceso para todos los roles. Con sesión, vuelve a la página que se intentaba abrir (?next=, sólo
- * rutas internas); sin ?next, lleva al panel de su rol (admin → /admin, cliente → /cliente) y sin rol, al inicio.
+ * rutas internas); sin ?next, lleva al panel de su rol (admin → /admin, cliente → /cliente, otro rol → /<rol con guiones>, la zona que
+ * Wyrd le arma al crearlo) y sin rol, al inicio.
  */
 export default function LoginPage() {
   const { session, roles, loading } = useAuth();
@@ -253,7 +254,7 @@ export default function LoginPage() {
   if (loading) return ${LOADING};
   if (session) {
     const next = params.get('next');
-    const panel = roles.includes('admin') ? '/admin' : roles.includes('cliente') ? '/cliente' : '/';
+    const panel = roles.includes('admin') ? '/admin' : roles.includes('cliente') ? '/cliente' : roles.length > 0 ? '/' + roles[0].replace(/_/g, '-') : '/';
     return <Navigate to={next ? safeNext(next) : panel} replace />;
   }
   return <LoginForm />;
@@ -513,7 +514,7 @@ export default PanelLayout;
 export const ACCOUNTS_MODULE = {
   id: 'accounts',
   kind: 'auth',
-  version: '2.1.0',
+  version: '2.2.0', // 2.2.0: /login lleva a un rol creado por el dueño a su zona (sin SQL nuevo)
   files: [
     { path: 'src/modules/accounts/AuthContext.tsx', content: AUTH_CONTEXT },
     { path: 'src/modules/accounts/safeNext.ts', content: SAFE_NEXT },

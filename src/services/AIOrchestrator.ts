@@ -118,6 +118,7 @@ import { evaluateStatusPins, applyStatusPins } from '../utils/statusPin.js';
 import { reorderMigrations } from '../utils/migrationOrder.js';
 import { stripRoleTableWrites, knownRoles, isNewRoleRequest, deriveClientSpec, clientRoleMigration, isWyrdRolesMigration } from '../utils/roleSpec.js';
 import { tableSchemas } from '../utils/publicFormGuard.js';
+import { roleSystemPrompt, parseRoleAnswer, planRole, describeRole, explainRoleErrors } from '../utils/roleRequest.js';
 import { functionsInSql, evaluatePublicFunctions, anonInsertTablesInSql, moduleFunctionFingerprints, guardFunctionsInMigration } from '../utils/publicFunctionGuard.js';
 import {
   evaluateClientCode,
@@ -2128,17 +2129,25 @@ export class AIOrchestrator {
       executable: args[11] ?? null, unapplied: args[12] ?? null,
     });
     const retrySql = sqlRetryPaths.length > 0 && answers.some((a) => a.yes && a.id === 'module-sql');
-    // Roles adicionales (fase 2 pendiente): por ahora sólo administrador y clientes; se contesta sin IA ni créditos.
-    const roleNotYet = !retrySql && !args[14] && readModuleManifest(args[1], MODULE_MANIFEST_PATH) !== null && isNewRoleRequest(args[0]);
+    // Roles adicionales (fase 2, 2026-10-26): la IA traduce el pedido a una especificación y Wyrd la valida y escribe el SQL.
+    // Sólo con el módulo de cuentas 2.x (tabla `roles`); con el viejo se avisa sin IA ni créditos. Una pregunta pendiente de un
+    // pedido anterior hace que este mensaje se lea como su respuesta.
+    const accountsVersion = parseInt(String(readModuleManifest(args[1], MODULE_MANIFEST_PATH)?.modules?.accounts?.version ?? '0'), 10);
+    const roleFlow = !retrySql && !args[14] && readModuleManifest(args[1], MODULE_MANIFEST_PATH) !== null
+      && ((args[3] !== undefined && this.pendingRoleAsk.has(args[3])) || isNewRoleRequest(args[0]));
     let result: OrchestratorResult;
     try {
       if (retrySql) console.log('[Módulos] reintento del SQL pendiente: ' + sqlRetryPaths.join(', '));
-      if (roleNotYet) console.log('[Roles] pedido de un rol nuevo: fase 2 pendiente');
+      let roleResult: OrchestratorResult | null = null;
+      if (roleFlow) {
+        console.log('[Roles] pedido de un rol nuevo');
+        roleResult = accountsVersion >= 2
+          ? await this.runRoleRequest(args[0], args[1], args[3], args[8])
+          : { modifiedFiles: [], outcome: 'success', chatResponse: tr('orch.roleNotYet') };
+      }
       result = retrySql
         ? { modifiedFiles: sqlRetryPaths, outcome: 'success', chatResponse: tr('modules.sqlRetryDone') }
-        : roleNotYet
-          ? { modifiedFiles: [], outcome: 'success', chatResponse: tr('orch.roleNotYet') }
-          : await this.runUserCommand(...args);
+        : roleResult ?? await this.runUserCommand(...args);
       if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
         this.confirmUserContent(args[1], args[0]);
         if (!isFixButtonRequest(args[0])) {
@@ -2234,6 +2243,54 @@ export class AIOrchestrator {
     // El adjunto recortado es informativo: va en el texto, no en la tarjeta de aviso.
     if (!extra) return result;
     return { ...result, notice: result.notice ? `${result.notice}\n${extra}` : extra };
+  }
+
+  /** Pedido de rol que quedó esperando respuesta del dueño (por proyecto): el siguiente mensaje se lee como esa respuesta. */
+  private static pendingRoleAsk = new Map<string, { request: string; rounds: number }>();
+
+  /**
+   * Un rol nuevo (2026-10-26, roles fase 2). La IA sólo traduce el pedido a una especificación (o pregunta qué debe poder
+   * hacer el rol); Wyrd la valida sin IA y escribe `<sello>_wyrd_roles_<rol>.sql`, que queda propuesta para «Aplicar».
+   * null = el mensaje no era de roles: sigue el flujo normal.
+   */
+  private static async runRoleRequest(
+    input: string,
+    files: Map<string, string>,
+    projectId: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<OrchestratorResult | null> {
+    const key = projectId ?? '';
+    const prior = this.pendingRoleAsk.get(key);
+    this.pendingRoleAsk.delete(key);
+    const request = prior ? `${prior.request}\nOwner's answer: ${input}` : input;
+    const rounds = (prior?.rounds ?? 0) + 1;
+    const say = (chatResponse: string): OrchestratorResult => ({ modifiedFiles: [], outcome: 'success', chatResponse });
+    const ask = (question: string): OrchestratorResult => {
+      if (rounds < 3) this.pendingRoleAsk.set(key, { request: `${request}\nQuestion asked to the owner: ${question}`, rounds });
+      return say(question);
+    };
+    const schemas = tableSchemas([...files].filter(([p]) => isMigrationPath(p)));
+    const raw = await this.callLLM(request, roleSystemPrompt(schemas), [], signal);
+    const answer = parseRoleAnswer(raw);
+    if (answer.kind === 'other') return null;
+    if (answer.kind === 'bad') return say(tr('roles.bad'));
+    if (answer.kind === 'ask') return rounds < 3 ? ask(answer.question) : say(tr('roles.bad'));
+    const plan = planRole(answer.spec, files);
+    if (!plan.ok) {
+      console.log('[Roles] especificación rechazada: ' + JSON.stringify(plan.errors));
+      if (plan.errors.length === 0 && plan.ask.length > 0) return ask(tr('roles.askOwner', { table: plan.ask[0].table }));
+      return say(tr('roles.invalid', { issues: explainRoleErrors(plan.errors, (k, v) => tr(k as never, v)) }));
+    }
+    for (const [path, content] of plan.writes) {
+      this.wyrdWrittenPaths.add(path);
+      this.notifyFileUpdate(path, content);
+    }
+    console.log('[Roles] rol «' + plan.spec.rol + '»: ' + plan.policies.length + ' políticas de lectura, ' + plan.actions.length + ' acciones en ' + plan.path + '; zona ' + plan.route);
+    return {
+      modifiedFiles: [...plan.writes.keys()],
+      outcome: 'success',
+      chatResponse: describeRole(plan, answer.uncovered, (k, v) => tr(k as never, v)),
+    };
   }
 
   private static async runUserCommand(
