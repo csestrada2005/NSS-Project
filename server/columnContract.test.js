@@ -122,3 +122,50 @@ test('login sin recuperar contraseña → aviso al reparador con las rutas citad
   assert.deepEqual(findMissingPasswordRecovery(conRecuperar), []);
   assert.deepEqual(findMissingPasswordRecovery(new Map([['src/App.tsx', 'x']])), []);
 });
+
+// 2026-10-27 — Pilates 4fa54e70: "Could not find the function public.crear_reserva(p_clase_id, p_fecha_hora)". Supabase casa la función
+// por el CONJUNTO de nombres: falta un obligatorio, o sobra uno → no existe. Y una página que este pedido no tocó también se rompe
+// cuando una migración nueva cambia la función.
+const FN_SQL = (sig) => ['supabase/migrations/20261026062759_pilates.sql', `create or replace function public.crear_reserva(${sig}) returns uuid language plpgsql security definer set search_path = public as $$ begin return gen_random_uuid(); end; $$;`];
+const PAGE = (call) => ['src/components/ReservaForm.tsx', `await supabase.rpc('crear_reserva', ${call});`];
+const kinds = (files, opts) => findColumnMismatches(new Map(files), { checkUnknownTables: true, ...opts }).map((m) => `${m.kind}:${m.table}:${m.column}`);
+
+test('rpc: falta un parámetro obligatorio → firma; con default, o completo, no', () => {
+  const page = PAGE('{ p_clase_id: id, p_fecha_hora: when }');
+  assert.deepEqual(kinds([FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz, p_notas text'), page]), ['signature:crear_reserva:p_clase_id, p_fecha_hora']);
+  assert.deepEqual(kinds([FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz, p_notas text default null'), page]), []);
+  assert.deepEqual(kinds([FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz, p_notas text = null'), page]), []);
+  assert.deepEqual(kinds([FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz'), page]), []);
+  const msg = contractErrorMessage(findColumnMismatches(new Map([FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz, p_notas text'), page]), {})[0]);
+  assert.match(msg, /crear_reserva\(p_clase_id, p_fecha_hora, p_notas\)/);
+  assert.match(msg, /EXACT set/);
+});
+
+test('rpc: sobrecargas (cada una es válida por sí sola; mezclarlas no); mismo tipo reemplaza; drop function quita la firma', () => {
+  const two = ['supabase/migrations/20261026062759_pilates.sql', `
+create function public.crear_reserva(p_clase_id uuid) returns uuid language sql as $$ select gen_random_uuid() $$;
+create function public.crear_reserva(p_nombre text, p_correo text) returns uuid language sql as $$ select gen_random_uuid() $$;`];
+  assert.deepEqual(kinds([two, PAGE('{ p_clase_id: id }')]), []);
+  assert.deepEqual(kinds([two, PAGE('{ p_nombre: n, p_correo: c }')]), []);
+  assert.deepEqual(kinds([two, PAGE('{ p_clase_id: id, p_nombre: n }')]).map((k) => k.split(':')[0]), ['signature']);
+  const dropped = ['supabase/migrations/20261026105719_fix.sql', 'drop function if exists public.crear_reserva(uuid, timestamptz);\ncreate function public.has_role(_u uuid) returns boolean language sql as $$ select true $$;'];
+  assert.deepEqual(kinds([FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz'), dropped, PAGE('{ p_clase_id: id, p_fecha_hora: when }')]).map((k) => k.split(':')[0]), ['function']);
+  const redefined = ['supabase/migrations/20261026105719_fix.sql', `drop function public.crear_reserva(uuid, timestamptz);
+create function public.crear_reserva(p_clase_id uuid, p_notas text) returns uuid language sql as $$ select gen_random_uuid() $$;`];
+  assert.deepEqual(kinds([FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz'), redefined, PAGE('{ p_clase_id: id, p_fecha_hora: when }')]), ['param:crear_reserva:p_fecha_hora']);
+});
+
+test('rpc: argumentos que no se pueden leer (variable, spread) no cuentan como faltantes', () => {
+  const fn = FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz');
+  assert.deepEqual(kinds([fn, PAGE('payload')]), []);
+  assert.deepEqual(kinds([fn, PAGE('{ ...payload }')]), []);
+  assert.deepEqual(kinds([fn, ['src/a.tsx', "await supabase.rpc('crear_reserva');"]]).map((k) => k.split(':')[0]), ['signature']);
+  assert.deepEqual(kinds([FN_SQL(''), ['src/a.tsx', "await supabase.rpc('crear_reserva');"]]), []);
+});
+
+test('rpc: una página que este pedido NO tocó se revisa si el pedido trae migración (rpcAllFiles), sólo contra funciones que las migraciones definen', () => {
+  const files = [FN_SQL('p_clase_id uuid, p_fecha_hora timestamptz, p_notas text'), PAGE('{ p_clase_id: id, p_fecha_hora: when }'), ['src/b.tsx', "await supabase.rpc('de_supabase', { x: 1 });"]];
+  assert.deepEqual(kinds(files, { onlyPaths: ['supabase/migrations/20261026062759_pilates.sql'] }), [], 'sin rpcAllFiles sólo se juzga lo que cambió');
+  assert.deepEqual(kinds(files, { onlyPaths: ['supabase/migrations/20261026062759_pilates.sql'], rpcAllFiles: true }).map((k) => k.split(':').slice(0, 2).join(':')), ['signature:crear_reserva'],
+    'la página sin tocar se revisa; la función desconocida de una página sin tocar no se inventa');
+});

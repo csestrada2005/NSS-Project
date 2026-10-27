@@ -582,7 +582,9 @@ export class Verifier {
     designContext: string = '',
     blueprint: string = '',
   ): Promise<{ files: Map<string, string>; before: number; after: number; formIssues: PublicFormIssue[] }> {
-    const opts = { onlyPaths: changedPaths, checkUnknownTables: turnHasMigration };
+    // rpcAllFiles (2026-10-27): si el pedido trae migración, las páginas que NO cambió también se revisan contra las firmas de las
+    // funciones (una migración nueva puede cambiar la función que una página vieja llama: Pilates, crear_reserva).
+    const opts = { onlyPaths: changedPaths, checkUnknownTables: turnHasMigration, rpcAllFiles: turnHasMigration };
     // Valores del formulario ≠ valores que la base acepta (2026-10-21, Pilates Brisa: mandaba "pilates-mat" y la función sólo
     // aceptaba "Pilates Mat"): lo que se puede leer se arregla SIN IA; lo demás va a la reparación de abajo.
     const valueFixed = applyValueFixes(files, findValueMismatches(files, changedPaths));

@@ -97,6 +97,28 @@ export function moduleFunctionFingerprints(sqlTexts) {
   return out;
 }
 
+/**
+ * Tablas «ficha» (una fila por persona: `user_id = auth.uid()`) que la función BUSCA y por las que FALLA si no hay fila, sin
+ * crearla (2026-10-27, Pilates 4fa54e70: «no se encontró un cliente con esta sesión» con una clienta que acababa de registrarse
+ * y aún no tenía ficha). La receta dice lo contrario: con sesión se usa la ficha de `auth.uid()` y se CREA si falta. Si el
+ * cuerpo inserta en esa tabla no hay hallazgo. Comprobación aproximada sobre el texto.
+ * @param {{ body: string, unreadable?: boolean }} fn
+ * @returns {string[]} tablas
+ */
+export function fichaGaps(fn) {
+  if (fn.unreadable || typeof fn.body !== 'string') return [];
+  const body = fn.body;
+  const tables = new Set();
+  const lookup = /\bselect\b[^;]*?\binto\s+(\w+)\s+from\s+(?:"?public"?\s*\.\s*)?"?(\w+)"?(?:\s+\w+)?\s+where\s+[^;]*?\buser_id\s*=\s*auth\s*\.\s*uid\s*\(\s*\)/gi;
+  for (const m of body.matchAll(lookup)) {
+    const after = body.slice(m.index + m[0].length);
+    if (new RegExp(`\\bif\\s+(?:${m[1]}\\s+is\\s+null|not\\s+found)\\s+then\\s+raise\\s+exception\\b`, 'i').test(after)) tables.add(norm(m[2]));
+  }
+  const exists = /\bif\s+not\s+exists\s*\(\s*select\b[^;]*?\bfrom\s+(?:"?public"?\s*\.\s*)?"?(\w+)"?[^;]*?\buser_id\s*=\s*auth\s*\.\s*uid\s*\(\s*\)[^;]*?\)\s*then\s+raise\s+exception\b/gi;
+  for (const m of body.matchAll(exists)) tables.add(norm(m[1]));
+  return [...tables].filter((t) => !new RegExp(`\\binsert\\s+into\\s+(?:"?public"?\\s*\\.\\s*)?"?${t}"?\\b`, 'i').test(body));
+}
+
 /** ¿La función es "de formulario"? Escribe y no depende de la identidad de quien llama. */
 const MUTATES = /\bupdate\s+(?:only\s+)?[\w."]+\s+set\b|\bdelete\s+from\b|\bdo\s+update\b/i;
 const readsUid = (body) => body.replace(/\bauth\s*\.\s*uid\s*\(\s*\)/gi, ' ');
@@ -136,6 +158,8 @@ export function evaluatePublicFunctions(fns, { anonInsertTables = new Set(), gra
       if (/\bsecurity\s+definer\b/i.test(fn.statement)) findings.push({ kind: 'fn-unreadable', ...at });
       continue;
     }
+    // 2026-10-27: una función de CLIENTE CON SESIÓN que exige una ficha y no la crea (la clienta recién registrada no tiene).
+    for (const table of fichaGaps(fn)) findings.push({ kind: 'fn-no-ficha', ...at, detail: table, soft: true });
     if (!isFormFunction(fn)) continue;
     const body = fn.body;
     const isDefiner = /\bsecurity\s+definer\b/i.test(fn.header);
@@ -228,9 +252,11 @@ export function removeAnonGrants(sql) {
  *  2) lo que sigue grave: UNA reparación (repair) — hasta aquí nada se propone ni se aplica.
  *  3) segunda revisión, una sola: limpio → 'repaired'; sigue grave → respaldo A: se quitan las funciones y
  *     el grant a anon, y 'fallback' (el que llama avisa en el chat).
+ * Lo «blando» (`soft`, p. ej. fn-no-ficha) va a la misma reparación, pero si no se arregla NO se quita la función: borrar la
+ * función de reservas rompería el sitio por algo que no es de seguridad. Se devuelve en `soft` para avisarlo en el chat.
  * @param {string} sql
  * @param {{ evaluate: (sql: string) => ReturnType<typeof evaluatePublicFunctions>, repair: (sql: string, findings: object[]) => Promise<string | null> }} deps
- * @returns {Promise<{ sql: string, outcome: 'clean' | 'fixed' | 'repaired' | 'fallback', removed: string[], fixed: string[] }>}
+ * @returns {Promise<{ sql: string, outcome: 'clean' | 'fixed' | 'repaired' | 'fallback', removed: string[], fixed: string[], soft: string[] }>}
  */
 export async function guardFunctionsInMigration(sql, { evaluate, repair }) {
   let current = sql;
@@ -241,13 +267,15 @@ export async function guardFunctionsInMigration(sql, { evaluate, repair }) {
   if (redefined.length > 0) current = removeFunctionsFromSql(current, redefined);
   const fixed = [...searchPath, ...redefined];
   let left = evaluate(current);
-  if (left.length === 0) return { sql: current, outcome: current === sql ? 'clean' : 'fixed', removed: redefined, fixed };
+  if (left.length === 0) return { sql: current, outcome: current === sql ? 'clean' : 'fixed', removed: redefined, fixed, soft: [] };
   const repaired = await repair(current, left);
   if (repaired !== null && repaired !== undefined) current = repaired;
   left = evaluate(current);
-  if (left.length === 0) return { sql: current, outcome: 'repaired', removed: redefined, fixed };
-  const names = [...new Set(left.map((f) => f.fn).filter(Boolean))];
+  const hard = left.filter((f) => !f.soft);
+  const soft = [...new Set(left.filter((f) => f.soft).map((f) => f.fn))];
+  if (hard.length === 0) return { sql: current, outcome: 'repaired', removed: redefined, fixed, soft };
+  const names = [...new Set(hard.map((f) => f.fn).filter(Boolean))];
   let cleaned = removeFunctionsFromSql(current, names);
-  if (left.some((f) => f.kind === 'fn-grant-to-anon')) cleaned = removeAnonGrants(cleaned);
-  return { sql: cleaned, outcome: 'fallback', removed: [...redefined, ...names], fixed };
+  if (hard.some((f) => f.kind === 'fn-grant-to-anon')) cleaned = removeAnonGrants(cleaned);
+  return { sql: cleaned, outcome: 'fallback', removed: [...redefined, ...names], fixed, soft };
 }

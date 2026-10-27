@@ -101,29 +101,62 @@ export function tableColumnsFromMigrations(files) {
 }
 
 /**
- * Funciones de la base según las migraciones: nombre → parámetros con nombre
- * (2026-10-13, Fisio Norte: el código llamaba `.rpc('cliente_de', { p_user_id })`
- * y la función es `cliente_de(_user_id uuid)`; cancelar fallaba siempre).
+ * Funciones de la base según las migraciones: nombre → firmas (sobrecargas), cada una con sus parámetros con nombre y
+ * cuáles son obligatorios (sin default).
+ * 2026-10-13, Fisio Norte: el código llamaba `.rpc('cliente_de', { p_user_id })` y la función es `cliente_de(_user_id uuid)`.
+ * 2026-10-27, Pilates (4fa54e70): "Could not find the function public.crear_reserva(p_clase_id, p_fecha_hora)": la página
+ * mandaba MENOS argumentos de los que la función exige. Supabase encuentra la función por el CONJUNTO exacto de nombres:
+ * tienen que estar todos los obligatorios y ninguno de más. Un `create or replace` con los mismos tipos reemplaza la firma;
+ * con otros tipos es una sobrecarga (las dos existen); `drop function` quita la firma.
  * @param {Iterable<[string, string]>} files
- * @returns {Map<string, { params: Set<string>, migration: string }>}
+ * @returns {Map<string, { params: Set<string>, sigs: { params: Set<string>, required: Set<string>, types: string }[], migration: string }>}
  */
 export function sqlFunctionsFromMigrations(files) {
   const fns = new Map();
   const migrations = [...files].filter(([p, c]) => MIGRATION.test(p) && typeof c === 'string').sort(([a], [b]) => a.localeCompare(b));
+  const cleanPart = (part) => part.replace(/\bdefault\b[\s\S]*$/i, '').replace(/\s=\s[\s\S]*$/, '').trim().split(/\s+/);
+  const typesOf = (block) => splitTop(block).map((part) => {
+    const words = cleanPart(part);
+    if (/^(in|inout|variadic)$/i.test(words[0] ?? '')) words.shift();
+    return words.length >= 2 ? words.slice(1).join(' ').toLowerCase() : (words[0] ?? '').toLowerCase();
+  }).filter(Boolean).join(',');
   for (const [path, raw] of migrations) {
     const sql = stripSqlComments(raw);
-    const re = /\bcreate\s+(?:or\s+replace\s+)?function\s+("[^"]+"|[\w.]+)\s*\(/gi;
-    let m;
-    while ((m = re.exec(sql))) {
-      const block = parenBody(sql, m.index + m[0].length - 1);
+    // En el orden del archivo: create y drop se aplican como aparecen.
+    const events = [];
+    for (const m of sql.matchAll(/\bcreate\s+(?:or\s+replace\s+)?function\s+("[^"]+"|[\w.]+)\s*\(/gi)) events.push({ at: m.index, kind: 'create', m });
+    for (const m of sql.matchAll(/\bdrop\s+function\s+(?:if\s+exists\s+)?("[^"]+"|[\w.]+)\s*(\()?/gi)) events.push({ at: m.index, kind: 'drop', m });
+    events.sort((x, y) => x.at - y.at);
+    for (const ev of events) {
+      const name = norm(ev.m[1]);
+      if (ev.kind === 'drop') {
+        const cur = fns.get(name);
+        if (!cur) continue;
+        const block = ev.m[2] ? parenBody(sql, ev.m.index + ev.m[0].length - 1) : null;
+        cur.sigs = block ? cur.sigs.filter((sig) => sig.types !== typesOf(block.body)) : [];
+        cur.params = new Set(cur.sigs.flatMap((sig) => [...sig.params]));
+        if (cur.sigs.length === 0) fns.delete(name);
+        continue;
+      }
+      const block = parenBody(sql, ev.m.index + ev.m[0].length - 1);
       if (!block) continue;
       const params = new Set();
+      const required = new Set();
       for (const part of splitTop(block.body)) {
-        const words = part.replace(/\bdefault\b[\s\S]*$/i, '').trim().split(/\s+/);
-        if (/^(in|out|inout|variadic)$/i.test(words[0] ?? '')) words.shift();
-        if (words.length >= 2) params.add(norm(words[0]));
+        const words = cleanPart(part);
+        let mode = 'in';
+        if (/^(in|out|inout|variadic)$/i.test(words[0] ?? '')) mode = words.shift().toLowerCase();
+        if (words.length < 2 || mode === 'out') continue;
+        const pname = norm(words[0]);
+        params.add(pname);
+        if (!/\bdefault\b|\s=\s/i.test(part)) required.add(pname);
       }
-      fns.set(norm(m[1]), { params, migration: path });
+      const sig = { params, required, types: typesOf(block.body) };
+      const cur = fns.get(name) ?? { params: new Set(), sigs: [], migration: path };
+      cur.sigs = [...cur.sigs.filter((x) => x.types !== sig.types), sig];
+      cur.params = new Set(cur.sigs.flatMap((x) => [...x.params]));
+      cur.migration = path;
+      fns.set(name, cur);
     }
   }
   return fns;
@@ -131,13 +164,20 @@ export function sqlFunctionsFromMigrations(files) {
 
 /**
  * Llamadas `.rpc('fn', { args })` de un archivo de código.
- * @returns {{ fn: string, args: string[], line: number }[]}
+ * `open`: los argumentos no se pueden leer del texto (una variable, un spread): se juzgan los nombres que sí se ven, pero no
+ * se exige que estén todos los obligatorios.
+ * @returns {{ fn: string, args: string[], line: number, open: boolean }[]}
  */
 export function rpcCallsInCode(content) {
   const calls = [];
   for (const m of content.matchAll(/\.rpc\(\s*['"`]([\w.]+)['"`]\s*(,\s*\{)?/g)) {
-    const args = m[2] ? objectKeys(content, m.index + m[0].length - 1) : [];
-    calls.push({ fn: norm(m[1]), args: args.map(norm), line: lineOf(content, m.index) });
+    const brace = m.index + m[0].length - 1;
+    const args = m[2] ? objectKeys(content, brace) : [];
+    const parts = m[2] ? objectParts(content, brace) : null;
+    // Segundo argumento que no es un objeto literal (una variable), objeto que no cierra, o con `...spread`.
+    const variable = !m[2] && /^\s*,/.test(content.slice(m.index + m[0].length));
+    const open = variable || (Boolean(m[2]) && !parts) || Boolean(parts?.some((x) => x.startsWith('...')));
+    calls.push({ fn: norm(m[1]), args: args.map(norm), line: lineOf(content, m.index), open });
   }
   return calls;
 }
@@ -240,6 +280,32 @@ export function columnUsesInCode(content) {
 }
 
 /**
+ * Una llamada `.rpc()` contra la función de la base (de las migraciones o de la base real, misma forma).
+ *  - `param`: un argumento que NINGUNA firma tiene (Supabase casa por nombre).
+ *  - `signature`: todos los nombres existen pero ninguna firma acepta ese conjunto exacto (falta un obligatorio, o se
+ *    mezclan los de dos sobrecargas). No se juzga si los argumentos no se pueden leer del texto (`open`).
+ * @param {{ fn: string, args: string[], open?: boolean }} call
+ * @param {{ params: Set<string>, sigs: { params: Set<string>, required: Set<string> }[] }} f
+ * @returns {{ kind: 'param' | 'signature', column: string, known: string[] }[]}
+ */
+export function checkRpcCall(call, f) {
+  const out = [];
+  let unknownArg = false;
+  for (const arg of call.args) {
+    if (f.params.has(arg)) continue;
+    unknownArg = true;
+    out.push({ kind: 'param', column: arg, known: [...f.params] });
+  }
+  if (!unknownArg && !call.open && !f.sigs.some((sig) => call.args.every((a) => sig.params.has(a)) && [...sig.required].every((r) => call.args.includes(r)))) {
+    out.push({
+      kind: 'signature', column: call.args.join(', '),
+      known: f.sigs.map((sig) => `${call.fn}(${[...sig.params].map((x) => (sig.required.has(x) ? x : `${x}?`)).join(', ')})`),
+    });
+  }
+  return out;
+}
+
+/**
  * Columnas (y tablas) que el código usa y la base no tiene.
  *
  * - `onlyPaths`: sólo se juzgan esos archivos (los que cambió este pedido);
@@ -262,8 +328,9 @@ export function findColumnMismatches(files, opts = {}) {
   const seen = new Set();
   for (const [path, content] of all) {
     if (!CODE.test(path) || typeof content !== 'string') continue;
-    if (only && !only.has(path)) continue;
-    for (const u of columnUsesInCode(content)) {
+    const inScope = !only || only.has(path);
+    if (!inScope && !opts.rpcAllFiles) continue;
+    for (const u of inScope ? columnUsesInCode(content) : []) {
       const t = tables.get(u.table);
       if (!t) {
         if (!opts.checkUnknownTables || tables.size === 0) continue;
@@ -285,19 +352,19 @@ export function findColumnMismatches(files, opts = {}) {
     for (const c of rpcCallsInCode(content)) {
       const f = fns.get(c.fn);
       if (!f) {
-        if (!opts.checkUnknownTables || fns.size === 0) continue;
+        // Una página que este pedido no tocó sólo se juzga contra funciones que las migraciones SÍ definen.
+        if (!inScope || !opts.checkUnknownTables || fns.size === 0) continue;
         const key = `${path}:rpc:${c.fn}`;
         if (seen.has(key)) continue;
         seen.add(key);
         out.push({ kind: 'function', path, line: c.line, table: c.fn, column: null, migration: firstMigration, known: [...fns.keys()] });
         continue;
       }
-      for (const arg of c.args) {
-        if (f.params.has(arg)) continue;
-        const key = `${path}:rpc:${c.fn}:${arg}`;
+      for (const issue of checkRpcCall(c, f)) {
+        const key = `${path}:rpc:${c.fn}:${issue.kind === 'param' ? issue.column : 'signature'}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ kind: 'param', path, line: c.line, table: c.fn, column: arg, migration: f.migration, known: [...f.params] });
+        out.push({ kind: issue.kind, path, line: c.line, table: c.fn, column: issue.column, migration: f.migration, known: issue.known });
       }
     }
   }
@@ -339,6 +406,12 @@ export function contractErrorMessage(m) {
     return `${m.path}(${m.line},0): error CONTRACT: the code calls the database function "${m.table}" with ` +
       `argument "${m.column}", but the migration '${m.migration}' defines ${m.table}(${m.known.join(', ')}). ` +
       'Supabase matches rpc arguments by NAME: use exactly those parameter names.';
+  }
+  if (m.kind === 'signature') {
+    return `${m.path}(${m.line},0): error CONTRACT: the code calls the database function "${m.table}" with arguments (${m.column || 'none'}), ` +
+      `but no signature of it accepts exactly that set. The migration '${m.migration}' defines: ${m.known.join(' | ')} (a name ending in ? is optional). ` +
+      'Supabase finds the function by the EXACT set of argument names: send every required parameter and no others, with those names. ' +
+      'If the page is right and the function is wrong, fix it in a NEW migration (drop the old signature first) instead.';
   }
   if (m.kind === 'function') {
     return `${m.path}(${m.line},0): error CONTRACT: the code calls the database function "${m.table}", but no ` +

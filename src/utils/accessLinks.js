@@ -1,18 +1,15 @@
 /**
- * accessLinks — el enlace para entrar al panel (2026-10-20, check de Movimiento Norte: el panel
- * existía y estaba protegido, pero ningún enlace llevaba a él). Sin IA.
+ * accessLinks — el enlace para entrar al sitio (2026-10-20, check de Movimiento Norte: el panel existía y estaba protegido,
+ * pero ningún enlace llevaba a él). Sin IA.
  *
- *  - Sólo panel de admin → enlace discreto "Acceso" en el PIE, a /admin.
- *  - Con panel de clientes → enlace visible "Mi cuenta" en el MENÚ, a /cliente.
- *  - Con los dos → los dos, cada uno en su lugar.
- * A /admin y /cliente sin sesión, la guardia muestra el acceso EN SU LUGAR y al entrar se queda
- * en esa dirección. Si el menú o el pie ya enlazan a /login, /admin o /cliente (lo puso la IA),
- * no se agrega nada. Idempotente.
+ * 2026-10-27 (Samuel): UN solo acceso, `/login`. Antes había «Acceso» → /admin en el pie y «Mi cuenta» → /cliente en el menú; ya
+ * no se crean. Si el sitio tiene algún panel (admin, clientes o la zona de un rol creado por el dueño), el menú recibe UN enlace
+ * a /login («Acceso» / «Sign in»); /login lleva a cada persona a su zona según su rol. Un sitio que ya enlaza a /login, /admin
+ * o /cliente (lo puso la IA, o los puso Wyrd antes de este cambio) no se toca: los sitios viejos se dejan como están.
  *
- * Los textos salen del idioma de src/data/site.json (2026-10-21): "Acceso" / "Mi cuenta" en español,
- * "Sign in" / "My account" en inglés; otro idioma: inglés, y se registra. Sin lista de menú ni <nav>, el
- * enlace de cliente entra antes de </header>; si tampoco hay, se avisa (la revisión visual mide que no
- * quede encimado o fuera de lugar).
+ * Los textos salen del idioma de src/data/site.json: "Acceso" en español, "Sign in" en inglés; otro idioma: inglés, y se
+ * registra. Sin lista de menú ni <nav>, el enlace entra antes de </header>; si tampoco hay, se avisa (la revisión visual mide
+ * que no quede encimado o fuera de lugar). Idempotente.
  */
 
 import { collectLinks } from './linkAudit.js';
@@ -20,34 +17,29 @@ import { siteLangOf } from './routeLocale.js';
 
 const HEADER = 'src/components/layout/Header.tsx';
 const FOOTER = 'src/components/layout/Footer.tsx';
-// El pie "Acceso" es la entrada del dueño: un "Mi cuenta" → /login (lo puso la IA) no lo sustituye (2026-10-23, check de Pilates).
-const LOGIN_OR = (role) => new RegExp(role === 'admin' ? '^/admin(/|$)' : `^/(login|${role})(/|$)`);
-const TEXT = { es: { access: 'Acceso', account: 'Mi cuenta' }, en: { access: 'Sign in', account: 'My account' } };
+// Cualquier entrada que el sitio ya tenga: el login único, o los accesos de antes (/admin, /cliente).
+const ENTRY = /^\/(login|admin|cliente)(\/|$)/;
+const TEXT = { es: { access: 'Acceso' }, en: { access: 'Sign in' } };
 
-const hasLinkTo = (files, role) => [HEADER, FOOTER].some((f) =>
-  typeof files.get(f) === 'string' && collectLinks(f, files.get(f)).some((l) => LOGIN_OR(role).test(l.path)));
+const hasEntryLink = (files) => [HEADER, FOOTER].some((f) =>
+  typeof files.get(f) === 'string' && collectLinks(f, files.get(f)).some((l) => ENTRY.test(l.path)));
 
 /** Garantiza `Link` importado de react-router-dom en el archivo. */
-function withLinkImport(src) {
+export function withLinkImport(src) {
   if (/import\s*\{[^}]*\bLink\b[^}]*\}\s*from\s*['"]react-router-dom['"]/.test(src)) return src;
   const named = /import\s*\{([^}]*)\}\s*from\s*(['"])react-router-dom\2/.exec(src);
   if (named) return src.replace(named[0], named[0].replace('{', '{ Link,'));
   return `import { Link } from 'react-router-dom';\n${src}`;
 }
 
+// Sólo para QUITAR el «Acceso» del pie que Wyrd puso en sitios de antes de 2026-10-27 (ya no se agrega uno nuevo).
 const footerBlock = (text) => '      <div className="container mx-auto px-4 pb-6 text-center text-xs opacity-70">\n' +
   `        <Link to="/admin" className="underline underline-offset-2 hover:opacity-100">${text}</Link>\n` +
   '      </div>\n    ';
 
-function addFooterLink(src, text) {
-  const at = src.lastIndexOf('</footer>');
-  if (at < 0) return null;
-  return withLinkImport(src.slice(0, at) + footerBlock(text) + src.slice(at));
-}
-
 /** El pie sin el bloque «Acceso» EXACTO que puso Wyrd (un enlace de la IA no se toca); null si no está. */
 function dropFooterLink(src) {
-  for (const text of Object.values(TEXT).map((t) => t.access)) {
+  for (const text of ['Acceso', 'Sign in']) {
     const at = src.indexOf(footerBlock(text));
     if (at >= 0) return src.slice(0, at) + src.slice(at + footerBlock(text).length);
   }
@@ -63,16 +55,19 @@ function menuKeys(arrayBody) {
   return { label: label?.key ?? 'label', link: link?.key ?? 'to' };
 }
 
-function addHeaderLink(src, text) {
+/**
+ * Un enlace más en el menú del archivo: al arreglo del menú; sin arreglo, dentro del <nav>; sin <nav>, antes de </header>.
+ * null si no hay dónde ponerlo (no se inventa).
+ */
+export function addMenuLink(src, text, to) {
   const arr = /(\bconst\s+\w+(?:\s*:\s*[^=]+?)?\s*=\s*\[)([\s\S]*?\b(?:to|href|path|url|link)\s*:[\s\S]*?)(\n?[ \t]*\]\s*(?:as\s+const\s*)?;)/.exec(src);
   if (arr) {
     const k = menuKeys(arr[2]);
     const body = arr[2].replace(/\s*$/, '');
-    const next = `${arr[1]}${body}${body.endsWith(',') ? '' : ','}\n  { ${k.label}: '${text}', ${k.link}: '/cliente' },${arr[3]}`;
+    const next = `${arr[1]}${body}${body.endsWith(',') ? '' : ','}\n  { ${k.label}: '${text}', ${k.link}: '${to}' },${arr[3]}`;
     return src.replace(arr[0], next);
   }
-  // Sin lista de menú: dentro del <nav>; sin <nav>, antes de </header>.
-  const link = `<Link to="/cliente" className="text-sm font-medium hover:underline">${text}</Link>`;
+  const link = `<Link to="${to}" className="text-sm font-medium hover:underline">${text}</Link>`;
   const nav = src.lastIndexOf('</nav>');
   if (nav >= 0) return withLinkImport(src.slice(0, nav) + `        ${link}\n      ` + src.slice(nav));
   const header = src.lastIndexOf('</header>');
@@ -82,11 +77,12 @@ function addHeaderLink(src, text) {
 
 /**
  * @param {Map<string,string>} files
- * @param {{ admin: boolean, cliente: boolean, dropAdmin?: boolean }} roles los paneles que tiene el sitio; dropAdmin: se
- *   quitó la última página del panel en este pedido, y sin panel se quita el «Acceso» que puso Wyrd (2026-10-23)
- * @returns {{ files: Map<string,string>, added: string[], missed: string[], langFallback: boolean }} sólo los archivos que cambian
+ * @param {{ admin: boolean, cliente: boolean, roles?: boolean, dropAdmin?: boolean }} panels los paneles que tiene el sitio
+ *   (`roles`: la zona de un rol creado por el dueño); dropAdmin: se quitó la última página del panel en este pedido, y sin
+ *   panel se quita el «Acceso» del pie que puso Wyrd en los sitios de antes (2026-10-23)
+ * @returns {{ files: Map<string,string>, added: string[], missed: string[], langFallback: boolean, dropped: boolean }} sólo los archivos que cambian
  */
-export function ensureAccessLinks(files, { admin, cliente, dropAdmin = false }) {
+export function ensureAccessLinks(files, { admin, cliente, roles = false, dropAdmin = false }) {
   const out = new Map();
   const added = [];
   const missed = [];
@@ -96,13 +92,9 @@ export function ensureAccessLinks(files, { admin, cliente, dropAdmin = false }) 
     const next = dropFooterLink(files.get(FOOTER));
     if (next) out.set(FOOTER, next);
   }
-  if (admin && !hasLinkTo(files, 'admin') && typeof files.get(FOOTER) === 'string') {
-    const next = addFooterLink(files.get(FOOTER), text.access);
-    if (next) { out.set(FOOTER, next); added.push(`${text.access} (pie) → /admin`); } else missed.push('pie');
-  }
-  if (cliente && !hasLinkTo(files, 'cliente') && typeof files.get(HEADER) === 'string') {
-    const next = addHeaderLink(files.get(HEADER), text.account);
-    if (next) { out.set(HEADER, next); added.push(`${text.account} (menú) → /cliente`); } else missed.push('menú');
+  if ((admin || cliente || roles) && !hasEntryLink(files) && typeof files.get(HEADER) === 'string') {
+    const next = addMenuLink(files.get(HEADER), text.access, '/login');
+    if (next) { out.set(HEADER, next); added.push(`${text.access} (menú) → /login`); } else missed.push('menú');
   }
   return { files: out, added, missed, langFallback: fallback, dropped: !admin && out.has(FOOTER) };
 }

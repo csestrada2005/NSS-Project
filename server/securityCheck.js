@@ -12,13 +12,15 @@ import { evaluateClientCode } from '../src/utils/clientCodeGuard.js';
 import { PII_COLUMN } from '../src/utils/piiPublicGuard.js';
 // Funciones que un visitante puede ejecutar (formularios con función, 2026-10-21).
 import { functionsInSql, evaluatePublicFunctions, moduleFunctionFingerprints } from '../src/utils/publicFunctionGuard.js';
+// A3 (2026-10-27): lo que el código llama contra las funciones que de verdad existen en la base.
+import { rpcCallsInCode, checkRpcCall, splitTop, norm } from '../src/utils/columnContract.js';
 import { MODULES } from '../src/services/modules/catalog.js';
 
 // Funciones de los módulos de Wyrd: su cuerpo oficial sale del SQL que Wyrd instala, no del nombre.
 const MODULE_FNS = moduleFunctionFingerprints(MODULES.flatMap((m) => m.sql.map((s) => s.content)));
 const MODULE_FN_LIST = [...MODULE_FNS.keys()].map((n) => `'${n.replace(/'/g, "''")}'`).join(', ') || "''";
 
-/** Una sola consulta de lectura: tablas (RLS), políticas y columnas de `public`. */
+/** Una sola consulta de lectura: tablas (RLS), políticas, columnas y funciones de `public`. */
 export const SECURITY_REPORT_SQL = `
 select json_build_object(
   'tables', (
@@ -41,6 +43,15 @@ select json_build_object(
     from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
       and ((p.prosecdef and has_function_privilege('anon', p.oid, 'execute')) or p.proname in (${MODULE_FN_LIST}))
+  ),
+  'rpc', (
+    select coalesce(json_agg(json_build_object(
+      'name', p.proname, 'args', pg_get_function_arguments(p.oid),
+      'def', case when p.prosecdef and p.prosrc ilike '%auth.uid()%' then pg_get_functiondef(p.oid) end
+    )), '[]'::json)
+    from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prorettype <> 'trigger'::regtype
+      and has_function_privilege('authenticated', p.oid, 'execute')
   )
 ) as report;
 `.trim();
@@ -148,7 +159,16 @@ export function evaluateDatabase(report) {
   );
   const fns = (report?.functions ?? []).flatMap((f) => functionsInSql(f?.def, f?.name));
   for (const f of evaluatePublicFunctions(fns, { anonInsertTables, moduleFns: MODULE_FNS })) {
-    findings.push({ severity: 'grave', kind: f.kind.replace(/-/g, '_'), table: f.fn, ...(f.detail ? { detail: f.detail } : {}) });
+    findings.push({ severity: f.soft ? 'aviso' : 'grave', kind: f.kind.replace(/-/g, '_'), table: f.fn, ...(f.detail ? { detail: f.detail } : {}) });
+  }
+  // Funciones de cliente con sesión que exigen una ficha y no la crean (la clienta recién registrada aún no la tiene).
+  const seenFicha = new Set(findings.filter((f) => f.kind === 'fn_no_ficha').map((f) => f.table));
+  for (const r of report?.rpc ?? []) {
+    for (const fn of functionsInSql(r?.def, r?.name)) {
+      for (const f of evaluatePublicFunctions([fn], { moduleFns: MODULE_FNS }).filter((x) => x.kind === 'fn-no-ficha')) {
+        if (!seenFicha.has(f.fn)) { seenFicha.add(f.fn); findings.push({ severity: 'aviso', kind: 'fn_no_ficha', table: f.fn, detail: f.detail }); }
+      }
+    }
   }
   return findings;
 }
@@ -182,11 +202,73 @@ export function evaluateCode(files, roleTables = new Set()) {
   return findings;
 }
 
+/**
+ * Las firmas de las funciones de la base real, en la misma forma que sqlFunctionsFromMigrations.
+ * `pg_get_function_arguments` da p. ej. "p_clase_id uuid, p_fecha_hora timestamp with time zone DEFAULT now()".
+ */
+export function liveFunctionSignatures(rpc) {
+  const fns = new Map();
+  for (const r of rpc ?? []) {
+    if (typeof r?.name !== 'string') continue;
+    const params = new Set();
+    const required = new Set();
+    for (const part of splitTop(String(r.args ?? ''))) {
+      const words = part.replace(/\bDEFAULT\b[\s\S]*$/, '').trim().split(/\s+/);
+      let mode = 'in';
+      if (/^(in|out|inout|variadic)$/i.test(words[0] ?? '')) mode = words.shift().toLowerCase();
+      if (words.length < 2 || mode === 'out') continue;
+      params.add(norm(words[0]));
+      if (!/\bDEFAULT\b/.test(part)) required.add(norm(words[0]));
+    }
+    const cur = fns.get(norm(r.name)) ?? { params: new Set(), sigs: [], migration: '' };
+    cur.sigs.push({ params, required });
+    for (const p of params) cur.params.add(p);
+    fns.set(norm(r.name), cur);
+  }
+  return fns;
+}
+
+/**
+ * A3 (2026-10-27): cada `.rpc('fn', {…})` del código contra las funciones que de verdad existen en la base. Atrapa lo que las
+ * migraciones no ven: una migración que no se aplicó, o se aplicó distinta («Could not find the function public.crear_reserva(
+ * p_clase_id, p_fecha_hora) in the schema cache»). Sólo AVISA (no bloquea Publicar): es un fallo de la función, no de seguridad.
+ * Sin la lista de la base (no se pudo leer) no se juzga nada.
+ */
+export function evaluateRpcContract(report, files) {
+  if (!Array.isArray(report?.rpc)) return [];
+  const live = liveFunctionSignatures(report.rpc);
+  const findings = [];
+  const seen = new Set();
+  for (const f of files ?? []) {
+    if (typeof f?.path !== 'string' || !/^src\/.+\.(tsx?|jsx?)$/.test(f.path) || typeof f.content !== 'string' || /\.test\./.test(f.path)) continue;
+    for (const c of rpcCallsInCode(f.content)) {
+      const fn = live.get(c.fn);
+      const key = `${f.path}:${c.fn}`;
+      if (seen.has(key)) continue;
+      if (!fn) {
+        seen.add(key);
+        findings.push({ severity: 'aviso', kind: 'rpc_missing', table: c.fn, path: f.path, detail: [...live.keys()].join(', ') });
+        continue;
+      }
+      const issue = checkRpcCall(c, fn)[0];
+      if (!issue) continue;
+      seen.add(key);
+      findings.push({
+        severity: 'aviso', kind: 'rpc_mismatch', table: c.fn, path: f.path,
+        detail: issue.kind === 'param'
+          ? `${issue.column} → ${issue.known.join(', ')}`
+          : `(${issue.column}) → ${issue.known.join(' | ')}`,
+      });
+    }
+  }
+  return findings;
+}
+
 /** Une los dos lados; lo grave primero. */
 export function runSecurityCheck({ report, files }) {
   const roleTables = new Set(
     (report?.columns ?? []).filter((c) => /^(role|rol|roles)$/i.test(c.column)).map((c) => String(c.table).toLowerCase())
   );
-  const findings = [...(report ? evaluateDatabase(report) : []), ...evaluateCode(files, roleTables)];
+  const findings = [...(report ? evaluateDatabase(report) : []), ...evaluateCode(files, roleTables), ...evaluateRpcContract(report, files)];
   return findings.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'grave' ? -1 : 1));
 }

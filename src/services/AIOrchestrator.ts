@@ -16,6 +16,7 @@ import {
 import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
 import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
 import { ensureAccessLinks } from '../utils/accessLinks.js';
+import { connectOrphans } from '../utils/wiringCheck.js';
 import { planAdminPanels } from '../utils/adminPanel.js';
 import { planClientPanels } from '../utils/clientPanel.js';
 import { findFixLead } from '../utils/fixLead.js';
@@ -1250,6 +1251,9 @@ export class AIOrchestrator {
     return out;
   }
 
+  /** 2026-10-27: páginas huérfanas que se conectaron al menú (linked) o que no se pudieron conectar (missed), para el chat. */
+  private static wiringNotes: { linked: string[]; missed: string[] } = { linked: [], missed: [] };
+
   /** 2026-10-23: panel de admin automático (adminPanel.js): lo que pasó en este pedido, para el chat. */
   private static adminPanelNotes: { added: string[]; removed: string[]; reverted: string[]; ask: { id: string; title: string }[] } = { added: [], removed: [], reverted: [], ask: [] };
   /** 2026-10-25: panel de cliente automático (clientPanel.js): lo que pasó en este pedido, para el chat. */
@@ -1469,10 +1473,11 @@ export class AIOrchestrator {
     for (const n of audit.needsAi) console.warn(`[lint] ${n.file}:${n.line} enlaza a ${n.target} y esa ruta no existe en el sitio (va a reparación con IA)`);
     console.log(`[App] armado sin IA: ${assembled.routes.length} rutas (${assembled.routes.map((r) => r.route).join(' ')})`);
 
-    // Enlace para entrar al panel: según los paneles que tiene el sitio (admin → pie; clientes → menú).
+    // Enlace para entrar al sitio: UN solo «Acceso» en el menú, a /login, si el sitio tiene algún panel o zona de rol (2026-10-27).
     const access = ensureAccessLinks(merged, {
       admin: assembled.routes.some((r) => r.access === 'admin'),
       cliente: assembled.routes.some((r) => r.access === 'cliente'),
+      roles: assembled.routes.some((r) => r.access !== 'public' && r.access !== 'admin' && r.access !== 'cliente'),
       // Se quitó la última página del panel: el «Acceso» que puso Wyrd se va con ella.
       dropAdmin: this.panelRemoved.size > 0,
     });
@@ -1481,6 +1486,13 @@ export class AIOrchestrator {
     if (access.dropped) console.log('[App] enlace «Acceso» del pie quitado (sin IA): ya no hay panel de administración');
     if (access.langFallback) console.warn('[App] idioma del sitio no reconocido en site.json: el enlace de acceso va en inglés');
     for (const where of access.missed) console.warn(`[lint] hay panel pero no encontré dónde poner el enlace de acceso en el ${where}`);
+
+    // Nada queda sin conectar (2026-10-27): una página que existe y a la que ningún enlace llega se conecta al menú, con lógica.
+    const wiring = connectOrphans(merged, assembled.routes);
+    for (const [p, content] of wiring.files) wrote(p, content);
+    this.wiringNotes = { linked: wiring.linked.map((l) => l.label), missed: wiring.missed };
+    if (wiring.linked.length > 0) console.log('[App] páginas sin enlace conectadas al menú (sin IA): ' + wiring.linked.map((l) => `${l.route} → ${l.in}`).join(', '));
+    for (const route of wiring.missed) console.warn(`[lint] la página ${route} existe pero ningún enlace llega a ella y no encontré dónde poner uno`);
 
     // Guardar en el manifiesto lo que declara la tabla de cada página que existe (las caídas no se guardan).
     const live: Record<string, string | { routes: string[]; access: string }> = {};
@@ -2105,6 +2117,7 @@ export class AIOrchestrator {
     this.clientPanelNotes = { added: [], cancel: [], reverted: [], taken: [], internal: { tables: [], columns: [] } };
     this.emptyCatalogs = [];
     this.roleZoneAsk = [];
+    this.wiringNotes = { linked: [], missed: [] };
     this.panelRemoved = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
@@ -2196,6 +2209,8 @@ export class AIOrchestrator {
         c.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(c.reverted) }) : null,
         c.taken.length > 0 ? tr('clientPanel.taken', { names: joinList(c.taken) }) : null,
         this.emptyCatalogs.length > 0 ? tr('catalog.empty', { tables: joinList(this.emptyCatalogs) }) : null,
+        this.wiringNotes.linked.length > 0 ? tr('wiring.linked', { names: joinList(this.wiringNotes.linked) }) : null,
+        this.wiringNotes.missed.length > 0 ? tr('wiring.missed', { routes: joinList(this.wiringNotes.missed) }) : null,
         c.internal.columns.length > 0 ? tr('clientPanel.internal', { tables: joinList(c.internal.tables), columns: joinList(c.internal.columns) }) : null,
       ].filter((l): l is string => l !== null);
       if (lines.length > 0) result = { ...result, notice: [result.notice, ...lines].filter(Boolean).join('\n') };
@@ -4053,6 +4068,8 @@ export class AIOrchestrator {
           console.warn('[AIOrchestrator] función pública en', target, ':', result.outcome, [...result.fixed, ...result.removed].join(', '));
           if (result.outcome === 'repaired' || result.outcome === 'fallback') marks.add(result.outcome);
           if (result.outcome === 'fallback') functionWarnings.push(tr('orch.funcGuardFallback', { functions: result.removed.join(', ') || target }));
+          // Lo «blando» (la función exige una ficha y no la crea) no se quita: se avisa.
+          if (result.soft.length > 0) functionWarnings.push(tr('orch.funcNoFicha', { functions: result.soft.join(', ') }));
         }
         funcGuardMark = marks.has('fallback') ? ' [FUNC_GUARD:fallback]' : marks.has('repaired') ? ' [FUNC_GUARD:repaired]' : '';
       }

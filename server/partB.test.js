@@ -12,33 +12,33 @@ const HEADER_NAV = ['src/components/layout/Header.tsx', 'export default function
 const HEADER_BARE = ['src/components/layout/Header.tsx', 'export default function Header() {\n  return (\n    <header>\n      <h1>Marca</h1>\n    </header>\n  );\n}\n'];
 const run = (lang, ...entries) => ensureAccessLinks(new Map([...(lang ? [site(lang)] : []), ...entries]), { admin: true, cliente: true });
 
-test('B2: el texto del enlace sale del idioma de site.json', () => {
+test('B2: el texto del enlace sale del idioma de site.json (UN solo enlace, a /login, en el menú)', () => {
   const es = run('es', FOOTER, HEADER_LIST);
-  assert.match(es.files.get(FOOTER[0]), />Acceso</);
-  assert.match(es.files.get(HEADER_LIST[0]), /label: 'Mi cuenta', to: '\/cliente'/);
+  assert.match(es.files.get(HEADER_LIST[0]), /label: 'Acceso', to: '\/login'/);
+  assert.doesNotMatch(es.files.get(HEADER_LIST[0]), /\/admin|\/cliente/);
+  assert.equal(es.files.has(FOOTER[0]), false, 'el pie no se toca');
   const en = run('en', FOOTER, HEADER_LIST);
-  assert.match(en.files.get(FOOTER[0]), />Sign in</);
-  assert.match(en.files.get(HEADER_LIST[0]), /label: 'My account', to: '\/cliente'/);
-  assert.deepEqual(en.added, ['Sign in (pie) → /admin', 'My account (menú) → /cliente']);
+  assert.match(en.files.get(HEADER_LIST[0]), /label: 'Sign in', to: '\/login'/);
+  assert.deepEqual(en.added, ['Sign in (menú) → /login']);
   assert.equal(en.langFallback, false);
 });
 
 test('B2: otro idioma → inglés y se registra; proyecto sin site.json sigue en español', () => {
   const other = run('fr', FOOTER, HEADER_LIST);
-  assert.match(other.files.get(FOOTER[0]), />Sign in</);
+  assert.match(other.files.get(HEADER_LIST[0]), /'Sign in'/);
   assert.equal(other.langFallback, true);
   const none = run(null, FOOTER, HEADER_LIST);
-  assert.match(none.files.get(FOOTER[0]), />Acceso</);
+  assert.match(none.files.get(HEADER_LIST[0]), /'Acceso'/);
   assert.deepEqual(siteLangOf(new Map()), { lang: 'es', fallback: false });
   assert.deepEqual(siteLangOf(new Map([['src/data/site.json', 'no es json']])), { lang: 'es', fallback: false });
 });
 
 test('B3: sin lista de menú → dentro del <nav>; sin <nav> → antes de </header>; sin nada → aviso', () => {
   const nav = run('es', FOOTER, HEADER_NAV);
-  assert.match(nav.files.get(HEADER_NAV[0]), /<Link to="\/cliente"[^>]*>Mi cuenta<\/Link>\n\s*<\/nav>/);
+  assert.match(nav.files.get(HEADER_NAV[0]), /<Link to="\/login"[^>]*>Acceso<\/Link>\n\s*<\/nav>/);
   const bare = run('es', FOOTER, HEADER_BARE);
   const text = bare.files.get(HEADER_BARE[0]);
-  assert.match(text, /<Link to="\/cliente"[^>]*>Mi cuenta<\/Link>\n\s*<\/header>/);
+  assert.match(text, /<Link to="\/login"[^>]*>Acceso<\/Link>\n\s*<\/header>/);
   assert.match(text, /import \{ Link \} from 'react-router-dom'/);
   const nothing = run('es', FOOTER, ['src/components/layout/Header.tsx', 'export default function Header() { return null; }\n']);
   assert.deepEqual(nothing.missed, ['menú']);

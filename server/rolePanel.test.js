@@ -194,3 +194,19 @@ test('sin cuentas o sin zonas el ensamblador no cambia nada (proyectos de antes)
   assert.ok(!/Zone_recepcion/.test(assembleApp(broken, { accounts: true, routes: {} }).code));
   assert.ok(ROLE_PANELS_PATH.startsWith('src/modules/role-panel/'));
 });
+
+test('al crear la zona de un rol, el menú recibe UN «Acceso» a /login (y no uno a /recepcion); si ya hay uno, no se repite', () => {
+  const header = "const navLinks = [\n  { label: 'Inicio', to: '/' },\n];\nexport function Header() { return <header><nav /></header>; }\n";
+  const files = base();
+  files.set('src/components/layout/Header.tsx', header);
+  const p = propose(RECEPCION, files);
+  const z = applyRoleZone('recepcion', withProposal(files, p), []);
+  assert.equal(z.kind, 'ok');
+  const h = z.writes.get('src/components/layout/Header.tsx');
+  assert.match(h, /\{ label: 'Acceso', to: '\/login' \}/);
+  assert.doesNotMatch(h, /\/recepcion/);
+  const second = propose({ rol: 'contador', nombre: 'Contador', tablas: { pagos: ['leer_todas'] } }, new Map([...withProposal(files, p), ...z.writes]));
+  const z2 = applyRoleZone('contador', new Map([...withProposal(files, p), ...z.writes, ...second.writes]), []);
+  assert.equal(z2.kind, 'ok');
+  assert.ok(!z2.writes.has('src/components/layout/Header.tsx'), 'el segundo rol no agrega otro enlace');
+});

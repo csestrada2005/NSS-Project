@@ -22,12 +22,15 @@ export interface PublicFunctionFinding {
     | 'fn-destination-open'
     | 'fn-grant-to-anon'
     | 'fn-unreadable'
-    | 'fn-module-modified';
+    | 'fn-module-modified'
+    | 'fn-no-ficha';
   fn: string;
   path: string;
   fixable?: boolean;
   /** Se puede quitar de la migración propuesta sin IA (función de módulo redefinida). */
   removable?: boolean;
+  /** Se intenta reparar, pero si no se logra NO se quita la función (fn-no-ficha): se avisa. */
+  soft?: boolean;
   detail?: string;
 }
 
@@ -48,4 +51,5 @@ export function guardFunctionsInMigration(
     evaluate: (sql: string) => PublicFunctionFinding[];
     repair: (sql: string, findings: PublicFunctionFinding[]) => Promise<string | null>;
   },
-): Promise<{ sql: string; outcome: 'clean' | 'fixed' | 'repaired' | 'fallback'; removed: string[]; fixed: string[] }>;
+): Promise<{ sql: string; outcome: 'clean' | 'fixed' | 'repaired' | 'fallback'; removed: string[]; fixed: string[]; soft: string[] }>;
+export function fichaGaps(fn: { body: string; unreadable?: boolean }): string[];

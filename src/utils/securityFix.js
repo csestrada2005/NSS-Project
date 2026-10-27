@@ -52,6 +52,12 @@ export function findingInstruction(f) {
       return `- Function ${q(f.table)} (callable by visitors) returns rows${f.detail ? ` (${f.detail})` : ''}. In a NEW migration re-create it returning only a confirmation (the new id as uuid, or boolean/void), never stored data.`;
     case 'fn_no_validation':
       return `- Function ${q(f.table)} (callable by visitors) does not validate its inputs. In a NEW migration re-create it checking lengths and email format and raising an exception on invalid data.`;
+    case 'fn_no_ficha':
+      return `- Function ${q(f.table)} looks up the signed-in user's row in table ${q(f.detail ?? 'the client table')} (user_id = auth.uid()) and RAISES an exception when it is missing. A client who just created an account has no row yet, so booking fails with "no client found for this session". In a NEW migration re-create the function (same name and parameter names) so that, when the row is missing, it CREATES it: insert into the table (user_id, plus its other required columns taken ONLY from the function's own parameters; never read the auth schema) values (auth.uid(), ...) on conflict (user_id) do nothing, then select it again. If a required value is not a parameter yet, add it as a parameter and keep the page's call in sync. Never raise because the row is missing.`;
+    case 'rpc_mismatch':
+      return `- File ${f.path} calls the database function ${q(f.table)} with arguments the real database does not accept: ${f.detail ?? ''}. Supabase finds a function by the EXACT set of argument names. Make the page send exactly the parameters of the real function (every required one, no extra). If the function itself is wrong, put the fix in a NEW migration: drop the old signature first (drop function if exists name(arg types)) and then create the right one.`;
+    case 'rpc_missing':
+      return `- File ${f.path} calls the database function ${q(f.table)}, but the real database has no such function (it has: ${f.detail ?? ''}). If a migration creates it and was not applied, change nothing in code. Otherwise call the right function with its exact parameter names, or create it in a NEW migration.`;
     case 'unknown_role':
       return `- Table ${q(f.table)}: policy ${q(f.policy)} uses has_role with a role that does not exist (${cols}). The roles of this site are admin and cliente. In a NEW migration replace that policy with one that uses admin or cliente, whichever the page really needs. Never create or insert roles yourself.`;
     case 'client_table_own':

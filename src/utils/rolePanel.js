@@ -15,6 +15,7 @@ import { isMigrationPath } from './migrationPath.js';
 import { labelOf, humanize, pascal } from './adminPanel.js';
 import { assembleApp, roleSegment } from './appAssembler.js';
 import { pkOf } from './roleSpec.js';
+import { ensureAccessLinks } from './accessLinks.js';
 import { MODULES } from '../services/modules/catalog.js';
 
 export const ROLE_PANELS_PATH = 'src/modules/role-panel/roles.ts';
@@ -131,5 +132,8 @@ export function planRolePanel(spec, files) {
   const route = '/' + roleSegment(spec.rol);
   if (!assembled.routes.some((r) => r.route === route && r.access === spec.rol)) return { error: 'route_taken' };
   writes.set('src/App.tsx', assembled.code);
+  // Una persona con este rol entra por /login: el sitio necesita ese enlace en el menú (UN solo acceso, 2026-10-27).
+  const access = ensureAccessLinks(new Map([...merged, ['src/App.tsx', assembled.code]]), { admin: false, cliente: false, roles: true });
+  for (const [p, content] of access.files) writes.set(p, content);
   return { writes, route, page };
 }
