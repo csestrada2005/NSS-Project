@@ -20,12 +20,16 @@ export function firstGenerationBuildsDirectly(mode: FirstGenMode, filesCount: nu
 export function firstGenerationFailure(
   err: { error?: string; errorReason?: string },
   stage: 'brief' | 'build',
-): { messageKey: string; errorType: 'insufficient_credits' | 'generic'; retry?: 'first-generation' | 'restart' } {
+): { messageKey: string; messageParams?: Record<string, string>; errorType: 'insufficient_credits' | 'generic'; retry?: 'first-generation' | 'restart' } {
   if (err.error === 'INSUFFICIENT_CREDITS') {
     return {
       messageKey: err.errorReason === 'FREE_PROMPT_SPENT' ? 'chat.error.freeSpent' : 'chat.error.noCredits',
       errorType: 'insufficient_credits',
     };
+  }
+  // 6D-1: un archivo del material que no se pudo leer detiene la generación (sin su contenido la IA inventaría); dice cuál.
+  if (err.error === 'MATERIAL_FAILED') {
+    return { messageKey: 'chat.error.materialFailed', messageParams: { file: err.errorReason ?? '' }, errorType: 'generic', retry: 'restart' };
   }
   if (stage === 'brief') return { messageKey: 'chat.error.briefFailed', errorType: 'generic', retry: 'restart' };
   const messageKey =

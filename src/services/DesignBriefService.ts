@@ -2,7 +2,11 @@ import { platformService } from './PlatformService';
 import { SupabaseService } from './SupabaseService';
 import { callWithRetry, CircuitBreaker, healthProbes, takeChaosHeader } from './forgeRetry';
 import { DIRECTIONS, CURRENT_VERSION } from './design/directions.js';
-import { currentDirection, directionFontHrefs, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
+import { currentDirection, directionFontHrefs, buildThemeFile, cleanIndexCss, applyFontOverride, THEME_FILE } from '../utils/directionTheme.js';
+import {
+  normalizeBrandSheet, applyBrandColors, resolveBrandFonts, fontOverrideLine, brandSheetMarkdown,
+  type BrandSheet, type FontOverride,
+} from '../utils/brandSheet.js';
 import { buildDirectionOptions, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
@@ -84,6 +88,15 @@ export interface DesignBrief {
   facts?: SiteFacts;
   /** Lo que la IA devolvió en `facts`, antes del candado (sólo dentro de readBrief). */
   facts_raw?: unknown;
+  /**
+   * 6D-1 (2026-10-27): ficha de marca del MATERIAL del cliente (PDF, imágenes), ya validada contra su texto
+   * (utils/brandSheet.js). Sin material no existe.
+   */
+  brand_sheet?: BrandSheet | null;
+  /** Letras de la marca que Wyrd sabe servir; ganan a la pareja de la dirección (línea «fonts:» de User overrides). */
+  font_override?: FontOverride | null;
+  /** Qué se sustituyó o no se encontró, para el mensaje final y DESIGN.md. */
+  font_notes?: { substitutions: { from: string; to: string }[]; unknown: string[] };
 }
 
 /**
@@ -132,6 +145,15 @@ export interface DesignHints {
    * mismo prompt de siempre más una restricción dura sobre ese único valor.
    */
   pinnedPrimaryHsl?: string;
+  /**
+   * 6D-1: el material del cliente ya leído (AttachmentReader). Con él, el brief arma la ficha de marca y ésta manda sobre el
+   * catálogo. Sin él, el brief es EXACTAMENTE el de siempre.
+   */
+  materialNote?: string;
+  /** Archivos que se leyeron truncados (el mensaje final dice cuáles). */
+  materialTruncated?: string[];
+  /** Los archivos del proyecto que son material (para retomar una espera guardada y pasarlos a la construcción). */
+  material?: { assetIds: string[] };
 }
 
 /**
@@ -396,12 +418,31 @@ export class DesignBriefService {
         const v = d.versions[CURRENT_VERSION];
         return `- ${id}: ${v.axes.price} · ${v.axes.tone} · ${v.axes.visitor} · ${v.axes.density}. Fonts: 0 = ${v.fonts[0].heading.family} + ${v.fonts[0].body.family}; 1 = ${v.fonts[1].heading.family} + ${v.fonts[1].body.family}`;
       }).join('\n');
+    // 6D-1: con el material del cliente, la ficha de marca. Sin material, nada de esto entra al prompt.
+    const note = hints?.materialNote?.trim() ? hints.materialNote.trim().slice(0, 120_000) : '';
+    const materialLine = note
+      ? '\nThe user ATTACHED the client\'s own files (see CLIENT MATERIAL in the message). They are the source of truth for the brand: ' +
+        'colors, fonts, claim, tone, audience and the sections / form fields the client asks for. They win over any catalog default. ' +
+        'Fill "brand_sheet" ONLY with what the material literally states: never invent a hex code, a font or a claim.'
+      : '';
+    const brandSheetShape = note
+      ? '  "brand_sheet": {         // ONLY what the CLIENT MATERIAL states; empty arrays / null / "" for anything it does not say\n' +
+        '    "colors": [ { "hex": "#RRGGBB", "role": "primary" | "accent" | "background" | "text" | "other", "name": string | null } ],   // ONLY hex codes WRITTEN in the material\n' +
+        '    "fonts": [ { "name": string, "role": "heading" | "body", "weight": number | null } ],   // ONLY font names WRITTEN in the material (a paid font is fine: Wyrd substitutes it)\n' +
+        '    "claim": string,       // the brand claim / slogan exactly as written ("" if none)\n' +
+        '    "audience": string,    // who the client sells to, 1 short line ("" if not stated)\n' +
+        '    "sections": [string],  // sections / pages the client asks for\n' +
+        '    "form_fields": [string],   // fields the client wants in the contact / lead form\n' +
+        '    "logo_rules": string,  // rules for using the logo ("" if none)\n' +
+        '    "avoid": [string]      // what the client forbids (stock photos, certain claims, partner logos without permission…)\n' +
+        '  }\n'
+      : '';
 
     const system =
       'You are a brand and design director. Given a short product description, ' +
       'produce a concise, opinionated design brief coherent with the product\'s ' +
       'domain. Respond with ONLY a raw JSON object (no markdown, no code fences, ' +
-      `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${positioningLine}${fixedLine}${axesLine}\n` +
+      `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${positioningLine}${fixedLine}${axesLine}${materialLine}\n` +
       '{\n' +
       '  "brand_name": string | null,   // the business name ONLY if the description writes it; otherwise null (never invent a name)\n' +
       '  "tagline": string,\n' +
@@ -431,7 +472,7 @@ export class DesignBriefService {
       '    "email": string | null,\n' +
       '    "hours": [ { "days": string, "open": string, "close": string } ] | null,   // only if the description gives hours\n' +
       '    "social": { "instagram": string | null, "facebook": string | null, "tiktok": string | null }\n' +
-      '  }\n' +
+      (note ? '  },\n' : '  }\n') + brandSheetShape +
       '}\n' +
       'The hsl values must be raw HSL channels WITHOUT the hsl() wrapper (e.g. ' +
       '"210 40% 96%"), so they can be dropped straight into CSS variables. ' +
@@ -439,8 +480,8 @@ export class DesignBriefService {
       'marketing copy you may write, but specific to THIS business: no generic ' +
       'phrases ("take your business to the next level", "quality and service").';
 
-    const userContent = `PRODUCT DESCRIPTION:\n${prompt}`;
-    let note = '';
+    const userContent = `PRODUCT DESCRIPTION:\n${prompt}` + (note ? `\n\nCLIENT MATERIAL (text read from the client's own files):\n${note}` : '');
+    let retryNote = '';
     let firstReason: string | undefined;
     for (let round = 1; round <= 2; round++) {
       const call = await callWithRetry({
@@ -451,9 +492,9 @@ export class DesignBriefService {
         timeoutMs: 120_000,
         doCall: (attemptSignal) => platformService.callForgeChat({
           model: 'claude-sonnet-4-6',
-          max_tokens: 1600,
+          max_tokens: materialLine ? 3200 : 1600,
           system,
-          messages: [{ role: 'user', content: userContent + note }],
+          messages: [{ role: 'user', content: userContent + retryNote }],
         }, attemptSignal, takeChaosHeader()),
       });
       if ('finalError' in call) {
@@ -464,11 +505,55 @@ export class DesignBriefService {
       if (read.brief) return { brief: read.brief, recoveredFrom: firstReason };
       firstReason ??= read.reason;
       console.warn(`[DesignBriefService] brief ilegible (${read.reason})${round === 1 ? ' → un reintento' : ': se detiene'}`);
-      note =
+      retryNote =
         `\n\nYOUR PREVIOUS RESPONSE COULD NOT BE USED (${read.reason}). Respond ONLY with the raw JSON ` +
         'object of the exact shape described: no prose, no code fences, no trailing commas, every string closed.';
     }
     return { brief: null, failure: { kind: 'unreadable', reason: firstReason ?? 'brief ilegible' } };
+  }
+
+  /**
+   * La ficha de marca sobre el brief (6D-1). Lo que la IA puso y no está en el material se quita (normalizeBrandSheet). Los
+   * colores de la marca fijan el principal y el acento — salvo que el usuario ya haya tecleado/elegido los suyos en el asistente,
+   * que ganan —; el claim escrito en el material pasa a ser el lema; las letras que Wyrd sirve ganan a la pareja de la dirección.
+   */
+  private static withBrandSheet(brief: DesignBrief, rawSheet: unknown, hints: DesignHints | undefined, note: string): DesignBrief {
+    const sheet = normalizeBrandSheet(rawSheet, note);
+    // Aunque no salga ficha, un archivo truncado se avisa (la lectura quedó incompleta).
+    this.brandNotices = { substituted: [], unknownFonts: [], truncated: hints?.materialTruncated ?? [] };
+    if (!sheet) {
+      console.log('[Marca] el material no dejó una ficha de marca válida: el brief sigue como siempre');
+      return brief;
+    }
+    if (sheet.dropped.length > 0) console.warn('[Marca] la ficha traía datos que NO están en el material y se quitaron:', sheet.dropped.join(' | '));
+    const userPinned = Boolean(hints?.pinnedPalette || hints?.pinnedPrimaryHsl || hints?.pinnedAccentHsl);
+    const colored = !userPinned && sheet.colors.length > 0 ? applyBrandColors(brief.palette, sheet) : null;
+    const fonts = resolveBrandFonts(sheet.fonts);
+    this.brandNotices = {
+      substituted: fonts.substitutions, unknownFonts: fonts.unknown, truncated: hints?.materialTruncated ?? [],
+    };
+    console.log(`[Marca] ficha: ${sheet.colors.length} color(es) con HEX${colored ? ` (principal ${colored.applied.primary ?? '-'}, acento ${colored.applied.accent ?? '-'})` : userPinned ? ' (el usuario ya eligió los suyos: ganan)' : ''}` +
+      ` · letras ${fonts.override ? Object.values(fonts.override).map((f) => `${f.family} ${f.weight}`).join(' + ') : 'las de la dirección'}` +
+      `${fonts.substitutions.length ? ` · sustituidas: ${fonts.substitutions.map((s) => `${s.from}→${s.to}`).join(', ')}` : ''}` +
+      `${sheet.claim ? ` · claim: «${sheet.claim}»` : ''}`);
+    return {
+      ...brief,
+      ...(colored ? { palette: colored.palette, colors_from_description: true } : {}),
+      tagline: sheet.claim || brief.tagline,
+      brand_sheet: sheet,
+      font_override: fonts.override,
+      font_notes: { substitutions: fonts.substitutions, unknown: fonts.unknown },
+    };
+  }
+
+  /** Avisos de la ficha para el mensaje final de la primera generación (se leen una vez). */
+  private static brandNotices: { substituted: { from: string; to: string }[]; unknownFonts: string[]; truncated: string[] } =
+    { substituted: [], unknownFonts: [], truncated: [] };
+
+  static takeBrandNotices() {
+    const n = this.brandNotices;
+    this.brandNotices = { substituted: [], unknownFonts: [], truncated: [] };
+    return n;
   }
 
   /** Lee y valida la respuesta del brief: el brief listo, o el motivo por el que no sirve. */
@@ -486,7 +571,11 @@ export class DesignBriefService {
       let brief = this.validate(parsed);
       if (!brief) return { brief: null, reason: 'el JSON no tiene la forma del brief' };
       brief = applyPaletteHints(brief, hints);
-      const facts = factsStatedIn(prompt, brief.facts_raw);
+      // 6D-1: con material del cliente, la ficha de marca (validada contra su texto) manda sobre el catálogo, y los datos del
+      // negocio que el material escribe (teléfono, correo…) cuentan como "escritos" para el candado.
+      const material = hints?.materialNote?.trim() ?? '';
+      if (material) brief = this.withBrandSheet(brief, (parsed as { brand_sheet?: unknown }).brand_sheet, hints, material);
+      const facts = factsStatedIn(material ? `${prompt}\n${material}` : prompt, brief.facts_raw);
       const dropped = droppedFacts(brief.facts_raw, facts);
       if (dropped.length > 0) console.warn(`[Datos] el candado quitó (no estaban en el pedido): ${dropped.join(', ')}`);
       const name = brandNameFor({ prompt, aiName: brief.brand_name, projectName: hints?.projectName });
@@ -549,16 +638,19 @@ export class DesignBriefService {
       `- **Body:** ${brief.fonts.body}`,
       ...(brief.art_direction
         ? [`- **Labels (mono):** ${directionFontHrefs(this.fontPairOf(brief)).monoFamily}`,
-          `- Fixed pair of the art direction: never add another font.`]
+          brief.font_override
+            ? `- The brand's own fonts (line "fonts:" in User overrides) replace the art direction's pair: never add another font.`
+            : `- Fixed pair of the art direction: never add another font.`]
         : []),
       ``,
       ...(brief.color_notes && brief.color_notes.length > 0
         ? [`## Color notes`, ``, ...brief.color_notes.map((n) => `- ${n}`), ``]
         : []),
+      ...(brief.brand_sheet ? [brandSheetMarkdown(brief.brand_sheet, brief.font_notes)] : []),
       ...(brief.art_direction
         ? [`## User overrides`, ``,
           `Changes the user explicitly asked for. They win over the art direction; never "correct" them back.`, ``,
-          `- (none yet)`, ``]
+          brief.font_override ? fontOverrideLine(brief.font_override) : `- (none yet)`, ``]
         : []),
       `## Imagery`,
       ``,
@@ -658,10 +750,15 @@ export class DesignBriefService {
     return currentDirection(brief.design_direction).spec.fonts[brief.font_pair === 1 ? 1 : 0];
   }
 
+  /** La pareja de la dirección con las letras de la marca encima (6D-1); sin override, la de la dirección tal cual. */
+  static effectivePair(brief: DesignBrief) {
+    return applyFontOverride(this.fontPairOf(brief), brief.font_override);
+  }
+
   /** Build a Google Fonts stylesheet URL for the heading + body families. */
   static buildFontHref(brief: DesignBrief): string {
     // Direcciones v1: sólo los pesos de la pareja fija (≤3), con su ancho si lo trae.
-    if (brief.art_direction) return directionFontHrefs(this.fontPairOf(brief)).main;
+    if (brief.art_direction) return directionFontHrefs(this.effectivePair(brief)).main;
     const fam = (name: string) =>
       `family=${encodeURIComponent(name.trim()).replace(/%20/g, '+')}:wght@400;500;600;700`;
     const families = [brief.fonts.heading, brief.fonts.body]
@@ -684,7 +781,7 @@ export class DesignBriefService {
       `    <link rel="stylesheet" ${marker} href="${href}" />\n` +
       // Mono de etiquetas: un peso y sólo sus caracteres (`text=`), pesa casi nada.
       (brief.art_direction
-        ? `    <link rel="stylesheet" ${marker} href="${directionFontHrefs(this.fontPairOf(brief)).mono}" />\n`
+        ? `    <link rel="stylesheet" ${marker} href="${directionFontHrefs(this.effectivePair(brief)).mono}" />\n`
         : '');
 
     // Remove any prior brief-fonts links so re-running stays idempotent.
@@ -966,7 +1063,8 @@ export class DesignBriefService {
     if (pool.length < allPool.length) {
       console.log(`[Fotos] ${allPool.length - pool.length} de ${allPool.length} fotos generales no encajan con el estilo ${option.id}: fuera`);
     }
-    const pair = currentDirection(option.id).spec.fonts[option.fontPair === 1 ? 1 : 0];
+    // 6D-1: las letras de la marca (si Wyrd las sirve) van sobre la pareja de la dirección elegida.
+    const pair = applyFontOverride(currentDirection(option.id).spec.fonts[option.fontPair === 1 ? 1 : 0], source.font_override);
     const colorNotes = [...option.colorNotes];
     if (option.darkNote) {
       colorNotes.unshift('The user\'s brand colors sit on this direction\'s dark neutrals (their light background was replaced on purpose).');
@@ -1086,9 +1184,9 @@ export type BriefResult =
 
 /** El brief no salió: la primera generación se detiene con "Empezar de nuevo". */
 export class BriefFailedError extends Error {
-  readonly kind: 'api' | 'unreadable';
+  readonly kind: 'api' | 'unreadable' | 'material';
   readonly reason: string;
-  constructor(failure: { kind: 'api' | 'unreadable'; reason: string }) {
+  constructor(failure: { kind: 'api' | 'unreadable' | 'material'; reason: string }) {
     super(`brief ${failure.kind}: ${failure.reason}`);
     this.name = 'BriefFailedError';
     this.kind = failure.kind;

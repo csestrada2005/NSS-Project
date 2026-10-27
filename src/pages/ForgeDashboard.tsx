@@ -170,9 +170,9 @@ const ForgeDashboard = () => {
         {showNewProjectModal && (
           <NewProjectModal
             onClose={() => setShowNewProjectModal(false)}
-            onCreated={(projectId, _, initialPrompt, designHints) => {
+            onCreated={(projectId, _, initialPrompt, designHints, material) => {
               setShowNewProjectModal(false);
-              navigate(`/studio/${projectId}`, { state: { initialPrompt, designHints } });
+              navigate(`/studio/${projectId}`, { state: { initialPrompt, designHints, ...(material && material.length > 0 ? { material } : {}) } });
             }}
           />
         )}

@@ -1,7 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { X, Paperclip } from 'lucide-react';
+import { toast } from 'sonner';
 import { SupabaseService } from '@/services/SupabaseService';
+import { platformService, type ProjectAsset } from '@/services/PlatformService';
+import { readAsBase64, formatBytes } from '@/components/studio/AssetsPanel';
+import { MATERIAL_ACCEPT, addMaterial, type MaterialRejection } from '@/utils/materialFiles.js';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { suggestPalettes, type SuggestedPalette } from '@/utils/colorPaletteSuggest.js';
@@ -15,7 +19,8 @@ import type { ForgeKey } from '@/i18n/forge/en';
 
 interface NewProjectModalProps {
   onClose: () => void;
-  onCreated: (projectId: string, projectName: string, initialPrompt: string, designHints?: DesignHints) => void;
+  /** `material`: los archivos de la marca que el usuario adjuntó, ya subidos al proyecto (6D-1). */
+  onCreated: (projectId: string, projectName: string, initialPrompt: string, designHints?: DesignHints, material?: ProjectAsset[]) => void;
 }
 
 // 2b (2026-10-14): sin "vibe" (prometía estilos que no existen y repetía la
@@ -49,6 +54,17 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   const [error, setError] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const { t } = useForgeLang();
+
+  // Paso 2 — material de la marca (6D-1): PDF e imágenes. Se suben al crear el proyecto (los archivos viven en el proyecto).
+  const [material, setMaterial] = useState<File[]>([]);
+  const [rejected, setRejected] = useState<{ name: string; reason: MaterialRejection }[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const pickMaterial = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const r = addMaterial(material, [...list]);
+    setMaterial(r.accepted);
+    setRejected(r.rejected);
+  };
 
   // Paso 3 — posicionamiento + color
   const [price, setPrice] = useState<(typeof PRICES)[number] | null>(null);
@@ -123,6 +139,19 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
 
       if (insertError || !data) throw insertError ?? new Error(t('newProject.createFailed'));
 
+      // Material de la marca: se sube ya con el proyecto creado (subir no gasta créditos; leerlo, sí, junto con la generación).
+      // Un archivo que no sube no frena el proyecto: se avisa y sigue sin él.
+      const uploaded: ProjectAsset[] = [];
+      if (material.length > 0) {
+        setUploading(true);
+        const failed: string[] = [];
+        const results = await Promise.allSettled(material.map(async (file) =>
+          platformService.uploadAsset(data.id, { name: file.name, type: file.type, data: await readAsBase64(file) })));
+        results.forEach((r, i) => { if (r.status === 'fulfilled') uploaded.push(r.value); else failed.push(material[i].name); });
+        setUploading(false);
+        if (failed.length > 0) toast.error(t('newProject.files.uploadFailed', { names: failed.join(', ') }));
+      }
+
       const fallback = suggestedPalettes[0];
       const designHints: DesignHints = {
         ...(price || visitor || hasMaterial !== null
@@ -133,9 +162,11 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
             } }
           : {}),
         ...(fallback ? { fallbackPalette: toPinnedPalette(fallback.colors) } : {}),
+        // Para retomar una espera guardada o un "Empezar de nuevo": se sabe qué archivos son el material.
+        ...(uploaded.length > 0 ? { material: { assetIds: uploaded.map((a) => a.id) } } : {}),
       };
 
-      onCreated(data.id, projectName.trim(), initialPrompt.trim(), designHints);
+      onCreated(data.id, projectName.trim(), initialPrompt.trim(), designHints, uploaded);
     } catch (e: any) {
       setError(e?.message ?? t('newProject.createFailed'));
       setIsCreating(false);
@@ -210,6 +241,51 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
                 className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
+
+            <div className="flex flex-col gap-2" data-testid="material-section">
+              <span className="text-sm font-medium text-foreground">
+                {t('newProject.files.title')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
+              </span>
+              <p className="text-xs text-muted-foreground">{t('newProject.files.hint')}</p>
+              <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent">
+                <Paperclip size={14} aria-hidden="true" />
+                {t('newProject.files.add')}
+                <input
+                  type="file"
+                  multiple
+                  accept={MATERIAL_ACCEPT}
+                  className="sr-only"
+                  data-testid="material-input"
+                  onChange={(e) => { pickMaterial(e.target.files); e.target.value = ''; }}
+                />
+              </label>
+              {material.length > 0 && (
+                <ul className="flex flex-col gap-1">
+                  {material.map((f) => (
+                    <li key={`${f.name}:${f.size}`} className="flex items-center justify-between gap-2 rounded-md border border-border bg-background/60 px-2 py-1 text-xs text-foreground">
+                      <span className="truncate">{f.name} <span className="text-muted-foreground">· {formatBytes(f.size)}</span></span>
+                      <button
+                        type="button"
+                        onClick={() => setMaterial(material.filter((x) => x !== f))}
+                        className="p-0.5 text-muted-foreground hover:text-foreground"
+                        aria-label={t('newProject.files.remove', { name: f.name })}
+                      >
+                        <X size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {rejected.length > 0 && (
+                <ul className="flex flex-col gap-0.5" role="alert">
+                  {rejected.map((r) => (
+                    <li key={`${r.name}:${r.reason}`} className="text-xs text-destructive">
+                      {t(`newProject.files.rejected.${r.reason}` as ForgeKey, { name: r.name })}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <div className="flex justify-between">
               <Button variant="ghost" onClick={() => setStep(1)}>
                 ← {t('common.back')}
@@ -276,7 +352,7 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
               </Button>
               <Button onClick={handleSubmit} disabled={isCreating} className="nebu-cta">
                 {isCreating && <LoadingSquares size={14} className="mr-1" />}
-                {t('newProject.start')} →
+                {uploading ? t('newProject.files.uploading') : <>{t('newProject.start')} →</>}
               </Button>
             </div>
           </>

@@ -18,6 +18,7 @@ import {
 import { objectPlanInstruction } from './objectPlan.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts } from './productFacts.js';
+import { parseFontOverride } from './brandSheet.js';
 
 export const THEME_START = '/* design-direction:theme:start */';
 /** Los colores con nombre corto de shadcn (bg-primary, border-border…), conectados en el @theme. */
@@ -408,7 +409,8 @@ export function buildThemeFile(designMd) {
  *   ## User overrides
  *   - radius: 12px
  *   - shadows: off
- * Ganan a la dirección. Hoy: esquinas y sombras (los colores van en la tabla).
+ * Ganan a la dirección. Hoy: esquinas, sombras y letras de la marca (los colores van en la tabla).
+ *   - fonts: Montserrat 900 / Nunito Sans 400   (ficha de marca del cliente, 6D-1; «-» = la de la dirección)
  */
 export function parseUserOverrides(designMd) {
   const section = /## User overrides\s*\n([\s\S]*?)(\n## |\s*$)/.exec(String(designMd ?? ''))?.[1] ?? '';
@@ -417,8 +419,27 @@ export function parseUserOverrides(designMd) {
   if (radius) out.radius = radius;
   const shadows = /^\s*-\s*shadows:\s*(on|off)\s*$/im.exec(section)?.[1];
   if (shadows) out.shadows = shadows.toLowerCase() === 'on';
+  const fonts = parseFontOverride(section);
+  if (fonts) out.fonts = fonts;
   return out;
 }
+
+/**
+ * La pareja de letras de la dirección con las de la marca encima (6D-1). Titular: un solo peso (el de la marca); texto: 400 y 600
+ * (negritas reales), nunca más de 3 pesos entre las dos familias. Sin ancho especial: las de la marca no lo traen.
+ * @param {{ heading: object, body: object, mono?: object }} pair
+ * @param {{ heading?: { family: string, weight: number }, body?: { family: string, weight: number } } | null | undefined} override
+ */
+export function applyFontOverride(pair, override) {
+  if (!override || (!override.heading && !override.body)) return pair;
+  const heading = override.heading ? { family: override.heading.family, weights: [override.heading.weight] } : pair.heading;
+  const body = override.body
+    ? { family: override.body.family, weights: [...new Set([override.body.weight, 600])].sort((a, b) => a - b).slice(0, 2) }
+    : pair.body;
+  return { ...pair, heading, body };
+}
+
+
 
 /** Aplica los cambios del usuario a una copia del spec de la dirección. */
 function applyUserOverrides(direction, overrides) {
@@ -429,7 +450,9 @@ function applyUserOverrides(direction, overrides) {
   }
   if (overrides.shadows === false) theme.shadows = false;
   if (overrides.shadows === true && !theme.shadows) theme.shadows = 'soft';
-  direction.spec = { ...direction.spec, theme };
+  // Letras de la marca: reemplazan la pareja en TODAS las posiciones (el índice sale de DESIGN.md y puede no coincidir).
+  const fonts = overrides.fonts ? direction.spec.fonts.map((pair) => applyFontOverride(pair, overrides.fonts)) : direction.spec.fonts;
+  direction.spec = { ...direction.spec, theme, fonts };
   return direction;
 }
 

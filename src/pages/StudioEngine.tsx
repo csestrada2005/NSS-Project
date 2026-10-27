@@ -52,6 +52,7 @@ import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
 import { ChatPersistenceService } from '../services/ChatPersistenceService';
 import { DesignBriefService, BriefFailedError, type DesignHints, type DirectionProposal, type DirectionOption } from '../services/DesignBriefService';
+import { readAttachments } from '../services/AttachmentReader';
 import { DirectionPicker } from '../components/studio/DirectionPicker';
 import { ClientPhotosPanel } from '../components/studio/ClientPhotosPanel';
 import { readUntaggedPhotos } from '../services/PhotoReader';
@@ -233,6 +234,8 @@ export function StudioEngine() {
   // Onboarding tone/color hints (bucket 5, ítem 2, mockup D) — sólo presentes
   // cuando el proyecto se creó desde el wizard de 3 pasos con initialPrompt.
   const designHints = (location.state as any)?.designHints as DesignHints | undefined;
+  // 6D-1: el material de la marca (PDF, imágenes) que el usuario adjuntó al crear el proyecto, ya subido.
+  const navMaterial = (location.state as any)?.material as ProjectAsset[] | undefined;
   const hasProcessedInitialPrompt = useRef(false);
   // 2b (2026-10-14): elección de la dirección de arte antes de generar.
   const [directionChoice, setDirectionChoice] = useState<
@@ -874,7 +877,7 @@ export function StudioEngine() {
       );
 
       try {
-        await runFirstGeneration({ prompt: promptToRun, hints: hintsToUse, resumed, mode: 'auto' });
+        await runFirstGeneration({ prompt: promptToRun, hints: hintsToUse, resumed, mode: 'auto', material: initialPrompt ? navMaterial : undefined });
       } finally {
         // CAMBIO 3 — la generación inicial ya arrancó y terminó (isGenerating y
         // awaitingFirstBuildCompile toman el relevo del overlay si corresponde);
@@ -890,23 +893,34 @@ export function StudioEngine() {
   // el brief ya está en los archivos, sólo construir; 'brief' = volver a
   // correr el brief con el mismo pedido. Todo fallo deja un mensaje en el chat.
   // -------------------------------------------------------------------------
+  /** 6D-1: los archivos de la marca del proyecto: los que llegaron por la navegación, o (retomar / «Empezar de nuevo») los de `hints.material`. */
+  const resolveMaterial = async (given: ProjectAsset[] | undefined, hints: DesignHints | undefined): Promise<ProjectAsset[]> => {
+    if (given && given.length > 0) return given;
+    const ids = hints?.material?.assetIds ?? [];
+    if (ids.length === 0 || !projectId) return [];
+    const all = await platformService.listAssets(projectId).catch(() => [] as ProjectAsset[]);
+    return all.filter((a) => ids.includes(a.id));
+  };
+
   const runFirstGeneration = async (opts: {
     prompt: string;
     hints?: DesignHints;
     resumed?: PendingGeneration | null;
     mode: 'auto' | 'build' | 'brief';
     isRetry?: boolean;
+    material?: ProjectAsset[];
   }) => {
     const { prompt, hints, resumed } = opts;
     let stage: 'brief' | 'build' = 'build';
     let result: Awaited<ReturnType<typeof handleSendMessage>> | undefined;
     try {
+      const material = await resolveMaterial(opts.material, hints);
       if (firstGenerationBuildsDirectly(opts.mode, files.size, !!resumed)) {
         // CIRUGÍA B3 — `allowPlanGate: false`. Este camino corre bajo el
         // overlay "Generando tu proyecto…", que se pinta desde el montaje y
         // tapa la pantalla: los botones de aprobar/rechazar quedarían detrás
         // y el run esperaría una respuesta que nadie puede dar.
-        result = await handleSendMessage(prompt, undefined, undefined, undefined, undefined, false);
+        result = await handleSendMessage(prompt, undefined, undefined, undefined, undefined, false, material);
       } else {
         stage = 'brief';
         let loadedFiles: Map<string, string>;
@@ -922,13 +936,16 @@ export function StudioEngine() {
         // ANTES de la primera generación, para que todos los carriles lo vean.
         const briefFiles = await chooseDirectionAndBrief(
           prompt, loadedFiles, hints, resumed?.proposal as DirectionProposal | undefined,
-          resumed?.uploads,
+          resumed?.uploads, material,
         );
         // Otra pestaña ya eligió: ésta no genera ni cobra (recarga sola).
         if (!briefFiles) return;
         stage = 'build';
+        // El material ya quedó leído y guardado: se vuelve a pedir la lista para que traiga `has_reading` y la construcción
+        // REUSE la lectura (no se lee ni se cobra dos veces).
+        const buildMaterial = material.length > 0 ? await resolveMaterial(undefined, { material: { assetIds: material.map((a) => a.id) } }) : [];
         // Sin gate, igual que la rama de arriba y por el mismo motivo.
-        result = await handleSendMessage(prompt, undefined, undefined, undefined, briefFiles, false);
+        result = await handleSendMessage(prompt, undefined, undefined, undefined, briefFiles, false, buildMaterial);
         // Unsplash (2026-10-08): "download" sólo por las fotos que el sitio
         // usa; el servidor lo comprueba en los archivos guardados.
         const pool = DesignBriefService.takeImagePool();
@@ -943,7 +960,11 @@ export function StudioEngine() {
         const reason = e instanceof BriefFailedError ? `${e.kind}_${e.reason}` : 'UNEXPECTED';
         void AIOrchestrator.logStandaloneFailure(projectId, prompt, briefFailedTelemetry(reason, 'stopped'), 'BRIEF_FAILED');
       }
-      reportFirstGenerationFailure({ error: e instanceof BriefFailedError ? 'BRIEF_FAILED' : 'UNEXPECTED' }, stage, prompt, hints);
+      const materialFailed = e instanceof BriefFailedError && e.kind === 'material';
+      reportFirstGenerationFailure({
+        error: materialFailed ? 'MATERIAL_FAILED' : e instanceof BriefFailedError ? 'BRIEF_FAILED' : 'UNEXPECTED',
+        ...(materialFailed ? { errorReason: (e as BriefFailedError).reason } : {}),
+      }, stage, prompt, hints);
       return;
     }
 
@@ -970,7 +991,14 @@ export function StudioEngine() {
     const proposedMark = ddlProposedMark(result.modifiedFiles);
     // El aviso del pedido (secciones omitidas, productos / historia de ejemplo) también aquí.
     // Un tema por viñeta (2026-10-21): cada aviso del pedido viene en su propia línea.
-    const noticeLines = (result.notice ?? '').split('\n').map(s => s.trim()).filter(Boolean);
+    // Avisos de la ficha de marca (6D-1): letra de paga sustituida, letra sin equivalente, archivo leído a medias.
+    const brand = DesignBriefService.takeBrandNotices();
+    const brandLines = [
+      ...brand.substituted.map((s) => t('brand.fontSubstituted', { from: s.from, to: s.to })),
+      brand.unknownFonts.length > 0 ? t('brand.fontUnknown', { names: brand.unknownFonts.join(', ') }) : '',
+      brand.truncated.length > 0 ? t('brand.truncated', { names: brand.truncated.join(', ') }) : '',
+    ].filter(Boolean);
+    const noticeLines = [...(result.notice ?? '').split('\n').map(s => s.trim()).filter(Boolean), ...brandLines];
     const body = summary ?? (proposedMark ? 'Proyecto generado.' : null);
     if (body) {
       // Una sola tarjeta (2026-10-18, Samuel): lo hecho → los datos pendientes →
@@ -1001,8 +1029,8 @@ export function StudioEngine() {
     prompt: string,
     hints?: DesignHints,
   ) => {
-    const { messageKey, errorType, retry } = firstGenerationFailure(err, stage);
-    const content = t(messageKey as Parameters<typeof t>[0]);
+    const { messageKey, messageParams, errorType, retry } = firstGenerationFailure(err, stage);
+    const content = t(messageKey as Parameters<typeof t>[0], messageParams);
     const message: Message = { role: 'assistant', content, errorType, retry };
     console.warn(`[StudioEngine] primera generación sin terminar (${stage}: ${err.error ?? 'sin motivo'}) → mensaje en el chat`);
     setChatHistory(prev => [...prev, message]);
@@ -1611,6 +1639,7 @@ export function StudioEngine() {
     hints: DesignHints | undefined,
     existing?: DirectionProposal,
     existingUploads?: ClientUpload[],
+    material: ProjectAsset[] = [],
   ): Promise<Map<string, string> | null> => {
     try {
       photosPromptRef.current = prompt;
@@ -1618,7 +1647,17 @@ export function StudioEngine() {
       setClientUploads(existingUploads ?? []);
       // Se muestra a todos salvo a quien dijo "No" a material propio.
       setShowPhotos(hints?.positioning?.hasMaterial !== false);
-      const proposal = existing ?? (await DesignBriefService.propose(prompt, { ...hints, projectName: currentProjectName || undefined }));
+      // 6D-1: el material de la marca se lee UNA vez ANTES de proponer el diseño, para que la ficha de marca (colores, letras,
+      // lema) mande sobre el catálogo. Si un archivo no se puede leer, la generación se detiene y dice cuál (sin su contenido la
+      // IA inventaría). La lectura se guarda: la construcción de después la reusa sin cobrar otra vez.
+      let proposeHints = hints;
+      if (!existing && material.length > 0) {
+        const read = await readAttachments(material, prompt, undefined, projectId ?? undefined);
+        if (!read.ok) throw new BriefFailedError({ kind: 'material', reason: read.failed });
+        console.log(`[Marca] material leído: ${material.length} archivo(s) · truncados: ${read.truncated.length}`);
+        proposeHints = { ...hints, materialNote: read.note, materialTruncated: read.truncated };
+      }
+      const proposal = existing ?? (await DesignBriefService.propose(prompt, { ...proposeHints, projectName: currentProjectName || undefined }));
       if (proposal.briefRecoveredFrom) {
         AIOrchestrator.addNextIntentMark(briefFailedTelemetry(proposal.briefRecoveredFrom, 'recovered'));
       }
