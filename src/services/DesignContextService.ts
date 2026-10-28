@@ -145,6 +145,9 @@ export class DesignContextService {
     projectId?: string
   ): Promise<string> {
     const briefBlock = this.buildBriefBlock(files);
+    // R1 (2026-10-28, D2-A): con DESIGN.md la ficha del proyecto es la ÚNICA fuente de diseño. El consejo de UI/UX Pro Max
+    // (otra paleta, otra pareja de letras con su @import) chocaba con ella: a Priority le llegó «Minimal Swiss» = Inter.
+    if (briefBlock) return briefBlock;
     // Texto con el que se busca la ficha (bucket 6, 2026-09-30): el DESIGN.md
     // del proyecto si existe; si no (primera generación), el pedido, que ahí
     // sí describe el negocio. Antes era siempre la frase del pedido.
