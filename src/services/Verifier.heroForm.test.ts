@@ -36,3 +36,18 @@ describe('repairDirection · forma de portada', () => {
     expect(report?.heroMismatch).toEqual({ expected: 'color_block', detected: 'full_bleed' });
   });
 });
+
+// 4b-2b: si la reparación de una sección no queda, se queda la forma construida; no se repite ni se bloquea nada.
+describe('repairDirection · forma de sección', () => {
+  it('la marca no coincide y la reparación no queda: los archivos no cambian y el reporte no cuenta la forma como pendiente', async () => {
+    const S = 'src/components/sections/Steps.tsx';
+    const files = new Map([
+      ['DESIGN.md', '# x\n- **Art direction:** editorial-serif@2\n'],
+      [S, '/* form: table */\nexport default function S(){ return (<section>x</section>); }'],
+    ]);
+    const { files: out, report } = await Verifier.repairDirection(files, new Map(files), [S], undefined, '', '', { [S]: 'steps_inline' });
+    expect(out.get(S)).toBe(files.get(S));
+    expect(report?.found['section-form']).toBe(1);
+    expect(report?.remaining['section-form']).toBeUndefined();
+  });
+});

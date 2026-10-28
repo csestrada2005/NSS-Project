@@ -87,3 +87,77 @@ export function rhythmRepairNote(runs) {
     `). Keep every step, path and description; ONLY change the "form" of some of those steps so that no more than ${MAX_RUN} consecutive sections share a form. ` +
     'Pick another form from the SECTION FORMS block whose condition the content still meets, or "free".';
 }
+
+// ---------------------------------------------------------------------------
+// 4b-2b — lo que el constructor dejó escrito: la marca de cada archivo, el orden en cada página y la tabla de DESIGN.md.
+// ---------------------------------------------------------------------------
+
+/** La marca `/* form: <id> *\/` o `/* form: free — qué es *\/` que el constructor deja al inicio del archivo. */
+export function parseFormMarker(src) {
+  const head = String(src ?? '').slice(0, 600);
+  const m = /\/\*\s*form:\s*([A-Za-z_]+)(?:\s*[—–-]+\s*([^*]*?))?\s*\*\//.exec(head);
+  if (!m) return null;
+  const id = m[1].toLowerCase();
+  if (id === FREE_FORM) return { form: FREE_FORM, text: (m[2] ?? '').trim() };
+  return { form: id, text: '', valid: !!SECTION_FORMS[id] };
+}
+
+/** Las secciones de una página, en el orden en que aparecen en su JSX: [{ name, path }]. */
+export function pageSectionOrder(pageSrc, files) {
+  const src = String(pageSrc ?? '');
+  const byName = new Map();
+  for (const m of src.matchAll(/import\s+(\w+)\s+from\s+['"]([^'"]+)['"]/g)) {
+    const spec = m[2];
+    const tail = spec.replace(/^(@\/|\.{1,2}\/)+/, '').replace(/^src\//, '');
+    const path = ['tsx', 'jsx'].map((e) => `src/${tail}.${e}`).find((p) => isSectionPath(p) && files.has(p));
+    if (path) byName.set(m[1], path);
+  }
+  const out = [];
+  for (const m of src.matchAll(/<([A-Z]\w*)\b/g)) {
+    if (byName.has(m[1])) out.push({ name: m[1], path: byName.get(m[1]) });
+  }
+  return out;
+}
+
+/** Rachas de más de MAX_RUN secciones seguidas con la misma forma CONSTRUIDA (según las marcas), por página. */
+export function builtRhythm(files) {
+  const found = [];
+  for (const [page, src] of files) {
+    if (!/^src\/pages\/[^/]+\.(tsx|jsx)$/.test(page)) continue;
+    let run = [];
+    const flush = () => { if (run.length > MAX_RUN) found.push({ page, form: run[0].form, paths: run.map((r) => r.path) }); run = []; };
+    for (const s of pageSectionOrder(src, files)) {
+      const mk = parseFormMarker(files.get(s.path));
+      const form = mk && mk.valid !== false && mk.form !== FREE_FORM ? mk.form : null;
+      if (form && run.length && run[0].form === form) run.push({ path: s.path, form });
+      else { flush(); run = form ? [{ path: s.path, form }] : []; }
+    }
+    flush();
+  }
+  return found;
+}
+
+/** Filas de la tabla: cada archivo de sección con su forma planeada y la construida (marca). */
+export function sectionFormRows(files, planned = {}) {
+  const paths = new Set(Object.keys(planned));
+  for (const p of files.keys()) if (isSectionPath(p) && parseFormMarker(files.get(p))) paths.add(p);
+  return [...paths].filter((p) => files.has(p)).sort().map((path) => {
+    const mk = parseFormMarker(files.get(path));
+    return { path, planned: planned[path] ?? null, built: mk ? mk.form : null, free: mk?.form === FREE_FORM ? mk.text : '' };
+  });
+}
+
+/** DESIGN.md con el bloque «## Section forms» (se reemplaza si ya estaba). '' filas → DESIGN.md igual. */
+export function withSectionFormsTable(designMd, rows) {
+  const md = String(designMd ?? '');
+  const clean = md.replace(/\n## Section forms[\s\S]*?(?=\n## |\s*$)/, '').replace(/\s+$/, '');
+  if (!rows.length) return clean === md.replace(/\s+$/, '') ? md : `${clean}\n`;
+  const cell = (v) => v ?? '—';
+  const lines = [
+    '', '## Section forms', '',
+    'The form each section was planned and built in (from the box in the art direction). When changing a section, keep its form unless the content changed; keep the rhythm (no more than 2 in a row).', '',
+    '| Section file | Planned | Built |', '| --- | --- | --- |',
+    ...rows.map((r) => `| ${r.path.replace('src/components/sections/', '')} | ${cell(r.planned)} | ${r.built === 'free' ? `free — ${r.free || 'unnamed'}` : cell(r.built)} |`),
+  ];
+  return `${clean}\n${lines.join('\n')}\n`;
+}

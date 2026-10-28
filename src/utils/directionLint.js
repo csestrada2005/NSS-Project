@@ -15,6 +15,7 @@ import { parseArtDirection, isDarkDesign } from './directionTheme.js';
 import { mapPaletteClasses } from './paletteMap.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseHeroForm, detectHeroForm } from './heroForms.js';
+import { parseFormMarker } from './sectionForms.js';
 import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
 import { parseSiteData, SITE_JSON, BLOCK_FIELDS } from './siteData.js';
 import { unstatedClaims, visibleTexts, contentSections, OMITTED_KINDS, DRAFT_CATALOG_MAX, catalogItemCount, truncateCatalog, catalogNames } from './siteContent.js';
@@ -298,7 +299,7 @@ const isHeaderFile = (path) => /(^|\/)Header\.(tsx|jsx)$/.test(path);
 
 /**
  * @param {Map<string,string>} files
- * @param {{ onlyPaths?: string[] }} [opts] sólo lo que tocó este pedido
+ * @param {{ onlyPaths?: string[], plannedForms?: Record<string, string> }} [opts] sólo lo que tocó este pedido; formas de sección planeadas (4b-2b)
  * @returns {{ direction: string|null, violations: {rule:string,path:string,line:number,text:string,fix?:'auto',warn?:boolean}[] }}
  */
 export function lintFiles(files, opts = {}) {
@@ -322,6 +323,18 @@ export function lintFiles(files, opts = {}) {
         console.warn(`[Portada] desajuste en ${path} · esperada ${expectedHero} · detectada ${detected}`);
         add('hero-form', path, src, 0, `expected ${expectedHero} · detected ${detected}`, { expected: expectedHero, detected });
       }
+    }
+  }
+  // 6D-4b-2b: la forma con que el constructor MARCÓ cada sección coincide con la planeada. La marca es texto, no una heurística: sin marca solo se anota.
+  for (const [path, planned] of Object.entries(opts.plannedForms ?? {})) {
+    if (planned === 'free' || (only && !only.has(path))) continue;
+    const src = files.get(path);
+    if (typeof src !== 'string') continue;
+    const mk = parseFormMarker(src);
+    if (!mk) { console.warn(`[Formas] sin marca en ${path} (planeada ${planned})`); continue; }
+    if (mk.valid === false || mk.form !== planned) {
+      console.warn(`[Formas] desajuste en ${path} · planeada ${planned} · construida ${mk.form}${mk.valid === false ? ' (no está en la caja)' : ''}`);
+      add('section-form', path, src, 0, `planned ${planned} · built ${mk.form}`, { expected: planned, detected: mk.form });
     }
   }
   // K3b: con site.json (proyectos desde K2) se revisan la línea de cada dato, los
@@ -940,6 +953,7 @@ export function lintRepairMessage(v) {
     'header-height': 'The site header must use h-[var(--header-h)] so the rest of the page can clear it.',
     'simulated-data': 'Illustrations and notices are STYLIZED: remove realistic data (card digits, exact amounts, names, levels, spot or order numbers, times — no digits at all); use a short generic line instead.',
     'photo-faded': 'Photos stay visible: remove the low opacity from this photo; the art direction already treats it (BrandPhoto). To darken behind text, put a semi-transparent brand-bg overlay over part of it instead.',
+    'section-form': 'This section was built in a different form than the one planned for it (SECTION FORM in the plan, "Section forms" in DESIGN.md): rebuild ONLY this section in the planned form, keeping its copy and data, and start the file with /* form: <planned form> */. The form must be an id of the SECTION FORMS box or "free".',
     'hero-form': 'The hero was built in a different form than the one chosen in DESIGN.md (Composition, "Hero form"): rebuild ONLY the hero in that exact form (see the rule in DESIGN.md); keep the copy, the photo and the action.',
     'hero-fit': 'The first screen must fit a 1366×768 laptop with its headline visible: size this visual against the viewport (max-h-[55svh] or h-[min(600px,55svh)]) instead of a fixed pixel height.',
     'illustration-feature': 'This ProductIllustration shows a feature the client did not state (or the product is not digital): remove it or tell the moment with typography / a Notice.',

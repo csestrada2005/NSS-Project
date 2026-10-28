@@ -22,7 +22,7 @@ import { planClientPanels } from '../utils/clientPanel.js';
 import { findFixLead } from '../utils/fixLead.js';
 import { emptyCatalogTables } from '../utils/emptyCatalog.js';
 import { siteLangOf, planRouteRenames, linkFixesForRenames } from '../utils/routeLocale.js';
-import { rhythmRuns, rhythmRepairNote } from '../utils/sectionForms.js';
+import { rhythmRuns, rhythmRepairNote, isSectionPath, sectionFormRows, withSectionFormsTable, builtRhythm } from '../utils/sectionForms.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
@@ -3625,9 +3625,22 @@ export class AIOrchestrator {
       formFiles = [...new Set((contract.formIssues ?? []).map((i) => i.path))];
 
       // Revisor por dirección (2c, 2026-10-15): una vez, al final de la construcción.
-      const lint = await Verifier.repairDirection(finalFiles, files, turnChanged, signal, designContext, blueprint);
+      // 4b-2b: las formas de sección planeadas viajan al revisor, que compara la marca de cada archivo.
+      const plannedForms = Object.fromEntries(steps.filter((s) => s.form && isSectionPath(s.file_path) && s.action !== 'delete').map((s) => [s.file_path, s.form as string]));
+      const lint = await Verifier.repairDirection(finalFiles, files, turnChanged, signal, designContext, blueprint, plannedForms);
       for (const [p, c] of lint.files) {
         if (finalFiles.get(p) !== c) { finalFiles.set(p, c); this.notifyFileUpdate(p, c); }
+      }
+      // 4b-2b: la tabla «Section forms» de DESIGN.md (planeada y construida), las formas libres y el ritmo de lo construido.
+      {
+        const md = finalFiles.get('DESIGN.md');
+        if (md && (parseArtDirection(md)?.version ?? 1) >= 2) {
+          const rows = sectionFormRows(finalFiles, plannedForms);
+          for (const r of rows) if (r.built === 'free') console.log(`[Formas] forma libre en ${r.path}: ${r.free || 'sin descripción'}`);
+          for (const r of builtRhythm(finalFiles)) console.warn(`[Formas] racha construida en ${r.page}: ${r.form}×${r.paths.length}`);
+          const next = withSectionFormsTable(md, rows);
+          if (next !== md) { finalFiles.set('DESIGN.md', next); this.notifyFileUpdate('DESIGN.md', next); }
+        }
       }
       if (lint.report) {
         contractMark += directionTelemetry(lint.report);

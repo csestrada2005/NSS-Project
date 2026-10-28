@@ -9,3 +9,8 @@ export function sectionFormsNote(prefs: string[] | undefined): string[];
 export function sectionFormLine(form: string | undefined): string;
 export function rhythmRuns(steps: { order: number; file_path: string; form?: string; action?: string }[]): { form: string; paths: string[] }[];
 export function rhythmRepairNote(runs: { form: string; paths: string[] }[]): string;
+export function parseFormMarker(src: string | undefined): { form: string; text: string; valid?: boolean } | null;
+export function pageSectionOrder(pageSrc: string, files: Map<string, string>): { name: string; path: string }[];
+export function builtRhythm(files: Map<string, string>): { page: string; form: string; paths: string[] }[];
+export function sectionFormRows(files: Map<string, string>, planned?: Record<string, string>): { path: string; planned: string | null; built: string | null; free: string }[];
+export function withSectionFormsTable(designMd: string, rows: { path: string; planned: string | null; built: string | null; free: string }[]): string;

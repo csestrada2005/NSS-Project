@@ -729,8 +729,9 @@ export class Verifier {
     signal?: AbortSignal,
     designContext: string = '',
     blueprint: string = '',
+    plannedForms: Record<string, string> = {},
   ): Promise<{ files: Map<string, string>; report: DirectionLintReport | null }> {
-    const opts = { onlyPaths: changedPaths };
+    const opts = { onlyPaths: changedPaths, plannedForms };
     const first = lintFiles(files, opts);
     if (!first.direction) return { files, report: null };
     const found = lintCounts(first.violations);
@@ -788,6 +789,9 @@ export class Verifier {
     // 6D-4b: si la reparación de la portada no quedó y lo construido es OTRA forma permitida, DESIGN.md se corrige para que coincida;
     // si no está permitida, se avisa en el mensaje final. Una sola reparación, nunca en ciclo.
     let heroMismatch: { expected: string; detected: string } | undefined;
+    // 4b-2b: si la reparación de una sección no quedó, se queda la forma construida (la tabla de DESIGN.md la dirá); solo se anota.
+    for (const v of last.filter((x) => x.rule === 'section-form')) console.warn(`[Formas] la reparación no quedó en ${v.path}: se queda la construida (${v.text})`);
+    last = last.filter((v) => v.rule !== 'section-form');
     const heroLeft = last.find((v) => v.rule === 'hero-form') as ({ expected?: string; detected?: string } & { rule: string }) | undefined;
     if (heroLeft?.detected && heroLeft.expected) {
       const md = current.get('DESIGN.md') ?? '';

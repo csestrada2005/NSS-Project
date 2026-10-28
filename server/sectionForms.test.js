@@ -95,3 +95,73 @@ test('isSectionPath: solo archivos de src/components/sections/', () => {
   assert.equal(isSectionPath('src/components/sections/ui/Deep.tsx'), false);
   assert.equal(isSectionPath('src/pages/Index.tsx'), false);
 });
+
+// ---- 4b-2b: marcas en los archivos, orden en la página, tabla de DESIGN.md y lint de coincidencia ----
+import { parseFormMarker, pageSectionOrder, builtRhythm, sectionFormRows, withSectionFormsTable } from '../src/utils/sectionForms.js';
+import { lintFiles, lintRepairMessage } from '../src/utils/directionLint.js';
+
+const file = (form, body = '<section><h2>x</h2></section>') => `/* form: ${form} */\nexport default function S(){ return (${body}); }`;
+const page = (names) => `${names.map((n) => `import ${n} from '@/components/sections/${n}';`).join('\n')}\nexport default function Index(){ return (<>${names.map((n) => `<${n} />`).join('')}</>); }`;
+
+test('parseFormMarker: id de la caja, free con su texto, id inventado marcado inválido, sin marca = null', () => {
+  assert.deepEqual(parseFormMarker('/* form: steps_inline */\nx'), { form: 'steps_inline', text: '', valid: true });
+  assert.deepEqual(parseFormMarker('/* form: free — mapa de sucursales */\nx'), { form: 'free', text: 'mapa de sucursales' });
+  assert.equal(parseFormMarker('/* form: carrusel */\nx').valid, false);
+  assert.equal(parseFormMarker('export default function S(){}'), null);
+  assert.equal(parseFormMarker('x\n'.repeat(400) + '/* form: bands */'), null);
+});
+
+test('pageSectionOrder: las secciones en el orden de su JSX, solo las de src/components/sections/', () => {
+  const files = new Map([['src/components/sections/A.tsx', file('bands')], ['src/components/sections/B.tsx', file('table')], ['src/components/layout/Header.tsx', 'x']]);
+  const src = `import A from '@/components/sections/A';\nimport B from '@/components/sections/B';\nimport Header from '@/components/layout/Header';\nexport default () => (<><Header /><B /><A /></>);`;
+  assert.deepEqual(pageSectionOrder(src, files).map((s) => s.name), ['B', 'A']);
+});
+
+test('builtRhythm: racha de más de 2 con la misma forma construida en una página; libre y sin marca la rompen', () => {
+  const mk = (forms) => {
+    const files = new Map();
+    forms.forEach((f, i) => files.set(`src/components/sections/S${i}.tsx`, f ? file(f) : 'export default function S(){}'));
+    files.set('src/pages/Index.tsx', page(forms.map((_, i) => `S${i}`)));
+    return files;
+  };
+  assert.equal(builtRhythm(mk(['bands', 'bands', 'table'])).length, 0);
+  const runs = builtRhythm(mk(['bands', 'bands', 'bands', 'table']));
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].page, 'src/pages/Index.tsx');
+  assert.equal(builtRhythm(mk(['bands', 'bands', 'free', 'bands'])).length, 0);
+  assert.equal(builtRhythm(mk(['bands', 'bands', null, 'bands'])).length, 0);
+});
+
+test('tabla «Section forms»: planeada y construida; la forma libre dice qué es; reemplazar no duplica', () => {
+  const files = new Map([
+    ['src/components/sections/Steps.tsx', file('steps_inline')],
+    ['src/components/sections/Map.tsx', file('free — mapa de sucursales')],
+    ['src/components/sections/Old.tsx', 'export default function Old(){}'],
+  ]);
+  const planned = { 'src/components/sections/Steps.tsx': 'steps_inline', 'src/components/sections/Map.tsx': 'free', 'src/components/sections/Old.tsx': 'table' };
+  const rows = sectionFormRows(files, planned);
+  assert.equal(rows.length, 3);
+  const md1 = withSectionFormsTable('# Design Brief\n## Brand\n- x\n', rows);
+  assert.match(md1, /\| Steps\.tsx \| steps_inline \| steps_inline \|/);
+  assert.match(md1, /\| Map\.tsx \| free \| free — mapa de sucursales \|/);
+  assert.match(md1, /\| Old\.tsx \| table \| — \|/);
+  const md2 = withSectionFormsTable(md1, rows);
+  assert.equal(md2, md1);
+  assert.equal((md2.match(/## Section forms/g) ?? []).length, 1);
+  assert.equal(withSectionFormsTable(md1, []).includes('## Section forms'), false);
+});
+
+test('lint section-form: la marca coincide → nada; otra forma o forma inventada → desajuste; «free» planeada y sin marca no bloquean', () => {
+  const design = '# x\n- **Art direction:** editorial-serif@2\n';
+  const S = 'src/components/sections/Steps.tsx';
+  const run = (src, planned) => lintFiles(new Map([['DESIGN.md', design], [S, src]]), { plannedForms: { [S]: planned } }).violations.filter((v) => v.rule === 'section-form');
+  assert.equal(run(file('steps_inline'), 'steps_inline').length, 0);
+  const v = run(file('table'), 'steps_inline');
+  assert.equal(v.length, 1);
+  assert.equal(v[0].expected, 'steps_inline');
+  assert.equal(v[0].detected, 'table');
+  assert.match(lintRepairMessage(v[0]), /rebuild ONLY this section in the planned form/);
+  assert.equal(run(file('carrusel'), 'steps_inline').length, 1);
+  assert.equal(run(file('bands'), 'free').length, 0);
+  assert.equal(run('export default function S(){}', 'steps_inline').length, 0);
+});
