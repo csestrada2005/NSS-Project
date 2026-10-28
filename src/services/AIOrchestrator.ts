@@ -765,6 +765,9 @@ export class AIOrchestrator {
       console.log(report.pendingRepair
         ? '[Visual] reparación en espera: se comprobará (sin IA) al volver a la pestaña'
         : '[Visual] pendiente: la pestaña no está visible; correrá al volver a ella');
+      // R4 (2026-10-28): antes quedaba pendiente EN SILENCIO; ahora el mensaje final lo dice.
+      const pendingMsg = tr(report.pendingRepair ? 'visual.repairPending' : 'visual.reviewPending');
+      this.contentNotice = this.contentNotice ? `${this.contentNotice}\n${pendingMsg}` : pendingMsg;
       return;
     }
     if (!report.skipped) this.postVisualRun(projectId, files, report);

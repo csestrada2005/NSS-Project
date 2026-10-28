@@ -1263,6 +1263,8 @@ export const en = {
   'content.galleryShort': 'I did not build the gallery: {count} photo(s) is not enough; upload at least {min} and I will add it.',
   'content.examples.story': 'The story is an example; swap it for yours whenever you like.',
   'content.factsReviewed': 'I rewrote {count} sentence(s) that stated facts you did not give me (origin, sizes, materials…). Tell me the real ones and I will add them.',
+  'visual.reviewPending': 'The visual review is pending because the tab was in the background: it runs by itself when you come back.',
+  'visual.repairPending': 'A visual fix is waiting because the tab was in the background: it is checked by itself when you come back.',
   'deploy.claims': 'Your site claims things you never told us: {list}. Review them before publishing.',
   'facts.sameAs': '(the same as {source})',
   'facts.copyMissing': 'I saved nothing: I do not have {source} yet. Write it out or fill it in Settings → Business info.',

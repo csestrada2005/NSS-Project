@@ -117,7 +117,7 @@ export const DIRECTIONS = {
         // rejilla de tarjetas admite UNA tarjeta destacada (sólo con foto real, de 3 a 7 tarjetas).
         grids: { gallery: 'asym', feature: true },
         // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
-        recipes: ['framer-motion-hero-entrance', 'scroll-reveal-interaction'],
+        recipes: ['scroll-reveal-interaction'],
       },
     },
   },
@@ -172,7 +172,7 @@ export const DIRECTIONS = {
         // rejilla de tarjetas admite UNA tarjeta destacada (sólo con foto real, de 3 a 7 tarjetas).
         grids: { gallery: 'panels', feature: false },
         // Recetas obligatorias (2026-10-15): el clasificador sólo agrega, nunca las quita.
-        recipes: ['high-fidelity-motion-system', 'scroll-reveal-interaction', 'framer-motion-hero-entrance'],
+        recipes: ['high-fidelity-motion-system', 'scroll-reveal-interaction'],
         // Orden de medios DENTRO de escenas (película de producto): ilustración antes que foto de banco.
         mediaOrder: { scene: ['device-frame', 'product-illustration', 'tell', 'icon', 'photo', 'svg-illustration'] },
       },

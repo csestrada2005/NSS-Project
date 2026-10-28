@@ -55,8 +55,9 @@ AVAILABLE RUNTIME (the preview resolves these — use them for richer UI):
   time. Prefer popular, browser-compatible packages.
 - NEVER import Node-only modules (fs, path, http, express) or packages that
   require a server — the preview runs entirely in the browser.
-- For animations, framer-motion is available and encouraged for hero sections,
-  transitions, and micro-interactions.
+- For animations, framer-motion is available. HOW MUCH a site moves is set by the art direction in DESIGN.md
+  (a direction that says "no entrance animations" gets none); where it allows motion, use ONE system:
+  the template primitives below, with raw framer-motion only where they do not reach.
 
 TEMPLATE PRIMITIVES (compose these — do not reinvent them):
 - The template ships motion primitives in src/components/motion (FadeIn,

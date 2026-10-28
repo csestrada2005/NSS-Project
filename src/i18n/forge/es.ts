@@ -1258,6 +1258,8 @@ export const es: Record<ForgeKey, string> = {
   'content.galleryShort': 'No armé la galería: con {count} foto(s) no alcanza; sube al menos {min} y la agrego.',
   'content.examples.story': 'La historia es de ejemplo; cámbiala por la tuya cuando quieras.',
   'content.factsReviewed': 'Reescribí {count} frase(s) que afirmaban datos que no me diste (origen, tallas, materiales…). Dime los reales y los pongo.',
+  'visual.reviewPending': 'La revisión visual quedó pendiente porque la pestaña estaba en segundo plano: corre sola cuando vuelvas.',
+  'visual.repairPending': 'Una corrección visual quedó en espera porque la pestaña estaba en segundo plano: se comprueba sola cuando vuelvas.',
   'deploy.claims': 'Tu sitio afirma cosas que no nos dijiste: {list}. Revísalas antes de publicar.',
   'facts.sameAs': '(el mismo que {source})',
   'facts.copyMissing': 'No guardé nada: aún no tengo {source}. Escríbelo o llénalo en Ajustes → Datos del negocio.',
