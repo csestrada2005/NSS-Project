@@ -64,7 +64,7 @@ describe('brief SIN material: idéntico al de siempre', () => {
     const call = lastCall();
     expect(call.system).not.toContain('brand_sheet');
     expect(call.system).not.toContain('CLIENT MATERIAL');
-    expect(call.max_tokens).toBe(1600);
+    expect(call.max_tokens).toBe(2000);
     expect(call.messages[0].content).toBe(`PRODUCT DESCRIPTION:\n${PROMPT}`);
     expect(proposal.brief?.brand_sheet).toBeUndefined();
     expect(proposal.brief?.font_override).toBeUndefined();
@@ -84,7 +84,7 @@ describe('brief CON material (Priority)', () => {
     expect(call.system).toContain('never invent a hex code');
     expect(call.messages[0].content).toContain("CLIENT MATERIAL (text read from the client's own files):");
     expect(call.messages[0].content).toContain('Gotham Black');
-    expect(call.max_tokens).toBe(3200);
+    expect(call.max_tokens).toBe(3600);
     const sheet = proposal.brief!.brand_sheet!;
     // un HEX que el material NO escribe se quita; una letra que el material no nombra, también
     expect(sheet.colors.map((c) => c.hex)).toEqual(['#081f2c', '#59cbe8']);

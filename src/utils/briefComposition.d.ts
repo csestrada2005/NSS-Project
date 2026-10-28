@@ -1,0 +1,18 @@
+/** Type surface for src/utils/briefComposition.js (6D-3, 2026-10-28). */
+export interface Composition {
+  protagonist: { kind: string; why: string };
+  signature: { idea: string; source: string; kit_piece: string | null } | null;
+  function: { kind: string; area: string | null };
+  later: string[];
+  sections: string[];
+  /** Solo tras resolveComposition: «client_photo→big_text» cuando la realidad del proyecto no alcanzó. */
+  adjusted?: string | null;
+}
+export const PROTAGONISTS: string[];
+export const FUNCTIONS: string[];
+export const KIT_SIGNATURES: string[];
+export function parseComposition(raw: unknown): Composition | null;
+export function resolveComposition(comp: Composition | null | undefined, ctx?: { hasClientPhotos?: boolean; hasMaterial?: boolean }): Composition | null;
+export function compositionMarkdown(comp: Composition | null | undefined): string;
+export function declaredSignaturePiece(designMd: string | undefined): string | null;
+export function hasComposition(designMd: string | undefined): boolean;

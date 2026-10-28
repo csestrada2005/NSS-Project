@@ -1054,6 +1054,7 @@ export const es: Record<ForgeKey, string> = {
   'chat.error.materialFailed': 'No pude leer «{file}», así que no construí nada (sin su contenido tendría que inventar). Tu pedido quedó guardado: prueba de nuevo, o créalo sin ese archivo.',
   'brand.fontSubstituted': 'Usé {to} en lugar de {from} (es una letra de paga). Si tienes la licencia web, súbela.',
   'brand.fontUnknown': 'No encontré una letra gratis parecida a {names}: usé la de la dirección elegida.',
+  'composition.later': 'No construí esto todavía porque Wyrd aún no lo hace aquí: {list}. Queda en pendientes.',
   'brand.truncated': 'Solo leí el principio de {names} (es muy largo): revisa que la ficha de marca esté completa.',
   'newProject.optional': 'opcional',
   'direction.title': 'Elige el estilo de tu sitio',

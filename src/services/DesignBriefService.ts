@@ -12,6 +12,7 @@ import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 import { fitsPhotoMood } from '../utils/objectPlan.js';
+import { parseComposition, resolveComposition, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
 import { questionsSystem, questionsUser, parseQuestions, answersLines, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
 import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
@@ -98,6 +99,8 @@ export interface DesignBrief {
   font_override?: FontOverride | null;
   /** 6D-2: lo que el dueño contestó en la pantalla de elección; va en «User overrides» y gana a lo que la IA suponga. */
   owner_answers?: OwnerAnswer[];
+  /** 6D-3: protagonista de la portada, firma, función del negocio y secciones; se contrasta con lo que el cliente subió al armar (scaffoldWith). */
+  composition?: Composition | null;
   /** Qué se sustituyó o no se encontró, para el mensaje final y DESIGN.md. */
   font_notes?: { substitutions: { from: string; to: string }[]; unknown: string[] };
 }
@@ -435,6 +438,15 @@ export class DesignBriefService {
         'colors, fonts, claim, tone, audience and the sections / form fields the client asks for. They win over any catalog default. ' +
         'Fill "brand_sheet" ONLY with what the material literally states: never invent a hex code, a font or a claim.'
       : '';
+    // 6D-3: las tres decisiones de este negocio antes de diseñar (protagonista, firma, función) y las secciones que salen de ahí.
+    const compositionShape =
+      '  "composition": {        // three decisions for THIS business, made BEFORE the design\n' +
+      '    "protagonist": { "kind": "client_photo" | "product" | "illustration" | "logo" | "big_text" | "the_tool", "why": string },   // what dominates the first screen. client_photo / logo / illustration ONLY if ' + (note ? 'the request or the CLIENT MATERIAL' : 'the request') + ' mentions that asset; "the_tool" only when the product is software\n' +
+      '    "signature": { "idea": string, "source": string, "kit_piece": null } | null,   // ONE custom distinctive element drawn from the ' + (note ? 'material' : 'business') + ' (a stroke of the logo, a pattern, an object of THIS trade); "source" says exactly where it comes from. Test: if a competitor\'s name would make it still work, it is generic: return null. Never grain, custom cursors, intros or mono labels\n' +
+      '    "function": { "kind": "lead_form" | "whatsapp_order" | "catalog" | "contact_only", "area": string | null },   // the action that does the work of the business. ONLY these four: Wyrd cannot build quote calculators, AI advisors, payments or bookings here\n' +
+      '    "later": [string],      // what the owner asked for that is NOT one of those four (a quote calculator, an AI advisor, online payment…), a few words each, in the language of the request; [] if none\n' +
+      '    "sections": [string]    // 3 to 7 section names derived from the function' + (note ? ' and from what the material asks for' : '') + ', in the language of the request\n' +
+      (note ? '  },\n' : '  }\n');
     const brandSheetShape = note
       ? '  "brand_sheet": {         // ONLY what the CLIENT MATERIAL states; empty arrays / null / "" for anything it does not say\n' +
         '    "colors": [ { "hex": "#RRGGBB", "role": "primary" | "accent" | "background" | "text" | "other", "name": string | null } ],   // ONLY hex codes WRITTEN in the material\n' +
@@ -482,7 +494,7 @@ export class DesignBriefService {
       '    "email": string | null,\n' +
       '    "hours": [ { "days": string, "open": string, "close": string } ] | null,   // only if the description gives hours\n' +
       '    "social": { "instagram": string | null, "facebook": string | null, "tiktok": string | null }\n' +
-      (note ? '  },\n' : '  }\n') + brandSheetShape +
+      '  },\n' + compositionShape + brandSheetShape +
       '}\n' +
       'The hsl values must be raw HSL channels WITHOUT the hsl() wrapper (e.g. ' +
       '"210 40% 96%"), so they can be dropped straight into CSS variables. ' +
@@ -502,7 +514,7 @@ export class DesignBriefService {
         timeoutMs: 120_000,
         doCall: (attemptSignal) => platformService.callForgeChat({
           model: 'claude-sonnet-4-6',
-          max_tokens: materialLine ? 3200 : 1600,
+          max_tokens: materialLine ? 3600 : 2000,
           system,
           messages: [{ role: 'user', content: userContent + retryNote }],
         }, attemptSignal, takeChaosHeader()),
@@ -560,6 +572,15 @@ export class DesignBriefService {
   private static brandNotices: { substituted: { from: string; to: string }[]; unknownFonts: string[]; truncated: string[] } =
     { substituted: [], unknownFonts: [], truncated: [] };
 
+  /** 6D-3: lo que el dueño pidió y Wyrd no construye aquí; el mensaje final lo dice. */
+  private static compositionLater: string[] = [];
+
+  static takeCompositionLater() {
+    const l = this.compositionLater;
+    this.compositionLater = [];
+    return l;
+  }
+
   static takeBrandNotices() {
     const n = this.brandNotices;
     this.brandNotices = { substituted: [], unknownFonts: [], truncated: [] };
@@ -581,6 +602,7 @@ export class DesignBriefService {
       let brief = this.validate(parsed);
       if (!brief) return { brief: null, reason: 'el JSON no tiene la forma del brief' };
       brief = applyPaletteHints(brief, hints);
+      brief = { ...brief, composition: parseComposition((parsed as { composition?: unknown }).composition) };
       // 6D-1: con material del cliente, la ficha de marca (validada contra su texto) manda sobre el catálogo, y los datos del
       // negocio que el material escribe (teléfono, correo…) cuentan como "escritos" para el candado.
       const material = hints?.materialNote?.trim() ?? '';
@@ -657,6 +679,7 @@ export class DesignBriefService {
         ? [`## Color notes`, ``, ...brief.color_notes.map((n) => `- ${n}`), ``]
         : []),
       ...(brief.brand_sheet ? [brandSheetMarkdown(brief.brand_sheet, brief.font_notes)] : []),
+      ...(brief.art_direction && brief.composition ? [compositionMarkdown(brief.composition)] : []),
       ...(brief.art_direction
         ? [`## User overrides`, ``,
           `Changes the user explicitly asked for. They win over the art direction; never "correct" them back.`, ``,
@@ -1103,8 +1126,13 @@ export class DesignBriefService {
     if (option.darkNote) {
       colorNotes.unshift('The user\'s brand colors sit on this direction\'s dark neutrals (their light background was replaced on purpose).');
     }
+    // 6D-3: la composición se contrasta con lo que el cliente de verdad subió (foto del cliente sin fotos → texto grande).
+    const composition = resolveComposition(source.composition, { hasClientPhotos: uploads.length > 0, hasMaterial: !!source.brand_sheet });
+    if (composition?.adjusted) console.log(`[Composición] protagonista ajustado: ${composition.adjusted}`);
+    this.compositionLater = composition?.later ?? [];
     const brief: DesignBrief = {
       ...source,
+      composition,
       design_direction: option.id,
       font_pair: option.fontPair,
       art_direction: `${option.id}@${option.version}`,

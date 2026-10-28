@@ -1,0 +1,101 @@
+// 6D-3 (2026-10-28): composición del sitio. Antes de diseñar, el brief decide tres cosas de ESTE negocio: el protagonista de la portada, una
+// firma hecha a la medida y la función que hace el trabajo del negocio, más las secciones que salen de ahí. Este archivo es la parte sin IA:
+// valida la forma de lo que contesta la IA (parseComposition), lo contrasta con la realidad cuando ya se sabe qué subió el cliente
+// (resolveComposition) y lo deja escrito en DESIGN.md (compositionMarkdown). Lo que no cumple se cambia por lo más seguro, nunca se inventa.
+
+export const PROTAGONISTS = ['client_photo', 'product', 'illustration', 'logo', 'big_text', 'the_tool'];
+// Solo lo que Wyrd ya sabe construir. Un cotizador, un asesor con IA o un cobro NO están aquí: van a `later` (pendientes).
+export const FUNCTIONS = ['lead_form', 'whatsapp_order', 'catalog', 'contact_only'];
+// Las firmas del catálogo (6D-3, decisión A): opcionales, solo si la firma las declara.
+export const KIT_SIGNATURES = ['firma/Grain', 'firma/Cursor', 'firma/Intro', 'firma/GiantHeadline', 'firma/MonoLabel'];
+const CATALOG_WORDS = /\b(grain|grano|noise|ruido|cursor|intro|giant\s?headline|titular\s+gigante|mono\s?label|etiqueta\s+mono)\b/i;
+const MAX_SECTIONS = 8;
+const MAX_LATER = 4;
+
+const str = (v, max) => (typeof v === 'string' && v.trim().length > 0 ? v.trim().slice(0, max) : null);
+
+/** Lo que la IA contestó → composición con la forma correcta, o null si no sirve. No mira la realidad del proyecto. */
+export function parseComposition(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw.protagonist;
+  const protagonist = PROTAGONISTS.includes(p?.kind) ? { kind: p.kind, why: str(p.why, 160) ?? '' } : null;
+  if (!protagonist) return null;
+
+  let signature = null;
+  const sg = raw.signature;
+  const idea = str(sg?.idea, 220);
+  const source = str(sg?.source, 120);
+  const kitPiece = KIT_SIGNATURES.includes(sg?.kit_piece) ? sg.kit_piece : null;
+  // Sin origen dicho, la firma es genérica. Una del catálogo disfrazada (grano, cursor, etiqueta mono…) solo vale si la declara como pieza.
+  if (idea && idea.length >= 15 && source && source.length >= 3 && (kitPiece || !CATALOG_WORDS.test(idea))) {
+    signature = { idea, source, kit_piece: kitPiece };
+  }
+
+  const fn = raw.function;
+  const kind = FUNCTIONS.includes(fn?.kind) ? fn.kind : 'contact_only';
+  const area = kind === 'lead_form' ? str(fn?.area, 60) : null;
+
+  const later = (Array.isArray(raw.later) ? raw.later : []).map((x) => str(x, 80)).filter(Boolean).slice(0, MAX_LATER);
+  const seen = new Set();
+  const sections = (Array.isArray(raw.sections) ? raw.sections : [])
+    .map((x) => str(x, 40))
+    .filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()))
+    .slice(0, MAX_SECTIONS);
+
+  return { protagonist, signature, function: { kind, area }, later, sections };
+}
+
+/**
+ * Contrasta con lo que el proyecto tiene de verdad. `ctx`: { hasClientPhotos, hasMaterial }.
+ * Foto del cliente sin fotos, o logo / ilustración sin material, caen a texto grande (y queda dicho en `adjusted`).
+ */
+export function resolveComposition(comp, ctx = {}) {
+  if (!comp) return null;
+  const k = comp.protagonist.kind;
+  const missing = (k === 'client_photo' && !ctx.hasClientPhotos) || ((k === 'logo' || k === 'illustration') && !ctx.hasMaterial);
+  if (!missing) return { ...comp, adjusted: null };
+  return { ...comp, protagonist: { kind: 'big_text', why: comp.protagonist.why }, adjusted: `${k}→big_text` };
+}
+
+const FUNCTION_TEXT = {
+  lead_form: 'a contact / lead form (the visitor leaves their data; Wyrd already knows how to build and save it).',
+  whatsapp_order: 'orders and questions go to WhatsApp, through the business WhatsApp from SiteFact. No cart, no payment.',
+  catalog: 'a catalog read from a data file (src/data/<domain>.ts) with a way to contact or order from each item.',
+  contact_only: 'contact data only (SiteFact): no form, no migration, no booking.',
+};
+
+/** El bloque «## Composition» de DESIGN.md. '' si no hay composición. */
+export function compositionMarkdown(comp) {
+  if (!comp) return '';
+  const lines = [
+    '## Composition', '',
+    'Three decisions made for THIS business before designing. They win over generic recipes and over catalog defaults.', '',
+    `- **Hero protagonist:** ${comp.protagonist.kind}${comp.protagonist.why ? ` — ${comp.protagonist.why}` : ''}. The first screen is dominated by it, not by decoration.` +
+      (comp.adjusted ? ` (The brief asked for ${comp.adjusted.split('→')[0]}, but the client gave no such material: big text instead.)` : ''),
+  ];
+  if (comp.signature) {
+    lines.push(`- **Signature:** ${comp.signature.idea} (comes from: ${comp.signature.source}). Build it as ONE custom piece used with restraint; do not add other decorative signature effects.`);
+    if (comp.signature.kit_piece) lines.push(`- **Signature kit piece:** ${comp.signature.kit_piece}`);
+  } else {
+    lines.push('- **Signature:** none (the material gives no distinctive element). Do NOT add grain, custom cursors, intros or mono labels as a substitute.');
+  }
+  lines.push(`- **Business function:** ${comp.function.kind}${comp.function.area ? ` (area: ${comp.function.area})` : ''} — ${FUNCTION_TEXT[comp.function.kind]}`);
+  if (comp.later.length > 0) {
+    lines.push(`- **Not built here:** ${comp.later.join('; ')}. Do NOT build, mention as available, or fake these anywhere in the site.`);
+  }
+  if (comp.sections.length > 0) {
+    lines.push(`- **Sections:** ${comp.sections.join(', ')}. The plan derives the pages and sections from this list (plus Header, Footer and contact); do not add a generic about / offers / testimonials set.`);
+  }
+  return [...lines, ''].join('\n');
+}
+
+/** La pieza de catálogo que la firma declaró en DESIGN.md, o null (también cuando el DESIGN.md es anterior a 6D-3). */
+export function declaredSignaturePiece(designMd) {
+  const m = /\*\*Signature kit piece:\*\*\s*(firma\/[A-Za-z]+)/.exec(designMd ?? '');
+  return m ? m[1] : null;
+}
+
+/** ¿Este DESIGN.md ya trae composición? Los proyectos viejos no la tienen y no cambian. */
+export function hasComposition(designMd) {
+  return /^## Composition\s*$/m.test(designMd ?? '');
+}

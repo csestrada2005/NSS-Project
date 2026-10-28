@@ -79,6 +79,8 @@ export function designDirectionOf(files) {
  * Piezas que se ofrecen en este pedido.
  * @param {{ direction: string | null, request: string, catalog: object[], byDirection: Record<string, string[]> }} p
  */
+import { hasComposition, declaredSignaturePiece } from './briefComposition.js';
+
 export function offeredKitPieces({ direction, request, catalog, byDirection, designMd }) {
   const ids = new Set(byDirection[direction ?? ''] ?? []);
   if (/whats\s?app/i.test(request ?? '')) ids.add('whatsapp/WhatsAppButton');
@@ -96,6 +98,11 @@ export function offeredKitPieces({ direction, request, catalog, byDirection, des
     // Ilustración de producto: sólo producto digital con funciones nombradas por el cliente.
     const facts = parseProductFacts(designMd);
     if (facts.digital && facts.features.length > 0) ids.add('escena/ProductIllustration');
+  }
+  // 6D-3: con composición en DESIGN.md, las firmas del catálogo (grano, cursor, intro, titular gigante, etiqueta mono) solo se ofrecen si la firma la declara.
+  if (hasComposition(designMd)) {
+    const declared = declaredSignaturePiece(designMd);
+    for (const id of [...ids]) if (id.startsWith('firma/') && id !== declared) ids.delete(id);
   }
   return catalog.filter((p) => ids.has(p.id));
 }

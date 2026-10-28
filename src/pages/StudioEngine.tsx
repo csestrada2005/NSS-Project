@@ -996,10 +996,13 @@ export function StudioEngine() {
     // Un tema por viñeta (2026-10-21): cada aviso del pedido viene en su propia línea.
     // Avisos de la ficha de marca (6D-1): letra de paga sustituida, letra sin equivalente, archivo leído a medias.
     const brand = DesignBriefService.takeBrandNotices();
+    const later = DesignBriefService.takeCompositionLater();
     const brandLines = [
       ...brand.substituted.map((s) => t('brand.fontSubstituted', { from: s.from, to: s.to })),
       brand.unknownFonts.length > 0 ? t('brand.fontUnknown', { names: brand.unknownFonts.join(', ') }) : '',
       brand.truncated.length > 0 ? t('brand.truncated', { names: brand.truncated.join(', ') }) : '',
+      // 6D-3: lo que se pidió y Wyrd no construye aquí (cotizador, asesor con IA, pagos…): se dice, no se finge.
+      later.length > 0 ? t('composition.later', { list: later.join('; ') }) : '',
     ].filter(Boolean);
     const noticeLines = [...(result.notice ?? '').split('\n').map(s => s.trim()).filter(Boolean), ...brandLines];
     const body = summary ?? (proposedMark ? 'Proyecto generado.' : null);

@@ -1059,6 +1059,7 @@ export const en = {
   'chat.error.materialFailed': 'I could not read "{file}", so I built nothing (without its content I would have to make things up). Your request was saved: try again, or create it without that file.',
   'brand.fontSubstituted': 'I used {to} instead of {from} (it is a paid font). If you have the web license, upload it.',
   'brand.fontUnknown': 'I did not find a free font like {names}: I used the one of the chosen direction.',
+  'composition.later': 'I did not build this yet because Wyrd cannot do it here: {list}. It stays on the pending list.',
   'brand.truncated': 'I only read the beginning of {names} (it is very long): check that the brand sheet is complete.',
   'newProject.optional': 'optional',
   'direction.title': 'Pick the style of your site',
