@@ -72,6 +72,7 @@ import {
   factsOnlyMessage, statedClaimKeys, unstatedClaims, verifiedContentKinds, contentSections, confirmSections, dropOmittedSteps,
   openDrafts, catalogNamedByUser, catalogNames, truncateCatalog, DRAFT_CATALOG_MAX,
 } from '../utils/siteContent.js';
+import { collectReviewItems, reviewListing, parseReviewReply, applyReview } from '../utils/factReview.js';
 import { savedFactsReply, copyMissingReply, formatShipping } from '../utils/siteFactsText';
 import { allowedInfra, infraAsk, infraCiteMark, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
@@ -982,6 +983,42 @@ export class AIOrchestrator {
       questions,
       note,
     };
+  }
+
+  /**
+   * R2 · D3 (2026-10-28): una llamada chica lista cada frase del texto que esta generación escribió y reescribe la que afirme un dato que ni
+   * el pedido ni el material dieron (origen, fundadores, tallas, materiales, coberturas…). Funciona para cualquier giro. Si falla, no pasa nada.
+   */
+  private static async reviewFacts(written: Map<string, string>, source: string, stated: string[], signal?: AbortSignal): Promise<void> {
+    const items = collectReviewItems(written);
+    if (items.length === 0) return;
+    try {
+      const response = await platformService.callForgeChat({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 2500,
+        system:
+          'You fact-check the copy of a small business website. SOURCE is everything the owner actually said (request, documents, brand brief). ' +
+          'Each numbered line is a sentence from the site. For every sentence that states a fact SOURCE does not support (origin or founding story, founders, ' +
+          'years, sizes or ranges, materials or fabrics, certifications, coverage, guarantees, medical or legal promises, delivery, prices, customers), ' +
+          'rewrite it with the same language, tone and about the same length, REMOVING the unsupported fact instead of inventing another. ' +
+          'Keep warm, specific wording. Leave supported sentences, opinions and generic invitations alone. ' +
+          'Respond with ONLY a JSON object {"<id>": "<rewritten sentence>"} containing just the sentences that must change ({} if none). No quotes, braces or HTML in rewrites.',
+        messages: [{ role: 'user', content: `SOURCE:\n${source.slice(0, 9000)}\n\nSENTENCES:\n${reviewListing(items)}` }],
+      }, signal);
+      const body = await response.json();
+      const reply = parseReviewReply(body?.content?.[0]?.text ?? '', items, stated);
+      const { files, changed } = applyReview(written, items, reply);
+      for (const [path, content] of files) written.set(path, content);
+      console.log(`[Datos] revisión: ${items.length} frases, ${changed.length} reescritas`);
+      for (const c of changed) console.log(`[Datos] ${c.path}: «${c.from}» → «${c.to}»`);
+      if (changed.length > 0) {
+        const msg = tr('content.factsReviewed', { count: changed.length });
+        this.contentNotice = this.contentNotice ? `${this.contentNotice}\n${msg}` : msg;
+      }
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      console.warn('[Datos] no se pudo revisar el texto', e);
+    }
   }
 
   /**
@@ -3461,6 +3498,9 @@ export class AIOrchestrator {
     // mensajes distintos.
     const auditedDeps = depAudit?.added ?? [];
     const auditedPath = depAudit?.path ?? null;
+
+    // R2 · D3: revisión de datos con IA — reescribe lo que el texto afirme sin que el pedido ni el material lo digan.
+    await this.reviewFacts(modifiedFilesMap, `${inputWithAttachments}\n\n${files.get('DESIGN.md') ?? ''}`, statedClaimKeys(inputWithAttachments), signal);
 
     // ------------------------------------------------------------------
     // LAYER 5 — Verifier: compile-check and auto-fix

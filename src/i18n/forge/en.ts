@@ -1262,6 +1262,7 @@ export const en = {
   'content.examples.catalog': 'The products are examples; swap them for yours whenever you like.',
   'content.galleryShort': 'I did not build the gallery: {count} photo(s) is not enough; upload at least {min} and I will add it.',
   'content.examples.story': 'The story is an example; swap it for yours whenever you like.',
+  'content.factsReviewed': 'I rewrote {count} sentence(s) that stated facts you did not give me (origin, sizes, materials…). Tell me the real ones and I will add them.',
   'deploy.claims': 'Your site claims things you never told us: {list}. Review them before publishing.',
   'facts.sameAs': '(the same as {source})',
   'facts.copyMissing': 'I saved nothing: I do not have {source} yet. Write it out or fill it in Settings → Business info.',

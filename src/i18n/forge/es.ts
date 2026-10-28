@@ -1257,6 +1257,7 @@ export const es: Record<ForgeKey, string> = {
   'content.examples.catalog': 'Los productos son de ejemplo; cámbialos por los tuyos cuando quieras.',
   'content.galleryShort': 'No armé la galería: con {count} foto(s) no alcanza; sube al menos {min} y la agrego.',
   'content.examples.story': 'La historia es de ejemplo; cámbiala por la tuya cuando quieras.',
+  'content.factsReviewed': 'Reescribí {count} frase(s) que afirmaban datos que no me diste (origen, tallas, materiales…). Dime los reales y los pongo.',
   'deploy.claims': 'Tu sitio afirma cosas que no nos dijiste: {list}. Revísalas antes de publicar.',
   'facts.sameAs': '(el mismo que {source})',
   'facts.copyMissing': 'No guardé nada: aún no tengo {source}. Escríbelo o llénalo en Ajustes → Datos del negocio.',
