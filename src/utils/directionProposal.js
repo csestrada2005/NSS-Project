@@ -10,7 +10,7 @@
  *  - Encaje primero, distinción después. La 1.ª recomendada encaja con TODO lo
  *    que se sabe (precio del usuario, carácter calmado/enérgico que dedujo la
  *    IA). La 2.ª encaja con AL MENOS uno de los dos y difiere en ≥2 de 4 rasgos
- *    (TRAITS). Si ninguna cumple, se recomienda una sola. La 2.ª que no propuso
+ *    (TRAITS). Si ninguna cumple, entra la más distinta (6D-4a: siempre 2). La 2.ª que no propuso
  *    la IA lleva la frase fija de su dirección (`why: null`), nunca un porqué
  *    inventado.
  *  - Fondo: sólo cuenta si el PEDIDO lo dice ("estilo oscuro", "fondo blanco");
@@ -111,6 +111,13 @@ export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, 
         .sort((a, b) => (checks(b).filter(Boolean).length - checks(a).filter(Boolean).length)
           || (traitDistance(firstId, b) - traitDistance(firstId, a)))[0];
       if (secondId) rec.push({ id: secondId, why: secondAi?.why ?? null });
+      // 6D-4a (2026-10-28): siempre 2 propuestas. Si ninguna otra encajaba y era distinta, entra la más distinta que no esté bloqueada por el fondo.
+      if (rec.length === 1) {
+        const fill = offerable
+          .filter((id) => id !== firstId && !blocked(id))
+          .sort((a, b) => (traitDistance(firstId, b) - traitDistance(firstId, a)) || (checks(b).filter(Boolean).length - checks(a).filter(Boolean).length))[0];
+        if (fill) rec.push({ id: fill, why: ai.find((d) => d.id === fill)?.why ?? null });
+      }
     }
   }
   const recIds = rec.map((r) => r.id);

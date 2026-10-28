@@ -29,14 +29,12 @@ export function DirectionPicker({
   uploadProgress?: { done: number; total: number };
 }) {
   const { t } = useForgeLang();
+  // 6D-4a: el usuario ve solo las propuestas armadas para su negocio, nunca la lista ni los nombres de las direcciones. Sin brief (esperas viejas), las 5.
   const recommended = proposal.options.filter((o) => o.recommended);
-  const others = proposal.options.filter((o) => !o.recommended);
   const front = recommended.length > 0 ? recommended : proposal.options;
-  const rest = recommended.length > 0 ? others : [];
   const [ready, setReady] = useState(false);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const uploading = !!uploadProgress && uploadProgress.done < uploadProgress.total;
-  const [showOthers, setShowOthers] = useState(false);
 
   const fontHref = (o: DirectionOption) => directionFontHrefs(currentDirection(o.id).spec.fonts[o.fontPair]).main;
 
@@ -47,10 +45,7 @@ export function DirectionPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (showOthers) void loadDirectionFonts(rest, fontHref, 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showOthers]);
+  const signature = proposal.brief?.composition?.signature?.idea;
 
   const thumbBrief: ThumbBrief = useMemo(() => {
     const b = proposal.brief;
@@ -66,7 +61,7 @@ export function DirectionPicker({
     };
   }, [proposal]);
 
-  const card = (o: DirectionOption, big: boolean) => (
+  const card = (o: DirectionOption, big: boolean, n: number) => (
     <button
       key={o.id}
       type="button"
@@ -77,13 +72,8 @@ export function DirectionPicker({
       <DirectionThumb option={o} brief={thumbBrief} />
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <span className={`${big ? 'text-sm' : 'text-xs'} font-semibold text-foreground`}>
-          {t(`direction.label.${o.id}` as ForgeKey)}
+          {t('direction.proposal', { n })}
         </span>
-        {o.recommended && (
-          <span className="text-[10px] uppercase tracking-wide rounded-full bg-primary/15 text-primary px-2 py-0.5">
-            {t('direction.recommended')}
-          </span>
-        )}
         {o.darkNote && <span className="text-[10px] rounded-full bg-muted text-muted-foreground px-2 py-0.5">{t('direction.darkNote')}</span>}
         {o.provisionalColors && <span className="text-[10px] rounded-full bg-muted text-muted-foreground px-2 py-0.5">{t('direction.provisional')}</span>}
       </div>
@@ -112,8 +102,9 @@ export function DirectionPicker({
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-foreground">{t('direction.title')}</h2>
             <p className="text-sm text-muted-foreground">
-              {!proposal.brief ? t('direction.subtitleNoBrief') : recommended.length === 1 ? t('direction.subtitleOne') : t('direction.subtitle')}
+              {!proposal.brief ? t('direction.subtitleNoBrief') : t('direction.subtitle')}
             </p>
+            {signature && <p className="mt-1 text-sm text-foreground">{t('direction.signature', { idea: signature })}</p>}
           </div>
         </div>
 
@@ -122,23 +113,11 @@ export function DirectionPicker({
           className={`grid gap-4 ${front.length > 2 ? 'sm:grid-cols-2 lg:grid-cols-3' : front.length === 2 ? 'sm:grid-cols-2' : 'max-w-xl'} transition-opacity duration-300`}
           style={{ opacity: ready ? 1 : 0 }}
         >
-          {front.map((o) => card(o, true))}
+          {front.map((o, i) => card(o, true, i + 1))}
         </div>
 
         {photosPanel}
 
-        {rest.length > 0 && (
-          <div className="flex flex-col gap-3">
-            <button
-              type="button"
-              onClick={() => setShowOthers((s) => !s)}
-              className="self-start text-sm text-muted-foreground hover:text-foreground underline underline-offset-4"
-            >
-              {showOthers ? t('direction.hideOthers') : t('direction.showOthers', { count: rest.length })}
-            </button>
-            {showOthers && <div className="grid gap-4 sm:grid-cols-3">{rest.map((o) => card(o, true))}</div>}
-          </div>
-        )}
       </div>
     </div>
   );

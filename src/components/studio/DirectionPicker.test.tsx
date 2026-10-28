@@ -17,8 +17,8 @@ const palette = [
 ];
 const brief = { brand_name: 'Fisio Norte', tagline: 'Vuelve a moverte sin dolor' } as DesignBrief;
 
-describe('Elegir la dirección', () => {
-  it('dos recomendadas con su porqué, la frase fija en la reemplazada, y "ver otras 3"', async () => {
+describe('Elegir la propuesta (6D-4a)', () => {
+  it('dos propuestas con su porqué y la frase fija en la reemplazada; sin nombres de dirección ni "ver otras"', () => {
     setForgeLang('es');
     const options = buildDirectionOptions({
       palette, aiDirections: [{ id: 'editorial-serif', why: 'Tu clínica pide calma.' }, { id: 'minimal-swiss', why: 'no debe verse' }],
@@ -26,36 +26,45 @@ describe('Elegir la dirección', () => {
     const onChoose = vi.fn();
     render(<DirectionPicker proposal={{ brief, options, pool: [] }} onChoose={onChoose} />);
     expect(screen.getByText('Tu clínica pide calma.')).toBeTruthy();
-    expect(screen.queryByText('no debe verse')).toBeNull();
-    expect(screen.getAllByText('Recomendada')).toHaveLength(2);
+    expect(screen.getByText('Propuesta 1')).toBeTruthy();
+    expect(screen.getByText('Propuesta 2')).toBeTruthy();
+    expect(screen.getAllByRole('button')).toHaveLength(2);
     expect(screen.getByText(/^Una alternativa distinta:/)).toBeTruthy();
+    // Ningún nombre de dirección, ningún "ver otras", ninguna etiqueta "Recomendada".
+    for (const name of ['Editorial', 'Suiza', 'Cinematográfica', 'Orgánica', 'Geométrica', 'Recomendada']) expect(screen.queryByText(name)).toBeNull();
+    expect(screen.queryByText(/^Ver otras/)).toBeNull();
     // La marca y su frase reales en las miniaturas.
     expect(screen.getAllByText('Fisio Norte').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByText('Ver otras 3'));
-    await waitFor(() => expect(screen.getByText('Ocultar las demás')).toBeTruthy());
-    fireEvent.click(screen.getByText('Suiza'));
-    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ id: 'minimal-swiss', recommended: false }));
+    fireEvent.click(screen.getAllByRole('button')[0]);
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ id: 'editorial-serif' }));
   });
 
-  it('una sola recomendada cuando ninguna otra encaja y es distinta: "Ver otras 4"', () => {
+  it('siempre 2 propuestas aunque ninguna otra encaje', () => {
     setForgeLang('es');
     const options = buildDirectionOptions({
       palette, aiDirections: [{ id: 'editorial-serif', why: 'Calma.' }, { id: 'bold-geometric', why: 'no encaja' }],
       hints: { positioning: { price: 'premium' } }, energy: 'calm', background: 'light',
     });
     render(<DirectionPicker proposal={{ brief, options, pool: [] }} onChoose={() => {}} />);
-    expect(screen.getAllByText('Recomendada')).toHaveLength(1);
-    expect(screen.getByText('Ver otras 4')).toBeTruthy();
-    expect(screen.getByText('Una propuesta para tu negocio. También puedes ver las demás.')).toBeTruthy();
-    expect(screen.queryByText('no encaja')).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(screen.getByText('Dos propuestas armadas para tu negocio.')).toBeTruthy();
   });
 
-  it('sin brief: las 5 al frente, sin recomendada, con colores provisionales', () => {
+  it('la firma del negocio se muestra una vez arriba; sin firma, no sale la línea', () => {
+    setForgeLang('es');
+    const options = buildDirectionOptions({ palette, aiDirections: [{ id: 'editorial-serif', why: 'Calma.' }, { id: 'minimal-swiss', why: 'Orden.' }] });
+    const withSig = { ...brief, composition: { protagonist: { kind: 'big_text', why: '' }, signature: { idea: 'Una línea de íconos de trazo continuo', source: 'el folleto', kit_piece: null }, function: { kind: 'contact_only', area: null }, later: [], sections: [] } } as unknown as DesignBrief;
+    const { unmount } = render(<DirectionPicker proposal={{ brief: withSig, options, pool: [] }} onChoose={() => {}} />);
+    expect(screen.getAllByText('Tu firma: Una línea de íconos de trazo continuo')).toHaveLength(1);
+    unmount();
+    render(<DirectionPicker proposal={{ brief, options, pool: [] }} onChoose={() => {}} />);
+    expect(screen.queryByText(/^Tu firma:/)).toBeNull();
+  });
+
+  it('sin brief: las 5 al frente con colores provisionales', () => {
     setForgeLang('es');
     const options = buildDirectionOptions({ palette: null });
     render(<DirectionPicker proposal={{ brief: null, options, pool: [] }} onChoose={() => {}} />);
-    expect(screen.queryByText('Recomendada')).toBeNull();
-    expect(screen.queryByText(/^Ver otras/)).toBeNull();
     expect(screen.getAllByText('Colores provisionales')).toHaveLength(5);
     expect(screen.getByText('No pudimos preparar una propuesta, pero puedes elegir un estilo.')).toBeTruthy();
   });

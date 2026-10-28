@@ -97,7 +97,7 @@ test('brief caído: las 5 sin recomendada, con colores provisionales', () => {
   assert.ok(opts.every((o) => !o.recommended && o.why === null && o.provisionalColors));
 });
 
-test('encaje primero (Samuel 2026-10-15): fondo claro pedido, premium y calmado → editorial SOLA', () => {
+test('encaje primero (Samuel 2026-10-15): fondo claro pedido, premium y calmado → editorial primero y la más distinta no bloqueada de segunda (6D-4a: siempre 2)', () => {
   const opts = buildDirectionOptions({
     palette: brandPalette,
     // La IA propone una segunda distinta pero que no encaja (geométrica: accesible y enérgica).
@@ -107,14 +107,14 @@ test('encaje primero (Samuel 2026-10-15): fondo claro pedido, premium y calmado 
     background: 'light',
   });
   const rec = opts.filter((o) => o.recommended);
-  assert.deepEqual(ids(rec), ['editorial-serif']);
+  assert.equal(rec.length, 2);
+  assert.equal(rec[0].id, 'editorial-serif');
   assert.equal(rec[0].why, 'porqué de editorial-serif');
   assert.equal(opts.length, 5);
-  assert.equal(opts.find((o) => o.id === 'bold-geometric').recommended, false);
-  // Suiza encaja pero se parece a editorial; orgánica encaja con "calmado" pero también se parece;
-  // la cinematográfica es distinta pero el fondo claro se pidió.
-  assert.equal(opts.find((o) => o.id === 'minimal-swiss').recommended, false);
+  // La cinematográfica es distinta pero el fondo claro se pidió: no entra de relleno.
   assert.equal(opts.find((o) => o.id === 'dark-cinematic').recommended, false);
+  // La segunda no la propuso la IA con porqué propio de editorial: lleva su frase fija (why null) salvo que la IA la haya escrito.
+  assert.notEqual(rec[1].id, 'editorial-serif');
 });
 
 test('encaje primero: si la 1.ª de la IA no encaja, va al frente la que sí', () => {
