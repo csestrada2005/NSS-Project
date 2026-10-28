@@ -142,8 +142,10 @@ import { KIT_PIECES } from '../src/services/kits/catalog.js';
 test('titular gigante 1.1.0: ODONTOLOGÍA cabe a 360 px; mayúsculas con interlínea .95', () => {
   const piece = KIT_PIECES.find((p) => p.id === 'firma/GiantHeadline');
   // 1.2.0 (2026-10-18): + atributos nativos de <h1>; el ajuste de tamaño es el de 1.1.0.
-  assert.equal(piece.version, '1.2.0');
-  assert.deepEqual(piece.history.map((h) => h.version), ['1.1.0', '1.0.0']);
+  // 1.3.0 (R3, 2026-10-28): + tope de alto (el titular entero cabe en ~60 % de la pantalla).
+  assert.equal(piece.version, '1.3.0');
+  assert.deepEqual(piece.history.map((h) => h.version), ['1.2.0', '1.1.0', '1.0.0']);
+  assert.ok(piece.content.includes("cap.toFixed(0) + 'px)'"));
   assert.match(piece.content, /lineHeight: uppercase \? 0\.95 : 0\.85/);
   assert.match(piece.content, /hyphens: 'manual'/);
   // Misma cuenta que la pieza: min(clamp, (100vw - 2.5rem) / (largo × 0.62)).

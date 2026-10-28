@@ -219,7 +219,7 @@ export const DIRECTIONS = {
         },
         never: ['Cream #F4F1EA with terracotta and a display serif (the AI look) — unless those are the brand\'s real colors.', 'Gray 1px borders around blocks.', 'Stock photos of people smiling at the camera.', 'Square corners mixed with rounded ones.'],
         assets: { needs: 'Warm photos of people or the place (the client\'s, better than stock).', planB: 'Soft shapes and color fields with line icons; stock photos only of places, never "people smiling".' },
-        signature: ['firma/Cursor', 'firma/Grain', 'firma/MonoLabel'],
+        signature: ['firma/Cursor', 'firma/Grain'],
         // Revisor por dirección (2c): qué se permite en el código del sitio.
         lint: { shadows: true, gradients: true, centeredHeadings: true, pureBW: true },
         // Galería y rejilla de tarjetas (2026-10-18, Samuel): forma de la Galería (kit) y si la
@@ -306,7 +306,7 @@ export const DIRECTIONS = {
         },
         hero: {
           layout: 'grid-data',
-          rule: 'Headline aligned left over 7 of 12 grid columns; key data (phone, city, hours) in mono in a narrow right column separated by 1px rules; nav as one line with a small CTA in the signal color.',
+          rule: 'Headline aligned left over 7 of 12 grid columns; key data the project really has (phone, city, hours) in mono in a narrow right column separated by 1px rules — if it has none, no right column: the headline takes more columns and nothing shows a placeholder; nav as one line with a small CTA in the signal color.',
         },
         composition: [
           'Everything aligned to the grid; 1px rules separate; lots of white space.',

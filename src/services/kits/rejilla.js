@@ -234,7 +234,7 @@ export const REJILLA_PIECES = [
     id: 'escena/Gallery', kit: 'escena', path: 'src/kits/escena/Gallery.tsx', importPath: '@/kits/escena/Gallery',
     version: '1.0.0', content: GALLERY, requires: ['escena/BrandPhoto', 'firma/usePrefersReducedMotion'],
     contract: {
-      what: 'A gallery of PHOTOS ONLY (3 or more): the art direction\'s own layout on desktop (Wyrd sets `layout`), a snapping strip that auto-advances on mobile, lazy-loaded responsive images, theme radii, real credit captions.',
+      what: 'A gallery of PHOTOS ONLY (3 or more): the art direction\'s own layout on desktop (Wyrd sets `layout`), a snapping strip that auto-advances on mobile, lazy-loaded responsive images, theme radii, credit captions only for photos that are NOT from the Approved Image Pool (pool photos are credited once, in the footer block).',
       props: "<Gallery photos={[{ src: '…', alt: 'what is in the photo', credit?: { name: 'Ana López', url?: '…' } }]} creditLabel?='Foto' id?='galeria' />",
       where: 'A gallery section of photos (the client\'s Gallery photos first, then the approved pool). Always this piece for a photo gallery: never hand-written grids with col-span/row-span for photos.',
       whenNot: 'Cards with text (use CardGrid); fewer than 3 photos (no gallery: use the photos in other sections). Never fill it with photos unrelated to the business.',

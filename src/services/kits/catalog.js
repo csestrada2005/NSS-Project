@@ -639,7 +639,7 @@ monoLabel.contract = {
 export const FIRMA_BY_DIRECTION = {
   'editorial-serif': ['firma/Grain', 'firma/GiantHeadline', 'firma/MonoLabel'],
   'dark-cinematic': ['firma/Grain', 'firma/Intro', 'firma/Cursor', 'firma/GiantHeadline', 'firma/MonoLabel'],
-  'soft-organic': ['firma/Grain', 'firma/Cursor', 'firma/MonoLabel'],
+  'soft-organic': ['firma/Grain', 'firma/Cursor'],
   'bold-geometric': ['firma/GiantHeadline', 'firma/MonoLabel', 'firma/Cursor'],
   'minimal-swiss': ['firma/MonoLabel', 'firma/GiantHeadline'],
 };
@@ -654,4 +654,24 @@ export const KIT_MANIFEST_PATH = 'src/kits/manifest.json';
   bp.version = '1.3.0';
   bp.content = brandPhotoV13(bp.content);
   bp.contract = { ...bp.contract, props: bp.contract.props.replace("src='…'", "src='…' (or { src, alt })") };
+}
+
+// 2026-10-28 (R3): GiantHeadline 1.3.0 — además del ancho, el titular ENTERO cabe en ~60 % del alto de la pantalla
+// (Priority: 8 palabras ocupaban 3 pantallas). La 1.2.0 queda en la historia.
+{
+  const gh = KIT_PIECES.find((p) => p.id === 'firma/GiantHeadline');
+  gh.history = [{ version: gh.version, content: gh.content, contract: gh.contract }, ...(gh.history ?? [])];
+  gh.version = '1.3.0';
+  const withHeightCap = [
+    '  const [shown, setShown] = useState(reduced);',
+    "  const [vp, setVp] = useState(() => ({ w: typeof window === 'undefined' ? 1366 : window.innerWidth, h: typeof window === 'undefined' ? 768 : window.innerHeight }));",
+    "  useEffect(() => { const on = () => setVp({ w: window.innerWidth, h: window.innerHeight }); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);",
+    '  // Alto: el titular entero no pasa de ~60 % de la pantalla (1.4 = lo que se pierde al partir líneas).',
+    "  const chars = Math.max(1, lines.join(' ').length);",
+    '  const cap = Math.sqrt(((vp.w - 40) * vp.h * 0.6) / (chars * glyphWidth * (uppercase ? 0.95 : 0.85) * 1.4));',
+  ].join('\n');
+  gh.content = gh.content
+    .replace('  const [shown, setShown] = useState(reduced);', () => withHeightCap)
+    .replace("fontSize: 'min(' + size + ', ' + fit + ')'", () => "fontSize: 'min(' + size + ', ' + fit + ', ' + cap.toFixed(0) + 'px)'");
+  gh.contract = { ...gh.contract, what: gh.contract.what.replace('always fits the screen.', 'fits the screen AND the whole headline stays within ~60% of the screen height.') };
 }

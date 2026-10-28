@@ -204,8 +204,8 @@ Minimum 1 step. Never return an empty array.
 One step = one file. Never put two different file paths in one step.
 Each visual section of a page gets its OWN component file in src/components/sections/ (HeroSection.tsx, PricingSection.tsx, ContactSection.tsx...). NEVER bundle multiple sections into a single file (no 'LandingSections', 'MainSections', or similar catch-all files). One section = one file = one plan step. A section component should stay under ~200 lines; if it grows beyond that, split subcomponents into the same folder.
 File extension: any file that contains JSX — components, pages, and React context providers/hooks that render a <X.Provider> (e.g. a cart or auth context) — MUST end in .tsx (src/lib/cart.tsx, src/context/AuthContext.tsx). Use .ts only for pure logic, types and data with no JSX.
-Purely cosmetic changes (color, text, spacing): return exactly 1 step.
-New page: 2-4 steps maximum (page component + sub-components + router update).
+A change confined to one file (a color, a text, a spacing) is exactly 1 step; a change that touches several files is one step per file that really changes.
+New page: one step per file it needs (the page and each section component); never a step for the router (App.tsx): routes are wired automatically.
 Do not create test files, story files, or documentation files unless explicitly asked.
 Do not modify package.json, vite.config.ts, tsconfig.json, or any config file unless the user explicitly asks to add a dependency or change build configuration.
 If the user asks to fix something, only modify files that contain the bug.

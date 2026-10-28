@@ -85,7 +85,8 @@ export function offeredKitPieces({ direction, request, catalog, byDirection, des
   // Kit "escena" (2026-10-15): con dirección fijada, siempre BrandPhoto/Notice/
   // GlowBehind; el marco de dispositivo SÓLO si el cliente subió capturas.
   if (/\*\*Art direction:\*\*/.test(designMd ?? '')) {
-    ESCENA_ALWAYS.forEach((id) => ids.add(id));
+    // GlowBehind (la mancha de luz) es lenguaje de la cinematográfica: no se ofrece a las demás (R3, 2026-10-28).
+    ESCENA_ALWAYS.filter((id) => id !== 'escena/GlowBehind' || direction === 'dark-cinematic').forEach((id) => ids.add(id));
     // Galería (sólo fotos) y rejilla de tarjetas (2026-10-18): Wyrd decide la forma.
     REJILLA_ALWAYS.forEach((id) => ids.add(id));
     if (clientPhotosWithRole(designMd, 'screenshot').length > 0) ESCENA_WITH_SCREENSHOTS.forEach((id) => ids.add(id));
