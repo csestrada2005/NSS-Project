@@ -47,7 +47,8 @@ const SHEET = {
   form_fields: ['nombre', 'área'], logo_rules: 'No poner el logo sobre fondos no aprobados', avoid: ['fotos de stock'],
 };
 const respond = (brief: unknown) => new Response(JSON.stringify({ content: [{ text: JSON.stringify(brief) }] }), { status: 200 });
-const lastCall = () => vi.mocked(platformService.callForgeChat).mock.calls.at(-1)![0] as { system: string; max_tokens: number; messages: { content: string }[] };
+// 6D-2: propose() también hace la llamada de preguntas; aquí se mira la del brief.
+const lastCall = () => vi.mocked(platformService.callForgeChat).mock.calls.map((c) => c[0]).filter((b) => !String((b as { system: string }).system).startsWith('You help a web builder')).at(-1)! as { system: string; max_tokens: number; messages: { content: string }[] };
 
 const TEMPLATE = new Map<string, string>([
   ['src/index.css', '@import "tailwindcss";\n:root {\n}\n'],

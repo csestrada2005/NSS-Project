@@ -4,6 +4,7 @@ import { DirectionThumb, loadDirectionFonts, type ThumbBrief } from './Direction
 import { currentDirection, directionFontHrefs } from '@/utils/directionTheme.js';
 import type { DirectionOption } from '@/utils/directionProposal.js';
 import type { DirectionProposal } from '@/services/DesignBriefService';
+import { allAnswered } from '@/utils/briefQuestions.js';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 
@@ -21,7 +22,8 @@ export function DirectionPicker({
   uploadProgress,
 }: {
   proposal: DirectionProposal;
-  onChoose: (option: DirectionOption) => void;
+  /** `answers[i]` = texto elegido o escrito de la pregunta i (6D-2); [] si no hay preguntas. */
+  onChoose: (option: DirectionOption, answers: string[]) => void;
   busy?: boolean;
   /** "¿Tienes fotos relevantes?" (2026-10-15): debajo de las miniaturas. */
   photosPanel?: ReactNode;
@@ -37,6 +39,13 @@ export function DirectionPicker({
   const [chosenId, setChosenId] = useState<string | null>(null);
   const uploading = !!uploadProgress && uploadProgress.done < uploadProgress.total;
   const [showOthers, setShowOthers] = useState(false);
+  // 6D-2: sin botón de saltar; cada pregunta se contesta con una de sus 3 opciones o con texto propio (pick 3).
+  const questions = proposal.questions ?? [];
+  const [picks, setPicks] = useState<{ pick: number | null; text: string }[]>(() => questions.map(() => ({ pick: null, text: '' })));
+  const answers = questions.map((q, i) => (picks[i]?.pick === 3 ? picks[i].text : picks[i]?.pick != null ? q.options[picks[i].pick!] : ''));
+  const answered = allAnswered(questions, answers);
+  const setPick = (i: number, next: Partial<{ pick: number | null; text: string }>) =>
+    setPicks((prev) => prev.map((p, j) => (j === i ? { ...p, ...next } : p)));
 
   const fontHref = (o: DirectionOption) => directionFontHrefs(currentDirection(o.id).spec.fonts[o.fontPair]).main;
 
@@ -70,8 +79,8 @@ export function DirectionPicker({
     <button
       key={o.id}
       type="button"
-      disabled={busy || !!chosenId}
-      onClick={() => { setChosenId(o.id); onChoose(o); }}
+      disabled={busy || !!chosenId || !answered}
+      onClick={() => { setChosenId(o.id); onChoose(o, answers); }}
       className="group text-left rounded-xl border border-border bg-card p-3 hover:border-primary focus-visible:border-primary focus-visible:outline-none transition-colors disabled:opacity-60 disabled:cursor-wait"
     >
       <DirectionThumb option={o} brief={thumbBrief} />
@@ -116,6 +125,50 @@ export function DirectionPicker({
             </p>
           </div>
         </div>
+
+        {questions.length > 0 && (
+          <section className="rounded-xl border border-border bg-card p-4 flex flex-col gap-4" aria-label={t('direction.q.title')}>
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">{t('direction.q.title')}</h3>
+              {!answered && <p className="text-xs text-muted-foreground">{t('direction.q.hint')}</p>}
+            </div>
+            {questions.map((q, i) => (
+              <fieldset key={q.id} className="flex flex-col gap-2">
+                <legend className="text-sm text-foreground mb-1">{q.q}</legend>
+                {[...q.options, null].map((opt, k) => (
+                  <label key={k} className="flex items-start gap-2 text-sm cursor-pointer">
+                    <input
+                      type="radio"
+                      name={q.id}
+                      checked={picks[i]?.pick === k}
+                      onChange={() => setPick(i, { pick: k })}
+                      className="mt-1"
+                    />
+                    <span className="flex flex-wrap items-center gap-2">
+                      {opt ?? t('direction.q.other')}
+                      {k === 0 && (
+                        <span className="text-[10px] uppercase tracking-wide rounded-full bg-primary/15 text-primary px-2 py-0.5">
+                          {t('direction.recommended')}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+                {picks[i]?.pick === 3 && (
+                  <input
+                    type="text"
+                    autoFocus
+                    value={picks[i].text}
+                    maxLength={300}
+                    onChange={(e) => setPick(i, { text: e.target.value })}
+                    placeholder={t('direction.q.otherPlaceholder')}
+                    className="ml-6 rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+                  />
+                )}
+              </fieldset>
+            ))}
+          </section>
+        )}
 
         <div
           // Una sola recomendada (ninguna otra encaja y es distinta): una tarjeta, sin hueco al lado.

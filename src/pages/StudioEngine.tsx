@@ -239,7 +239,7 @@ export function StudioEngine() {
   const hasProcessedInitialPrompt = useRef(false);
   // 2b (2026-10-14): elección de la dirección de arte antes de generar.
   const [directionChoice, setDirectionChoice] = useState<
-    { proposal: DirectionProposal; resolve: (o: DirectionOption) => void } | null
+    { proposal: DirectionProposal; resolve: (o: DirectionOption, answers: string[]) => void } | null
   >(null);
   const [takenElsewhere, setTakenElsewhere] = useState(false);
   // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
@@ -1584,7 +1584,8 @@ export function StudioEngine() {
   // a la IA (salvo R-A: brief caído, un reintento con la dirección fija).
   // -------------------------------------------------------------------------
   const askDirection = (proposal: DirectionProposal) =>
-    new Promise<DirectionOption>((resolve) => setDirectionChoice({ proposal, resolve }));
+    new Promise<{ option: DirectionOption; answers: string[] }>((resolve) =>
+      setDirectionChoice({ proposal, resolve: (option, answers) => resolve({ option, answers }) }));
 
   const readPhotos = () => {
     const run = (async () => {
@@ -1668,7 +1669,7 @@ export function StudioEngine() {
         const saved = await platformService.savePendingGeneration(projectId, { prompt, hints: hints ?? {}, proposal });
         if (!saved) console.warn('[Dirección] no se pudo guardar la espera (¿falta la columna pending_generation?): si se cierra la pestaña no se podrá retomar');
       }
-      const option = await askDirection(proposal);
+      const { option, answers } = await askDirection(proposal);
       await waitForPhotos();
       const claim = projectId ? await platformService.claimPendingGeneration(projectId) : 'unavailable';
       setDirectionChoice(null);
@@ -1679,7 +1680,7 @@ export function StudioEngine() {
         return null;
       }
       console.log(`[Dirección] elegida ${option.id}${option.recommended ? ' (recomendada)' : ''} · toma: ${claim}`);
-      const briefFiles = await DesignBriefService.applyChoice(baseFiles, proposal, option, clientUploadsRef.current);
+      const briefFiles = await DesignBriefService.applyChoice(baseFiles, proposal, option, clientUploadsRef.current, answers);
       const merged = new Map(baseFiles);
       for (const [path, content] of briefFiles) {
         updateLocalFile(path, content);
@@ -2893,7 +2894,7 @@ export function StudioEngine() {
               {directionChoice && (
                 <DirectionPicker
                   proposal={directionChoice.proposal}
-                  onChoose={(o) => directionChoice.resolve(o)}
+                  onChoose={(o, a) => directionChoice.resolve(o, a)}
                   uploadProgress={uploadProgress}
                   photosPanel={projectId ? (
                     <ClientPhotosPanel

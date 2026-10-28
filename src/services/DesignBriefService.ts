@@ -12,6 +12,7 @@ import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 import { fitsPhotoMood } from '../utils/objectPlan.js';
+import { questionsSystem, questionsUser, parseQuestions, answersFor, answersLines, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
 import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
 
@@ -95,6 +96,8 @@ export interface DesignBrief {
   brand_sheet?: BrandSheet | null;
   /** Letras de la marca que Wyrd sabe servir; ganan a la pareja de la dirección (línea «fonts:» de User overrides). */
   font_override?: FontOverride | null;
+  /** 6D-2: lo que el dueño contestó en la pantalla de elección; va en «User overrides» y gana a lo que la IA suponga. */
+  owner_answers?: OwnerAnswer[];
   /** Qué se sustituyó o no se encontró, para el mensaje final y DESIGN.md. */
   font_notes?: { substitutions: { from: string; to: string }[]; unknown: string[] };
 }
@@ -650,7 +653,9 @@ export class DesignBriefService {
       ...(brief.art_direction
         ? [`## User overrides`, ``,
           `Changes the user explicitly asked for. They win over the art direction; never "correct" them back.`, ``,
-          brief.font_override ? fontOverrideLine(brief.font_override) : `- (none yet)`, ``]
+          ...(brief.font_override ? [fontOverrideLine(brief.font_override)] : []),
+          ...answersLines(brief.owner_answers),
+          ...(!brief.font_override && !brief.owner_answers?.length ? [`- (none yet)`] : []), ``]
         : []),
       `## Imagery`,
       ``,
@@ -1007,7 +1012,8 @@ export class DesignBriefService {
    * miniatura puede enseñar una foto real. Sin brief: las 5 sin recomendada.
    */
   static async propose(prompt: string, hints?: DesignHints): Promise<DirectionProposal> {
-    const result = await this.generate(prompt, hints);
+    // 6D-2: las preguntas se piden a la vez que el brief, así que no suman espera.
+    const [result, questions] = await Promise.all([this.generate(prompt, hints), this.askQuestions(prompt, hints)]);
     // 2026-10-16: sin brief no se muestran direcciones ni se construye (antes:
     // las 5 sin recomendada y luego colores neutros con datos de relleno).
     if (!result.brief) throw new BriefFailedError(result.failure);
@@ -1028,7 +1034,29 @@ export class DesignBriefService {
     });
     const rec = options.filter((o) => o.recommended);
     console.log(`[Dirección] propuestas ${rec.map((o) => `${o.id}${o.why ? '' : ' (frase fija)'}`).join(', ')} · fotos: ${pool.length}`);
-    return { brief, options, pool, ...(result.recoveredFrom ? { briefRecoveredFrom: result.recoveredFrom } : {}) };
+    return { brief, options, pool, questions, ...(result.recoveredFrom ? { briefRecoveredFrom: result.recoveredFrom } : {}) };
+  }
+
+  /**
+   * 6D-2: de 0 a 5 preguntas, cada una con 3 respuestas y la primera recomendada. Falla en silencio ([]): sin preguntas la pantalla de
+   * elección es la de siempre y nunca se bloquea la generación por esto.
+   */
+  static async askQuestions(prompt: string, hints?: DesignHints): Promise<BriefQuestion[]> {
+    try {
+      const response = await platformService.callForgeChat({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 1200,
+        system: questionsSystem(),
+        messages: [{ role: 'user', content: questionsUser(prompt, hints?.materialNote) }],
+      });
+      const body = await response.json();
+      const questions = parseQuestions(body?.content?.[0]?.text ?? '');
+      console.log(`[Preguntas] ${questions.length} pregunta(s) antes de generar`);
+      return questions;
+    } catch (e) {
+      console.warn('[Preguntas] no se pudieron preparar: se sigue sin preguntas', e);
+      return [];
+    }
   }
 
   /**
@@ -1041,12 +1069,14 @@ export class DesignBriefService {
     proposal: DirectionProposal,
     option: DirectionOption,
     uploads: ClientUpload[] = [],
+    answers: string[] = [],
   ): Promise<Map<string, string>> {
     const brief = proposal.brief;
     if (!brief) {
       throw new BriefFailedError({ kind: 'unreadable', reason: 'propuesta guardada sin brief' });
     }
-    return this.scaffoldWith(brief, option, proposal.pool ?? [], files, uploads);
+    const owner = answersFor(proposal.questions, answers);
+    return this.scaffoldWith(owner.length ? { ...brief, owner_answers: owner } : brief, option, proposal.pool ?? [], files, uploads);
   }
 
   /** Escribe DESIGN.md, CSS (paleta + tema), fuentes, SEO y site.ts con la opción elegida. */
@@ -1173,6 +1203,8 @@ export interface DirectionProposal {
   brief: DesignBrief | null;
   options: DirectionOption[];
   pool: PoolImage[];
+  /** 6D-2: preguntas antes de generar (vacío/ausente en esperas guardadas antes de este cambio). */
+  questions?: BriefQuestion[];
   /** El brief salió al segundo intento: motivo del primero (marca [BRIEF_FAILED:…:recovered]). */
   briefRecoveredFrom?: string;
 }
