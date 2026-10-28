@@ -91,17 +91,18 @@ export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, 
   // ---- encaje: cada criterio conocido es una condición
   const price = hints.positioning?.price;
   const blocked = (id) => wantsLight && TRAITS[id].dark;
-  const checks = (id) => [
-    ...(price ? [FITS_PRICE[id].includes(price)] : []),
-    ...(energy === 'calm' ? [!TRAITS[id].loud] : energy === 'loud' ? [TRAITS[id].loud] : []),
-  ];
+  const priceChecks = (id) => (price ? [FITS_PRICE[id].includes(price)] : []);
+  const energyChecks = (id) => (energy === 'calm' ? [!TRAITS[id].loud] : energy === 'loud' ? [TRAITS[id].loud] : []);
+  const checks = (id) => [...priceChecks(id), ...energyChecks(id)];
+  // R8a (2026-10-28): el precio mueve el tono pero no elige la dirección: lo que la IA propone sólo se descarta por energía o fondo.
+  const fitsEnergy = (id) => !blocked(id) && energyChecks(id).every(Boolean);
   const fitsAll = (id) => !blocked(id) && checks(id).every(Boolean);
   const fitsSome = (id) => !blocked(id) && (checks(id).length === 0 || checks(id).some(Boolean));
 
   let rec = [];
   if (ai.length > 0) {
-    const firstAi = ai.find((d) => fitsAll(d.id));
-    const firstId = firstAi?.id ?? offerable.find(fitsAll) ?? ai.find((d) => !blocked(d.id))?.id;
+    const firstAi = ai.find((d) => fitsEnergy(d.id));
+    const firstId = firstAi?.id ?? offerable.find(fitsAll) ?? offerable.find(fitsEnergy) ?? ai.find((d) => !blocked(d.id))?.id;
     if (firstId) {
       rec = [{ id: firstId, why: aiById.get(firstId)?.why ?? null }];
       const secondAi = ai.find((d) => d.id !== firstId && fitsSome(d.id) && distinctEnough(firstId, d.id));

@@ -522,7 +522,7 @@ function lintRulesForNote(lint) {
     ...(lint.gradients ? [] : ['No gradients in this direction (no bg-gradient-*, bg-linear-*, linear-gradient()).']),
     ...(lint.centeredHeadings ? [] : ['Headings (h1, h2) are never text-center in this direction.']),
     ...(lint.pureBW ? [] : ['Never pure white or black (no text-white, bg-black, #fff, #000): use the brand fg/bg tokens.']),
-    'Never Tailwind palette colors (gray-100, blue-600…), never hard-coded hex/hsl/rgb colors, never emojis as icons, never Inter or Space Grotesk.',
+    'Never Tailwind palette colors (gray-100, blue-600…), never hard-coded hex/hsl/rgb colors, never emojis as icons, never Inter or Space Grotesk as your own choice (a font named by the brand material is respected).',
   ];
 }
 

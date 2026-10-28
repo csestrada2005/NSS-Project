@@ -343,14 +343,18 @@ export function lintFiles(files, opts = {}) {
     }
   }
 
+  // R1 (2026-10-28): Inter y Space Grotesk se prohíben como elección de Wyrd; si la marca las nombra (ficha de DESIGN.md), se respetan.
+  const designMd = files.get('DESIGN.md') ?? '';
+  const forbiddenFonts = GLOBAL_LINT.forbiddenFonts.filter((f) => !new RegExp(`(\\*\\*(Headings|Body|Labels[^*]*):\\*\\*|fonts:)[^\\n]*\\b${f}\\b`, 'i').test(designMd));
+
   for (const [path, raw] of files) {
     if (only && !only.has(path)) continue;
     if (typeof raw !== 'string') continue;
     // Letras prohibidas: index.html, CSS, config de Tailwind y código.
     if (path === 'index.html' || path.endsWith('.css') || /^tailwind\.config\./.test(path) || (path.startsWith('src/') && CODE_RE.test(path))) {
-      if (!SKIP_RE.test(path)) {
-        const fontRe = new RegExp(`family=(${GLOBAL_LINT.forbiddenFonts.map((f) => f.replace(/ /g, '\\+')).join('|')})\\b|` +
-          `(font-family|fontFamily)[^;\\n]{0,160}?\\b(${GLOBAL_LINT.forbiddenFonts.join('|')})\\b|font-\\['(${GLOBAL_LINT.forbiddenFonts.join('|')})`, 'g');
+      if (!SKIP_RE.test(path) && forbiddenFonts.length > 0) {
+        const fontRe = new RegExp(`family=(${forbiddenFonts.map((f) => f.replace(/ /g, '\\+')).join('|')})\\b|` +
+          `(font-family|fontFamily)[^;\\n]{0,160}?\\b(${forbiddenFonts.join('|')})\\b|font-\\['(${forbiddenFonts.join('|')})`, 'g');
         for (const m of raw.matchAll(fontRe)) add('fonts', path, raw, m.index, m[0]);
       }
     }

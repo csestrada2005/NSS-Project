@@ -44,7 +44,7 @@ export const GLOBAL_NEVER = [
   'A grid of 3 identical cards with an icon inside a colored circle, or a gallery of identical squares.',
   'rounded-lg + shadow on everything.',
   'Purple-to-blue gradients; cream with terracotta; black with a lone acid green without a brand reason.',
-  'Inter or Space Grotesk as the "safe" font.',
+  'Inter or Space Grotesk as the "safe" font (only when the brand\'s own material names it is it allowed).',
   'Emojis as icons or markers.',
   'Everything entering the same way (fade-up 24px in 0.6s) in every section.',
   'Invented testimonials, figures, logos, prices, credits or photographers. If there is no real data, that section is NOT generated.',
@@ -60,7 +60,7 @@ export const TYPE_RULES = [
   'Headings carry lang="es" when the site is in Spanish.',
   'A giant headline shrinks until its longest word fits (never "ODON-TOLOGÍA"); hyphenation only as a last resort.',
   'Uppercase headings always use line-height ≥ 0.95 (accents like MÉXICO, ÉXITO must not hit the line above). Mask reveals leave room above the text.',
-  'Fonts: the project pair only (2 families + optional mono label font with one weight). Never add another font.',
+  'Fonts: the project pair only (2 families + optional mono label font with one weight). Never add another font of your own; the one exception is a decorative font the brand\'s own material names, only for small accents.',
   'Light weights (300) only in large headings, never in small text.',
 ];
 
@@ -102,7 +102,7 @@ export const DIRECTIONS = {
           nav: 'One thin line: brand left, 3-5 text links, no colored button.',
           services: 'Numbered list with a rule between rows: big name, one sentence, no icons in circles.',
           about: 'Large vertical photo + text in a narrow column; one highlighted quote in the serif.',
-          testimonials: 'Only real ones. One large quote at a time, name as a mono label. Never a card carousel.',
+          testimonials: 'One large quote at a time, name as a mono label. Never a card carousel.',
           pricing: 'Typographic table with rules, no cards. The price in the serif.',
           contact: 'Fields with a bottom line only; the button is underlined text with an arrow.',
           gallery: 'Asymmetric: 3 vertical 4:5 on top; below 1 vertical + 1 panoramic 16:9 spanning two columns, both rows ending flush. No corners. On mobile, a swipe strip.',
@@ -155,7 +155,7 @@ export const DIRECTIONS = {
           nav: 'Floating glass bar (one single blurred layer) that compacts on scroll; CTA in the accent.',
           services: 'Full-screen bands, one per service, with its image or scene; never a grid of 3 cards.',
           about: 'Manifesto: a huge sentence revealed word by word on a dark background.',
-          testimonials: 'Only real ones. Figures or logos in a marquee; one quote at a time with glow.',
+          testimonials: 'Figures or logos in a marquee; one quote at a time with glow.',
           pricing: '2-3 plans; the recommended one with an accent border and glow, the others without background.',
           contact: 'One single glass panel over a scene; fields glow on focus.',
           gallery: 'Full-screen panels following each other on scroll (desktop) with a dark vignette; on mobile, a swipe strip without scenes.',
@@ -211,7 +211,7 @@ export const DIRECTIONS = {
           nav: 'Light bar with the CTA as a pill in the primary color.',
           services: 'Blocks with soft color backgrounds and photo, of different sizes; not 3 identical cards.',
           about: 'Real photo of the team or the place + warm first-person text.',
-          testimonials: 'Only real ones. With photo or initial in a circle, conversational text.',
+          testimonials: 'With photo or initial in a circle, conversational text.',
           pricing: 'Packages with soft backgrounds, the recommended one filled with the primary color.',
           contact: 'Large rounded fields; map in view; WhatsApp only if the brief has a number.',
           gallery: 'The 3 + (1 + 2) layout with 24px corners and a soft reveal (scale 1.02 → 1, 80ms stagger); on mobile, a strip that auto-advances and pauses on touch.',
@@ -248,7 +248,8 @@ export const DIRECTIONS = {
           // Botones (2c): con texto / sólo ícono. El Button del tema y el revisor los usan.
           buttonRadius: '0px', iconButtonRadius: '0px',
           // Tratamiento de foto (objetos visuales): filtro + duotono del color de marca (0 = sin duotono).
-          photo: { filter: 'grayscale(1) contrast(1.15)', duotone: 0.85, mood: 'any' },
+          // R8a (2026-10-28): antes grayscale(1) + duotono .85 en TODA foto (el rojo del producto del cliente salía gris); ahora un tratamiento que no le quita su color.
+          photo: { filter: 'saturate(0.7) contrast(1.12)', duotone: 0.3, mood: 'any' },
           // Barra de desplazamiento del sitio (2026-10-15): ancho, color y forma de la dirección.
           scrollbar: { width: '12px', thumb: 'fg', radius: '0px' },
         },
@@ -264,7 +265,7 @@ export const DIRECTIONS = {
           nav: 'Solid color bar, links in condensed uppercase.',
           services: 'Grid of blocks with a huge number; the block inverts its colors on hover.',
           about: 'Giant figures (only real ones) + short text.',
-          testimonials: 'Only real ones. Quote in uppercase inside a color block.',
+          testimonials: 'Quote in uppercase inside a color block.',
           pricing: 'Columns with 2px borders, huge condensed price.',
           contact: 'Fields with 2px borders, solid rectangular button.',
           gallery: 'Hard grid of rectangles with 2px gaps; photos in brand-color duotone or black and white.',
@@ -316,7 +317,7 @@ export const DIRECTIONS = {
           nav: 'One line with brand, links and a CTA in the signal color.',
           services: 'Table or list in columns with mono headers.',
           about: 'Text in two grid columns + data in mono.',
-          testimonials: 'Only real ones. As a list, with role and company in mono.',
+          testimonials: 'As a list, with role and company in mono.',
           pricing: 'Comparison table with 1px rules.',
           contact: 'Form on the grid, labels above in mono.',
           gallery: 'Photos aligned to the 12-column grid, same proportions per row, captions in mono (place, year).',

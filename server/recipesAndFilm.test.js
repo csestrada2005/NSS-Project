@@ -126,9 +126,13 @@ test('barra de desplazamiento con el estilo de la dirección', () => {
 
 test('kit: la película se ofrece en la cinematográfica; la ilustración sólo con producto digital y funciones', () => {
   const base = { request: 'x', catalog: KIT_PIECES, byDirection: FIRMA_BY_DIRECTION };
-  const cine = offeredKitPieces({ ...base, direction: 'dark-cinematic', designMd: CINE }).map((p) => p.id);
-  assert.ok(cine.includes('escena/ScrollScenes'));
+  const rows = [1, 2, 3].map((n) => `| https://x.test/${n}.jpg | gallery | | CLIENTE |`).join('\n');
+  const cine = offeredKitPieces({ ...base, direction: 'dark-cinematic', designMd: `${CINE}\n## Client photos\n\n| URL | Role | Note | Origin |\n| --- | --- | --- | --- |\n${rows}\n` }).map((p) => p.id);
+  assert.ok(cine.includes('escena/ScrollScenes'), 'con 3 fotos propias, la película se ofrece');
   assert.ok(cine.includes('escena/ProductIllustration'));
+  // R8a: sin material para 3 momentos (VSMX) ya no se ofrece sola; sí si el pedido la describe.
+  assert.ok(!offeredKitPieces({ ...base, direction: 'dark-cinematic', designMd: CINE }).map((p) => p.id).includes('escena/ScrollScenes'));
+  assert.ok(offeredKitPieces({ ...base, request: 'quiero una película de escenas', direction: 'dark-cinematic', designMd: CINE }).map((p) => p.id).includes('escena/ScrollScenes'));
   const swiss = offeredKitPieces({ ...base, direction: 'minimal-swiss', designMd: '- **Art direction:** minimal-swiss@1\n- **Digital product:** no' }).map((p) => p.id);
   assert.ok(!swiss.includes('escena/ScrollScenes'));
   assert.ok(!swiss.includes('escena/ProductIllustration'));

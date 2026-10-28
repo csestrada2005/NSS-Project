@@ -118,8 +118,9 @@ test('tema: tratamiento de foto del catálogo (geométrica con duotono de marca)
     '| `--brand-bg` | `40 30% 96%` |', '| `--brand-fg` | `30 20% 10%` |', '| `--brand-primary` | `12 70% 48%` |',
     '| `--brand-accent` | `160 40% 30%` |', '| `--brand-muted` | `30 10% 40%` |'].join('\n');
   const geo = buildThemeFile(md('bold-geometric', 'Anton'));
-  assert.match(geo, /--photo-filter: grayscale\(1\) contrast\(1\.15\);/);
-  assert.match(geo, /--photo-duotone: 0\.85;/);
+  // R8a (2026-10-28): la geométrica ya no vuelve gris la foto del cliente.
+  assert.match(geo, /--photo-filter: saturate\(0\.7\) contrast\(1\.12\);/);
+  assert.match(geo, /--photo-duotone: 0\.3;/);
   assert.match(buildThemeFile(md('minimal-swiss', 'Geist')), /--photo-filter: none;/);
   const note = buildDirectionNote(new Map([['DESIGN.md', md('dark-cinematic', 'Unbounded')]]));
   assert.match(note, /OBJECT PLAN \(planner\)/);
