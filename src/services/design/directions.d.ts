@@ -21,7 +21,12 @@ export interface DirectionVersion {
   /** Portada: UNA definición para la regla de la IA y para la miniatura (2b, 2026-10-15). */
   hero: { layout: 'bottom-left-shifted' | 'center-scene' | 'split-soft-media' | 'color-block-uppercase' | 'grid-data'; rule: string };
   composition: string[];
-  sections: Record<'nav' | 'services' | 'about' | 'testimonials' | 'pricing' | 'contact' | 'gallery' | 'footer', string>;
+  /** Solo en la versión 1: la forma fija de cada sección. La versión 2 la reemplaza por `chrome` + `sectionPrefs`. */
+  sections?: Record<'nav' | 'services' | 'about' | 'testimonials' | 'pricing' | 'contact' | 'gallery' | 'footer', string>;
+  /** Versión 2: lo que sigue siendo identidad de la dirección (menú y pie). */
+  chrome?: { nav: string; footer: string };
+  /** Versión 2: orden de preferencia entre las formas de sección (ids de src/utils/sectionForms.js). */
+  sectionPrefs?: string[];
   never: string[];
   assets: { needs: string; planB: string };
   performance?: string;

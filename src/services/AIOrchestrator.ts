@@ -22,6 +22,7 @@ import { planClientPanels } from '../utils/clientPanel.js';
 import { findFixLead } from '../utils/fixLead.js';
 import { emptyCatalogTables } from '../utils/emptyCatalog.js';
 import { siteLangOf, planRouteRenames, linkFixesForRenames } from '../utils/routeLocale.js';
+import { rhythmRuns, rhythmRepairNote } from '../utils/sectionForms.js';
 import { buildDirectionNote, parseArtDirection, buildThemeFile, cleanIndexCss, THEME_FILE } from '../utils/directionTheme.js';
 import { directionTelemetry, autoFixPalette } from '../utils/directionLint.js';
 import { visualTelemetry } from '../utils/visualMeasure.js';
@@ -3169,6 +3170,30 @@ export class AIOrchestrator {
         plannedObjects = replan.objects ?? plannedObjects;
       }
       console.log(`[Recetas] formulario tras el reintento: ${formsWithoutStorage(input, steps) ? 'SIGUE sin guardar' : 'con migración'}`);
+    }
+
+    // 6D-4b-2: ritmo de formas. Nunca más de 2 secciones seguidas con la misma forma: UN reintento del plan nombrando las rachas; si insiste, se
+    // construye igual (no bloquea) y queda en consola.
+    {
+      const runs = rhythmRuns(steps);
+      const formsInPlan = steps.filter((s) => s.form).map((s) => `${s.file_path.split('/').pop()}:${s.form}`);
+      if (formsInPlan.length > 0) console.log(`[Formas] plan: ${formsInPlan.join(' · ')}`);
+      for (const s of steps) if (s.form === 'free') console.log(`[Formas] forma libre en ${s.file_path}`);
+      if (isInitialBuild && runs.length > 0 && !signal?.aborted) {
+        console.warn(`[Formas] racha de la misma forma: ${runs.map((r) => `${r.form}×${r.paths.length}`).join(', ')}: un reintento del plan`);
+        const replan = await Architect.plan(
+          input, memoryFormatted, intent, designContext, blueprint, importedByBlock, isInitialBuild, signal, rhythmRepairNote(runs), migrationNote
+        );
+        if (signal?.aborted) {
+          return await this.finalizeCancelled({ input, intent, writtenPaths: [], projectId, creditUserId, startTime });
+        }
+        // Solo se adopta si el plan sigue completo y mejora el ritmo; un reintento peor o vacío no destruye el plan que sí teníamos.
+        if (replan.steps.length > 0 && missingRequiredPaths(replan.steps).length === 0 && rhythmRuns(replan.steps).length < runs.length) {
+          ({ steps, truncated, deletionTargets } = replan);
+          plannedObjects = replan.objects ?? plannedObjects;
+        }
+        console.log(`[Formas] tras el reintento: ${rhythmRuns(steps).length === 0 ? 'sin rachas' : 'SIGUEN rachas'}`);
+      }
     }
 
     // Infraestructura que nadie pidió en el plan (2026-10-16): UN reintento con

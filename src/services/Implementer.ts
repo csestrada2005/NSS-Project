@@ -2,6 +2,7 @@ import type { BuildStep } from './Architect';
 import type { PatternSet } from './PatternRetriever';
 import { relatedMigrationDefinitions } from '../utils/migrationContext.js';
 import { isMigrationPath } from '../utils/migrationPath.js';
+import { sectionFormLine } from '../utils/sectionForms.js';
 import type { ProjectMemory } from './ProjectMemoryService';
 import { SupabaseService } from './SupabaseService';
 import { platformService } from './PlatformService';
@@ -565,6 +566,8 @@ export class Implementer {
     const parts: string[] = [];
     parts.push(compactMemory);
     parts.push(`STEP ${step.order}: ${step.description}`);
+    const formLine = sectionFormLine(step.form);
+    if (formLine) parts.push(formLine);
     parts.push(`ACTION: ${step.action}`);
     parts.push(`FILE: ${step.file_path}`);
     // Bloque 3: lo que el usuario adjuntó (foto descrita, PDF copiado). Va en

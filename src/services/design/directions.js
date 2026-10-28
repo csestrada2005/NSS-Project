@@ -338,7 +338,22 @@ export const DIRECTIONS = {
   },
 };
 
-export const CURRENT_VERSION = 1;
+// 6D-4b-2 (2026-10-28): versión 2. Misma identidad que la 1 (letras, tema, portada, reglas de lint), pero ya NO dicta la forma de cada sección:
+// conserva solo el menú y el pie (identidad de la dirección) y a cambio trae el ORDEN DE PREFERENCIA entre las formas de la caja común
+// (src/utils/sectionForms.js). Los proyectos existentes quedan en `@1` con su texto de secciones intacto.
+const SECTION_PREFS = {
+  'editorial-serif': ['numbered_list', 'photo_text', 'big_quote', 'big_phrase', 'table', 'timeline', 'steps_inline', 'bands', 'gallery', 'plans', 'accordion', 'map_data', 'form', 'tool', 'logo_strip', 'uneven_blocks', 'equal_cards'],
+  'dark-cinematic': ['bands', 'big_phrase', 'steps_inline', 'gallery', 'photo_text', 'big_quote', 'logo_strip', 'plans', 'timeline', 'map_data', 'form', 'tool', 'accordion', 'table', 'numbered_list', 'uneven_blocks', 'equal_cards'],
+  'soft-organic': ['uneven_blocks', 'photo_text', 'steps_inline', 'gallery', 'big_quote', 'plans', 'bands', 'equal_cards', 'map_data', 'form', 'accordion', 'timeline', 'big_phrase', 'numbered_list', 'table', 'tool', 'logo_strip'],
+  'bold-geometric': ['equal_cards', 'numbered_list', 'big_phrase', 'bands', 'table', 'plans', 'steps_inline', 'big_quote', 'logo_strip', 'uneven_blocks', 'timeline', 'form', 'map_data', 'accordion', 'gallery', 'photo_text', 'tool'],
+  'minimal-swiss': ['table', 'numbered_list', 'steps_inline', 'timeline', 'photo_text', 'plans', 'accordion', 'map_data', 'form', 'tool', 'big_phrase', 'big_quote', 'equal_cards', 'bands', 'logo_strip', 'gallery', 'uneven_blocks'],
+};
+for (const [id, d] of Object.entries(DIRECTIONS)) {
+  const { sections, ...rest } = d.versions[1];
+  d.versions[2] = { ...rest, chrome: { nav: sections.nav, footer: sections.footer }, sectionPrefs: SECTION_PREFS[id] };
+}
+
+export const CURRENT_VERSION = 2;
 
 /** Alto del menú fijo: el Header lo usa y lo que va arriba en la portada lo respeta (2c). */
 export const HEADER_H = '4.5rem';

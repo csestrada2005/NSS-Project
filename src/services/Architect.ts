@@ -11,6 +11,7 @@ import type { Intent } from './IntentClassifier';
 
 import { salvageSteps } from '../utils/planSalvage.js';
 import { dropConfigSteps } from '../utils/configStepGuard.js';
+import { declaredSectionForm, isSectionPath } from '../utils/sectionForms.js';
 import { isValidRoute } from '../utils/appAssembler.js';
 import { getForgeLang } from '../i18n/forge/lang';
 
@@ -38,6 +39,15 @@ export interface BuildStep {
   access?: 'public' | 'admin' | 'cliente';
   /** Sólo en la migración de una función de formulario público: las tablas que escribe (`["clientes","reservas"]`). */
   writes?: string[];
+  /** 6D-4b-2: solo en pasos de src/components/sections/: la forma de la sección (un id de la caja de formas, o «free»). */
+  form?: string;
+}
+
+/** La forma de sección que declara el paso, validada (solo en archivos de sección). */
+function declaredForm(step: object): Pick<BuildStep, 'form'> {
+  const s = step as Record<string, unknown>;
+  const form = isSectionPath(s.file_path) ? declaredSectionForm(s.form) : undefined;
+  return form ? { form } : {};
 }
 
 /** Tablas que el plan dice que escribe la función de un formulario público (sólo nombres de tabla válidos). */
@@ -213,6 +223,7 @@ If the user asks to fix something, only modify files that contain the bug.
 Every step description must explain what the file will contain after the change.
 All description strings must be plain text only — no newlines, no backticks, no special characters.
 Plans must never create a step that adds Header/Footer rendering to a page component. Chrome changes belong to Layout.tsx or the chrome components themselves.
+SECTION FORMS: when the design context has a "SECTION FORMS" block, EVERY step that creates a file in src/components/sections/ carries "form": one id from that block (chosen by the SHAPE of the content that section will show: how many items, photos, comparable data, order, dates, real quotes) or "free" when none fits. Never more than 2 consecutive section steps with the same form. Without that block, omit "form".
 When a step is a contact, footer, or about section (or any section that shows the address, phone, email, business hours, brand name or tagline), its description MUST explicitly state that it renders those facts with <SiteFact field="…" /> from @/components/SiteFact (older projects without that file: siteInfo from src/data/site.ts). Never plan a step that hardcodes or invents contact data, and never plan a step on src/data/site.json, src/data/site.ts or src/components/SiteFact.tsx: Wyrd generates them. A "Contact" section has no form and no migration unless the request explicitly asks for a form. Never plan a migration, Edge Function, login or payment the request does not ask for: actions like "Book", "Order" or "Get a quote" without that request link to the business contact (SiteFact whatsapp / phone / email). Never plan a testimonials, team or FAQ section unless the request gives its real content (reviews, people, answers): without it, omit the section.
 
 DOMAIN DATA RULE — a data file is a step, not a detail:
@@ -389,6 +400,7 @@ OUTPUT FORMAT — return ONLY a valid JSON object with these keys, no markdown f
               : {}),
             ...declaredRouteFields(s),
             ...declaredWrites(s),
+            ...declaredForm(s),
           };
         });
 

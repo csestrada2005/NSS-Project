@@ -20,6 +20,7 @@ import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts } from './productFacts.js';
 import { parseFontOverride } from './brandSheet.js';
 import { HERO_FORMS, parseHeroForm } from './heroForms.js';
+import { sectionFormsNote } from './sectionForms.js';
 
 export const THEME_START = '/* design-direction:theme:start */';
 /** Los colores con nombre corto de shadcn (bg-primary, border-border…), conectados en el @theme. */
@@ -549,7 +550,10 @@ export function buildDirectionNote(files) {
     'Hero rules describe a STATIC hero; inside a ScrollScenes film they apply to EACH scene (its own title, its own visual), never as one layer pinned over all scenes.',
     'FIRST SCREEN FITS: in the hero (and in every scene of a film) the headline and the main action are visible without scrolling on a 1366×768 laptop. Visuals (phones, devices, cards, photos) are sized against the viewport — max-h-[55svh] or h-[min(600px,55svh)] — never a fixed pixel height above 560px that pushes the title below the fold. Inside ScrollScenes the stage already fits each visual: do not repeat the scene label inside the visual.',
     'Composition:', ...s.composition.map((x) => `- ${x}`),
-    'Sections:', ...Object.entries(s.sections).map(([k, v]) => `- ${k}: ${v}`),
+    // 6D-4b-2: la versión 2 no dicta la forma de cada sección: trae la caja de formas con el orden de preferencia de la dirección.
+    ...(s.sections
+      ? ['Sections:', ...Object.entries(s.sections).map(([k, v]) => `- ${k}: ${v}`)]
+      : [...sectionFormsNote(s.sectionPrefs), 'Menu and footer of this direction:', `- nav: ${s.chrome.nav}`, `- footer: ${s.chrome.footer}`]),
     'Never in this direction:', ...s.never.map((x) => `- ${x}`),
     'Never in any site:', ...GLOBAL_NEVER.map((x) => `- ${x}`), ...TEXT_NEVER.map((x) => `- ${x}`),
     'Typography:', ...TYPE_RULES.map((x) => `- ${x}`),

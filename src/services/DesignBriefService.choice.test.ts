@@ -47,7 +47,7 @@ describe('DesignBriefService.applyChoice (2b)', () => {
     const other = options.find((o) => o.id === 'minimal-swiss')!;
     const out = await DesignBriefService.applyChoice(TEMPLATE, { brief: BRIEF, options, pool: [] }, other);
     expect(platformService.callForgeChat).not.toHaveBeenCalled();
-    expect(out.get('DESIGN.md')).toContain('- **Art direction:** minimal-swiss@1');
+    expect(out.get('DESIGN.md')).toContain('- **Art direction:** minimal-swiss@2');
     expect(out.get('DESIGN.md')).toContain('Fisio Norte');
     expect(out.get('src/theme.css')).toContain('--radius-lg: 2px;');
     expect(out.get('src/index.css')!.startsWith("@import './theme.css';")).toBe(true);
