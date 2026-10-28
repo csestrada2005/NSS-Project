@@ -94,6 +94,19 @@ describe('NewProjectModal — material de la marca', () => {
     expect(hints.material).toEqual({ assetIds: ['a-manual.pdf', 'a-brief.pdf'] });
   });
 
+  it('1d: el paso 3 ya no pregunta por fotos propias; una imagen en el paso 2 marca hasMaterial, un PDF solo no', async () => {
+    uploadAsset.mockImplementation(async (_id: string, f: { name: string }) => ({ ...asset(`a-${f.name}`, f.name), kind: f.name.endsWith('.png') ? 'image' : 'document' }));
+    const onCreated = openStep2();
+    pick(pdf('manual.pdf'), new File(['x'], 'foto.png', { type: 'image/png' }));
+    fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    await screen.findByRole('button', { name: /Empezar a construir/ });
+    expect(screen.queryByText(/fotos o vídeo propios/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Empezar a construir/ }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(onCreated.mock.calls[0][3].positioning).toEqual({ hasMaterial: true });
+  });
+
   it('un archivo que no sube NO frena el proyecto: se avisa cuál y sigue con los demás', async () => {
     uploadAsset.mockImplementation(async (_id: string, f: { name: string }) => {
       if (f.name === 'malo.pdf') throw new Error('boom');

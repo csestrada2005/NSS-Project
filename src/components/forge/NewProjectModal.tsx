@@ -69,7 +69,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   // Paso 3 — posicionamiento + color
   const [price, setPrice] = useState<(typeof PRICES)[number] | null>(null);
   const [visitor, setVisitor] = useState<(typeof VISITORS)[number] | null>(null);
-  const [hasMaterial, setHasMaterial] = useState<boolean | null>(null);
   // Sin pregunta de colores (Samuel, 2026-10-15): salen del pedido y, si no,
   // de la base de paletas para el giro.
   // Paletas de la base para el giro: no se enseñan; la primera es el último
@@ -154,11 +153,12 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
 
       const fallback = suggestedPalettes[0];
       const designHints: DesignHints = {
-        ...(price || visitor || hasMaterial !== null
+        // Las fotos propias ya no se preguntan: si subió una imagen en el paso 2, hay material propio.
+        ...(price || visitor || uploaded.some((a) => a.kind === 'image')
           ? { positioning: {
               ...(price ? { price } : {}),
               ...(visitor ? { visitor } : {}),
-              ...(hasMaterial !== null ? { hasMaterial } : {}),
+              ...(uploaded.some((a) => a.kind === 'image') ? { hasMaterial: true } : {}),
             } }
           : {}),
         ...(fallback ? { fallbackPalette: toPinnedPalette(fallback.colors) } : {}),
@@ -327,19 +327,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
                 {VISITORS.map((v) => (
                   <button key={v} type="button" className={pillClass(visitor === v)} onClick={() => setVisitor(visitor === v ? null : v)}>
                     {t(`newProject.visitor.${v}` as ForgeKey)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-foreground">
-                {t('newProject.material')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {([true, false] as const).map((v) => (
-                  <button key={String(v)} type="button" className={pillClass(hasMaterial === v)} onClick={() => setHasMaterial(hasMaterial === v ? null : v)}>
-                    {t(v ? 'newProject.material.yes' : 'newProject.material.no')}
                   </button>
                 ))}
               </div>

@@ -250,7 +250,6 @@ export function StudioEngine() {
   const [uploadProgress, setUploadProgress] = useState({ done: 0, total: 0 });
   const uploadProgressRef = useRef({ done: 0, total: 0 });
   const [screenshotHints, setScreenshotHints] = useState<Set<string>>(new Set());
-  const [showPhotos, setShowPhotos] = useState(true);
   const photosPromptRef = useRef('');
   const persistUploadsTimer = useRef<number | null>(null);
   const readTimer = useRef<number | null>(null);
@@ -1643,10 +1642,14 @@ export function StudioEngine() {
   ): Promise<Map<string, string> | null> => {
     try {
       photosPromptRef.current = prompt;
-      clientUploadsRef.current = existingUploads ?? [];
-      setClientUploads(existingUploads ?? []);
-      // Se muestra a todos salvo a quien dijo "No" a material propio.
-      setShowPhotos(hints?.positioning?.hasMaterial !== false);
+      // Las imágenes subidas en el paso 2 del asistente ya son fotos del sitio: llegan al panel de fotos sin roles, para que se los ponga.
+      const seeded = [...(existingUploads ?? [])];
+      for (const a of material) {
+        if (a.kind !== 'image' || seeded.some((u) => u.assetId === a.id)) continue;
+        seeded.push({ assetId: a.id, url: a.public_url, name: a.original_name, width: a.width, height: a.height, roles: [], note: '' });
+      }
+      clientUploadsRef.current = seeded;
+      setClientUploads(seeded);
       // 6D-1: el material de la marca se lee UNA vez ANTES de proponer el diseño, para que la ficha de marca (colores, letras,
       // lema) mande sobre el catálogo. Si un archivo no se puede leer, la generación se detiene y dice cuál (sin su contenido la
       // IA inventaría). La lectura se guarda: la construcción de después la reusa sin cobrar otra vez.
@@ -2892,7 +2895,7 @@ export function StudioEngine() {
                   proposal={directionChoice.proposal}
                   onChoose={(o) => directionChoice.resolve(o)}
                   uploadProgress={uploadProgress}
-                  photosPanel={showPhotos && projectId ? (
+                  photosPanel={projectId ? (
                     <ClientPhotosPanel
                       projectId={projectId}
                       uploads={clientUploads}
