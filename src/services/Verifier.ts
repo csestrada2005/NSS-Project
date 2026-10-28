@@ -22,6 +22,7 @@ import { findingInstruction } from '../utils/securityFix.js';
 import { findValueMismatches, applyValueFixes, valueMismatchMessage } from '../utils/valueContract.js';
 import type { PublicFormIssue } from '../utils/publicFormGuard.js';
 import type { TypeRepairOutcome } from '../utils/typeRepairLoop';
+import { allowedFromDesign, setHeroForm } from '../utils/heroForms.js';
 import { lintFiles, lintCounts, autoFixButtons, autoFixFadedPhotos, autoFixOmittedSections, autoFixDraftCatalog, autoFixDuplicateCity, autoFixMapBlock, autoFixGridLayout, autoFixPalette, lintRepairMessage } from '../utils/directionLint.js';
 import { renameJsxTsFiles } from '../utils/jsxInTs.js';
 import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements, judgeRepairsByFile, measureRoutes } from '../utils/visualMeasure.js';
@@ -126,6 +127,8 @@ export interface DirectionLintReport {
   autoFixed: number;
   repaired: number;
   remaining: Record<string, number>;
+  /** 6D-4b: la portada quedó en una forma no permitida distinta de la elegida (el mensaje final lo dice). */
+  heroMismatch?: { expected: string; detected: string };
 }
 
 const CONTRACT_REPAIR_LABEL =
@@ -781,7 +784,23 @@ export class Verifier {
       }
     }
     // Una sola pasada más: lo que quede se anota.
-    const last = lintFiles(current, opts).violations.filter((v) => !v.warn);
+    let last = lintFiles(current, opts).violations.filter((v) => !v.warn);
+    // 6D-4b: si la reparación de la portada no quedó y lo construido es OTRA forma permitida, DESIGN.md se corrige para que coincida;
+    // si no está permitida, se avisa en el mensaje final. Una sola reparación, nunca en ciclo.
+    let heroMismatch: { expected: string; detected: string } | undefined;
+    const heroLeft = last.find((v) => v.rule === 'hero-form') as ({ expected?: string; detected?: string } & { rule: string }) | undefined;
+    if (heroLeft?.detected && heroLeft.expected) {
+      const md = current.get('DESIGN.md') ?? '';
+      if (allowedFromDesign(md).includes(heroLeft.detected)) {
+        current = new Map(current);
+        current.set('DESIGN.md', setHeroForm(md, heroLeft.detected));
+        console.log(`[Portada] la reparación no quedó y lo construido (${heroLeft.detected}) está permitido: DESIGN.md se corrige (esperada ${heroLeft.expected})`);
+        last = last.filter((v) => v.rule !== 'hero-form');
+      } else {
+        heroMismatch = { expected: heroLeft.expected, detected: heroLeft.detected };
+        console.warn(`[Portada] la reparación no quedó y lo construido (${heroLeft.detected}) NO está permitido (esperada ${heroLeft.expected}): se avisa`);
+      }
+    }
     const remaining = lintCounts(last);
     const report: DirectionLintReport = {
       direction: first.direction,
@@ -789,6 +808,7 @@ export class Verifier {
       autoFixed: auto.fixed,
       repaired: Math.max(0, toRepair.length - last.length),
       remaining,
+      ...(heroMismatch ? { heroMismatch } : {}),
     };
     console.log(`[lint] ${report.direction} · sin IA ${report.autoFixed} · reparado ${report.repaired}/${toRepair.length}` +
       (last.length ? ` · queda ${JSON.stringify(remaining)}` : ''));

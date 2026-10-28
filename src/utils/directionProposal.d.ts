@@ -16,6 +16,10 @@ export interface DirectionOption {
   darkNote: boolean;
   /** Sin brief ni colores del usuario: la miniatura lo dice. */
   provisionalColors: boolean;
+  /** 6D-4b: la forma de portada que eligió la IA para esta dirección (cruda; propose la contrasta). */
+  aiHeroForm?: string | null;
+  /** 6D-4b: la forma de portada de esta propuesta, ya contrastada con las permitidas. */
+  heroForm?: string;
 }
 export const DIRECTION_IDS: string[];
 export function traitDistance(a: string, b: string): number;

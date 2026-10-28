@@ -2107,6 +2107,14 @@ export class AIOrchestrator {
   private static siteSaved: SavedFact[] | null = null;
   /** K3c: secciones que este pedido no construyó por falta de contenido del usuario (línea del mensaje final). */
   private static contentNotice: string | null = null;
+
+  /** 6D-4b: la portada quedó en una forma no permitida distinta de la elegida y la reparación no la arregló: se dice en el mensaje final. */
+  private static noteHeroMismatch(report: { heroMismatch?: { expected: string; detected: string } }) {
+    if (!report.heroMismatch) return;
+    const label = (f: string) => tr(`hero.form.${f}` as Parameters<typeof tr>[0]);
+    const msg = tr('content.heroMismatch', { expected: label(report.heroMismatch.expected), detected: label(report.heroMismatch.detected) });
+    this.contentNotice = this.contentNotice ? `${this.contentNotice}\n${msg}` : msg;
+  }
   /** K3b: catálogo / historia que ESTE pedido llenó con contenido del usuario (cita verificada). */
   private static contentKinds: string[] = [];
   /** K4: este pedido guardó productos del negocio (para ofrecer descripciones en el mensaje final). */
@@ -3599,6 +3607,7 @@ export class AIOrchestrator {
       if (lint.report) {
         contractMark += directionTelemetry(lint.report);
         if (projectId) void platformService.postLintRun(projectId, { ...lint.report, lane: 'plan' });
+        this.noteHeroMismatch(lint.report);
       }
 
       // Enlaces internos a rutas que no existen y que no se pudieron corregir sin IA (2026-10-20).
@@ -4858,6 +4867,7 @@ export class AIOrchestrator {
         const lint = await Verifier.repairDirection(verifyResult.files, files, editChanged, signal, designContext);
         for (const [p, c] of lint.files) verifyResult.files.set(p, c);
         if (lint.report && projectId) void platformService.postLintRun(projectId, { ...lint.report, lane: 'edit' });
+        if (lint.report) this.noteHeroMismatch(lint.report);
         // Enlaces a rutas que no existen (2026-10-21): también en ediciones, un intento, sólo en lo que tocó el pedido.
         const links = await Verifier.repairLinks(verifyResult.files, files, signal, designContext, '', editChanged);
         for (const [p, c] of links.files) verifyResult.files.set(p, c);

@@ -59,7 +59,7 @@ function cleanAiDirections(aiDirections) {
     const neutrals = [n.bg, n.fg, n.muted].every((x) => typeof x === 'string' && HSL_RE.test(x.trim()))
       ? { bg: n.bg.trim(), fg: n.fg.trim(), muted: n.muted.trim() } : null;
     const why = typeof d.why === 'string' && d.why.trim().length > 0 ? d.why.trim().slice(0, 220) : null;
-    out.push({ id: d.id, fontPair: d.font_pair === 1 || d.font_pair === '1' ? 1 : 0, why, neutrals });
+    out.push({ id: d.id, fontPair: d.font_pair === 1 || d.font_pair === '1' ? 1 : 0, why, neutrals, heroForm: typeof d.hero_form === 'string' ? d.hero_form.trim() : null });
   }
   return out;
 }
@@ -153,6 +153,8 @@ export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, 
       recommended: !!r,
       // Sólo el porqué que escribió la IA para ESTA dirección; si no, frase fija en la UI.
       why: r ? r.why : null,
+      // 6D-4b: la forma de portada que eligió la IA para esta dirección (propose la contrasta con las permitidas y fija `heroForm`).
+      aiHeroForm: block?.heroForm ?? null,
       palette: c.palette,
       onPrimary: c.onPrimary,
       onAccent: c.onAccent,

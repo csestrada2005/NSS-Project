@@ -76,3 +76,58 @@ describe('composición en el brief', () => {
     expect(md).not.toContain('## Composition');
   });
 });
+
+// 6D-4b-1: forma de portada por propuesta (permitidas por el código; la IA elige; el código verifica).
+describe('forma de portada por propuesta', () => {
+  const twoDirs = (a: string, b: string) => [
+    { id: 'soft-organic', font_pair: 0, why: 'cálida', hero_form: a },
+    { id: 'minimal-swiss', font_pair: 1, why: 'clara', hero_form: b },
+  ];
+  const withComposition = (protagonist: string, dirs: unknown[]) =>
+    respond({ ...BASE, directions: dirs, composition: { ...COMPOSITION, protagonist: { kind: protagonist, why: 'x' } } });
+
+  it('«Tienda de vapes» sin material: las 2 propuestas usan formas de texto DISTINTAS, aunque la IA repita', async () => {
+    vi.mocked(platformService.callForgeChat).mockResolvedValue(withComposition('big_text', twoDirs('big_text', 'big_text')));
+    const proposal = await DesignBriefService.propose('Tienda de vapes en Puebla');
+    const rec = proposal.options.filter((o) => o.recommended);
+    expect(rec).toHaveLength(2);
+    const forms = rec.map((o) => o.heroForm);
+    expect(forms[0]).not.toBe(forms[1]);
+    for (const f of forms) expect(['big_text', 'headline_with_offer', 'color_block']).toContain(f);
+  });
+
+  it('una forma no permitida nunca sale (herramienta como captura, ancho completo sin foto)', async () => {
+    vi.mocked(platformService.callForgeChat).mockResolvedValue(withComposition('big_text', twoDirs('full_bleed', 'tool')));
+    const proposal = await DesignBriefService.propose('Tienda de vapes en Puebla');
+    for (const o of proposal.options.filter((x) => x.recommended)) expect(['big_text', 'headline_with_offer', 'color_block']).toContain(o.heroForm);
+  });
+
+  it('con foto horizontal del cliente: ancho completo y a un lado, una en cada propuesta', async () => {
+    vi.mocked(platformService.callForgeChat).mockResolvedValue(withComposition('client_photo', twoDirs('side_photo', 'full_bleed')));
+    const photos = [{ url: 'https://x/a.jpg', width: 2400, height: 1200, roles: [] }];
+    const proposal = await DesignBriefService.propose('Panadería en Puebla', { photos });
+    expect(proposal.options.filter((o) => o.recommended).map((o) => o.heroForm)).toEqual(['side_photo', 'full_bleed']);
+  });
+
+  it('DESIGN.md lleva la forma elegida; si ya no está permitida con las fotos finales, toma otra permitida', async () => {
+    vi.mocked(platformService.callForgeChat).mockResolvedValue(withComposition('client_photo', twoDirs('side_photo', 'full_bleed')));
+    const photos = [{ url: 'https://x/a.jpg', width: 2400, height: 1200, roles: [] }];
+    const proposal = await DesignBriefService.propose('Panadería en Puebla', { photos });
+    const full = proposal.options.find((o) => o.heroForm === 'full_bleed')!;
+    const wide = { ...upload, width: 2400, height: 1200 };
+    const md = (await DesignBriefService.applyChoice(TEMPLATE, proposal, full, [wide])).get('DESIGN.md')!;
+    expect(md).toContain('**Hero form:** full_bleed');
+    // Subió solo una foto pequeña: el ancho completo ya no se permite.
+    const small = { ...upload, width: 900, height: 600 };
+    const md2 = (await DesignBriefService.applyChoice(TEMPLATE, proposal, full, [small])).get('DESIGN.md')!;
+    expect(md2).toContain('**Hero form:** side_photo');
+  });
+
+  it('proyecto sin forma elegida (briefless) no escribe «Hero form»', async () => {
+    vi.mocked(platformService.callForgeChat).mockResolvedValue(respond({ ...BASE, composition: COMPOSITION }));
+    const proposal = await DesignBriefService.propose('Panadería en Puebla');
+    const noForm = { ...proposal.options[2], heroForm: undefined };
+    const md = (await DesignBriefService.applyChoice(TEMPLATE, proposal, noForm as never, [upload])).get('DESIGN.md')!;
+    expect(md).not.toContain('Hero form');
+  });
+});

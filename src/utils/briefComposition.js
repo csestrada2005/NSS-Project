@@ -52,6 +52,8 @@ export function parseComposition(raw) {
 export function resolveComposition(comp, ctx = {}) {
   if (!comp) return null;
   const k = comp.protagonist.kind;
+  // El logo es solo respaldo (6D-4b): con fotos del cliente, el protagonista es la foto.
+  if (k === 'logo' && ctx.hasClientPhotos) return { ...comp, protagonist: { kind: 'client_photo', why: comp.protagonist.why }, adjusted: 'logo→client_photo' };
   const missing = (k === 'client_photo' && !ctx.hasClientPhotos) || ((k === 'logo' || k === 'illustration') && !ctx.hasMaterial);
   if (!missing) return { ...comp, adjusted: null };
   return { ...comp, protagonist: { kind: 'big_text', why: comp.protagonist.why }, adjusted: `${k}→big_text` };
@@ -65,7 +67,7 @@ const FUNCTION_TEXT = {
 };
 
 /** El bloque «## Composition» de DESIGN.md. '' si no hay composición. */
-export function compositionMarkdown(comp) {
+export function compositionMarkdown(comp, heroLine = '') {
   if (!comp) return '';
   const lines = [
     '## Composition', '',
@@ -73,6 +75,7 @@ export function compositionMarkdown(comp) {
     `- **Hero protagonist:** ${comp.protagonist.kind}${comp.protagonist.why ? ` — ${comp.protagonist.why}` : ''}. The first screen is dominated by it, not by decoration.` +
       (comp.adjusted ? ` (The brief asked for ${comp.adjusted.split('→')[0]}, but the client gave no such material: big text instead.)` : ''),
   ];
+  if (heroLine) lines.push(heroLine);
   if (comp.signature) {
     lines.push(`- **Signature:** ${comp.signature.idea} (comes from: ${comp.signature.source}). Build it as ONE custom piece used with restraint; do not add other decorative signature effects.`);
     if (comp.signature.kit_piece) lines.push(`- **Signature kit piece:** ${comp.signature.kit_piece}`);

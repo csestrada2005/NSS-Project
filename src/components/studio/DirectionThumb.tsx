@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { currentDirection } from '@/utils/directionTheme.js';
+import { FORM_THUMB_LAYOUT } from '@/utils/heroForms.js';
 import type { DirectionOption } from '@/utils/directionProposal.js';
 
 /**
@@ -89,11 +90,14 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
   const headline = brief.tagline || brief.brandName;
   // Esquinas de la escala de la dirección (0 = xs … 7 = 4xl).
   const radius = (i: number) => Object.values(spec.theme.radius)[i] ?? '0px';
-  const photo = brief.photoUrl;
+  // 6D-4b: con forma de portada elegida, la miniatura dibuja ESA forma (las de solo texto, sin foto).
+  const form = option.heroForm;
+  const layout = (form && FORM_THUMB_LAYOUT[form]) || spec.hero.layout;
+  const photo = form && ['big_text', 'headline_with_offer', 'color_block', 'intro', 'tool'].includes(form) ? undefined : brief.photoUrl;
 
   let scene: ReactNode;
   // La portada sale de la MISMA definición que la regla para la IA (catálogo: hero.layout).
-  switch (spec.hero.layout) {
+  switch (layout) {
     case 'bottom-left-shifted': {
       const lines = headlineLines(headline);
       const size = fitSize(headline, 46, W - 60);
@@ -222,7 +226,7 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
   }
 
   return (
-    <div ref={ref} data-hero-layout={spec.hero.layout} style={{ position: 'relative', width: '100%', aspectRatio: `${W} / ${H}`, overflow: 'hidden', borderRadius: 8 }}>
+    <div ref={ref} data-hero-layout={layout} style={{ position: 'relative', width: '100%', aspectRatio: `${W} / ${H}`, overflow: 'hidden', borderRadius: 8 }}>
       <div style={{ position: 'absolute', top: 0, left: 0, width: W, height: H, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
         {scene}
       </div>

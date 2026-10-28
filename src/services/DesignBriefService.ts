@@ -13,6 +13,7 @@ import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 import { fitsPhotoMood } from '../utils/objectPlan.js';
 import { parseComposition, resolveComposition, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
+import { HERO_FORMS, allowedHeroForms, chooseHeroForms, resolveHeroForm, heroFormLine, type HeroPhoto } from '../utils/heroForms.js';
 import { questionsSystem, questionsUser, parseQuestions, answersLines, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
 import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
@@ -101,6 +102,8 @@ export interface DesignBrief {
   owner_answers?: OwnerAnswer[];
   /** 6D-3: protagonista de la portada, firma, función del negocio y secciones; se contrasta con lo que el cliente subió al armar (scaffoldWith). */
   composition?: Composition | null;
+  /** 6D-4b: la forma de portada de la propuesta elegida (ya contrastada con las permitidas); va en la composición de DESIGN.md. */
+  hero_form?: string;
   /** Qué se sustituyó o no se encontró, para el mensaje final y DESIGN.md. */
   font_notes?: { substitutions: { from: string; to: string }[]; unknown: string[] };
 }
@@ -160,6 +163,8 @@ export interface DesignHints {
   materialTruncated?: string[];
   /** 6D-2: respuestas del dueño a las preguntas previas (pantalla de preguntas); entran al prompt del brief y a DESIGN.md. */
   ownerAnswers?: OwnerAnswer[];
+  /** 6D-4b: fotos del cliente ya conocidas al proponer (para calcular las formas de portada permitidas). */
+  photos?: HeroPhoto[];
   /** Los archivos del proyecto que son material (para retomar una espera guardada y pasarlos a la construcción). */
   material?: { assetIds: string[] };
 }
@@ -423,6 +428,9 @@ export class DesignBriefService {
       ? '\nThe OWNER ANSWERED these questions before this brief. Their answers are facts about the business and WIN over any assumption: use them for the tone, the audience, ' +
         'the price positioning, the energy and which art directions to propose.\n' + answersLines(hints.ownerAnswers).join('\n')
       : '';
+    // 6D-4b: cada propuesta elige UNA forma de portada; el código la contrasta con las permitidas por el material y obliga a que las dos difieran cuando se puede.
+    const heroFormsLine = '\nHERO FORMS (each direction\'s "hero_form" is ONE of these ids, chosen for that proposal\'s concept and for the protagonist you pick in "composition"; the two directions should use DIFFERENT forms; Wyrd checks your choice against what the client material allows):\n' +
+      Object.entries(HERO_FORMS).map(([id, rule]) => `- ${id}: ${rule}`).join('\n');
     const fixedLine = fixedDirection
       ? `\nThe design direction is ALREADY CHOSEN by the user: "${fixedDirection}". The first entry of "directions" MUST be it.`
       : '';
@@ -464,7 +472,7 @@ export class DesignBriefService {
       'You are a brand and design director. Given a short product description, ' +
       'produce a concise, opinionated design brief coherent with the product\'s ' +
       'domain. Respond with ONLY a raw JSON object (no markdown, no code fences, ' +
-      `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${positioningLine}${fixedLine}${axesLine}${materialLine}${ownerLine}\n` +
+      `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${positioningLine}${fixedLine}${axesLine}${materialLine}${ownerLine}${heroFormsLine}\n` +
       '{\n' +
       '  "brand_name": string | null,   // the business name ONLY if the description writes it; otherwise null (never invent a name)\n' +
       '  "tagline": string,\n' +
@@ -475,7 +483,7 @@ export class DesignBriefService {
       '  "digital_product": boolean,   // true only if what the business sells/offers is an app, website or software\n' +
       '  "product_features": [],   // ONLY features the description itself names, from: "notifications", "scan" (QR/scanning), "payments" (paying in the app). Never add one the text does not say\n' +
       '  "directions": [         // EXACTLY 2 DIFFERENT art directions from the list above, best first. They must differ clearly (light vs dark, serif vs sans, square vs rounded, calm vs loud), never two quiet light ones\n' +
-      '    { "id": string, "font_pair": 0 | 1, "why": string,  // why: ONE short sentence for the user, in the language of the description, about THIS business (never generic)\n' +
+      '    { "id": string, "font_pair": 0 | 1, "why": string, "hero_form": string,  // hero_form: ONE id from HERO FORMS below. why: ONE short sentence for the user, in the language of the description, about THIS business (never generic)\n' +
       '      "neutrals": { "bg": "...", "fg": "...", "muted": "..." } }  // HSL neutrals for THIS direction (dark-cinematic: dark bg)\n' +
       '  ],\n' +
       '  "palette": [            // EXACTLY 5 entries, colors in HSL (e.g. "24 90% 55%"); bg/fg/muted for the FIRST direction\n' +
@@ -679,7 +687,7 @@ export class DesignBriefService {
         ? [`## Color notes`, ``, ...brief.color_notes.map((n) => `- ${n}`), ``]
         : []),
       ...(brief.brand_sheet ? [brandSheetMarkdown(brief.brand_sheet, brief.font_notes)] : []),
-      ...(brief.art_direction && brief.composition ? [compositionMarkdown(brief.composition)] : []),
+      ...(brief.art_direction && brief.composition ? [compositionMarkdown(brief.composition, brief.hero_form ? heroFormLine(brief.hero_form) : '')] : []),
       ...(brief.art_direction
         ? [`## User overrides`, ``,
           `Changes the user explicitly asked for. They win over the art direction; never "correct" them back.`, ``,
@@ -1062,6 +1070,14 @@ export class DesignBriefService {
       background: brief?.background,
     });
     const rec = options.filter((o) => o.recommended);
+    // 6D-4b: la forma de portada de cada propuesta, de las permitidas por el protagonista y el material.
+    const comp = resolveComposition(brief.composition, { hasClientPhotos: (hints?.photos?.length ?? 0) > 0, hasMaterial: !!brief.brand_sheet });
+    if (comp && rec.length > 0) {
+      const allowed = allowedHeroForms({ protagonist: comp.protagonist.kind, functionKind: comp.function.kind, kitPiece: comp.signature?.kit_piece, photos: hints?.photos });
+      const { forms, changed } = chooseHeroForms(allowed, rec.map((o) => (o as { aiHeroForm?: string | null }).aiHeroForm));
+      rec.forEach((o, i) => { (o as { heroForm?: string }).heroForm = forms[i]; });
+      console.log(`[Portada] permitidas: ${allowed.join(', ')} · propuestas: ${forms.slice(0, rec.length).join(' / ')}${changed.some(Boolean) ? ' (la IA eligió una no permitida o repetida: se cambió)' : ''}`);
+    }
     console.log(`[Dirección] propuestas ${rec.map((o) => `${o.id}${o.why ? '' : ' (frase fija)'}`).join(', ')} · fotos: ${pool.length}`);
     return { brief, options, pool, ...(hints?.ownerAnswers?.length ? { answers: hints.ownerAnswers } : {}), ...(result.recoveredFrom ? { briefRecoveredFrom: result.recoveredFrom } : {}) };
   }
@@ -1130,9 +1146,17 @@ export class DesignBriefService {
     const composition = resolveComposition(source.composition, { hasClientPhotos: uploads.length > 0, hasMaterial: !!source.brand_sheet });
     if (composition?.adjusted) console.log(`[Composición] protagonista ajustado: ${composition.adjusted}`);
     this.compositionLater = composition?.later ?? [];
+    // 6D-4b: la forma de portada se vuelve a contrastar con las fotos que de verdad quedaron (el usuario pudo subir o quitar mientras elegía).
+    let heroForm: string | undefined;
+    if (composition && (option as { heroForm?: string }).heroForm) {
+      const allowed = allowedHeroForms({ protagonist: composition.protagonist.kind, functionKind: composition.function.kind, kitPiece: composition.signature?.kit_piece, photos: uploads });
+      heroForm = resolveHeroForm((option as { heroForm?: string }).heroForm, allowed, null);
+      if (heroForm !== (option as { heroForm?: string }).heroForm) console.log(`[Portada] ${(option as { heroForm?: string }).heroForm} ya no está permitida con las fotos finales: ${heroForm}`);
+    }
     const brief: DesignBrief = {
       ...source,
       composition,
+      ...(heroForm ? { hero_form: heroForm } : {}),
       design_direction: option.id,
       font_pair: option.fontPair,
       art_direction: `${option.id}@${option.version}`,

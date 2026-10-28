@@ -84,3 +84,19 @@ describe('Miniatura = regla de portada (una sola definición en el catálogo)', 
     }
   });
 });
+
+describe('Miniatura = forma de portada elegida (6D-4b)', () => {
+  it('con forma elegida dibuja ESA forma; sin ella, la portada de la dirección', () => {
+    const [o] = buildDirectionOptions({ palette });
+    const brandBrief = { brandName: 'Parkeame', tagline: 'Entra. Sal.', photoUrl: 'https://x/a.jpg' };
+    const { container, unmount } = render(<DirectionThumb option={{ ...o, heroForm: 'color_block' }} brief={brandBrief} />);
+    expect(container.querySelector('[data-hero-layout]')?.getAttribute('data-hero-layout')).toBe('color-block-uppercase');
+    expect(container.querySelector('img')).toBeNull();
+    unmount();
+    const withPhoto = render(<DirectionThumb option={{ ...o, heroForm: 'full_bleed' }} brief={brandBrief} />);
+    expect(withPhoto.container.querySelector('img')).not.toBeNull();
+    withPhoto.unmount();
+    const plain = render(<DirectionThumb option={o} brief={brandBrief} />);
+    expect(plain.container.querySelector('[data-hero-layout]')?.getAttribute('data-hero-layout')).toBe(DIRECTIONS[o.id].versions[1].hero.layout);
+  });
+});

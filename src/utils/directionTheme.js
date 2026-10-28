@@ -19,6 +19,7 @@ import { objectPlanInstruction } from './objectPlan.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseProductFacts } from './productFacts.js';
 import { parseFontOverride } from './brandSheet.js';
+import { HERO_FORMS, parseHeroForm } from './heroForms.js';
 
 export const THEME_START = '/* design-direction:theme:start */';
 /** Los colores con nombre corto de shadcn (bg-primary, border-border…), conectados en el @theme. */
@@ -543,7 +544,8 @@ export function buildDirectionNote(files) {
     ...lintRulesForNote(s.lint),
     'Photos: EVERY photo goes through BrandPhoto from @/kits/escena/BrandPhoto (direction treatment); never a bare <img> except logos.',
     objectPlanInstruction(d.id, clientPhotosWithRole(designMd, 'screenshot').length, parseProductFacts(designMd)),
-    `Hero: ${s.hero.rule}`,
+    // 6D-4b: si DESIGN.md trae la forma de portada de esta propuesta, esa regla manda sobre la fija de la dirección (proyectos viejos no la traen).
+    parseHeroForm(designMd) ? `Hero: build EXACTLY the hero form chosen in DESIGN.md (Composition, "Hero form"): ${HERO_FORMS[parseHeroForm(designMd)]} The direction only sets its tone (type, color, radii, motion).` : `Hero: ${s.hero.rule}`,
     'Hero rules describe a STATIC hero; inside a ScrollScenes film they apply to EACH scene (its own title, its own visual), never as one layer pinned over all scenes.',
     'FIRST SCREEN FITS: in the hero (and in every scene of a film) the headline and the main action are visible without scrolling on a 1366×768 laptop. Visuals (phones, devices, cards, photos) are sized against the viewport — max-h-[55svh] or h-[min(600px,55svh)] — never a fixed pixel height above 560px that pushes the title below the fold. Inside ScrollScenes the stage already fits each visual: do not repeat the scene label inside the visual.',
     'Composition:', ...s.composition.map((x) => `- ${x}`),

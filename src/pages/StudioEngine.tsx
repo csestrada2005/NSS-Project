@@ -1667,6 +1667,7 @@ export function StudioEngine() {
         console.log(`[Marca] material leído: ${material.length} archivo(s) · truncados: ${read.truncated.length}`);
         proposeHints = { ...hints, materialNote: read.note, materialTruncated: read.truncated };
       }
+      proposeHints = { ...proposeHints, photos: seeded.map((u) => ({ url: u.url, name: u.name, width: u.width, height: u.height, roles: u.roles })) };
       if (!existing) {
         // 6D-2: sin preguntas (o si la llamada falla) se va directo a proponer, como siempre.
         const questions = await DesignBriefService.askQuestions(prompt, proposeHints);

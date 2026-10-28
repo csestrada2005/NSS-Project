@@ -13,6 +13,6 @@ export const FUNCTIONS: string[];
 export const KIT_SIGNATURES: string[];
 export function parseComposition(raw: unknown): Composition | null;
 export function resolveComposition(comp: Composition | null | undefined, ctx?: { hasClientPhotos?: boolean; hasMaterial?: boolean }): Composition | null;
-export function compositionMarkdown(comp: Composition | null | undefined): string;
+export function compositionMarkdown(comp: Composition | null | undefined, heroLine?: string): string;
 export function declaredSignaturePiece(designMd: string | undefined): string | null;
 export function hasComposition(designMd: string | undefined): boolean;

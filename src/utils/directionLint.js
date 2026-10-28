@@ -14,6 +14,7 @@ import { GLOBAL_LINT } from '../services/design/directions.js';
 import { parseArtDirection, isDarkDesign } from './directionTheme.js';
 import { mapPaletteClasses } from './paletteMap.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
+import { parseHeroForm, detectHeroForm } from './heroForms.js';
 import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
 import { parseSiteData, SITE_JSON, BLOCK_FIELDS } from './siteData.js';
 import { unstatedClaims, visibleTexts, contentSections, OMITTED_KINDS, DRAFT_CATALOG_MAX, catalogItemCount, truncateCatalog, catalogNames } from './siteContent.js';
@@ -308,8 +309,21 @@ export function lintFiles(files, opts = {}) {
   const product = parseProductFacts(files.get('DESIGN.md') ?? '');
   const only = opts.onlyPaths ? new Set(opts.onlyPaths) : null;
   const v = [];
+  const designMdText = files.get('DESIGN.md') ?? '';
   const add = (rule, path, src, index, text, extra = {}) =>
     v.push({ rule, path, line: lineOf(src, index), text: String(text).slice(0, 140), ...extra });
+  // 6D-4b: la portada construida corresponde a la forma elegida. Heurística: cada desajuste queda en consola (esperada y detectada) para medir falsas detecciones.
+  const expectedHero = parseHeroForm(designMdText);
+  if (expectedHero) {
+    for (const [path, src] of files) {
+      if (!/^src\/components\/sections\/Hero\w*\.(tsx|jsx)$/.test(path) || (only && !only.has(path))) continue;
+      const detected = detectHeroForm(src);
+      if (detected && detected !== expectedHero) {
+        console.warn(`[Portada] desajuste en ${path} · esperada ${expectedHero} · detectada ${detected}`);
+        add('hero-form', path, src, 0, `expected ${expectedHero} · detected ${detected}`, { expected: expectedHero, detected });
+      }
+    }
+  }
   // K3b: con site.json (proyectos desde K2) se revisan la línea de cada dato, los
   // datos a mano, las afirmaciones de nivel 1 y las secciones que se omiten.
   const site = GLOBAL_LINT.siteFacts ? parseSiteData(files.get(SITE_JSON)) : null;
@@ -926,6 +940,7 @@ export function lintRepairMessage(v) {
     'header-height': 'The site header must use h-[var(--header-h)] so the rest of the page can clear it.',
     'simulated-data': 'Illustrations and notices are STYLIZED: remove realistic data (card digits, exact amounts, names, levels, spot or order numbers, times — no digits at all); use a short generic line instead.',
     'photo-faded': 'Photos stay visible: remove the low opacity from this photo; the art direction already treats it (BrandPhoto). To darken behind text, put a semi-transparent brand-bg overlay over part of it instead.',
+    'hero-form': 'The hero was built in a different form than the one chosen in DESIGN.md (Composition, "Hero form"): rebuild ONLY the hero in that exact form (see the rule in DESIGN.md); keep the copy, the photo and the action.',
     'hero-fit': 'The first screen must fit a 1366×768 laptop with its headline visible: size this visual against the viewport (max-h-[55svh] or h-[min(600px,55svh)]) instead of a fixed pixel height.',
     'illustration-feature': 'This ProductIllustration shows a feature the client did not state (or the product is not digital): remove it or tell the moment with typography / a Notice.',
     'fake-form': 'This form only pretends to send: insert the data into its table with supabase (the migration of this request) and show the real result; never setTimeout.',
