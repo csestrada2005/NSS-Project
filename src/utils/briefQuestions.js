@@ -15,7 +15,7 @@ export function questionsSystem() {
   return (
     'You help a web builder decide what to ask the owner BEFORE a small-business website is generated. ' +
     `Ask at most ${MAX_QUESTIONS} questions, and ONLY those whose answer would visibly change the site and that REQUEST and MATERIAL do not already answer ` +
-    '(name, logo, audience, offer, sections, tone of voice, call to action, languages, locations, booking or payment needs). ' +
+    '(name, logo, audience, offer, price positioning, how formal or playful it should sound, sections, call to action, languages, locations, booking or payment needs). The answers also steer which art directions get proposed. ' +
     'Never ask about fonts, colors, photos, images or visual style: those are decided elsewhere. Never ask what the material already states. ' +
     `Each question has EXACTLY ${OPTIONS_PER_QUESTION} short answers the owner could pick, the first one being your recommendation for THIS business. ` +
     'Write in the language of the REQUEST. Most requests need 0 to 3 questions: ask fewer when the material is rich, and [] when nothing is missing. ' +

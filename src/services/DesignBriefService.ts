@@ -12,7 +12,7 @@ import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 import { fitsPhotoMood } from '../utils/objectPlan.js';
-import { questionsSystem, questionsUser, parseQuestions, answersFor, answersLines, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
+import { questionsSystem, questionsUser, parseQuestions, answersLines, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
 import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
 
@@ -155,6 +155,8 @@ export interface DesignHints {
   materialNote?: string;
   /** Archivos que se leyeron truncados (el mensaje final dice cuáles). */
   materialTruncated?: string[];
+  /** 6D-2: respuestas del dueño a las preguntas previas (pantalla de preguntas); entran al prompt del brief y a DESIGN.md. */
+  ownerAnswers?: OwnerAnswer[];
   /** Los archivos del proyecto que son material (para retomar una espera guardada y pasarlos a la construcción). */
   material?: { assetIds: string[] };
 }
@@ -413,6 +415,11 @@ export class DesignBriefService {
       (pos.visitor ? `\nWhat the visitor wants (from the user): ${VISITOR[pos.visitor] ?? pos.visitor}.` : '') +
       (pos.hasMaterial === true ? '\nThe client HAS their own photos/video.' : '') +
       (pos.hasMaterial === false ? '\nThe client has NO own photos/video: prefer directions that work with type, color and stock places.' : '');
+    // 6D-2: lo que el dueño contestó antes de proponer; manda sobre lo que la IA suponga (tono, público, precio, oferta…).
+    const ownerLine = hints?.ownerAnswers?.length
+      ? '\nThe OWNER ANSWERED these questions before this brief. Their answers are facts about the business and WIN over any assumption: use them for the tone, the audience, ' +
+        'the price positioning, the energy and which art directions to propose.\n' + answersLines(hints.ownerAnswers).join('\n')
+      : '';
     const fixedLine = fixedDirection
       ? `\nThe design direction is ALREADY CHOSEN by the user: "${fixedDirection}". The first entry of "directions" MUST be it.`
       : '';
@@ -445,7 +452,7 @@ export class DesignBriefService {
       'You are a brand and design director. Given a short product description, ' +
       'produce a concise, opinionated design brief coherent with the product\'s ' +
       'domain. Respond with ONLY a raw JSON object (no markdown, no code fences, ' +
-      `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${positioningLine}${fixedLine}${axesLine}${materialLine}\n` +
+      `no prose) with EXACTLY this shape:${pinnedPrimaryLine}${positioningLine}${fixedLine}${axesLine}${materialLine}${ownerLine}\n` +
       '{\n' +
       '  "brand_name": string | null,   // the business name ONLY if the description writes it; otherwise null (never invent a name)\n' +
       '  "tagline": string,\n' +
@@ -1012,8 +1019,7 @@ export class DesignBriefService {
    * miniatura puede enseñar una foto real. Sin brief: las 5 sin recomendada.
    */
   static async propose(prompt: string, hints?: DesignHints): Promise<DirectionProposal> {
-    // 6D-2: las preguntas se piden a la vez que el brief, así que no suman espera.
-    const [result, questions] = await Promise.all([this.generate(prompt, hints), this.askQuestions(prompt, hints)]);
+    const result = await this.generate(prompt, hints);
     // 2026-10-16: sin brief no se muestran direcciones ni se construye (antes:
     // las 5 sin recomendada y luego colores neutros con datos de relleno).
     if (!result.brief) throw new BriefFailedError(result.failure);
@@ -1034,12 +1040,12 @@ export class DesignBriefService {
     });
     const rec = options.filter((o) => o.recommended);
     console.log(`[Dirección] propuestas ${rec.map((o) => `${o.id}${o.why ? '' : ' (frase fija)'}`).join(', ')} · fotos: ${pool.length}`);
-    return { brief, options, pool, questions, ...(result.recoveredFrom ? { briefRecoveredFrom: result.recoveredFrom } : {}) };
+    return { brief, options, pool, ...(hints?.ownerAnswers?.length ? { answers: hints.ownerAnswers } : {}), ...(result.recoveredFrom ? { briefRecoveredFrom: result.recoveredFrom } : {}) };
   }
 
   /**
-   * 6D-2: de 0 a 5 preguntas, cada una con 3 respuestas y la primera recomendada. Falla en silencio ([]): sin preguntas la pantalla de
-   * elección es la de siempre y nunca se bloquea la generación por esto.
+   * 6D-2: de 0 a 5 preguntas, cada una con 3 respuestas y la primera recomendada, ANTES de proponer los estilos. Falla en silencio ([]): sin
+   * preguntas se va directo a la pantalla de estilos y nunca se bloquea la generación por esto.
    */
   static async askQuestions(prompt: string, hints?: DesignHints): Promise<BriefQuestion[]> {
     try {
@@ -1069,14 +1075,12 @@ export class DesignBriefService {
     proposal: DirectionProposal,
     option: DirectionOption,
     uploads: ClientUpload[] = [],
-    answers: string[] = [],
   ): Promise<Map<string, string>> {
     const brief = proposal.brief;
     if (!brief) {
       throw new BriefFailedError({ kind: 'unreadable', reason: 'propuesta guardada sin brief' });
     }
-    const owner = answersFor(proposal.questions, answers);
-    return this.scaffoldWith(owner.length ? { ...brief, owner_answers: owner } : brief, option, proposal.pool ?? [], files, uploads);
+    return this.scaffoldWith(proposal.answers?.length ? { ...brief, owner_answers: proposal.answers } : brief, option, proposal.pool ?? [], files, uploads);
   }
 
   /** Escribe DESIGN.md, CSS (paleta + tema), fuentes, SEO y site.ts con la opción elegida. */
@@ -1203,8 +1207,8 @@ export interface DirectionProposal {
   brief: DesignBrief | null;
   options: DirectionOption[];
   pool: PoolImage[];
-  /** 6D-2: preguntas antes de generar (vacío/ausente en esperas guardadas antes de este cambio). */
-  questions?: BriefQuestion[];
+  /** 6D-2: lo que el dueño contestó antes de proponer (se guarda con la espera). */
+  answers?: OwnerAnswer[];
   /** El brief salió al segundo intento: motivo del primero (marca [BRIEF_FAILED:…:recovered]). */
   briefRecoveredFrom?: string;
 }

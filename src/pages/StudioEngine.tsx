@@ -54,6 +54,8 @@ import { ChatPersistenceService } from '../services/ChatPersistenceService';
 import { DesignBriefService, BriefFailedError, type DesignHints, type DirectionProposal, type DirectionOption } from '../services/DesignBriefService';
 import { readAttachments } from '../services/AttachmentReader';
 import { DirectionPicker } from '../components/studio/DirectionPicker';
+import { QuestionsScreen } from '../components/studio/QuestionsScreen';
+import { answersFor, type BriefQuestion } from '../utils/briefQuestions.js';
 import { ClientPhotosPanel } from '../components/studio/ClientPhotosPanel';
 import { readUntaggedPhotos } from '../services/PhotoReader';
 import type { ClientUpload } from '../utils/clientPhotos.js';
@@ -239,8 +241,10 @@ export function StudioEngine() {
   const hasProcessedInitialPrompt = useRef(false);
   // 2b (2026-10-14): elección de la dirección de arte antes de generar.
   const [directionChoice, setDirectionChoice] = useState<
-    { proposal: DirectionProposal; resolve: (o: DirectionOption, answers: string[]) => void } | null
+    { proposal: DirectionProposal; resolve: (o: DirectionOption) => void } | null
   >(null);
+  // 6D-2: preguntas antes de proponer los estilos (las respuestas cambian qué estilos se recomiendan).
+  const [questionStage, setQuestionStage] = useState<{ questions: BriefQuestion[]; resolve: (answers: string[]) => void } | null>(null);
   const [takenElsewhere, setTakenElsewhere] = useState(false);
   // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
   // pending_generation (sobreviven a cerrar la pestaña). La generación espera a
@@ -1584,8 +1588,7 @@ export function StudioEngine() {
   // a la IA (salvo R-A: brief caído, un reintento con la dirección fija).
   // -------------------------------------------------------------------------
   const askDirection = (proposal: DirectionProposal) =>
-    new Promise<{ option: DirectionOption; answers: string[] }>((resolve) =>
-      setDirectionChoice({ proposal, resolve: (option, answers) => resolve({ option, answers }) }));
+    new Promise<DirectionOption>((resolve) => setDirectionChoice({ proposal, resolve }));
 
   const readPhotos = () => {
     const run = (async () => {
@@ -1661,6 +1664,17 @@ export function StudioEngine() {
         console.log(`[Marca] material leído: ${material.length} archivo(s) · truncados: ${read.truncated.length}`);
         proposeHints = { ...hints, materialNote: read.note, materialTruncated: read.truncated };
       }
+      if (!existing) {
+        // 6D-2: sin preguntas (o si la llamada falla) se va directo a proponer, como siempre.
+        const questions = await DesignBriefService.askQuestions(prompt, proposeHints);
+        if (questions.length > 0) {
+          const answers = await new Promise<string[]>((resolve) => setQuestionStage({ questions, resolve }));
+          setQuestionStage(null);
+          const ownerAnswers = answersFor(questions, answers);
+          console.log(`[Preguntas] respondidas: ${ownerAnswers.length}`);
+          proposeHints = { ...proposeHints, ownerAnswers };
+        }
+      }
       const proposal = existing ?? (await DesignBriefService.propose(prompt, { ...proposeHints, projectName: currentProjectName || undefined }));
       if (proposal.briefRecoveredFrom) {
         AIOrchestrator.addNextIntentMark(briefFailedTelemetry(proposal.briefRecoveredFrom, 'recovered'));
@@ -1669,7 +1683,7 @@ export function StudioEngine() {
         const saved = await platformService.savePendingGeneration(projectId, { prompt, hints: hints ?? {}, proposal });
         if (!saved) console.warn('[Dirección] no se pudo guardar la espera (¿falta la columna pending_generation?): si se cierra la pestaña no se podrá retomar');
       }
-      const { option, answers } = await askDirection(proposal);
+      const option = await askDirection(proposal);
       await waitForPhotos();
       const claim = projectId ? await platformService.claimPendingGeneration(projectId) : 'unavailable';
       setDirectionChoice(null);
@@ -1680,7 +1694,7 @@ export function StudioEngine() {
         return null;
       }
       console.log(`[Dirección] elegida ${option.id}${option.recommended ? ' (recomendada)' : ''} · toma: ${claim}`);
-      const briefFiles = await DesignBriefService.applyChoice(baseFiles, proposal, option, clientUploadsRef.current, answers);
+      const briefFiles = await DesignBriefService.applyChoice(baseFiles, proposal, option, clientUploadsRef.current);
       const merged = new Map(baseFiles);
       for (const [path, content] of briefFiles) {
         updateLocalFile(path, content);
@@ -1691,6 +1705,7 @@ export function StudioEngine() {
       return merged;
     } catch (e) {
       setDirectionChoice(null);
+      setQuestionStage(null);
       // 2026-10-16: antes seguía SIN brief (sitio sin DESIGN.md ni dirección, en
       // silencio). Ahora el fallo sube: la primera generación se detiene y el
       // chat ofrece "Empezar de nuevo" con el mismo pedido.
@@ -2891,10 +2906,12 @@ export function StudioEngine() {
                 </div>
               )}
 
+              {questionStage && <QuestionsScreen questions={questionStage.questions} onDone={questionStage.resolve} />}
+
               {directionChoice && (
                 <DirectionPicker
                   proposal={directionChoice.proposal}
-                  onChoose={(o, a) => directionChoice.resolve(o, a)}
+                  onChoose={(o) => directionChoice.resolve(o)}
                   uploadProgress={uploadProgress}
                   photosPanel={projectId ? (
                     <ClientPhotosPanel

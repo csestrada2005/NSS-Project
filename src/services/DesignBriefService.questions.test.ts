@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// 6D-2 (2026-10-28): preguntas antes de generar. Salen con la propuesta, fallan en silencio y las respuestas llegan a DESIGN.md.
+// 6D-2 (2026-10-28): preguntas ANTES de proponer los estilos. Fallan en silencio y las respuestas entran al brief y a DESIGN.md.
 vi.mock('./PlatformService', () => ({
   platformService: {
     callForgeChat: vi.fn(),
@@ -31,43 +31,58 @@ const text = (obj: unknown) => new Response(JSON.stringify({ content: [{ text: J
 const isQuestionCall = (b: unknown) => String((b as { system?: string } | undefined)?.system).startsWith('You help a web builder');
 const mockBoth = (questions: () => Response | Promise<Response>) =>
   vi.mocked(platformService.callForgeChat).mockImplementation(async (b) => (isQuestionCall(b) ? questions() : text(BRIEF)));
+const calls = () => vi.mocked(platformService.callForgeChat).mock.calls.map((c) => c[0] as { system: string; messages: { content: string }[] });
+const OWNER = [{ question: QUESTIONS.questions[0].q, answer: 'Solo por encargo' }];
 
 beforeEach(() => vi.mocked(platformService.callForgeChat).mockReset());
 
-describe('propose + preguntas', () => {
-  it('la propuesta trae las preguntas válidas, junto al brief', async () => {
+describe('askQuestions', () => {
+  it('devuelve las preguntas válidas y manda el material leído', async () => {
+    mockBoth(() => text(QUESTIONS));
+    const out = await DesignBriefService.askQuestions('Panadería en Puebla', { materialNote: 'Claim: Bienestar para tu futuro' });
+    expect(out).toEqual([{ id: 'q1', q: QUESTIONS.questions[0].q, options: QUESTIONS.questions[0].options }]);
+    expect(calls().find((b) => isQuestionCall(b))!.messages[0].content).toContain('Claim: Bienestar para tu futuro');
+  });
+
+  it('si la llamada falla o contesta basura, da [] sin lanzar', async () => {
+    mockBoth(() => { throw new Error('red caída'); });
+    expect(await DesignBriefService.askQuestions('Panadería en Puebla')).toEqual([]);
+    mockBoth(() => text('no es una lista'));
+    expect(await DesignBriefService.askQuestions('Panadería en Puebla')).toEqual([]);
+  });
+});
+
+describe('las respuestas cambian la propuesta', () => {
+  it('propose NO pregunta; con respuestas, el prompt del brief las lleva y la propuesta las guarda', async () => {
+    mockBoth(() => text(QUESTIONS));
+    const proposal = await DesignBriefService.propose('Panadería en Puebla', { ownerAnswers: OWNER });
+    expect(calls().some((b) => isQuestionCall(b))).toBe(false);
+    const brief = calls().find((b) => !isQuestionCall(b))!;
+    expect(brief.system).toContain('The OWNER ANSWERED these questions');
+    expect(brief.system).toContain('→ Solo por encargo');
+    expect(proposal.answers).toEqual(OWNER);
+  });
+
+  it('sin respuestas el prompt del brief no cambia y la propuesta no trae answers', async () => {
     mockBoth(() => text(QUESTIONS));
     const proposal = await DesignBriefService.propose('Panadería en Puebla');
-    expect(proposal.questions).toEqual([{ id: 'q1', q: QUESTIONS.questions[0].q, options: QUESTIONS.questions[0].options }]);
-    expect(proposal.brief).not.toBeNull();
-  });
-
-  it('si la llamada de preguntas falla, la propuesta sale igual y sin preguntas', async () => {
-    mockBoth(() => { throw new Error('red caída'); });
-    const proposal = await DesignBriefService.propose('Panadería en Puebla');
-    expect(proposal.questions).toEqual([]);
-    expect(proposal.brief).not.toBeNull();
-  });
-
-  it('el material leído viaja a la llamada de preguntas', async () => {
-    mockBoth(() => text({ questions: [] }));
-    await DesignBriefService.propose('Seguros en Puebla', { materialNote: 'Claim: Bienestar para tu futuro' });
-    const call = vi.mocked(platformService.callForgeChat).mock.calls.map((c) => c[0] as { system: string; messages: { content: string }[] }).find(isQuestionCall)!;
-    expect(call.messages[0].content).toContain('Claim: Bienestar para tu futuro');
+    expect(calls().find((b) => !isQuestionCall(b))!.system).not.toContain('OWNER ANSWERED');
+    expect(proposal.answers).toBeUndefined();
   });
 });
 
 describe('las respuestas llegan a DESIGN.md', () => {
-  const TEMPLATE = new Map<string, string>([['src/index.css', '@import "tailwindcss";\n'], ['index.html', '<html><head><title>x</title></head><body></body></html>']]);
+  const TEMPLATE = new Map<string, string>([['src/index.css', '@import "tailwindcss";'], ['index.html', '<html><head><title>x</title></head><body></body></html>']]);
 
   it('quedan en «User overrides»; sin respuestas todo sigue como antes', async () => {
     mockBoth(() => text(QUESTIONS));
-    const proposal = await DesignBriefService.propose('Panadería en Puebla');
-    const withAnswers = await DesignBriefService.applyChoice(TEMPLATE, proposal, proposal.options[0], [], ['Mi propia respuesta']);
-    expect(withAnswers.get('DESIGN.md')).toContain(`- Owner answer — ${QUESTIONS.questions[0].q} → Mi propia respuesta`);
-    expect(withAnswers.get('DESIGN.md')).not.toContain('(none yet)');
-    const without = await DesignBriefService.applyChoice(TEMPLATE, proposal, proposal.options[0]);
-    expect(without.get('DESIGN.md')).not.toContain('Owner answer');
-    expect(without.get('DESIGN.md')).toContain('(none yet)');
+    const withAnswers = await DesignBriefService.propose('Panadería en Puebla', { ownerAnswers: OWNER });
+    const md = (await DesignBriefService.applyChoice(TEMPLATE, withAnswers, withAnswers.options[0])).get('DESIGN.md')!;
+    expect(md).toContain(`- Owner answer — ${QUESTIONS.questions[0].q} → Solo por encargo`);
+    expect(md).not.toContain('(none yet)');
+    const plain = await DesignBriefService.propose('Panadería en Puebla');
+    const md2 = (await DesignBriefService.applyChoice(TEMPLATE, plain, plain.options[0])).get('DESIGN.md')!;
+    expect(md2).not.toContain('Owner answer');
+    expect(md2).toContain('(none yet)');
   });
 });

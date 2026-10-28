@@ -34,32 +34,7 @@ describe('Elegir la dirección', () => {
     fireEvent.click(screen.getByText('Ver otras 3'));
     await waitFor(() => expect(screen.getByText('Ocultar las demás')).toBeTruthy());
     fireEvent.click(screen.getByText('Suiza'));
-    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ id: 'minimal-swiss', recommended: false }), []);
-  });
-
-  it('6D-2: con preguntas no hay saltar; los estilos se habilitan al contestar todas y la respuesta escrita viaja', () => {
-    setForgeLang('es');
-    const options = buildDirectionOptions({ palette, aiDirections: [{ id: 'editorial-serif', why: 'Calma.' }, { id: 'minimal-swiss', why: 'Orden.' }] });
-    const questions = [
-      { id: 'q1', q: '¿Aceptas reservas en línea?', options: ['Sí, en línea', 'Solo por teléfono', 'Ambas'] },
-      { id: 'q2', q: '¿Cómo quieres llamar a tus clientes?', options: ['Pacientes', 'Clientes', 'Socios'] },
-    ];
-    const onChoose = vi.fn();
-    render(<DirectionPicker proposal={{ brief, options, pool: [], questions }} onChoose={onChoose} />);
-    expect(screen.queryByText(/salta/i)).toBeNull();
-    // Cada pregunta: 3 opciones + "Otra respuesta"; la primera es la recomendada, pero nada viene preseleccionado.
-    expect(screen.getAllByText('Otra respuesta')).toHaveLength(2);
-    expect(screen.getAllByRole('radio').filter((r) => (r as HTMLInputElement).checked)).toHaveLength(0);
-    const style = () => screen.getAllByRole('button').find((b) => b.textContent?.includes('Calma.')) as HTMLButtonElement;
-    expect(style().disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText(/Sí, en línea/));
-    expect(style().disabled).toBe(true);
-    fireEvent.click(screen.getAllByLabelText('Otra respuesta')[1]);
-    expect(style().disabled).toBe(true); // "otra respuesta" vacía no cuenta
-    fireEvent.change(screen.getByPlaceholderText('Escribe tu propia respuesta'), { target: { value: 'Alumnos' } });
-    expect(style().disabled).toBe(false);
-    fireEvent.click(style());
-    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ id: 'editorial-serif' }), ['Sí, en línea', 'Alumnos']);
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ id: 'minimal-swiss', recommended: false }));
   });
 
   it('una sola recomendada cuando ninguna otra encaja y es distinta: "Ver otras 4"', () => {
