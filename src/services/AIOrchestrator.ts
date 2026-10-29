@@ -139,7 +139,7 @@ import {
 import { cachedSystem, cachedSystemBlocks } from './promptCache';
 import { DesignBriefService, type PoolImage } from './DesignBriefService';
 import { isAbortError } from '../utils/abort';
-import { canEnterFastLane, isSimpleEditIntent, planModeRequiresPlanLane, isTypeFixRequest } from '../utils/laneRouting.js';
+import { canEnterFastLane, isSimpleEditIntent, planModeRequiresPlanLane, isTypeFixRequest, firstBuildNeverQuestion } from '../utils/laneRouting.js';
 import { withTypeErrorContext } from '../utils/typeErrorContext.js';
 import { isSecurityFixRequest } from '../utils/securityFix.js';
 import { codeReadingTables, piiTablesInProject, stripPiiPublicRead } from '../utils/piiPublicGuard.js';
@@ -2587,6 +2587,10 @@ export class AIOrchestrator {
     if (planModeEnabled && intent.type === 'question' && asksForPlan(input)) {
       console.log('[AIOrchestrator] modo Plan: el mensaje pide un plan → no es pregunta');
       intent = { ...intent, type: 'modify_existing', risk: 'medium', reasoning: 'Plan mode: the user asked for a plan.' };
+    }
+    if (firstBuildNeverQuestion(intent, { canAskApproval: !!onPlanDecision }) && !isFixButtonRequest(input)) {
+      console.log('[AIOrchestrator] generación inicial: el pedido se construye aunque el clasificador dijo «pregunta»');
+      intent = { ...intent, type: 'new_feature', risk: 'medium', reasoning: 'First generation always builds.' };
     }
     if (intent.status_line) this.emitPhase('headline', intent.status_line);
 

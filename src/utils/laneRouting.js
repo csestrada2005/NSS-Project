@@ -166,6 +166,18 @@ export function planModeRequiresPlanLane({ planModeEnabled, canAskApproval }) {
   return planModeEnabled === true && canAskApproval === true;
 }
 
+/**
+ * Generación inicial (sin quien apruebe el plan): su pedido siempre se construye. Un pedido corto como "Pizzería en Puebla"
+ * salía clasificado como pregunta y el sitio se quedaba en el template (2026-10-29). El clasificador sigue corriendo (aún
+ * detecta servidor, datos e infraestructura); solo se corrige el tipo.
+ *
+ * @param {{ type?: string }} intent
+ * @param {{ canAskApproval?: boolean }} args
+ */
+export function firstBuildNeverQuestion(intent, { canAskApproval }) {
+  return intent?.type === 'question' && canAskApproval !== true;
+}
+
 // Frase fija con la que empieza el pedido de "Arreglar ahora" (diccionario:
 // chat.types.fixPrompt, en los dos idiomas). typeFixRequest.test.ts la ancla
 // contra el diccionario para que no se desincronicen.

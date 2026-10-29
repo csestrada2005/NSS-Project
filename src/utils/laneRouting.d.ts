@@ -40,6 +40,7 @@ export function canEnterFastLane(args: {
 export function isSimpleEditIntent(intent: LaneIntent, prompt?: string): boolean;
 
 /** Modo Plan con alguien que pueda aprobar: los cambios no toman atajos (fast/simple lane). */
+export function firstBuildNeverQuestion(intent: { type?: string } | null | undefined, args: { canAskApproval?: boolean }): boolean;
 export function planModeRequiresPlanLane(args: { planModeEnabled?: boolean; canAskApproval?: boolean }): boolean;
 
 /** ¿Es el pedido de "Arreglar ahora" (errores de tipos del build de Vercel)? */
