@@ -23,11 +23,15 @@ import type { DirectionOption } from '@/utils/directionProposal.js';
 
 const W = 480;
 const H = 300;
+// 2026-10-29: debajo de la portada asoma la siguiente sección (fotos reales del grupo verificado): se ve un sitio, no una tarjeta vacía.
+const PEEK = 44;
 
 export interface ThumbBrief {
   brandName: string;
   tagline: string;
   photoUrl?: string;
+  /** Fotos que asoman bajo la portada (la sección siguiente). */
+  peekPhotos?: string[];
   city?: string;
   phone?: string;
   hours?: string;
@@ -88,6 +92,8 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
   const body: CSSProperties = { fontFamily: `'${pair.body.family}', sans-serif`, fontWeight: pair.body.weights[0] };
   const monoStyle: CSSProperties = { fontFamily: `'${mono}', monospace`, fontSize: 9, letterSpacing: '0.08em', textTransform: 'uppercase' };
   const headline = brief.tagline || brief.brandName;
+  const peekPhotos = brief.peekPhotos ?? [];
+  const peek = peekPhotos.length > 0 ? PEEK : 0;
   // Esquinas de la escala de la dirección (0 = xs … 7 = 4xl).
   const radius = (i: number) => Object.values(spec.theme.radius)[i] ?? '0px';
   // 6D-4b: con forma de portada elegida, la miniatura dibuja ESA forma (las de solo texto, sin foto).
@@ -226,10 +232,17 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
   }
 
   return (
-    <div ref={ref} data-hero-layout={layout} style={{ position: 'relative', width: '100%', aspectRatio: `${W} / ${H}`, overflow: 'hidden', borderRadius: 8 }}>
+    <div ref={ref} data-hero-layout={layout} style={{ position: 'relative', width: '100%', aspectRatio: `${W} / ${H + peek}`, overflow: 'hidden', borderRadius: 8, background: bg }}>
       <div style={{ position: 'absolute', top: 0, left: 0, width: W, height: H, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
         {scene}
       </div>
+      {peek > 0 && (
+        <div style={{ position: 'absolute', top: H * scale, left: 0, width: W, height: PEEK, transform: `scale(${scale})`, transformOrigin: 'top left', display: 'flex', gap: 10, padding: '10px 20px 0', background: bg, borderTop: `1px solid ${c('--brand-fg', 0.12)}` }}>
+          {peekPhotos.map((u) => (
+            <img key={u} src={u} alt="" style={{ flex: 1, minWidth: 0, height: 64, objectFit: 'cover', borderRadius: radius(2) }} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

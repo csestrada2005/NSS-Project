@@ -55,6 +55,7 @@ export function DirectionPicker({
       brandName: b?.brand_name ?? '',
       tagline: b?.tagline ?? '',
       photoUrl: proposal.pool?.[0]?.url,
+      peekPhotos: (proposal.pool ?? []).slice(1, 4).map((p) => p.url),
       city: facts?.address?.city ?? undefined,
       phone: facts?.phone ?? undefined,
       hours: hours ? `${hours.days} ${hours.open}–${hours.close}` : undefined,
@@ -74,6 +75,7 @@ export function DirectionPicker({
         <span className={`${big ? 'text-sm' : 'text-xs'} font-semibold text-foreground`}>
           {t('direction.proposal', { n })}
         </span>
+        <span className={`${big ? 'text-sm' : 'text-xs'} text-muted-foreground`}>· {t(`direction.mood.${o.id}` as ForgeKey)}</span>
         {o.darkNote && <span className="text-[10px] rounded-full bg-muted text-muted-foreground px-2 py-0.5">{t('direction.darkNote')}</span>}
         {o.provisionalColors && <span className="text-[10px] rounded-full bg-muted text-muted-foreground px-2 py-0.5">{t('direction.provisional')}</span>}
       </div>

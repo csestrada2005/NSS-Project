@@ -22,7 +22,7 @@ describe('Preguntas antes de los estilos', () => {
     expect(screen.getAllByText('Otra respuesta')).toHaveLength(2);
     expect(screen.getAllByText('Recomendada')).toHaveLength(2);
     expect(screen.getAllByRole('radio').filter((r) => (r as HTMLInputElement).checked)).toHaveLength(0);
-    const go = () => screen.getByRole('button', { name: 'Continuar' }) as HTMLButtonElement;
+    const go = () => screen.getByRole('button', { name: /Continuar/ }) as HTMLButtonElement;
     expect(go().disabled).toBe(true);
     fireEvent.click(screen.getByLabelText(/Sí, en línea/));
     expect(go().disabled).toBe(true);

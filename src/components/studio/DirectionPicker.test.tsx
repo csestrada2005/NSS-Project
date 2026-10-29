@@ -55,10 +55,10 @@ describe('Elegir la propuesta (6D-4a)', () => {
     const options = buildDirectionOptions({ palette, aiDirections: [{ id: 'editorial-serif', why: 'Calma.' }, { id: 'minimal-swiss', why: 'Orden.' }] });
     const withSig = { ...brief, composition: { protagonist: { kind: 'big_text', why: '' }, signature: { idea: 'Una línea de íconos de trazo continuo', source: 'el folleto', kit_piece: null }, function: { kind: 'contact_only', area: null }, later: [], sections: [] } } as unknown as DesignBrief;
     const { unmount } = render(<DirectionPicker proposal={{ brief: withSig, options, pool: [] }} onChoose={() => {}} />);
-    expect(screen.getAllByText('Tu firma: Una línea de íconos de trazo continuo')).toHaveLength(1);
+    expect(screen.getAllByText('Lo que hará único tu sitio: Una línea de íconos de trazo continuo')).toHaveLength(1);
     unmount();
     render(<DirectionPicker proposal={{ brief, options, pool: [] }} onChoose={() => {}} />);
-    expect(screen.queryByText(/^Tu firma:/)).toBeNull();
+    expect(screen.queryByText(/^Lo que hará único tu sitio:/)).toBeNull();
   });
 
   it('sin brief: las 7 al frente con colores provisionales', () => {
