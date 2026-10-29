@@ -2588,7 +2588,7 @@ export class AIOrchestrator {
       console.log('[AIOrchestrator] modo Plan: el mensaje pide un plan → no es pregunta');
       intent = { ...intent, type: 'modify_existing', risk: 'medium', reasoning: 'Plan mode: the user asked for a plan.' };
     }
-    if (firstBuildNeverQuestion(intent, { canAskApproval: !!onPlanDecision }) && !isFixButtonRequest(input)) {
+    if (firstBuildNeverQuestion(intent, { canAskApproval: !!onPlanDecision, hasBrief: files.has('DESIGN.md') }) && !isFixButtonRequest(input)) {
       console.log('[AIOrchestrator] generación inicial: el pedido se construye aunque el clasificador dijo «pregunta»');
       intent = { ...intent, type: 'new_feature', risk: 'medium', reasoning: 'First generation always builds.' };
     }

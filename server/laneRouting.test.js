@@ -322,7 +322,8 @@ test('needs_server=false o ausente no cambia nada de lo que ya pasaba', () => {
 
 import { firstBuildNeverQuestion } from '../src/utils/laneRouting.js';
 test('generación inicial (sin gate): «pregunta» se corrige a construir; en el chat (con gate) sigue siendo pregunta', () => {
-  assert.equal(firstBuildNeverQuestion({ type: 'question' }, { canAskApproval: false }), true);
-  assert.equal(firstBuildNeverQuestion({ type: 'question' }, { canAskApproval: true }), false);
+  assert.equal(firstBuildNeverQuestion({ type: 'question' }, { canAskApproval: false, hasBrief: true }), true);
+  assert.equal(firstBuildNeverQuestion({ type: 'question' }, { canAskApproval: false, hasBrief: false }), false);
+  assert.equal(firstBuildNeverQuestion({ type: 'question' }, { canAskApproval: true, hasBrief: true }), false);
   assert.equal(firstBuildNeverQuestion({ type: 'new_feature' }, { canAskApproval: false }), false);
 });

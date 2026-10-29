@@ -172,10 +172,10 @@ export function planModeRequiresPlanLane({ planModeEnabled, canAskApproval }) {
  * detecta servidor, datos e infraestructura); solo se corrige el tipo.
  *
  * @param {{ type?: string }} intent
- * @param {{ canAskApproval?: boolean }} args
+ * @param {{ canAskApproval?: boolean, hasBrief?: boolean }} args hasBrief = el DESIGN.md del brief ya está en los archivos
  */
-export function firstBuildNeverQuestion(intent, { canAskApproval }) {
-  return intent?.type === 'question' && canAskApproval !== true;
+export function firstBuildNeverQuestion(intent, { canAskApproval, hasBrief }) {
+  return intent?.type === 'question' && canAskApproval !== true && hasBrief === true;
 }
 
 // Frase fija con la que empieza el pedido de "Arreglar ahora" (diccionario:
