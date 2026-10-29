@@ -286,3 +286,28 @@ test('6D-L/tokens: el constructor sabe desde el inicio que no inventa promesas; 
   const src = (await import('node:fs')).readFileSync(new URL('../src/services/Verifier.ts', import.meta.url), 'utf8');
   assert.match(src, /HAIKU_REPAIR_CLASSES = new Set<string>\(\[[^\]]*DIRECTION_REPAIR_LABEL/);
 });
+
+test('6D-L/2: el texto suave y el principal pasan 4,5:1 también sobre la superficie teñida (fondo ±6)', async () => {
+  const { ensureContrast, contrastRatio } = await import('../src/utils/directionTheme.js');
+  const parse = (s) => { const [h, sp, lp] = s.split(/\s+/); return { h: +h, s: +sp.replace('%', ''), l: +lp.replace('%', '') }; };
+  for (const bg of ['40 30% 92%', '30 20% 85%', '220 20% 12%']) {
+    const r = ensureContrast([{ var: '--brand-bg', hsl: bg }, { var: '--brand-fg', hsl: '0 0% 25%' }, { var: '--brand-muted', hsl: '0 0% 52%' }, { var: '--brand-primary', hsl: '10 70% 45%' }, { var: '--brand-accent', hsl: '30 80% 50%' }]);
+    const get = (v) => parse(r.palette.find((p) => p.var === v).hsl);
+    const b = get('--brand-bg');
+    const surface = { ...b, l: b.l + (b.l < 50 ? 6 : -6) };
+    for (const v of ['--brand-muted', '--brand-fg']) assert.ok(contrastRatio(get(v), surface) >= 4.5, `${bg} ${v}`);
+  }
+});
+test('6D-L/2: los créditos de foto del pie salen en una sola línea que envuelve (no se encima en celular)', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/services/promptRules.ts', import.meta.url), 'utf8');
+  assert.match(src, /flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs leading-normal/);
+});
+test('6D-L/2: BrandPhoto 1.4.0 deja un bloque del color de la marca si la foto no carga', async () => {
+  const { KIT_PIECES } = await import('../src/services/kits/catalog.js');
+  const bp = KIT_PIECES.find((k) => k.id === 'escena/BrandPhoto');
+  assert.equal(bp.version, '1.4.0');
+  assert.match(bp.content, /onError=\{\(\) => setFailed\(true\)\}/);
+  assert.match(bp.content, /\{!failed && \(/);
+  const { transform } = await import('esbuild');
+  await transform(bp.content, { loader: 'tsx' });
+});

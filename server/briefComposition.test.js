@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseComposition, resolveComposition, compositionMarkdown, declaredSignaturePiece, hasComposition } from '../src/utils/briefComposition.js';
+import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, declaredSignaturePiece, hasComposition } from '../src/utils/briefComposition.js';
 import { offeredKitPieces } from '../src/utils/kitMaterialize.js';
 
 // 2026-10-28 — 6D-3: composición del sitio (protagonista, firma, función, secciones). La parte sin IA.
@@ -57,13 +57,13 @@ test('resolveComposition: foto del cliente sin fotos, o logo/ilustración sin ma
   assert.equal(resolveComposition(photo, { hasClientPhotos: false, hasMaterial: true }).adjusted, 'client_photo→big_text');
   assert.equal(resolveComposition(photo, { hasClientPhotos: true }).protagonist.kind, 'client_photo');
   const ill = parseComposition(good);
-  assert.equal(resolveComposition(ill, { hasMaterial: false }).protagonist.kind, 'big_text');
-  assert.equal(resolveComposition(ill, { hasMaterial: true }).protagonist.kind, 'illustration');
+  assert.equal(resolveComposition(ill, { hasIllustration: false }).protagonist.kind, 'big_text');
+  assert.equal(resolveComposition(ill, { hasIllustration: true }).protagonist.kind, 'illustration');
   assert.equal(resolveComposition(null), null);
 });
 
 test('compositionMarkdown: lleva el protagonista, la firma con su origen, la función, lo que no se construye y las secciones', () => {
-  const md = compositionMarkdown(resolveComposition(parseComposition(good), { hasMaterial: true }));
+  const md = compositionMarkdown(resolveComposition(parseComposition(good), { hasIllustration: true, hasLogo: true }));
   assert.match(md, /^## Composition$/m);
   assert.match(md, /Hero protagonist:\*\* illustration/);
   assert.match(md, /comes from: las ilustraciones del folleto/);
@@ -96,4 +96,16 @@ test('offeredKitPieces: con composición las firmas del catálogo solo salen si 
   assert.deepEqual(ids(none), ['whatsapp/WhatsAppButton']);
   const grain = compositionMarkdown(parseComposition({ ...good, signature: { idea: 'Grano de película suave sobre las fotos', source: 'el folleto', kit_piece: 'firma/Grain' } }));
   assert.deepEqual(ids(grain), ['firma/Grain', 'whatsapp/WhatsAppButton']);
+});
+
+test('6D-L/1: logo e ilustración exigen una imagen con ese papel; al proponer una imagen sin papel cuenta, al armar no', () => {
+  const mk = (kind) => parseComposition({ protagonist: { kind, why: 'x' }, signature: null, function: { kind: 'contact_only' }, sections: [] });
+  const sheetOnly = materialRoles([]); // ficha de marca sin imágenes
+  assert.equal(resolveComposition(mk('logo'), { ...sheetOnly }).protagonist.kind, 'big_text');
+  assert.equal(resolveComposition(mk('illustration'), { ...sheetOnly }).protagonist.kind, 'big_text');
+  const untagged = [{ roles: [] }];
+  assert.equal(resolveComposition(mk('illustration'), materialRoles(untagged, { rolesPending: true })).protagonist.kind, 'illustration');
+  assert.equal(resolveComposition(mk('illustration'), materialRoles(untagged)).protagonist.kind, 'big_text');
+  assert.equal(resolveComposition(mk('illustration'), materialRoles([{ roles: ['illustration'] }])).protagonist.kind, 'illustration');
+  assert.equal(resolveComposition(mk('logo'), materialRoles([{ roles: ['illustration'] }])).protagonist.kind, 'big_text');
 });

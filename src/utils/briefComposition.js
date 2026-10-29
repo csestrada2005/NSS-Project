@@ -46,15 +46,28 @@ export function parseComposition(raw) {
 }
 
 /**
- * Contrasta con lo que el proyecto tiene de verdad. `ctx`: { hasClientPhotos, hasMaterial }.
- * Foto del cliente sin fotos, o logo / ilustración sin material, caen a texto grande (y queda dicho en `adjusted`).
+ * Qué papeles tiene el material subido. `rolesPending`: al PROPONER, el usuario aún no marcó los papeles (lo hace en la pantalla de
+ * estilos), así que una imagen sin papel cuenta como candidata; al ARMAR se exige el papel real.
+ * @param {{ roles?: string[] }[] | undefined} photos
+ * @param {{ rolesPending?: boolean }} [opts]
+ */
+export function materialRoles(photos, { rolesPending = false } = {}) {
+  const list = photos ?? [];
+  const has = (role) => list.some((p) => (p.roles ?? []).includes(role)) || (rolesPending && list.some((p) => !(p.roles ?? []).length));
+  return { hasLogo: has('logo'), hasIllustration: has('illustration') };
+}
+
+/**
+ * Contrasta con lo que el proyecto tiene de verdad. `ctx`: { hasClientPhotos, hasLogo, hasIllustration } (materialRoles los calcula).
+ * Foto del cliente sin fotos, logo sin una imagen con papel «logo» o ilustración sin una con papel «illustration»
+ * caen a texto grande (y queda dicho en `adjusted`). Antes bastaba con que existiera la ficha de marca.
  */
 export function resolveComposition(comp, ctx = {}) {
   if (!comp) return null;
   const k = comp.protagonist.kind;
   // El logo es solo respaldo (6D-4b): con fotos del cliente, el protagonista es la foto.
   if (k === 'logo' && ctx.hasClientPhotos) return { ...comp, protagonist: { kind: 'client_photo', why: comp.protagonist.why }, adjusted: 'logo→client_photo' };
-  const missing = (k === 'client_photo' && !ctx.hasClientPhotos) || ((k === 'logo' || k === 'illustration') && !ctx.hasMaterial);
+  const missing = (k === 'client_photo' && !ctx.hasClientPhotos) || (k === 'logo' && !ctx.hasLogo) || (k === 'illustration' && !ctx.hasIllustration);
   if (!missing) return { ...comp, adjusted: null };
   return { ...comp, protagonist: { kind: 'big_text', why: comp.protagonist.why }, adjusted: `${k}→big_text` };
 }

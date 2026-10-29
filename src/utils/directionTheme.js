@@ -93,6 +93,13 @@ export function ensureContrast(palette) {
   const notes = [];
   if (bg && fg) fg = pushApart(fg, bg, 4.5);
   if (bg && muted) muted = pushApart(muted, bg, 4.5);
+  // 6D-L/2: también contra la superficie teñida más fuerte (--secondary = fondo ±6 de luminosidad): el texto sobre secciones y
+  // tarjetas teñidas bajaba a 3,5–4,1:1 aunque pasara contra el fondo liso.
+  if (bg) {
+    const surface = { ...bg, l: Math.min(100, Math.max(0, bg.l + (bg.l < 50 ? 6 : -6))) };
+    if (fg) fg = pushApart(fg, surface, 4.5);
+    if (muted) muted = pushApart(muted, surface, 4.5);
+  }
   const light = { h: 0, s: 0, l: 98 }, dark = bg && fg && luminance(fg) < luminance(bg) ? fg : { h: 0, s: 0, l: 9 };
   const onColor = (c, name) => {
     if (!c) return fmtHsl(light);

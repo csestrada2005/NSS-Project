@@ -659,6 +659,25 @@ export const KIT_MANIFEST_PATH = 'src/kits/manifest.json';
   bp.contract = { ...bp.contract, props: bp.contract.props.replace("src='…'", "src='…' (or { src, alt })") };
 }
 
+// 2026-10-29: BrandPhoto 1.4.0 — si la foto no carga (foto retirada, red lenta o bloqueada) queda un bloque del color suave de la marca
+// y no el ícono de imagen rota. Mismas props y contrato. La 1.3.0 queda en la historia.
+{
+  const bp = KIT_PIECES.find((p) => p.id === 'escena/BrandPhoto');
+  bp.history = [{ version: bp.version, content: bp.content, contract: bp.contract }, ...(bp.history ?? [])];
+  bp.version = '1.4.0';
+  const steps = [
+    ["import type { ComponentPropsWithoutRef } from 'react';", "import { useState, type ComponentPropsWithoutRef } from 'react';"],
+    ["  const src = typeof srcIn === 'string'", "  const [failed, setFailed] = useState(false);\n  const src = typeof srcIn === 'string'"],
+    ["'block overflow-hidden ' + className}>", "'block overflow-hidden ' + className} style={failed ? { background: 'hsl(var(--brand-muted) / 0.25)' } : undefined}>"],
+    ["      <img\n        src={src}", "      {!failed && (\n      <img\n        onError={() => setFailed(true)}\n        src={src}"],
+    ["        style={{ filter: 'var(--photo-filter, none)', ...style }}\n      />\n", "        style={{ filter: 'var(--photo-filter, none)', ...style }}\n      />\n      )}\n"],
+  ];
+  for (const [a, b] of steps) {
+    if (!bp.content.includes(a)) throw new Error('BrandPhoto 1.4.0: no se encontró ' + JSON.stringify(a.slice(0, 40)));
+    bp.content = bp.content.replace(a, () => b);
+  }
+}
+
 // 2026-10-28 (R3): GiantHeadline 1.3.0 — además del ancho, el titular ENTERO cabe en ~60 % del alto de la pantalla
 // (Priority: 8 palabras ocupaban 3 pantallas). La 1.2.0 queda en la historia.
 {

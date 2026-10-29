@@ -12,8 +12,8 @@ import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type Direc
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
-import { fitsPhotoMood } from '../utils/objectPlan.js';
-import { parseComposition, resolveComposition, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
+import { fitsPhotoMood, withoutPeople, NO_PEOPLE_TEXT, NO_STOCK_PEOPLE_DIRECTIONS } from '../utils/objectPlan.js';
+import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
 import { HERO_FORMS, allowedHeroForms, chooseHeroForms, resolveHeroForm, heroFormLine, type HeroPhoto } from '../utils/heroForms.js';
 import { questionsSystem, questionsUser, parseQuestions, answersLines, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
@@ -1067,6 +1067,13 @@ export class DesignBriefService {
     try {
       // La foto 1 es el hero exclusivo: va al frente la que tiene que ver con lo buscado.
       pool = orderPoolForHero(await platformService.searchImages(brief.imagery_keywords), brief.imagery_keywords);
+      // 6D-L/3: si el pedido o el material dicen «sin gente», el banco no trae fotos de personas.
+      if (NO_PEOPLE_TEXT.test(`${prompt}
+${JSON.stringify(brief.brand_sheet ?? {})}`)) {
+        const kept = withoutPeople(pool);
+        if (kept.length < pool.length) console.log(`[Fotos] ${pool.length - kept.length} de ${pool.length} con personas: fuera (el pedido o el material piden sin gente)`);
+        pool = kept;
+      }
     } catch (e) {
       console.warn('[DesignBriefService] image search failed — proposal without pool:', e);
     }
@@ -1081,7 +1088,7 @@ export class DesignBriefService {
     });
     const rec = options.filter((o) => o.recommended);
     // 6D-4b: la forma de portada de cada propuesta, de las permitidas por el protagonista y el material.
-    const comp = resolveComposition(brief.composition, { hasClientPhotos: (hints?.photos?.length ?? 0) > 0, hasMaterial: !!brief.brand_sheet });
+    const comp = resolveComposition(brief.composition, { hasClientPhotos: (hints?.photos?.length ?? 0) > 0, ...materialRoles(hints?.photos, { rolesPending: true }) });
     if (comp && rec.length > 0) {
       const allowed = allowedHeroForms({ protagonist: comp.protagonist.kind, functionKind: comp.function.kind, kitPiece: comp.signature?.kit_piece, photos: hints?.photos });
       const { forms, changed } = chooseHeroForms(allowed, rec.map((o) => (o as { aiHeroForm?: string | null }).aiHeroForm));
@@ -1142,7 +1149,13 @@ export class DesignBriefService {
   ): Map<string, string> {
     // Las fotos generales pasan el mismo filtro de estilo que las de objeto
     // (2026-10-15): en la cinematográfica, sólo oscuras (no negras).
-    const pool = allPool.filter((img) => fitsPhotoMood(img, option.id));
+    let pool = allPool.filter((img) => fitsPhotoMood(img, option.id));
+    // 6D-L/3: la dirección prohíbe gente de banco, o las respuestas del dueño piden «sin gente».
+    if (NO_STOCK_PEOPLE_DIRECTIONS.has(option.id) || NO_PEOPLE_TEXT.test(JSON.stringify(source.owner_answers ?? []))) {
+      const kept = withoutPeople(pool);
+      if (kept.length < pool.length) console.log(`[Fotos] ${pool.length - kept.length} de ${pool.length} con personas: fuera (${option.id} no usa gente de banco)`);
+      pool = kept;
+    }
     if (pool.length < allPool.length) {
       console.log(`[Fotos] ${allPool.length - pool.length} de ${allPool.length} fotos generales no encajan con el estilo ${option.id}: fuera`);
     }
@@ -1153,7 +1166,7 @@ export class DesignBriefService {
       colorNotes.unshift('The user\'s brand colors sit on this direction\'s dark neutrals (their light background was replaced on purpose).');
     }
     // 6D-3: la composición se contrasta con lo que el cliente de verdad subió (foto del cliente sin fotos → texto grande).
-    const composition = resolveComposition(source.composition, { hasClientPhotos: uploads.length > 0, hasMaterial: !!source.brand_sheet });
+    const composition = resolveComposition(source.composition, { hasClientPhotos: uploads.length > 0, ...materialRoles(uploads) });
     if (composition?.adjusted) console.log(`[Composición] protagonista ajustado: ${composition.adjusted}`);
     this.compositionLater = composition?.later ?? [];
     // 6D-4b: la forma de portada se vuelve a contrastar con las fotos que de verdad quedaron (el usuario pudo subir o quitar mientras elegía).

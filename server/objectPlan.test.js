@@ -138,3 +138,13 @@ test('kit escena: BrandPhoto/Notice/GlowBehind siempre; DeviceFrame sólo con ca
   // Proyectos sin dirección fijada: nada nuevo.
   assert.ok(!offeredKitPieces({ ...base, designMd: '' }).some((p) => p.kit === 'escena'));
 });
+
+import { withoutPeople, NO_PEOPLE_TEXT, NO_STOCK_PEOPLE_DIRECTIONS } from '../src/utils/objectPlan.js';
+test('6D-L/3: el banco sin gente: quita las de personas, pero nunca deja menos de 3 fotos', () => {
+  const img = (d) => ({ url: `https://x/${d}`, description: d });
+  const pool = [img('a pizza on a wooden board'), img('smiling woman holding a pizza'), img('oven with fire'), img('dough on a table'), img('crowd at a restaurant')];
+  assert.deepEqual(withoutPeople(pool).map((i) => i.description), ['a pizza on a wooden board', 'oven with fire', 'dough on a table']);
+  assert.equal(withoutPeople([img('a pizza'), img('two people eating'), img('oven')]).length, 3, 'quedarían 2: se deja como estaba');
+  assert.ok(NO_PEOPLE_TEXT.test('Pizzería en Puebla, sin gente de stock') && NO_PEOPLE_TEXT.test('please, no stock people') && !NO_PEOPLE_TEXT.test('pizzería para gente joven'));
+  assert.ok(NO_STOCK_PEOPLE_DIRECTIONS.has('soft-organic') && !NO_STOCK_PEOPLE_DIRECTIONS.has('dark-cinematic'));
+});

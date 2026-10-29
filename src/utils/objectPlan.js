@@ -15,7 +15,21 @@ import { DIRECTIONS, CURRENT_VERSION } from '../services/design/directions.js';
 import { ILLUSTRATION_FEATURE } from './productFacts.js';
 
 const MAX_OBJECTS = 12;
-const PEOPLE_RE = /\b(person|people|man|men|woman|women|girl|boy|child|kid|smil\w*|portrait|face|crowd|couple)\b/i;
+export const PEOPLE_RE = /\b(person|people|man|men|woman|women|girl|boy|child|kid|smil\w*|portrait|face|crowd|couple)\b/i;
+
+/** Direcciones que prohíben gente de banco (sus reglas dicen «no stock people» / sin stock). */
+export const NO_STOCK_PEOPLE_DIRECTIONS = new Set(['soft-organic', 'warm-institutional', 'street-maximalist']);
+/** El pedido, el material o las respuestas piden «sin gente». */
+export const NO_PEOPLE_TEXT = /\b(sin\s+(gente|personas)|no\s+(stock\s+)?(people|persons)|without\s+(stock\s+)?people)\b/i;
+
+/**
+ * 6D-L/3: el banco de fotos del brief sin las que muestran gente. Si quedarían menos de `min`, se deja como estaba
+ * (un sitio con alguna foto de gente es mejor que uno sin fotos).
+ */
+export function withoutPeople(images, min = 3) {
+  const kept = (images ?? []).filter((i) => !PEOPLE_RE.test(String(i?.description ?? '')));
+  return kept.length >= min ? kept : (images ?? []);
+}
 const str = (v, max = 80) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 /** Objetos del JSON del planificador, limpios. */

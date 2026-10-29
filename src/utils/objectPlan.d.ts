@@ -17,6 +17,10 @@ export interface ObjectCtx { direction: string; screenshots: number; digital?: b
 export function nextMedium(fromId: string, ctx: ObjectCtx, obj?: Partial<PlannedObject>): string;
 export function resolveObjects(objects: PlannedObject[], ctx: ObjectCtx): { resolved: PlannedObject[]; searches: PlannedObject[] };
 export const DARK_PHOTO_MAX_LUMINANCE: number;
+export const PEOPLE_RE: RegExp;
+export const NO_STOCK_PEOPLE_DIRECTIONS: Set<string>;
+export const NO_PEOPLE_TEXT: RegExp;
+export function withoutPeople<T extends { description?: string }>(images: T[], min?: number): T[];
 export function fitsPhotoMood(img: { color?: string } | null | undefined, direction: string): boolean;
 export function matchPhotos<T extends StockPhoto>(images: T[], words: string[], direction: string): T[];
 export function objectPhotosBlock(entries: { name: string; photos: StockPhoto[] }[]): string;
