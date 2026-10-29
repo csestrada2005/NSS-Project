@@ -23,11 +23,6 @@ interface NewProjectModalProps {
   onCreated: (projectId: string, projectName: string, initialPrompt: string, designHints?: DesignHints, material?: ProjectAsset[]) => void;
 }
 
-// 2b (2026-10-14): sin "vibe" (prometía estilos que no existen y repetía la
-// elección de las miniaturas). Tres preguntas de un clic, opcionales.
-const PRICES = ['accessible', 'premium'] as const;
-const VISITORS = ['understand', 'explore', 'compare', 'contact'] as const;
-
 /**
  * Onboarding de proyecto (bucket 5, ítem 2, mockup D confirmado con Samuel):
  * la paleta elegida en modo "Sugerido por el prompt" viene de una fila real
@@ -47,7 +42,7 @@ export function toPinnedPalette(colors: SuggestedPalette['colors']): BrandColor[
 }
 
 export default function NewProjectModal({ onClose, onCreated }: NewProjectModalProps) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2>(1);
   const [projectName, setProjectName] = useState('');
   const [initialPrompt, setInitialPrompt] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -67,34 +62,17 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   };
 
   // Paso 3 — posicionamiento + color
-  const [price, setPrice] = useState<(typeof PRICES)[number] | null>(null);
-  const [visitor, setVisitor] = useState<(typeof VISITORS)[number] | null>(null);
   // Sin pregunta de colores (Samuel, 2026-10-15): salen del pedido y, si no,
   // de la base de paletas para el giro.
   // Paletas de la base para el giro: no se enseñan; la primera es el último
   // recurso si ni el usuario ni el pedido dan colores.
-  const [suggestedPalettes, setSuggestedPalettes] = useState<SuggestedPalette[]>([]);
-  const [palettesLoaded, setPalettesLoaded] = useState(false);
   useEffect(() => {
     nameInputRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    if (step !== 3 || palettesLoaded) return;
-    setPalettesLoaded(true);
-    // 6D-L: paletas de Taste Skill por ánimo del pedido; sin tabla `colors` ni llamada que decida el giro.
-    setSuggestedPalettes(suggestTastePalettes(initialPrompt, 3));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
-
   const handleNextFromName = () => {
     if (!projectName.trim()) return;
     setStep(2);
-  };
-
-  const handleNextFromPrompt = () => {
-    if (!initialPrompt.trim()) return;
-    setStep(3);
   };
 
   const handleSubmit = async () => {
@@ -130,17 +108,12 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
         if (failed.length > 0) toast.error(t('newProject.files.uploadFailed', { names: failed.join(', ') }));
       }
 
-      const fallback = suggestedPalettes[0];
       const designHints: DesignHints = {
         // Las fotos propias ya no se preguntan: si subió una imagen en el paso 2, hay material propio.
-        ...(price || visitor || uploaded.some((a) => a.kind === 'image')
-          ? { positioning: {
-              ...(price ? { price } : {}),
-              ...(visitor ? { visitor } : {}),
-              ...(uploaded.some((a) => a.kind === 'image') ? { hasMaterial: true } : {}),
-            } }
-          : {}),
-        ...(fallback ? { fallbackPalette: toPinnedPalette(fallback.colors) } : {}),
+        // Las fotos propias ya no se preguntan: si subió una imagen en el paso 2, hay material propio.
+        ...(uploaded.some((a) => a.kind === 'image') ? { positioning: { hasMaterial: true } } : {}),
+        // Sin paso de colores: una paleta de Taste por ánimo del pedido queda de respaldo; el brief la usa si no hay colores de marca.
+        fallbackPalette: toPinnedPalette(suggestTastePalettes(initialPrompt, 1)[0]?.colors ?? { primary: '', secondary: '', accent: '', background: '', foreground: '', muted: '' }),
         // Para retomar una espera guardada o un "Empezar de nuevo": se sabe qué archivos son el material.
         ...(uploaded.length > 0 ? { material: { assetIds: uploaded.map((a) => a.id) } } : {}),
       };
@@ -151,14 +124,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
       setIsCreating(false);
     }
   };
-
-  const pillClass = (active: boolean) =>
-    `px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-      active
-        ? 'border-primary bg-primary/10 text-primary'
-        : 'border-border bg-muted text-muted-foreground hover:text-foreground'
-    }`;
-
 
   return (
     <motion.div
@@ -173,9 +138,9 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold text-foreground">
-              {step === 1 ? t('dashboard.newProject') : step === 2 ? t('newProject.step2.title') : t('newProject.step3.title')}
+              {step === 1 ? t('dashboard.newProject') : t('newProject.step2.title')}
             </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">{t('newProject.stepOf', { step, total: 3 })}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{t('newProject.stepOf', { step, total: 2 })}</p>
           </div>
           <button
             onClick={onClose}
@@ -265,58 +230,12 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
                 </ul>
               )}
             </div>
-            <div className="flex justify-between">
-              <Button variant="ghost" onClick={() => setStep(1)}>
-                ← {t('common.back')}
-              </Button>
-              <Button onClick={handleNextFromPrompt} disabled={!initialPrompt.trim()}>
-                {t('newProject.next')} →
-              </Button>
-            </div>
-          </>
-        )}
-
-        {step === 3 && (
-          <>
-            <div className="rounded-lg border border-border bg-background/60 px-3 py-2">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">
-                {t('newProject.yourDescription')}
-              </div>
-              <p className="text-xs text-muted-foreground line-clamp-2">{initialPrompt}</p>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-foreground">
-                {t('newProject.price')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {PRICES.map((v) => (
-                  <button key={v} type="button" className={pillClass(price === v)} onClick={() => setPrice(price === v ? null : v)}>
-                    {t(`newProject.price.${v}` as ForgeKey)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-foreground">
-                {t('newProject.visitor')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {VISITORS.map((v) => (
-                  <button key={v} type="button" className={pillClass(visitor === v)} onClick={() => setVisitor(visitor === v ? null : v)}>
-                    {t(`newProject.visitor.${v}` as ForgeKey)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             {error && <p className="text-destructive text-sm">{error}</p>}
             <div className="flex justify-between">
-              <Button variant="ghost" onClick={() => setStep(2)} disabled={isCreating}>
+              <Button variant="ghost" onClick={() => setStep(1)} disabled={isCreating}>
                 ← {t('common.back')}
               </Button>
-              <Button onClick={handleSubmit} disabled={isCreating} className="nebu-cta">
+              <Button onClick={handleSubmit} disabled={!initialPrompt.trim() || isCreating} className="nebu-cta">
                 {isCreating && <LoadingSquares size={14} className="mr-1" />}
                 {uploading ? t('newProject.files.uploading') : <>{t('newProject.start')} →</>}
               </Button>

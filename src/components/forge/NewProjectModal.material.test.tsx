@@ -66,7 +66,6 @@ describe('NewProjectModal — material de la marca', () => {
   it('sin adjuntos: se crea como siempre — nada se sube y onCreated no trae material', async () => {
     const onCreated = openStep2();
     fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros para familias' } });
-    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(uploadAsset).not.toHaveBeenCalled();
@@ -81,7 +80,6 @@ describe('NewProjectModal — material de la marca', () => {
     const onCreated = openStep2();
     pick(pdf('manual.pdf'), pdf('brief.pdf'));
     fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
-    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(uploadAsset).toHaveBeenCalledTimes(2);
@@ -94,13 +92,11 @@ describe('NewProjectModal — material de la marca', () => {
     expect(hints.material).toEqual({ assetIds: ['a-manual.pdf', 'a-brief.pdf'] });
   });
 
-  it('1d: el paso 3 ya no pregunta por fotos propias; una imagen en el paso 2 marca hasMaterial, un PDF solo no', async () => {
+  it('1d: ya no se pregunta por fotos propias; una imagen en el paso 2 marca hasMaterial, un PDF solo no', async () => {
     uploadAsset.mockImplementation(async (_id: string, f: { name: string }) => ({ ...asset(`a-${f.name}`, f.name), kind: f.name.endsWith('.png') ? 'image' : 'document' }));
     const onCreated = openStep2();
     pick(pdf('manual.pdf'), new File(['x'], 'foto.png', { type: 'image/png' }));
     fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
-    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
-    await screen.findByRole('button', { name: /Empezar a construir/ });
     expect(screen.queryByText(/fotos o vídeo propios/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
@@ -115,7 +111,6 @@ describe('NewProjectModal — material de la marca', () => {
     const onCreated = openStep2();
     pick(pdf('bueno.pdf'), pdf('malo.pdf'));
     fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
-    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(toastError).toHaveBeenCalledWith(expect.stringContaining('malo.pdf'));
