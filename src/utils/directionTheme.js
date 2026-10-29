@@ -162,8 +162,9 @@ export function directionFontHrefs(pair) {
     }
   }
   const mono = pair.mono ?? LABEL_MONO;
+  // `full`: la letra de acento es manuscrita y va completa (minúsculas incluidas), no solo con los caracteres de las etiquetas.
   const monoHref = `https://fonts.googleapis.com/css2?family=${fontFamilyParam(mono.family)}:wght@${mono.weight}` +
-    `&text=${encodeURIComponent(MONO_TEXT)}&display=swap`;
+    `${mono.full ? '' : `&text=${encodeURIComponent(MONO_TEXT)}`}&display=swap`;
   return { main: `https://fonts.googleapis.com/css2?${parts.join('&')}&display=swap`, mono: monoHref, monoFamily: mono.family };
 }
 

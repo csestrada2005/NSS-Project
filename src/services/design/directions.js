@@ -39,7 +39,7 @@ export const ALLOWED_FAMILIES = new Set([
   'JetBrains Mono',
   // 6D-4c-1: parejas extra (solo v2)
   'Playfair Display', 'Source Sans 3', 'DM Serif Display', 'DM Sans', 'Syne', 'Outfit', 'Marcellus', 'Lato',
-  'Fraunces', 'Nunito Sans', 'Caveat', 'Bebas Neue', 'Montserrat', 'Plus Jakarta Sans', 'Poppins', 'IBM Plex Sans', 'Sora', 'Hanken Grotesk',
+  'Fraunces', 'Nunito Sans', 'Caveat', 'Bebas Neue', 'Montserrat', 'Plus Jakarta Sans', 'Poppins', 'Fredoka', 'Baloo 2', 'IBM Plex Sans', 'Sora', 'Hanken Grotesk',
 ]);
 
 export const GLOBAL_NEVER = [
@@ -386,6 +386,54 @@ export const DIRECTIONS = {
       },
     },
   },
+  // 6D-4c-2c (2026-10-29): dirección nueva (nace en la v2, como warm-institutional). Tono de Papachoa: hecha a mano y tierna.
+  // Copia el TONO, nunca el material (los pajaritos y dibujos son de ese cliente). Condiciones de Samuel: fondo en el color de la
+  // marca (nunca crema con serif), letra manuscrita SOLO en acentos (el rol `font-mono` lo ocupa Caveat), dibujos SOLO si el cliente los subió.
+  'handmade-tender': {
+    label: 'Hecha a mano y tierna',
+    versions: {
+      1: {
+        axes: { price: 'accessible', tone: 'tender, playful, handmade; warm without being cutesy', visitor: 'feel the care behind it and choose', density: 'medium text, color fields, photos of the product or the maker' },
+        fonts: [
+          { heading: { family: 'Fredoka', weights: [500] }, body: { family: 'Nunito Sans', weights: [400, 600] }, mono: { family: 'Caveat', weight: 600, full: true } },
+          { heading: { family: 'Baloo 2', weights: [600] }, body: { family: 'Figtree', weights: [400, 600] }, mono: { family: 'Caveat', weight: 600, full: true } },
+        ],
+        theme: {
+          radius: radiusScale(['8px', '14px', '22px', '30px', '30px', '36px', '44px', '56px']), shadows: false,
+          ease: 'cubic-bezier(.34,1.3,.64,1)', enterMs: 500, hoverMs: 250,
+          display: { size: 'clamp(2.5rem, 6vw, 5rem)', leading: 1.05, tracking: '0', uppercase: false },
+          textWidth: '60ch',
+          buttonRadius: '9999px', iconButtonRadius: '9999px',
+          photo: { filter: 'saturate(1.08)', duotone: 0, mood: 'any' },
+          scrollbar: { width: '10px', thumb: 'primary', radius: '9999px' },
+        },
+        hero: {
+          layout: 'split-soft-media',
+          rule: 'A field in the BRAND color (never cream, never a serif); headline in the rounded sans on the left, one short handwritten note (font-mono, a few words) near the photo or the CTA; on the right the client\'s photo of the product or the maker in a very rounded frame. No drawings, doodles or hand-made illustrations unless the client uploaded them — without them the warmth comes from color, round shapes and the handwritten note.',
+        },
+        composition: [
+          'Each section sits on a field of the brand color or one of its tints; shapes are round and a little uneven in size.',
+          'The handwritten font (font-mono) is ONLY for short accents: a note, a label, a price tag, a few words; never a headline, a paragraph or a button.',
+        ],
+        sections: {
+          nav: 'Brand-color bar with the logo, a few links and a pill CTA.',
+          services: 'Rounded blocks in brand tints, different sizes, each with the client\'s photo and a short handwritten note; not 3 identical cards.',
+          about: 'Photo of the maker or the workshop + warm first-person text; only facts the client gave.',
+          testimonials: 'Quotes in rounded bubbles with the first name; the handwritten font only for the name.',
+          pricing: 'Round packages in tints, the recommended one filled with the primary color.',
+          contact: 'Large rounded fields, a handwritten note beside the button; map in view.',
+          gallery: 'Photos in rounded frames of different sizes, short handwritten captions.',
+          footer: 'Brand-color field, clear hours and address, a handwritten closing line.',
+        },
+        never: ['Cream or ivory backgrounds with a serif (the AI "artisan" look) — unless they are the brand\'s real colors.', 'Drawings, doodles, birds, hearts or hand-made illustrations the client did not upload.', 'The handwritten font in headlines, paragraphs or buttons.', 'Gradients and heavy shadows.', 'Square corners.'],
+        assets: { needs: 'The client\'s photos of the product or the maker, and any drawings or patterns they made.', planB: 'Color fields in the brand color, round shapes and the handwritten accent; photos only of the product or the place; no drawings.' },
+        signature: ['firma/Grain'],
+        lint: { shadows: false, gradients: false, centeredHeadings: true, pureBW: true, accentOnly: true, noDrawings: true },
+        grids: { gallery: 'asym', feature: true },
+        recipes: [],
+      },
+    },
+  },
 };
 
 // 6D-4b-2 (2026-10-28): versión 2. Misma identidad que la 1 (letras, tema, portada, reglas de lint), pero ya NO dicta la forma de cada sección:
@@ -396,6 +444,7 @@ const SECTION_PREFS = {
   'dark-cinematic': ['bands', 'big_phrase', 'steps_inline', 'gallery', 'photo_text', 'big_quote', 'logo_strip', 'plans', 'timeline', 'map_data', 'form', 'tool', 'accordion', 'table', 'numbered_list', 'uneven_blocks', 'equal_cards'],
   'soft-organic': ['uneven_blocks', 'photo_text', 'steps_inline', 'gallery', 'big_quote', 'plans', 'bands', 'equal_cards', 'map_data', 'form', 'accordion', 'timeline', 'big_phrase', 'numbered_list', 'table', 'tool', 'logo_strip'],
   'bold-geometric': ['equal_cards', 'numbered_list', 'big_phrase', 'bands', 'table', 'plans', 'steps_inline', 'big_quote', 'logo_strip', 'uneven_blocks', 'timeline', 'form', 'map_data', 'accordion', 'gallery', 'photo_text', 'tool'],
+  'handmade-tender': ['uneven_blocks', 'photo_text', 'steps_inline', 'gallery', 'big_quote', 'plans', 'bands', 'equal_cards', 'map_data', 'form', 'accordion', 'timeline', 'big_phrase', 'numbered_list', 'table', 'tool', 'logo_strip'],
   'warm-institutional': ['photo_text', 'steps_inline', 'equal_cards', 'plans', 'accordion', 'numbered_list', 'big_quote', 'map_data', 'form', 'timeline', 'table', 'gallery', 'bands', 'logo_strip', 'tool', 'big_phrase', 'uneven_blocks'],
   'minimal-swiss': ['table', 'numbered_list', 'steps_inline', 'timeline', 'photo_text', 'plans', 'accordion', 'map_data', 'form', 'tool', 'big_phrase', 'big_quote', 'equal_cards', 'bands', 'logo_strip', 'gallery', 'uneven_blocks'],
 };
@@ -492,6 +541,7 @@ export const FITS_PRICE = {
   'bold-geometric': ['accessible'],
   'minimal-swiss': ['premium'],
   'warm-institutional': ['premium', 'accessible'],
+  'handmade-tender': ['accessible'],
 };
 
 export const TRAITS = {
@@ -501,4 +551,5 @@ export const TRAITS = {
   'bold-geometric': { dark: false, serif: false, rounded: false, loud: true },
   'minimal-swiss': { dark: false, serif: false, rounded: false, loud: false },
   'warm-institutional': { dark: false, serif: false, rounded: true, loud: false },
+  'handmade-tender': { dark: false, serif: false, rounded: true, loud: false },
 };

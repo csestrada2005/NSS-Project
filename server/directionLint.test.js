@@ -17,7 +17,7 @@ const rules = (r) => lintCounts(r.violations);
 test('cada dirección declara sus reglas y sus radios de botón en el catálogo', () => {
   for (const [id, d] of Object.entries(DIRECTIONS)) {
     const v = d.versions[1];
-    assert.deepEqual(Object.keys(v.lint).sort(), ['centeredHeadings', 'gradients', 'pureBW', 'shadows'], id);
+    assert.deepEqual(Object.keys(v.lint).filter((k) => !['accentOnly', 'noDrawings'].includes(k)).sort(), ['centeredHeadings', 'gradients', 'pureBW', 'shadows'], id);
     assert.ok(v.theme.buttonRadius && v.theme.iconButtonRadius, id);
   }
   assert.equal(DIRECTIONS['dark-cinematic'].versions[1].lint.pureBW, false);
@@ -177,4 +177,15 @@ test('marca > dirección: negro puro que es color real de la marca no marca pure
   const lint = (bg) => lintFiles(new Map([['DESIGN.md', `- **Art direction:** dark-cinematic@2\n${pal(bg)}`], ['src/A.tsx', code]]));
   assert.ok((rules(lint('220 30% 7%'))['pure-bw'] ?? 0) > 0);
   assert.equal(rules(lint('0 0% 0%'))['pure-bw'], undefined);
+});
+
+test('Hecha a mano: letra manuscrita solo en acentos y sin dibujos inventados; otras direcciones no', () => {
+  const long = 'M0 0 ' + 'C10 10 20 20 30 30 '.repeat(10);
+  const code = `export default () => <><h1 className="font-mono">Hola</h1><p className="font-mono">texto</p><span className="font-mono">nota</span><svg viewBox="0 0 10 10"><path d="${long}" /></svg><svg aria-label="logo"><path d="${long}" /></svg></>;`;
+  const lint = (id) => lintFiles(new Map([['DESIGN.md', `- **Art direction:** ${id}@2\n`], ['src/A.tsx', code]]));
+  const r = rules(lint('handmade-tender'));
+  assert.equal(r['accent-font'], 2);
+  assert.equal(r['invented-drawing'], 1);
+  assert.equal(rules(lint('soft-organic'))['accent-font'], undefined);
+  assert.equal(rules(lint('soft-organic'))['invented-drawing'], undefined);
 });

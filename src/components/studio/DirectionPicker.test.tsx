@@ -61,11 +61,11 @@ describe('Elegir la propuesta (6D-4a)', () => {
     expect(screen.queryByText(/^Tu firma:/)).toBeNull();
   });
 
-  it('sin brief: las 6 al frente con colores provisionales', () => {
+  it('sin brief: las 7 al frente con colores provisionales', () => {
     setForgeLang('es');
     const options = buildDirectionOptions({ palette: null });
     render(<DirectionPicker proposal={{ brief: null, options, pool: [] }} onChoose={() => {}} />);
-    expect(screen.getAllByText('Colores provisionales')).toHaveLength(6);
+    expect(screen.getAllByText('Colores provisionales')).toHaveLength(7);
     expect(screen.getByText('No pudimos preparar una propuesta, pero puedes elegir un estilo.')).toBeTruthy();
   });
 });

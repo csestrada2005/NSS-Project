@@ -230,6 +230,7 @@ const VALID_DIRECTIONS = new Set([
   'soft-organic',
   'minimal-swiss',
   'warm-institutional',
+  'handmade-tender',
 ]);
 
 export class DesignBriefService {
@@ -681,7 +682,7 @@ export class DesignBriefService {
       `- **Headings:** ${brief.fonts.heading}`,
       `- **Body:** ${brief.fonts.body}`,
       ...(brief.art_direction
-        ? [`- **Labels (mono):** ${directionFontHrefs(this.fontPairOf(brief)).monoFamily}`,
+        ? [`- **${this.fontPairOf(brief).mono?.full ? 'Handwritten accents (font-mono, short notes only)' : 'Labels (mono)'}:** ${directionFontHrefs(this.fontPairOf(brief)).monoFamily}`,
           brief.font_override
             ? `- The brand's own fonts (line "fonts:" in User overrides) replace the art direction's pair: never add another font.`
             : `- Fixed pair of the art direction: never add another font.`]

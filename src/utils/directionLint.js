@@ -464,6 +464,13 @@ export function lintFiles(files, opts = {}) {
         }
         if (/borderRadius/.test(style)) add('button-radius', path, src, tag.start, `<${tag.name} style={{ borderRadius }}>`);
       }
+      // 6D-4c-2c: la letra manuscrita (font-mono en «Hecha a mano») es solo de acento: nunca titular ni párrafo.
+      if (rules.accentOnly && /^(?:h[1-3]|p)$/.test(tag.name) && b.includes('font-mono')) add('accent-font', path, src, tag.start, `<${tag.name} font-mono>`);
+      // …y sin dibujos que la IA invente: un <svg> inline con trazados largos (no logos ni íconos de la marca) es un garabato.
+      if (rules.noDrawings && tag.name === 'svg' && !brandArt && !/logo|icon/i.test(path + tag.attrs)) {
+        const body = src.slice(tag.start, Math.max(src.indexOf('</svg>', tag.start), tag.start));
+        if (/<path\b[^>]*\sd=["'][^"']{150,}/.test(body) || (body.match(/<path\b/g) ?? []).length >= 3) add('invented-drawing', path, src, tag.start, 'inline <svg> drawing');
+      }
       if (!rules.shadows) {
         const s = b.find((t) => /^(shadow|drop-shadow)(-|$)/.test(t) && !/-none$/.test(t));
         if (s) add('shadows', path, src, tag.start, s);
@@ -955,6 +962,8 @@ export function lintRepairMessage(v) {
     fonts: 'Forbidden font (Inter / Space Grotesk): use only the project fonts (font-display, font-sans, font-mono).',
     emoji: 'No emojis as icons or markers: use a lucide-react icon or nothing.',
     'centered-heading': 'Headings are never centered in this art direction: align them left.',
+    'accent-font': 'The handwritten font (font-mono) is only for short accents (a note, a label, a few words): never a headline or a paragraph. Use font-display / font-sans here.',
+    'invented-drawing': 'Drawings, doodles and hand-made illustrations only exist if the client uploaded them: remove this inline SVG drawing and use a color field, a round shape or the client\'s photo instead.',
     'palette-class': 'Tailwind palette colors (gray-100, blue-600…) are not brand colors: use hsl(var(--brand-*)) tokens.',
     'pure-bw': 'Never pure white or black in this art direction: use hsl(var(--brand-fg)) / hsl(var(--brand-bg)).',
     'hand-color': 'Hard-coded color: use hsl(var(--brand-*)) tokens; brand colors live in DESIGN.md.',

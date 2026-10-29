@@ -53,6 +53,8 @@ export function directionNeutrals(id, primaryHsl, dark = TRAITS[id]?.dark) {
   const h = hueOf(primaryHsl);
   if (dark) return { bg: `${h} 30% 7%`, fg: `${h} 12% 94%`, muted: `${h} 8% 64%` };
   if (id === 'soft-organic') return { bg: `${h} 35% 95%`, fg: `${h} 25% 14%`, muted: `${h} 10% 38%` };
+  // Hecha a mano: el fondo es un tinte SATURADO del color de la marca, nunca crema.
+  if (id === 'handmade-tender') return { bg: `${h} 45% 90%`, fg: `${h} 35% 14%`, muted: `${h} 15% 36%` };
   if (id === 'warm-institutional') return { bg: `${h} 12% 99%`, fg: `${h} 25% 14%`, muted: `${h} 10% 40%` };
   if (id === 'minimal-swiss') return { bg: '0 0% 100%', fg: `${h} 10% 9%`, muted: `${h} 5% 40%` };
   return { bg: `${h} 15% 97%`, fg: `${h} 15% 9%`, muted: `${h} 8% 38%` };

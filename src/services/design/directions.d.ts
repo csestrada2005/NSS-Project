@@ -1,6 +1,6 @@
 /** Type surface for src/services/design/directions.js (plain JS so node tests import it). 2026-10-14. */
 export interface FontRole { family: string; weights: number[]; width?: number }
-export interface FontPair { heading: FontRole; body: FontRole; mono?: { family: string; weight: number } }
+export interface FontPair { heading: FontRole; body: FontRole; mono?: { family: string; weight: number; full?: boolean } }
 export interface DirectionTheme {
   radius: Record<string, string>;
   shadows: false | 'glow' | 'soft';
