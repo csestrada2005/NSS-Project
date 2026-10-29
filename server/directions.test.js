@@ -27,7 +27,7 @@ test('5 direcciones, sin Pop; cada una con lo medible, las 8 secciones, prohibid
 test('letras: Google Fonts con latino, 2 familias + mono opcional, máximo 3 pesos, sin Inter ni Space Grotesk', () => {
   const headings = new Map();
   for (const id of IDS) {
-    for (const pair of DIRECTIONS[id].versions[1].fonts) {
+    for (const pair of DIRECTIONS[id].versions[2].fonts) {
       for (const f of [pair.heading.family, pair.body.family, pair.mono?.family].filter(Boolean)) {
         assert.ok(ALLOWED_FAMILIES.has(f), `${id}: ${f}`);
         assert.doesNotMatch(f, /^(Inter|Space Grotesk)$/);
@@ -256,4 +256,10 @@ test('2026-10-19: los nombres cortos de shadcn existen en Tailwind 4 y son los c
     .filter((c) => SHADCN_COLORS.includes(c));
   assert.ok(used.includes('background') && used.includes('primary'));
   for (const c of used) assert.ok(theme.includes(`--color-${c}: hsl(var(--${c}));`), c);
+});
+
+test('4c-1: la v2 trae 22 parejas en total, la v1 sigue con 2 por dirección', () => {
+  const n = (v) => IDS.reduce((a, id) => a + DIRECTIONS[id].versions[v].fonts.length, 0);
+  assert.equal(n(1), 10);
+  assert.equal(n(2), 22);
 });

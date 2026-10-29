@@ -59,7 +59,7 @@ function cleanAiDirections(aiDirections) {
     const neutrals = [n.bg, n.fg, n.muted].every((x) => typeof x === 'string' && HSL_RE.test(x.trim()))
       ? { bg: n.bg.trim(), fg: n.fg.trim(), muted: n.muted.trim() } : null;
     const why = typeof d.why === 'string' && d.why.trim().length > 0 ? d.why.trim().slice(0, 220) : null;
-    out.push({ id: d.id, fontPair: d.font_pair === 1 || d.font_pair === '1' ? 1 : 0, why, neutrals, heroForm: typeof d.hero_form === 'string' ? d.hero_form.trim() : null });
+    out.push({ id: d.id, fontPair: Number.isInteger(Number(d.font_pair)) && Number(d.font_pair) >= 0 && Number(d.font_pair) < DIRECTIONS[d.id].versions[CURRENT_VERSION].fonts.length ? Number(d.font_pair) : 0, why, neutrals, heroForm: typeof d.hero_form === 'string' ? d.hero_form.trim() : null });
   }
   return out;
 }

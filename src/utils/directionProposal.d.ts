@@ -2,7 +2,7 @@
 export interface DirectionOption {
   id: string;
   version: number;
-  fontPair: 0 | 1;
+  fontPair: number;
   recommended: boolean;
   /** Porqué escrito por la IA para esta dirección; null = frase fija de la UI. */
   why: string | null;

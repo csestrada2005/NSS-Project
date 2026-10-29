@@ -308,8 +308,10 @@ export class DesignBriefService {
     // Direcciones de arte v1 (2026-10-14): parejas FIJAS por dirección; la IA
     // sólo elige 0 o 1. Las fuentes que invente se ignoran.
     const rawPair = firstDir?.font_pair ?? o.font_pair;
-    const font_pair = rawPair === 1 || rawPair === '1' ? 1 : 0;
-    const pair = DIRECTIONS[design_direction].versions[CURRENT_VERSION].fonts[font_pair];
+    const pairs = DIRECTIONS[design_direction].versions[CURRENT_VERSION].fonts;
+    const asked = Number(rawPair);
+    const font_pair = Number.isInteger(asked) && asked >= 0 && asked < pairs.length ? asked : 0;
+    const pair = pairs[font_pair];
     const heading = pair.heading.family;
     const body = pair.body.family;
     const art_direction = `${design_direction}@${CURRENT_VERSION}`;
@@ -437,7 +439,7 @@ export class DesignBriefService {
     const axesLine = '\nDirections and what they suit (price · tone · visitor · density):\n' +
       Object.entries(DIRECTIONS).map(([id, d]) => {
         const v = d.versions[CURRENT_VERSION];
-        return `- ${id}: ${v.axes.price} · ${v.axes.tone} · ${v.axes.visitor} · ${v.axes.density}. Fonts: 0 = ${v.fonts[0].heading.family} + ${v.fonts[0].body.family}; 1 = ${v.fonts[1].heading.family} + ${v.fonts[1].body.family}`;
+        return `- ${id}: ${v.axes.price} · ${v.axes.tone} · ${v.axes.visitor} · ${v.axes.density}. Fonts: ${v.fonts.map((p, i) => `${i} = ${p.heading.family} + ${p.body.family}`).join('; ')}`;
       }).join('\n');
     // 6D-1: con el material del cliente, la ficha de marca. Sin material, nada de esto entra al prompt.
     const note = hints?.materialNote?.trim() ? hints.materialNote.trim().slice(0, 120_000) : '';
@@ -483,7 +485,7 @@ export class DesignBriefService {
       '  "digital_product": boolean,   // true only if what the business sells/offers is an app, website or software\n' +
       '  "product_features": [],   // ONLY features the description itself names, from: "notifications", "scan" (QR/scanning), "payments" (paying in the app). Never add one the text does not say\n' +
       '  "directions": [         // EXACTLY 2 DIFFERENT art directions from the list above, best first. They must differ clearly (light vs dark, serif vs sans, square vs rounded, calm vs loud), never two quiet light ones\n' +
-      '    { "id": string, "font_pair": 0 | 1, "why": string, "hero_form": string,  // hero_form: ONE id from HERO FORMS below. why: ONE short sentence for the user, in the language of the description, about THIS business (never generic)\n' +
+      '    { "id": string, "font_pair": integer (the index of a Fonts pair listed for that direction), "why": string, "hero_form": string,  // hero_form: ONE id from HERO FORMS below. why: ONE short sentence for the user, in the language of the description, about THIS business (never generic)\n' +
       '      "neutrals": { "bg": "...", "fg": "...", "muted": "..." } }  // HSL neutrals for THIS direction (dark-cinematic: dark bg)\n' +
       '  ],\n' +
       '  "palette": [            // EXACTLY 5 entries, colors in HSL (e.g. "24 90% 55%"); bg/fg/muted for the FIRST direction\n' +
@@ -790,7 +792,7 @@ export class DesignBriefService {
 
   /** Pareja fija de la dirección de arte del brief. */
   static fontPairOf(brief: DesignBrief) {
-    return currentDirection(brief.design_direction).spec.fonts[brief.font_pair === 1 ? 1 : 0];
+    return currentDirection(brief.design_direction).spec.fonts[brief.font_pair ?? 0] ?? currentDirection(brief.design_direction).spec.fonts[0];
   }
 
   /** La pareja de la dirección con las letras de la marca encima (6D-1); sin override, la de la dirección tal cual. */
@@ -1137,7 +1139,7 @@ export class DesignBriefService {
       console.log(`[Fotos] ${allPool.length - pool.length} de ${allPool.length} fotos generales no encajan con el estilo ${option.id}: fuera`);
     }
     // 6D-1: las letras de la marca (si Wyrd las sirve) van sobre la pareja de la dirección elegida.
-    const pair = applyFontOverride(currentDirection(option.id).spec.fonts[option.fontPair === 1 ? 1 : 0], source.font_override);
+    const pair = applyFontOverride(currentDirection(option.id).spec.fonts[option.fontPair] ?? currentDirection(option.id).spec.fonts[0], source.font_override);
     const colorNotes = [...option.colorNotes];
     if (option.darkNote) {
       colorNotes.unshift('The user\'s brand colors sit on this direction\'s dark neutrals (their light background was replaced on purpose).');

@@ -37,6 +37,9 @@ export const ALLOWED_FAMILIES = new Set([
   'Anton', 'Archivo',
   'Geist', 'Geist Mono', 'Schibsted Grotesk', 'IBM Plex Mono',
   'JetBrains Mono',
+  // 6D-4c-1: parejas extra (solo v2)
+  'Playfair Display', 'Source Sans 3', 'DM Serif Display', 'DM Sans', 'Syne', 'Outfit', 'Marcellus', 'Lato',
+  'Fraunces', 'Nunito Sans', 'Caveat', 'Bebas Neue', 'Montserrat', 'IBM Plex Sans', 'Sora', 'Hanken Grotesk',
 ]);
 
 export const GLOBAL_NEVER = [
@@ -349,11 +352,38 @@ const SECTION_PREFS = {
   'minimal-swiss': ['table', 'numbered_list', 'steps_inline', 'timeline', 'photo_text', 'plans', 'accordion', 'map_data', 'form', 'tool', 'big_phrase', 'big_quote', 'equal_cards', 'bands', 'logo_strip', 'gallery', 'uneven_blocks'],
 };
 const NO_ROUNDED = new Set(['editorial-serif', 'bold-geometric']);
+// 6D-4c-1: la v2 suma parejas de letras (las 2 de la v1 siguen en los índices 0 y 1: los proyectos guardados no cambian).
+// Un titular distinto por dirección; máximo 3 pesos por pareja (lo vigila directions.test.js).
+const W = (family, weights) => ({ family, weights });
+const EXTRA_FONTS = {
+  'editorial-serif': [
+    { heading: W('Playfair Display', [500]), body: W('Source Sans 3', [400, 600]) },
+    { heading: W('DM Serif Display', [400]), body: W('DM Sans', [400, 500]) },
+  ],
+  'dark-cinematic': [
+    { heading: W('Syne', [700]), body: W('Outfit', [400]) },
+    { heading: W('Marcellus', [400]), body: W('Lato', [300, 400]) },
+  ],
+  'soft-organic': [
+    { heading: W('Fraunces', [500]), body: W('Nunito Sans', [400, 600]) },
+    { heading: W('Caveat', [600]), body: W('Lato', [400, 700]) },
+  ],
+  'bold-geometric': [
+    { heading: W('Bebas Neue', [400]), body: W('Rubik', [400, 500]) },
+    { heading: W('Montserrat', [800]), body: W('Nunito Sans', [400]) },
+    { heading: W('Outfit', [700]), body: W('Source Sans 3', [400]) },
+  ],
+  'minimal-swiss': [
+    { heading: W('IBM Plex Sans', [400, 600]), body: W('IBM Plex Sans', [400, 600]), mono: { family: 'IBM Plex Mono', weight: 400 } },
+    { heading: W('Sora', [600]), body: W('Source Sans 3', [400]) },
+    { heading: W('Hanken Grotesk', [400, 600]), body: W('Hanken Grotesk', [400, 600]) },
+  ],
+};
 for (const [id, d] of Object.entries(DIRECTIONS)) {
   const { sections, ...rest } = d.versions[1];
   // 6D-4b-3: sus prohibidos de esquinas redondeadas pasan de texto a regla del revisor (solo v2; los @1 no cambian).
   const lint = NO_ROUNDED.has(id) ? { ...rest.lint, rounded: false } : rest.lint;
-  d.versions[2] = { ...rest, lint, chrome: { nav: sections.nav, footer: sections.footer }, sectionPrefs: SECTION_PREFS[id] };
+  d.versions[2] = { ...rest, lint, fonts: [...rest.fonts, ...EXTRA_FONTS[id]], chrome: { nav: sections.nav, footer: sections.footer }, sectionPrefs: SECTION_PREFS[id] };
 }
 
 export const CURRENT_VERSION = 2;
