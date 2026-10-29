@@ -50,7 +50,7 @@ import { DesignContextService } from './DesignContextService';
 import { IntentClassifier, type Intent } from './IntentClassifier';
 import type { ProjectMemory } from './ProjectMemoryService';
 import { Architect, type BuildStep } from './Architect';
-import { chromePathsSkipped, exactTextsNote } from '../utils/clientSheet.js';
+import { chromePathsSkipped, exactTextsNote, clientSheetText } from '../utils/clientSheet.js';
 import { Implementer, type ProgressCallback } from './Implementer';
 import { Verifier, type RetryCallback } from './Verifier';
 import { CreditService } from './CreditService';
@@ -2638,7 +2638,8 @@ export class AIOrchestrator {
     // es sólo datos aunque el clasificador diga otra cosa (se equivoca hacia construir).
     const factsOnly = !!userMessage && (intent.factsOnly === true || factsOnlyMessage(input));
     if (siteData && userMessage) {
-      const withEvidence = withStated(siteData, statedClaimKeys(input), contentKinds);
+      const withEvidence = withStated(siteData, statedClaimKeys(`${input}
+${clientSheetText(files.get('DESIGN.md'))}`), contentKinds);
       const added = (withEvidence.stated ?? []).filter((k) => !(siteData.stated ?? []).includes(k));
       if (added.length > 0) console.log('[Datos] el usuario afirma: ' + added.join(', '));
       const facts = verifiedChatFacts(input, intent.siteFacts, siteData);
@@ -3543,7 +3544,8 @@ export class AIOrchestrator {
     const auditedPath = depAudit?.path ?? null;
 
     // R2 · D3: revisión de datos con IA — reescribe lo que el texto afirme sin que el pedido ni el material lo digan.
-    await this.reviewFacts(modifiedFilesMap, `${inputWithAttachments}\n\n${files.get('DESIGN.md') ?? ''}`, statedClaimKeys(inputWithAttachments), signal);
+    await this.reviewFacts(modifiedFilesMap, `${inputWithAttachments}\n\n${files.get('DESIGN.md') ?? ''}`, statedClaimKeys(`${inputWithAttachments}
+${clientSheetText(files.get('DESIGN.md'))}`), signal);
 
     // ------------------------------------------------------------------
     // LAYER 5 — Verifier: compile-check and auto-fix

@@ -1,6 +1,6 @@
 /** Type surface for src/utils/sheetRefiner.js (6D-P/P2b, 2026-10-29). */
 export type SheetOrigin = 'cliente' | 'propuesta' | `archivo:${string}`;
-export interface SheetLine { t: string; o: SheetOrigin | string }
+export interface SheetLine { t: string; o: SheetOrigin | string; /** La pantalla marca la línea que el dueño editó o confirmó. */ r?: boolean }
 export interface ClientSheet {
   what: SheetLine[];
   facts: SheetLine[];
@@ -25,3 +25,5 @@ export function canon(s: string): string;
 export function enforceSheet(sheet: ClientSheet, input: SheetInput): { sheet: ClientSheet; report: SheetReport };
 export function sheetMarkdown(sheet: ClientSheet): string;
 export function proposedCount(sheet: ClientSheet): number;
+export function sheetSections(sheet: ClientSheet | undefined | null): string[];
+export function approveSheet(draft: ClientSheet, answers?: string[]): ClientSheet;

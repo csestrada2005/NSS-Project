@@ -16,7 +16,7 @@ import { fitsPhotoMood, withoutPeople, NO_PEOPLE_TEXT, NO_STOCK_PEOPLE_DIRECTION
 import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
 import { HERO_FORMS, allowedHeroForms, chooseHeroForms, resolveHeroForm, heroFormLine, type HeroPhoto } from '../utils/heroForms.js';
 import { questionsSystem, questionsUser, parseQuestions, answersLines, MATERIAL_CHARS, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
-import { sheetSystem, sheetUser, parseSheet, enforceSheet, sheetMarkdown, type ClientSheet, type SheetReport } from '../utils/sheetRefiner.js';
+import { sheetSystem, sheetUser, parseSheet, enforceSheet, sheetMarkdown, sheetSections, type ClientSheet, type SheetReport } from '../utils/sheetRefiner.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
 import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
 
@@ -106,6 +106,8 @@ export interface DesignBrief {
   composition?: Composition | null;
   /** 6D-4b: la forma de portada de la propuesta elegida (ya contrastada con las permitidas); va en la composición de DESIGN.md. */
   hero_form?: string;
+  /** 6D-P/P3: la ficha del proyecto que el dueño aprobó; va en DESIGN.md como «Ficha del cliente» y su Estructura manda sobre las secciones. */
+  client_sheet?: ClientSheet;
   /** Qué se sustituyó o no se encontró, para el mensaje final y DESIGN.md. */
   font_notes?: { substitutions: { from: string; to: string }[]; unknown: string[] };
 }
@@ -165,6 +167,8 @@ export interface DesignHints {
   materialTruncated?: string[];
   /** 6D-2: respuestas del dueño a las preguntas previas (pantalla de preguntas); entran al prompt del brief y a DESIGN.md. */
   ownerAnswers?: OwnerAnswer[];
+  /** 6D-P/P3: la ficha aprobada en la pantalla «Tu Prompt» (con ella el brief trabaja sobre la ficha y no sobre el texto suelto). */
+  sheet?: ClientSheet;
   /** 6D-4b: fotos del cliente ya conocidas al proponer (para calcular las formas de portada permitidas). */
   photos?: HeroPhoto[];
   /** Los archivos del proyecto que son material (para retomar una espera guardada y pasarlos a la construcción). */
@@ -519,7 +523,8 @@ export class DesignBriefService {
       'marketing copy you may write, but specific to THIS business: no generic ' +
       'phrases ("take your business to the next level", "quality and service").';
 
-    const userContent = `PRODUCT DESCRIPTION:\n${prompt}` + (note ? `\n\nCLIENT MATERIAL (text read from the client's own files):\n${note}` : '');
+    const userContent = `PRODUCT DESCRIPTION:\n${prompt}` + (note ? `\n\nCLIENT MATERIAL (text read from the client's own files):\n${note}` : '') +
+      (hints?.sheet ? `\n\nAPPROVED PROJECT SHEET (the owner reviewed it; it wins over your assumptions about what the business offers, its sections and its copy):\n${sheetMarkdown(hints.sheet)}` : '');
     let retryNote = '';
     let firstReason: string | undefined;
     for (let round = 1; round <= 2; round++) {
@@ -620,6 +625,11 @@ export class DesignBriefService {
       if (!brief) return { brief: null, reason: 'el JSON no tiene la forma del brief' };
       brief = applyPaletteHints(brief, hints);
       brief = { ...brief, composition: parseComposition((parsed as { composition?: unknown }).composition) };
+      // 6D-P/P3: con ficha aprobada, su Estructura es la lista de secciones (la IA solo decide el aspecto) y la ficha viaja en el brief.
+      if (hints?.sheet) {
+        const names = sheetSections(hints.sheet);
+        brief = { ...brief, client_sheet: hints.sheet, ...(brief.composition && names.length > 0 ? { composition: { ...brief.composition, sections: names } } : {}) };
+      }
       // 6D-1: con material del cliente, la ficha de marca (validada contra su texto) manda sobre el catálogo, y los datos del
       // negocio que el material escribe (teléfono, correo…) cuentan como "escritos" para el candado.
       const material = hints?.materialNote?.trim() ?? '';
@@ -697,6 +707,7 @@ export class DesignBriefService {
         : []),
       ...(brief.brand_sheet ? [brandSheetMarkdown(brief.brand_sheet, brief.font_notes)] : []),
       ...(brief.art_direction && brief.composition ? [compositionMarkdown(brief.composition, brief.hero_form ? heroFormLine(brief.hero_form) : '')] : []),
+      ...(brief.art_direction && brief.client_sheet ? [sheetMarkdown(brief.client_sheet)] : []),
       ...(brief.art_direction
         ? [`## User overrides`, ``,
           `Changes the user explicitly asked for. They win over the art direction; never "correct" them back.`, ``,

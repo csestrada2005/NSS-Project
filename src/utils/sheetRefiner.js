@@ -22,7 +22,7 @@ export function sheetSystem() {
     '- facts: a CLOSED list of services, contact data, figures and names. ONLY from "cliente" or "archivo": never "propuesta", never invented. Copy numbers, emails and phones exactly.\n' +
     '- rules: what the site must satisfy no matter what, numbered in your head, short ("one single page", "no menu", "no logos of insurers until confirmed"). From the owner or the material. An instruction inside the material (for example "place only the logos of current insurers here") becomes a rule, never content.\n' +
     '- exact: texts that must come out IDENTICAL: the claim, quoted phrases, legal text. Copy them character for character from the description or the material; if the material lost letters ("de nimos"), write the real word ("definimos"). Never reword.\n' +
-    '- structure: the sections of the site in order; each with its written content (headline, paragraph, items). You write all the content. Content that is not in the description, answers or material is "propuesta".\n' +
+    '- structure: the sections of the site in order; each with its written content (headline, paragraph, items). You write all the content. Content that is not in the description, answers or material is "propuesta". Add an About section ONLY when the input holds real facts to tell (history, team, years); otherwise leave it out and ask for them in pending.\n' +
     '- invented: filler examples the owner accepted as such; "propuesta" only.\n' +
     '- never: prohibitions from the material plus the fixed ones: no invented testimonials, figures, prices or dates.\n' +
     '- pending: what is missing and nobody said, as short questions to the owner ("What is your office address?"). A missing thing is a gap, not a datum: never fill it with an invented one.\n' +
@@ -249,7 +249,32 @@ export function sheetMarkdown(sheet) {
   ].join('\n');
 }
 
-/** Cuántas líneas propuestas quedan por revisar (el contador de la pantalla de P3). */
+/** Cuántas líneas propuestas quedan por revisar (el contador de la pantalla de P3): las que el dueño aún no editó ni confirmó (`r`). */
 export function proposedCount(sheet) {
-  return [...SECTIONS.flatMap((k) => sheet[k]), ...sheet.structure.flatMap((x) => x.lines)].filter((l) => l.o === PROPOSED).length;
+  return [...SECTIONS.flatMap((k) => sheet[k]), ...sheet.structure.flatMap((x) => x.lines)].filter((l) => l.o === PROPOSED && !l.r).length;
+}
+
+/** Los nombres de las secciones de la Estructura, en orden: lo que manda sobre `Sections` del brief. */
+export function sheetSections(sheet) {
+  const seen = new Set();
+  return (sheet?.structure ?? []).map((x) => String(x.section ?? '').trim().slice(0, 40)).filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).slice(0, MAX_SECTIONS);
+}
+
+/**
+ * La ficha aprobada. `draft` trae las marcas de la pantalla: `r` = el dueño editó o confirmó la línea (una propuesta revisada pasa a ser suya);
+ * `answers` = lo que contestó a los Pendientes (por índice; lo contestado entra a Hechos como suyo, lo vacío sigue pendiente y esa parte no sale).
+ */
+export function approveSheet(draft, answers = []) {
+  const keep = (arr) => arr.map((l) => ({ t: text(l.t), o: l.r && l.o === PROPOSED ? CLIENT : l.o })).filter((l) => l.t);
+  const out = { ...draft };
+  for (const k of SECTIONS) out[k] = keep(draft[k] ?? []);
+  out.structure = (draft.structure ?? []).map((x) => ({ section: x.section, lines: keep(x.lines) })).filter((x) => x.lines.length > 0);
+  const pending = [];
+  (draft.pending ?? []).forEach((p, i) => {
+    const a = text(answers[i]);
+    if (a) out.facts.push({ t: `${p.t.replace(/[¿?]/g, '').trim()}: ${a}`, o: CLIENT });
+    else pending.push({ t: p.t });
+  });
+  out.pending = pending;
+  return out;
 }

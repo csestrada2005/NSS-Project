@@ -55,6 +55,8 @@ import { DesignBriefService, BriefFailedError, type DesignHints, type DirectionP
 import { readAttachments } from '../services/AttachmentReader';
 import { DirectionPicker } from '../components/studio/DirectionPicker';
 import { QuestionsScreen } from '../components/studio/QuestionsScreen';
+import { SheetScreen, SheetLoading } from '../components/studio/SheetScreen';
+import type { ClientSheet } from '../utils/sheetRefiner.js';
 import { answersFor, type BriefQuestion } from '../utils/briefQuestions.js';
 import { ClientPhotosPanel } from '../components/studio/ClientPhotosPanel';
 import { readUntaggedPhotos } from '../services/PhotoReader';
@@ -245,6 +247,8 @@ export function StudioEngine() {
   >(null);
   // 6D-2: preguntas antes de proponer los estilos (las respuestas cambian qué estilos se recomiendan).
   const [questionStage, setQuestionStage] = useState<{ questions: BriefQuestion[]; resolve: (answers: string[]) => void } | null>(null);
+  // 6D-P/P3: la ficha del proyecto: `sheet: null` = armándola (espera); con ficha, la pantalla «Tu Prompt» hasta que se apruebe.
+  const [sheetStage, setSheetStage] = useState<{ sheet: ClientSheet | null; resolve?: (approved: ClientSheet) => void } | null>(null);
   const [takenElsewhere, setTakenElsewhere] = useState(false);
   // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
   // pending_generation (sobreviven a cerrar la pestaña). La generación espera a
@@ -1681,6 +1685,20 @@ export function StudioEngine() {
           console.log(`[Preguntas] respondidas: ${ownerAnswers.length}`);
           proposeHints = { ...proposeHints, ownerAnswers };
         }
+        // 6D-P/P3: la ficha del proyecto («Tu Prompt») entre las preguntas y los estilos. Si la llamada falla, aviso y todo sigue con la descripción.
+        setSheetStage({ sheet: null });
+        try {
+          const refined = await DesignBriefService.refineSheet(prompt, proposeHints);
+          if (refined) {
+            const approved = await new Promise<ClientSheet>((resolve) => setSheetStage({ sheet: refined.sheet, resolve }));
+            proposeHints = { ...proposeHints, sheet: approved };
+            console.log(`[Ficha] aprobada · pendientes sin llenar: ${approved.pending.length}`);
+          } else {
+            toast.error(t('sheet.failed'));
+          }
+        } finally {
+          setSheetStage(null);
+        }
       }
       const proposal = existing ?? (await DesignBriefService.propose(prompt, { ...proposeHints, projectName: currentProjectName || undefined }));
       if (proposal.briefRecoveredFrom) {
@@ -2914,6 +2932,10 @@ export function StudioEngine() {
               )}
 
               {questionStage && <QuestionsScreen questions={questionStage.questions} onDone={questionStage.resolve} />}
+
+              {sheetStage && (sheetStage.sheet && sheetStage.resolve
+                ? <SheetScreen sheet={sheetStage.sheet} onDone={sheetStage.resolve} />
+                : <SheetLoading />)}
 
               {directionChoice && (
                 <DirectionPicker
