@@ -43,7 +43,7 @@ export const MEDIA = [
     rule: 'An SVG traced from a real image (not available yet).',
   },
   {
-    id: 'svg-illustration', priority: 7, directions: ['editorial-serif', 'dark-cinematic', 'soft-organic', 'bold-geometric'], perfCost: 'medium', available: true,
+    id: 'svg-illustration', priority: 7, directions: ['editorial-serif', 'dark-cinematic', 'soft-organic', 'bold-geometric', 'warm-institutional'], perfCost: 'medium', available: true,
     needs: null,
     rule: 'LAST RESORT. A hand-written SVG: real proportions of the object, 2-3 tones of the brand colors (hsl(var(--brand-*))), light from ONE side, consistent stroke, simple silhouette; no gradients mesh, no tiny details.',
   },

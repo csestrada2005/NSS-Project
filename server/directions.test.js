@@ -11,8 +11,8 @@ import { compile } from '@tailwindcss/node';
 const IDS = Object.keys(DIRECTIONS);
 const hsl = (s) => { const [h, sat, l] = s.match(/[\d.]+/g).map(Number); return { h, s: sat, l }; };
 
-test('5 direcciones, sin Pop; cada una con lo medible, las 8 secciones, prohibidos, material y plan B', () => {
-  assert.deepEqual(IDS.sort(), ['bold-geometric', 'dark-cinematic', 'editorial-serif', 'minimal-swiss', 'soft-organic']);
+test('6 direcciones, sin Pop; cada una con lo medible, las 8 secciones, prohibidos, material y plan B', () => {
+  assert.deepEqual(IDS.sort(), ['bold-geometric', 'dark-cinematic', 'editorial-serif', 'minimal-swiss', 'soft-organic', 'warm-institutional']);
   for (const id of IDS) {
     const v = DIRECTIONS[id].versions[1];
     assert.deepEqual(Object.keys(v.sections).sort(), ['about', 'contact', 'footer', 'gallery', 'nav', 'pricing', 'services', 'testimonials'], id);
@@ -258,10 +258,10 @@ test('2026-10-19: los nombres cortos de shadcn existen en Tailwind 4 y son los c
   for (const c of used) assert.ok(theme.includes(`--color-${c}: hsl(var(--${c}));`), c);
 });
 
-test('4c-1: la v2 trae 22 parejas en total, la v1 sigue con 2 por dirección', () => {
+test('4c-1/4c-2b: la v2 trae 25 parejas en total, la v1 sigue con 2 por dirección', () => {
   const n = (v) => IDS.reduce((a, id) => a + DIRECTIONS[id].versions[v].fonts.length, 0);
-  assert.equal(n(1), 10);
-  assert.equal(n(2), 22);
+  assert.equal(n(1), 12);
+  assert.equal(n(2), 25);
 });
 
 test('4c-2a: el fondo sale del pedido, luego de la marca, luego de la dirección', async () => {

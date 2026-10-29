@@ -18,6 +18,7 @@ test('cada dirección declara su galería y si admite tarjeta destacada', () => 
     'soft-organic': { gallery: 'asym', feature: true },
     'bold-geometric': { gallery: 'hard', feature: false },
     'minimal-swiss': { gallery: 'rows', feature: false },
+    'warm-institutional': { gallery: 'rows', feature: false },
   });
 });
 

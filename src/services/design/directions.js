@@ -39,7 +39,7 @@ export const ALLOWED_FAMILIES = new Set([
   'JetBrains Mono',
   // 6D-4c-1: parejas extra (solo v2)
   'Playfair Display', 'Source Sans 3', 'DM Serif Display', 'DM Sans', 'Syne', 'Outfit', 'Marcellus', 'Lato',
-  'Fraunces', 'Nunito Sans', 'Caveat', 'Bebas Neue', 'Montserrat', 'IBM Plex Sans', 'Sora', 'Hanken Grotesk',
+  'Fraunces', 'Nunito Sans', 'Caveat', 'Bebas Neue', 'Montserrat', 'Plus Jakarta Sans', 'Poppins', 'IBM Plex Sans', 'Sora', 'Hanken Grotesk',
 ]);
 
 export const GLOBAL_NEVER = [
@@ -339,6 +339,53 @@ export const DIRECTIONS = {
       },
     },
   },
+  // 6D-4c-2b (2026-10-29): dirección nueva, nace en la v2 (la v1 solo es la fuente de la que el bucle de abajo arma la v2; ningún proyecto la usa).
+  // Tono de Priority / Clínica SER: letra pesada + humanista, mucho blanco, ilustración lineal. Copia el TONO, nunca el material de un cliente.
+  'warm-institutional': {
+    label: 'Institucional cálida',
+    versions: {
+      1: {
+        axes: { price: 'professional or accessible', tone: 'warm, trustworthy; calm and serious', visitor: 'trust the institution and decide', density: 'medium text, lots of white space, line illustration' },
+        fonts: [
+          { heading: { family: 'Montserrat', weights: [700] }, body: { family: 'Nunito Sans', weights: [400, 600] } },
+          { heading: { family: 'Plus Jakarta Sans', weights: [700] }, body: { family: 'Source Sans 3', weights: [400, 600] } },
+        ],
+        theme: {
+          radius: radiusScale(['4px', '8px', '12px']), shadows: false,
+          ease: 'cubic-bezier(.22,1,.36,1)', enterMs: 400, hoverMs: 200,
+          display: { size: 'clamp(2.25rem, 5vw, 4.5rem)', leading: 1.1, tracking: '-0.01em', uppercase: false },
+          textWidth: '64ch',
+          buttonRadius: '8px', iconButtonRadius: '8px',
+          photo: { filter: 'none', duotone: 0, mood: 'any' },
+          scrollbar: { width: '8px', thumb: 'primary', radius: '4px' },
+        },
+        hero: {
+          layout: 'split-soft-media',
+          rule: 'Text on the left (heavy headline in 2-3 lines, one calm supporting line, one solid CTA in the primary color); on the right a real photo of the team or the place in a rectangle with medium corners, or a LINE illustration the client supplied — if there is neither, a color field in the brand color with a line icon, never a stock photo of people; lots of white space; never centered over a photo.',
+        },
+        composition: [
+          'Mostly white surfaces; one soft tint of the brand color to separate sections; no heavy borders.',
+          'Line illustrations and line icons share one stroke width; they explain, they do not decorate.',
+        ],
+        sections: {
+          nav: 'White bar with the logo, 4-5 links and one solid CTA in the primary color.',
+          services: 'Areas as rows or a short list with a line illustration or icon each; not a wall of identical cards.',
+          about: 'Real photo of the team or the place + calm first-person-plural text; facts only the client gave.',
+          testimonials: 'Short quotes with name and role, no stars.',
+          pricing: 'Plain table or packages on white with one highlighted in the brand tint.',
+          contact: 'Form beside the data (address, hours, phone), map in view.',
+          gallery: 'Photos on a clean grid, same proportions, short captions.',
+          footer: 'White or very light tint, columns of links, hours and address.',
+        },
+        never: ['Photo backgrounds behind text.', 'Gradients and shadows.', 'Stock photos of people smiling at the camera.', 'Dark surfaces (unless they are the brand\'s real colors).', 'More than two brand colors in one section.'],
+        assets: { needs: 'Real photos of the team and the place, or line illustrations the client supplied.', planB: 'White space, color fields in the brand tint and line icons; no stock people.' },
+        signature: [],
+        lint: { shadows: false, gradients: false, centeredHeadings: true, pureBW: true },
+        grids: { gallery: 'rows', feature: false },
+        recipes: [],
+      },
+    },
+  },
 };
 
 // 6D-4b-2 (2026-10-28): versión 2. Misma identidad que la 1 (letras, tema, portada, reglas de lint), pero ya NO dicta la forma de cada sección:
@@ -349,6 +396,7 @@ const SECTION_PREFS = {
   'dark-cinematic': ['bands', 'big_phrase', 'steps_inline', 'gallery', 'photo_text', 'big_quote', 'logo_strip', 'plans', 'timeline', 'map_data', 'form', 'tool', 'accordion', 'table', 'numbered_list', 'uneven_blocks', 'equal_cards'],
   'soft-organic': ['uneven_blocks', 'photo_text', 'steps_inline', 'gallery', 'big_quote', 'plans', 'bands', 'equal_cards', 'map_data', 'form', 'accordion', 'timeline', 'big_phrase', 'numbered_list', 'table', 'tool', 'logo_strip'],
   'bold-geometric': ['equal_cards', 'numbered_list', 'big_phrase', 'bands', 'table', 'plans', 'steps_inline', 'big_quote', 'logo_strip', 'uneven_blocks', 'timeline', 'form', 'map_data', 'accordion', 'gallery', 'photo_text', 'tool'],
+  'warm-institutional': ['photo_text', 'steps_inline', 'equal_cards', 'plans', 'accordion', 'numbered_list', 'big_quote', 'map_data', 'form', 'timeline', 'table', 'gallery', 'bands', 'logo_strip', 'tool', 'big_phrase', 'uneven_blocks'],
   'minimal-swiss': ['table', 'numbered_list', 'steps_inline', 'timeline', 'photo_text', 'plans', 'accordion', 'map_data', 'form', 'tool', 'big_phrase', 'big_quote', 'equal_cards', 'bands', 'logo_strip', 'gallery', 'uneven_blocks'],
 };
 const NO_ROUNDED = new Set(['editorial-serif', 'bold-geometric']);
@@ -370,8 +418,11 @@ const EXTRA_FONTS = {
   ],
   'bold-geometric': [
     { heading: W('Bebas Neue', [400]), body: W('Rubik', [400, 500]) },
-    { heading: W('Montserrat', [800]), body: W('Nunito Sans', [400]) },
+    { heading: W('Poppins', [700]), body: W('Nunito Sans', [400]) },
     { heading: W('Outfit', [700]), body: W('Source Sans 3', [400]) },
+  ],
+  'warm-institutional': [
+    { heading: W('Figtree', [700]), body: W('Lato', [400, 700]) },
   ],
   'minimal-swiss': [
     { heading: W('IBM Plex Sans', [400, 600]), body: W('IBM Plex Sans', [400, 600]), mono: { family: 'IBM Plex Mono', weight: 400 } },
@@ -383,7 +434,7 @@ for (const [id, d] of Object.entries(DIRECTIONS)) {
   const { sections, ...rest } = d.versions[1];
   // 6D-4b-3: sus prohibidos de esquinas redondeadas pasan de texto a regla del revisor (solo v2; los @1 no cambian).
   const lint = NO_ROUNDED.has(id) ? { ...rest.lint, rounded: false } : rest.lint;
-  d.versions[2] = { ...rest, lint, fonts: [...rest.fonts, ...EXTRA_FONTS[id]], chrome: { nav: sections.nav, footer: sections.footer }, sectionPrefs: SECTION_PREFS[id] };
+  d.versions[2] = { ...rest, lint, fonts: [...rest.fonts, ...(EXTRA_FONTS[id] ?? [])], chrome: { nav: sections.nav, footer: sections.footer }, sectionPrefs: SECTION_PREFS[id] };
 }
 
 export const CURRENT_VERSION = 2;
@@ -440,6 +491,7 @@ export const FITS_PRICE = {
   'soft-organic': ['accessible'],
   'bold-geometric': ['accessible'],
   'minimal-swiss': ['premium'],
+  'warm-institutional': ['premium', 'accessible'],
 };
 
 export const TRAITS = {
@@ -448,4 +500,5 @@ export const TRAITS = {
   'soft-organic': { dark: false, serif: true, rounded: true, loud: false },
   'bold-geometric': { dark: false, serif: false, rounded: false, loud: true },
   'minimal-swiss': { dark: false, serif: false, rounded: false, loud: false },
+  'warm-institutional': { dark: false, serif: false, rounded: true, loud: false },
 };

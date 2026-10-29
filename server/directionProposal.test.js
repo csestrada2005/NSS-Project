@@ -13,11 +13,11 @@ const ai = (...ids) => ids.map((id, i) => ({ id, font_pair: i % 2, why: `porqué
 const ids = (opts) => opts.map((o) => o.id);
 const color = (o, v) => o.palette.find((p) => p.var === v).hsl;
 
-test('las 5 opciones; las 2 recomendadas primero con el porqué de la IA', () => {
+test('las 6 opciones; las 2 recomendadas primero con el porqué de la IA', () => {
   const opts = buildDirectionOptions({ palette: brandPalette, aiDirections: ai('editorial-serif', 'dark-cinematic') });
-  assert.equal(opts.length, 5);
+  assert.equal(opts.length, 6);
   assert.deepEqual(ids(opts).slice(0, 2), ['editorial-serif', 'dark-cinematic']);
-  assert.deepEqual(opts.map((o) => o.recommended), [true, true, false, false, false]);
+  assert.deepEqual(opts.map((o) => o.recommended), [true, true, false, false, false, false]);
   assert.equal(opts[0].why, 'porqué de editorial-serif');
   assert.equal(opts[1].fontPair, 1);
 });
@@ -78,7 +78,7 @@ test('Parkeame (premium, enérgico, oscuro): DOS recomendadas, cinematográfica 
   assert.equal(rec[0].id, 'dark-cinematic');
   assert.ok(distinctEnough(rec[0].id, rec[1].id));
   assert.equal(rec[1].why, null, 'la IA no la propuso: frase fija');
-  assert.equal(opts.length - rec.length, 3);
+  assert.equal(opts.length - rec.length, 4);
 });
 
 test('azul marino sobre fondo oscuro: nunca como texto, sólo superficie con texto claro', () => {
@@ -91,9 +91,9 @@ test('azul marino sobre fondo oscuro: nunca como texto, sólo superficie con tex
   assert.match(cin.onPrimary, /9[0-9]%$/, 'texto claro sobre el botón');
 });
 
-test('brief caído: las 5 sin recomendada, con colores provisionales', () => {
+test('brief caído: las 6 sin recomendada, con colores provisionales', () => {
   const opts = buildDirectionOptions({ palette: null, aiDirections: [] });
-  assert.equal(opts.length, 5);
+  assert.equal(opts.length, 6);
   assert.ok(opts.every((o) => !o.recommended && o.why === null && o.provisionalColors));
 });
 
@@ -110,7 +110,7 @@ test('encaje primero (Samuel 2026-10-15): fondo claro pedido, premium y calmado 
   assert.equal(rec.length, 2);
   assert.equal(rec[0].id, 'editorial-serif');
   assert.equal(rec[0].why, 'porqué de editorial-serif');
-  assert.equal(opts.length, 5);
+  assert.equal(opts.length, 6);
   // La cinematográfica es distinta pero el fondo claro se pidió: no entra de relleno.
   assert.equal(opts.find((o) => o.id === 'dark-cinematic').recommended, false);
   // La segunda no la propuso la IA con porqué propio de editorial: lleva su frase fija (why null) salvo que la IA la haya escrito.

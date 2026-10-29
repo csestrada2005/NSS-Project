@@ -642,6 +642,7 @@ export const FIRMA_BY_DIRECTION = {
   'soft-organic': ['firma/Grain', 'firma/Cursor'],
   'bold-geometric': ['firma/GiantHeadline', 'firma/MonoLabel', 'firma/Cursor'],
   'minimal-swiss': ['firma/MonoLabel', 'firma/GiantHeadline'],
+  'warm-institutional': [],
 };
 
 export const KIT_MANIFEST_PATH = 'src/kits/manifest.json';

@@ -229,6 +229,7 @@ const VALID_DIRECTIONS = new Set([
   'dark-cinematic',
   'soft-organic',
   'minimal-swiss',
+  'warm-institutional',
 ]);
 
 export class DesignBriefService {
