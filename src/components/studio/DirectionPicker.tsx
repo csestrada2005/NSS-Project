@@ -45,8 +45,6 @@ export function DirectionPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const signature = proposal.brief?.composition?.signature?.idea;
-
   const thumbBrief: ThumbBrief = useMemo(() => {
     const b = proposal.brief;
     const facts = b?.facts;
@@ -79,11 +77,6 @@ export function DirectionPicker({
         {o.darkNote && <span className="text-[10px] rounded-full bg-muted text-muted-foreground px-2 py-0.5">{t('direction.darkNote')}</span>}
         {o.provisionalColors && <span className="text-[10px] rounded-full bg-muted text-muted-foreground px-2 py-0.5">{t('direction.provisional')}</span>}
       </div>
-      {big && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          {o.why ?? t(`direction.pitch.${o.id}` as ForgeKey)}
-        </p>
-      )}
       {chosenId === o.id && uploading ? (
         <span className="mt-2 inline-block text-xs font-medium text-primary">
           {t('direction.uploading', { done: uploadProgress!.done, total: uploadProgress!.total })}
@@ -106,7 +99,6 @@ export function DirectionPicker({
             <p className="text-sm text-muted-foreground">
               {!proposal.brief ? t('direction.subtitleNoBrief') : t('direction.subtitle')}
             </p>
-            {signature && <p className="mt-1 text-sm text-foreground">{t('direction.signature', { idea: signature })}</p>}
           </div>
         </div>
 

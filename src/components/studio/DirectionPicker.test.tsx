@@ -25,11 +25,13 @@ describe('Elegir la propuesta (6D-4a)', () => {
     });
     const onChoose = vi.fn();
     render(<DirectionPicker proposal={{ brief, options, pool: [] }} onChoose={onChoose} />);
-    expect(screen.getByText('Tu clínica pide calma.')).toBeTruthy();
+    // Solo la miniatura y su título: sin descripción bajo la tarjeta.
+    expect(screen.queryByText('Tu clínica pide calma.')).toBeNull();
     expect(screen.getByText('Propuesta 1')).toBeTruthy();
     expect(screen.getByText('Propuesta 2')).toBeTruthy();
     expect(screen.getAllByRole('button')).toHaveLength(2);
-    expect(screen.getByText(/^Una alternativa distinta:/)).toBeTruthy();
+    expect(screen.queryByText(/^Una alternativa distinta:/)).toBeNull();
+    expect(screen.getByText(/Elegante y clásica/)).toBeTruthy();
     // Ningún nombre de dirección, ningún "ver otras", ninguna etiqueta "Recomendada".
     for (const name of ['Editorial', 'Suiza', 'Cinematográfica', 'Orgánica', 'Geométrica', 'Recomendada']) expect(screen.queryByText(name)).toBeNull();
     expect(screen.queryByText(/^Ver otras/)).toBeNull();
@@ -50,12 +52,12 @@ describe('Elegir la propuesta (6D-4a)', () => {
     expect(screen.getByText('Dos propuestas armadas para tu negocio.')).toBeTruthy();
   });
 
-  it('la firma del negocio se muestra una vez arriba; sin firma, no sale la línea', () => {
+  it('la firma del negocio ya no se muestra (solo las miniaturas)', () => {
     setForgeLang('es');
     const options = buildDirectionOptions({ palette, aiDirections: [{ id: 'editorial-serif', why: 'Calma.' }, { id: 'minimal-swiss', why: 'Orden.' }] });
     const withSig = { ...brief, composition: { protagonist: { kind: 'big_text', why: '' }, signature: { idea: 'Una línea de íconos de trazo continuo', source: 'el folleto', kit_piece: null }, function: { kind: 'contact_only', area: null }, later: [], sections: [] } } as unknown as DesignBrief;
     const { unmount } = render(<DirectionPicker proposal={{ brief: withSig, options, pool: [] }} onChoose={() => {}} />);
-    expect(screen.getAllByText('Lo que hará único tu sitio: Una línea de íconos de trazo continuo')).toHaveLength(1);
+    expect(screen.queryByText(/Lo que hará único tu sitio/)).toBeNull();
     unmount();
     render(<DirectionPicker proposal={{ brief, options, pool: [] }} onChoose={() => {}} />);
     expect(screen.queryByText(/^Lo que hará único tu sitio:/)).toBeNull();
