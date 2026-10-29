@@ -27,8 +27,10 @@ import { hexToHsl } from './brandSheet.js';
 
 export const DIRECTION_IDS = Object.keys(DIRECTIONS);
 
-/** 6D-4c-2d: material fuerte = 2 o más fotos del cliente con papel «product» (los estampados entran con 6D-5). */
-export const hasStrongMaterial = (photos) => (photos ?? []).filter((p) => (p.roles ?? []).includes('product')).length >= 2;
+/** Material fuerte = 2+ fotos con papel «product», o 1+ ilustración/estampado del cliente (6D-5). */
+export const hasStrongMaterial = (photos) =>
+  (photos ?? []).filter((p) => (p.roles ?? []).includes('product')).length >= 2 ||
+  (photos ?? []).some((p) => (p.roles ?? []).includes('illustration'));
 
 /** 6D-4c-2a: fondo claro u oscuro del color «background» de la ficha de marca (null si no hay). */
 export function brandBackgroundOf(sheet) {

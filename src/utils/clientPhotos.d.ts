@@ -1,5 +1,5 @@
 /** Type surface for src/utils/clientPhotos.js (2026-10-15). */
-export type PhotoRole = 'hero' | 'gallery' | 'team' | 'product' | 'place' | 'screenshot' | 'logo';
+export type PhotoRole = 'hero' | 'gallery' | 'team' | 'product' | 'place' | 'screenshot' | 'logo' | 'illustration';
 export interface ClientUpload {
   assetId: string;
   url: string;

@@ -13,7 +13,7 @@
  * viven en pending_generation; después, en DESIGN.md ("## Client photos").
  */
 
-export const PHOTO_ROLES = ['hero', 'gallery', 'team', 'product', 'place', 'screenshot', 'logo'];
+export const PHOTO_ROLES = ['hero', 'gallery', 'team', 'product', 'place', 'screenshot', 'logo', 'illustration'];
 export const HERO_MIN_WIDTH = 1600;
 /** Tope de fotos sin etiqueta que se leen con IA (una sola llamada). */
 export const MAX_UNTAGGED_READS = 12;
@@ -48,6 +48,7 @@ export function clientPhotosBlock(uploads) {
     '- role "hero": it IS the hero image (replaces the stock HERO).',
     '- role "screenshot": the only images allowed inside DeviceFrame.',
     '- role "logo": the brand logo in the header and the footer.',
+    '- role "illustration": the own artwork of the client, pattern or print: show it whole (never crop it as a photo, never recolor it, no photo treatment) and use it as a pattern, sticker or collage piece.',
     gallery >= GALLERY_MIN
       ? `- ${gallery} gallery photo(s): the gallery section uses <Gallery> with these photos first (with 3–4 it takes its reduced form by itself).`
       : gallery > 0

@@ -45,7 +45,7 @@ export async function claimPending({ read, updateIfWaiting }) {
   return changed === 1 ? { status: 'ok', pending: cur.pending } : { status: 'taken' };
 }
 
-const ROLES = new Set(['hero', 'gallery', 'team', 'product', 'place', 'screenshot', 'logo']);
+const ROLES = new Set(['hero', 'gallery', 'team', 'product', 'place', 'screenshot', 'logo', 'illustration']);
 const MAX_UPLOADS = 60;
 
 /**

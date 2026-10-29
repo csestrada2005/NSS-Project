@@ -916,6 +916,7 @@ export function StudioEngine() {
     const { prompt, hints, resumed } = opts;
     let stage: 'brief' | 'build' = 'build';
     let result: Awaited<ReturnType<typeof handleSendMessage>> | undefined;
+    let stockUsed = 0;
     try {
       const material = await resolveMaterial(opts.material, hints);
       if (firstGenerationBuildsDirectly(opts.mode, files.size, !!resumed)) {
@@ -953,7 +954,8 @@ export function StudioEngine() {
         // usa; el servidor lo comprueba en los archivos guardados.
         const pool = DesignBriefService.takeImagePool();
         if (result?.success && projectId && pool.length > 0) {
-          void platformService.reportUsedImages(projectId, pool);
+          // 6D-5: cuántas fotos de stock quedaron en el sitio → aviso de «provisionales» en el mensaje final (nunca en el sitio).
+          stockUsed = await platformService.reportUsedImages(projectId, pool);
         }
       }
     } catch (e) {
@@ -1003,6 +1005,7 @@ export function StudioEngine() {
       brand.truncated.length > 0 ? t('brand.truncated', { names: brand.truncated.join(', ') }) : '',
       // 6D-3: lo que se pidió y Wyrd no construye aquí (cotizador, asesor con IA, pagos…): se dice, no se finge.
       later.length > 0 ? t('composition.later', { list: later.join('; ') }) : '',
+      stockUsed > 0 ? t('photos.stockProvisional', { n: stockUsed }) : '',
     ].filter(Boolean);
     const noticeLines = [...(result.notice ?? '').split('\n').map(s => s.trim()).filter(Boolean), ...brandLines];
     const body = summary ?? (proposedMark ? 'Proyecto generado.' : null);

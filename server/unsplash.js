@@ -17,6 +17,7 @@
 import { looksSpanish } from '../src/utils/heroPhoto.js';
 
 const UNSPLASH_SEARCH_URL = 'https://api.unsplash.com/search/photos';
+const MIN_FRESH = 3;
 
 /**
  * Append the Unsplash-required attribution UTM params to an author link,
@@ -38,10 +39,11 @@ function withUtmParams(authorLink) {
  *
  * @returns {Promise<Array<{ id: string, value: { url: string, description: string, author_name: string, author_link: string, download_location: string } }>>}
  */
-async function searchOneKeyword(keyword, { accessKey, fetchImpl, timeoutMs, perPage }) {
+async function searchOneKeyword(keyword, { accessKey, fetchImpl, timeoutMs, perPage, page }) {
   const url = new URL(UNSPLASH_SEARCH_URL);
   url.searchParams.set('query', keyword);
   url.searchParams.set('per_page', String(perPage));
+  if (page > 1) url.searchParams.set('page', String(page));
   url.searchParams.set('orientation', 'landscape');
   // 2026-10-18: el brief a veces escribe la búsqueda en español ("conchas
   // mexicanas"); Unsplash la interpreta en inglés salvo que se le diga el idioma.
@@ -96,6 +98,8 @@ async function searchOneKeyword(keyword, { accessKey, fetchImpl, timeoutMs, perP
  * @param {number}   [opts.timeoutMs=5000]    per-request timeout
  * @param {number}   [opts.perPage=4]         results requested per keyword
  * @param {number}   [opts.maxItems=12]       hard cap on returned images
+ * @param {number}   [opts.page=1]            results page (6D-5: el servidor la sortea para variar entre sitios)
+ * @param {Set<string>} [opts.exclude]        URLs base ya usadas por el usuario (usedPhotoBases); sólo se repiten si quedan < MIN_FRESH
  * @returns {Promise<{ images: Array<{ url: string, description: string, author_name: string, author_link: string, download_location: string }> }>}
  */
 export async function searchUnsplash({
@@ -105,6 +109,8 @@ export async function searchUnsplash({
   timeoutMs = 5000,
   perPage = 4,
   maxItems = 12,
+  page = 1,
+  exclude = new Set(),
 }) {
   try {
     const safeKeywords = Array.isArray(keywords)
@@ -124,6 +130,7 @@ export async function searchUnsplash({
         fetchImpl,
         timeoutMs,
         perPage,
+        page,
       });
       for (const candidate of candidates) {
         if (!byId.has(candidate.id)) byId.set(candidate.id, candidate.value);
@@ -131,7 +138,13 @@ export async function searchUnsplash({
       }
     }
 
-    return { images: [...byId.values()].slice(0, maxItems) };
+    // 6D-5: las fotos que el usuario ya usó en otros sitios van al final; si
+    // quedan pocas nuevas se completa con repetidas antes que dejar el sitio vacío.
+    const all = [...byId.values()];
+    const fresh = all.filter((i) => !exclude.has(i.url.split('?')[0]));
+    const repeats = all.filter((i) => exclude.has(i.url.split('?')[0]));
+    const ordered = fresh.length >= MIN_FRESH ? fresh : [...fresh, ...repeats];
+    return { images: ordered.slice(0, maxItems) };
   } catch {
     // Belt-and-suspenders: nothing above should throw, but the endpoint must
     // never see an exception bubble up into a 500.
@@ -228,4 +241,20 @@ export function usedDownloadLocations(pool, contents) {
     if (out.size >= MAX_DOWNLOADS) break;
   }
   return [...out];
+}
+
+/**
+ * URLs base de las fotos de Unsplash que aparecen en `contents` (archivos de
+ * los proyectos del usuario). Sirve para no repetir foto entre sitios (6D-5).
+ * @param {string[]} contents
+ * @returns {Set<string>}
+ */
+export function usedPhotoBases(contents) {
+  const out = new Set();
+  if (!Array.isArray(contents)) return out;
+  for (const c of contents) {
+    if (typeof c !== 'string') continue;
+    for (const m of c.matchAll(/https:\/\/images\.unsplash\.com\/photo-[\w-]+/g)) out.add(m[0]);
+  }
+  return out;
 }

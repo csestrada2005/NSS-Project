@@ -343,3 +343,21 @@ test('usedDownloadLocations: nada usado → nada; y sólo direcciones de la API 
   assert.deepEqual(usedDownloadLocations(evil, [POOL[0].url]), []);
   assert.deepEqual(usedDownloadLocations(null, null), []);
 });
+
+test('6D-5: fotos ya usadas van fuera si quedan ≥3 nuevas; si no, se completa con repetidas', async () => {
+  const fetchImpl = fakeFetch({ pan: [photo('a'), photo('b'), photo('c'), photo('d')] });
+  const used = new Set(['https://images.unsplash.com/photo-a']);
+  const r1 = await searchUnsplash({ keywords: ['pan'], accessKey: 'k', fetchImpl, exclude: used });
+  assert.deepEqual(r1.images.map((i) => i.url.split('?')[0].split('-')[1]), ['b', 'c', 'd']);
+  const many = new Set(['a', 'b', 'c'].map((x) => `https://images.unsplash.com/photo-${x}`));
+  const r2 = await searchUnsplash({ keywords: ['pan'], accessKey: 'k', fetchImpl, exclude: many });
+  assert.equal(r2.images.length, 4, 'con <3 nuevas se permite repetir');
+});
+
+test('6D-5: la página pedida llega a Unsplash y usedPhotoBases lee los archivos', async () => {
+  let page = null;
+  await searchUnsplash({ keywords: ['pan'], accessKey: 'k', page: 3, fetchImpl: async (u) => { page = new URL(u).searchParams.get('page'); return { ok: true, json: async () => ({ results: [] }) }; } });
+  assert.equal(page, '3');
+  const { usedPhotoBases } = await import('./unsplash.js');
+  assert.deepEqual([...usedPhotoBases(['<img src="https://images.unsplash.com/photo-123-ab?w=1">', 5])], ['https://images.unsplash.com/photo-123-ab']);
+});

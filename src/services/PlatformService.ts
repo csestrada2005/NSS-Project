@@ -309,7 +309,7 @@ class PlatformService {
   async reportUsedImages(
     projectId: string,
     pool: { url: string; download_location?: string }[]
-  ): Promise<void> {
+  ): Promise<number> {
     try {
       const headers = await this.getHeaders();
       const response = await fetch(`/api/projects/${projectId}/images/downloads`, {
@@ -320,8 +320,10 @@ class PlatformService {
       this.handleAuthError(response);
       const data = await response.json().catch(() => null);
       console.log('[PlatformService] Unsplash downloads:', data);
+      return typeof data?.used === 'number' ? data.used : 0;
     } catch (err) {
       console.warn('[PlatformService] reportUsedImages failed:', err);
+      return 0;
     }
   }
 

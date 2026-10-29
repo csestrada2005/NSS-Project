@@ -8,7 +8,7 @@ import dns from 'dns/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
 import { compileFiles } from './server/compiler.js';
-import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations } from './server/unsplash.js';
+import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations, usedPhotoBases } from './server/unsplash.js';
 import { computeCreditsFromTokens } from './server/credits.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from './server/projectRoles.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
@@ -1176,7 +1176,24 @@ app.post('/api/images/search', async (req, res) => {
       return res.json({ images: [] });
     }
     const { keywords } = req.body || {};
-    const result = await searchUnsplash({ keywords, accessKey: UNSPLASH_ACCESS_KEY });
+    // 6D-5: fotos que el usuario ya usó en sus otros sitios (no se repiten salvo que falten).
+    let exclude = new Set();
+    if (supabaseAdmin && req.userId) {
+      try {
+        const { data: mine } = await supabaseAdmin.from('forge_projects').select('id').eq('user_id', req.userId).limit(60);
+        const ids = (mine ?? []).map((p) => p.id);
+        if (ids.length) {
+          const { data: rows } = await supabaseAdmin.from('forge_files').select('content')
+            .in('project_id', ids).ilike('content', '%images.unsplash.com/photo-%').limit(400);
+          exclude = usedPhotoBases((rows ?? []).map((r) => r.content));
+        }
+      } catch (e) {
+        console.warn('[images/search] sin lista de fotos usadas:', e?.message ?? e);
+      }
+    }
+    const page = 1 + Math.floor(Math.random() * 3);
+    const result = await searchUnsplash({ keywords, accessKey: UNSPLASH_ACCESS_KEY, page, exclude, perPage: 6 });
+    console.log(`[images/search] página ${page} · excluidas ${exclude.size}`);
     console.log(`[images/search] keywords=${Array.isArray(keywords) ? keywords.length : 0} → ${result.images.length} images` +
       (Array.isArray(keywords) && keywords.some(looksSpanish) ? ` · en español (lang=es): ${keywords.filter(looksSpanish).map((k) => `"${k}"`).join(', ')}` : ''));
     // El "download" ya NO se dispara aquí para todo el grupo (2026-10-08):
