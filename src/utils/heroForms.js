@@ -14,6 +14,11 @@ export const HERO_FORMS = {
   intro: 'A short skippable intro (the Intro piece) reveals the brand, then the big-text hero. Only on the home page.',
   tool: 'The WORKING tool in the first screen: the real form (or the catalog search) with its labels, next to a short headline. Not a screenshot, not a mockup.',
   headline_with_offer: 'Headline on one side; on the other, what the business sells in 3-4 short lines taken from the request (nothing invented), then ONE main action.',
+  // 6D-L2 (Taste Skill, archetypes mosaic/tiles, inline-media-sentence, index, quiet-column): ideas sin medidas de sus planos.
+  photo_mosaic: 'A wall of the CLIENT\'s own photos in an irregular mosaic (some tiles larger, the right edge cropped by the screen) beside a short headline and ONE main action. Only the client\'s photos, never stock; tiles touch with no borders or captions.',
+  sentence_strip: 'The headline is a full sentence that names what the business does; ONE wide photo of the client sits INSIDE the sentence as a strip between its words (a landscape view, taken so it survives a thin crop). Flat warm ground, ONE main action, no photo behind the text.',
+  index_list: 'An index: what the business offers as a list, ONE item per line in big type with a short note, each line a link to its section. No hero photo; the list is the cover. ONE main action.',
+  quiet_column: 'ONE narrow column of text on the left (headline, one short paragraph, ONE main action) and the right half left empty on purpose. Nothing spans the full width until the footer. No photo behind the text.',
   color_block: 'The headline inside one large block of the brand primary color (text on hsl(var(--brand-on-primary))) and ONE main action. No photo behind the block.',
 };
 export const HERO_FORM_IDS = Object.keys(HERO_FORMS);
@@ -22,9 +27,14 @@ export const HERO_FORM_IDS = Object.keys(HERO_FORMS);
 export const FORM_THUMB_LAYOUT = {
   full_bleed: 'bottom-left-shifted', side_photo: 'split-soft-media', cutout_on_color: 'center-scene', big_text: 'bottom-left-shifted',
   intro: 'center-scene', tool: 'grid-data', headline_with_offer: 'grid-data', color_block: 'color-block-uppercase',
+  photo_mosaic: 'grid-data', sentence_strip: 'split-soft-media', index_list: 'grid-data', quiet_column: 'bottom-left-shifted',
 };
 
 const TEXT_FORMS = ['big_text', 'headline_with_offer', 'color_block'];
+// 6D-L2: formas de texto nuevas; van al final para que la preferida de siempre siga primero.
+const EXTRA_TEXT_FORMS = ['index_list', 'quiet_column'];
+// Material mínimo de las formas nuevas con foto: mosaico = 4 fotos del cliente; frase con tira = 1 horizontal.
+const MOSAIC_MIN = 4;
 const HERO_MIN_WIDTH = 1600;
 // Sin ancho conocido (fotos leídas de DESIGN.md) se da por buena; con ancho, horizontal y de 1600 px o más.
 const landscape = (p) => !p.width || !p.height || (p.width >= HERO_MIN_WIDTH && p.width >= p.height * 1.1);
@@ -38,12 +48,15 @@ export function allowedHeroForms({ protagonist, functionKind, kitPiece, photos =
   let list;
   switch (protagonist) {
     case 'client_photo':
-      list = [...(photos.some(landscape) ? ['full_bleed'] : []), ...(photos.length > 0 ? ['side_photo'] : [])];
+      list = [
+        ...(photos.some(landscape) ? ['full_bleed'] : []), ...(photos.length > 0 ? ['side_photo'] : []),
+        ...(photos.length >= MOSAIC_MIN ? ['photo_mosaic'] : []), ...(photos.some(landscape) ? ['sentence_strip'] : []),
+      ];
       break;
     case 'product': {
       // «Sin fondo» no se mide: cuenta una foto con papel «product» en PNG o WebP (los que admiten transparencia).
       const cutout = photos.some((p) => (p.roles ?? []).includes('product') && transparentCapable(p));
-      list = [...(cutout ? ['cutout_on_color'] : []), ...(photos.length > 0 ? ['side_photo'] : [])];
+      list = [...(cutout ? ['cutout_on_color'] : []), ...(photos.length > 0 ? ['side_photo'] : []), ...(photos.length >= MOSAIC_MIN ? ['photo_mosaic'] : [])];
       break;
     }
     case 'illustration':
@@ -56,7 +69,7 @@ export function allowedHeroForms({ protagonist, functionKind, kitPiece, photos =
     default:
       list = [];
   }
-  if (list.length === 0) list = [...TEXT_FORMS];
+  if (list.length === 0) list = [...TEXT_FORMS, ...EXTRA_TEXT_FORMS];
   if (kitPiece === 'firma/Intro' && list.some((f) => TEXT_FORMS.includes(f))) list.push('intro');
   return [...new Set(list)];
 }
@@ -119,17 +132,22 @@ export function detectHeroForm(src) {
   const s = firstSection(src);
   if (!s.trim()) return null;
   const hasPic = /<BrandPhoto\b|<img\b|<video\b/.test(s);
+  const picCount = (s.match(/<BrandPhoto\b|<img\b/g) ?? []).length;
   const bleed = /absolute[^"'`]*inset-0|inset-0[^"'`]*absolute/.test(s);
   const twoCols = /grid-cols-(2|12)|md:grid-cols-|lg:grid-cols-|md:flex-row|lg:flex-row/.test(s);
   // Un bloque (div/section) con el color principal de fondo; un botón con bg-primary no cuenta.
   const primaryBg = /<(section|div)\b[^>]*className=\{?["'`][^"'`]*\bbg-(primary|\[hsl\(var\(--(brand-)?primary\)\)\])/.test(s);
   if (/<Intro\b|kits\/firma\/Intro/.test(src ?? '')) return 'intro';
   if (/<form[\s>]|<input\b|<(Reserva|Contact|Lead|Search)[A-Za-z]*Form\b|<SearchBar\b/.test(s)) return 'tool';
+  if (picCount >= MOSAIC_MIN && !bleed) return 'photo_mosaic';
   if (hasPic && bleed) return 'full_bleed';
   if (hasPic && primaryBg && /object-contain/.test(s)) return 'cutout_on_color';
   if (hasPic && twoCols) return 'side_photo';
+  if (picCount === 1 && /<h1\b[^>]*>[\s\S]*?<(BrandPhoto|img)\b[\s\S]*?<\/h1>/.test(s)) return 'sentence_strip';
   if (!hasPic && primaryBg) return 'color_block';
   if (!hasPic && twoCols && /<(ul|li)\b/.test(s)) return 'headline_with_offer';
+  if (!hasPic && !twoCols && (s.match(/<li\b/g) ?? []).length >= 3) return 'index_list';
+  if (!hasPic && !twoCols && /\bmax-w-(xs|sm|md|prose)\b/.test(s) && !/GiantHeadline/.test(s)) return 'quiet_column';
   if (!hasPic) return 'big_text';
   return null;
 }

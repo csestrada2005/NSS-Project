@@ -26,3 +26,22 @@ test('6D-L1: el ánimo del pedido manda y dos corridas distintas varían', () =>
 test('6D-L1: ninguna paleta usa el rojo de restaurantes de UI/UX Pro Max', () => {
   assert.ok(!JSON.stringify(PALETTES).toLowerCase().includes('#dc2626'));
 });
+
+test('6D-L1: cruce de direcciones: cada una de Taste está cubierta por una nuestra o entra como tono; sin medidas', async () => {
+  const { TASTE_COVERED_BY, TASTE_TONES, tasteToneLine } = await import('../src/utils/tasteTones.js');
+  const { DIRECTIONS } = await import('../src/services/design/directions.js');
+  const TASTE = (await import('../src/data/taste/directions.js')).default;
+  for (const v of Object.values(TASTE_COVERED_BY)) assert.ok(DIRECTIONS[v], v);
+  assert.equal(Object.keys(TASTE_COVERED_BY).length + TASTE_TONES.length, TASTE.length);
+  assert.doesNotMatch(tasteToneLine(), /\d|\bpx\b|clamp|%/);
+});
+
+test('6D-L2: las formas nuevas de portada no traen medidas de los planos de Taste y exigen su material', async () => {
+  const { HERO_FORMS, allowedHeroForms } = await import('../src/utils/heroForms.js');
+  for (const f of ['photo_mosaic', 'sentence_strip', 'index_list', 'quiet_column']) assert.doesNotMatch(HERO_FORMS[f], /\d|\bpx\b|clamp|%/, f);
+  const p = (n) => Array.from({ length: n }, (_, i) => ({ url: `https://x/${i}.jpg`, width: 2000, height: 1200, roles: [] }));
+  assert.ok(!allowedHeroForms({ protagonist: 'client_photo', photos: p(3) }).includes('photo_mosaic'));
+  assert.ok(allowedHeroForms({ protagonist: 'client_photo', photos: p(4) }).includes('photo_mosaic'));
+  assert.ok(!allowedHeroForms({ protagonist: 'big_text', photos: p(6) }).includes('photo_mosaic'));
+  assert.ok(!allowedHeroForms({ protagonist: 'client_photo', photos: [{ url: 'https://x/t.jpg', width: 900, height: 1500, roles: [] }] }).includes('sentence_strip'));
+});

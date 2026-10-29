@@ -93,7 +93,7 @@ export function DirectionThumb({ option, brief }: { option: DirectionOption; bri
   // 6D-4b: con forma de portada elegida, la miniatura dibuja ESA forma (las de solo texto, sin foto).
   const form = option.heroForm;
   const layout = (form && FORM_THUMB_LAYOUT[form]) || spec.hero.layout;
-  const photo = form && ['big_text', 'headline_with_offer', 'color_block', 'intro', 'tool'].includes(form) ? undefined : brief.photoUrl;
+  const photo = form && ['big_text', 'headline_with_offer', 'color_block', 'intro', 'tool', 'index_list', 'quiet_column'].includes(form) ? undefined : brief.photoUrl;
 
   let scene: ReactNode;
   // La portada sale de la MISMA definición que la regla para la IA (catálogo: hero.layout).

@@ -1,3 +1,4 @@
+import { tasteToneLine } from '@/utils/tasteTones.js';
 import { platformService } from './PlatformService';
 import { SupabaseService } from './SupabaseService';
 import { callWithRetry, CircuitBreaker, healthProbes, takeChaosHeader } from './forgeRetry';
@@ -435,7 +436,8 @@ export class DesignBriefService {
       : '';
     // 6D-4b: cada propuesta elige UNA forma de portada; el código la contrasta con las permitidas por el material y obliga a que las dos difieran cuando se puede.
     const heroFormsLine = '\nHERO FORMS (each direction\'s "hero_form" is ONE of these ids, chosen for that proposal\'s concept and for the protagonist you pick in "composition"; the two directions should use DIFFERENT forms; Wyrd checks your choice against what the client material allows):\n' +
-      Object.entries(HERO_FORMS).map(([id, rule]) => `- ${id}: ${rule}`).join('\n');
+      Object.entries(HERO_FORMS).map(([id, rule]) => `- ${id}: ${rule}`).join('\n') +
+      tasteToneLine();
     const fixedLine = fixedDirection
       ? `\nThe design direction is ALREADY CHOSEN by the user: "${fixedDirection}". The first entry of "directions" MUST be it.`
       : '';

@@ -10,7 +10,7 @@ const tall = { url: 'https://x/c.jpg', width: 1200, height: 1800, roles: [] };
 const cutout = { url: 'https://x/d.png', width: 1000, height: 1000, roles: ['product'] };
 
 test('allowedHeroForms: foto del cliente → ancho completo solo con foto horizontal de 1600 px o más; a un lado siempre que haya foto', () => {
-  assert.deepEqual(allowedHeroForms({ protagonist: 'client_photo', photos: [wide] }), ['full_bleed', 'side_photo']);
+  assert.deepEqual(allowedHeroForms({ protagonist: 'client_photo', photos: [wide] }), ['full_bleed', 'side_photo', 'sentence_strip']);
   assert.deepEqual(allowedHeroForms({ protagonist: 'client_photo', photos: [small] }), ['side_photo']);
   assert.deepEqual(allowedHeroForms({ protagonist: 'client_photo', photos: [tall] }), ['side_photo']);
 });
@@ -29,9 +29,9 @@ test('allowedHeroForms: la herramienta es la herramienta funcionando (formulario
 });
 
 test('allowedHeroForms: sin material hay 3 formas de texto (no una sola); el logo es solo respaldo de texto; la intro solo si la firma la declara', () => {
-  assert.deepEqual(allowedHeroForms({ protagonist: 'big_text' }), ['big_text', 'headline_with_offer', 'color_block']);
-  assert.deepEqual(allowedHeroForms({ protagonist: 'logo' }), ['big_text', 'headline_with_offer', 'color_block']);
-  assert.deepEqual(allowedHeroForms({ protagonist: 'product', photos: [] }), ['big_text', 'headline_with_offer', 'color_block']);
+  assert.deepEqual(allowedHeroForms({ protagonist: 'big_text' }), ['big_text', 'headline_with_offer', 'color_block', 'index_list', 'quiet_column']);
+  assert.deepEqual(allowedHeroForms({ protagonist: 'logo' }), ['big_text', 'headline_with_offer', 'color_block', 'index_list', 'quiet_column']);
+  assert.deepEqual(allowedHeroForms({ protagonist: 'product', photos: [] }), ['big_text', 'headline_with_offer', 'color_block', 'index_list', 'quiet_column']);
   assert.ok(allowedHeroForms({ protagonist: 'big_text', kitPiece: 'firma/Intro' }).includes('intro'));
   assert.ok(!allowedHeroForms({ protagonist: 'big_text', kitPiece: 'firma/Grain' }).includes('intro'));
   assert.ok(!allowedHeroForms({ protagonist: 'client_photo', photos: [wide] }).includes('intro'));
@@ -77,7 +77,7 @@ test('allowedFromDesign: lee protagonista, función y firma de DESIGN.md', () =>
     protagonist: { kind: 'the_tool', why: 'es una app' }, signature: null, function: { kind: 'lead_form', area: null }, later: [], sections: [],
   });
   assert.deepEqual(allowedFromDesign(compositionMarkdown(comp)), ['tool']);
-  assert.deepEqual(allowedFromDesign('# viejo'), ['big_text', 'headline_with_offer', 'color_block']);
+  assert.deepEqual(allowedFromDesign('# viejo'), ['big_text', 'headline_with_offer', 'color_block', 'index_list', 'quiet_column']);
 });
 
 test('detectHeroForm: reconoce las formas por sus señales y dice null cuando no puede', () => {
