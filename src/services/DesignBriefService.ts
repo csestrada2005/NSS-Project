@@ -15,7 +15,8 @@ import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/p
 import { fitsPhotoMood, withoutPeople, NO_PEOPLE_TEXT, NO_STOCK_PEOPLE_DIRECTIONS } from '../utils/objectPlan.js';
 import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
 import { HERO_FORMS, allowedHeroForms, chooseHeroForms, resolveHeroForm, heroFormLine, type HeroPhoto } from '../utils/heroForms.js';
-import { questionsSystem, questionsUser, parseQuestions, answersLines, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
+import { questionsSystem, questionsUser, parseQuestions, answersLines, MATERIAL_CHARS, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
+import { sheetSystem, sheetUser, parseSheet, enforceSheet, sheetMarkdown, type ClientSheet, type SheetReport } from '../utils/sheetRefiner.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
 import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
 
@@ -1118,6 +1119,46 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
     } catch (e) {
       console.warn('[Preguntas] no se pudieron preparar: se sigue sin preguntas', e);
       return [];
+    }
+  }
+
+  /**
+   * 6D-P/P2b: la ficha del proyecto (refinador de prompt). Una llamada (Sonnet) con el texto, las respuestas y el material completo;
+   * el código revisa lo que escribió (enforceSheet). Falla en silencio (null): la generación sigue con la descripción. Todavía NO la llama
+   * el flujo: la pantalla «Tu Prompt» y la aprobación son P3.
+   */
+  static async refineSheet(prompt: string, hints?: DesignHints): Promise<{ sheet: ClientSheet; markdown: string; report: SheetReport } | null> {
+    const input = { prompt, answers: hints?.ownerAnswers, material: hints?.materialNote?.trim().slice(0, MATERIAL_CHARS) };
+    try {
+      const call = await callWithRetry({
+        label: '[DesignBriefService] ficha',
+        breaker: new CircuitBreaker(healthProbes(async () => (await SupabaseService.getInstance().getAuthHeader()).Authorization)),
+        timeoutMs: 120_000,
+        doCall: (attemptSignal) => platformService.callForgeChat({
+          model: 'claude-sonnet-4-6',
+          max_tokens: 8000,
+          system: sheetSystem(),
+          messages: [{ role: 'user', content: sheetUser(input) }],
+        }, attemptSignal, takeChaosHeader()),
+      });
+      if ('finalError' in call) {
+        console.warn(`[Ficha] la IA no respondió (${call.finalError}): se sigue con la descripción`);
+        return null;
+      }
+      const usage = (call.data as { usage?: { input_tokens?: number; output_tokens?: number } })?.usage;
+      const raw = (call.data as { content?: { text?: string }[] })?.content?.[0]?.text ?? '';
+      const parsed = parseSheet(raw);
+      if (!parsed) {
+        console.warn(`[Ficha] ilegible (entrada ${usage?.input_tokens ?? '?'} / salida ${usage?.output_tokens ?? '?'} tokens): se sigue con la descripción`);
+        return null;
+      }
+      const { sheet, report } = enforceSheet(parsed, input);
+      console.log(`[Ficha] tokens entrada ${usage?.input_tokens ?? '?'} · salida ${usage?.output_tokens ?? '?'} · propuestas ${report.proposed} · quitadas ${report.removed.length} · restituidas ${report.restored} · pendientes añadidos ${report.pendingAdded}`);
+      for (const r of report.removed) console.log(`[Ficha] regla ${r.rule}: se quita «${r.line.slice(0, 80)}» (${r.why})`);
+      return { sheet, markdown: sheetMarkdown(sheet), report };
+    } catch (e) {
+      console.warn('[Ficha] no se pudo armar: se sigue con la descripción', e);
+      return null;
     }
   }
 

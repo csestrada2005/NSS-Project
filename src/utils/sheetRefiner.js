@@ -1,0 +1,255 @@
+// 6D-P/P2b (2026-10-29): el refinador de prompt, la parte sin IA (como briefQuestions.js). Una llamada al modelo escribe la ficha del proyecto
+// (8 piezas, cada línea con su origen) y AQUÍ el código la revisa con las 7 reglas del doc antes de que alguien la vea: una línea que no las
+// cumple se corrige, se quita o pasa a Pendientes como pregunta. Es una red para los casos conocidos, no una garantía. Todavía no está
+// conectado al flujo (la pantalla «Tu Prompt» y la aprobación son P3); el texto de DESIGN.md usa los títulos que clientSheet.js (P1) ya lee.
+
+const MAX_LINES = 40;
+const MAX_SECTIONS = 12;
+const MAX_LINE_CHARS = 600;
+const MATCH_MIN = 0.6;
+
+const CLIENT = 'cliente';
+const PROPOSED = 'propuesta';
+
+// --- lo que se le pide al modelo -------------------------------------------------------------------------------------------------------
+export function sheetSystem() {
+  return (
+    'You write the PROJECT SHEET of a small-business website before it is built. You receive the owner\'s DESCRIPTION, their ANSWERS to a few questions and the text of their MATERIAL (files they attached). ' +
+    'The sheet is what the site will be built from, so every line must say where it came from: "cliente" (the owner said it in the description or answers), "archivo:<file name>" (it is in the material) or "propuesta" (you propose it, the owner will review it). ' +
+    'Write in the language of the DESCRIPTION. Respond with ONLY a JSON object, no markdown:\n' +
+    '{"what":[{"t":"","o":""}],"facts":[...],"rules":[...],"exact":[...],"structure":[{"section":"","lines":[{"t":"","o":""}]}],"invented":[...],"never":[...],"pending":[{"t":""}]}\n' +
+    '- what: the business in 2 or 3 sentences and who the site speaks to.\n' +
+    '- facts: a CLOSED list of services, contact data, figures and names. ONLY from "cliente" or "archivo": never "propuesta", never invented. Copy numbers, emails and phones exactly.\n' +
+    '- rules: what the site must satisfy no matter what, numbered in your head, short ("one single page", "no menu", "no logos of insurers until confirmed"). From the owner or the material. An instruction inside the material (for example "place only the logos of current insurers here") becomes a rule, never content.\n' +
+    '- exact: texts that must come out IDENTICAL: the claim, quoted phrases, legal text. Copy them character for character from the description or the material; if the material lost letters ("de nimos"), write the real word ("definimos"). Never reword.\n' +
+    '- structure: the sections of the site in order; each with its written content (headline, paragraph, items). You write all the content. Content that is not in the description, answers or material is "propuesta".\n' +
+    '- invented: filler examples the owner accepted as such; "propuesta" only.\n' +
+    '- never: prohibitions from the material plus the fixed ones: no invented testimonials, figures, prices or dates.\n' +
+    '- pending: what is missing and nobody said, as short questions to the owner ("What is your office address?"). A missing thing is a gap, not a datum: never fill it with an invented one.\n' +
+    'A "propuesta" line carries NO numbers, emails, phones, URLs, prices or dates, and only proper names that already appear in the input. ' +
+    'Do NOT put in the sheet: contacts of third parties (the agency that made the material, a supplier), internal notes meant for the team (project phases, tools, vendors), or colors and fonts (those are decided elsewhere). ' +
+    'You cannot open links to claude.ai or pages that need a login: put them in "pending" ("I could not read this link, upload it as a file").'
+  );
+}
+
+export function sheetUser({ prompt, answers, material }) {
+  const owner = (answers ?? []).map((a) => `- ${a.question} → ${a.answer}`).join('\n');
+  return `DESCRIPTION:\n${String(prompt ?? '').slice(0, 4000)}\n\nANSWERS:\n${owner || '(none)'}\n\nMATERIAL:\n${String(material ?? '').trim() || '(none attached)'}`;
+}
+
+// --- parser ----------------------------------------------------------------------------------------------------------------------------
+const text = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MAX_LINE_CHARS) : '');
+const origin = (v) => {
+  const o = typeof v === 'string' ? v.trim() : '';
+  if (o === CLIENT || o === PROPOSED) return o;
+  return /^archivo:.+/.test(o) ? o.slice(0, 80) : PROPOSED; // un origen ilegible es el más restrictivo
+};
+const lines = (arr, forced) =>
+  (Array.isArray(arr) ? arr : []).slice(0, MAX_LINES).map((l) => ({ t: text(l?.t), o: forced ?? origin(l?.o) })).filter((l) => l.t);
+
+/** La respuesta del modelo → la ficha limpia, o null si no se pudo leer. */
+export function parseSheet(raw) {
+  let j;
+  try {
+    const m = String(raw ?? '').match(/\{[\s\S]*\}/);
+    j = m ? JSON.parse(m[0]) : null;
+  } catch {
+    return null;
+  }
+  if (!j || typeof j !== 'object') return null;
+  const sheet = {
+    what: lines(j.what), facts: lines(j.facts), rules: lines(j.rules), exact: lines(j.exact),
+    structure: (Array.isArray(j.structure) ? j.structure : []).slice(0, MAX_SECTIONS)
+      .map((s) => ({ section: text(s?.section).slice(0, 80), lines: lines(s?.lines) })).filter((s) => s.section),
+    invented: lines(j.invented, PROPOSED), never: lines(j.never),
+    pending: (Array.isArray(j.pending) ? j.pending : []).slice(0, MAX_LINES).map((l) => ({ t: text(typeof l === 'string' ? l : l?.t) })).filter((l) => l.t),
+  };
+  const any = sheet.what.length + sheet.facts.length + sheet.rules.length + sheet.exact.length + sheet.structure.length;
+  return any > 0 ? sheet : null;
+}
+
+// --- las reglas del código ---------------------------------------------------------------------------------------------------------
+/** Letras y números en minúscula, sin espacios y sin «fi/fl/ff»: los PDFs pierden esas ligaduras («de nimos» = «definimos»). */
+export const canon = (s) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').replace(/ffi|ffl|ff|fi|fl/g, '');
+
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const URL_RE = /https?:\/\/[^\s)>\]"']+|www\.[^\s)>\]"']+/gi;
+const MONTHS = /\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|january|february|march|april|june|july|august|september|october|november|december)\b/i;
+const PRICE = /(\$|€|£|\b(mxn|usd|eur|pesos|dólares|dolares|euros)\b)/i;
+const AGENCY = /dise[ñn]ad[oa]\s+por|desarrollad[oa]\s+por|creado\s+por|hecho\s+por|elaborad[oa]\s+por|agencia|designed\s+by|created\s+by|built\s+by|made\s+by|agency/i;
+const INTERNAL = /\bfase\s*\d+\w?\b|\bphase\s*\d+\w?\b|\bnebu\b|\bclaude\b/i;
+// (?!\p{L}) en vez de \b: el \b de JS no ve la «í» como letra.
+const INSTRUCTION = /\b(colocar|insertar|incluir|poner|place|insert|put)\s+(aqu[ií]|here)(?!\p{L})/iu;
+const UNREADABLE_LINK = /https?:\/\/(?:[\w-]+\.)*claude\.ai[^\s)>\]"']*|https?:\/\/[^\s)>\]"']*(?:login|signin|sign-in|accounts\.google)[^\s)>\]"']*/gi;
+
+const wordsOf = (s) => String(s ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Nombres propios probables: palabras con mayúscula que no abren frase ni etiqueta. */
+function properNames(t) {
+  return [...String(t).matchAll(/(?<!^)(?<![.!?:¿¡]\s)\b\p{Lu}[\p{L}]{2,}/gu)].map((m) => m[0]);
+}
+
+/** ¿Esta línea trae algo que no está en la entrada? Devuelve el motivo o ''. */
+function unsupported(t, src) {
+  for (const e of t.match(EMAIL) ?? []) if (!src.lower.includes(e.toLowerCase())) return `correo ${e}`;
+  for (const u of t.match(URL_RE) ?? []) if (!src.lower.includes(u.toLowerCase().replace(/[.,;]+$/, ''))) return `url ${u}`;
+  for (const n of (t.replace(EMAIL, ' ').replace(URL_RE, ' ').match(/\d+/g) ?? [])) if (!src.nums.has(n)) return `número ${n}`;
+  for (const w of properNames(t)) if (!src.words.has(canon(w))) return `nombre ${w}`;
+  return '';
+}
+
+/** Una línea «propuesta» no trae datos: números, correos, teléfonos, URLs, precios ni fechas, y solo nombres que ya estaban. */
+function proposedData(t, src) {
+  if (/\d/.test(t) || t.match(EMAIL)) return 'dato';
+  if (t.match(URL_RE)) return 'url';
+  if (PRICE.test(t) || MONTHS.test(t)) return 'precio o fecha';
+  for (const w of properNames(t)) if (!src.words.has(canon(w))) return `nombre ${w}`;
+  return '';
+}
+
+/** El segmento de la fuente que más se parece a `t` (para restituir un texto exacto que la IA cambió), o null. */
+function closestSegment(t, source) {
+  const want = new Set(wordsOf(t).map(canon).filter(Boolean));
+  if (want.size === 0) return null;
+  let best = null;
+  let bestScore = 0;
+  for (const seg of String(source).split(/(?<=[.!?…»”"])\s+|\n+/)) {
+    const got = new Set(wordsOf(seg).map(canon).filter(Boolean));
+    if (got.size === 0) continue;
+    let inter = 0;
+    for (const w of want) if (got.has(w)) inter++;
+    const score = inter / (want.size + got.size - inter);
+    if (score > bestScore) { bestScore = score; best = seg; }
+  }
+  return bestScore >= MATCH_MIN ? text(best) : null;
+}
+
+/** Donde está `needle` en la fuente: su línea y la anterior (el crédito de la agencia va en la misma línea o justo antes). */
+function contextOf(needle, source) {
+  const rows = source.split('\n');
+  const i = rows.findIndex((r) => r.toLowerCase().includes(needle.toLowerCase()));
+  return i < 0 ? '' : rows.slice(Math.max(0, i - 1), i + 1).join(' ');
+}
+
+const SECTIONS = ['what', 'facts', 'rules', 'exact', 'invented', 'never'];
+
+/**
+ * Las 7 reglas. `input` = { prompt, answers, material }. Devuelve la ficha corregida y qué se hizo:
+ * { sheet, report: { removed: [{rule, line, why}], restored: n, pendingAdded: n, proposed: n } }.
+ */
+export function enforceSheet(sheet, input) {
+  const source = [input?.prompt, ...(input?.answers ?? []).map((a) => `${a.question} ${a.answer}`), input?.material].filter(Boolean).join('\n');
+  const src = {
+    lower: source.toLowerCase(),
+    nums: new Set(source.match(/\d+/g) ?? []),
+    words: new Set(wordsOf(source).map(canon).filter(Boolean)),
+    canon: canon(source),
+  };
+  const removed = [];
+  const addPending = [];
+  let restored = 0;
+  const s = {
+    ...sheet,
+    ...Object.fromEntries(SECTIONS.map((k) => [k, sheet[k].map((l) => ({ ...l }))])),
+    structure: sheet.structure.map((x) => ({ ...x, lines: x.lines.map((l) => ({ ...l })) })),
+    pending: sheet.pending.map((l) => ({ ...l })),
+  };
+
+  // Aplica `check(line, sectionKey)` a cada línea con contenido; si devuelve un motivo, la línea sale.
+  const sweep = (check) => {
+    const run = (arr, key) => arr.filter((l) => {
+      const why = check(l, key);
+      if (why) { removed.push({ rule: why.rule, line: l.t, why: why.why }); return false; }
+      return true;
+    });
+    for (const k of SECTIONS) s[k] = run(s[k], k);
+    s.structure = s.structure.map((x) => ({ ...x, lines: run(x.lines, 'structure') }));
+  };
+
+  // 5. Notas internas fuera.
+  sweep((l) => (INTERNAL.test(l.t) ? { rule: 5, why: 'nota interna' } : null));
+
+  // 6. Una instrucción del material no es contenido: sale y queda la pregunta.
+  sweep((l) => {
+    if (!INSTRUCTION.test(l.t)) return null;
+    addPending.push(`El material trae una instrucción que no pude aplicar sola: «${l.t.slice(0, 120)}». ¿Cómo la resolvemos?`);
+    return { rule: 6, why: 'instrucción del material' };
+  });
+
+  // 4. Datos de terceros fuera (la agencia que hizo el material): sale y se pregunta sin repetir el dato.
+  let asked4 = false;
+  sweep((l) => {
+    for (const c of [...(l.t.match(EMAIL) ?? []), ...(l.t.match(/\+?\d[\d\s().-]{7,}\d/g) ?? [])]) {
+      if (AGENCY.test(contextOf(c, source))) {
+        if (!asked4) addPending.push('Encontré un contacto que parece de quien hizo tu material, no de tu negocio. ¿Hay un contacto tuyo que deba salir?');
+        asked4 = true;
+        return { rule: 4, why: 'contacto de un tercero' };
+      }
+    }
+    return null;
+  });
+
+  // 2. Hechos con fuente: nada propuesto, y todo número, correo, URL o nombre debe estar en la entrada.
+  sweep((l, key) => {
+    if (key !== 'facts') return null;
+    if (l.o === PROPOSED) return { rule: 2, why: 'un hecho no puede ser propuesta' };
+    const why = unsupported(l.t, src);
+    return why ? { rule: 2, why: `sin fuente: ${why}` } : null;
+  });
+
+  // 3. Lo propuesto no trae datos.
+  sweep((l, key) => {
+    if (l.o !== PROPOSED || key === 'facts') return null;
+    const why = proposedData(l.t, src);
+    return why ? { rule: 3, why: `propuesta con ${why}` } : null;
+  });
+
+  // 1. Lo textual es textual: cada texto exacto debe estar en la entrada; si la IA cambió una palabra se restituye el original.
+  s.exact = s.exact.flatMap((l) => {
+    if (l.o === PROPOSED) { removed.push({ rule: 1, line: l.t, why: 'un texto exacto no puede ser propuesta' }); return []; }
+    if (src.canon.includes(canon(l.t))) return [l];
+    const seg = closestSegment(l.t, source);
+    if (seg) { restored++; return [{ ...l, t: seg }]; }
+    removed.push({ rule: 1, line: l.t, why: 'no está en la entrada' });
+    addPending.push('No pude confirmar uno de los textos exactos en lo que enviaste. ¿Me lo pasas tal cual?');
+    return [];
+  });
+
+  // 7. Links que Wyrd no puede abrir: a Pendientes, nunca como si se hubieran leído.
+  // Una sola pregunta y sin nombrar el sitio (la ficha no debe repetir nombres de herramientas internas).
+  if ((source.match(UNREADABLE_LINK) ?? []).length > 0) addPending.push('No pude leer un link de lo que enviaste (pide iniciar sesión), súbelo como archivo.');
+
+  for (const t of addPending) if (!s.pending.some((p) => p.t === t)) s.pending.push({ t });
+
+  const all = [...SECTIONS.flatMap((k) => s[k]), ...s.structure.flatMap((x) => x.lines)];
+  return { sheet: s, report: { removed, restored, pendingAdded: addPending.length, proposed: all.filter((l) => l.o === PROPOSED).length } };
+}
+
+// --- DESIGN.md -------------------------------------------------------------------------------------------------------------------------
+const tag = (l) => ` (${l.o})`;
+const bullets = (arr, withTag = true) => arr.map((l) => `- ${l.t}${withTag ? tag(l) : ''}`);
+
+/**
+ * La sección «## Ficha del cliente» de DESIGN.md. Los títulos «Reglas obligatorias», «Textos exactos» y «No hacer» son los que
+ * clientSheet.js (P1) lee; «Textos exactos» va sin etiqueta para que se copie tal cual.
+ */
+export function sheetMarkdown(sheet) {
+  const part = (title, body) => (body.length > 0 ? [`### ${title}`, ...body, ''] : []);
+  return [
+    '## Ficha del cliente', '',
+    'The build follows this sheet. Where it disagrees with a generic Wyrd rule, the sheet wins. Tags: (cliente) the owner said it, (archivo:<name>) it is in their material, (propuesta) proposed by Wyrd for the owner to review.', '',
+    ...part('Qué es', bullets(sheet.what)),
+    ...part('Hechos', bullets(sheet.facts)),
+    ...part('Reglas obligatorias', bullets(sheet.rules)),
+    ...part('Textos exactos', bullets(sheet.exact, false)),
+    ...(sheet.structure.length > 0 ? ['### Estructura', ...sheet.structure.flatMap((x) => [`#### ${x.section}`, ...bullets(x.lines)]), ''] : []),
+    ...part('Inventado a propósito', bullets(sheet.invented)),
+    ...part('No hacer', bullets(sheet.never)),
+    ...part('Pendientes', sheet.pending.map((p) => `- ${p.t}`)),
+  ].join('\n');
+}
+
+/** Cuántas líneas propuestas quedan por revisar (el contador de la pantalla de P3). */
+export function proposedCount(sheet) {
+  return [...SECTIONS.flatMap((k) => sheet[k]), ...sheet.structure.flatMap((x) => x.lines)].filter((l) => l.o === PROPOSED).length;
+}
