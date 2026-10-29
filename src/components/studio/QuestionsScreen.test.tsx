@@ -35,4 +35,27 @@ describe('Preguntas antes de los estilos', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledWith(['Sí, en línea', 'Alumnos']);
   });
+
+  it('P2a: una pregunta de dato trae su porqué, campo libre y «No tengo / no mostrar»; la clave va marcada', () => {
+    setForgeLang('es');
+    const onDone = vi.fn();
+    const data = [
+      { id: 'q1', q: '¿Es pre-lanzamiento o campaña en vivo?', options: ['Pre-lanzamiento', 'En vivo', 'Ambas'], why: 'Esto define tu botón principal.', key: true as const },
+      { id: 'q2', q: '¿Cuál es tu precio?', options: [], kind: 'data' as const, why: 'Define si el sitio muestra precios.' },
+      { id: 'q3', q: '¿Fecha de lanzamiento?', options: [], kind: 'data' as const },
+    ];
+    render(<QuestionsScreen questions={data} onDone={onDone} />);
+    expect(screen.getByText('La que más cambia tu sitio')).toBeTruthy();
+    expect(screen.getByText('Esto define tu botón principal.')).toBeTruthy();
+    expect(screen.getAllByText('Recomendada')).toHaveLength(1); // las de dato no traen opciones inventadas
+    const go = () => screen.getByRole('button', { name: /Continuar/ }) as HTMLButtonElement;
+    fireEvent.click(screen.getByLabelText(/Pre-lanzamiento/));
+    expect(go().disabled).toBe(true);
+    fireEvent.change(screen.getAllByPlaceholderText('Escríbelo aquí')[0], { target: { value: '$450' } });
+    expect(go().disabled).toBe(true);
+    fireEvent.click(screen.getAllByLabelText('No tengo / no mostrar')[1]);
+    expect(go().disabled).toBe(false);
+    fireEvent.click(go());
+    expect(onDone).toHaveBeenCalledWith(['Pre-lanzamiento', '$450', '__no_data__']);
+  });
 });

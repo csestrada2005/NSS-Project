@@ -24,7 +24,7 @@ export function normalizePlanPath(value: unknown): string;
  * Required paths no step claims via file_path, in canonical order.
  * Fail-closed: an unreadable plan or step claims nothing.
  */
-export function missingRequiredPaths(plan: unknown): string[];
+export function missingRequiredPaths(plan: unknown, skip?: readonly string[]): string[];
 
 /**
  * The plan plus a deterministic 'modify' step for each still-missing required

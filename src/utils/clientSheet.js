@@ -1,0 +1,54 @@
+// 6D-P/P1 (2026-10-29): «la ficha manda». La ficha del cliente vive en DESIGN.md como «## Ficha del cliente» (la arma P2). Aquí, sin IA:
+// se lee qué dice de menú y pie (para que las reglas fijas del primer build cedan) y cuáles son los textos exactos (que no se reescriben).
+// Sin ficha, todo devuelve «nada» y el comportamiento es el de siempre.
+
+const SHEET_RE = /^## Ficha del cliente[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m;
+// (?!\p{L}) en vez de \b al final: \b de JS no ve la «ú» como letra y «sin menú.» no cerraba.
+const NO_MENU = /\b(sin\s+(men[uú]|navegaci[oó]n)|no\s+(men[uú]|nav(igation|bar)?)|without\s+(a\s+)?(menu|nav\w*))(?!\p{L})/iu;
+const NO_FOOTER = /\b(sin\s+(pie|footer)|no\s+footer|without\s+(a\s+)?footer)(?!\p{L})/iu;
+
+/** El texto de la ficha (sin el título), o '' si el DESIGN.md no trae ficha. */
+export function clientSheetText(designMd) {
+  const m = SHEET_RE.exec(String(designMd ?? ''));
+  return m ? m[1].trim() : '';
+}
+
+/** Cuerpo de una subsección «### <título>» de la ficha. */
+function subsection(sheet, title) {
+  const m = new RegExp(`^### ${title}[ \\t]*\\r?\\n([\\s\\S]*?)(?=^### |(?![\\s\\S]))`, 'mi').exec(sheet);
+  return m ? m[1] : '';
+}
+
+/**
+ * Qué decide la ficha sobre el chrome del primer build. Solo cuentan «Reglas obligatorias» y «No hacer»:
+ * una mención suelta en otra parte (un texto del sitio que diga «sin menú») no cambia nada.
+ * @returns {{ present: boolean, noHeader: boolean, noFooter: boolean }}
+ */
+export function sheetChrome(designMd) {
+  const sheet = clientSheetText(designMd);
+  if (!sheet) return { present: false, noHeader: false, noFooter: false };
+  const rules = `${subsection(sheet, 'Reglas obligatorias')}\n${subsection(sheet, 'No hacer')}`;
+  return { present: true, noHeader: NO_MENU.test(rules), noFooter: NO_FOOTER.test(rules) };
+}
+
+/** Los «Textos exactos» de la ficha, uno por línea de lista. */
+export function exactTexts(designMd) {
+  return subsection(clientSheetText(designMd), 'Textos exactos')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').trim())
+    .filter(Boolean);
+}
+
+/** Paths del primer build que la ficha dispensa (para el guard del plan). */
+export function chromePathsSkipped(designMd) {
+  const c = sheetChrome(designMd);
+  return [c.noHeader && 'src/components/layout/Header.tsx', c.noFooter && 'src/components/layout/Footer.tsx'].filter(Boolean);
+}
+
+/** Bloque para el contexto de diseño: lo que no se reescribe ('' sin ficha o sin textos exactos). */
+export function exactTextsNote(designMd) {
+  const texts = exactTexts(designMd);
+  if (texts.length === 0) return '';
+  return ['EXACT TEXTS — approved by the client in the project sheet. Copy each one character for character where it belongs; never reword, shorten, translate or "improve" them:',
+    ...texts.map((t) => `- ${t}`)].join('\n');
+}

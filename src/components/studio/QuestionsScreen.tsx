@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { WyrdOwl } from '../brand/WyrdOwlLazy';
-import { allAnswered, type BriefQuestion } from '@/utils/briefQuestions.js';
+import { allAnswered, NO_DATA, type BriefQuestion } from '@/utils/briefQuestions.js';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
 /**
@@ -13,9 +13,10 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 export function QuestionsScreen({ questions, onDone }: { questions: BriefQuestion[]; onDone: (answers: string[]) => void }) {
   const { t } = useForgeLang();
   const OTHER = 3;
+  const NONE = 4; // solo preguntas de dato: «No tengo / no mostrar»
   const [picks, setPicks] = useState<{ pick: number | null; text: string }[]>(() => questions.map(() => ({ pick: null, text: '' })));
   const [sent, setSent] = useState(false);
-  const answers = questions.map((q, i) => (picks[i]?.pick === OTHER ? picks[i].text : picks[i]?.pick != null ? q.options[picks[i].pick!] : ''));
+  const answers = questions.map((q, i) => (picks[i]?.pick === NONE ? NO_DATA : picks[i]?.pick === OTHER ? picks[i].text : picks[i]?.pick != null ? q.options[picks[i].pick!] : ''));
   const answered = allAnswered(questions, answers);
   const done = answers.filter((a) => a.trim()).length;
   const setPick = (i: number, next: Partial<{ pick: number | null; text: string }>) =>
@@ -41,32 +42,56 @@ export function QuestionsScreen({ questions, onDone }: { questions: BriefQuestio
               <legend className="sr-only">{q.q}</legend>
               <p className="flex items-start gap-3 text-base font-medium text-foreground">
                 <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{i + 1}</span>
-                {q.q}
+                <span className="min-w-0">
+                  {q.key && <span className="mb-1 block text-[10px] font-medium uppercase tracking-wide text-primary">{t('direction.q.key')}</span>}
+                  {q.q}
+                </span>
               </p>
-              {[...q.options, null].map((opt, k) => (
-                <label
-                  key={k}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-4 py-3 text-sm text-foreground cursor-pointer transition-colors hover:border-primary/60 has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary"
-                >
-                  <input type="radio" name={q.id} checked={picks[i]?.pick === k} onChange={() => setPick(i, { pick: k })} className="sr-only" />
-                  <span>{opt ?? t('direction.q.other')}</span>
-                  {k === 0 && (
-                    <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide rounded-full bg-primary/15 text-primary px-2 py-0.5">
-                      {t('direction.recommended')}
-                    </span>
-                  )}
-                </label>
-              ))}
-              {picks[i]?.pick === OTHER && (
-                <input
-                  type="text"
-                  autoFocus
-                  value={picks[i].text}
-                  maxLength={300}
-                  onChange={(e) => setPick(i, { text: e.target.value })}
-                  placeholder={t('direction.q.otherPlaceholder')}
-                  className="rounded-lg border border-border bg-background px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                />
+              {q.why && <p className="text-xs text-muted-foreground -mt-1 ml-9">{q.why}</p>}
+              {q.kind === 'data' ? (
+                <div className="flex flex-col gap-2.5">
+                  <input
+                    type="text"
+                    value={picks[i]?.pick === OTHER ? picks[i].text : ''}
+                    maxLength={300}
+                    aria-label={q.q}
+                    onChange={(e) => setPick(i, { pick: e.target.value.trim() ? OTHER : null, text: e.target.value })}
+                    placeholder={t('direction.q.dataPlaceholder')}
+                    className="rounded-lg border border-border bg-background px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-4 py-3 text-sm text-foreground cursor-pointer transition-colors hover:border-primary/60 has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary">
+                    <input type="radio" name={q.id} checked={picks[i]?.pick === NONE} onChange={() => setPick(i, { pick: NONE, text: '' })} className="sr-only" />
+                    <span>{t('direction.q.noData')}</span>
+                  </label>
+                </div>
+              ) : (
+                <>
+                {[...q.options, null].map((opt, k) => (
+                  <label
+                    key={k}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-4 py-3 text-sm text-foreground cursor-pointer transition-colors hover:border-primary/60 has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary"
+                  >
+                    <input type="radio" name={q.id} checked={picks[i]?.pick === k} onChange={() => setPick(i, { pick: k })} className="sr-only" />
+                    <span>{opt ?? t('direction.q.other')}</span>
+                    {k === 0 && (
+                      <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide rounded-full bg-primary/15 text-primary px-2 py-0.5">
+                        {t('direction.recommended')}
+                      </span>
+                    )}
+                  </label>
+                ))}
+                {picks[i]?.pick === OTHER && (
+                  <input
+                    type="text"
+                    autoFocus
+                    value={picks[i].text}
+                    maxLength={300}
+                    onChange={(e) => setPick(i, { text: e.target.value })}
+                    placeholder={t('direction.q.otherPlaceholder')}
+                    className="rounded-lg border border-border bg-background px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                )}
+                </>
               )}
             </fieldset>
           ))}

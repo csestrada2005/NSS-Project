@@ -50,6 +50,7 @@ import { DesignContextService } from './DesignContextService';
 import { IntentClassifier, type Intent } from './IntentClassifier';
 import type { ProjectMemory } from './ProjectMemoryService';
 import { Architect, type BuildStep } from './Architect';
+import { chromePathsSkipped, exactTextsNote } from '../utils/clientSheet.js';
 import { Implementer, type ProgressCallback } from './Implementer';
 import { Verifier, type RetryCallback } from './Verifier';
 import { CreditService } from './CreditService';
@@ -2981,7 +2982,8 @@ export class AIOrchestrator {
     );
     // Direcciones de arte (2026-10-14): reglas de la versión fijada en DESIGN.md.
     const directionNote = buildDirectionNote(files);
-    let designContext = [baseDesignContext, directionNote, kitNote].filter(Boolean).join('\n\n');
+    // 6D-P/P1: textos exactos de la ficha del cliente (si la hay); menos menú y pie lo decide sheetSkip.
+    let designContext = [baseDesignContext, directionNote, kitNote, exactTextsNote(files.get('DESIGN.md'))].filter(Boolean).join('\n\n');
 
     const blueprint = generateBlueprintFromFiles(files);
     // El blueprint es una lista de PATHS: dice qué archivos hay, no quién usa a
@@ -2996,6 +2998,7 @@ export class AIOrchestrator {
     // navbar, "App Name" is gone and this flag is false for every later edit.
     const headerContent = files.get('src/components/layout/Header.tsx') ?? '';
     const isInitialBuild = headerContent.includes('App Name');
+    const sheetSkip = chromePathsSkipped(files.get('DESIGN.md'));
     // Fase 2a (2026-10-01): con una migración pendiente, el Architect la
     // modifica en vez de crear otra (una sola migración con todo).
     // Fase 2b: en pedidos de base de datos o de servidor, además, "qué objeto
@@ -3112,7 +3115,7 @@ export class AIOrchestrator {
     // ------------------------------------------------------------------
     let planRepairedMark = '';
     if (isInitialBuild) {
-      const missing = missingRequiredPaths(steps);
+      const missing = missingRequiredPaths(steps, sheetSkip);
       if (missing.length > 0) {
         console.warn('[AIOrchestrator] plan_guard missing=' + missing.join(','));
         const repaired = await Architect.plan(
@@ -3141,7 +3144,7 @@ export class AIOrchestrator {
           ({ steps, truncated, deletionTargets } = repaired);
           plannedObjects = repaired.objects ?? plannedObjects;
         }
-        const stillMissing = missingRequiredPaths(steps);
+        const stillMissing = missingRequiredPaths(steps, sheetSkip);
         if (stillMissing.length > 0) {
           steps = injectMissingSteps(steps, stillMissing);
           planRepairedMark = planRepairedTelemetry(stillMissing);
@@ -3169,7 +3172,7 @@ export class AIOrchestrator {
       if (signal?.aborted) {
         return await this.finalizeCancelled({ input, intent, writtenPaths: [], projectId, creditUserId, startTime });
       }
-      if (replan.steps.length > 0 && missingRequiredPaths(replan.steps).length === 0) {
+      if (replan.steps.length > 0 && missingRequiredPaths(replan.steps, sheetSkip).length === 0) {
         ({ steps, truncated, deletionTargets } = replan);
         plannedObjects = replan.objects ?? plannedObjects;
       }
@@ -3192,7 +3195,7 @@ export class AIOrchestrator {
           return await this.finalizeCancelled({ input, intent, writtenPaths: [], projectId, creditUserId, startTime });
         }
         // Solo se adopta si el plan sigue completo y mejora el ritmo; un reintento peor o vacío no destruye el plan que sí teníamos.
-        if (replan.steps.length > 0 && missingRequiredPaths(replan.steps).length === 0 && rhythmRuns(replan.steps).length < runs.length) {
+        if (replan.steps.length > 0 && missingRequiredPaths(replan.steps, sheetSkip).length === 0 && rhythmRuns(replan.steps).length < runs.length) {
           ({ steps, truncated, deletionTargets } = replan);
           plannedObjects = replan.objects ?? plannedObjects;
         }
@@ -3214,7 +3217,7 @@ export class AIOrchestrator {
       if (signal?.aborted) {
         return await this.finalizeCancelled({ input, intent, writtenPaths: [], projectId, creditUserId, startTime });
       }
-      if (replan.steps.length > 0 && (!isInitialBuild || missingRequiredPaths(replan.steps).length === 0)) {
+      if (replan.steps.length > 0 && (!isInitialBuild || missingRequiredPaths(replan.steps, sheetSkip).length === 0)) {
         ({ steps, truncated, deletionTargets } = replan);
         plannedObjects = replan.objects ?? plannedObjects;
       }

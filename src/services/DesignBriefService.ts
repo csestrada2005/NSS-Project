@@ -1107,7 +1107,7 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
     try {
       const response = await platformService.callForgeChat({
         model: 'claude-haiku-4-5-20251001',
-        max_tokens: 1200,
+        max_tokens: 1800,
         system: questionsSystem(),
         messages: [{ role: 'user', content: questionsUser(prompt, hints?.materialNote) }],
       });

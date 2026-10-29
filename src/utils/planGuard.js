@@ -137,7 +137,7 @@ export function normalizePlanPath(value) {
  * @param {unknown} plan Steps del Architect, ya post-trim.
  * @returns {string[]} Faltantes en el orden canónico de INITIAL_BUILD_REQUIRED_PATHS.
  */
-export function missingRequiredPaths(plan) {
+export function missingRequiredPaths(plan, skip = []) {
   const claimed = new Set();
   if (Array.isArray(plan)) {
     for (const step of plan) {
@@ -146,7 +146,7 @@ export function missingRequiredPaths(plan) {
       if (path.length > 0) claimed.add(path);
     }
   }
-  return INITIAL_BUILD_REQUIRED_PATHS.filter((path) => !claimed.has(path));
+  return INITIAL_BUILD_REQUIRED_PATHS.filter((path) => !claimed.has(path) && !skip.includes(path));
 }
 
 /**

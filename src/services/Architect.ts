@@ -12,6 +12,7 @@ import type { Intent } from './IntentClassifier';
 import { salvageSteps } from '../utils/planSalvage.js';
 import { dropConfigSteps } from '../utils/configStepGuard.js';
 import { declaredSectionForm, isSectionPath } from '../utils/sectionForms.js';
+import { sheetChrome } from '../utils/clientSheet.js';
 import { isValidRoute } from '../utils/appAssembler.js';
 import { getForgeLang } from '../i18n/forge/lang';
 
@@ -182,15 +183,28 @@ WYRD-ASSEMBLED ROUTING — MANDATORY (overrides every rule above about editing s
 - Accounts, login and roles are installed by Wyrd (src/modules/accounts/*, /login, /reset-password, the user_roles table and has_role()). NEVER plan steps that create them, and never create files under src/modules/ or src/contexts/AuthContext.tsx. When the site has an admin panel, its pages go in src/pages/admin/<Name>.tsx and the client panel pages in src/pages/cliente/<Name>.tsx — Wyrd mounts them under the right role guard.
 - The client's own list of what they booked or requested through a site form ("Mis reservas" / "My bookings", with cancelling) is built by Wyrd automatically: do NOT plan a page for it in src/pages/cliente/. Plan client pages only for other content (profile, documents, payments, custom dashboards).`
       : '';
+    // 6D-P/P1: si la ficha del cliente dice «sin menú» o «sin pie», esa obligación fija cede. Sin ficha el texto es el de siempre.
+    const sheet = sheetChrome(designContext);
+    const chromeLines = {
+      header: sheet.noHeader
+        ? '- The client sheet says the site has NO menu: do NOT plan a step for src/components/layout/Header.tsx and do not add a navigation bar.'
+        : `- Your plan MUST include a step with action "modify" on src/components/layout/Header.tsx that makes the navbar reflect: (1) the brand name from the design brief, (2) nav links whose anchors/routes point ONLY to sections this same plan creates (respect the navigation contract), and (3) the primary CTA. This step is REQUIRED, not optional.`,
+      footer: sheet.noFooter
+        ? '- The client sheet says the site has NO footer: do NOT plan a step for src/components/layout/Footer.tsx.'
+        : `- Your plan MUST ALSO include a SEPARATE step with action "modify" on src/components/layout/Footer.tsx that reflects: (1) the brand name and tagline (<SiteFact field="name" /> / "tagline"), (2) the SAME anchors/links as this plan's navigation contract (the footer nav must resolve to sections this plan creates, exactly like the header), and (3) the contact data (address, phone, email, business hours, social) with <SiteFact> — NEVER as literals. This step is REQUIRED, not optional.`,
+      always: sheet.noHeader || sheet.noFooter
+        ? '- Layout steps that are required (the ones not excluded above) get their own step with their own file_path and are never consolidated away.'
+        : `- The Header and Footer steps are ALWAYS required in initial builds and must never be consolidated away.`,
+    };
     const initialBuildRule = isInitialBuild
       ? `
 
 INITIAL-BUILD LAYOUT RULE — MANDATORY (this is the first build of a new project):
 - The project was scaffolded from a template whose src/components/layout/Header.tsx and src/components/layout/Footer.tsx still contain placeholder chrome (brand shows "App Name", a single "Home" nav link, footer says "Your Company"). Leaving them untouched ships a generic navbar.
-- Your plan MUST include a step with action "modify" on src/components/layout/Header.tsx that makes the navbar reflect: (1) the brand name from the design brief, (2) nav links whose anchors/routes point ONLY to sections this same plan creates (respect the navigation contract), and (3) the primary CTA. This step is REQUIRED, not optional.
-- Your plan MUST ALSO include a SEPARATE step with action "modify" on src/components/layout/Footer.tsx that reflects: (1) the brand name and tagline (<SiteFact field="name" /> / "tagline"), (2) the SAME anchors/links as this plan's navigation contract (the footer nav must resolve to sections this plan creates, exactly like the header), and (3) the contact data (address, phone, email, business hours, social) with <SiteFact> — NEVER as literals. This step is REQUIRED, not optional.
+${chromeLines.header}
+${chromeLines.footer}
 - Do NOT fold Header or Footer changes into another step's description — layout components get their own steps with their own file_path; a mention inside another step's description does not write the file.
-- The Header and Footer steps are ALWAYS required in initial builds and must never be consolidated away.`
+${chromeLines.always}`
       : '';
     const systemPrompt = `You are a software architect for a React + TypeScript + Tailwind web builder.
 Do not write any code. Return only a JSON array of BuildStep objects.
