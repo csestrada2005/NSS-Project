@@ -28,7 +28,7 @@ export interface DirectionVersion {
   /** Versión 2: orden de preferencia entre las formas de sección (ids de src/utils/sectionForms.js). */
   sectionPrefs?: string[];
   never: string[];
-  assets: { needs: string; planB: string };
+  assets: { needs: string; planB: string; requiresStrongMaterial?: boolean };
   performance?: string;
   mobile?: string;
   signature: string[];

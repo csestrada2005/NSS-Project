@@ -27,6 +27,9 @@ import { hexToHsl } from './brandSheet.js';
 
 export const DIRECTION_IDS = Object.keys(DIRECTIONS);
 
+/** 6D-4c-2d: material fuerte = 2 o más fotos del cliente con papel «product» (los estampados entran con 6D-5). */
+export const hasStrongMaterial = (photos) => (photos ?? []).filter((p) => (p.roles ?? []).includes('product')).length >= 2;
+
 /** 6D-4c-2a: fondo claro u oscuro del color «background» de la ficha de marca (null si no hay). */
 export function brandBackgroundOf(sheet) {
   const hex = sheet?.colors?.find((c) => c.role === 'background')?.hex;
@@ -82,11 +85,12 @@ function cleanAiDirections(aiDirections) {
  *   hints?: any,
  *   energy?: 'calm'|'loud',
  *   background?: 'light'|'dark'|'none',
+ *   strongMaterial?: boolean,   // 2+ fotos de producto del cliente: abre las direcciones que viven de su material
  *   brandBackground?: 'light'|'dark'|null,   // color de fondo de la ficha de marca, si la hay
  * }} input
  * @returns {Array<object>} 5 opciones; las recomendadas primero (1 o 2; 0 sin brief).
  */
-export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, energy, background, brandBackground = null }) {
+export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, energy, background, brandBackground = null, strongMaterial = false }) {
   const base = palette ?? null;
   const provisionalColors = !base && !hints.pinnedPrimaryHsl;
   const primary = colorOf(base, '--brand-primary') ?? hints.pinnedPrimaryHsl ?? '220 12% 22%';
@@ -96,7 +100,11 @@ export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, 
   const wantsDark = background === 'dark' || (background !== 'light' && brandBackground === 'dark');
   const noMaterial = hints.positioning?.hasMaterial === false;
   // Sin material ni plan B, la dirección no se ofrece (hoy todas tienen plan B).
-  const offerable = DIRECTION_IDS.filter((id) => !noMaterial || DIRECTIONS[id].versions[CURRENT_VERSION].assets.planB);
+  // 6D-4c-2d: una dirección que vive del material del cliente (Callejera) solo se ofrece si hay material fuerte.
+  const offerable = DIRECTION_IDS.filter((id) => {
+    const a = DIRECTIONS[id].versions[CURRENT_VERSION].assets;
+    return (!noMaterial || a.planB) && (!a.requiresStrongMaterial || strongMaterial);
+  });
 
   const ai = cleanAiDirections(aiDirections).filter((d) => offerable.includes(d.id));
   const aiById = new Map(ai.map((d, i) => [d.id, { ...d, rank: i }]));

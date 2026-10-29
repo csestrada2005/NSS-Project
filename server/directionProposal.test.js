@@ -158,3 +158,17 @@ test('dos pestañas eligen a la vez: sólo una gana (genera y cobra una vez)', a
   // Sin la columna: se sigue sin protección.
   assert.equal((await claimPending({ read: async () => ({ available: false }), updateIfWaiting: async () => 0 })).status, 'unavailable');
 });
+
+test('Callejera: solo se ofrece con material fuerte (2+ fotos de producto); sin él, nunca, ni aunque la IA la proponga', async () => {
+  const { hasStrongMaterial } = await import('../src/utils/directionProposal.js');
+  const prod = (n) => Array.from({ length: n }, () => ({ roles: ['product'] }));
+  assert.equal(hasStrongMaterial(prod(1)), false);
+  assert.equal(hasStrongMaterial([{ roles: ['hero'] }, { roles: ['gallery'] }, { roles: ['logo'] }]), false);
+  assert.equal(hasStrongMaterial(prod(2)), true);
+  const sin = buildDirectionOptions({ palette: brandPalette, aiDirections: ai('street-maximalist', 'editorial-serif') });
+  assert.equal(sin.some((o) => o.id === 'street-maximalist'), false);
+  assert.equal(sin[0].id, 'editorial-serif');
+  const con = buildDirectionOptions({ palette: brandPalette, aiDirections: ai('street-maximalist', 'editorial-serif'), strongMaterial: true });
+  assert.equal(con[0].id, 'street-maximalist');
+  assert.equal(con.length, 8);
+});

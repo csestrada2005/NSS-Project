@@ -20,6 +20,7 @@ test('cada dirección declara su galería y si admite tarjeta destacada', () => 
     'minimal-swiss': { gallery: 'rows', feature: false },
     'warm-institutional': { gallery: 'rows', feature: false },
     'handmade-tender': { gallery: 'asym', feature: true },
+    'street-maximalist': { gallery: 'hard', feature: false },
   });
 });
 

@@ -7,7 +7,7 @@ import {
   normalizeBrandSheet, applyBrandColors, resolveBrandFonts, fontOverrideLine, brandSheetMarkdown,
   type BrandSheet, type FontOverride,
 } from '../utils/brandSheet.js';
-import { buildDirectionOptions, brandBackgroundOf, type DirectionOption } from '../utils/directionProposal.js';
+import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
@@ -231,6 +231,7 @@ const VALID_DIRECTIONS = new Set([
   'minimal-swiss',
   'warm-institutional',
   'handmade-tender',
+  'street-maximalist',
 ]);
 
 export class DesignBriefService {
@@ -440,7 +441,7 @@ export class DesignBriefService {
       : '';
     const axesLine = '\nAny direction can be light or dark: the background comes from the request, then the brand\'s own background color, and only then from the direction (Editorial in dark is the "cinema luxury" look).' +
       '\nDirections and what they suit (price · tone · visitor · density):\n' +
-      Object.entries(DIRECTIONS).map(([id, d]) => {
+      Object.entries(DIRECTIONS).filter(([, d]) => !d.versions[CURRENT_VERSION].assets.requiresStrongMaterial || hasStrongMaterial(hints?.photos)).map(([id, d]) => {
         const v = d.versions[CURRENT_VERSION];
         return `- ${id}: ${v.axes.price} · ${v.axes.tone} · ${v.axes.visitor} · ${v.axes.density}. Fonts: ${v.fonts.map((p, i) => `${i} = ${p.heading.family} + ${p.body.family}`).join('; ')}`;
       }).join('\n');
@@ -1074,6 +1075,7 @@ export class DesignBriefService {
       energy: brief?.energy,
       background: brief?.background,
       brandBackground: brandBackgroundOf(brief?.brand_sheet),
+      strongMaterial: hasStrongMaterial(hints?.photos),
     });
     const rec = options.filter((o) => o.recommended);
     // 6D-4b: la forma de portada de cada propuesta, de las permitidas por el protagonista y el material.

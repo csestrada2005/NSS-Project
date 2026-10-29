@@ -39,7 +39,7 @@ export const ALLOWED_FAMILIES = new Set([
   'JetBrains Mono',
   // 6D-4c-1: parejas extra (solo v2)
   'Playfair Display', 'Source Sans 3', 'DM Serif Display', 'DM Sans', 'Syne', 'Outfit', 'Marcellus', 'Lato',
-  'Fraunces', 'Nunito Sans', 'Caveat', 'Bebas Neue', 'Montserrat', 'Plus Jakarta Sans', 'Poppins', 'Fredoka', 'Baloo 2', 'IBM Plex Sans', 'Sora', 'Hanken Grotesk',
+  'Fraunces', 'Nunito Sans', 'Caveat', 'Bebas Neue', 'Montserrat', 'Plus Jakarta Sans', 'Poppins', 'Fredoka', 'Baloo 2', 'Archivo Black', 'Oswald', 'IBM Plex Sans', 'Sora', 'Hanken Grotesk',
 ]);
 
 export const GLOBAL_NEVER = [
@@ -434,6 +434,53 @@ export const DIRECTIONS = {
       },
     },
   },
+  // 6D-4c-2d (2026-10-29): dirección nueva (nace en la v2). Tono de Spicy: callejera maximalista. Copia el TONO, nunca el material
+  // (los estampados, frases y fotos son del cliente). SOLO se ofrece con material fuerte (2+ fotos de producto; los estampados entran con 6D-5).
+  'street-maximalist': {
+    label: 'Callejera maximalista',
+    versions: {
+      1: {
+        axes: { price: 'accessible or volume', tone: 'loud, playful, street; saturated and crowded on purpose', visitor: 'feel the vibe and buy', density: 'little text; a collage of product and prints' },
+        fonts: [
+          { heading: { family: 'Archivo Black', weights: [400] }, body: { family: 'Rubik', weights: [400, 500] } },
+          { heading: { family: 'Oswald', weights: [700] }, body: { family: 'Work Sans', weights: [400, 600] } },
+        ],
+        theme: {
+          radius: radiusScale(['0px', '6px', '14px', '24px']), shadows: false,
+          ease: 'cubic-bezier(.3,1.4,.5,1)', enterMs: 350, hoverMs: 150,
+          display: { size: 'clamp(3rem, 9vw, 8rem)', leading: 0.92, tracking: '-0.01em', uppercase: true },
+          textWidth: '52ch',
+          buttonRadius: '6px', iconButtonRadius: '6px',
+          photo: { filter: 'saturate(1.25) contrast(1.05)', duotone: 0, mood: 'any' },
+          scrollbar: { width: '12px', thumb: 'primary', radius: '0px' },
+        },
+        hero: {
+          layout: 'color-block-uppercase',
+          rule: 'A saturated field of the brand color; a huge uppercase headline cropped by the edges; the client\'s product photos (and prints, if they supplied them) cut out and overlapped like stickers with small rotations; one marquee strip with a short phrase. Everything visual comes from the client\'s material — never a stock photo or an invented pattern.',
+        },
+        composition: [
+          'Crowded on purpose: overlapping layers, stickers, strips and big type; but ONE focal point per screen.',
+          'Saturated colors only, taken from the brand and the client\'s prints; contrast between neighbors stays high.',
+        ],
+        sections: {
+          nav: 'Solid color bar, uppercase links, a sticker-like CTA.',
+          services: 'Overlapping blocks in strong colors with the client\'s product photo each; uneven sizes and slight rotations.',
+          about: 'Big statement in the brand font + one photo; short.',
+          testimonials: 'Quotes on colored stickers, uppercase names.',
+          pricing: 'Bold boxes with hard borders; the best deal as a sticker.',
+          contact: 'Big fields with hard borders; WhatsApp or the main action first.',
+          gallery: 'Collage of the client\'s photos with different sizes and overlaps.',
+          footer: 'Saturated color field, big brand name, links in uppercase.',
+        },
+        never: ['Stock photos or generic illustrations as the main visual.', 'Pastel or muted palettes.', 'Prints, patterns or phrases that belong to another brand.', 'More than three type styles.', 'Symmetric centered layouts with everything aligned.'],
+        assets: { needs: 'Strong client material: several product photos and/or prints and patterns.', planB: 'None: this direction is only offered when the client has strong material.', requiresStrongMaterial: true },
+        signature: ['firma/GiantHeadline', 'firma/Cursor'],
+        lint: { shadows: true, gradients: true, centeredHeadings: true, pureBW: true },
+        grids: { gallery: 'hard', feature: false },
+        recipes: [],
+      },
+    },
+  },
 };
 
 // 6D-4b-2 (2026-10-28): versión 2. Misma identidad que la 1 (letras, tema, portada, reglas de lint), pero ya NO dicta la forma de cada sección:
@@ -444,6 +491,7 @@ const SECTION_PREFS = {
   'dark-cinematic': ['bands', 'big_phrase', 'steps_inline', 'gallery', 'photo_text', 'big_quote', 'logo_strip', 'plans', 'timeline', 'map_data', 'form', 'tool', 'accordion', 'table', 'numbered_list', 'uneven_blocks', 'equal_cards'],
   'soft-organic': ['uneven_blocks', 'photo_text', 'steps_inline', 'gallery', 'big_quote', 'plans', 'bands', 'equal_cards', 'map_data', 'form', 'accordion', 'timeline', 'big_phrase', 'numbered_list', 'table', 'tool', 'logo_strip'],
   'bold-geometric': ['equal_cards', 'numbered_list', 'big_phrase', 'bands', 'table', 'plans', 'steps_inline', 'big_quote', 'logo_strip', 'uneven_blocks', 'timeline', 'form', 'map_data', 'accordion', 'gallery', 'photo_text', 'tool'],
+  'street-maximalist': ['bands', 'big_phrase', 'logo_strip', 'equal_cards', 'gallery', 'uneven_blocks', 'plans', 'steps_inline', 'numbered_list', 'big_quote', 'photo_text', 'table', 'form', 'map_data', 'timeline', 'accordion', 'tool'],
   'handmade-tender': ['uneven_blocks', 'photo_text', 'steps_inline', 'gallery', 'big_quote', 'plans', 'bands', 'equal_cards', 'map_data', 'form', 'accordion', 'timeline', 'big_phrase', 'numbered_list', 'table', 'tool', 'logo_strip'],
   'warm-institutional': ['photo_text', 'steps_inline', 'equal_cards', 'plans', 'accordion', 'numbered_list', 'big_quote', 'map_data', 'form', 'timeline', 'table', 'gallery', 'bands', 'logo_strip', 'tool', 'big_phrase', 'uneven_blocks'],
   'minimal-swiss': ['table', 'numbered_list', 'steps_inline', 'timeline', 'photo_text', 'plans', 'accordion', 'map_data', 'form', 'tool', 'big_phrase', 'big_quote', 'equal_cards', 'bands', 'logo_strip', 'gallery', 'uneven_blocks'],
@@ -542,6 +590,7 @@ export const FITS_PRICE = {
   'minimal-swiss': ['premium'],
   'warm-institutional': ['premium', 'accessible'],
   'handmade-tender': ['accessible'],
+  'street-maximalist': ['accessible'],
 };
 
 export const TRAITS = {
@@ -552,4 +601,5 @@ export const TRAITS = {
   'minimal-swiss': { dark: false, serif: false, rounded: false, loud: false },
   'warm-institutional': { dark: false, serif: false, rounded: true, loud: false },
   'handmade-tender': { dark: false, serif: false, rounded: true, loud: false },
+  'street-maximalist': { dark: false, serif: false, rounded: false, loud: true },
 };

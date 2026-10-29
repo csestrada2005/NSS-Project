@@ -39,7 +39,10 @@ export function buildDirectionOptions(input: {
   background?: 'light' | 'dark' | 'none';
   /** Fondo de la ficha de marca (si la hay): manda sobre la dirección cuando el pedido no dice nada. */
   brandBackground?: 'light' | 'dark' | null;
+  strongMaterial?: boolean;
 }): DirectionOption[];
+
+export function hasStrongMaterial(photos: { roles?: string[] }[] | null | undefined): boolean;
 
 /** Fondo (claro/oscuro) del color con papel «background» de la ficha de marca, o null. */
 export function brandBackgroundOf(sheet: { colors: { hex: string; role: string }[] } | null | undefined): 'light' | 'dark' | null;
