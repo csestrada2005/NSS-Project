@@ -164,7 +164,7 @@ export const DIRECTIONS = {
           gallery: 'Full-screen panels following each other on scroll (desktop) with a dark vignette; on mobile, a swipe strip without scenes.',
           footer: 'Dark, the accent as a thin line and a big final CTA.',
         },
-        never: ['Pure black or pure white surfaces.', 'Several glass/blur layers stacked.', 'Scroll scenes on mobile.', 'Purple-to-blue gradient.'],
+        never: ['Pure black or pure white surfaces (unless they are the brand\'s real colors).', 'Several glass/blur layers stacked.', 'Scroll scenes on mobile.', 'Purple-to-blue gradient.'],
         assets: { needs: 'App screens, video, or product photos on a clean background.', planB: 'Scenes made of type and light only (accent gradients, glow).' },
         performance: 'Main content ≤ 2.5s on a mid-range phone on 4G; at most 1 blurred layer at a time; video ≤ 3MB with a poster image.',
         mobile: 'Below 1024px or on touch: no scroll scenes and no custom cursor; stacked sections with simple fades; intro ≤ 1.5s.',

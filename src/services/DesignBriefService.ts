@@ -7,7 +7,7 @@ import {
   normalizeBrandSheet, applyBrandColors, resolveBrandFonts, fontOverrideLine, brandSheetMarkdown,
   type BrandSheet, type FontOverride,
 } from '../utils/brandSheet.js';
-import { buildDirectionOptions, type DirectionOption } from '../utils/directionProposal.js';
+import { buildDirectionOptions, brandBackgroundOf, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
@@ -436,7 +436,8 @@ export class DesignBriefService {
     const fixedLine = fixedDirection
       ? `\nThe design direction is ALREADY CHOSEN by the user: "${fixedDirection}". The first entry of "directions" MUST be it.`
       : '';
-    const axesLine = '\nDirections and what they suit (price · tone · visitor · density):\n' +
+    const axesLine = '\nAny direction can be light or dark: the background comes from the request, then the brand\'s own background color, and only then from the direction (Editorial in dark is the "cinema luxury" look).' +
+      '\nDirections and what they suit (price · tone · visitor · density):\n' +
       Object.entries(DIRECTIONS).map(([id, d]) => {
         const v = d.versions[CURRENT_VERSION];
         return `- ${id}: ${v.axes.price} · ${v.axes.tone} · ${v.axes.visitor} · ${v.axes.density}. Fonts: ${v.fonts.map((p, i) => `${i} = ${p.heading.family} + ${p.body.family}`).join('; ')}`;
@@ -1070,6 +1071,7 @@ export class DesignBriefService {
       hints,
       energy: brief?.energy,
       background: brief?.background,
+      brandBackground: brandBackgroundOf(brief?.brand_sheet),
     });
     const rec = options.filter((o) => o.recommended);
     // 6D-4b: la forma de portada de cada propuesta, de las permitidas por el protagonista y el material.

@@ -170,3 +170,11 @@ test('esquinas redondeadas: prohibidas en editorial y geométrica v2; los @1, ot
   assert.equal(rules(lint('soft-organic', 2)).rounded, undefined);
   assert.equal(rules(lint('editorial-serif', 2, '\n## User overrides\n\n- radius: 12px\n')).rounded, undefined);
 });
+
+test('marca > dirección: negro puro que es color real de la marca no marca pure-bw (cinematográfica)', () => {
+  const code = `export default () => <><div className="bg-black text-white" /><div className="bg-[#000]" /></>;`;
+  const pal = (bg) => `\n| \`--brand-bg\` | \`${bg}\` |\n| \`--brand-fg\` | \`0 0% 96%\` |\n| \`--brand-primary\` | \`80 90% 55%\` |\n| \`--brand-accent\` | \`80 90% 55%\` |\n| \`--brand-muted\` | \`0 0% 60%\` |\n`;
+  const lint = (bg) => lintFiles(new Map([['DESIGN.md', `- **Art direction:** dark-cinematic@2\n${pal(bg)}`], ['src/A.tsx', code]]));
+  assert.ok((rules(lint('220 30% 7%'))['pure-bw'] ?? 0) > 0);
+  assert.equal(rules(lint('0 0% 0%'))['pure-bw'], undefined);
+});

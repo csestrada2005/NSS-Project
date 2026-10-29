@@ -23,8 +23,16 @@
  */
 import { DIRECTIONS, CURRENT_VERSION, TRAITS, FITS_PRICE } from '../services/design/directions.js';
 import { ensureContrast, hslLuminance } from './directionTheme.js';
+import { hexToHsl } from './brandSheet.js';
 
 export const DIRECTION_IDS = Object.keys(DIRECTIONS);
+
+/** 6D-4c-2a: fondo claro u oscuro del color «background» de la ficha de marca (null si no hay). */
+export function brandBackgroundOf(sheet) {
+  const hex = sheet?.colors?.find((c) => c.role === 'background')?.hex;
+  const hsl = hex ? hexToHsl(hex) : null;
+  return hsl ? (hslLuminance(hsl) > 0.4 ? 'light' : 'dark') : null;
+}
 
 /** Cuántos de los 4 rasgos fuertes separan dos direcciones. */
 export function traitDistance(a, b) {
@@ -71,16 +79,18 @@ function cleanAiDirections(aiDirections) {
  *   hints?: any,
  *   energy?: 'calm'|'loud',
  *   background?: 'light'|'dark'|'none',
+ *   brandBackground?: 'light'|'dark'|null,   // color de fondo de la ficha de marca, si la hay
  * }} input
  * @returns {Array<object>} 5 opciones; las recomendadas primero (1 o 2; 0 sin brief).
  */
-export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, energy, background }) {
+export function buildDirectionOptions({ palette, aiDirections = [], hints = {}, energy, background, brandBackground = null }) {
   const base = palette ?? null;
   const provisionalColors = !base && !hints.pinnedPrimaryHsl;
   const primary = colorOf(base, '--brand-primary') ?? hints.pinnedPrimaryHsl ?? '220 12% 22%';
   const accent = colorOf(base, '--brand-accent') ?? hints.pinnedAccentHsl ?? primary;
-  const wantsLight = background === 'light';
-  const wantsDark = background === 'dark';
+  // 6D-4c-2a: el fondo lo decide el pedido; si no dice nada, el fondo de la marca; la dirección es solo el último recurso (TRAITS.dark).
+  const wantsLight = background === 'light' || (background !== 'dark' && brandBackground === 'light');
+  const wantsDark = background === 'dark' || (background !== 'light' && brandBackground === 'dark');
   const noMaterial = hints.positioning?.hasMaterial === false;
   // Sin material ni plan B, la dirección no se ofrece (hoy todas tienen plan B).
   const offerable = DIRECTION_IDS.filter((id) => !noMaterial || DIRECTIONS[id].versions[CURRENT_VERSION].assets.planB);

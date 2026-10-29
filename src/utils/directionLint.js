@@ -11,7 +11,7 @@
  * logos/íconos de la marca (su fill real no es una violación).
  */
 import { GLOBAL_LINT } from '../services/design/directions.js';
-import { parseArtDirection, isDarkDesign } from './directionTheme.js';
+import { parseArtDirection, isDarkDesign, parseDesignPalette } from './directionTheme.js';
 import { mapPaletteClasses } from './paletteMap.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseHeroForm, detectHeroForm } from './heroForms.js';
@@ -313,6 +313,8 @@ export function lintFiles(files, opts = {}) {
   const designMdText = files.get('DESIGN.md') ?? '';
   // Si la persona pidió un radio, no se le corrige a esquinas rectas.
   const radiusOverride = /^- radius:/m.test(designMdText);
+  // 6D-4c-2a: marca > dirección. Si el negro o el blanco puro son colores REALES de la marca (están en su paleta), `pure-bw` no aplica.
+  const brandPureBW = !!parseDesignPalette(designMdText)?.some((c) => /^-?[\d.]+\s+0%\s+(?:0|100)%$/.test(c.hsl));
   const add = (rule, path, src, index, text, extra = {}) =>
     v.push({ rule, path, line: lineOf(src, index), text: String(text).slice(0, 140), ...extra });
   // 6D-4b: la portada construida corresponde a la forma elegida. Heurística: cada desajuste queda en consola (esperada y detectada) para medir falsas detecciones.
@@ -391,7 +393,7 @@ export function lintFiles(files, opts = {}) {
       // Colores a mano en reglas CSS (no en declaraciones de variables).
       raw.split('\n').forEach((l, i) => {
         if (/^\s*--/.test(l) || !/:/.test(l)) return;
-        if (HAND_COLOR_RE.test(l) && !(rules.pureBW && PURE_HEX_RE.test(l) && !HAND_COLOR_RE.test(l.replace(PURE_HEX_RE, '')))) {
+        if (HAND_COLOR_RE.test(l) && !((rules.pureBW || brandPureBW) && PURE_HEX_RE.test(l) && !HAND_COLOR_RE.test(l.replace(PURE_HEX_RE, '')))) {
           v.push({ rule: 'hand-color', path, line: i + 1, text: l.trim().slice(0, 140) });
         }
       });
@@ -483,13 +485,13 @@ export function lintFiles(files, opts = {}) {
         const p = b.find((t) => PALETTE_RE.test(t));
         if (p) add('palette-class', path, src, tag.start, p);
       }
-      if (!rules.pureBW) {
+      if (!rules.pureBW && !brandPureBW) {
         const bw = b.find((t) => PURE_BW_RE.test(t));
         if (bw) add('pure-bw', path, src, tag.start, bw);
         if (PURE_HEX_RE.test(style) || tokens.some((t) => t.includes('[') && PURE_HEX_RE.test(t))) add('pure-bw', path, src, tag.start, '#fff/#000');
       }
       if (GLOBAL_LINT.handColors && !brandArt && tag.name !== 'svg' && tag.name !== 'path') {
-        const strip = (s) => (rules.pureBW ? s.replace(PURE_HEX_RE, '') : s);
+        const strip = (s) => ((rules.pureBW || brandPureBW) ? s.replace(PURE_HEX_RE, '') : s);
         const arb = tokens.find((t) => t.includes('[') && HAND_COLOR_RE.test(strip(t)));
         if (arb) add('hand-color', path, src, tag.start, arb);
         else if (/\b(color|background|backgroundColor|borderColor|fill|stroke)\s*:/.test(style) && HAND_COLOR_RE.test(strip(style))) {

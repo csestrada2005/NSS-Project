@@ -263,3 +263,16 @@ test('4c-1: la v2 trae 22 parejas en total, la v1 sigue con 2 por dirección', (
   assert.equal(n(1), 10);
   assert.equal(n(2), 22);
 });
+
+test('4c-2a: el fondo sale del pedido, luego de la marca, luego de la dirección', async () => {
+  const { buildDirectionOptions, brandBackgroundOf } = await import('../src/utils/directionProposal.js');
+  const dark = (o) => Number(o.palette.find((c) => c.var === '--brand-bg').hsl.split(/\s+/)[2].replace('%', '')) < 50;
+  const pal = [{ var: '--brand-primary', hsl: '80 90% 55%' }, { var: '--brand-accent', hsl: '80 90% 55%' }];
+  const ed = (input) => buildDirectionOptions({ palette: pal, ...input }).find((o) => o.id === 'editorial-serif');
+  assert.equal(dark(ed({})), false);
+  assert.equal(dark(ed({ brandBackground: 'dark' })), true);
+  assert.equal(dark(ed({ background: 'light', brandBackground: 'dark' })), false);
+  assert.equal(brandBackgroundOf({ colors: [{ hex: '#050505', role: 'background' }] }), 'dark');
+  assert.equal(brandBackgroundOf({ colors: [{ hex: '#ffffff', role: 'background' }] }), 'light');
+  assert.equal(brandBackgroundOf({ colors: [{ hex: '#ffffff', role: 'primary' }] }), null);
+});

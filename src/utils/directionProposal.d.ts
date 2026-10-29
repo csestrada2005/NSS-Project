@@ -37,4 +37,9 @@ export function buildDirectionOptions(input: {
   energy?: 'calm' | 'loud';
   /** Fondo que el PEDIDO pide explícitamente. */
   background?: 'light' | 'dark' | 'none';
+  /** Fondo de la ficha de marca (si la hay): manda sobre la dirección cuando el pedido no dice nada. */
+  brandBackground?: 'light' | 'dark' | null;
 }): DirectionOption[];
+
+/** Fondo (claro/oscuro) del color con papel «background» de la ficha de marca, o null. */
+export function brandBackgroundOf(sheet: { colors: { hex: string; role: string }[] } | null | undefined): 'light' | 'dark' | null;
