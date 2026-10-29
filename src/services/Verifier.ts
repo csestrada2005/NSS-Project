@@ -61,10 +61,6 @@ const RECREATE_PATTERN_MAX_CHARS = 10000;
 // ---------------------------------------------------------------------------
 const HAIKU_MODEL = 'claude-haiku-4-5-20251001';
 const SONNET_MODEL = 'claude-sonnet-4-6';
-const HAIKU_REPAIR_CLASSES = new Set<string>([
-  'syntax error',
-  'export/import name mismatch',
-]);
 
 /**
  * Etiqueta del lote de errores de TIPOS (segunda puerta, bucket 6). Va al
@@ -82,6 +78,14 @@ const TYPE_REPAIR_LABEL =
 const DIRECTION_REPAIR_LABEL =
   'Art direction rule (the code breaks a rule of the project\'s art direction: fix ONLY the cited spots with the ' +
   'theme tokens — hsl(var(--brand-*)), var(--header-h), font-display/font-sans — without changing content or layout)';
+
+// 2026-10-29 (medido en una pizzería: 8 llamadas, ≈$0,25 por generación): las reparaciones del revisor de dirección son
+// ediciones acotadas («reescribe SOLO esta frase», «cambia este color»): van a Haiku. Los errores de tipos siguen en Sonnet.
+const HAIKU_REPAIR_CLASSES = new Set<string>([
+  'syntax error',
+  'export/import name mismatch',
+  DIRECTION_REPAIR_LABEL,
+]);
 
 /** Bloque D (2026-10-18): la página se cae al pintarse; se arregla la causa, no el diseño. */
 const CRASH_REPAIR_LABEL =

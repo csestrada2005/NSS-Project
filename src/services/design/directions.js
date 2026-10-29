@@ -52,6 +52,7 @@ export const GLOBAL_NEVER = [
   'Emojis as icons or markers.',
   'Everything entering the same way (fade-up 24px in 0.6s) in every section.',
   'Invented testimonials, figures, logos, prices, credits or photographers. If there is no real data, that section is NOT generated.',
+  'Claims the client never stated: no service, health/diet/regulatory property, figure, price, guarantee or quality promise ("made with care", "fresh ingredients", "since…"). Say only what the request says; when unsure, write a plain sentence about the offer with NO claim.',
   'Sections nobody asked for.',
 ];
 

@@ -279,3 +279,10 @@ test('4c-2a: el fondo sale del pedido, luego de la marca, luego de la dirección
   assert.equal(brandBackgroundOf({ colors: [{ hex: '#ffffff', role: 'background' }] }), 'light');
   assert.equal(brandBackgroundOf({ colors: [{ hex: '#ffffff', role: 'primary' }] }), null);
 });
+
+test('6D-L/tokens: el constructor sabe desde el inicio que no inventa promesas; las reparaciones de dirección van a Haiku', async () => {
+  const { GLOBAL_NEVER } = await import('../src/services/design/directions.js');
+  assert.ok(GLOBAL_NEVER.some((l) => /Claims the client never stated/.test(l)));
+  const src = (await import('node:fs')).readFileSync(new URL('../src/services/Verifier.ts', import.meta.url), 'utf8');
+  assert.match(src, /HAIKU_REPAIR_CLASSES = new Set<string>\(\[[^\]]*DIRECTION_REPAIR_LABEL/);
+});
