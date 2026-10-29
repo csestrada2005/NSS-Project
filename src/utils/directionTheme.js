@@ -521,6 +521,7 @@ function lintRulesForNote(lint) {
   if (!lint) return [];
   return [
     ...(lint.shadows ? [] : ['No shadows at all in this direction (no shadow-*, drop-shadow-*, boxShadow).']),
+    ...(lint.rounded === false ? ['No rounded corners on blocks, cards or images in this direction (no rounded-md/lg/xl…); buttons take the theme radius.'] : []),
     ...(lint.gradients ? [] : ['No gradients in this direction (no bg-gradient-*, bg-linear-*, linear-gradient()).']),
     ...(lint.centeredHeadings ? [] : ['Headings (h1, h2) are never text-center in this direction.']),
     ...(lint.pureBW ? [] : ['Never pure white or black (no text-white, bg-black, #fff, #000): use the brand fg/bg tokens.']),

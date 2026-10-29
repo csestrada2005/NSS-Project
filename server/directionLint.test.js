@@ -160,3 +160,13 @@ test('métrica: marca del pedido y fila de forge_lint_runs validada', () => {
   assert.equal(buildLintRun('p1', { ...report, lane: 'x' }).error, 'bad_direction_or_lane');
   assert.equal(buildLintRun('p1', { ...report, lane: 'plan', found: { 'DROP TABLE': 1 } }).error, 'bad_counts');
 });
+
+test('esquinas redondeadas: prohibidas en editorial y geométrica v2; los @1, otras direcciones y un radio pedido no cambian', () => {
+  const code = `export default () => <><div className="rounded-xl" /><img className="rounded-[12px]" /><div className="rounded-none" /><div className="rounded-full" /><div className="rounded-[var(--radius-button)]" /></>;`;
+  const lint = (id, v, extra = '') => lintFiles(new Map([['DESIGN.md', `- **Art direction:** ${id}@${v}\n${extra}`], ['src/A.tsx', code]]));
+  assert.equal(rules(lint('editorial-serif', 2)).rounded, 2);
+  assert.equal(rules(lint('bold-geometric', 2)).rounded, 2);
+  assert.equal(rules(lint('editorial-serif', 1)).rounded, undefined);
+  assert.equal(rules(lint('soft-organic', 2)).rounded, undefined);
+  assert.equal(rules(lint('editorial-serif', 2, '\n## User overrides\n\n- radius: 12px\n')).rounded, undefined);
+});

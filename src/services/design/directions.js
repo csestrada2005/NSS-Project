@@ -348,9 +348,12 @@ const SECTION_PREFS = {
   'bold-geometric': ['equal_cards', 'numbered_list', 'big_phrase', 'bands', 'table', 'plans', 'steps_inline', 'big_quote', 'logo_strip', 'uneven_blocks', 'timeline', 'form', 'map_data', 'accordion', 'gallery', 'photo_text', 'tool'],
   'minimal-swiss': ['table', 'numbered_list', 'steps_inline', 'timeline', 'photo_text', 'plans', 'accordion', 'map_data', 'form', 'tool', 'big_phrase', 'big_quote', 'equal_cards', 'bands', 'logo_strip', 'gallery', 'uneven_blocks'],
 };
+const NO_ROUNDED = new Set(['editorial-serif', 'bold-geometric']);
 for (const [id, d] of Object.entries(DIRECTIONS)) {
   const { sections, ...rest } = d.versions[1];
-  d.versions[2] = { ...rest, chrome: { nav: sections.nav, footer: sections.footer }, sectionPrefs: SECTION_PREFS[id] };
+  // 6D-4b-3: sus prohibidos de esquinas redondeadas pasan de texto a regla del revisor (solo v2; los @1 no cambian).
+  const lint = NO_ROUNDED.has(id) ? { ...rest.lint, rounded: false } : rest.lint;
+  d.versions[2] = { ...rest, lint, chrome: { nav: sections.nav, footer: sections.footer }, sectionPrefs: SECTION_PREFS[id] };
 }
 
 export const CURRENT_VERSION = 2;

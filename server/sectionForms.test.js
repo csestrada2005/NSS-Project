@@ -29,7 +29,9 @@ test('v2: CURRENT_VERSION = 2; cada dirección conserva identidad, pierde la for
     assert.equal(v2.sections, undefined, `${id} v2 sin secciones fijas`);
     assert.deepEqual(v2.chrome, { nav: v1.sections.nav, footer: v1.sections.footer });
     assert.deepEqual([...v2.sectionPrefs].sort(), [...SECTION_FORM_IDS].sort(), `${id}: el orden es una permutación de la caja`);
-    for (const k of ['fonts', 'theme', 'hero', 'lint', 'never', 'grids', 'recipes', 'signature']) assert.deepEqual(v2[k], v1[k], `${id}.${k}`);
+    const { rounded, ...lint2 } = v2.lint; // 6D-4b-3: v2 solo agrega `rounded`
+    assert.deepEqual(lint2, v1.lint, `${id}.lint`);
+    for (const k of ['fonts', 'theme', 'hero', 'never', 'grids', 'recipes', 'signature']) assert.deepEqual(v2[k], v1[k], `${id}.${k}`);
   }
 });
 

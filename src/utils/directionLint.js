@@ -311,6 +311,8 @@ export function lintFiles(files, opts = {}) {
   const only = opts.onlyPaths ? new Set(opts.onlyPaths) : null;
   const v = [];
   const designMdText = files.get('DESIGN.md') ?? '';
+  // Si la persona pidió un radio, no se le corrige a esquinas rectas.
+  const radiusOverride = /^- radius:/m.test(designMdText);
   const add = (rule, path, src, index, text, extra = {}) =>
     v.push({ rule, path, line: lineOf(src, index), text: String(text).slice(0, 140), ...extra });
   // 6D-4b: la portada construida corresponde a la forma elegida. Heurística: cada desajuste queda en consola (esperada y detectada) para medir falsas detecciones.
@@ -472,6 +474,10 @@ export function lintFiles(files, opts = {}) {
       }
       if (!rules.centeredHeadings && /^h[12]$/.test(tag.name) && b.includes('text-center')) {
         add('centered-heading', path, src, tag.start, `<${tag.name} text-center>`);
+      }
+      if (rules.rounded === false && !radiusOverride && !isButtonLike(tag.name, tokens)) {
+        const r = b.find((t) => /^rounded-(?:sm|md|lg|xl|2xl|3xl|\[)/.test(t) && !/var\(--radius/.test(t));
+        if (r) add('rounded', path, src, tag.start, r);
       }
       if (GLOBAL_LINT.paletteClasses) {
         const p = b.find((t) => PALETTE_RE.test(t));
@@ -941,6 +947,7 @@ export function autoFixFadedPhotos(files, onlyPaths) {
 export function lintRepairMessage(v) {
   const M = {
     'button-radius': 'Buttons take their corner radius from the theme: remove the borderRadius style.',
+    rounded: 'This art direction has NO rounded corners on blocks, cards or images: remove rounded-* classes (square corners).',
     shadows: 'This art direction has NO shadows: remove shadow-*/drop-shadow-* classes and boxShadow here.',
     gradients: 'This art direction has NO gradients: use flat brand colors (hsl(var(--brand-*))).',
     fonts: 'Forbidden font (Inter / Space Grotesk): use only the project fonts (font-display, font-sans, font-mono).',
