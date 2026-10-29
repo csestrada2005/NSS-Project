@@ -258,10 +258,13 @@ test('2026-10-19: los nombres cortos de shadcn existen en Tailwind 4 y son los c
   for (const c of used) assert.ok(theme.includes(`--color-${c}: hsl(var(--${c}));`), c);
 });
 
-test('4c-1/4c-2c: la v2 trae 29 parejas en total, la v1 sigue con 2 por dirección', () => {
+test('4c-1/4c-2c/6D-L1: la v2 trae 51 parejas (29 nuestras + 22 de Taste), la v1 sigue con 2 por dirección', () => {
   const n = (v) => IDS.reduce((a, id) => a + DIRECTIONS[id].versions[v].fonts.length, 0);
   assert.equal(n(1), 16);
-  assert.equal(n(2), 29);
+  assert.equal(n(2), 51);
+  // una sola lista: ninguna pareja titular+cuerpo repetida entre direcciones
+  const keys = IDS.flatMap((id) => DIRECTIONS[id].versions[2].fonts.map((p) => `${p.heading.family}|${p.body.family}`));
+  assert.equal(new Set(keys).size, keys.length);
 });
 
 test('4c-2a: el fondo sale del pedido, luego de la marca, luego de la dirección', async () => {

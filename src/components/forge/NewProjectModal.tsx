@@ -8,8 +8,8 @@ import { readAsBase64, formatBytes } from '@/components/studio/AssetsPanel';
 import { MATERIAL_ACCEPT, addMaterial, type MaterialRejection } from '@/utils/materialFiles.js';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { suggestPalettes, type SuggestedPalette } from '@/utils/colorPaletteSuggest.js';
-import { decideBusinessTypes } from '@/services/DesignContextService';
+import type { SuggestedPalette } from '@/utils/colorPaletteSuggest.js';
+import { suggestTastePalettes } from '@/utils/tastePalettes.js';
 import { hexToHslString } from '@/utils/colorConversion.js';
 import type { DesignHints, BrandColor } from '@/services/DesignBriefService';
 import { modalBackdropMotion, modalPanelMotion } from '@/components/ui/modalMotion';
@@ -75,10 +75,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   // recurso si ni el usuario ni el pedido dan colores.
   const [suggestedPalettes, setSuggestedPalettes] = useState<SuggestedPalette[]>([]);
   const [palettesLoaded, setPalettesLoaded] = useState(false);
-  // Giro decidido por la IA (K1, 2026-10-12): primera paleta sugerida y se
-  // guarda en forge_projects.design_types al crear el proyecto (C1).
-  const [businessTypes, setBusinessTypes] = useState<{ product: string | null; ui: string | null } | null>(null);
-
   useEffect(() => {
     nameInputRef.current?.focus();
   }, []);
@@ -86,24 +82,8 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   useEffect(() => {
     if (step !== 3 || palettesLoaded) return;
     setPalettesLoaded(true);
-    (async () => {
-      try {
-        const supabase = SupabaseService.getInstance().client;
-        const [{ data: products }, { data: colors }, decided] = await Promise.all([
-          supabase.from('products').select('product_type, keywords'),
-          supabase
-            .from('colors')
-            .select('product_type, primary_color, secondary_color, accent, background, foreground, muted, notes'),
-          decideBusinessTypes(initialPrompt),
-        ]);
-        setBusinessTypes(decided);
-        console.log('[NewProjectModal] giro decidido:', decided);
-        const results = suggestPalettes(initialPrompt, products ?? [], colors ?? [], 3, { preferredType: decided?.product ?? null });
-        setSuggestedPalettes(results);
-      } catch (e) {
-        console.warn('[NewProjectModal] palette suggestion failed (the brief picks colors alone):', e);
-      }
-    })();
+    // 6D-L: paletas de Taste Skill por ánimo del pedido; sin tabla `colors` ni llamada que decida el giro.
+    setSuggestedPalettes(suggestTastePalettes(initialPrompt, 3));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
@@ -131,7 +111,6 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
           user_id: user.id,
           name: projectName.trim(),
           initial_prompt: initialPrompt.trim(),
-          ...(businessTypes ? { design_types: businessTypes } : {}),
         })
         .select('id')
         .single();

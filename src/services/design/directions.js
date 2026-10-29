@@ -16,6 +16,7 @@
  * Al cambiar una dirección: nueva entrada en `versions` (los proyectos con la
  * versión anterior la siguen recibiendo).
  */
+import TASTE_FONTS from '../../data/taste/fonts.js';
 
 const RADII = ['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl'];
 const radiusScale = (values) => Object.fromEntries(RADII.map((k, i) => [k, values[Math.min(i, values.length - 1)]]));
@@ -527,6 +528,35 @@ const EXTRA_FONTS = {
     { heading: W('Hanken Grotesk', [400, 600]), body: W('Hanken Grotesk', [400, 600]) },
   ],
 };
+// 6D-L1: las parejas de Google Fonts de Taste Skill (ya filtradas por latino en scripts/importTaste.mjs) se suman a la MISMA lista,
+// con el mismo filtro que las nuestras: titular único por dirección, máximo 3 pesos, sin Inter/Space Grotesk, sin repetir pareja.
+const TASTE_CLASS_TO_DIRECTION = {
+  'grotesk-tight': 'minimal-swiss', 'grotesk-light': 'minimal-swiss',
+  'condensed-heavy': 'street-maximalist', 'extended-heavy': 'bold-geometric', 'heavy-black': 'bold-geometric',
+  geometric: 'warm-institutional', 'serif-display': 'dark-cinematic', 'serif-light-large': 'dark-cinematic',
+  'serif-text': 'soft-organic', slab: 'warm-institutional',
+};
+function addTasteFonts() {
+  const taken = new Set();
+  const pairKeys = new Set();
+  const all = [...Object.values(DIRECTIONS).flatMap((d) => d.versions[1].fonts), ...Object.values(EXTRA_FONTS).flat()];
+  for (const p of all) { taken.add(p.heading.family); pairKeys.add(`${p.heading.family}|${p.body.family}`); }
+  for (const t of TASTE_FONTS) {
+    const id = TASTE_CLASS_TO_DIRECTION[t.class];
+    const h = t.heading.family, b = t.body.family;
+    if (!id || taken.has(h) || pairKeys.has(`${h}|${b}`) || /^(Inter|Space Grotesk)$/.test(h + b)) continue;
+    const hw = t.heading.weights.slice(0, 2);
+    const used = new Set(h === b ? hw : []);
+    const bw = [];
+    for (const w of t.body.weights) { if (bw.length === 0 || used.has(w) || used.size + (h === b ? 0 : bw.length) < 3) { bw.push(w); used.add(w); } }
+    const total = h === b ? new Set([...hw, ...bw]).size : hw.length + bw.length;
+    if (total > 3) bw.length = Math.max(1, 3 - (h === b ? 0 : hw.length));
+    taken.add(h); pairKeys.add(`${h}|${b}`);
+    ALLOWED_FAMILIES.add(h); ALLOWED_FAMILIES.add(b);
+    (EXTRA_FONTS[id] ??= []).push({ heading: W(h, hw), body: W(b, bw) });
+  }
+}
+addTasteFonts();
 for (const [id, d] of Object.entries(DIRECTIONS)) {
   const { sections, ...rest } = d.versions[1];
   // 6D-4b-3: sus prohibidos de esquinas redondeadas pasan de texto a regla del revisor (solo v2; los @1 no cambian).
