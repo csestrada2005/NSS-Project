@@ -20,6 +20,8 @@
  *    contenido del usuario se omiten (gente y políticas inventadas).
  */
 
+import { sheetFacts } from './clientSheet.js';
+
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 // ---------------------------------------------------------------------------
@@ -150,6 +152,26 @@ export function statedClaimKeys(message) {
   // Quien hace entregas recibe pedidos.
   if (keys.has('delivery')) keys.add('orders');
   return [...keys];
+}
+
+// Z1: de la ficha, las cuatro promesas de servicio solo cuentan con la frase que de verdad promete («Enviar» o
+// «derechos reservados» no son promesas). El resto de claves se lee igual que un mensaje, pero solo desde los Hechos.
+const SHEET_PROMISES = {
+  delivery: /entregas? a domicilio|hacemos entregas|servicio de entrega|enviamos|envios? (a domicilio|a todo|nacionales)|home delivery|we deliver/,
+  orders: /tomamos pedidos|recibimos pedidos|haz tu pedido|pedidos por (whatsapp|encargo)|place an order|custom orders?/,
+  'payment-methods': /aceptamos (tarjeta|efectivo|transferencia|pagos)|formas? de pago|payment methods|we accept (card|cash)/,
+  reservations: /reserva tu|haz tu reserva|reservar mesa|reservaciones? (por|en linea|abiertas)|book (a|your) table/,
+};
+
+/** Claves de evidencia que aporta la ficha aprobada ([] sin ficha). */
+export function sheetStatedKeys(designMd) {
+  const facts = sheetFacts(designMd).join('\n');
+  if (!facts) return [];
+  const m = norm(facts);
+  const keys = statedClaimKeys(facts).filter((k) => !(k in SHEET_PROMISES));
+  for (const [k, re] of Object.entries(SHEET_PROMISES)) if (re.test(m)) keys.push(k);
+  if (keys.includes('delivery') && !keys.includes('orders')) keys.push('orders');
+  return keys;
 }
 
 /**

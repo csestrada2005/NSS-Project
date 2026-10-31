@@ -11,6 +11,7 @@
 
 import { MODULES, MODULE_MANIFEST_PATH } from '../services/modules/catalog.js';
 import { readModuleManifest, installedKinds, ADMIN_ONLY } from './moduleMaterialize.js';
+import { sheetHasDataForm } from './clientSheet.js';
 
 export { ADMIN_ONLY };
 
@@ -188,6 +189,11 @@ export function allowedInfra({ claims, request, files }) {
   const existing = existingInfra(files);
   const allowed = new Set(existing);
   const quoted = [];
+  // Z1: la ficha aprobada es un pedido del dueño: si trae un formulario que capta datos, se permite la base.
+  if (sheetHasDataForm(files?.get?.('DESIGN.md'))) {
+    allowed.add('data');
+    quoted.push({ kind: 'data', quote: 'ficha aprobada: formulario que capta datos' });
+  }
   const rejected = [];
   const discarded = []; // fragmentos que no valieron, uno por uno (registro INFRA_CITE)
   for (const c of Array.isArray(claims) ? claims : []) {

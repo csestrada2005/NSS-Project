@@ -28,6 +28,7 @@ export const CLAIMS: ClaimDef[];
 export const OMITTED_KINDS: ContentKind[];
 export function factsOnlyMessage(message: string): boolean;
 export function statedClaimKeys(message: string): string[];
+export function sheetStatedKeys(designMd: string | undefined | null): string[];
 export function unstatedClaims(text: string, stated: string[] | undefined): UnstatedClaim[];
 export function visibleTexts(src: string): { text: string; index: number }[];
 export function sectionsOf(src: string): { start: number; end: number; id: string; heading: string; body: string }[];

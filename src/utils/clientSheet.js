@@ -39,6 +39,27 @@ export function exactTexts(designMd) {
     .filter(Boolean);
 }
 
+const ORIGIN_TAG = /\s*\((?:cliente|propuesta|archivo:.*)\)\s*$/;
+
+/** Los «Hechos» de la ficha, una línea cada uno y sin la etiqueta de origen. */
+export function sheetFacts(designMd) {
+  return subsection(clientSheetText(designMd), 'Hechos')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').replace(ORIGIN_TAG, '').trim())
+    .filter(Boolean);
+}
+
+const FORM_WORD = /formulario|\bform\b/i;
+const CAPTURE_CUE = /capt|campos?\b|nombre|contacto|tel[eé]fono|correo|email|envi|lead/i;
+
+/** Z1: ¿la ficha aprobada trae un formulario que capta datos? (Reglas, Estructura o Hechos.) */
+export function sheetHasDataForm(designMd) {
+  const sheet = clientSheetText(designMd);
+  if (!sheet) return false;
+  const text = ['Reglas obligatorias', 'Estructura', 'Hechos'].map((t) => subsection(sheet, t)).join('\n');
+  return text.split(/\r?\n/).some((l) => FORM_WORD.test(l) && CAPTURE_CUE.test(l));
+}
+
 /** Paths del primer build que la ficha dispensa (para el guard del plan). */
 export function chromePathsSkipped(designMd) {
   const c = sheetChrome(designMd);
