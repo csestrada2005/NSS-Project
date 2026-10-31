@@ -1,11 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { X, Paperclip } from 'lucide-react';
+import { X, Paperclip, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import { SupabaseService } from '@/services/SupabaseService';
 import { platformService, type ProjectAsset } from '@/services/PlatformService';
 import { readAsBase64, formatBytes } from '@/components/studio/AssetsPanel';
-import { MATERIAL_ACCEPT, addMaterial, type MaterialRejection } from '@/utils/materialFiles.js';
+import { MATERIAL_ACCEPT, MAX_MATERIAL_FILES, addMaterial, type MaterialRejection } from '@/utils/materialFiles.js';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WyrdSelect } from '@/components/ui/WyrdSelect';
@@ -43,16 +43,37 @@ export function toPinnedPalette(colors: SuggestedPalette['colors']): BrandColor[
   ];
 }
 
+/** N5: miniatura de una imagen (dirección temporal del navegador, liberada al quitarla); un PDF lleva su ícono. */
+function FileThumb({ file }: { file: File }) {
+  const isImage = file.type.startsWith('image/');
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isImage || typeof URL.createObjectURL !== 'function') return;
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file, isImage]);
+  return (
+    <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
+      {isImage && url ? (
+        <img src={url} alt="" data-testid="file-thumb" className="h-full w-full object-cover" />
+      ) : (
+        <FileText size={20} className="text-muted-foreground" aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
 export default function NewProjectModal({ onClose, onCreated }: NewProjectModalProps) {
-  const [step, setStep] = useState<1 | 2>(1);
   const [projectName, setProjectName] = useState('');
   const [initialPrompt, setInitialPrompt] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const { t } = useForgeLang();
 
-  // Paso 2 — material de la marca (6D-1): PDF e imágenes. Se suben al crear el proyecto (los archivos viven en el proyecto).
+  // Material de la marca (6D-1): PDF e imágenes. Se suben al crear el proyecto (los archivos viven en el proyecto).
   const [material, setMaterial] = useState<File[]>([]);
   const [rejected, setRejected] = useState<{ name: string; reason: MaterialRejection }[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -72,19 +93,11 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   };
   const setChoice = (f: File, c: MaterialChoice) => setChoices((prev) => ({ ...prev, [fileKey(f)]: c }));
 
-  // Paso 3 — posicionamiento + color
   // Sin pregunta de colores (Samuel, 2026-10-15): salen del pedido y, si no,
   // de la base de paletas para el giro.
-  // Paletas de la base para el giro: no se enseñan; la primera es el último
-  // recurso si ni el usuario ni el pedido dan colores.
   useEffect(() => {
     nameInputRef.current?.focus();
   }, []);
-
-  const handleNextFromName = () => {
-    if (!projectName.trim()) return;
-    setStep(2);
-  };
 
   const handleSubmit = async () => {
     setIsCreating(true);
@@ -131,8 +144,7 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
       }
 
       const designHints: DesignHints = {
-        // Las fotos propias ya no se preguntan: si subió una imagen en el paso 2, hay material propio.
-        // Las fotos propias ya no se preguntan: si subió una imagen en el paso 2, hay material propio.
+        // Las fotos propias ya no se preguntan: si subió una imagen, hay material propio.
         ...(uploaded.some((a) => a.kind === 'image') ? { positioning: { hasMaterial: true } } : {}),
         // Sin paso de colores: una paleta de Taste por ánimo del pedido queda de respaldo; el brief la usa si no hay colores de marca.
         fallbackPalette: toPinnedPalette(suggestTastePalettes(initialPrompt, 1)[0]?.colors ?? { primary: '', secondary: '', accent: '', background: '', foreground: '', muted: '' }),
@@ -147,6 +159,8 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
     }
   };
 
+  // N5: una sola tarjeta (nombre, texto y archivos). Tres zonas: cabecera fija, centro con su propio desplazamiento y barra de
+  // botones fija — con muchos archivos «Empezar a construir» siempre queda a la vista.
   return (
     <motion.div
       {...modalBackdropMotion}
@@ -154,16 +168,11 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
     >
       <motion.div
         {...modalPanelMotion}
-        className="nebu-modal bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg p-6 flex flex-col gap-5"
+        data-testid="new-project-card"
+        className="nebu-modal bg-card border border-border rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-foreground">
-              {step === 1 ? t('dashboard.newProject') : t('newProject.step2.title')}
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">{t('newProject.stepOf', { step, total: 2 })}</p>
-          </div>
+        <div className="flex shrink-0 items-center justify-between px-6 pt-5 pb-3">
+          <h2 className="text-lg font-semibold text-foreground">{t('dashboard.newProject')}</h2>
           <button
             onClick={onClose}
             disabled={isCreating}
@@ -174,87 +183,42 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
           </button>
         </div>
 
-        {step === 1 && (
-          <>
-            <div className="flex flex-col gap-2">
-              <label className="text-sm font-medium text-foreground">{t('newProject.nameLabel')}</label>
-              <Input
-                ref={nameInputRef}
-                value={projectName}
-                onChange={(e) => setProjectName(e.target.value)}
-                placeholder={t('newProject.namePlaceholder')}
-                onKeyDown={(e) => { if (e.key === 'Enter') handleNextFromName(); }}
-              />
-            </div>
-            <div className="flex justify-end">
-              <Button onClick={handleNextFromName} disabled={!projectName.trim()}>
-                {t('newProject.next')} →
-              </Button>
-            </div>
-          </>
-        )}
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4" data-testid="new-project-body">
+          <div className="flex flex-col gap-2">
+            <label htmlFor="new-project-name" className="text-sm font-medium text-foreground">{t('newProject.nameLabel')}</label>
+            <Input
+              id="new-project-name"
+              ref={nameInputRef}
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder={t('newProject.namePlaceholder')}
+              onKeyDown={(e) => { if (e.key === 'Enter') promptRef.current?.focus(); }}
+            />
+          </div>
 
-        {step === 2 && (
-          <>
-            <div className="flex flex-col gap-2">
-              <p className="text-sm text-muted-foreground">{t('newProject.promptHint')}</p>
-              <textarea
-                value={initialPrompt}
-                onChange={(e) => setInitialPrompt(e.target.value)}
-                placeholder={t('newProject.promptPlaceholder')}
-                rows={6}
-                autoFocus
-                className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-            </div>
-
-            <div className="flex flex-col gap-2" data-testid="material-section">
-              <span className="text-sm font-medium text-foreground">
-                {t('newProject.files.title')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
-              </span>
-              <p className="text-xs text-muted-foreground">{t('newProject.files.hint')}</p>
-              <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent">
-                <Paperclip size={14} aria-hidden="true" />
-                {t('newProject.files.add')}
-                <input
-                  type="file"
-                  multiple
-                  accept={MATERIAL_ACCEPT}
-                  className="sr-only"
-                  data-testid="material-input"
-                  onChange={(e) => { pickMaterial(e.target.files); e.target.value = ''; }}
-                />
-              </label>
+          <div className="flex flex-col gap-2">
+            <p className="text-sm text-muted-foreground">{t('newProject.promptHint')}</p>
+            <div className="rounded-xl border border-border bg-background focus-within:ring-2 focus-within:ring-ring">
               {material.length > 0 && (
-                <ul className="flex flex-col gap-1">
+                <ul className="grid max-h-[35vh] grid-cols-1 gap-2 overflow-y-auto p-3 pb-1 sm:grid-cols-2" data-testid="material-list">
                   {material.map((f) => (
-                    <li key={`${f.name}:${f.size}`} className="flex items-center justify-between gap-2 rounded-md border border-border bg-background/60 px-2 py-1 text-xs text-foreground">
-                      <span className="truncate">{f.name} <span className="text-muted-foreground">· {formatBytes(f.size)}</span></span>
-                      <span className="ml-auto flex shrink-0 items-center gap-1">
+                    <li key={fileKey(f)} className="flex min-w-0 items-start gap-2 rounded-lg border border-border bg-card/60 p-2 text-xs text-foreground">
+                      <FileThumb file={f} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="truncate font-medium" title={f.name}>{f.name}</span>
+                        <span className="text-muted-foreground">{formatBytes(f.size)}</span>
                         {f.type === 'application/pdf' ? (
                           <span className="text-muted-foreground" data-testid="material-role-fixed">{t('newProject.files.role.document')}</span>
                         ) : (
-                          <>
-                            {choices[fileKey(f)]?.role === 'other' && (
-                              <input
-                                value={choices[fileKey(f)]?.note ?? ''}
-                                onChange={(e) => setChoice(f, { role: 'other', note: e.target.value })}
-                                placeholder={t('newProject.files.role.otherPlaceholder')}
-                                maxLength={120}
-                                aria-label={t('newProject.files.role.otherPlaceholder')}
-                                className="w-32 rounded border border-border bg-background px-1.5 py-0.5 text-xs"
-                              />
-                            )}
-                            <WyrdSelect
-                              size="sm"
-                              ariaLabel={t('newProject.files.role.label', { name: f.name })}
-                              value={choices[fileKey(f)]?.role ?? 'auto'}
-                              options={MATERIAL_ROLE_CHOICES.map((r) => ({ value: r, label: t(`newProject.files.role.${r}` as ForgeKey) }))}
-                              onChange={(v) => setChoice(f, { role: v as MaterialChoice['role'], note: choices[fileKey(f)]?.note })}
-                            />
-                          </>
+                          <WyrdSelect
+                            size="sm"
+                            ariaLabel={t('newProject.files.role.label', { name: f.name })}
+                            value={choices[fileKey(f)]?.role ?? 'auto'}
+                            options={MATERIAL_ROLE_CHOICES.map((r) => ({ value: r, label: t(`newProject.files.role.${r}` as ForgeKey) }))}
+                            onChange={(v) => setChoice(f, { role: v as MaterialChoice['role'] })}
+                          />
                         )}
-                      </span>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setMaterial(material.filter((x) => x !== f))}
@@ -267,28 +231,59 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
                   ))}
                 </ul>
               )}
-              {rejected.length > 0 && (
-                <ul className="flex flex-col gap-0.5" role="alert">
-                  {rejected.map((r) => (
-                    <li key={`${r.name}:${r.reason}`} className="text-xs text-destructive">
-                      {t(`newProject.files.rejected.${r.reason}` as ForgeKey, { name: r.name })}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <textarea
+                ref={promptRef}
+                value={initialPrompt}
+                onChange={(e) => setInitialPrompt(e.target.value)}
+                placeholder={t('newProject.promptPlaceholder')}
+                rows={5}
+                className="w-full resize-none bg-transparent px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+              />
+              <div className="flex items-center gap-2 px-3 pb-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
+                  <Paperclip size={14} aria-hidden="true" />
+                  {t('newProject.files.add')}
+                  <input
+                    type="file"
+                    multiple
+                    accept={MATERIAL_ACCEPT}
+                    className="sr-only"
+                    data-testid="material-input"
+                    onChange={(e) => { pickMaterial(e.target.files); e.target.value = ''; }}
+                  />
+                </label>
+                <span className="text-xs text-muted-foreground" data-testid="material-count">{material.length}/{MAX_MATERIAL_FILES}</span>
+              </div>
             </div>
-            {error && <p className="text-destructive text-sm">{error}</p>}
-            <div className="flex justify-between">
-              <Button variant="ghost" onClick={() => setStep(1)} disabled={isCreating}>
-                ← {t('common.back')}
-              </Button>
-              <Button onClick={handleSubmit} disabled={!initialPrompt.trim() || isCreating} className="nebu-cta">
-                {isCreating && <LoadingSquares size={14} className="mr-1" />}
-                {uploading ? t('newProject.files.uploading') : <>{t('newProject.start')} →</>}
-              </Button>
-            </div>
-          </>
-        )}
+          </div>
+
+          <div className="flex flex-col gap-1" data-testid="material-section">
+            <span className="text-sm font-medium text-foreground">
+              {t('newProject.files.title')} <span className="text-xs font-normal text-muted-foreground">· {t('newProject.optional')}</span>
+            </span>
+            <p className="text-xs text-muted-foreground">{t('newProject.files.hint')}</p>
+            {rejected.length > 0 && (
+              <ul className="flex flex-col gap-0.5" role="alert">
+                {rejected.map((r) => (
+                  <li key={`${r.name}:${r.reason}`} className="text-xs text-destructive">
+                    {t(`newProject.files.rejected.${r.reason}` as ForgeKey, { name: r.name })}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {error && <p className="text-destructive text-sm">{error}</p>}
+        </div>
+
+        <div className="flex shrink-0 items-center justify-between border-t border-border px-6 py-4" data-testid="new-project-footer">
+          <Button variant="ghost" onClick={onClose} disabled={isCreating}>
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={handleSubmit} disabled={!projectName.trim() || !initialPrompt.trim() || isCreating} className="nebu-cta">
+            {isCreating && <LoadingSquares size={14} className="mr-1" />}
+            {uploading ? t('newProject.files.uploading') : <>{t('newProject.start')} →</>}
+          </Button>
+        </div>
       </motion.div>
     </motion.div>
   );

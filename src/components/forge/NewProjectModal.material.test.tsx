@@ -33,8 +33,8 @@ const asset = (id: string, name: string) => ({ id, kind: 'document', public_url:
 
 function openStep2(onCreated = vi.fn()) {
   render(<NewProjectModal onClose={() => {}} onCreated={onCreated} />);
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Priority' } });
-  fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+  // N5: una sola tarjeta (nombre, texto y archivos): ya no hay «Siguiente».
+  fireEvent.change(document.getElementById('new-project-name') as HTMLInputElement, { target: { value: 'Priority' } });
   return onCreated;
 }
 const pick = (...files: File[]) => fireEvent.change(screen.getByTestId('material-input'), { target: { files } });
@@ -66,7 +66,7 @@ describe('NewProjectModal — material de la marca', () => {
 
   it('sin adjuntos: se crea como siempre — nada se sube y onCreated no trae material', async () => {
     const onCreated = openStep2();
-    fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros para familias' } });
+    fireEvent.change((document.querySelector('textarea') as HTMLTextAreaElement), { target: { value: 'Seguros para familias' } });
     fireEvent.click(await screen.findByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(uploadAsset).not.toHaveBeenCalled();
@@ -80,7 +80,7 @@ describe('NewProjectModal — material de la marca', () => {
     uploadAsset.mockImplementation(async (_id: string, f: { name: string }) => asset(`a-${f.name}`, f.name));
     const onCreated = openStep2();
     pick(pdf('manual.pdf'), pdf('brief.pdf'));
-    fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
+    fireEvent.change((document.querySelector('textarea') as HTMLTextAreaElement), { target: { value: 'Seguros' } });
     fireEvent.click(await screen.findByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(uploadAsset).toHaveBeenCalledTimes(2);
@@ -97,7 +97,7 @@ describe('NewProjectModal — material de la marca', () => {
     uploadAsset.mockImplementation(async (_id: string, f: { name: string }) => ({ ...asset(`a-${f.name}`, f.name), kind: f.name.endsWith('.png') ? 'image' : 'document' }));
     const onCreated = openStep2();
     pick(pdf('manual.pdf'), new File(['x'], 'foto.png', { type: 'image/png' }));
-    fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
+    fireEvent.change((document.querySelector('textarea') as HTMLTextAreaElement), { target: { value: 'Seguros' } });
     expect(screen.queryByText(/fotos o vídeo propios/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
@@ -111,7 +111,7 @@ describe('NewProjectModal — material de la marca', () => {
     });
     const onCreated = openStep2();
     pick(pdf('bueno.pdf'), pdf('malo.pdf'));
-    fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
+    fireEvent.change((document.querySelector('textarea') as HTMLTextAreaElement), { target: { value: 'Seguros' } });
     fireEvent.click(await screen.findByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(toastError).toHaveBeenCalledWith(expect.stringContaining('malo.pdf'));
@@ -135,7 +135,7 @@ describe('NewProjectModal — material de la marca', () => {
     pick(new File(['x'], 'priority-logo.png', { type: 'image/png' }), new File(['y'], 'familia.png', { type: 'image/png' }));
     await userEvent.click(screen.getByRole('button', { name: 'Papel de priority-logo.png' }));
     await userEvent.click(screen.getByRole('option', { name: 'Logo' }));
-    fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
+    fireEvent.change((document.querySelector('textarea') as HTMLTextAreaElement), { target: { value: 'Seguros' } });
     fireEvent.click(screen.getByRole('button', { name: /Empezar a construir/ }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     const material = onCreated.mock.calls[0][3].material;
@@ -144,11 +144,60 @@ describe('NewProjectModal — material de la marca', () => {
     expect(material.hints['a-familia.png']).toContain('familia.png');
   });
 
-  it('Z2: «Otro» pide escribir qué es', async () => {
+
+  it('N5: el desplegable ofrece solo «Que Wyrd decida» y «Logo»', async () => {
     openStep2();
     pick(new File(['x'], 'foto.jpg', { type: 'image/jpeg' }));
     await userEvent.click(screen.getByRole('button', { name: 'Papel de foto.jpg' }));
-    await userEvent.click(screen.getByRole('option', { name: 'Otro (escribe qué es)' }));
-    expect(screen.getByPlaceholderText('¿Qué es?')).toBeInTheDocument();
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Que Wyrd decida', 'Logo']);
+  });
+
+  it('N5: una sola tarjeta con nombre, texto y archivos; la barra de botones queda fuera del área que se desplaza', () => {
+    openStep2();
+    expect(screen.queryByRole('button', { name: /Siguiente/ })).toBeNull();
+    expect(screen.queryByText(/Paso 1 de 2/)).toBeNull();
+    const card = screen.getByTestId('new-project-card');
+    expect(card.className).toContain('max-h-[90vh]');
+    expect(card.className).toContain('max-w-2xl');
+    const body = screen.getByTestId('new-project-body');
+    expect(body.className).toContain('overflow-y-auto');
+    const footer = screen.getByTestId('new-project-footer');
+    expect(body.contains(footer)).toBe(false);
+    expect(footer).toContainElement(screen.getByRole('button', { name: /Empezar a construir/ }));
+  });
+
+  it('N5: con 11 archivos la lista tiene su propio desplazamiento y «Empezar a construir» sigue a la vista y activo', () => {
+    openStep2();
+    const files = [
+      ...Array.from({ length: 4 }, (_, i) => pdf(`doc${i}.pdf`)),
+      ...Array.from({ length: 7 }, (_, i) => new File([`img${i}`], `ilus${i}.png`, { type: 'image/png' })),
+    ];
+    pick(...files);
+    fireEvent.change((document.querySelector('textarea') as HTMLTextAreaElement), { target: { value: 'Seguros' } });
+    expect(screen.getByTestId('material-count')).toHaveTextContent('11/12');
+    expect(screen.getByTestId('material-list').className).toContain('overflow-y-auto');
+    expect(screen.getByTestId('material-list').className).toContain('sm:grid-cols-2');
+    const start = screen.getByRole('button', { name: /Empezar a construir/ });
+    expect(start).not.toBeDisabled();
+    expect(screen.getByTestId('new-project-footer')).toContainElement(start);
+  });
+
+  it('N5: solo las imágenes llevan miniatura; el PDF lleva ícono', () => {
+    const create = vi.fn(() => 'blob:x');
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+    openStep2();
+    pick(pdf('manual.pdf'), new File(['x'], 'logo.png', { type: 'image/png' }));
+    expect(screen.getAllByTestId('file-thumb')).toHaveLength(1);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('N5: «Empezar a construir» pide nombre y texto', () => {
+    openStep2();
+    const start = screen.getByRole('button', { name: /Empezar a construir/ });
+    expect(start).toBeDisabled(); // hay nombre pero falta el texto
+    fireEvent.change((document.querySelector('textarea') as HTMLTextAreaElement), { target: { value: 'Seguros' } });
+    expect(start).not.toBeDisabled();
+    fireEvent.change(document.getElementById('new-project-name') as HTMLInputElement, { target: { value: '  ' } });
+    expect(start).toBeDisabled();
   });
 });

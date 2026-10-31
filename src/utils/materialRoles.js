@@ -2,7 +2,8 @@
 // entonces el lector de visión que ya mira las imágenes añade una línea «KIND:» y de ahí sale el papel. Sin IA aquí.
 // Regla de seguridad: en duda, ilustración (se muestra entera, sin recortar ni recolorear).
 
-export const MATERIAL_ROLE_CHOICES = ['auto', 'logo', 'inspiration', 'other'];
+// N5: el desplegable ofrece solo estas dos; "inspiration" y "other" siguen entendidos por el resto del flujo pero ya no se ofrecen.
+export const MATERIAL_ROLE_CHOICES = ['auto', 'logo'];
 
 /** ¿El PNG trae canal de transparencia? Solo mira la cabecera (color tipo 4 o 6, o un chunk tRNS). */
 export function pngHasAlpha(bytes) {
