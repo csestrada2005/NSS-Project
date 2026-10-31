@@ -1,7 +1,7 @@
 /** Type surface for src/utils/briefComposition.js (6D-3, 2026-10-28). */
 export interface Composition {
   protagonist: { kind: string; why: string };
-  signature: { idea: string; source: string; kit_piece: string | null; file?: string; points?: { x: number; y: number; label: string; href: string }[] } | null;
+  signature: { idea: string; source: string; kit_piece: string | null; file?: string; component?: string; points?: { x: number; y: number; label: string; href: string }[] } | null;
   function: { kind: string; area: string | null };
   later: string[];
   sections: string[];

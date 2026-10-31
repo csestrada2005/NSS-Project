@@ -105,6 +105,7 @@ export function compositionMarkdown(comp, heroLine = '', opts = {}) {
     if (comp.signature.kit_piece) lines.push(`- **Signature kit piece:** ${comp.signature.kit_piece}`);
     // E-D: el archivo del cliente y, solo si el lector dio posiciones, los puntos tocables (nunca adivinados).
     if (comp.signature.file) lines.push(`- **Signature file:** ${comp.signature.file} — the client's own image; show it with ${comp.signature.kit_piece} exactly where the signature goes (it reveals itself once; do not wrap it in another animation).`);
+    if (comp.signature.component) lines.push(`- **Signature art:** the client's SVG is already a component written by Wyrd: import { SignatureArt } from '@/components/SignatureArt' and show it as <StrokeDraw className="w-full"><SignatureArt className="h-auto w-full" /></StrokeDraw> where the signature goes (its strokes draw themselves once). Never redraw, trace or inline another SVG.`);
     if (comp.signature.points?.length) lines.push(`- **Signature points:** ${comp.signature.points.map((p) => `${p.label}@${p.x},${p.y}→${p.href}`).join('; ')} — pass them as the \`points\` prop (x, y in %, label, href); add no other points.`);
   } else {
     lines.push('- **Signature:** none (the material gives no distinctive element). Do NOT add grain, custom cursors, intros or mono labels as a substitute.');

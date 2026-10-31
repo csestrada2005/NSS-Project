@@ -1335,6 +1335,8 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
     if (logo) siteData.logo = logo;
     // K4: nace con catalog.ts (useCatalog) y el archivo de ejemplos vacío que llena la IA.
     for (const [path, content] of siteDataFiles(siteData, { withExamples: true })) out.set(path, content);
+    // E-D: el SVG de la firma, ya convertido en componente (solo si tiene trazos y nada que ejecute).
+    if (motion.motion?.component) out.set(motion.motion.component.path, motion.motion.component.content);
     // E-C: el molde repetido del material: Wyrd escribe los datos tal cual (con la imagen que coincide por nombre); la sección solo los pinta.
     for (const block of brief.repeated_blocks ?? []) {
       const data = blocksTs(block as never, uploads);

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WyrdSelect } from '@/components/ui/WyrdSelect';
 import { imageHasLightBackground } from '@/utils/imageCorners';
+import { SVG_MAX_BYTES } from '@/utils/svgSignature.js';
 import { pngHasAlpha, readerFileHint, MATERIAL_ROLE_CHOICES, type MaterialChoice } from '@/utils/materialRoles.js';
 import type { SuggestedPalette } from '@/utils/colorPaletteSuggest.js';
 import { suggestTastePalettes } from '@/utils/tastePalettes.js';
@@ -83,6 +84,8 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   const [alpha, setAlpha] = useState<Record<string, boolean>>({});
   // E-B: imágenes con fondo claro y opaco (se miden las 4 esquinas en el navegador; sin llamadas).
   const [lightBg, setLightBg] = useState<Record<string, boolean>>({});
+  // E-D: el texto de los SVG (la firma con trazos necesita el dibujo dentro de la página; el navegador lo lee aquí, sin llamadas).
+  const [svgText, setSvgText] = useState<Record<string, string>>({});
   const fileKey = (f: File) => `${f.name}:${f.size}`;
   const pickMaterial = (list: FileList | null) => {
     if (!list || list.length === 0) return;
@@ -90,6 +93,9 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
     setMaterial(r.accepted);
     setRejected(r.rejected);
     for (const f of r.accepted) {
+      if (f.type === 'image/svg+xml' && f.size <= SVG_MAX_BYTES && !(fileKey(f) in svgText)) {
+        void f.text().then((txt) => setSvgText((prev) => ({ ...prev, [fileKey(f)]: txt }))).catch(() => {});
+      }
       if (f.type.startsWith('image/') && f.type !== 'image/svg+xml' && !(fileKey(f) in lightBg)) {
         void imageHasLightBackground(f).then((light) => setLightBg((prev) => ({ ...prev, [fileKey(f)]: light })));
       }
@@ -142,7 +148,8 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
           const f = material[i];
           const c = choices[fileKey(f)];
           const light = r.value.kind === 'image' && lightBg[fileKey(f)] === true;
-          if ((c && c.role !== 'auto') || light) chosen[r.value.id] = { ...(c ?? { role: 'auto' }), ...(light ? { lightBg: true } : {}) };
+          const svg = r.value.kind === 'image' ? svgText[fileKey(f)] : undefined;
+          if ((c && c.role !== 'auto') || light || svg) chosen[r.value.id] = { ...(c ?? { role: 'auto' }), ...(light ? { lightBg: true } : {}), ...(svg ? { svg } : {}) };
           if (r.value.kind === 'image') hints[r.value.id] = readerFileHint({ name: f.name, mime: f.type, alpha: alpha[fileKey(f)] });
         });
         materialPapers = { choices: chosen, hints };

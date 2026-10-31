@@ -4,10 +4,12 @@
  * La composición ya apunta a un archivo del cliente («comes from: ilustración linea-de-vida.webp»). Aquí se mira su forma:
  *  - proporción de 4:1 o más → firma/LineReveal (se revela de izquierda a derecha al entrar en pantalla);
  *  - cualquier otra (una foto 3:2, un cuadrado) → queda estática, como hoy;
- *  - SVG: StrokeDraw existe en el catálogo, pero Wyrd todavía no mete el SVG del cliente inline, así que no se elige solo.
+ *  - SVG con trazos (su texto lo lee el navegador al subirlo): firma/StrokeDraw + el componente SignatureArt que escribe Wyrd (svgSignature.js).
  * Los puntos tocables solo salen si el lector de la imagen devolvió posiciones (línea «POINTS:») Y hay un bloque repetido con los mismos
  * elementos. Nunca adivinados.
  */
+
+import { signatureArtFile, SIGNATURE_ART_PATH } from './svgSignature.js';
 
 export const MOTION_MIN_RATIO = 4;
 
@@ -70,8 +72,13 @@ export function usablePoints(points, blocks) {
 export function chooseSignatureMotion(signature, uploads, blocks) {
   if (!signature) return null;
   const up = uploadForSource(signature.source, uploads);
-  if (!up || !up.width || !up.height) return null;
-  if (/\.svg$/i.test(String(up.name))) return null;
+  if (!up) return null;
+  // SVG con trazos: el navegador leyó su texto al subirlo y Wyrd lo vuelve el componente SignatureArt; StrokeDraw dibuja los trazos.
+  if (/\.svg$/i.test(String(up.name))) {
+    const art = up.svg ? signatureArtFile(up.svg) : null;
+    return art ? { piece: 'firma/StrokeDraw', url: up.url, name: up.name, ratio: 0, points: [], component: art } : null;
+  }
+  if (!up.width || !up.height) return null;
   const ratio = up.width / up.height;
   if (ratio < MOTION_MIN_RATIO) return null;
   return { piece: 'firma/LineReveal', url: up.url, name: up.name, ratio: Math.round(ratio * 10) / 10, points: usablePoints(up.points, blocks) };
@@ -82,7 +89,7 @@ export function withSignatureMotion(composition, uploads, blocks) {
   const motion = chooseSignatureMotion(composition?.signature, uploads, blocks);
   if (!motion) return { composition, motion: null };
   return {
-    composition: { ...composition, signature: { ...composition.signature, kit_piece: motion.piece, file: motion.url, points: motion.points } },
+    composition: { ...composition, signature: { ...composition.signature, kit_piece: motion.piece, file: motion.url, points: motion.points, ...(motion.component ? { component: SIGNATURE_ART_PATH } : {}) } },
     motion,
   };
 }

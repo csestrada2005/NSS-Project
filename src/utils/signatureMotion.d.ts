@@ -6,11 +6,11 @@ export function uploadForSource<U extends { name: string }>(source: string | und
 export function usablePoints(points: ReadPoint[] | undefined, blocks: Array<Record<string, unknown>> | undefined): { x: number; y: number; label: string; href: string }[];
 export function chooseSignatureMotion(
   signature: { source: string } | null | undefined,
-  uploads: { name: string; url: string; width?: number | null; height?: number | null; points?: ReadPoint[] }[] | undefined,
+  uploads: { name: string; url: string; width?: number | null; height?: number | null; points?: ReadPoint[]; svg?: string }[] | undefined,
   blocks?: Array<Record<string, unknown>>,
-): null | { piece: 'firma/LineReveal'; url: string; name: string; ratio: number; points: { x: number; y: number; label: string; href: string }[] };
+): null | { piece: 'firma/LineReveal' | 'firma/StrokeDraw'; url: string; name: string; ratio: number; points: { x: number; y: number; label: string; href: string }[]; component?: { path: string; content: string } };
 export function withSignatureMotion<C extends { signature: unknown } | null | undefined>(
   composition: C,
-  uploads: { name: string; url: string; width?: number | null; height?: number | null; points?: ReadPoint[] }[] | undefined,
+  uploads: { name: string; url: string; width?: number | null; height?: number | null; points?: ReadPoint[]; svg?: string }[] | undefined,
   blocks?: Array<Record<string, unknown>>,
 ): { composition: C; motion: ReturnType<typeof chooseSignatureMotion> };
