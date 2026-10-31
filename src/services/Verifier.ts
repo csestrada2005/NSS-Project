@@ -28,6 +28,12 @@ import { renameJsxTsFiles } from '../utils/jsxInTs.js';
 import { findingsToRepairs, findingCounts, describeFinding, REPAIRABLE, locate, isSevere, kitMetricKey, compareMeasurements, judgeRepairsByFile, measureRoutes } from '../utils/visualMeasure.js';
 import { VisualReview } from './VisualReview';
 import type { VisualFinding } from './VisualReview';
+
+/**
+ * N3 (2026-10-31, Samuel): la revisión visual (pinta la página en laptop y celular, mide y repara con IA) es lentísima y no se nota la
+ * diferencia: apagada en los dos carriles (construcción y edición). Poner `true` la vuelve a encender sin tocar nada más.
+ */
+export const VISUAL_REVIEW_ENABLED = false;
 import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import type { PatternSet } from './PatternRetriever';
@@ -894,7 +900,7 @@ export class Verifier {
     designContext: string = '',
     blueprint: string = '',
   ): Promise<{ files: Map<string, string>; report: VisualReviewReport | null }> {
-    if (!VisualReview.available()) return { files, report: null };
+    if (!VISUAL_REVIEW_ENABLED || !VisualReview.available()) return { files, report: null };
     if (document.visibilityState !== 'visible') {
       return { files, report: { deferred: true, found: {}, kits: {}, repaired: 0, remaining: {}, ms: 0 } };
     }
