@@ -26,8 +26,8 @@ export function SheetLoading() {
   const { t } = useForgeLang();
   return (
     <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-background px-4 text-center" role="status">
-      <WyrdOwl size={140} state="reading" title="Wyrd" />
-      <p className="text-sm text-muted-foreground max-w-sm">{t('sheet.loading')}</p>
+      <WyrdOwl size={220} state="reading" title="Wyrd" />
+      <p className="text-base font-medium text-foreground max-w-sm">{t('sheet.loading')}</p>
     </div>
   );
 }

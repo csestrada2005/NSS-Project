@@ -80,4 +80,14 @@ describe('Tu Prompt (pantalla de la ficha)', () => {
     render(<SheetLoading />);
     expect(screen.getByRole('status').textContent).toContain('Armando tu prompt');
   });
+
+  // Z6/G: la espera se lee desde lejos: texto del color principal (no el gris apagado) y tamaño de lectura.
+  it('la espera usa texto legible, no el gris apagado', () => {
+    setForgeLang('es');
+    render(<SheetLoading />);
+    const p = screen.getByText(/Armando tu prompt/);
+    expect(p.className).toContain('text-foreground');
+    expect(p.className).not.toContain('text-muted-foreground');
+    expect(p.className).toContain('text-base');
+  });
 });

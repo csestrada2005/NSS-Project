@@ -20,6 +20,7 @@ export interface SheetReport {
   pendingAdded: number;
   proposed: number;
 }
+export function unlabel(t: string): string | null;
 export function sheetSystem(): string;
 export function sheetUser(input: SheetInput): string;
 export function parseSheet(raw: string | undefined): ClientSheet | null;

@@ -11,11 +11,12 @@ import {
 import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
+import { sheetChrome, layoutWithoutHeader } from '../utils/clientSheet.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 import { fitsPhotoMood, withoutPeople, NO_PEOPLE_TEXT, NO_STOCK_PEOPLE_DIRECTIONS } from '../utils/objectPlan.js';
 import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
 import { HERO_FORMS, allowedHeroForms, chooseHeroForms, resolveHeroForm, heroFormLine, type HeroPhoto } from '../utils/heroForms.js';
-import { questionsSystem, questionsUser, parseQuestions, answersLines, MATERIAL_CHARS, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
+import { questionsSystem, questionsUser, parseQuestions, answeredByMaterial, answersLines, MATERIAL_CHARS, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { sheetSystem, sheetUser, parseSheet, enforceSheet, sheetMarkdown, sheetSections, type ClientSheet, type SheetReport } from '../utils/sheetRefiner.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
 import { factsStatedIn, droppedFacts, brandNameFor, buildSiteData, siteDataFiles, type StatedFacts } from '../utils/siteData.js';
@@ -1125,7 +1126,10 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
         messages: [{ role: 'user', content: questionsUser(prompt, hints?.materialNote) }],
       });
       const body = await response.json();
-      const questions = parseQuestions(body?.content?.[0]?.text ?? '');
+      const asked = parseQuestions(body?.content?.[0]?.text ?? '');
+      // Z6/E1: una pregunta cuyos términos ya están juntos en el material no se hace.
+      const questions = asked.filter((q) => !answeredByMaterial(q.q, hints?.materialNote));
+      if (questions.length < asked.length) console.log(`[Preguntas] ${asked.length - questions.length} ya respondida(s) por el material: fuera`);
       console.log(`[Preguntas] ${questions.length} pregunta(s) antes de generar`);
       return questions;
     } catch (e) {
@@ -1265,6 +1269,9 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       console.log(`[Fotos] DESIGN.md: ${uploads.length} foto(s) del cliente con su papel`);
     }
     out.set('DESIGN.md', designMd);
+    // Z6/E: con «sin menú» en la ficha, la plantilla tampoco dibuja su encabezado («App Name»).
+    const layout = files.get('src/components/layout/Layout.tsx');
+    if (typeof layout === 'string' && sheetChrome(designMd).noHeader) out.set('src/components/layout/Layout.tsx', layoutWithoutHeader(layout));
 
     // Una sola fuente de verdad (2026-10-15): el tema se genera desde DESIGN.md
     // en src/theme.css; index.css sólo lo importa y no declara nada de marca.

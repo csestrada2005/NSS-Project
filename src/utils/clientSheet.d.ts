@@ -4,5 +4,6 @@ export function sheetChrome(designMd: string | undefined | null): { present: boo
 export function exactTexts(designMd: string | undefined | null): string[];
 export function sheetFacts(designMd: string | undefined | null): string[];
 export function sheetHasDataForm(designMd: string | undefined | null): boolean;
+export function layoutWithoutHeader(src: string): string;
 export function chromePathsSkipped(designMd: string | undefined | null): string[];
 export function exactTextsNote(designMd: string | undefined | null): string;

@@ -38,7 +38,8 @@ export function sheetUser({ prompt, answers, material }) {
 }
 
 // --- parser ----------------------------------------------------------------------------------------------------------------------------
-const text = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MAX_LINE_CHARS) : '');
+// Z6/D: sin negritas de markdown (**): la ficha es texto plano y un texto exacto sale idéntico al original.
+const text = (v) => (typeof v === 'string' ? v.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_LINE_CHARS) : '');
 const origin = (v) => {
   const o = typeof v === 'string' ? v.trim() : '';
   if (o === CLIENT || o === PROPOSED) return o;
@@ -97,8 +98,12 @@ function properNames(t) {
   return [...String(t).matchAll(/(?<!^)(?<![.!?:¿¡]\s)\b\p{Lu}[\p{L}]{2,}/gu)].map((m) => m[0]).filter((w) => !ACRONYMS.has(w));
 }
 
+// Z6/B: la numeración de una lista («7. No usar…») no es una cifra del negocio.
+const noListNumber = (t) => String(t).replace(/^\s*\d{1,2}[.)]\s+/, '');
+
 /** ¿Esta línea trae algo que no está en la entrada? Devuelve el motivo o ''. */
-function unsupported(t, src) {
+function unsupported(line, src) {
+  const t = noListNumber(line);
   for (const e of t.match(EMAIL) ?? []) if (!src.lower.includes(e.toLowerCase())) return `correo ${e}`;
   for (const u of t.match(URL_RE) ?? []) if (!src.lower.includes(u.toLowerCase().replace(/[.,;]+$/, ''))) return `url ${u}`;
   let rest = t.replace(EMAIL, ' ').replace(URL_RE, ' ');
@@ -120,7 +125,8 @@ function unsupported(t, src) {
 }
 
 /** Una línea «propuesta» no trae datos: números, correos, teléfonos, URLs, precios ni fechas, y solo nombres que ya estaban. */
-function proposedData(t, src) {
+function proposedData(line, src) {
+  const t = noListNumber(line);
   if (/\d/.test(t) || t.match(EMAIL)) return 'dato';
   if (t.match(URL_RE)) return 'url';
   if (PRICE.test(t) || MONTHS.test(t)) return 'precio o fecha';
@@ -128,21 +134,42 @@ function proposedData(t, src) {
   return '';
 }
 
-/** El segmento de la fuente que más se parece a `t` (para restituir un texto exacto que la IA cambió), o null. */
+/**
+ * El segmento de la fuente que más se parece a `t` (para restituir un texto exacto que la IA cambió), o null.
+ * Z6/A: se prueban ventanas de 1 a 4 segmentos seguidos (un texto de dos frases, o partido en dos renglones del PDF, se encuentra
+ * completo) y solo vale un segmento que cubra casi todas las palabras del texto: nunca se restituye la mitad.
+ */
 function closestSegment(t, source) {
   const want = new Set(wordsOf(t).map(canon).filter(Boolean));
   if (want.size === 0) return null;
+  const segs = String(source).split(/(?<=[.!?…»”"])\s+|\n+/).filter((s) => s.trim());
   let best = null;
   let bestScore = 0;
-  for (const seg of String(source).split(/(?<=[.!?…»”"])\s+|\n+/)) {
-    const got = new Set(wordsOf(seg).map(canon).filter(Boolean));
-    if (got.size === 0) continue;
-    let inter = 0;
-    for (const w of want) if (got.has(w)) inter++;
-    const score = inter / (want.size + got.size - inter);
-    if (score > bestScore) { bestScore = score; best = seg; }
+  for (let i = 0; i < segs.length; i++) {
+    for (let len = 1; len <= 4 && i + len <= segs.length; len++) {
+      const seg = segs.slice(i, i + len).join(' ');
+      const got = new Set(wordsOf(seg).map(canon).filter(Boolean));
+      if (got.size === 0) continue;
+      let inter = 0;
+      for (const w of want) if (got.has(w)) inter++;
+      const score = inter / (want.size + got.size - inter);
+      if (score > bestScore) { bestScore = score; best = seg; }
+    }
   }
-  return bestScore >= MATCH_MIN ? text(best) : null;
+  if (bestScore < MATCH_MIN) return null;
+  const got = new Set(wordsOf(best).map(canon).filter(Boolean));
+  let inter = 0;
+  for (const w of want) if (got.has(w)) inter++;
+  return inter / want.size >= 0.8 ? text(best) : null; // el segmento cubre casi todo lo que la IA escribió (nunca la mitad)
+}
+
+/**
+ * Z6/A: «Salud — lo que cambia: 'cuando necesitas…'» es una etiqueta y el texto citado. Devuelve solo el texto citado, o null si la línea no
+ * tiene esa forma (etiqueta corta sin comillas, «:», comilla, texto, comilla).
+ */
+export function unlabel(t) {
+  const m = /^([^'"“”«»‘’:]{1,90}):\s*['"“«‘]([\s\S]+?)['"”»’]\.?$/.exec(String(t).trim());
+  return m ? text(m[2]) : null;
 }
 
 /** Donde está `needle` en la fuente: su línea y la anterior (el crédito de la agencia va en la misma línea o justo antes). */
@@ -262,7 +289,10 @@ export function enforceSheet(sheet, input) {
   s.exact = s.exact.flatMap((l) => {
     if (l.o === PROPOSED) { removed.push({ rule: 1, line: l.t, why: 'un texto exacto no puede ser propuesta' }); return []; }
     if (src.canon.includes(canon(l.t))) return [l];
-    const seg = closestSegment(l.t, source);
+    // Z6/A: con etiqueta («Salud — lo que cambia: '…'») se busca solo el texto citado, y el exacto queda sin la etiqueta.
+    const inner = unlabel(l.t);
+    if (inner && src.canon.includes(canon(inner))) return [{ ...l, t: inner }];
+    const seg = closestSegment(inner ?? l.t, source);
     if (seg) { restored++; return [{ ...l, t: seg }]; }
     removed.push({ rule: 1, line: l.t, why: 'no está en la entrada' });
     addPending.push('No pude confirmar uno de los textos exactos en lo que enviaste. ¿Me lo pasas tal cual?');
@@ -314,6 +344,9 @@ export function sheetSections(sheet) {
   return (sheet?.structure ?? []).map((x) => String(x.section ?? '').trim().slice(0, 40)).filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).slice(0, MAX_SECTIONS);
 }
 
+// Z6/F: «no sé», «no entendí» o «no» a un Pendiente no es un dato: sigue pendiente.
+const EMPTY_ANSWER = /^(no|no se|no sé|no lo se|no lo sé|no entendi|no entendí|ni idea|n\/a|ninguno|ninguna|-)?$/i;
+
 /**
  * La ficha aprobada. `draft` trae las marcas de la pantalla: `r` = el dueño editó o confirmó la línea (una propuesta revisada pasa a ser suya);
  * `answers` = lo que contestó a los Pendientes (por índice; lo contestado entra a Hechos como suyo, lo vacío sigue pendiente y esa parte no sale).
@@ -325,7 +358,7 @@ export function approveSheet(draft, answers = []) {
   out.structure = (draft.structure ?? []).map((x) => ({ section: x.section, lines: keep(x.lines) })).filter((x) => x.lines.length > 0);
   const pending = [];
   (draft.pending ?? []).forEach((p, i) => {
-    const a = text(answers[i]);
+    const a = EMPTY_ANSWER.test(text(answers[i]).replace(/[.!¡?¿\s]+$/g, '').replace(/^[¡¿\s]+/, '')) ? '' : text(answers[i]);
     if (a) out.facts.push({ t: `${p.t.replace(/[¿?]/g, '').trim()}: ${a}`, o: CLIENT });
     else pending.push({ t: p.t });
   });

@@ -27,7 +27,7 @@ export function questionsSystem() {
     'You help a web builder decide what to ask the owner BEFORE a small-business website is generated. ' +
     `Ask at most ${MAX_QUESTIONS} questions, and ONLY those whose answer would visibly change the site and that REQUEST and MATERIAL do not already answer ` +
     '(name, logo, audience, offer, price positioning, how formal or playful it should sound, sections, call to action, languages, locations, booking or payment needs). The answers also steer which art directions get proposed. ' +
-    'Never ask about fonts, colors, photos of the product or place, or visual style: those are decided elsewhere (photos of people using the product are social proof and may be asked). Never ask what the material already states. ' +
+    'Never ask about fonts, colors, photos of the product or place, or visual style: those are decided elsewhere (photos of people using the product are social proof and may be asked). Before writing each question, look for its topic in MATERIAL (a form, its fields, a segmentation, a contact, a claim): if the MATERIAL or REQUEST already says it, DO NOT ask it, not even to confirm. Never ask what the material already states. ' +
     'Never ask about things Wyrd cannot build: email platforms (Klaviyo, Mailchimp...), automations or third-party integrations; Wyrd stores form submissions in its own database. ' +
     `There are two kinds of question. "choose" (the default) is a decision (stage, tone, call to action): EXACTLY ${OPTIONS_PER_QUESTION} short answers the owner could pick, the first one being your recommendation for THIS business. ` +
     '"data" is a fact only the owner knows (price, dates, incentive, contact, proof): "kind":"data" and NO options; never invent candidate values for it. ' +
@@ -81,6 +81,27 @@ export function parseQuestions(text) {
 }
 
 /** ¿Cada pregunta tiene respuesta? (`answers[i]` es el texto elegido o escrito.) */
+const QUESTION_STOP = new Set(['cual', 'cuales', 'quiere', 'quieres', 'tiene', 'tienes', 'sitio', 'pagina', 'debe', 'deben', 'puede', 'pueden', 'solo', 'tambien', 'principal', 'which', 'what', 'should', 'would', 'about', 'their', 'there']);
+const plain = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+/**
+ * Z6/E1: ¿el material ya responde esta pregunta? Sí si 4 o más palabras distintas de la pregunta (de 5+ letras, por su raíz de 5)
+ * aparecen juntas en un mismo tramo de 3 renglones del material. Conservador a propósito: una pregunta útil de más es mejor que callar una.
+ */
+export function answeredByMaterial(question, materialNote) {
+  const stems = new Set((plain(question).match(/[a-z]{5,}/g) ?? []).filter((w) => !QUESTION_STOP.has(w)).map((w) => w.slice(0, 5)));
+  if (stems.size < 4) return false;
+  const rows = plain(materialNote).split(/\r?\n/).filter((r) => r.trim());
+  for (let i = 0; i < rows.length; i++) {
+    const window = rows.slice(i, i + 3).join(' ');
+    const found = new Set((window.match(/[a-z]{5,}/g) ?? []).map((w) => w.slice(0, 5)));
+    let n = 0;
+    for (const st of stems) if (found.has(st)) n++;
+    if (n >= 4) return true;
+  }
+  return false;
+}
+
 export function allAnswered(questions, answers) {
   return (questions ?? []).every((_, i) => String(answers?.[i] ?? '').trim().length > 0);
 }

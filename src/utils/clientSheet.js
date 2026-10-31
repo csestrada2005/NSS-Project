@@ -4,7 +4,10 @@
 
 const SHEET_RE = /^## Ficha del cliente[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m;
 // (?!\p{L}) en vez de \b al final: \b de JS no ve la «ú» como letra y «sin menú.» no cerraba.
-const NO_MENU = /\b(sin\s+(men[uú]|navegaci[oó]n)|no\s+(men[uú]|nav(igation|bar)?)|without\s+(a\s+)?(menu|nav\w*))(?!\p{L})/iu;
+// Z6/E: solo cuenta «sin menú» como regla COMPLETA (una cláusula entera): «sin menú de navegación interno complejo» pide un menú sencillo.
+// La frase tiene que CERRAR la cláusula: nada que la matice después de «menú».
+const NO_MENU = /(?<!\p{L})(?:sin\s+(?:men[uú]|navegaci[oó]n)(?:\s+de\s+navegaci[oó]n)?|no\s+(?:men[uú]|nav(?:igation|bar)?)|without\s+(?:a\s+)?(?:menu|nav\w*))$/iu;
+const noMenuRule = (rules) => String(rules).split(/\r?\n|[,;.()]/).some((c) => NO_MENU.test(c.replace(/^\s*[-*]\s*/, '').trim()));
 const NO_FOOTER = /\b(sin\s+(pie|footer)|no\s+footer|without\s+(a\s+)?footer)(?!\p{L})/iu;
 
 /** El texto de la ficha (sin el título), o '' si el DESIGN.md no trae ficha. */
@@ -28,7 +31,7 @@ export function sheetChrome(designMd) {
   const sheet = clientSheetText(designMd);
   if (!sheet) return { present: false, noHeader: false, noFooter: false };
   const rules = `${subsection(sheet, 'Reglas obligatorias')}\n${subsection(sheet, 'No hacer')}`;
-  return { present: true, noHeader: NO_MENU.test(rules), noFooter: NO_FOOTER.test(rules) };
+  return { present: true, noHeader: noMenuRule(rules), noFooter: NO_FOOTER.test(rules) };
 }
 
 /** Los «Textos exactos» de la ficha, uno por línea de lista. */
@@ -58,6 +61,11 @@ export function sheetHasDataForm(designMd) {
   if (!sheet) return false;
   const text = ['Reglas obligatorias', 'Estructura', 'Hechos'].map((t) => subsection(sheet, t)).join('\n');
   return text.split(/\r?\n/).some((l) => FORM_WORD.test(l) && CAPTURE_CUE.test(l));
+}
+
+/** Z6/E: la plantilla sin el encabezado: Layout.tsx deja de importar y dibujar <Header /> (si no, sale «App Name»). */
+export function layoutWithoutHeader(src) {
+  return String(src).replace(/^[ \t]*import Header from ['"]\.\/Header['"];?[ \t]*\r?\n/m, '').replace(/^[ \t]*<Header\s*\/>[ \t]*\r?\n/m, '');
 }
 
 /** Paths del primer build que la ficha dispensa (para el guard del plan). */

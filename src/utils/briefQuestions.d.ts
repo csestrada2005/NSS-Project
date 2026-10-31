@@ -19,6 +19,7 @@ export const NO_DATA: string;
 export function questionsSystem(): string;
 export function questionsUser(prompt: string, materialNote?: string): string;
 export function parseQuestions(text: string): BriefQuestion[];
+export function answeredByMaterial(question: string, materialNote: string | undefined | null): boolean;
 export function allAnswered(questions: BriefQuestion[] | undefined, answers: string[] | undefined): boolean;
 export function answersFor(questions: BriefQuestion[] | undefined, answers: string[] | undefined): OwnerAnswer[];
 export function answersLines(owner: OwnerAnswer[] | undefined): string[];
