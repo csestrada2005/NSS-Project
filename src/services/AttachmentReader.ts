@@ -16,7 +16,7 @@ import {
  * lectura falla, el pedido se detiene (3A): sin el contenido la IA inventaría.
  */
 export type AttachmentReadResult =
-  | { ok: true; note: string; truncated: string[] }
+  | { ok: true; note: string; truncated: string[]; /** asset id → lo que dijo el lector (Z2: de ahí sale la clase de imagen) */ readings: Map<string, string> }
   | { ok: false; failed: string };
 
 /**
@@ -24,12 +24,12 @@ export type AttachmentReadResult =
  * Archivos), se reusa sin llamar a la IA. Si no, se lee y se guarda para la
  * próxima. Guardar es un extra: si falla, el pedido sigue igual.
  */
-async function readOne(asset: ProjectAsset, userText: string, projectId: string | undefined, signal?: AbortSignal): Promise<{ text: string; truncated: boolean; reused: boolean }> {
+async function readOne(asset: ProjectAsset, userText: string, projectId: string | undefined, signal?: AbortSignal, hint?: string): Promise<{ text: string; truncated: boolean; reused: boolean }> {
   if (projectId && asset.has_reading) {
     const saved = await platformService.getAssetReading(projectId, asset.id).catch(() => null);
     if (saved) return { ...saved, reused: true };
   }
-  const fresh = await readFresh(asset, userText, projectId, signal);
+  const fresh = await readFresh(asset, userText, projectId, signal, hint);
   if (projectId) {
     await platformService.saveAssetReading(projectId, asset.id, fresh)
       .catch((err) => console.warn('[AttachmentReader] no se pudo guardar la lectura de', asset.original_name, err));
@@ -37,7 +37,7 @@ async function readOne(asset: ProjectAsset, userText: string, projectId: string 
   return { ...fresh, reused: false };
 }
 
-async function readFresh(asset: ProjectAsset, userText: string, projectId: string | undefined, signal?: AbortSignal): Promise<{ text: string; truncated: boolean }> {
+async function readFresh(asset: ProjectAsset, userText: string, projectId: string | undefined, signal?: AbortSignal, hint?: string): Promise<{ text: string; truncated: boolean }> {
   const isDocument = asset.kind === 'document';
   // Documento privado (2026-10-08): la IA lo lee con una dirección que caduca.
   const url = asset.public_url || (projectId ? await platformService.getAssetUrl(projectId, asset.id) : '');
@@ -50,7 +50,8 @@ async function readFresh(asset: ProjectAsset, userText: string, projectId: strin
       role: 'user',
       content: [
         { type: isDocument ? 'document' : 'image', source: { type: 'url', url } },
-        { type: 'text', text: `User's request (for context and language): ${userText}` },
+        { type: 'text', text: `User's request (for context and language): ${userText}${hint ? `
+${hint}` : ''}` },
       ],
     }],
   }, signal);
@@ -70,14 +71,17 @@ export async function readAttachments(
   attachments: ProjectAsset[],
   userText: string,
   signal?: AbortSignal,
-  projectId?: string
+  projectId?: string,
+  /** asset id → pista para el lector (Z2: nombre, tipo, transparencia) y si es «solo de inspiración» (se lee, pero no se publica). */
+  extras?: Record<string, { hint?: string; inspiration?: boolean }>,
 ): Promise<AttachmentReadResult> {
-  if (attachments.length === 0) return { ok: true, note: '', truncated: [] };
+  if (attachments.length === 0) return { ok: true, note: '', truncated: [], readings: new Map() };
   const items: Parameters<typeof buildAttachmentsNote>[0] = [];
   const truncated: string[] = [];
+  const readings = new Map<string, string>();
   // En paralelo: N adjuntos no deben tardar N veces más.
   const reads = await Promise.allSettled(
-    attachments.map((a) => (needsReading(a) ? readOne(a, userText, projectId, signal) : Promise.resolve(null)))
+    attachments.map((a) => (needsReading(a) ? readOne(a, userText, projectId, signal, extras?.[a.id]?.hint) : Promise.resolve(null)))
   );
   for (let i = 0; i < attachments.length; i++) {
     const a = attachments[i];
@@ -89,9 +93,10 @@ export async function readAttachments(
       return { ok: false, failed: a.original_name };
     }
     if (r.value?.truncated) truncated.push(a.original_name);
-    items.push({ ...a, text: r.value?.text, truncated: r.value?.truncated });
+    if (r.value?.text) readings.set(a.id, r.value.text);
+    items.push({ ...a, text: r.value?.text, truncated: r.value?.truncated, inspiration: extras?.[a.id]?.inspiration });
   }
   const reused = reads.filter((r) => r.status === 'fulfilled' && r.value?.reused).length;
   console.log('[AttachmentReader] leídos:', attachments.length, '| reusados (sin costo):', reused, '| truncados:', truncated.length);
-  return { ok: true, note: buildAttachmentsNote(items), truncated };
+  return { ok: true, note: buildAttachmentsNote(items), truncated, readings };
 }

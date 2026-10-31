@@ -17,6 +17,7 @@ export function buildAttachmentsNote(
     height?: number | null;
     text?: string;
     truncated?: boolean;
+    inspiration?: boolean;
   }[]
 ): string;
 export function compactAttachmentsNote(text: string): string;

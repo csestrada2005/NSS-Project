@@ -8,6 +8,8 @@ import { readAsBase64, formatBytes } from '@/components/studio/AssetsPanel';
 import { MATERIAL_ACCEPT, addMaterial, type MaterialRejection } from '@/utils/materialFiles.js';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { WyrdSelect } from '@/components/ui/WyrdSelect';
+import { pngHasAlpha, readerFileHint, MATERIAL_ROLE_CHOICES, type MaterialChoice } from '@/utils/materialRoles.js';
 import type { SuggestedPalette } from '@/utils/colorPaletteSuggest.js';
 import { suggestTastePalettes } from '@/utils/tastePalettes.js';
 import { hexToHslString } from '@/utils/colorConversion.js';
@@ -54,12 +56,21 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   const [material, setMaterial] = useState<File[]>([]);
   const [rejected, setRejected] = useState<{ name: string; reason: MaterialRejection }[]>([]);
   const [uploading, setUploading] = useState(false);
+  // Z2: el papel de cada archivo (clave nombre:tamaño) y si el PNG trae transparencia. Sin elegir = «Que Wyrd decida».
+  const [choices, setChoices] = useState<Record<string, MaterialChoice>>({});
+  const [alpha, setAlpha] = useState<Record<string, boolean>>({});
+  const fileKey = (f: File) => `${f.name}:${f.size}`;
   const pickMaterial = (list: FileList | null) => {
     if (!list || list.length === 0) return;
     const r = addMaterial(material, [...list]);
     setMaterial(r.accepted);
     setRejected(r.rejected);
+    for (const f of r.accepted) {
+      if (f.type !== 'image/png' || fileKey(f) in alpha) continue;
+      void f.slice(0, 1024).arrayBuffer().then((b) => setAlpha((prev) => ({ ...prev, [fileKey(f)]: pngHasAlpha(new Uint8Array(b)) }))).catch(() => {});
+    }
   };
+  const setChoice = (f: File, c: MaterialChoice) => setChoices((prev) => ({ ...prev, [fileKey(f)]: c }));
 
   // Paso 3 — posicionamiento + color
   // Sin pregunta de colores (Samuel, 2026-10-15): salen del pedido y, si no,
@@ -98,12 +109,23 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
       // Material de la marca: se sube ya con el proyecto creado (subir no gasta créditos; leerlo, sí, junto con la generación).
       // Un archivo que no sube no frena el proyecto: se avisa y sigue sin él.
       const uploaded: ProjectAsset[] = [];
+      let materialPapers: { choices: Record<string, MaterialChoice>; hints: Record<string, string> } = { choices: {}, hints: {} };
       if (material.length > 0) {
         setUploading(true);
         const failed: string[] = [];
         const results = await Promise.allSettled(material.map(async (file) =>
           platformService.uploadAsset(data.id, { name: file.name, type: file.type, data: await readAsBase64(file) })));
-        results.forEach((r, i) => { if (r.status === 'fulfilled') uploaded.push(r.value); else failed.push(material[i].name); });
+        const chosen: Record<string, MaterialChoice> = {};
+        const hints: Record<string, string> = {};
+        results.forEach((r, i) => {
+          if (r.status !== 'fulfilled') { failed.push(material[i].name); return; }
+          uploaded.push(r.value);
+          const f = material[i];
+          const c = choices[fileKey(f)];
+          if (c && c.role !== 'auto') chosen[r.value.id] = c;
+          if (r.value.kind === 'image') hints[r.value.id] = readerFileHint({ name: f.name, mime: f.type, alpha: alpha[fileKey(f)] });
+        });
+        materialPapers = { choices: chosen, hints };
         setUploading(false);
         if (failed.length > 0) toast.error(t('newProject.files.uploadFailed', { names: failed.join(', ') }));
       }
@@ -115,7 +137,7 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
         // Sin paso de colores: una paleta de Taste por ánimo del pedido queda de respaldo; el brief la usa si no hay colores de marca.
         fallbackPalette: toPinnedPalette(suggestTastePalettes(initialPrompt, 1)[0]?.colors ?? { primary: '', secondary: '', accent: '', background: '', foreground: '', muted: '' }),
         // Para retomar una espera guardada o un "Empezar de nuevo": se sabe qué archivos son el material.
-        ...(uploaded.length > 0 ? { material: { assetIds: uploaded.map((a) => a.id) } } : {}),
+        ...(uploaded.length > 0 ? { material: { assetIds: uploaded.map((a) => a.id), ...(Object.keys(materialPapers.choices).length ? { choices: materialPapers.choices } : {}), ...(Object.keys(materialPapers.hints).length ? { hints: materialPapers.hints } : {}) } } : {}),
       };
 
       onCreated(data.id, projectName.trim(), initialPrompt.trim(), designHints, uploaded);
@@ -208,6 +230,31 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
                   {material.map((f) => (
                     <li key={`${f.name}:${f.size}`} className="flex items-center justify-between gap-2 rounded-md border border-border bg-background/60 px-2 py-1 text-xs text-foreground">
                       <span className="truncate">{f.name} <span className="text-muted-foreground">· {formatBytes(f.size)}</span></span>
+                      <span className="ml-auto flex shrink-0 items-center gap-1">
+                        {f.type === 'application/pdf' ? (
+                          <span className="text-muted-foreground" data-testid="material-role-fixed">{t('newProject.files.role.document')}</span>
+                        ) : (
+                          <>
+                            {choices[fileKey(f)]?.role === 'other' && (
+                              <input
+                                value={choices[fileKey(f)]?.note ?? ''}
+                                onChange={(e) => setChoice(f, { role: 'other', note: e.target.value })}
+                                placeholder={t('newProject.files.role.otherPlaceholder')}
+                                maxLength={120}
+                                aria-label={t('newProject.files.role.otherPlaceholder')}
+                                className="w-32 rounded border border-border bg-background px-1.5 py-0.5 text-xs"
+                              />
+                            )}
+                            <WyrdSelect
+                              size="sm"
+                              ariaLabel={t('newProject.files.role.label', { name: f.name })}
+                              value={choices[fileKey(f)]?.role ?? 'auto'}
+                              options={MATERIAL_ROLE_CHOICES.map((r) => ({ value: r, label: t(`newProject.files.role.${r}` as ForgeKey) }))}
+                              onChange={(v) => setChoice(f, { role: v as MaterialChoice['role'], note: choices[fileKey(f)]?.note })}
+                            />
+                          </>
+                        )}
+                      </span>
                       <button
                         type="button"
                         onClick={() => setMaterial(material.filter((x) => x !== f))}

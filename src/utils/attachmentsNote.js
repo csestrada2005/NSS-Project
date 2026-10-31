@@ -20,7 +20,8 @@ export const IMAGE_READER_SYSTEM = [
   '1. What it shows (subject, setting, any visible text quoted exactly).',
   '2. Dominant colors as approximate hex values, and the mood/style.',
   '3. If it is a screenshot or mockup of a website/app: its layout section by section (header, hero, grids, cards, footer), typography, spacing, corner radius, shadows — enough to recreate the look.',
-  'Last line exactly: "ALT: <concise alt text>" written in the language of the user\'s request.',
+  'Second to last line exactly "KIND: photo", "KIND: illustration", "KIND: logo" or "KIND: screenshot" (photo = a photograph of real things or people; illustration = a drawing, line art, pattern or print; logo = a brand mark; screenshot = software on screen). If unsure, "KIND: illustration".',
+  'Last line exactly: "ALT:<concise alt text>" written in the language of the user\'s request.',
   'No preamble, no opinions.',
 ].join('\n');
 
@@ -39,7 +40,7 @@ export function needsReading(attachment) {
 const clean = (text) => String(text ?? '').split(ATTACHMENTS_OPEN).join('').split(ATTACHMENTS_CLOSE).join('').trim();
 
 /**
- * @param {{ kind: string, mime_type?: string, public_url: string, original_name: string, width?: number|null, height?: number|null, text?: string, truncated?: boolean }[]} items
+ * @param {{ kind: string, mime_type?: string, public_url: string, original_name: string, width?: number|null, height?: number|null, text?: string, truncated?: boolean, inspiration?: boolean }[]} items
  * @returns {string} '' sin adjuntos
  */
 export function buildAttachmentsNote(items) {
@@ -57,7 +58,10 @@ export function buildAttachmentsNote(items) {
         : '  Its content (faithful transcription):';
       return [head, label, clean(a.text)].join('\n');
     }
-    const head = `- image "${a.original_name}"${size}: ${a.public_url}`;
+    // Z2: «solo de inspiración» se lee para el estilo, pero sin dirección: no hay cómo ponerla en el sitio.
+    const head = a.inspiration
+      ? `- image "${a.original_name}"${size} (INSPIRATION ONLY — a style reference: never put it on the site, it has no URL to use)`
+      : `- image "${a.original_name}"${size}: ${a.public_url}`;
     return a.text ? [head, '  What it shows (read by a vision model):', clean(a.text)].join('\n') : head;
   });
   return [

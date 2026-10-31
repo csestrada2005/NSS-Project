@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 // 6D-1 (2026-10-27): el paso 2 del asistente acepta el material de la marca (PDF e imágenes).
 const { uploadAsset, insertSingle, toastError } = vi.hoisted(() => ({
@@ -117,5 +118,37 @@ describe('NewProjectModal — material de la marca', () => {
     const [, , , hints, material] = onCreated.mock.calls[0];
     expect(material.map((a: { id: string }) => a.id)).toEqual(['a-bueno.pdf']);
     expect(hints.material).toEqual({ assetIds: ['a-bueno.pdf'] });
+  });
+
+  // 6D-Z/Z2: cada archivo trae su papel.
+  it('Z2: un PDF queda fijo como «Documento (solo para leer)» y una imagen trae el desplegable con «Que Wyrd decida» por defecto', () => {
+    openStep2();
+    pick(pdf('manual.pdf'), new File(['x'], 'familia.png', { type: 'image/png' }));
+    expect(screen.getByTestId('material-role-fixed')).toHaveTextContent('Documento (solo para leer)');
+    expect(screen.getByRole('button', { name: 'Papel de familia.png' })).toHaveTextContent('Que Wyrd decida');
+    expect(screen.queryByRole('button', { name: 'Papel de manual.pdf' })).toBeNull();
+  });
+
+  it('Z2: el papel elegido y la pista del archivo viajan en los hints; lo que se deja en «Que Wyrd decida» no se anota', async () => {
+    uploadAsset.mockImplementation(async (_id: string, f: { name: string }) => ({ ...asset(`a-${f.name}`, f.name), kind: 'image', mime_type: 'image/png' }));
+    const onCreated = openStep2();
+    pick(new File(['x'], 'priority-logo.png', { type: 'image/png' }), new File(['y'], 'familia.png', { type: 'image/png' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Papel de priority-logo.png' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Logo' }));
+    fireEvent.change(screen.getByPlaceholderText(/./, { selector: 'textarea' }), { target: { value: 'Seguros' } });
+    fireEvent.click(screen.getByRole('button', { name: /Empezar a construir/ }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    const material = onCreated.mock.calls[0][3].material;
+    expect(material.choices).toEqual({ 'a-priority-logo.png': { role: 'logo', note: undefined } });
+    expect(Object.keys(material.hints)).toEqual(['a-priority-logo.png', 'a-familia.png']);
+    expect(material.hints['a-familia.png']).toContain('familia.png');
+  });
+
+  it('Z2: «Otro» pide escribir qué es', async () => {
+    openStep2();
+    pick(new File(['x'], 'foto.jpg', { type: 'image/jpeg' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Papel de foto.jpg' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Otro (escribe qué es)' }));
+    expect(screen.getByPlaceholderText('¿Qué es?')).toBeInTheDocument();
   });
 });

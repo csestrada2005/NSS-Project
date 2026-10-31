@@ -58,7 +58,7 @@ import { QuestionsScreen } from '../components/studio/QuestionsScreen';
 import { SheetScreen, SheetLoading } from '../components/studio/SheetScreen';
 import type { ClientSheet } from '../utils/sheetRefiner.js';
 import { answersFor, type BriefQuestion } from '../utils/briefQuestions.js';
-import { ClientPhotosPanel } from '../components/studio/ClientPhotosPanel';
+import { kindFromName, kindFromReading, uploadForMaterial } from '../utils/materialRoles.js';
 import { readUntaggedPhotos } from '../services/PhotoReader';
 import type { ClientUpload } from '../utils/clientPhotos.js';
 import type { PendingGeneration } from '../services/PlatformService';
@@ -253,11 +253,11 @@ export function StudioEngine() {
   // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
   // pending_generation (sobreviven a cerrar la pestaña). La generación espera a
   // que terminen las subidas y la lectura de las que no tienen etiqueta.
-  const [clientUploads, setClientUploads] = useState<ClientUpload[]>([]);
+  const [, setClientUploads] = useState<ClientUpload[]>([]);
   const clientUploadsRef = useRef<ClientUpload[]>([]);
-  const [uploadProgress, setUploadProgress] = useState({ done: 0, total: 0 });
+  const [uploadProgress] = useState({ done: 0, total: 0 });
   const uploadProgressRef = useRef({ done: 0, total: 0 });
-  const [screenshotHints, setScreenshotHints] = useState<Set<string>>(new Set());
+  const [, setScreenshotHints] = useState<Set<string>>(new Set());
   const photosPromptRef = useRef('');
   const persistUploadsTimer = useRef<number | null>(null);
   const readTimer = useRef<number | null>(null);
@@ -909,6 +909,10 @@ export function StudioEngine() {
     return all.filter((a) => ids.includes(a.id));
   };
 
+  /** Z2: «solo de inspiración» se leyó para el estilo, pero no se le da a la construcción (nunca se publica). */
+  const publishable = (list: ProjectAsset[], hints: DesignHints | undefined) =>
+    list.filter((a) => hints?.material?.choices?.[a.id]?.role !== 'inspiration');
+
   const runFirstGeneration = async (opts: {
     prompt: string;
     hints?: DesignHints;
@@ -928,7 +932,7 @@ export function StudioEngine() {
         // overlay "Generando tu proyecto…", que se pinta desde el montaje y
         // tapa la pantalla: los botones de aprobar/rechazar quedarían detrás
         // y el run esperaría una respuesta que nadie puede dar.
-        result = await handleSendMessage(prompt, undefined, undefined, undefined, undefined, false, material);
+        result = await handleSendMessage(prompt, undefined, undefined, undefined, undefined, false, publishable(material, hints));
       } else {
         stage = 'brief';
         let loadedFiles: Map<string, string>;
@@ -953,7 +957,7 @@ export function StudioEngine() {
         // REUSE la lectura (no se lee ni se cobra dos veces).
         const buildMaterial = material.length > 0 ? await resolveMaterial(undefined, { material: { assetIds: material.map((a) => a.id) } }) : [];
         // Sin gate, igual que la rama de arriba y por el mismo motivo.
-        result = await handleSendMessage(prompt, undefined, undefined, undefined, briefFiles, false, buildMaterial);
+        result = await handleSendMessage(prompt, undefined, undefined, undefined, briefFiles, false, publishable(buildMaterial, hints));
         // Unsplash (2026-10-08): "download" sólo por las fotos que el sitio
         // usa; el servidor lo comprueba en los archivos guardados.
         const pool = DesignBriefService.takeImagePool();
@@ -1626,11 +1630,6 @@ export function StudioEngine() {
     }
   }
 
-  const handleUploadProgress = (p: { done: number; total: number }) => {
-    uploadProgressRef.current = p;
-    setUploadProgress(p);
-  };
-
   /** La generación espera a las subidas y (máx. 20 s) a la lectura en curso. */
   const waitForPhotos = async () => {
     await new Promise<void>((resolve) => {
@@ -1656,24 +1655,37 @@ export function StudioEngine() {
   ): Promise<Map<string, string> | null> => {
     try {
       photosPromptRef.current = prompt;
-      // Las imágenes subidas en el paso 2 del asistente ya son fotos del sitio: llegan al panel de fotos sin roles, para que se los ponga.
       const seeded = [...(existingUploads ?? [])];
-      for (const a of material) {
-        if (a.kind !== 'image' || seeded.some((u) => u.assetId === a.id)) continue;
-        seeded.push({ assetId: a.id, url: a.public_url, name: a.original_name, width: a.width, height: a.height, roles: [], note: '' });
-      }
-      clientUploadsRef.current = seeded;
-      setClientUploads(seeded);
       // 6D-1: el material de la marca se lee UNA vez ANTES de proponer el diseño, para que la ficha de marca (colores, letras,
       // lema) mande sobre el catálogo. Si un archivo no se puede leer, la generación se detiene y dice cuál (sin su contenido la
       // IA inventaría). La lectura se guarda: la construcción de después la reusa sin cobrar otra vez.
       let proposeHints = hints;
+      let readings = new Map<string, string>();
       if (!existing && material.length > 0) {
-        const read = await readAttachments(material, prompt, undefined, projectId ?? undefined);
+        // Z2: la pista del archivo y «solo de inspiración» viajan con la lectura; de ella sale la clase de cada imagen.
+        const extras = Object.fromEntries(material.filter((a) => a.kind === 'image').map((a) => [a.id, {
+          hint: hints?.material?.hints?.[a.id], inspiration: hints?.material?.choices?.[a.id]?.role === 'inspiration',
+        }]));
+        const read = await readAttachments(material, prompt, undefined, projectId ?? undefined, extras);
         if (!read.ok) throw new BriefFailedError({ kind: 'material', reason: read.failed });
+        readings = read.readings;
         console.log(`[Marca] material leído: ${material.length} archivo(s) · truncados: ${read.truncated.length}`);
         proposeHints = { ...hints, materialNote: read.note, materialTruncated: read.truncated };
       }
+      // Z2: las imágenes del paso 2 son fotos del sitio con su papel (el que eligió el dueño o el que dijo el lector). Ya no hay panel de fotos.
+      for (const a of material) {
+        if (a.kind !== 'image' || seeded.some((u) => u.assetId === a.id)) continue;
+        const kind = a.mime_type === 'image/svg+xml' ? kindFromName(a.original_name) : kindFromReading(readings.get(a.id));
+        const up = uploadForMaterial({ assetId: a.id, url: a.public_url, name: a.original_name, width: a.width, height: a.height }, hints?.material?.choices?.[a.id], kind);
+        if (up) seeded.push(up);
+      }
+      if (material.some((a) => a.kind === 'image')) {
+        const count = (r: string) => seeded.filter((u) => u.roles.includes(r as never)).length;
+        console.log(`[Papeles] imágenes del paso 2: ${count('logo')} logo · ${count('illustration')} ilustración · ${count('screenshot')} captura · ${seeded.filter((u) => u.roles.length === 0).length} sin papel · ${material.filter((a) => a.kind === 'image').length - seeded.length} solo de inspiración`);
+      }
+      clientUploadsRef.current = seeded;
+      setClientUploads(seeded);
+      if (!existing && projectId && seeded.length > 0) void platformService.savePendingUploads(projectId, seeded);
       proposeHints = { ...proposeHints, photos: seeded.map((u) => ({ url: u.url, name: u.name, width: u.width, height: u.height, roles: u.roles })) };
       if (!existing) {
         // 6D-2: sin preguntas (o si la llamada falla) se va directo a proponer, como siempre.
@@ -2942,15 +2954,6 @@ export function StudioEngine() {
                   proposal={directionChoice.proposal}
                   onChoose={(o) => directionChoice.resolve(o)}
                   uploadProgress={uploadProgress}
-                  photosPanel={projectId ? (
-                    <ClientPhotosPanel
-                      projectId={projectId}
-                      uploads={clientUploads}
-                      onUploadsChange={(next) => handleUploadsChange(next)}
-                      onProgress={handleUploadProgress}
-                      screenshotHints={screenshotHints}
-                    />
-                  ) : undefined}
                 />
               )}
 

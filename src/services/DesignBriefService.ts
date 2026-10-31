@@ -172,7 +172,8 @@ export interface DesignHints {
   /** 6D-4b: fotos del cliente ya conocidas al proponer (para calcular las formas de portada permitidas). */
   photos?: HeroPhoto[];
   /** Los archivos del proyecto que son material (para retomar una espera guardada y pasarlos a la construcción). */
-  material?: { assetIds: string[] };
+  /** Z2: `choices` = el papel que el dueño eligió por archivo (solo los que no son «Que Wyrd decida»); `hints` = pista para el lector. */
+  material?: { assetIds: string[]; choices?: Record<string, import('../utils/materialRoles.js').MaterialChoice>; hints?: Record<string, string> };
 }
 
 /**
@@ -1301,6 +1302,9 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       facts: brief.facts,
       lang: brief.language,
     });
+    // Z2: el logo que el dueño subió (o que Wyrd reconoció) es el logo de site.json.
+    const logo = uploads.find((u) => u.roles.includes('logo'))?.url;
+    if (logo) siteData.logo = logo;
     // K4: nace con catalog.ts (useCatalog) y el archivo de ejemplos vacío que llena la IA.
     for (const [path, content] of siteDataFiles(siteData, { withExamples: true })) out.set(path, content);
 

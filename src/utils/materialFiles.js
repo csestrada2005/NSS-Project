@@ -6,7 +6,7 @@
  * a PNG o SVG, en vez de ignorarlos en silencio. Excel, Word y CSV quedan para después.
  */
 export const MATERIAL_ACCEPT = 'application/pdf,image/png,image/jpeg,image/webp,image/svg+xml';
-export const MAX_MATERIAL_FILES = 8;
+export const MAX_MATERIAL_FILES = 12; // Z2: 4 PDFs + 6 ilustraciones + 1 logo, y uno de margen
 export const MAX_MATERIAL_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_MATERIAL_PDF_BYTES = 20 * 1024 * 1024;
 
