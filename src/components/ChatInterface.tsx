@@ -43,7 +43,7 @@ import { readAsBase64 } from './studio/AssetsPanel';
 import type { AttachmentChip } from './chat/Typebar';
 import { MissingSecretsCard } from './chat/MissingSecretsCard';
 import { AssetPicker } from './chat/AssetPicker';
-import { changedNames, userFacingPaths } from '../utils/changedNames';
+import { doneChangedMessage, userFacingPaths } from '../utils/changedNames';
 import { progressHeadline } from '../utils/progressHeadline.js';
 import { actionVerb, planStepText, progressLabel } from './chat/planStepText';
 import { useWyrdOwl, type OwlPhase } from './brand/useWyrdOwl';
@@ -350,7 +350,7 @@ export function ChatInterface({
     if (result.modifiedFiles.length > 0) {
       // Lo que Wyrd regenera solo (tema, datos, kits) no cuenta como "archivo cambiado" (2026-10-19).
       const shown = userFacingPaths(result.modifiedFiles);
-      const done = shown.length > 0 ? tnNow('chat.done.changed', shown.length, { names: changedNames(shown) }) : tNow('chat.done.none');
+      const done = shown.length > 0 ? doneChangedMessage(shown, result.planSteps, tnNow, tNow) : tNow('chat.done.none');
       // Un tema por viñeta (2026-10-21): cada aviso del turno viene en su propia línea.
       const bullets = (result.notice ?? '').split('\n').map((s) => s.trim()).filter(Boolean).map((s) => `- ${s}`).join('\n');
       return { content: bullets ? `${done}\n${bullets}` : done, warning: result.warning, warningKind: result.warningKind, suggestedAction: result.suggestedAction, planSteps: result.planSteps, typeErrors: result.typeErrors, offer: result.offer };

@@ -2250,14 +2250,17 @@ export class AIOrchestrator {
     if (result.outcome !== 'failed' && result.outcome !== 'cancelled') {
       const p = this.adminPanelNotes;
       const c = this.clientPanelNotes;
+      // N4/5: admin + clientas en una línea; «puede cancelar» y «sustituí tu versión» ya no van al chat (solo a la consola).
+      if (c.cancel.length > 0) console.log('[Panel] la clienta puede cancelar sus ' + joinList(c.cancel));
+      if (c.taken.length > 0) console.log('[Panel] la versión de Wyrd sustituyó la de la IA: ' + joinList(c.taken));
       const lines = [
-        p.added.length > 0 ? tr('adminPanel.added', { names: joinList(p.added) }) : null,
+        p.added.length > 0 && c.added.length > 0
+          ? tr('panels.both', { admin: joinList(p.added), client: joinList(c.added) })
+          : p.added.length > 0 ? tr('adminPanel.added', { names: joinList(p.added) })
+          : c.added.length > 0 ? tr('clientPanel.added', { names: joinList(c.added) }) : null,
         p.removed.length > 0 ? tr('adminPanel.removed', { names: joinList(p.removed) }) : null,
         p.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(p.reverted) }) : null,
-        c.added.length > 0 ? tr('clientPanel.added', { names: joinList(c.added) }) : null,
-        c.cancel.length > 0 ? tr('clientPanel.cancel', { names: joinList(c.cancel) }) : null,
         c.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(c.reverted) }) : null,
-        c.taken.length > 0 ? tr('clientPanel.taken', { names: joinList(c.taken) }) : null,
         this.emptyCatalogs.length > 0 ? tr('catalog.empty', { tables: joinList(this.emptyCatalogs) }) : null,
         this.wiringNotes.linked.length > 0 ? tr('wiring.linked', { names: joinList(this.wiringNotes.linked) }) : null,
         this.wiringNotes.missed.length > 0 ? tr('wiring.missed', { routes: joinList(this.wiringNotes.missed) }) : null,

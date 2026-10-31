@@ -76,8 +76,9 @@ import { planStepText } from '../components/chat/planStepText';
 import type { ViewportMode, PanelMode } from '../components/studio/types';
 import LoadingSquares from '../components/brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
-import { t as tNow, tn as tnNow, getForgeLang } from '@/i18n/forge/lang';
-import { changedNames } from '../utils/changedNames';
+import { t as tNow, getForgeLang } from '@/i18n/forge/lang';
+import { doneChangedMessage } from '../utils/changedNames';
+import { buildGenerationSummary, componentNameFromPath } from '../utils/generationSummary';
 import {
   parseSiteData, siteDataFiles, pendingFields, siteDataChanges, SITE_JSON,
   type SiteData, type SavedFact,
@@ -129,50 +130,6 @@ function formatSnapshotDate(dateStr: string): string {
 function truncateLabel(text: string, max: number): string {
   const t = text.replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
-}
-
-// Nombre de componente a partir de un path del proyecto: basename sin extensión
-// ("src/components/HeroSection.tsx" → "HeroSection").
-function componentNameFromPath(filePath: string): string {
-  const base = filePath.split('/').pop() ?? filePath;
-  return base.replace(/\.[^./]+$/, '') || base;
-}
-
-// CAMBIO 5 — resumen DETERMINISTA (sin LLM) de una generación, derivado de los
-// archivos modificados. Cuenta como "secciones" los componentes de contenido
-// (src/components/*.tsx, excluidos los primitivos ui/layout/motion) y como
-// "páginas" los archivos de src/pages/*.tsx distintos del Index por defecto.
-// Devuelve null cuando no hay ni secciones ni páginas (nada que resumir).
-// Ej.: "Proyecto generado: 3 secciones (HeroSection, Features, Contact), 1 página (About)."
-function buildGenerationSummary(modifiedFiles: string[]): string | null {
-  const sections: string[] = [];
-  const pages: string[] = [];
-  for (const path of modifiedFiles) {
-    if (
-      path.startsWith('src/components/') &&
-      path.endsWith('.tsx') &&
-      !path.startsWith('src/components/ui/') &&
-      !path.startsWith('src/components/layout/') &&
-      !path.startsWith('src/components/motion/')
-    ) {
-      const name = componentNameFromPath(path);
-      if (!sections.includes(name)) sections.push(name);
-    } else if (path.startsWith('src/pages/') && path.endsWith('.tsx')) {
-      const name = componentNameFromPath(path);
-      if (name !== 'Index' && !pages.includes(name)) pages.push(name);
-    }
-  }
-
-  if (sections.length === 0 && pages.length === 0) return null;
-
-  const parts: string[] = [];
-  if (sections.length > 0) {
-    parts.push(`${tnNow('studio.summary.sections', sections.length)} (${sections.join(', ')})`);
-  }
-  if (pages.length > 0) {
-    parts.push(`${tnNow('studio.summary.pages', pages.length)} (${pages.join(', ')})`);
-  }
-  return tNow('studio.summary.generated', { parts: parts.join(', ') });
 }
 
 // Resumen corto y DETERMINISTA de una sesión de guardado visual, derivado de las
@@ -2361,7 +2318,7 @@ export function StudioEngine() {
     const ok = result.success && !result.cancelled;
     const changed = ok ? result.modifiedFiles.length : 0;
     const text = changed > 0
-      ? tn('chat.done.changed', changed, { names: changedNames(result.modifiedFiles) })
+      ? doneChangedMessage(result.modifiedFiles, result.planSteps, tn, t)
       : result.chatResponse ?? t(ok ? 'chat.done.none' : 'chat.error.generic');
     const mark = ok
       ? ddlProposedMark(nextProposalPaths(

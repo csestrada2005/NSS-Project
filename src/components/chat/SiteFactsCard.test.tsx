@@ -41,7 +41,7 @@ describe('Datos del negocio en el chat', () => {
     render(<Host sitePending={['phone', 'email']}
       initial={[{ role: 'user', content: 'Sitio para Pan de Casa' },
         { role: 'assistant', content: 'Proyecto generado.', pendingData: ['phone', 'whatsapp', 'email'] }]} />);
-    expect(screen.getByText('Tu sitio está listo. Cuando quieras, dime tus datos (teléfono y correo) o agrégalos en Datos del negocio, para que tus clientes te encuentren y te contacten.')).toBeInTheDocument();
+    expect(screen.getByText('Faltan tus datos (teléfono y correo): agrégalos en Datos del negocio.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Agregar datos' })).toBeNull();
   });
 
@@ -52,9 +52,9 @@ describe('Datos del negocio en el chat', () => {
       initial={[{ role: 'user', content: 'Sitio con pedidos en línea' },
         { role: 'assistant', content: `Proyecto generado.${ddlProposedMark([migration])}`, pendingData: ['phone'] }]} />);
     const apply = screen.getByRole('button', { name: /Aplicar/ });
-    const pending = screen.getByText(/dime tu teléfono/);
+    const pending = screen.getByText(/Falta tu teléfono/);
     expect(apply.compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getAllByText(/Tu sitio está listo/)).toHaveLength(1);
+    expect(screen.getAllByText(/Falta tu teléfono/)).toHaveLength(1);
   });
 
   it('sin pendientes hoy (ya los llenó) → no hay tarjeta', () => {
