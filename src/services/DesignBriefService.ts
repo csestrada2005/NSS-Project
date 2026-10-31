@@ -1139,7 +1139,7 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
    * el flujo: la pantalla «Tu Prompt» y la aprobación son P3.
    */
   static async refineSheet(prompt: string, hints?: DesignHints): Promise<{ sheet: ClientSheet; markdown: string; report: SheetReport } | null> {
-    const input = { prompt, answers: hints?.ownerAnswers, material: hints?.materialNote?.trim().slice(0, MATERIAL_CHARS) };
+    const input = { prompt, projectName: hints?.projectName, answers: hints?.ownerAnswers, material: hints?.materialNote?.trim().slice(0, MATERIAL_CHARS) };
     try {
       const call = await callWithRetry({
         label: '[DesignBriefService] ficha',
@@ -1164,7 +1164,7 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
         return null;
       }
       const { sheet, report } = enforceSheet(parsed, input);
-      console.log(`[Ficha] tokens entrada ${usage?.input_tokens ?? '?'} · salida ${usage?.output_tokens ?? '?'} · propuestas ${report.proposed} · quitadas ${report.removed.length} · restituidas ${report.restored} · pendientes añadidos ${report.pendingAdded}`);
+      console.log(`[Ficha] tokens entrada ${usage?.input_tokens ?? '?'} · salida ${usage?.output_tokens ?? '?'} · propuestas ${report.proposed} · quitadas ${report.removed.length} · pasadas a propuesta ${report.demoted.length} · restituidas ${report.restored} · pendientes añadidos ${report.pendingAdded}`);
       for (const r of report.removed) console.log(`[Ficha] regla ${r.rule}: se quita «${r.line.slice(0, 80)}» (${r.why})`);
       return { sheet, markdown: sheetMarkdown(sheet), report };
     } catch (e) {

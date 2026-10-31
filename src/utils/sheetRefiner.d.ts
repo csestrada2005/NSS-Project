@@ -11,9 +11,11 @@ export interface ClientSheet {
   never: SheetLine[];
   pending: { t: string }[];
 }
-export interface SheetInput { prompt?: string; answers?: { question: string; answer: string }[]; material?: string }
+export interface SheetInput { /** El nombre del proyecto: sin él no se juzgan los contactos de terceros. */ projectName?: string; prompt?: string; answers?: { question: string; answer: string }[]; material?: string }
 export interface SheetReport {
   removed: { rule: number; line: string; why: string }[];
+  /** Líneas «cliente»/«archivo» con un dato sin fuente que pasaron a «propuesta» (la regla 3 las quita si traen datos). */
+  demoted: { line: string; why: string }[];
   restored: number;
   pendingAdded: number;
   proposed: number;

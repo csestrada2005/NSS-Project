@@ -133,3 +133,79 @@ test('lo que se le pide: sin colores ni letras, con los tres orígenes y la regl
   assert.ok(user.includes(big));
   assert.match(user, /q → a/);
 });
+
+// --- FIX-P (2026-10-31): la red del refinador ---
+// Texto de Priority reproducido a mano: ni «20 años», ni «5,000», ni «Monterrey» ni «GNP» están en la entrada (si estuvieran, esas líneas se quedarían).
+const PRIORITY_MATERIAL = [
+  'Priority Group — Bienestar para tu futuro.',
+  'Primero de nimos para qué quieres construir ese capital.',
+  'Contacto: Av. 20 de Noviembre 120, Puebla. Tel. 2227 65 05 27. Correo: raymundoprior@prioritygroup.mx',
+  'Manual de identidad. Contacto de la agencia: hola@somosburo.mx',
+  'Horario de atención: lunes a viernes.',
+].join('\n');
+const FIX_INPUT = { projectName: 'Priority', prompt: 'Sitio de Priority, aseguradora.', answers: [], material: PRIORITY_MATERIAL };
+const fix = (sheet) => enforceSheet(sheet, FIX_INPUT);
+
+test('FIX-P 2: una cifra suelta debe aparecer junto a su palabra; «20» en otro lado del material no basta', () => {
+  const { sheet } = fix(base({ facts: [
+    L('Más de 20 años de experiencia', 'archivo:brief.pdf'),
+    L('Dirección: Av. 20 de Noviembre 120', 'archivo:brief.pdf'),
+  ] }));
+  assert.deepEqual(sheet.facts.map((l) => l.t), ['Dirección: Av. 20 de Noviembre 120']);
+});
+
+test('FIX-P 1+2: en Estructura una línea «archivo» con cifras inventadas pasa a propuesta y se quita; la regla 2 ya no solo mira Hechos', () => {
+  const { sheet, report } = fix(base({ structure: [{ section: 'Inicio', lines: [
+    L('Más de 20 años cuidando a 5,000 familias en Puebla', 'archivo:brief.pdf'),
+    L('Con Seguros Monterrey y GNP', 'cliente'),
+    L('Bienestar para tu futuro', 'archivo:brief.pdf'),
+    L('Primero definimos para qué quieres construir ese capital.', 'archivo:brief.pdf'),
+  ] }] }));
+  assert.deepEqual(sheet.structure[0].lines.map((l) => l.t), ['Bienestar para tu futuro', 'Primero definimos para qué quieres construir ese capital.']);
+  assert.equal(report.demoted.length, 2);
+  assert.ok(report.removed.filter((r) => r.rule === 3).length >= 2);
+});
+
+test('FIX-P 1: en Hechos se sigue quitando directo, sin pasar por propuesta', () => {
+  const { sheet, report } = fix(base({ facts: [L('Con 5,000 familias', 'archivo:brief.pdf')] }));
+  assert.equal(sheet.facts.length, 0);
+  assert.equal(report.demoted.length, 0);
+});
+
+test('FIX-P 2: el teléfono se compara por sus dígitos seguidos; otro teléfono no pasa', () => {
+  const { sheet } = fix(base({ facts: [
+    L('Teléfono 2227 65 05 27', 'archivo:brief.pdf'),
+    L('Teléfono 22-27-65-05-27', 'archivo:brief.pdf'),
+    L('Teléfono 2227 65 05 99', 'archivo:brief.pdf'),
+  ] }));
+  assert.deepEqual(sheet.facts.map((l) => l.t), ['Teléfono 2227 65 05 27', 'Teléfono 22-27-65-05-27']);
+});
+
+test('FIX-P 3: un correo cuyo dominio no lleva el nombre del negocio va a Pendientes con el dato; el del negocio se queda', () => {
+  const { sheet } = fix(base({ facts: [
+    L('Correo: hola@somosburo.mx', 'archivo:manual.pdf'),
+    L('Correo: raymundoprior@prioritygroup.mx', 'archivo:brief.pdf'),
+  ] }));
+  assert.deepEqual(sheet.facts.map((l) => l.t), ['Correo: raymundoprior@prioritygroup.mx']);
+  assert.ok(sheet.pending.some((p) => p.t === '¿Este contacto es tuyo? hola@somosburo.mx'));
+});
+
+test('FIX-P 3: sin nombre de proyecto no se juzga, y un correo que el dueño escribió él mismo se respeta', () => {
+  // Material sin la palabra «agencia» cerca: solo la regla del dominio podría juzgarlo, y sin nombre no actúa.
+  const noName = enforceSheet(base({ facts: [L('Correo: hola@somosburo.mx', 'archivo:manual.pdf')] }), { prompt: 'Sitio', projectName: '', material: 'Correo: hola@somosburo.mx' });
+  assert.equal(noName.sheet.facts.length, 1);
+  const own = enforceSheet(base({ facts: [L('Correo: dueno@gmail.com', 'cliente')] }), { ...FIX_INPUT, prompt: 'Mi correo es dueno@gmail.com' });
+  assert.deepEqual(own.sheet.facts.map((l) => l.t), ['Correo: dueno@gmail.com']);
+  assert.equal(own.sheet.pending.filter((p) => /contacto es tuyo/.test(p.t)).length, 0);
+});
+
+test('FIX-P: lo que debe quedarse se queda (correo del negocio, teléfono, claim, frase con la «fi» perdida)', () => {
+  const { sheet } = fix(base({
+    facts: [L('Correo: raymundoprior@prioritygroup.mx', 'archivo:brief.pdf'), L('Teléfono 2227 65 05 27', 'archivo:brief.pdf')],
+    exact: [L('Bienestar para tu futuro', 'archivo:brief.pdf')],
+    structure: [{ section: 'Inicio', lines: [L('Primero definimos para qué quieres construir ese capital.', 'archivo:brief.pdf')] }],
+  }));
+  assert.equal(sheet.facts.length, 2);
+  assert.equal(sheet.exact.length, 1);
+  assert.equal(sheet.structure[0].lines.length, 1);
+});

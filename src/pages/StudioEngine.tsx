@@ -1688,7 +1688,7 @@ export function StudioEngine() {
         // 6D-P/P3: la ficha del proyecto («Tu Prompt») entre las preguntas y los estilos. Si la llamada falla, aviso y todo sigue con la descripción.
         setSheetStage({ sheet: null });
         try {
-          const refined = await DesignBriefService.refineSheet(prompt, proposeHints);
+          const refined = await DesignBriefService.refineSheet(prompt, { ...proposeHints, projectName: currentProjectName || undefined });
           if (refined) {
             const approved = await new Promise<ClientSheet>((resolve) => setSheetStage({ sheet: refined.sheet, resolve }));
             proposeHints = { ...proposeHints, sheet: approved };

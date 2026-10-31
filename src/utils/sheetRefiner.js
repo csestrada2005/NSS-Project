@@ -82,6 +82,11 @@ const INTERNAL = /\bfase\s*\d+\w?\b|\bphase\s*\d+\w?\b|\bnebu\b|\bclaude\b/i;
 const INSTRUCTION = /\b(colocar|insertar|incluir|poner|place|insert|put)\s+(aqu[ií]|here)(?!\p{L})/iu;
 const UNREADABLE_LINK = /https?:\/\/(?:[\w-]+\.)*claude\.ai[^\s)>\]"']*|https?:\/\/[^\s)>\]"']*(?:login|signin|sign-in|accounts\.google)[^\s)>\]"']*/gi;
 
+const PHONE = /\+?\d[\d\s().-]{6,}\d/g;
+// Una cifra completa (con sus separadores) y, si la sigue una palabra, esa palabra: «5,000 familias», «24/7», «20 años».
+const NUM_WORD = /(\d[\d.,/:-]*\d|\d)(?:[ \t]+(\p{L}+))?/gu;
+const digitsOf = (s) => String(s).replace(/\D/g, '');
+const domainOf = (contact) => String(contact).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/^.*@/, '').split(/[/?#]/)[0];
 const wordsOf = (s) => String(s ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** Nombres propios probables: palabras con mayúscula que no abren frase ni etiqueta. */
@@ -93,7 +98,20 @@ function properNames(t) {
 function unsupported(t, src) {
   for (const e of t.match(EMAIL) ?? []) if (!src.lower.includes(e.toLowerCase())) return `correo ${e}`;
   for (const u of t.match(URL_RE) ?? []) if (!src.lower.includes(u.toLowerCase().replace(/[.,;]+$/, ''))) return `url ${u}`;
-  for (const n of (t.replace(EMAIL, ' ').replace(URL_RE, ' ').match(/\d+/g) ?? [])) if (!src.nums.has(n)) return `número ${n}`;
+  let rest = t.replace(EMAIL, ' ').replace(URL_RE, ' ');
+  // Teléfonos: por sus dígitos seguidos (da igual cómo estén separados); salen del texto antes de mirar las cifras sueltas.
+  for (const p of rest.match(PHONE) ?? []) {
+    const d = digitsOf(p);
+    if (d.length < 8) continue;
+    if (![...src.phones].some((s) => s.includes(d) || d.includes(s))) return `teléfono ${p.trim()}`;
+    rest = rest.replace(p, ' ');
+  }
+  // Cifras: completas con sus separadores («5,000», «24/7») y, si les sigue una palabra, juntas («20 años»).
+  for (const m of rest.matchAll(NUM_WORD)) {
+    const [, n, w] = m;
+    if (!src.numTokens.has(n)) return `número ${n}`;
+    if (w && !src.numWords.has(`${n}|${canon(w)}`)) return `cifra «${n} ${w}»`;
+  }
   for (const w of properNames(t)) if (!src.words.has(canon(w))) return `nombre ${w}`;
   return '';
 }
@@ -141,11 +159,14 @@ export function enforceSheet(sheet, input) {
   const source = [input?.prompt, ...(input?.answers ?? []).map((a) => `${a.question} ${a.answer}`), input?.material].filter(Boolean).join('\n');
   const src = {
     lower: source.toLowerCase(),
-    nums: new Set(source.match(/\d+/g) ?? []),
+    numTokens: new Set([...source.matchAll(NUM_WORD)].map((m) => m[1])),
+    numWords: new Set([...source.matchAll(NUM_WORD)].filter((m) => m[2]).map((m) => `${m[1]}|${canon(m[2])}`)),
+    phones: new Set((source.match(PHONE) ?? []).map(digitsOf).filter((d) => d.length >= 8)),
     words: new Set(wordsOf(source).map(canon).filter(Boolean)),
     canon: canon(source),
   };
   const removed = [];
+  const demoted = [];
   const addPending = [];
   let restored = 0;
   const s = {
@@ -176,6 +197,24 @@ export function enforceSheet(sheet, input) {
     return { rule: 6, why: 'instrucción del material' };
   });
 
+  // 4b. Un correo o URL del material cuyo dominio no lleva el nombre del negocio no es del negocio hasta que el dueño lo diga: sale
+  // y se pregunta «¿Este contacto es tuyo? <dato>». Sin nombre de proyecto no se puede juzgar, y lo que el dueño escribió él mismo se respeta.
+  const nameWords = wordsOf(input?.projectName).map(canon).filter((w) => w.length >= 3);
+  const ownerText = [input?.prompt, ...(input?.answers ?? []).map((a) => `${a.question} ${a.answer}`)].filter(Boolean).join('\n').toLowerCase();
+  if (nameWords.length > 0) {
+    sweep((l) => {
+      for (const c of [...(l.t.match(EMAIL) ?? []), ...(l.t.match(URL_RE) ?? [])]) {
+        const contact = c.replace(/[.,;]+$/, '');
+        if (!src.lower.includes(contact.toLowerCase()) || ownerText.includes(contact.toLowerCase())) continue;
+        const dom = canon(domainOf(contact));
+        if (nameWords.some((w) => dom.includes(w))) continue;
+        addPending.push(`¿Este contacto es tuyo? ${contact}`);
+        return { rule: 4, why: 'contacto cuyo dominio no es del negocio' };
+      }
+      return null;
+    });
+  }
+
   // 4. Datos de terceros fuera (la agencia que hizo el material): sale y se pregunta sin repetir el dato.
   let asked4 = false;
   sweep((l) => {
@@ -196,6 +235,18 @@ export function enforceSheet(sheet, input) {
     const why = unsupported(l.t, src);
     return why ? { rule: 2, why: `sin fuente: ${why}` } : null;
   });
+
+  // 2b. En las demás secciones, una línea «cliente» o «archivo» con un dato sin fuente no se borra: pasa a «propuesta» (la IA la marcó mal)
+  // y la regla 3 la quita si trae datos. Los textos exactos tienen su propia regla (1).
+  const demote = (l) => {
+    if (l.o === PROPOSED) return;
+    const why = unsupported(l.t, src);
+    if (!why) return;
+    demoted.push({ line: l.t, why });
+    l.o = PROPOSED;
+  };
+  for (const k of ['what', 'rules', 'never']) s[k].forEach(demote);
+  s.structure.forEach((x) => x.lines.forEach(demote));
 
   // 3. Lo propuesto no trae datos.
   sweep((l, key) => {
@@ -222,7 +273,7 @@ export function enforceSheet(sheet, input) {
   for (const t of addPending) if (!s.pending.some((p) => p.t === t)) s.pending.push({ t });
 
   const all = [...SECTIONS.flatMap((k) => s[k]), ...s.structure.flatMap((x) => x.lines)];
-  return { sheet: s, report: { removed, restored, pendingAdded: addPending.length, proposed: all.filter((l) => l.o === PROPOSED).length } };
+  return { sheet: s, report: { removed, demoted, restored, pendingAdded: addPending.length, proposed: all.filter((l) => l.o === PROPOSED).length } };
 }
 
 // --- DESIGN.md -------------------------------------------------------------------------------------------------------------------------
