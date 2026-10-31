@@ -14,6 +14,7 @@
  */
 
 import { unstatedClaims, visibleTexts } from './siteContent.js';
+import { functionKindOf } from './briefComposition.js';
 import { CATALOG_TS, CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS, renderCatalogTs, cleanProducts, cleanShipping, parsePrice, currencyFor, currencyOf, productsWithoutPhoto } from './catalog.js';
 import { CART_TSX_PATH, CHECKOUT_PATH, CART_TSX, CHECKOUT_TS } from './cart.js';
 
@@ -321,6 +322,7 @@ export function renderSiteTs(data) {
     ...SOCIAL_NETWORKS.map((n) => `    ${n}: ${lit(data.social?.[n])} as string | null,`),
     '  },',
     `  logo: ${lit(data.logo)} as string | null,`,
+    `  privacyUrl: ${lit(data.privacyUrl ?? null)} as string | null,`,
     '};',
     '',
     '/** Enlaces armados por Wyrd (WhatsApp con código de país); null = no se puede armar. */',
@@ -638,6 +640,8 @@ export function cleanSiteData(data) {
     hours: hours.length > 0 ? hours : null,
     social: Object.fromEntries(SOCIAL_NETWORKS.map((n) => [n, blank(data.social?.[n])])),
     logo: blank(data.logo),
+    // E-A: el aviso de privacidad del cliente (enlace); lo pide cualquier sitio que recoja datos de personas.
+    ...(blank(data.privacyUrl) ? { privacyUrl: blank(data.privacyUrl) } : {}),
     notApplicable: [...new Set((data.notApplicable ?? []).filter((f) => NOT_APPLICABLE_FIELDS.includes(f)))],
     // K4: los productos del negocio (formulario o chat con candado).
     ...(Array.isArray(data.products) ? { products: cleanProducts(data.products) } : {}),
@@ -970,6 +974,17 @@ export function publishedClaims(files, data) {
  *  - 'examples': proyecto viejo (sin site.json) con valores de ejemplo;
  *  - null: nada que avisar.
  */
+const PUBLIC_FORM_CODE = /^src\/(components\/(?!ui\/)|pages\/[^/]+\.(tsx|jsx)$)/;
+/** E-A: ¿el sitio recoge datos de personas? Función lead_form, un <LeadForm> o un <form> en una página pública (no en el panel ni en la zona de clientes). */
+export function collectsPersonalData(files) {
+  if (functionKindOf(files.get('DESIGN.md')) === 'lead_form') return true;
+  for (const [path, src] of files) {
+    if (typeof src !== 'string' || !PUBLIC_FORM_CODE.test(path) || /\/(admin|cliente)\b|\.test\./.test(path)) continue;
+    if (/<form[\s>]|<LeadForm\b/.test(src)) return true;
+  }
+  return false;
+}
+
 export function prePublishCheck(files) {
   const data = parseSiteData(files.get(SITE_JSON));
   if (data) {
@@ -980,8 +995,10 @@ export function prePublishCheck(files) {
     const claims = publishedClaims(files, data);
     // K4: productos reales con foto ilustrativa (no la suya).
     const productPhotos = productsWithoutPhoto(data);
-    return fields.length > 0 || noContact || claims.length > 0 || productPhotos > 0
-      ? { kind: 'pending', fields, noContact, claims, productPhotos }
+    // E-A: un sitio que recoge datos de personas NO se publica sin el aviso de privacidad del cliente (la vista previa funciona igual).
+    const privacyMissing = !data.privacyUrl && collectsPersonalData(files);
+    return fields.length > 0 || noContact || claims.length > 0 || productPhotos > 0 || privacyMissing
+      ? { kind: 'pending', fields, noContact, claims, productPhotos, ...(privacyMissing ? { privacyMissing: true } : {}) }
       : null;
   }
   const samples = exampleValuesIn(files);

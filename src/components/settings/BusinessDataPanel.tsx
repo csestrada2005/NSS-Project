@@ -19,7 +19,7 @@ import {
  * previa se actualiza sola. "No aplica" quita el dato (y su línea) del sitio;
  * el nombre no se puede marcar así.
  */
-const SECTIONS = ['name', 'phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo'] as const;
+const SECTIONS = ['name', 'phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo', 'privacy'] as const;
 type Section = (typeof SECTIONS)[number];
 const LOGO_ACCEPT = 'image/png,image/jpeg,image/webp,image/svg+xml';
 const SOCIAL_LABEL: Record<string, string> = {
@@ -298,6 +298,14 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
         ))}
       </div>
     )),
+    privacy: () => section('privacy', t('business.privacy'), (
+      <>
+        <input type="url" inputMode="url" placeholder="https://" aria-label={t('business.privacy')} value={draft.privacyUrl ?? ''}
+          onChange={(e) => change({ privacyUrl: e.target.value })}
+          className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground" />
+        <p className="text-xs text-muted-foreground">{t('business.privacyHint')}</p>
+      </>
+    ), false),
     logo: () => section('logo', t('business.logo'), (
       <>
         <div className="flex items-center gap-3 flex-wrap">

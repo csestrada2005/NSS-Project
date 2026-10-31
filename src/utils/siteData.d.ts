@@ -17,6 +17,8 @@ export interface SiteData extends StatedFacts {
   name: string | null;
   tagline: string | null;
   logo: string | null;
+  /** E-A: enlace al aviso de privacidad del cliente. */
+  privacyUrl?: string | null;
   notApplicable: string[];
   /** K3b: claves de lo que el usuario afirmó (servicios, salud, cifras…), nunca su texto. */
   stated?: string[];
@@ -105,6 +107,8 @@ export type PrePublish =
       claims: string[];
       /** K4: productos reales con foto ilustrativa. */
       productPhotos: number;
+      /** E-A: el sitio recoge datos de personas y falta el aviso de privacidad: NO se publica. */
+      privacyMissing?: boolean;
     }
   | { kind: 'examples'; samples: string[] }
   | null;
@@ -128,4 +132,5 @@ export function hoursToWeek(hours: SiteHours[] | null): WeekDay[] | null;
 export function weekToHours(week: WeekDay[], lang: string): SiteHours[] | null;
 export function exampleValuesIn(files: Map<string, string>): string[];
 export function prePublishCheck(files: Map<string, string>): PrePublish;
+export function collectsPersonalData(files: Map<string, string>): boolean;
 export function publishedClaims(files: Map<string, string>, data: SiteData): string[];

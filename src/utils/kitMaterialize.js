@@ -19,6 +19,7 @@ import { extractSpecifiers } from './importGraph.js';
 import { candidatePathsFor } from './resolveModulePath.js';
 import { ESCENA_ALWAYS, ESCENA_WITH_SCREENSHOTS } from '../services/kits/escena.js';
 import { REJILLA_ALWAYS } from '../services/kits/rejilla.js';
+import { FUNCION_BY_FUNCTION } from '../services/kits/funcion.js';
 import { clientPhotosWithRole, parseClientPhotos } from './clientPhotos.js';
 import { parseProductFacts } from './productFacts.js';
 
@@ -79,7 +80,7 @@ export function designDirectionOf(files) {
  * Piezas que se ofrecen en este pedido.
  * @param {{ direction: string | null, request: string, catalog: object[], byDirection: Record<string, string[]> }} p
  */
-import { hasComposition, declaredSignaturePiece } from './briefComposition.js';
+import { hasComposition, declaredSignaturePiece, functionKindOf } from './briefComposition.js';
 
 export function offeredKitPieces({ direction, request, catalog, byDirection, designMd }) {
   const ids = new Set(byDirection[direction ?? ''] ?? []);
@@ -103,6 +104,8 @@ export function offeredKitPieces({ direction, request, catalog, byDirection, des
   if (hasComposition(designMd)) {
     const declared = declaredSignaturePiece(designMd);
     for (const id of [...ids]) if (id.startsWith('firma/') && id !== declared) ids.delete(id);
+    // E-A: las piezas de función de lo que hace el negocio (el botón fijo entra en las 4 funciones).
+    for (const id of FUNCION_BY_FUNCTION[functionKindOf(designMd) ?? ''] ?? []) ids.add(id);
   }
   return catalog.filter((p) => ids.has(p.id));
 }

@@ -128,3 +128,40 @@ describe('DeployManager — error de tipos al publicar', () => {
     expect(deploy).toHaveBeenCalledTimes(1);
   });
 });
+
+// 6E · E-A: un sitio que recoge datos de personas no se publica sin el aviso de privacidad del cliente.
+describe('DeployManager — aviso de privacidad bloqueante', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const filled = { ...buildSiteData({ name: 'Priority', tagline: 't', lang: 'es' }), phone: '5512345678', whatsapp: '5512345678', email: 'a@b.mx', address: { street: 'Calle 1', city: 'CDMX', country: 'México' }, hours: [{ days: 'Lun-Vie', open: '09:00', close: '18:00' }], social: { instagram: 'x' }, logo: '/l.png' };
+  const withForm = (privacyUrl?: string) => new Map([
+    ...siteDataFiles({ ...filled, ...(privacyUrl ? { privacyUrl } : {}) }),
+    ['src/components/sections/Contact.tsx', 'export const Contact = () => <section><form /></section>;'],
+  ]);
+
+  it('sin aviso: se explica, no hay «Publicar de todas formas» y no se publica', async () => {
+    setForgeLang('es');
+    sessionStorage.clear();
+    vi.spyOn(platformService, 'getDeploymentStatus').mockResolvedValue(null as never);
+    vi.spyOn(platformService, 'getFavicon').mockResolvedValue(null as never);
+    const deploy = vi.spyOn(platformService, 'deployProject').mockResolvedValue({ url: 'https://x.vercel.app' } as never);
+    const onOpenBusinessData = vi.fn();
+    render(<DeployManager files={withForm()} projectId="p" onOpenBusinessData={onOpenBusinessData} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    expect(screen.getByTestId('privacy-block').textContent).toMatch(/falta tu aviso de privacidad/);
+    expect(screen.queryByRole('button', { name: 'Publicar de todas formas' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Llenarlos' }));
+    expect(onOpenBusinessData).toHaveBeenCalled();
+    expect(deploy).not.toHaveBeenCalled();
+  });
+
+  it('con aviso: publica sin trabas', async () => {
+    setForgeLang('es');
+    sessionStorage.clear();
+    vi.spyOn(platformService, 'getDeploymentStatus').mockResolvedValue(null as never);
+    vi.spyOn(platformService, 'getFavicon').mockResolvedValue(null as never);
+    const deploy = vi.spyOn(platformService, 'deployProject').mockResolvedValue({ url: 'https://x.vercel.app' } as never);
+    render(<DeployManager files={withForm('https://priority.mx/aviso')} projectId="p" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    await vi.waitFor(() => expect(deploy).toHaveBeenCalledTimes(1));
+  });
+});

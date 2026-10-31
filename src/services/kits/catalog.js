@@ -18,6 +18,7 @@
 import { ESCENA_PIECES } from './escena.js';
 import { ESCENA2_PIECES } from './escena2.js';
 import { REJILLA_PIECES, brandPhotoV13 } from './rejilla.js';
+import { FUNCION_PIECES } from './funcion.js';
 import { NATIVE_ROOT } from './nativeProps.js';
 
 const HOOK_REDUCED = [
@@ -607,6 +608,8 @@ export const KIT_PIECES = [
   ...ESCENA2_PIECES,
   // Galería y rejilla de tarjetas (2026-10-18): src/services/kits/rejilla.js.
   ...REJILLA_PIECES,
+  // Piezas de función (6E · E-A, 2026-10-31): src/services/kits/funcion.js.
+  ...FUNCION_PIECES,
 ];
 
 // 2026-10-18 (K3c, Samuel): cada kit acepta los atributos nativos de su

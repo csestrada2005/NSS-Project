@@ -66,6 +66,12 @@ test('un sitio que usa todas las piezas compila con el compilador real del previ
     "import { Gallery } from '@/kits/escena/Gallery';",
     "import { CardGrid } from '@/kits/escena/CardGrid';",
     "import { ProductPhoto } from '@/kits/escena/ProductPhoto';",
+    "import { LeadForm } from '@/kits/funcion/LeadForm';",
+    "import { ChoiceChips } from '@/kits/funcion/ChoiceChips';",
+    "import { PreselectLink } from '@/kits/funcion/PreselectLink';",
+    "import { StickyCta } from '@/kits/funcion/StickyCta';",
+    "import { useUtm } from '@/kits/funcion/useUtm';",
+    'export function Utm() { return <i>{useUtm().utm_source}</i>; }',
     'export default function App() {',
     '  return (<main><Grain /><Cursor variant="glow" /><Intro><p>Hola</p></Intro>',
     "    <GiantHeadline lines={['ESTUDIO', 'AGASTACHE']} /><MonoLabel>Scroll</MonoLabel>",
@@ -78,6 +84,9 @@ test('un sitio que usa todas las piezas compila con el compilador real del previ
     "    <CardGrid feature><article><BrandPhoto src='https://images.unsplash.com/photo-9?w=1080' alt='pan' /><h3>Hogaza</h3></article><article><h3>Concha</h3></article><article><h3>Baguette</h3></article></CardGrid>",
     "    <ProductPhoto product={{ name: 'Concha', photo: 'https://images.unsplash.com/photo-7?w=1080', photoAlt: 'concha' }} className='aspect-square' />",
     "    <BrandPhoto src={{ src: 'https://images.unsplash.com/photo-8?w=1080', alt: 'pan' }} />",
+    "    <LeadForm interests={['Salud', 'Auto']} need='ambos' onSubmit={async () => {}} privacyUrl='https://example.com/aviso' />",
+    "    <ChoiceChips legend='Me interesa' options={['A', 'B']} value='A' onChange={() => {}} />",
+    "    <PreselectLink interest='Salud'>Hablemos</PreselectLink><StickyCta href='#contacto'>Cuéntanos</StickyCta><Utm />",
     '    <WhatsAppButton phone="+52 222 123 4567" /></main>);',
     '}',
     '',
@@ -86,4 +95,21 @@ test('un sitio que usa todas las piezas compila con el compilador real del previ
   assert.equal(added.length, KIT_PIECES.length);
   const result = await compileFiles(Object.fromEntries(files));
   assert.equal(result.error, undefined, result.error);
+});
+
+test('E-A: las piezas de función respetan «movimiento reducido», no traen <select> y su texto es de 16 px o más', () => {
+  const by = (id) => KIT_PIECES.find((p) => p.id === id).content;
+  assert.match(by('funcion/StickyCta'), /usePrefersReducedMotion\(\)/);
+  assert.match(by('funcion/PreselectLink'), /usePrefersReducedMotion\(\)/);
+  assert.match(by('funcion/StickyCta'), /env\(safe-area-inset-bottom\)/);
+  assert.match(by('funcion/StickyCta'), /md:hidden/);
+  for (const id of ['funcion/LeadForm', 'funcion/ChoiceChips']) {
+    const c = by(id);
+    assert.doesNotMatch(c, /<select/i, id);
+    assert.doesNotMatch(c, /text-(xs|sm)/, id); // nada de texto menor a 16 px
+    assert.match(c, /text-base/, id);
+  }
+  assert.match(by('funcion/ChoiceChips'), /role="radiogroup"/);
+  assert.ok(by('funcion/useUtm').includes('sessionStorage') && /catch/.test(by('funcion/useUtm'))); // el almacenamiento nunca rompe la página (try/catch)
+  assert.doesNotMatch(by('funcion/LeadForm'), /supabase|fetch\(/); // sin cliente de base de datos: recibe onSubmit
 });

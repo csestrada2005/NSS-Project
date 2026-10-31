@@ -10,6 +10,7 @@ export interface Composition {
 }
 export const PROTAGONISTS: string[];
 export const FUNCTIONS: string[];
+export function functionKindOf(designMd: string | undefined): string | null;
 export const KIT_SIGNATURES: string[];
 export function parseComposition(raw: unknown): Composition | null;
 export function materialRoles(photos: { roles?: string[] }[] | undefined, opts?: { rolesPending?: boolean }): { hasLogo: boolean; hasIllustration: boolean };

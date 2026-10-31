@@ -27,9 +27,14 @@ const MINIMAL = {
   'escena/ProductIllustration': 'piece="scan" title="Escanea"',
   'escena/Gallery': "photos={[{ src: 'https://images.unsplash.com/x', alt: 'pan' }]}",
   'escena/CardGrid': 'columns={3} feature',
+  'funcion/useUtm': '',
+  'funcion/ChoiceChips': "legend=\"x\" options={['a']} value=\"a\" onChange={() => {}}",
+  'funcion/PreselectLink': 'interest="a"',
+  'funcion/StickyCta': 'href="#c"',
+  'funcion/LeadForm': "interests={['a']} onSubmit={async () => {}}",
   'escena/ProductPhoto': "product={{ name: 'Concha', photo: 'https://images.unsplash.com/x', photoAlt: 'concha' }}",
 };
-const WITH_CHILDREN = new Set(['firma/Intro', 'firma/MonoLabel', 'escena/CardGrid']);
+const WITH_CHILDREN = new Set(['firma/Intro', 'firma/MonoLabel', 'escena/CardGrid', 'funcion/PreselectLink', 'funcion/StickyCta']);
 const components = KIT_PIECES.filter((k) => /\.tsx$/.test(k.path));
 
 test('cada kit declara las props nativas de su elemento raíz y pasa el resto con {...rest}', () => {

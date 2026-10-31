@@ -73,7 +73,7 @@ export function resolveComposition(comp, ctx = {}) {
 }
 
 const FUNCTION_TEXT = {
-  lead_form: 'a contact / lead form (the visitor leaves their data; Wyrd already knows how to build and save it).',
+  lead_form: 'a contact / lead form (the visitor leaves their data). Build the form section ONLY with funcion/LeadForm from the kit (chips, WhatsApp / email, UTMs and consent line included): never a hand-written <form> or a <select>. Its `interests` come from ONE array in src/data/leadInterests.ts that the leads migration also uses for its allowed values.',
   whatsapp_order: 'orders and questions go to WhatsApp, through the business WhatsApp from SiteFact. No cart, no payment.',
   catalog: 'a catalog read from a data file (src/data/<domain>.ts) with a way to contact or order from each item.',
   contact_only: 'contact data only (SiteFact): no form, no migration, no booking.',
@@ -116,6 +116,12 @@ export function compositionMarkdown(comp, heroLine = '', opts = {}) {
     lines.push(`- **Sections:** ${comp.sections.join(', ')}. The plan derives the pages and sections from this list (plus Header, Footer and contact); do not add a generic about / offers / testimonials set.`);
   }
   return [...lines, ''].join('\n');
+}
+
+/** E-A: la función del negocio que DESIGN.md declara (lead_form, whatsapp_order, catalog, contact_only), o null (también en un DESIGN.md anterior a 6D-3). */
+export function functionKindOf(designMd) {
+  const m = /\*\*Business function:\*\*\s*([a-z_]+)/.exec(designMd ?? '');
+  return m && FUNCTIONS.includes(m[1]) ? m[1] : null;
 }
 
 /** La pieza de catálogo que la firma declaró en DESIGN.md, o null (también cuando el DESIGN.md es anterior a 6D-3). */

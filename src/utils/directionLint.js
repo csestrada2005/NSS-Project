@@ -15,6 +15,7 @@ import { parseArtDirection, isDarkDesign, parseDesignPalette } from './direction
 import { mapPaletteClasses } from './paletteMap.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseHeroForm, detectHeroForm } from './heroForms.js';
+import { functionKindOf } from './briefComposition.js';
 import { parseFormMarker } from './sectionForms.js';
 import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
 import { parseSiteData, SITE_JSON, BLOCK_FIELDS } from './siteData.js';
@@ -591,6 +592,7 @@ export function lintFiles(files, opts = {}) {
     }
   }
   for (const x of darkBlockViolations(files, designMdText, only)) v.push(x);
+  for (const x of leadFormViolations(files, designMdText, only)) v.push(x);
   return { direction: `${d.id}@${d.version}`, violations: v };
 }
 
@@ -598,6 +600,24 @@ export function lintFiles(files, opts = {}) {
 // 6E · E-B: en un sitio CLARO, como máximo 2 bloques oscuros (el pie y una sección de énfasis). Priority salió con todo navy.
 // Un bloque oscuro = <section>/<footer> cuyo fondo es el color principal (si es oscuro), el texto o el negro, sin transparencia fuerte.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// 6E · E-A: en un sitio cuya función es lead_form, el formulario es funcion/LeadForm: un <form> escrito a mano (o un <select>) va a reparación.
+// Solo las páginas públicas (el panel de admin y la zona de clientes tienen sus propios formularios).
+// ---------------------------------------------------------------------------
+const PUBLIC_CODE_RE = /^src\/(components\/(?!ui\/)|pages\/[^/]+\.(tsx|jsx)$)/;
+function leadFormViolations(files, designMd, only) {
+  if (functionKindOf(designMd) !== 'lead_form') return [];
+  const out = [];
+  for (const [path, src] of files) {
+    if (typeof src !== 'string' || !PUBLIC_CODE_RE.test(path) || !/\.(tsx|jsx)$/.test(path) || SKIP_RE.test(path) || (only && !only.has(path))) continue;
+    for (const tag of scanTags(blankComments(src))) {
+      if (tag.name === 'form') out.push({ rule: 'lead-form-handmade', path, line: lineOf(src, tag.start), text: '<form> written by hand in a lead_form site' });
+      else if (tag.name === 'select') out.push({ rule: 'lead-select', path, line: lineOf(src, tag.start), text: '<select> in a lead_form site' });
+    }
+  }
+  return out;
+}
+
 export const MAX_DARK_BLOCKS = 2;
 const DARK_ALWAYS = /^bg-(foreground|brand-fg|black)(\/(\d+))?$|^bg-\[hsl\(var\(--(foreground|brand-fg)\)(?:\/([\d.]+))?\)\]$/;
 const DARK_IF_PRIMARY_DARK = /^bg-(primary|brand-primary)(\/(\d+))?$|^bg-\[hsl\(var\(--(primary|brand-primary)\)(?:\/([\d.]+))?\)\]$/;
@@ -996,6 +1016,8 @@ export function autoFixFadedPhotos(files, onlyPaths) {
 export function lintRepairMessage(v) {
   const M = {
     'button-radius': 'Buttons take their corner radius from the theme: remove the borderRadius style.',
+    'lead-form-handmade': 'This site\'s business function is lead_form: the form is the kit piece. Replace this hand-written <form> with <LeadForm> from @/kits/funcion/LeadForm (interests, need, onSubmit calling the site\'s rpc; privacyUrl from siteInfo) and delete the hand-written fields.',
+    'lead-select': 'Options in a lead form are chips, never a <select>: use <ChoiceChips> (or <LeadForm>, which already includes them) from @/kits/funcion.',
     'dark-blocks': 'This site has a LIGHT base and at most 2 dark blocks (the footer and one emphasis section): make this section light (hsl(var(--brand-bg)) or hsl(var(--card))) and keep the brand color for small accents, buttons and the emphasis block.',
     rounded: 'This art direction has NO rounded corners on blocks, cards or images: remove rounded-* classes (square corners).',
     shadows: 'This art direction has NO shadows: remove shadow-*/drop-shadow-* classes and boxShadow here.',

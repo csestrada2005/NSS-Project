@@ -134,8 +134,14 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
       setStage('error');
       return;
     }
+    // E-A: sin el aviso de privacidad un sitio con formulario no se publica; ni «publicar así» lo salta.
+    const blocking = prePublishCheck(filesRef.current ?? new Map());
+    if (blocking?.kind === 'pending' && blocking.privacyMissing) {
+      setPrePublish(blocking);
+      return;
+    }
     if (!confirmed && !warnedRef.current) {
-      const check = prePublishCheck(filesRef.current ?? new Map());
+      const check = blocking;
       if (check) {
         setPrePublish(check);
         return;
@@ -283,6 +289,9 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
             {prePublish.kind === 'pending' && prePublish.fields.length > 0 && (
               <p className="text-xs text-amber-200/80">{t('deploy.pendingHint')}</p>
             )}
+            {prePublish.kind === 'pending' && prePublish.privacyMissing && (
+              <p data-testid="privacy-block">{t('deploy.privacyMissing')}</p>
+            )}
             {prePublish.kind === 'pending' && prePublish.productPhotos > 0 && (
               <p>{tn('deploy.productPhotos', prePublish.productPhotos)}</p>
             )}
@@ -290,7 +299,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
               <p>{t('deploy.claims', { list: prePublish.claims.map((c) => `"${c}"`).join(', ') })}</p>
             )}
             <div className="flex items-center gap-2 flex-wrap">
-              {prePublish.kind === 'pending' && prePublish.fields.length > 0 && onOpenBusinessData && (
+              {prePublish.kind === 'pending' && (prePublish.fields.length > 0 || prePublish.privacyMissing) && onOpenBusinessData && (
                 <button
                   type="button"
                   onClick={onOpenBusinessData}
@@ -300,6 +309,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
                   {t('deploy.fillThem')}
                 </button>
               )}
+              {!(prePublish.kind === 'pending' && prePublish.privacyMissing) && (
               <button
                 type="button"
                 onClick={() => { void handleDeploy(true); }}
@@ -308,6 +318,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
                 <Rocket size={12} />
                 {t('deploy.publishAnyway')}
               </button>
+              )}
               {prePublish.kind === 'examples' && (
                 <button
                   type="button"

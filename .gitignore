@@ -28,3 +28,6 @@ __pycache__/
 
 # Prueba de la interfaz del panel de admin (src/test/adminPanelUi.test.tsx): carpeta temporal
 src/test/__adminpanel__/
+
+# E-A: piezas de kit escritas por las pruebas
+src/test/.generated-kits/

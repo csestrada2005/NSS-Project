@@ -22,7 +22,7 @@ describe('BusinessDataPanel', () => {
     // Pendientes primero; el nombre (ya lleno) al final.
     const ids = [...container.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section'));
     // K4: Productos al final (proyecto nuevo, con catálogo); K5: Envío dentro de Productos.
-    expect(ids).toEqual(['phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo', 'name', 'products', 'currency', 'shipping']);
+    expect(ids).toEqual(['phone', 'whatsapp', 'email', 'address', 'hours', 'social', 'logo', 'name', 'privacy', 'products', 'currency', 'shipping']);
     await userEvent.type(within(section(container, 'phone')).getByPlaceholderText('222 123 4567'), '222 123 4567');
     await userEvent.click(within(section(container, 'address')).getByRole('checkbox', { name: 'No aplica' }));
     await userEvent.click(within(section(container, 'hours')).getByRole('checkbox', { name: 'No aplica' }));
