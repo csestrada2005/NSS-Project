@@ -58,7 +58,7 @@ import { QuestionsScreen } from '../components/studio/QuestionsScreen';
 import { SheetScreen, SheetLoading } from '../components/studio/SheetScreen';
 import type { ClientSheet } from '../utils/sheetRefiner.js';
 import { answersFor, type BriefQuestion } from '../utils/briefQuestions.js';
-import { kindFromName, kindFromReading, uploadForMaterial } from '../utils/materialRoles.js';
+import { seedMaterialUploads } from '../utils/materialRoles.js';
 import { readUntaggedPhotos } from '../services/PhotoReader';
 import { logoShown, type ClientUpload } from '../utils/clientPhotos.js';
 import type { PendingGeneration } from '../services/PlatformService';
@@ -216,6 +216,8 @@ export function StudioEngine() {
   const uploadProgressRef = useRef({ done: 0, total: 0 });
   const [, setScreenshotHints] = useState<Set<string>>(new Set());
   const photosPromptRef = useRef('');
+  // Z8: imágenes del material que no se pudieron leer (se usan con su papel); el mensaje final lo dice.
+  const unreadableImagesRef = useRef<string[]>([]);
   const persistUploadsTimer = useRef<number | null>(null);
   const readTimer = useRef<number | null>(null);
   const readingRef = useRef<Promise<void> | null>(null);
@@ -973,7 +975,10 @@ export function StudioEngine() {
       // 6D-3: lo que se pidió y Wyrd no construye aquí (cotizador, asesor con IA, pagos…): se dice, no se finge.
       later.length > 0 ? t('composition.later', { list: later.join('; ') }) : '',
       stockUsed > 0 ? t('photos.stockProvisional', { n: stockUsed }) : '',
+      // Z8: imágenes que no se pudieron leer y se usaron sin descripción.
+      unreadableImagesRef.current.length > 0 ? t('material.imagesUnreadable', { names: unreadableImagesRef.current.join(', ') }) : '',
     ].filter(Boolean);
+    unreadableImagesRef.current = [];
     const noticeLines = [...(result.notice ?? '').split('\n').map(s => s.trim()).filter(Boolean), ...brandLines];
     const body = summary ?? (proposedMark ? 'Proyecto generado.' : null);
     if (body) {
@@ -1624,30 +1629,29 @@ export function StudioEngine() {
   ): Promise<Map<string, string> | null> => {
     try {
       photosPromptRef.current = prompt;
-      const seeded = [...(existingUploads ?? [])];
+      const seeded: ClientUpload[] = [...(existingUploads ?? [])];
       // 6D-1: el material de la marca se lee UNA vez ANTES de proponer el diseño, para que la ficha de marca (colores, letras,
       // lema) mande sobre el catálogo. Si un archivo no se puede leer, la generación se detiene y dice cuál (sin su contenido la
       // IA inventaría). La lectura se guarda: la construcción de después la reusa sin cobrar otra vez.
       let proposeHints = hints;
       let readings = new Map<string, string>();
+      let unreadableIds: string[] = [];
       if (!existing && material.length > 0) {
         // Z2: la pista del archivo y «solo de inspiración» viajan con la lectura; de ella sale la clase de cada imagen.
         const extras = Object.fromEntries(material.filter((a) => a.kind === 'image').map((a) => [a.id, {
           hint: hints?.material?.hints?.[a.id], inspiration: hints?.material?.choices?.[a.id]?.role === 'inspiration',
         }]));
-        const read = await readAttachments(material, prompt, undefined, projectId ?? undefined, extras);
+        // Z8: una imagen que no se puede leer (aun tras el reintento) no detiene la generación; un PDF sí.
+        const read = await readAttachments(material, prompt, undefined, projectId ?? undefined, extras, { tolerateImages: true });
         if (!read.ok) throw new BriefFailedError({ kind: 'material', reason: read.failed });
         readings = read.readings;
+        unreadableIds = read.unreadable.map((u) => u.id);
+        unreadableImagesRef.current = read.unreadable.map((u) => u.name);
         console.log(`[Marca] material leído: ${material.length} archivo(s) · truncados: ${read.truncated.length}`);
         proposeHints = { ...hints, materialNote: read.note, materialTruncated: read.truncated };
       }
       // Z2: las imágenes del paso 2 son fotos del sitio con su papel (el que eligió el dueño o el que dijo el lector). Ya no hay panel de fotos.
-      for (const a of material) {
-        if (a.kind !== 'image' || seeded.some((u) => u.assetId === a.id)) continue;
-        const kind = a.mime_type === 'image/svg+xml' ? kindFromName(a.original_name) : kindFromReading(readings.get(a.id));
-        const up = uploadForMaterial({ assetId: a.id, url: a.public_url, name: a.original_name, width: a.width, height: a.height }, hints?.material?.choices?.[a.id], kind);
-        if (up) seeded.push(up);
-      }
+      seeded.splice(0, seeded.length, ...(seedMaterialUploads(material, hints?.material?.choices, readings, unreadableIds, seeded) as ClientUpload[]));
       if (material.some((a) => a.kind === 'image')) {
         const count = (r: string) => seeded.filter((u) => u.roles.includes(r as never)).length;
         console.log(`[Papeles] imágenes del paso 2: ${count('logo')} logo · ${count('illustration')} ilustración · ${count('screenshot')} captura · ${seeded.filter((u) => u.roles.length === 0).length} sin papel · ${material.filter((a) => a.kind === 'image').length - seeded.length} solo de inspiración`);

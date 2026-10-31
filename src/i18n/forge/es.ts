@@ -1068,6 +1068,7 @@ export const es: Record<ForgeKey, string> = {
   'brand.fontSubstituted': 'Usé {to} en lugar de {from} (es una letra de paga). Si tienes la licencia web, súbela.',
   'brand.fontUnknown': 'No encontré una letra gratis parecida a {names}: usé la de la dirección elegida.',
   'photos.stockProvisional': 'Usé {n} foto(s) de stock como provisionales: cámbialas por las tuyas cuando las tengas. En el sitio publicado no se marcan.',
+  'material.imagesUnreadable': 'No pude leer {names}: la usé sin descripción, solo con su papel.',
   'composition.later': 'No construí esto todavía porque Wyrd aún no lo hace aquí: {list}. Queda en pendientes.',
   'hero.form.full_bleed': 'foto a todo lo ancho',
   'hero.form.side_photo': 'foto a un lado',

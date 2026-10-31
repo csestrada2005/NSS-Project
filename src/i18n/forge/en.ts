@@ -1073,6 +1073,7 @@ export const en = {
   'brand.fontSubstituted': 'I used {to} instead of {from} (it is a paid font). If you have the web license, upload it.',
   'brand.fontUnknown': 'I did not find a free font like {names}: I used the one of the chosen direction.',
   'photos.stockProvisional': 'I used {n} stock photo(s) as placeholders: swap them for your own when you have them. They are not marked on the published site.',
+  'material.imagesUnreadable': 'I could not read {names}: I used it without a description, only with its role.',
   'composition.later': 'I did not build this yet because Wyrd cannot do it here: {list}. It stays on the pending list.',
   'hero.form.full_bleed': 'full-width photo',
   'hero.form.side_photo': 'photo on one side',

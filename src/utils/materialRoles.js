@@ -48,6 +48,29 @@ export const kindFromName = (name) => (/logo/i.test(String(name ?? '')) ? 'logo'
 export const rolesFromKind = (kind) => (kind === 'illustration' ? ['illustration'] : kind === 'logo' ? ['logo'] : kind === 'screenshot' ? ['screenshot'] : []);
 
 /**
+ * Z8: las fotos del cliente que salen de las imágenes del paso 2 (las que aún no están en `existing`). La clase sale de la lectura; un SVG,
+ * o una imagen que NO se pudo leer (`unreadableIds`), se decide por el archivo: «logo» en el nombre da logo y el resto ilustración
+ * (se muestra entera). Lo que el dueño eligió (Logo) manda siempre. «Solo de inspiración» no se publica.
+ * @param {{ id: string, kind: string, mime_type?: string, original_name: string, public_url: string, width?: number|null, height?: number|null }[]} material
+ * @param {Record<string, { role?: string, note?: string }> | undefined} choices
+ * @param {Map<string, string>} readings
+ * @param {Set<string> | string[]} unreadableIds
+ * @param {{ assetId: string }[]} existing
+ */
+export function seedMaterialUploads(material, choices, readings, unreadableIds = [], existing = []) {
+  const unreadable = new Set(unreadableIds);
+  const out = [...existing];
+  for (const a of material ?? []) {
+    if (a.kind !== 'image' || out.some((u) => u.assetId === a.id)) continue;
+    const byFile = a.mime_type === 'image/svg+xml' || unreadable.has(a.id);
+    const kind = byFile ? kindFromName(a.original_name) : kindFromReading(readings?.get(a.id));
+    const up = uploadForMaterial({ assetId: a.id, url: a.public_url, name: a.original_name, width: a.width ?? null, height: a.height ?? null }, choices?.[a.id], kind);
+    if (up) out.push(up);
+  }
+  return out;
+}
+
+/**
  * La foto del cliente para un archivo del paso 2, o null si no se publica («Solo de inspiración»).
  * @param {{ assetId: string, url: string, name: string, width?: number|null, height?: number|null }} base
  * @param {{ role?: string, note?: string } | undefined} choice
