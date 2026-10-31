@@ -19,4 +19,5 @@ export function heroWarning(size: { width: number | null; height: number | null 
 export function rolesOf(u: { roles?: string[] }): string[];
 export function clientPhotosBlock(uploads: ClientUpload[] | undefined): string;
 export function parseClientPhotos(designMd: string): { url: string; roles: string[]; note: string }[];
+export function logoShown(files: Map<string, string>, siteLogo?: string | null): boolean;
 export function clientPhotosWithRole(designMd: string, role: string): { url: string; roles: string[]; note: string }[];

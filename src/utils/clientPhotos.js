@@ -72,4 +72,17 @@ export function parseClientPhotos(designMd) {
   return out;
 }
 
+/**
+ * Z4: ¿el logo ya está en el sitio? Sí si site.json lo trae, o si el encabezado o el pie muestran una imagen del cliente
+ * (con cualquier papel: puede venir como «general») o el logo del dato.
+ */
+export function logoShown(files, siteLogo) {
+  if (siteLogo) return true;
+  const urls = parseClientPhotos(files.get('DESIGN.md')).map((p) => p.url);
+  return ['src/components/layout/Header.tsx', 'src/components/layout/Footer.tsx'].some((path) => {
+    const src = String(files.get(path) ?? '');
+    return /field=["']logo["']/.test(src) || urls.some((u) => src.includes(u));
+  });
+}
+
 export const clientPhotosWithRole = (designMd, role) => parseClientPhotos(designMd).filter((p) => p.roles.includes(role));

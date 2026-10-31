@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "lang": "es",
+  "name": "Priority",
+  "tagline": "Bienestar para tu futuro",
+  "phone": "2227 65 05 27",
+  "whatsapp": null,
+  "email": "raymundoprior@prioritygroup.mx",
+  "address": {
+    "street": "Paseo sinfonía 1, local 2-11B, Plaza Punta, Sonata Town",
+    "city": null,
+    "country": null
+  },
+  "hours": null,
+  "social": {
+    "instagram": null,
+    "facebook": null,
+    "tiktok": null,
+    "x": null,
+    "linkedin": null,
+    "youtube": null
+  },
+  "logo": null,
+  "notApplicable": [],
+  "stated": [
+    "delivery",
+    "orders",
+    "payment-methods",
+    "reservations",
+    "response"
+  ]
+}

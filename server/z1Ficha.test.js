@@ -7,7 +7,7 @@ import { sheetFacts, clientSheetText } from '../src/utils/clientSheet.js';
 
 // 6D-Z/Z1 (2026-10-31): la ficha aprobada cuenta como pedido del dueño (base de datos) y solo sus Hechos, con frase que promete,
 // desbloquean entregas/pedidos/pagos/reservaciones. Fixture: el DESIGN.md real del check de Priority.
-const PRIORITY = readFileSync(new URL('./fixtures/priorityDesign.md', import.meta.url), 'utf8');
+const PRIORITY = readFileSync(new URL('./fixtures/priority/DESIGN.md', import.meta.url), 'utf8');
 const PROMISES = ['delivery', 'orders', 'payment-methods', 'reservations'];
 const withSheet = (designMd) => new Map([['DESIGN.md', designMd]]);
 const request = 'Una landing para Priority, agencia de seguros.';

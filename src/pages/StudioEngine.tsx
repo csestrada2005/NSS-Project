@@ -60,7 +60,7 @@ import type { ClientSheet } from '../utils/sheetRefiner.js';
 import { answersFor, type BriefQuestion } from '../utils/briefQuestions.js';
 import { kindFromName, kindFromReading, uploadForMaterial } from '../utils/materialRoles.js';
 import { readUntaggedPhotos } from '../services/PhotoReader';
-import type { ClientUpload } from '../utils/clientPhotos.js';
+import { logoShown, type ClientUpload } from '../utils/clientPhotos.js';
 import type { PendingGeneration } from '../services/PlatformService';
 import { ShareProjectModal } from '../components/forge/ShareProjectModal';
 import { CodePanel } from '../components/studio/CodePanel';
@@ -1020,7 +1020,9 @@ export function StudioEngine() {
     if (body) {
       // Una sola tarjeta (2026-10-18, Samuel): lo hecho → los datos pendientes →
       // la cola de preguntas, en el MISMO texto (antes los pendientes eran otra tarjeta).
-      const pending = pendingFields(parseSiteData(filesRef.current.get(SITE_JSON)));
+      const siteNow = parseSiteData(filesRef.current.get(SITE_JSON));
+      // Z4: «dime tu logo» solo si no hay ninguno puesto (en site.json o en el encabezado / pie).
+      const pending = pendingFields(siteNow).filter((f) => f !== 'logo' || !logoShown(filesRef.current, siteNow?.logo));
       const pendingLine = pending.length > 0 ? tn('facts.pendingAfterBuild', pending.length, { list: pendingFieldsList(pending) }) : '';
       const questions = result.questions && result.questions.length > 0 ? result.questions : undefined;
       const bullets = [...(summary ? noticeLines : []), pendingLine].filter(Boolean).map(l => `- ${l}`).join('\n');

@@ -46,7 +46,7 @@ test('el botón de envío del formulario no es el botón de la portada (ficha re
   const { readFileSync } = await import('node:fs');
   const { sheetMarkdown } = await import('../src/utils/sheetRefiner.js');
   const { clientSheetText } = await import('../src/utils/clientSheet.js');
-  const sheet = clientSheetText(readFileSync(new URL('./fixtures/priorityDesign.md', import.meta.url), 'utf8'));
+  const sheet = clientSheetText(readFileSync(new URL('./fixtures/priority/DESIGN.md', import.meta.url), 'utf8'));
   assert.equal(buttonTargetSaid(sheet), false);
   assert.ok(button(compositionMarkdown(comp('lead_form'), '', { sheetText: sheet })));
   void sheetMarkdown;

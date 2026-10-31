@@ -20,7 +20,7 @@
  *    contenido del usuario se omiten (gente y políticas inventadas).
  */
 
-import { sheetFacts } from './clientSheet.js';
+import { sheetFacts, clientSheetText } from './clientSheet.js';
 
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -346,8 +346,12 @@ export function openDrafts(files, data) {
   const ok = new Set((data.confirmed ?? []).map((c) => `${c.kind}|${c.file}|${c.section}|${c.hash}`));
   // K4: con productos reales, useCatalog() ya no muestra los ejemplos.
   const real = (data.products ?? []).length > 0;
+  // Z4: un archivo de datos cuyos nombres están todos en la ficha aprobada (las áreas de Priority) es del dueño, no un ejemplo.
+  const sheet = clientSheetText(files.get('DESIGN.md'));
+  const ownedBySheet = (s) => !!sheet && s.kind === 'catalog' && !!s.data && catalogNamedByUser(files.get(s.data), sheet);
   return contentSections(files)
     .filter((s) => s.kind === 'catalog' || s.kind === 'story')
+    .filter((s) => !ownedBySheet(s))
     .filter((s) => !(real && s.kind === 'catalog' && s.data === 'src/data/catalog.examples.ts'))
     .filter((s) => !ok.has(`${s.kind}|${s.file}|${s.section}|${s.hash}`));
 }

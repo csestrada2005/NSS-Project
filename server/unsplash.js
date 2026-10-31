@@ -227,6 +227,11 @@ const MAX_DOWNLOADS = 30;
  * @param {string[]} contents  Contenido de los archivos del proyecto.
  * @returns {string[]}
  */
+/** Z4: los contenidos que cuentan como «el sitio»: DESIGN.md (y cualquier .md) lista las fotos permitidas, no las usadas. */
+export function siteFileContents(rows) {
+  return (Array.isArray(rows) ? rows : []).filter((r) => !/\.md$/i.test(String(r?.path ?? ''))).map((r) => r.content);
+}
+
 export function usedDownloadLocations(pool, contents) {
   if (!Array.isArray(pool) || !Array.isArray(contents)) return [];
   const text = contents.filter((c) => typeof c === 'string').join('\n');
