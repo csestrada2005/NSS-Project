@@ -707,7 +707,7 @@ export class DesignBriefService {
         ? [`## Color notes`, ``, ...brief.color_notes.map((n) => `- ${n}`), ``]
         : []),
       ...(brief.brand_sheet ? [brandSheetMarkdown(brief.brand_sheet, brief.font_notes)] : []),
-      ...(brief.art_direction && brief.composition ? [compositionMarkdown(brief.composition, brief.hero_form ? heroFormLine(brief.hero_form) : '')] : []),
+      ...(brief.art_direction && brief.composition ? [compositionMarkdown(brief.composition, brief.hero_form ? heroFormLine(brief.hero_form) : '', { sheetText: brief.client_sheet ? sheetMarkdown(brief.client_sheet) : '', hasWhatsapp: !!brief.facts?.whatsapp })] : []),
       ...(brief.art_direction && brief.client_sheet ? [sheetMarkdown(brief.client_sheet)] : []),
       ...(brief.art_direction
         ? [`## User overrides`, ``,

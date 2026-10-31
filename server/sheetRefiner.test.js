@@ -209,3 +209,15 @@ test('FIX-P: lo que debe quedarse se queda (correo del negocio, teléfono, claim
   assert.equal(sheet.exact.length, 1);
   assert.equal(sheet.structure[0].lines.length, 1);
 });
+
+test('Z3: CTA, FAQ, SEO, URL y PDF no son nombres propios; GNP sí cuenta', () => {
+  const { sheet } = fix(base({
+    rules: [L('Botón CTA primario que lleva al formulario más abajo en la página.', 'archivo:brief.pdf')],
+    structure: [{ section: 'Inicio', lines: [
+      L('Con Seguros Monterrey y GNP', 'cliente'),
+      L('Sección de FAQ con SEO básico y la URL del PDF.', 'archivo:brief.pdf'),
+    ] }],
+  }));
+  assert.deepEqual(sheet.rules.map((l) => l.t), ['Botón CTA primario que lleva al formulario más abajo en la página.']);
+  assert.deepEqual(sheet.structure[0].lines.map((l) => l.t), ['Sección de FAQ con SEO básico y la URL del PDF.']);
+});

@@ -90,8 +90,11 @@ const domainOf = (contact) => String(contact).toLowerCase().replace(/^https?:\/\
 const wordsOf = (s) => String(s ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** Nombres propios probables: palabras con mayúscula que no abren frase ni etiqueta. */
+// Siglas de uso común: no son nombre de nadie (GNP, que es una aseguradora, sí cuenta).
+const ACRONYMS = new Set(['CTA', 'FAQ', 'SEO', 'URL', 'PDF', 'CRM', 'API', 'USB', 'RFC', 'CURP', 'IVA', 'ISR']);
+
 function properNames(t) {
-  return [...String(t).matchAll(/(?<!^)(?<![.!?:¿¡]\s)\b\p{Lu}[\p{L}]{2,}/gu)].map((m) => m[0]);
+  return [...String(t).matchAll(/(?<!^)(?<![.!?:¿¡]\s)\b\p{Lu}[\p{L}]{2,}/gu)].map((m) => m[0]).filter((w) => !ACRONYMS.has(w));
 }
 
 /** ¿Esta línea trae algo que no está en la entrada? Devuelve el motivo o ''. */

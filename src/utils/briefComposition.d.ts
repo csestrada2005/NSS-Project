@@ -14,6 +14,7 @@ export const KIT_SIGNATURES: string[];
 export function parseComposition(raw: unknown): Composition | null;
 export function materialRoles(photos: { roles?: string[] }[] | undefined, opts?: { rolesPending?: boolean }): { hasLogo: boolean; hasIllustration: boolean };
 export function resolveComposition(comp: Composition | null | undefined, ctx?: { hasClientPhotos?: boolean; hasLogo?: boolean; hasIllustration?: boolean }): Composition | null;
-export function compositionMarkdown(comp: Composition | null | undefined, heroLine?: string): string;
+export function compositionMarkdown(comp: Composition | null | undefined, heroLine?: string, opts?: { sheetText?: string; hasWhatsapp?: boolean }): string;
+export function buttonTargetSaid(text: string | null | undefined): boolean;
 export function declaredSignaturePiece(designMd: string | undefined): string | null;
 export function hasComposition(designMd: string | undefined): boolean;

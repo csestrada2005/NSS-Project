@@ -79,8 +79,19 @@ const FUNCTION_TEXT = {
   contact_only: 'contact data only (SiteFact): no form, no migration, no booking.',
 };
 
-/** El bloque «## Composition» de DESIGN.md. '' si no hay composición. */
-export function compositionMarkdown(comp, heroLine = '') {
+// Z3: a dónde va el botón principal de la portada, según lo que hace el negocio. WhatsApp solo si es la función o el dueño dio el número.
+const BUTTON_TEXT = {
+  lead_form: (wa) => 'the main hero button goes to the form (href="#contacto"). ' + (wa ? 'The client gave a WhatsApp number: it may be a secondary action.' : 'Do NOT point it at WhatsApp: the client gave no number, so a WhatsApp button would stay pending and dotted.'),
+  whatsapp_order: () => 'the main hero button opens WhatsApp (SiteFact whatsapp).',
+  contact_only: () => 'the main hero button goes to the contact section (href="#contacto").',
+};
+
+/** ¿El texto (la ficha aprobada) ya dice a dónde va el botón principal? Entonces la ficha manda y no se añade la línea. */
+export const buttonTargetSaid = (text) =>
+  String(text ?? '').split(/\r?\n/).some((l) => /bot[oó]n|button|\bcta\b/i.test(l) && /principal|primari[oa]|primary|hero|portada|\bcta\b/i.test(l) && /lleva|va a |va al |apunta|dirige|abre|goes to|links? to|opens|scrolls?/i.test(l));
+
+/** El bloque «## Composition» de DESIGN.md. '' si no hay composición. `opts.sheetText`: la ficha aprobada; `opts.hasWhatsapp`: el dueño dio número. */
+export function compositionMarkdown(comp, heroLine = '', opts = {}) {
   if (!comp) return '';
   const lines = [
     '## Composition', '',
@@ -96,6 +107,8 @@ export function compositionMarkdown(comp, heroLine = '') {
     lines.push('- **Signature:** none (the material gives no distinctive element). Do NOT add grain, custom cursors, intros or mono labels as a substitute.');
   }
   lines.push(`- **Business function:** ${comp.function.kind}${comp.function.area ? ` (area: ${comp.function.area})` : ''} — ${FUNCTION_TEXT[comp.function.kind]}`);
+  const button = BUTTON_TEXT[comp.function.kind];
+  if (button && !buttonTargetSaid(opts.sheetText)) lines.push(`- **Primary button:** ${button(!!opts.hasWhatsapp)}`);
   if (comp.later.length > 0) {
     lines.push(`- **Not built here:** ${comp.later.join('; ')}. Do NOT build, mention as available, or fake these anywhere in the site.`);
   }
