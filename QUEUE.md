@@ -515,6 +515,8 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
    **También bloqueante para lanzar (decisión de Samuel 2026-10-21): contador/tope GLOBAL de reparaciones por generación**
    (hoy no existe: cada reparación —funciones públicas, política de filas propias, estatus sin default, enlaces, contrato—
    es de un solo intento y se cobra como cualquier llamada, sin tope común). Todavía no.
+8. **Notas de Samuel (2026-10-31), sin diseñar, 9 puntos:** (1) /forge: borrar proyecto sin indicador ni aviso; poner «Eliminando…» y toast de éxito como en el hub. (2) «Aplicar» migración: el botón debe pasar a «aplicando» al instante (hoy permite doble clic). (3) Tarjeta «Esta migración destruye datos» se sale del modal. (4) Paso «puliendo los detalles de diseño» muy lento y sin diferencia visible: acelerar o quitar. (5) Mensaje final de la generación demasiado largo: acortar. (6) La IA del modal dice «cambié 1 archivo»: que diga qué hizo. (7) La tarjeta de «Migración aplicada» corta el texto: que muestre todo sin abrir el historial. (8) Tras editar, al aplicar una migración sale «no_schema_change… no reejecuto» aunque sí funcionó: cambiar el mensaje. (9) El búho del modal tapa el selector de modo (plan/automático/chat): reubicar o abrir hacia abajo.
+
 7. **Bloques con diseño pendiente:** (Wyrd en móvil: ELIMINADO 2026-10-25, no va a existir)
    "Actualizar kit" (aplicar la versión corregida a proyectos no personalizados); principios de Refero (rol
    del acento, titulares 400-500, lienzo ≠ blanco, neutros teñidos, 2 radios, un botón relleno por sección,
