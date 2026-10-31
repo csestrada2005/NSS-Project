@@ -567,6 +567,13 @@ export function buildOutcomeMessage(result, lang = 'es') {
         ? "Ask me again here and I'll generate a new proposal; this one can no longer be retried."
         : 'Pídemelo de nuevo aquí y generaré una propuesta nueva; ésta ya no se puede reintentar.'
     );
+  } else if (outcome === OUTCOME_UNVERIFIED && String(reason ?? '').includes('no_schema_change')) {
+    // N1/8: la base no se quejó; el medidor solo mira columnas, y una función, un permiso o una política no las mueve. No suena a fallo.
+    parts.push(
+      en
+        ? `I ran ${failed} and the database gave no error. Wyrd cannot confirm this change because it touches something it does not measure (functions, permissions or row-level security). If what you expected already works, there is nothing to do; if not, tell me and I will check it. I will not run it again on my own.`
+        : `Ejecuté ${failed} y la base no dio ningún error. Wyrd no puede confirmar este cambio porque toca algo que no mide (funciones, permisos o seguridad por filas). Si lo que esperabas ya funciona, no hace falta hacer nada; si no, dímelo y lo reviso. No la vuelvo a ejecutar por mi cuenta.`
+    );
   } else if (outcome === OUTCOME_UNVERIFIED) {
     parts.push(
       en

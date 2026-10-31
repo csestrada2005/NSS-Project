@@ -352,8 +352,16 @@ test('failed manda a corregir el SQL; unverified manda a mirar la base', () => {
   });
   // El consejo peligroso sería "vuelve a intentarlo" sobre un DDL que quizá ya
   // corrió. El mensaje dice lo contrario, explícitamente.
-  assert.match(unverified, /Revísalo/);
-  assert.match(unverified, /no reejecuto/i);
+  // N1/8: sin cambio en el schema ya no suena a fallo: la base no dio error y el medidor no ve funciones, permisos ni políticas.
+  assert.match(unverified, /la base no dio ningún error/);
+  assert.match(unverified, /No la vuelvo a ejecutar por mi cuenta/);
+  assert.doesNotMatch(unverified, /no_schema_change|no muestra ningún cambio/);
+  // El otro motivo (no se pudo leer el schema de después) conserva el consejo de mirar la base.
+  const noRead = buildOutcomeMessage({ outcome: OUTCOME_UNVERIFIED, paths: [A], reason: 'schema_after: fetch failed' });
+  assert.match(noRead, /Revísalo/);
+  assert.match(noRead, /no reejecuto/i);
+  const en = buildOutcomeMessage({ outcome: OUTCOME_UNVERIFIED, paths: [A], reason: 'no_schema_change' }, 'en');
+  assert.match(en, /the database gave no error/);
 });
 
 test('skipped explica que no hay base de datos y que el .sql sigue ahí', () => {
@@ -589,7 +597,7 @@ test('unverified siempre afirma que SÍ se ejecutó, porque siempre es post-ejec
   for (const reason of ['schema_after: fetch failed', 'no_schema_change']) {
     const content = buildOutcomeMessage({ outcome: OUTCOME_UNVERIFIED, paths: [A], reason });
     assert.match(content, /Ejecuté/, reason);
-    assert.match(content, /Revísalo/, reason);
+    assert.match(content, reason === 'no_schema_change' ? /dímelo y lo reviso/ : /Revísalo/, reason);
   }
 });
 

@@ -273,6 +273,10 @@ export function DDLApprovalButton({
   const runConfirm = async () => {
     if (!projectId || !pending) return;
 
+    // N1/2: «Aplicando…» desde el primer instante. Las relecturas de abajo tardan y, hasta entonces, el botón del modal parecía libre
+    // (el candado evitaba la doble ejecución, pero la gente volvía a pulsar). Si algo aborta, abort() devuelve la fase a «idle».
+    setPhase('applying');
+
     // Segunda re-verificación, ya con el modal abierto: leer el SQL y
     // confirmar toma tiempo real del usuario, y en ese tiempo cabe otra
     // propuesta igual que antes del modal.
@@ -297,8 +301,6 @@ export function DDLApprovalButton({
         return;
       }
     }
-
-    setPhase('applying');
 
     const appliedPaths: string[] = [];
     const tables: string[] = [];
