@@ -59,6 +59,7 @@ import type { ClientSheet } from '../utils/sheetRefiner.js';
 import { answersFor, type BriefQuestion } from '../utils/briefQuestions.js';
 import { seedMaterialUploads, DARK_LOGO_NOTE } from '../utils/materialRoles.js';
 import { toneFromReading, resolveBaseBackground } from '../utils/baseBackground.js';
+import { detectRepeatedBlocks, type RepeatedBlock } from '../utils/repeatedBlocks.js';
 import { readUntaggedPhotos } from '../services/PhotoReader';
 import { logoShown, type ClientUpload } from '../utils/clientPhotos.js';
 import type { PendingGeneration } from '../services/PlatformService';
@@ -201,7 +202,7 @@ export function StudioEngine() {
   // 6D-2: preguntas antes de proponer los estilos (las respuestas cambian qué estilos se recomiendan).
   const [questionStage, setQuestionStage] = useState<{ questions: BriefQuestion[]; resolve: (answers: string[]) => void } | null>(null);
   // 6D-P/P3: la ficha del proyecto: `sheet: null` = armándola (espera); con ficha, la pantalla «Tu Prompt» hasta que se apruebe.
-  const [sheetStage, setSheetStage] = useState<{ sheet: ClientSheet | null; resolve?: (approved: ClientSheet) => void } | null>(null);
+  const [sheetStage, setSheetStage] = useState<{ sheet: ClientSheet | null; resolve?: (approved: ClientSheet) => void; blocks?: RepeatedBlock[] } | null>(null);
   const [takenElsewhere, setTakenElsewhere] = useState(false);
   // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
   // pending_generation (sobreviven a cerrar la pestaña). La generación espera a
@@ -1661,6 +1662,12 @@ export function StudioEngine() {
       // E-B: cómo se ven las piezas que el cliente ya diseñó (TONE de cada documento) pesa en el fondo del sitio.
       const docTones = material.filter((a) => a.kind === 'document').map((a) => toneFromReading(readings.get(a.id)));
       if (docTones.length > 0) proposeHints = { ...proposeHints, docTones };
+      // E-C: si el material repite el mismo juego de campos 3 o más veces, el molde se detecta con código y Wyrd escribe src/data/<bloque>.ts.
+      const repeated = detectRepeatedBlocks(material.filter((a) => a.kind === 'document' && readings.get(a.id)).map((a) => ({ name: a.original_name, text: readings.get(a.id) ?? '' })));
+      if (repeated.length > 0) {
+        proposeHints = { ...proposeHints, blocks: repeated as never };
+        console.log(`[Bloques] molde repetido: ${repeated.map((b) => `${b.name} · ${b.items.length} elementos · ${b.fields.map((f) => f.key).join(', ')} (de ${b.source})`).join(' | ')}`);
+      }
       // E-B: si el único logo es el claro (hecho para fondo oscuro) y el sitio saldrá claro, el header va oscuro y la ficha pregunta por el otro.
       if (seeded.some((u) => u.roles.includes('logo' as never) && u.note === DARK_LOGO_NOTE) && !seeded.some((u) => u.roles.includes('logo' as never) && u.note !== DARK_LOGO_NOTE)
         && resolveBaseBackground({ material: `${prompt}\n${proposeHints?.materialNote ?? ''}`, docTones }).base === 'light') {
@@ -1681,7 +1688,7 @@ export function StudioEngine() {
         try {
           const refined = await DesignBriefService.refineSheet(prompt, { ...proposeHints, projectName: currentProjectName || undefined });
           if (refined) {
-            const approved = await new Promise<ClientSheet>((resolve) => setSheetStage({ sheet: refined.sheet, resolve }));
+            const approved = await new Promise<ClientSheet>((resolve) => setSheetStage({ sheet: refined.sheet, resolve, blocks: (proposeHints?.blocks ?? []) as unknown as RepeatedBlock[] }));
             proposeHints = { ...proposeHints, sheet: approved };
             console.log(`[Ficha] aprobada · pendientes sin llenar: ${approved.pending.length}`);
           } else {
@@ -2926,7 +2933,7 @@ export function StudioEngine() {
               {questionStage && <QuestionsScreen questions={questionStage.questions} onDone={questionStage.resolve} />}
 
               {sheetStage && (sheetStage.sheet && sheetStage.resolve
-                ? <SheetScreen sheet={sheetStage.sheet} onDone={sheetStage.resolve} />
+                ? <SheetScreen sheet={sheetStage.sheet} onDone={sheetStage.resolve} blocks={sheetStage.blocks} />
                 : <SheetLoading />)}
 
 

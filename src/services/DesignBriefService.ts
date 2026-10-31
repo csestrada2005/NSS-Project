@@ -9,6 +9,7 @@ import {
   type BrandSheet, type FontOverride,
 } from '../utils/brandSheet.js';
 import { resolveBaseBackground } from '../utils/baseBackground.js';
+import { blocksMarkdown, blocksTs } from '../utils/repeatedBlocks.js';
 import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
@@ -110,6 +111,8 @@ export interface DesignBrief {
   hero_form?: string;
   /** 6D-P/P3: la ficha del proyecto que el dueño aprobó; va en DESIGN.md como «Ficha del cliente» y su Estructura manda sobre las secciones. */
   client_sheet?: ClientSheet;
+  /** E-C: el molde que el material repite (detectado por código, sin IA); Wyrd escribe src/data/<bloque>.ts con sus valores. */
+  repeated_blocks?: Array<Record<string, unknown>>;
   /** Qué se sustituyó o no se encontró, para el mensaje final y DESIGN.md. */
   font_notes?: { substitutions: { from: string; to: string }[]; unknown: string[] };
 }
@@ -126,6 +129,8 @@ export interface DesignBrief {
 export interface DesignHints {
   /** E-B: el tono (light|dark) que el lector anotó en cada documento del material; la mayoría pesa en el fondo del sitio. */
   docTones?: (string | null)[];
+  /** E-C: bloques que el material repite (detectRepeatedBlocks). */
+  blocks?: Array<Record<string, unknown>>;
   /** E-B: pregunta (ya traducida) que la ficha agrega a Pendientes: solo existe el logo para fondo oscuro y el sitio saldrá claro. */
   lightLogoQuestion?: string;
   /** Nombre del proyecto (paso 1 del asistente): la marca, salvo que el pedido escriba otra (K2). */
@@ -637,6 +642,7 @@ export class DesignBriefService {
         const names = sheetSections(hints.sheet);
         brief = { ...brief, client_sheet: hints.sheet, ...(brief.composition && names.length > 0 ? { composition: { ...brief.composition, sections: names } } : {}) };
       }
+      if (hints?.blocks?.length) brief = { ...brief, repeated_blocks: hints.blocks };
       // 6D-1: con material del cliente, la ficha de marca (validada contra su texto) manda sobre el catálogo, y los datos del
       // negocio que el material escribe (teléfono, correo…) cuentan como "escritos" para el candado.
       const material = hints?.materialNote?.trim() ?? '';
@@ -715,6 +721,7 @@ export class DesignBriefService {
       ...(brief.brand_sheet ? [brandSheetMarkdown(brief.brand_sheet, brief.font_notes)] : []),
       ...(brief.art_direction && brief.composition ? [compositionMarkdown(brief.composition, brief.hero_form ? heroFormLine(brief.hero_form) : '', { sheetText: brief.client_sheet ? sheetMarkdown(brief.client_sheet) : '', hasWhatsapp: !!brief.facts?.whatsapp })] : []),
       ...(brief.art_direction && brief.client_sheet ? [sheetMarkdown(brief.client_sheet)] : []),
+      ...(brief.art_direction && brief.repeated_blocks?.length ? [blocksMarkdown(brief.repeated_blocks as never)] : []),
       ...(brief.art_direction
         ? [`## User overrides`, ``,
           `Changes the user explicitly asked for. They win over the art direction; never "correct" them back.`, ``,
@@ -1323,6 +1330,11 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
     if (logo) siteData.logo = logo;
     // K4: nace con catalog.ts (useCatalog) y el archivo de ejemplos vacío que llena la IA.
     for (const [path, content] of siteDataFiles(siteData, { withExamples: true })) out.set(path, content);
+    // E-C: el molde repetido del material: Wyrd escribe los datos tal cual (con la imagen que coincide por nombre); la sección solo los pinta.
+    for (const block of brief.repeated_blocks ?? []) {
+      const data = blocksTs(block as never, uploads);
+      out.set(data.path, data.content);
+    }
 
     console.log(`[Dirección] ${brief.art_direction} · letras ${brief.fonts.heading} + ${brief.fonts.body}` +
       (colorNotes.length ? ` · avisos de color: ${colorNotes.length}` : ''));

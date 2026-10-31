@@ -16,6 +16,7 @@ import { mapPaletteClasses } from './paletteMap.js';
 import { clientPhotosWithRole } from './clientPhotos.js';
 import { parseHeroForm, detectHeroForm } from './heroForms.js';
 import { functionKindOf } from './briefComposition.js';
+import { blockViolations } from './repeatedBlocks.js';
 import { parseFormMarker } from './sectionForms.js';
 import { parseProductFacts, ILLUSTRATION_FEATURE } from './productFacts.js';
 import { parseSiteData, SITE_JSON, BLOCK_FIELDS } from './siteData.js';
@@ -593,6 +594,8 @@ export function lintFiles(files, opts = {}) {
   }
   for (const x of darkBlockViolations(files, designMdText, only)) v.push(x);
   for (const x of leadFormViolations(files, designMdText, only)) v.push(x);
+  // 6E · E-C: el bloque que se repite sale de los datos que escribió Wyrd, no de texto reescrito a mano.
+  for (const x of blockViolations(files, designMdText)) if (!only || only.has(x.path)) v.push({ ...x, line: 1 });
   return { direction: `${d.id}@${d.version}`, violations: v };
 }
 
@@ -1016,6 +1019,7 @@ export function autoFixFadedPhotos(files, onlyPaths) {
 export function lintRepairMessage(v) {
   const M = {
     'button-radius': 'Buttons take their corner radius from the theme: remove the borderRadius style.',
+    'block-data': 'The client\'s repeated content (see "Repeating blocks" in DESIGN.md) comes ONLY from the data file Wyrd wrote: import the array and its fields from @/data/<block> and paint every field in the listed order (highlight in a box with an accent border, the long field in a closed accordion). Never retype, shorten or hand-write those texts.',
     'lead-form-handmade': 'This site\'s business function is lead_form: the form is the kit piece. Replace this hand-written <form> with <LeadForm> from @/kits/funcion/LeadForm (interests, need, onSubmit calling the site\'s rpc; privacyUrl from siteInfo) and delete the hand-written fields.',
     'lead-select': 'Options in a lead form are chips, never a <select>: use <ChoiceChips> (or <LeadForm>, which already includes them) from @/kits/funcion.',
     'dark-blocks': 'This site has a LIGHT base and at most 2 dark blocks (the footer and one emphasis section): make this section light (hsl(var(--brand-bg)) or hsl(var(--card))) and keep the brand color for small accents, buttons and the emphasis block.',

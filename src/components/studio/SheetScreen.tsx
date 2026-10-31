@@ -3,6 +3,7 @@ import { WyrdOwl } from '../brand/WyrdOwlLazy';
 import { approveSheet, proposedCount, type ClientSheet, type SheetLine } from '@/utils/sheetRefiner.js';
 import { StudioProgressOverlay } from './StudioLoadOverlay';
 import { GenerationPlanList } from './GenerationPlanList';
+import type { RepeatedBlock } from '@/utils/repeatedBlocks.js';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 
@@ -41,7 +42,7 @@ export function SheetLoading() {
 
 const clone = (s: ClientSheet): ClientSheet => JSON.parse(JSON.stringify(s));
 
-export function SheetScreen({ sheet, onDone }: { sheet: ClientSheet; onDone: (approved: ClientSheet) => void }) {
+export function SheetScreen({ sheet, onDone, blocks = [] }: { sheet: ClientSheet; onDone: (approved: ClientSheet) => void; blocks?: RepeatedBlock[] }) {
   const { t } = useForgeLang();
   const [draft, setDraft] = useState<ClientSheet>(() => clone(sheet));
   const [answers, setAnswers] = useState<string[]>(() => sheet.pending.map(() => ''));
@@ -128,6 +129,27 @@ export function SheetScreen({ sheet, onDone }: { sheet: ClientSheet; onDone: (ap
               ))}
             </section>
           )}
+          {/* E-C: el molde que el material repite, para que el dueño lo revise (lo escribe Wyrd tal cual, sin IA). */}
+          {blocks.map((b) => (
+            <section key={b.slug} data-testid="sheet-block" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+              <h3 className="text-sm font-semibold text-foreground">{t('sheet.sec.blocks', { name: b.name, n: b.items.length })}</h3>
+              <p className="text-xs text-muted-foreground">{t('sheet.blocks.hint')}</p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-foreground">
+                  <thead><tr><th className="pr-3 pb-1 font-medium">{t('sheet.blocks.field')}</th><th className="pb-1 font-medium">{t('sheet.blocks.example')}</th></tr></thead>
+                  <tbody>
+                    {b.fields.map((f) => (
+                      <tr key={f.key} className="align-top border-t border-border">
+                        <td className="py-1 pr-3 whitespace-nowrap">{f.label}{f.highlight ? ' ★' : ''}{f.long ? ' ◆' : ''}</td>
+                        <td className="py-1 text-muted-foreground">{(b.items[0]?.[f.key] ?? '').slice(0, 90)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-muted-foreground">{b.items.map((it) => it.titulo).join(' · ')}</p>
+            </section>
+          ))}
           {AFTER.map(([k, title]) => block(k, title))}
           {draft.pending.length > 0 && (
             <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
