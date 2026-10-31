@@ -303,7 +303,38 @@ export function BusinessDataPanel({ files, projectId, onSave }: {
         <input type="url" inputMode="url" placeholder="https://" aria-label={t('business.privacy')} value={draft.privacyUrl ?? ''}
           onChange={(e) => change({ privacyUrl: e.target.value })}
           className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground" />
+        <div className="flex items-center gap-2 flex-wrap">
+          <AssetUploadButton
+            projectId={projectId}
+            accept="application/pdf"
+            multiple={false}
+            label={t('business.privacyUpload')}
+            onStart={() => setMessage(null)}
+            onUploaded={async (asset) => {
+              // Un PDF subido es privado; el aviso tiene que poderse abrir desde el sitio publicado, así que se hace público (solo este archivo).
+              try {
+                const pub = await platformService.setAssetVisibility(projectId as string, asset.id, 'public');
+                if (!pub.public_url) throw new Error('sin dirección pública');
+                change({ privacyUrl: pub.public_url });
+              } catch {
+                setMessage(t('business.privacyPublicFailed'));
+              }
+            }}
+            onError={(m) => setMessage(t('assets.uploadFailed', { message: m }))}
+          />
+          {draft.privacyUrl && (
+            <>
+              <a href={draft.privacyUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline">{t('business.privacyOpen')}</a>
+              <button type="button" onClick={() => change({ privacyUrl: null })}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent text-muted-foreground hover:text-foreground text-xs rounded border border-border">
+                <X size={13} />
+                {t('business.logoRemove')}
+              </button>
+            </>
+          )}
+        </div>
         <p className="text-xs text-muted-foreground">{t('business.privacyHint')}</p>
+        <p className="text-xs text-muted-foreground">{t('business.privacyPublicNote')}</p>
       </>
     ), false),
     logo: () => section('logo', t('business.logo'), (

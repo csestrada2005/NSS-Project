@@ -202,3 +202,49 @@ describe('BusinessDataPanel', () => {
     expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+// 6E · E-A (cierre): el aviso de privacidad se sube como PDF (se hace público) o se pega como enlace.
+describe('BusinessDataPanel — aviso de privacidad', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const pdf = () => new File(['%PDF-1.4 aviso'], 'aviso.pdf', { type: 'application/pdf' });
+  const asset = { id: 'a1', kind: 'document', public_url: '', mime_type: 'application/pdf', original_name: 'aviso.pdf' } as never;
+
+  it('subir un PDF lo hace público y su dirección queda como aviso al guardar', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    vi.spyOn(platformService, 'uploadAsset').mockResolvedValue(asset);
+    const visibility = vi.spyOn(platformService, 'setAssetVisibility').mockResolvedValue({ ...(asset as object), public_url: 'https://x.supabase.co/aviso.pdf' } as never);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={onSave} />);
+    const input = section(container, 'privacy').querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input.accept).toBe('application/pdf');
+    await userEvent.upload(input, pdf());
+    await vi.waitFor(() => expect(visibility).toHaveBeenCalledWith('p', 'a1', 'public'));
+    expect((within(section(container, 'privacy')).getByLabelText('Aviso de privacidad') as HTMLInputElement).value).toBe('https://x.supabase.co/aviso.pdf');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((onSave.mock.calls[0][0] as SiteData).privacyUrl).toBe('https://x.supabase.co/aviso.pdf');
+  });
+
+  it('si no se pudo hacer público, avisa y no deja una dirección vacía', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    vi.spyOn(platformService, 'uploadAsset').mockResolvedValue(asset);
+    vi.spyOn(platformService, 'setAssetVisibility').mockRejectedValue(new Error('MOVE_FAILED'));
+    const { container } = render(<BusinessDataPanel files={files()} projectId="p" onSave={vi.fn()} />);
+    await userEvent.upload(section(container, 'privacy').querySelector('input[type="file"]') as HTMLInputElement, pdf());
+    expect(await screen.findByText(/no pude hacerlo público/)).toBeInTheDocument();
+    expect((within(section(container, 'privacy')).getByLabelText('Aviso de privacidad') as HTMLInputElement).value).toBe('');
+  });
+
+  it('pegar un enlace también vale, y Quitar lo deja vacío', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'listAssets').mockResolvedValue([]);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(<BusinessDataPanel files={files({ privacyUrl: 'https://priority.mx/aviso' })} projectId="p" onSave={onSave} />);
+    const box = within(section(container, 'privacy'));
+    expect((box.getByLabelText('Aviso de privacidad') as HTMLInputElement).value).toBe('https://priority.mx/aviso');
+    expect(box.getByRole('link', { name: 'Abrir' }).getAttribute('href')).toBe('https://priority.mx/aviso');
+    await userEvent.click(box.getByRole('button', { name: 'Quitar' }));
+    expect((box.getByLabelText('Aviso de privacidad') as HTMLInputElement).value).toBe('');
+  });
+});
