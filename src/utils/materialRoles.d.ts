@@ -12,4 +12,4 @@ export function rolesFromKind(kind: MaterialKind | null): string[];
 export function seedMaterialUploads<M extends { id: string; kind: string; mime_type?: string; original_name: string; public_url: string; width?: number | null; height?: number | null }, E extends { assetId: string }>(
   material: M[], choices: Record<string, MaterialChoice> | undefined, readings: Map<string, string>, unreadableIds?: Set<string> | string[], existing?: E[],
 ): (E | (ReturnType<typeof uploadForMaterial>))[];
-export function uploadForMaterial<B extends { assetId: string; url: string; name: string }>(base: B, choice: MaterialChoice | undefined, kind: MaterialKind | null): (B & { roles: PhotoRole[]; note: string; lightBg?: boolean }) | null;
+export function uploadForMaterial<B extends { assetId: string; url: string; name: string }>(base: B, choice: MaterialChoice | undefined, kind: MaterialKind | null): (B & { roles: PhotoRole[]; note: string; lightBg?: boolean; points?: { label: string; x: number; y: number }[] }) | null;

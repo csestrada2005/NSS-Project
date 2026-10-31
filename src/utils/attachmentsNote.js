@@ -20,6 +20,7 @@ export const IMAGE_READER_SYSTEM = [
   '1. What it shows (subject, setting, any visible text quoted exactly).',
   '2. Dominant colors as approximate hex values, and the mood/style.',
   '3. If it is a screenshot or mockup of a website/app: its layout section by section (header, hero, grids, cards, footer), typography, spacing, corner radius, shadows — enough to recreate the look.',
+  'Only if the image is a WIDE drawing (a line, a border) with several distinct icons or marks along it: before the FOR line add exactly "POINTS: <label>@<x>,<y>; <label>@<x>,<y>" with each icon\'s label (the name the drawing gives it, else omit) and approximate center in percent of the width and height (0-100). Never guess: if you cannot place them, omit the line.',
   'Third to last line exactly "FOR: light", "FOR: dark" or "FOR: any": the background this image is made to sit on (a logo or drawing in white or light colors is "FOR: dark"; one in dark colors is "FOR: light"; a photo or anything with its own background is "FOR: any").',
   'Second to last line exactly "KIND: photo", "KIND: illustration", "KIND: logo" or "KIND: screenshot" (photo = a photograph of real things or people; illustration = a drawing, line art, pattern or print; logo = a brand mark; screenshot = software on screen). If unsure, "KIND: illustration".',
   'Last line exactly: "ALT:<concise alt text>" written in the language of the user\'s request.',

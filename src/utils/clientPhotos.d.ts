@@ -10,6 +10,8 @@ export interface ClientUpload {
   note: string;
   /** E-B: el fondo de la imagen es claro y opaco (esquinas medidas al subirla). */
   lightBg?: boolean;
+  /** E-D: posiciones de los íconos de una imagen ancha, tal como las devolvió el lector. */
+  points?: { label: string; x: number; y: number }[];
   /** Lo que la IA vio en una foto sin etiqueta (lectura en la pausa). */
   reading?: string;
 }

@@ -210,7 +210,7 @@ export function blocksMarkdown(blocks) {
   for (const b of blocks) {
     out.push(`- **Block:** ${b.name} · file: \`src/data/${b.slug}.ts\` · export: \`${camel(b.slug)}\` (${b.items.length} items) · fields: \`${camel(b.slug)}Fields\``);
     out.push(`  - Fields in order: ${b.fields.map((f) => `${f.key} (${f.label})${f.highlight ? ' ★ highlight' : ''}${f.long ? ' ◆ long' : ''}`).join(', ')}.`);
-    out.push(`  - Paint every field in that order. The ★ highlight goes in a box with an accent border and its label. The ◆ long field goes in a CLOSED accordion. On desktop the image and the text alternate sides; on mobile the image goes on top (\`image\` is set only when a client file matches the item). If the business function is lead_form and the item title is one of the form interests, add a <PreselectLink interest={title}>.`);
+    out.push(`  - Paint every field in that order. The ★ highlight goes in a box with an accent border and its label. The ◆ long field goes in a CLOSED accordion. On desktop the image and the text alternate sides; on mobile the image goes on top (\`image\` is set only when a client file matches the item). Give each item's element id={item.id} (the signature points link to it). If the business function is lead_form and the item title is one of the form interests, add a <PreselectLink interest={title}>.`);
   }
   return [...out, ''].join('\n');
 }

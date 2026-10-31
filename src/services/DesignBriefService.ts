@@ -10,6 +10,7 @@ import {
 } from '../utils/brandSheet.js';
 import { resolveBaseBackground } from '../utils/baseBackground.js';
 import { blocksMarkdown, blocksTs } from '../utils/repeatedBlocks.js';
+import { withSignatureMotion } from '../utils/signatureMotion.js';
 import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
@@ -1249,9 +1250,13 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       heroForm = resolveHeroForm((option as { heroForm?: string }).heroForm, allowed, null);
       if (heroForm !== (option as { heroForm?: string }).heroForm) console.log(`[Portada] ${(option as { heroForm?: string }).heroForm} ya no está permitida con las fotos finales: ${heroForm}`);
     }
+    // E-D: si la firma es una imagen ancha del cliente, el código elige la pieza con movimiento (y los puntos solo si el lector los dio).
+    const motion = withSignatureMotion(composition, uploads, source.repeated_blocks);
+    if (motion.motion) console.log(`[Firma] ${motion.motion.piece} · ${motion.motion.name} (${motion.motion.ratio}:1)${motion.motion.points.length ? ` · ${motion.motion.points.length} puntos tocables` : ' · sin puntos'}`);
+    else if (composition?.signature) console.log('[Firma] estática (el archivo no es una imagen ancha de 4:1 o más)');
     const brief: DesignBrief = {
       ...source,
-      composition,
+      composition: motion.composition,
       ...(heroForm ? { hero_form: heroForm } : {}),
       design_direction: option.id,
       font_pair: option.fontPair,

@@ -19,6 +19,7 @@ import { ESCENA_PIECES } from './escena.js';
 import { ESCENA2_PIECES } from './escena2.js';
 import { REJILLA_PIECES, brandPhotoV13 } from './rejilla.js';
 import { FUNCION_PIECES } from './funcion.js';
+import { FIRMA_MOTION_PIECES } from './firmaMotion.js';
 import { NATIVE_ROOT } from './nativeProps.js';
 
 const HOOK_REDUCED = [
@@ -610,6 +611,8 @@ export const KIT_PIECES = [
   ...REJILLA_PIECES,
   // Piezas de función (6E · E-A, 2026-10-31): src/services/kits/funcion.js.
   ...FUNCION_PIECES,
+  // Firma con movimiento (6E · E-D): la elige el código según la forma del archivo (src/utils/signatureMotion.js).
+  ...FIRMA_MOTION_PIECES,
 ];
 
 // 2026-10-18 (K3c, Samuel): cada kit acepta los atributos nativos de su

@@ -2,6 +2,8 @@
 // entonces el lector de visión que ya mira las imágenes añade una línea «KIND:» y de ahí sale el papel. Sin IA aquí.
 // Regla de seguridad: en duda, ilustración (se muestra entera, sin recortar ni recolorear).
 
+import { pointsFromReading } from './signatureMotion.js';
+
 // N5: el desplegable ofrece solo estas dos; "inspiration" y "other" siguen entendidos por el resto del flujo pero ya no se ofrecen.
 export const MATERIAL_ROLE_CHOICES = ['auto', 'logo'];
 
@@ -73,6 +75,9 @@ export function seedMaterialUploads(material, choices, readings, unreadableIds =
     // E-B: un logo claro no lleva fondo propio; una imagen con fondo claro y opaco queda marcada para fundirla con la página.
     if (isLogo && !up.note && /^FOR:\s*dark\b/im.test(String(readings?.get(a.id) ?? ''))) up.note = DARK_LOGO_NOTE;
     if (!isLogo && choices?.[a.id]?.lightBg) up.lightBg = true;
+    // E-D: las posiciones que el lector dio de los íconos de una imagen ancha (la firma con puntos tocables solo las usa si existen).
+    const pts = pointsFromReading(readings?.get(a.id));
+    if (!isLogo && pts.length > 0) up.points = pts;
     out.push(up);
   }
   return out;

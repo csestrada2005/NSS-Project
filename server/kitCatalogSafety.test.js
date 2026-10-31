@@ -66,6 +66,8 @@ test('un sitio que usa todas las piezas compila con el compilador real del previ
     "import { Gallery } from '@/kits/escena/Gallery';",
     "import { CardGrid } from '@/kits/escena/CardGrid';",
     "import { ProductPhoto } from '@/kits/escena/ProductPhoto';",
+    "import { LineReveal } from '@/kits/firma/LineReveal';",
+    "import { StrokeDraw } from '@/kits/firma/StrokeDraw';",
     "import { LeadForm } from '@/kits/funcion/LeadForm';",
     "import { ChoiceChips } from '@/kits/funcion/ChoiceChips';",
     "import { PreselectLink } from '@/kits/funcion/PreselectLink';",
@@ -84,6 +86,7 @@ test('un sitio que usa todas las piezas compila con el compilador real del previ
     "    <CardGrid feature><article><BrandPhoto src='https://images.unsplash.com/photo-9?w=1080' alt='pan' /><h3>Hogaza</h3></article><article><h3>Concha</h3></article><article><h3>Baguette</h3></article></CardGrid>",
     "    <ProductPhoto product={{ name: 'Concha', photo: 'https://images.unsplash.com/photo-7?w=1080', photoAlt: 'concha' }} className='aspect-square' />",
     "    <BrandPhoto src={{ src: 'https://images.unsplash.com/photo-8?w=1080', alt: 'pan' }} />",
+    "    <LineReveal src='https://x/linea.webp' alt='linea' points={[{ x: 10, y: 50, label: 'Salud', href: '#a' }]} /><StrokeDraw><svg viewBox='0 0 10 10'><path d='M0 0L10 10' stroke='red' /></svg></StrokeDraw>",
     "    <LeadForm interests={['Salud', 'Auto']} need='ambos' onSubmit={async () => {}} privacyUrl='https://example.com/aviso' />",
     "    <ChoiceChips legend='Me interesa' options={['A', 'B']} value='A' onChange={() => {}} />",
     "    <PreselectLink interest='Salud'>Hablemos</PreselectLink><StickyCta href='#contacto'>Cuéntanos</StickyCta><Utm />",
@@ -112,4 +115,16 @@ test('E-A: las piezas de función respetan «movimiento reducido», no traen <se
   assert.match(by('funcion/ChoiceChips'), /role="radiogroup"/);
   assert.ok(by('funcion/useUtm').includes('sessionStorage') && /catch/.test(by('funcion/useUtm'))); // el almacenamiento nunca rompe la página (try/catch)
   assert.doesNotMatch(by('funcion/LeadForm'), /supabase|fetch\(/); // sin cliente de base de datos: recibe onSubmit
+});
+
+test('E-D: LineReveal y StrokeDraw respetan «movimiento reducido», se animan una vez (se desconectan) y no bloquean el scroll', () => {
+  for (const id of ['firma/LineReveal', 'firma/StrokeDraw']) {
+    const c = KIT_PIECES.find((p) => p.id === id).content;
+    assert.match(c, /usePrefersReducedMotion\(\)/, id);
+    assert.match(c, /io\.disconnect\(\)/, id); // una sola vez
+    assert.doesNotMatch(c, /iteration|infinite|setInterval|addEventListener\('(scroll|wheel|touchmove)'/, id); // sin bucles ni escuchar el scroll
+    assert.doesNotMatch(c, /preventDefault|overflow\s*:\s*['"]hidden/, id);
+  }
+  assert.match(KIT_PIECES.find((p) => p.id === 'firma/LineReveal').content, /clipPath/);
+  assert.match(KIT_PIECES.find((p) => p.id === 'firma/StrokeDraw').content, /strokeDashoffset/);
 });

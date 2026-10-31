@@ -104,6 +104,8 @@ export function offeredKitPieces({ direction, request, catalog, byDirection, des
   if (hasComposition(designMd)) {
     const declared = declaredSignaturePiece(designMd);
     for (const id of [...ids]) if (id.startsWith('firma/') && id !== declared) ids.delete(id);
+    // E-D: la pieza de movimiento que el código eligió para la firma (no sale de la lista de la dirección).
+    if (declared) ids.add(declared);
     // E-A: las piezas de función de lo que hace el negocio (el botón fijo entra en las 4 funciones).
     for (const id of FUNCION_BY_FUNCTION[functionKindOf(designMd) ?? ''] ?? []) ids.add(id);
   }
