@@ -810,6 +810,13 @@ const PREVIEW_CLIENT_SCRIPT = `
   let currentMode = 'interaction';
   let selectedOid = null;
 
+  // Z5: los avisos de datos pendientes arrancan APAGADOS (la vista previa se ve como el sitio publicado: el botón pendiente se
+  // oculta y el texto pendiente pierde el subrayado). El botón «Ver lo que falta» manda set-pending para encenderlos.
+  var pendingOff = document.createElement('style');
+  pendingOff.id = '__wyrd-pending-off';
+  pendingOff.textContent = '[data-pending-cta]{display:none!important}[data-pending]{border-bottom:0!important;font-style:normal!important}';
+  (document.head || document.documentElement).appendChild(pendingOff);
+
   // PR-2 — Modo Visual determinista. El picker vive DENTRO del iframe y trabaja
   // sobre data-oid (que el compilador estampó en cada elemento nativo). Resalta y
   // selecciona el elemento FUENTE; como un oid puede repetirse en el DOM (N
@@ -854,7 +861,9 @@ const PREVIEW_CLIENT_SCRIPT = `
 
   window.addEventListener('message', (event) => {
     var data = event.data || {};
-    if (data.type === 'set-mode') {
+    if (data.type === 'set-pending') {
+      pendingOff.disabled = !!data.show;
+    } else if (data.type === 'set-mode') {
       currentMode = data.mode;
       if (currentMode === 'visual') {
         ensureHiliteStyle();

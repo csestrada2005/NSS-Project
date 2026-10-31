@@ -214,6 +214,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.nav.mode': 'Modo',
   'studio.nav.preview': 'Vista previa',
   'studio.nav.editor': 'Editor',
+  'studio.nav.showPending': 'Ver lo que falta',
   'studio.nav.code': 'Código',
   'studio.nav.settings': 'Ajustes',
   'studio.nav.chat': 'Chat',

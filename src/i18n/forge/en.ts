@@ -219,6 +219,7 @@ export const en = {
   'studio.nav.mode': 'Mode',
   'studio.nav.preview': 'Preview',
   'studio.nav.editor': 'Editor',
+  'studio.nav.showPending': 'Show what is missing',
   'studio.nav.code': 'Code',
   'studio.nav.settings': 'Settings',
   'studio.nav.chat': 'Chat',

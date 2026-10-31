@@ -420,7 +420,7 @@ function ContactLink({ field, href, value, label, variant, buttonVariant, classN
   if (value && noLinkReason) {
     if (label === undefined || label === null) return <span {...attrs} className={className}>{value}</span>;
     if (!IN_PREVIEW) return null;
-    return <span {...attrs} data-pending={noLinkReason} title={MISSING[siteLang][noLinkReason]} className={cls} style={ctaStyle}>{label}</span>;
+    return <span {...attrs} data-pending={noLinkReason} data-pending-cta="1" title={MISSING[siteLang][noLinkReason]} className={cls} style={ctaStyle}>{label}</span>;
   }
   if (value) {
     return external
@@ -430,7 +430,7 @@ function ContactLink({ field, href, value, label, variant, buttonVariant, classN
   const key = GROUP[field] === 'social' ? 'social' : field;
   if (label !== undefined && label !== null) {
     if (!IN_PREVIEW) return null;
-    return <span {...attrs} data-pending={key} title={MISSING[siteLang][key] ?? PENDING[siteLang][key]} className={cls} style={ctaStyle}>{label}</span>;
+    return <span {...attrs} data-pending={key} data-pending-cta="1" title={MISSING[siteLang][key] ?? PENDING[siteLang][key]} className={cls} style={ctaStyle}>{label}</span>;
   }
   return <Pending field={field} className={className} attrs={attrs} />;
 }

@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { Menu, Eye, Edit3, Code, Settings, MessageSquare } from 'lucide-react';
+import { Menu, Eye, EyeOff, Edit3, Code, Settings, MessageSquare } from 'lucide-react';
 import { PageDropdown } from './PageDropdown';
 import { ViewportToggle } from './ViewportToggle';
 import { LangToggle } from '../forge/LangToggle';
@@ -46,6 +46,9 @@ export function PreviewNavbar({
   onOpenSettings,
   onOpenChat,
   onPublish,
+  pendingCount = 0,
+  showPending = false,
+  onTogglePending,
 }: {
   onOpenMenu: () => void;
   editMode: 'interaction' | 'visual';
@@ -63,6 +66,10 @@ export function PreviewNavbar({
   onOpenSettings: () => void;
   onOpenChat: () => void;
   onPublish: () => void;
+  /** Z5: datos pendientes del sitio; con 0 no hay botón «Ver lo que falta». */
+  pendingCount?: number;
+  showPending?: boolean;
+  onTogglePending?: () => void;
 }) {
   const { t } = useForgeLang();
   return (
@@ -107,6 +114,12 @@ export function PreviewNavbar({
       <div className="wf-zone wf-right">
         {panelMode === 'preview' && (
           <ViewportToggle mode={viewportMode} onChange={onViewportChange} />
+        )}
+        {panelMode === 'preview' && pendingCount > 0 && onTogglePending && (
+          <button type="button" className={`wf-btn ${showPending ? 'wf-active' : ''}`} aria-pressed={showPending} onClick={onTogglePending}>
+            <EyeOff size={15} />
+            <span>{t('studio.nav.showPending')}</span>
+          </button>
         )}
         <div className="wf-divider" />
         <LangToggle className="wf-btn" />

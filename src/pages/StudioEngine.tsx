@@ -404,6 +404,8 @@ export function StudioEngine() {
   // MISMO clic, antes de que React vuelva a pintar.
   const sendModeRef = useRef(sendMode);
   const [editMode, setEditMode] = useState<'interaction' | 'visual'>('interaction');
+  // Z5: los avisos de datos pendientes de la vista previa, apagados por defecto.
+  const [showPending, setShowPending] = useState(false);
   // CAMBIO 1 (sesión de edición con Guardar) — buffer de cambios visuales
   // pendientes. Los ajustes del panel aplican SOLO al DOM (optimista) y se
   // acumulan aquí, keyed por `oid::propiedad` (el último gana). Nada toca la
@@ -1148,6 +1150,14 @@ export function StudioEngine() {
     const interval = setInterval(send, 1000);
     return () => clearInterval(interval);
   }, [editMode]);
+
+  // Z5: igual que el modo, reenviado cada segundo para que un iframe recién montado (nuevo srcdoc) tome el estado.
+  useEffect(() => {
+    const send = () => iframeRef.current?.contentWindow?.postMessage({ type: 'set-pending', show: showPending }, '*');
+    send();
+    const interval = setInterval(send, 1000);
+    return () => clearInterval(interval);
+  }, [showPending]);
 
   // Leaving visual mode drops any selection (and its panel).
   useEffect(() => {
@@ -2693,6 +2703,9 @@ export function StudioEngine() {
                   <PreviewNavbar
                     onOpenMenu={() => setIsMenuPanelOpen(true)}
                     editMode={editMode}
+                    pendingCount={pendingFields(parseSiteData(files.get(SITE_JSON))).length}
+                    showPending={showPending}
+                    onTogglePending={() => setShowPending((v) => !v)}
                     onPreview={() => guardLeave('preview', () => { setPanelMode('preview'); guardUnsaved(() => setEditMode('interaction')); })}
                     onVisual={() => guardLeave('preview', () => { setPanelMode('preview'); setEditMode('visual'); })}
                     viewportMode={viewportMode}
