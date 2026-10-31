@@ -224,6 +224,11 @@ export function ddlOutcomeMark(outcome, paths) {
  * @param {string} content
  * @returns {string}
  */
+/** N2/7: ¿es el mensaje del resultado de una migración (lleva la marca [DDL_OUTCOME:])? Esa tarjeta se muestra siempre completa. */
+export function isDdlOutcomeMessage(content) {
+  return /\[DDL_OUTCOME:/.test(String(content ?? ''));
+}
+
 export function stripDdlMarks(content) {
   return String(content ?? '')
     .replace(MARK_RE, '')

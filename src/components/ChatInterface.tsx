@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, t
 import {
   findExecutableProposal,
   stripDdlMarks,
+  isDdlOutcomeMessage,
   ddlProposedMark,
   buildOutcomeMessage,
   migrationFilesToRemove,
@@ -811,6 +812,8 @@ export function ChatInterface({
     return () => window.clearTimeout(id);
   }, [owlReaction]);
   const owlActivity: OwlPhase = isLoading ? owlPhase : owlReaction ?? 'idle';
+  // N2/9: con el selector de modo abierto el búho se esconde (su capa quedaba por encima del menú).
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const owl = useWyrdOwl(owlActivity);
   // Al cerrar el chat (AnimatePresence) el búho se desvanece CON él.
   const chatPresent = useIsPresent();
@@ -993,7 +996,7 @@ export function ChatInterface({
                 text={stripDdlMarks(lastAssistant.content)}
                 onOpenHistory={() => setHistoryOpen(true)}
                 // El cierre de la primera generación (lo hecho + pendientes + preguntas) se lee completo.
-                full={!!lastAssistant.questions?.length || !!lastAssistant.offer || lastAssistant.content.length <= 600}
+                full={!!lastAssistant.questions?.length || !!lastAssistant.offer || lastAssistant.content.length <= 600 || isDdlOutcomeMessage(lastAssistant.content)}
                 offer={lastAssistant.offer}
                 onOffer={action => sendToBuild(action)}
                 isLoading={isLoading}
@@ -1022,6 +1025,7 @@ export function ChatInterface({
           isCancelling={isCancelling}
           mode={mode}
           onModeChange={handleModeChange}
+          onModeMenuOpenChange={setModeMenuOpen}
           inputRef={inputRef}
           attachments={attachments}
           onAttach={projectId && !isReadOnly ? handleAttach : undefined}
@@ -1037,7 +1041,7 @@ export function ChatInterface({
         state={owl.state}
         anchor={owlAnchor}
         align={owlAnchor && owlAnchor.classList.contains('typebar') ? 'center' : 'left'}
-        visible={chatPresent && !typebarHidden && !historyOpen}
+        visible={chatPresent && !typebarHidden && !historyOpen && !modeMenuOpen}
         size={150}
         zIndex={75}
       />

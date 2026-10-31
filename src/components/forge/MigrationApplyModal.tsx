@@ -135,12 +135,12 @@ export function MigrationApplyModal({
             </button>
           </div>
 
-          <div className="px-6 py-4 space-y-4 overflow-y-auto">
+          <div className="px-6 py-4 space-y-4 overflow-y-auto overflow-x-hidden min-w-0">
             <div className="text-sm text-muted-foreground space-y-1">
               <p>
                 {tn('ddl.modal.intro', paths.length)}
               </p>
-              <ul className="font-mono text-xs text-foreground space-y-0.5">
+              <ul className="font-mono text-xs text-foreground space-y-0.5 [overflow-wrap:anywhere]">
                 {paths.map(path => (
                   <li key={path}>{fileName(path)}</li>
                 ))}
@@ -148,16 +148,16 @@ export function MigrationApplyModal({
             </div>
 
             {isDestructive && (
-              <div className="rounded-lg border border-amber-600/40 bg-amber-950/40 p-3 space-y-2">
+              <div className="rounded-lg border border-amber-600/40 bg-amber-950/40 p-3 space-y-2 min-w-0 max-w-full overflow-hidden" data-testid="destructive-card">
                 <p className="text-xs font-semibold text-amber-300">
                   {tn('ddl.modal.flagged', flagged.length)}
                 </p>
                 {flagged.map(({ path, finding }, index) => (
                   <div key={`${path}:${finding.line}:${index}`} className="space-y-0.5">
-                    <div className="text-xs uppercase tracking-wide text-amber-400/80">
+                    <div className="text-xs uppercase tracking-wide text-amber-400/80 [overflow-wrap:anywhere]">
                       {fileName(path)}:{finding.line} — {KIND_LABEL[finding.kind] ? t(KIND_LABEL[finding.kind]) : finding.kind}
                     </div>
-                    <pre className="text-xs text-amber-200 bg-black/40 border border-amber-800/40 rounded p-2 overflow-x-auto whitespace-pre-wrap">
+                    <pre className="text-xs text-amber-200 bg-black/40 border border-amber-800/40 rounded p-2 overflow-x-auto whitespace-pre-wrap max-w-full [overflow-wrap:anywhere]">
                       {finding.statement}
                     </pre>
                   </div>

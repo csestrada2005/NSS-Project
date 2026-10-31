@@ -13,12 +13,17 @@ export function ModeSelector({
   mode,
   onChange,
   disabled,
+  onOpenChange,
 }: {
   mode: ChatSendMode;
   onChange: (mode: ChatSendMode) => void;
   disabled?: boolean;
+  /** N2/9: avisa al padre cuando el menú abre o cierra (el búho se esconde mientras está abierto). */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
+  useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   const { t } = useForgeLang();
   const rootRef = useRef<HTMLDivElement>(null);
 

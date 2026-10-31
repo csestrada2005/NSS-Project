@@ -36,6 +36,8 @@ export const en = {
   'dashboard.deleteConfirm': 'Delete this project? This cannot be undone.',
   'dashboard.deleteWithDbTitle': 'Delete this project and its database?',
   'dashboard.deleteWithDb': 'This also deletes the project database with all its data (users, messages, bookings…). It cannot be recovered. Type the project name to confirm: {name}',
+  'dashboard.deleting': 'Deleting…',
+  'dashboard.deleted': 'Project deleted successfully.',
   'dashboard.deleteFailed': 'The project could not be deleted. Its database is untouched; try again.',
   'dashboard.deleteNameMismatch': 'The name does not match: nothing was deleted.',
   'dashboard.backToNebu': 'Back to Nebu',

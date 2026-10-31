@@ -733,3 +733,11 @@ test('candado del Aplicar: un solo lote a la vez por proyecto; se libera siempre
   assert.equal(tryAcquireApply('x'), true);
   releaseApply('x');
 });
+
+test('N2/7: isDdlOutcomeMessage reconoce el resultado de una migración y nada más', async () => {
+  const { isDdlOutcomeMessage } = await import('../src/utils/ddlProposalState.js');
+  assert.equal(isDdlOutcomeMessage('Migración aplicada: a.sql. [DDL_OUTCOME:applied:supabase/migrations/a.sql]'), true);
+  assert.equal(isDdlOutcomeMessage('Listo. Cambié 1 archivo: HeroSection'), false);
+  assert.equal(isDdlOutcomeMessage('Te propongo la migración [DDL_PROPOSED:supabase/migrations/a.sql]'), false);
+  assert.equal(isDdlOutcomeMessage(undefined), false);
+});

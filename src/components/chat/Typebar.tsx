@@ -42,6 +42,7 @@ export function Typebar({
   isCancelling,
   mode,
   onModeChange,
+  onModeMenuOpenChange,
   inputRef,
   attachments = [],
   onAttach,
@@ -56,6 +57,8 @@ export function Typebar({
   isCancelling?: boolean;
   mode: ChatSendMode;
   onModeChange: (mode: ChatSendMode) => void;
+  /** N2/9: el selector de modo avisa cuando abre o cierra su menú. */
+  onModeMenuOpenChange?: (open: boolean) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   attachments?: AttachmentChip[];
   /** Sin él (sin proyecto o sólo lectura) el clip queda inerte. */
@@ -120,7 +123,7 @@ export function Typebar({
         </ul>
       )}
       <div className="typebar">
-        <ModeSelector mode={mode} onChange={onModeChange} disabled={isBusy} />
+        <ModeSelector mode={mode} onChange={onModeChange} disabled={isBusy} onOpenChange={onModeMenuOpenChange} />
         {/* Crece con el texto hasta ~8 líneas (2026-10-08, Samuel): un pedido
             largo se puede revisar antes de enviarlo. Enter envía; Shift+Enter
             es salto de línea. */}

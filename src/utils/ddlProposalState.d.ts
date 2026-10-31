@@ -62,6 +62,7 @@ export function ddlProposedMark(paths: Iterable<string>): string;
 export function ddlOutcomeMark(outcome: string, paths: Iterable<string>): string;
 
 /** The message text without any DDL mark, for display. */
+export function isDdlOutcomeMessage(content: string | null | undefined): boolean;
 export function stripDdlMarks(content: string): string;
 
 /** Every proposal in the history, chronologically, with its state. */

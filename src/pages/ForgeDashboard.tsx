@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { AnimatePresence } from "framer-motion";
+import LoadingSquares from "@/components/brand/LoadingSquares";
 import { Layers, Flame, Plus, Search, Trash2, LayoutDashboard, Share2, ChevronLeft } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { SupabaseService } from "@/services/SupabaseService";
@@ -35,6 +36,8 @@ interface ForgeProject {
 
 const ForgeDashboard = () => {
   const [searchQuery, setSearchQuery] = useState("");
+  // N2/1: proyectos que se están borrando (la tarjeta lo dice y no acepta clics hasta que termine).
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
   const [projects, setProjects] = useState<ForgeProject[]>([]);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -119,11 +122,17 @@ const ForgeDashboard = () => {
     e.stopPropagation();
     const project = projects.find((p) => p.id === projectId);
     if (!project || !(await confirmProjectDelete(project))) return;
-    const result = await projectDBService.deleteProject(projectId);
-    if (result.ok) {
-      setProjects((prev) => prev.filter((p) => p.id !== projectId));
-    } else {
-      toast.error(t('dashboard.deleteFailed'));
+    setDeletingIds((prev) => new Set(prev).add(projectId));
+    try {
+      const result = await projectDBService.deleteProject(projectId);
+      if (result.ok) {
+        setProjects((prev) => prev.filter((p) => p.id !== projectId));
+        toast.success(t('dashboard.deleted'));
+      } else {
+        toast.error(t('dashboard.deleteFailed'));
+      }
+    } finally {
+      setDeletingIds((prev) => { const next = new Set(prev); next.delete(projectId); return next; });
     }
   };
 
@@ -270,6 +279,17 @@ const ForgeDashboard = () => {
                 onClick={() => openProject(project)}
                 style={{ animationDelay: `${i * 60}ms` }}
               >
+                {deletingIds.has(project.id) && (
+                  <div
+                    className="absolute inset-0 z-20 flex items-center justify-center gap-2 bg-background/80 backdrop-blur-sm text-sm text-foreground cursor-wait"
+                    role="status"
+                    data-testid="deleting-overlay"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <LoadingSquares size={16} />
+                    {t('dashboard.deleting')}
+                  </div>
+                )}
                 {/* Delete button */}
                 <button
                   onClick={(e) => deleteProject(e, project.id)}

@@ -31,6 +31,8 @@ export const es: Record<ForgeKey, string> = {
   'dashboard.deleteConfirm': '¿Eliminar este proyecto? No se puede deshacer.',
   'dashboard.deleteWithDbTitle': '¿Eliminar este proyecto y su base de datos?',
   'dashboard.deleteWithDb': 'Esto borra también la base de datos del proyecto con todos sus datos (usuarios, mensajes, citas…). No se puede recuperar. Escribe el nombre del proyecto para confirmar: {name}',
+  'dashboard.deleting': 'Eliminando…',
+  'dashboard.deleted': 'Proyecto eliminado con éxito.',
   'dashboard.deleteFailed': 'No se pudo eliminar el proyecto. Su base de datos sigue intacta; inténtalo de nuevo.',
   'dashboard.deleteNameMismatch': 'El nombre no coincide: no se borró nada.',
   'dashboard.backToNebu': 'Volver a Nebu',
