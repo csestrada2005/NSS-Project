@@ -113,9 +113,27 @@ export function safeNext(raw: string | null | undefined): string {
 }
 `;
 
+const HEADER_OFFSET = String.raw`import { useEffect, useState } from 'react';
+
+/** Alto del header cuando es fijo (un header fijo no reserva espacio y taparía la página); 0 si el header fluye con la página. */
+export function useHeaderOffset(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const header = document.querySelector('header');
+    if (!header) return;
+    const read = () => setHeight(getComputedStyle(header).position === 'fixed' ? header.getBoundingClientRect().height : 0);
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+  return height;
+}
+`;
+
 const LOGIN_FORM = String.raw`import { useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from './AuthContext';
+import { useHeaderOffset } from './headerOffset';
 import manifest from '../manifest.json';
 
 // Crear cuenta sólo en la modalidad «clientes» (en «admin» el registro público está apagado). Proyecto sin modalidad: no se ofrece.
@@ -126,6 +144,7 @@ const field = 'w-full rounded-md border border-border bg-background px-3 py-2 te
 /** Formulario de acceso. Se muestra EN SU LUGAR: la dirección no cambia, así que al entrar se ve la página que se quería abrir. */
 export function LoginForm() {
   const { signIn, signUp } = useAuth();
+  const offset = useHeaderOffset();
   const [mode, setMode] = useState<'login' | 'forgot' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -156,7 +175,7 @@ export function LoginForm() {
   // Cuenta pedida: el formulario se va y queda el aviso (como en las reservas).
   if (sent) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4 py-10">
+      <div className="flex min-h-[60vh] items-center justify-center px-4 py-10" style={{ marginTop: offset }}>
         <div role="status" className="w-full max-w-sm space-y-3 rounded-lg border border-border bg-muted p-6 text-center text-foreground">
           <h1 className="text-xl font-semibold">Revisa tu correo</h1>
           <p className="text-sm text-muted-foreground">Te mandamos un correo para activar tu cuenta. Abre tu bandeja (y el spam) y toca el botón para confirmarla.</p>
@@ -167,7 +186,7 @@ export function LoginForm() {
   }
 
   return (
-    <div className="flex min-h-[60vh] items-center justify-center px-4 py-10">
+    <div className="flex min-h-[60vh] items-center justify-center px-4 py-10" style={{ marginTop: offset }}>
       <form onSubmit={submit} className="w-full max-w-sm space-y-4">
         <h1 className="text-2xl font-semibold text-foreground">{mode === 'login' ? 'Iniciar sesión' : mode === 'signup' ? 'Crear cuenta' : 'Recuperar contraseña'}</h1>
         <label className="block space-y-1 text-sm text-foreground">
@@ -263,6 +282,7 @@ export default function LoginPage() {
 
 const RESET_PASSWORD = String.raw`import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useHeaderOffset } from './headerOffset';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from './AuthContext';
 
@@ -272,16 +292,17 @@ const field = 'w-full rounded-md border border-border bg-background px-3 py-2 te
 export default function ResetPassword() {
   const { session, loading } = useAuth();
   const navigate = useNavigate();
+  const offset = useHeaderOffset();
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!supabase) return <p className="p-8 text-center text-sm text-muted-foreground">Recuperar la contraseña funciona en el sitio publicado.</p>;
-  if (loading) return <p className="p-8 text-center text-sm text-muted-foreground">Cargando…</p>;
+  if (!supabase) return <p style={{ marginTop: offset }} className="p-8 text-center text-sm text-muted-foreground">Recuperar la contraseña funciona en el sitio publicado.</p>;
+  if (loading) return <p style={{ marginTop: offset }} className="p-8 text-center text-sm text-muted-foreground">Cargando…</p>;
   if (!session) {
     return (
-      <p className="p-8 text-center text-sm text-foreground">
+      <p style={{ marginTop: offset }} className="p-8 text-center text-sm text-foreground">
         El enlace venció o ya se usó. Pide uno nuevo desde <Link to="/login" className="underline">Iniciar sesión</Link>.
       </p>
     );
@@ -300,7 +321,7 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="flex min-h-[60vh] items-center justify-center px-4 py-10">
+    <div className="flex min-h-[60vh] items-center justify-center px-4 py-10" style={{ marginTop: offset }}>
       <form onSubmit={submit} className="w-full max-w-sm space-y-4">
         <h1 className="text-2xl font-semibold text-foreground">Nueva contraseña</h1>
         <label className="block space-y-1 text-sm text-foreground">
@@ -518,6 +539,7 @@ export const ACCOUNTS_MODULE = {
   files: [
     { path: 'src/modules/accounts/AuthContext.tsx', content: AUTH_CONTEXT },
     { path: 'src/modules/accounts/safeNext.ts', content: SAFE_NEXT },
+    { path: 'src/modules/accounts/headerOffset.ts', content: HEADER_OFFSET },
     { path: 'src/modules/accounts/LoginForm.tsx', content: LOGIN_FORM },
     { path: 'src/modules/accounts/RequireAuth.tsx', content: REQUIRE_AUTH },
     { path: 'src/modules/accounts/RequireRole.tsx', content: REQUIRE_ROLE },

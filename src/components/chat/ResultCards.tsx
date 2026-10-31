@@ -34,6 +34,15 @@ function TypedMarkdown({ text }: { text: string }) {
  * de estas por vez — la exclusión vive ahí, no aquí.
  */
 
+/** Z9: el texto del sistema de una tarjeta, con listas (un punto por renglón) y en blanco legible, no en --fc-texto-2. */
+function CardText({ text, style }: { text: string; style?: React.CSSProperties }) {
+  return (
+    <div className="fc-accion-cuerpo fc-cuerpo-md" style={style}>
+      <MiniMarkdown text={text} />
+    </div>
+  );
+}
+
 function FilesLine({ count, seconds }: { count: number; seconds: number }) {
   const { t, tn } = useForgeLang();
   return (
@@ -101,7 +110,7 @@ export function ResumenCard({
                 : warning.kind === 'attention' ? t('chat.card.attention.title') : t('chat.card.security.title')}
             </span>
           </div>
-          <p className="fc-accion-cuerpo">{warning.text}</p>
+          <CardText text={warning.text} />
           {warning.suggestedAction && warning.onSuggestedAction && (
             <div className="fc-accion-fila">
               <button type="button" className="fc-accion-btn" disabled={isLoading}
@@ -188,16 +197,19 @@ export function UltimoMensajeCard({ text, onOpenHistory, full = false, offer, on
 }) {
   const { t } = useForgeLang();
   const [offerSent, setOfferSent] = useState(false);
+  const preview = markdownPreview(text);
+  // Z9: varios puntos (uno por renglón) se ven completos y en blanco legible; solo un párrafo largo se recorta a 3 líneas.
+  const showAll = full || preview.includes('\n');
   return (
     <div className="fc-pieza">
       <div className="fc-resumen">
         <div
-          className="fc-resumen-texto"
-          style={full ? { whiteSpace: 'pre-line' } : { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-line' }}
+          className="fc-resumen-texto fc-cuerpo-md"
+          style={showAll ? { whiteSpace: 'pre-line' } : { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-line' }}
         >
           {/* Texto limpio, sin markdown en crudo (2026-10-08); el formato
               completo está en el historial. */}
-          {markdownPreview(text)}
+          {preview}
         </div>
         <button type="button" className="fc-pill" onClick={onOpenHistory}>{t('chat.card.fullHistory')}</button>
       </div>
@@ -370,7 +382,7 @@ export function DDLCard({
       <div className="fc-pieza-head">
         <span className="fc-pieza-titulo">{t('chat.card.ddl.title')}</span>
       </div>
-      <p className="fc-accion-cuerpo">{bodyText} {t('chat.card.ddl.body')}</p>
+      <CardText text={`${bodyText}\n\n${t('chat.card.ddl.body')}`} />
       {warning && (
         <p className="fc-accion-cuerpo" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', color: 'rgba(245, 190, 90, .95)' }}>
           <AlertTriangle size={14} style={{ flex: '0 0 auto', marginTop: 3 }} />
@@ -408,7 +420,7 @@ export function DDLCard({
       {sql.open && (
         <div style={{ marginTop: 10 }}>
           {sql.error && (
-            <p className="fc-accion-cuerpo" style={{ color: 'rgba(214,40,40,.85)', margin: 0 }}>{sql.error}</p>
+            <CardText text={sql.error} style={{ color: 'rgba(214,40,40,.85)', margin: 0 }} />
           )}
           {sql.sqlByPath?.map(([path, text]) => (
             <div key={path} style={{ marginTop: 8 }}>
@@ -465,7 +477,7 @@ export function PlanCard({
       <div className="fc-pieza-head">
         <span className="fc-pieza-titulo">{t('chat.card.plan.title')}</span>
       </div>
-      <p className="fc-accion-cuerpo">{intro}</p>
+      <CardText text={intro} />
       <ul className="fc-pasos" style={{ marginBottom: 14 }}>
         {ordered.map((step, i) => (
           <li key={i} className="fc-paso fc-listo">

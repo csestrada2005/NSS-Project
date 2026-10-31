@@ -7,9 +7,11 @@
  * a /login («Acceso» / «Sign in»); /login lleva a cada persona a su zona según su rol. Un sitio que ya enlaza a /login, /admin
  * o /cliente (lo puso la IA, o los puso Wyrd antes de este cambio) no se toca: los sitios viejos se dejan como están.
  *
+ * Z9 (2026-10-31, AC-A, Samuel): si el único panel es el de admin NO hay enlace público (el dueño entra por /login y el mensaje final se
+ * lo dice). Con panel de clientes o de otro rol el enlace va en el menú o DENTRO del contenedor del header; nunca suelto antes de </header>.
+ *
  * Los textos salen del idioma de src/data/site.json: "Acceso" en español, "Sign in" en inglés; otro idioma: inglés, y se
- * registra. Sin lista de menú ni <nav>, el enlace entra antes de </header>; si tampoco hay, se avisa (la revisión visual mide
- * que no quede encimado o fuera de lugar). Idempotente.
+ * registra. Sin lista de menú ni <nav>, el enlace entra en el último contenedor (<div>) del header; si tampoco hay, se avisa. Idempotente.
  */
 
 import { collectLinks } from './linkAudit.js';
@@ -56,7 +58,7 @@ function menuKeys(arrayBody) {
 }
 
 /**
- * Un enlace más en el menú del archivo: al arreglo del menú; sin arreglo, dentro del <nav>; sin <nav>, antes de </header>.
+ * Un enlace más en el menú del archivo: al arreglo del menú; sin arreglo, dentro del <nav>; sin <nav>, dentro del último <div> del header.
  * null si no hay dónde ponerlo (no se inventa).
  */
 export function addMenuLink(src, text, to) {
@@ -70,8 +72,10 @@ export function addMenuLink(src, text, to) {
   const link = `<Link to="${to}" className="text-sm font-medium hover:underline">${text}</Link>`;
   const nav = src.lastIndexOf('</nav>');
   if (nav >= 0) return withLinkImport(src.slice(0, nav) + `        ${link}\n      ` + src.slice(nav));
+  // Nunca suelto entre el contenido y </header>: sin un contenedor donde meterlo, no se pone (y se avisa).
   const header = src.lastIndexOf('</header>');
-  if (header >= 0) return withLinkImport(src.slice(0, header) + `      ${link}\n    ` + src.slice(header));
+  const box = header >= 0 ? src.lastIndexOf('</div>', header) : -1;
+  if (box > src.indexOf('<header')) return withLinkImport(src.slice(0, box) + `  ${link}\n      ` + src.slice(box));
   return null;
 }
 
@@ -80,7 +84,8 @@ export function addMenuLink(src, text, to) {
  * @param {{ admin: boolean, cliente: boolean, roles?: boolean, dropAdmin?: boolean }} panels los paneles que tiene el sitio
  *   (`roles`: la zona de un rol creado por el dueño); dropAdmin: se quitó la última página del panel en este pedido, y sin
  *   panel se quita el «Acceso» del pie que puso Wyrd en los sitios de antes (2026-10-23)
- * @returns {{ files: Map<string,string>, added: string[], missed: string[], langFallback: boolean, dropped: boolean }} sólo los archivos que cambian
+ * @returns {{ files: Map<string,string>, added: string[], missed: string[], langFallback: boolean, dropped: boolean, adminOnly: boolean }} sólo los archivos que cambian
+ *   (`adminOnly`: el único panel es el de admin, así que no hay enlace público)
  */
 export function ensureAccessLinks(files, { admin, cliente, roles = false, dropAdmin = false }) {
   const out = new Map();
@@ -92,9 +97,9 @@ export function ensureAccessLinks(files, { admin, cliente, roles = false, dropAd
     const next = dropFooterLink(files.get(FOOTER));
     if (next) out.set(FOOTER, next);
   }
-  if ((admin || cliente || roles) && !hasEntryLink(files) && typeof files.get(HEADER) === 'string') {
+  if ((cliente || roles) && !hasEntryLink(files) && typeof files.get(HEADER) === 'string') {
     const next = addMenuLink(files.get(HEADER), text.access, '/login');
     if (next) { out.set(HEADER, next); added.push(`${text.access} (menú) → /login`); } else missed.push('menú');
   }
-  return { files: out, added, missed, langFallback: fallback, dropped: !admin && out.has(FOOTER) };
+  return { files: out, added, missed, langFallback: fallback, dropped: !admin && out.has(FOOTER), adminOnly: admin && !cliente && !roles };
 }

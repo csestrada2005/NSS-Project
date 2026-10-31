@@ -1295,6 +1295,8 @@ export class AIOrchestrator {
 
   /** 2026-10-27: páginas huérfanas que se conectaron al menú (linked) o que no se pudieron conectar (missed), para el chat. */
   private static wiringNotes: { linked: string[]; missed: string[] } = { linked: [], missed: [] };
+  /** Z9: el sitio solo tiene panel de admin, así que no se puso enlace público; el mensaje final dice que se entra por /login. */
+  private static adminOnlyLogin = false;
 
   /** 2026-10-23: panel de admin automático (adminPanel.js): lo que pasó en este pedido, para el chat. */
   private static adminPanelNotes: { added: string[]; removed: string[]; reverted: string[]; ask: { id: string; title: string }[] } = { added: [], removed: [], reverted: [], ask: [] };
@@ -1524,6 +1526,7 @@ export class AIOrchestrator {
       dropAdmin: this.panelRemoved.size > 0,
     });
     for (const [p, content] of access.files) wrote(p, content);
+    this.adminOnlyLogin = access.adminOnly;
     if (access.added.length > 0) console.log('[App] enlace de acceso agregado (sin IA): ' + access.added.join(', '));
     if (access.dropped) console.log('[App] enlace «Acceso» del pie quitado (sin IA): ya no hay panel de administración');
     if (access.langFallback) console.warn('[App] idioma del sitio no reconocido en site.json: el enlace de acceso va en inglés');
@@ -2168,6 +2171,7 @@ export class AIOrchestrator {
     this.emptyCatalogs = [];
     this.roleZoneAsk = [];
     this.wiringNotes = { linked: [], missed: [] };
+    this.adminOnlyLogin = false;
     this.panelRemoved = new Set();
     this.runWrites = new Map();
     this.phaseCallback = args[15] ?? null;
@@ -2258,6 +2262,7 @@ export class AIOrchestrator {
           ? tr('panels.both', { admin: joinList(p.added), client: joinList(c.added) })
           : p.added.length > 0 ? tr('adminPanel.added', { names: joinList(p.added) })
           : c.added.length > 0 ? tr('clientPanel.added', { names: joinList(c.added) }) : null,
+        this.adminOnlyLogin && p.added.length > 0 ? tr('access.adminOnly') : null,
         p.removed.length > 0 ? tr('adminPanel.removed', { names: joinList(p.removed) }) : null,
         p.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(p.reverted) }) : null,
         c.reverted.length > 0 ? tr('adminPanel.reverted', { pages: joinList(c.reverted) }) : null,

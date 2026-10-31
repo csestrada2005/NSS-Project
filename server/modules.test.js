@@ -245,3 +245,12 @@ test('crear cuenta (2.1.0): sólo en modalidad «clientes», con redirección in
   assert.equal(accounts.version, '2.2.0');
   assert.deepEqual(accounts.sql.map((s) => s.since), ['1.0.0', '2.0.0', '2.1.0']);
 });
+
+test('Z9/X7: las páginas de cuentas dejan el espacio del header cuando es fijo', () => {
+  const file = (n) => accounts.files.find((f) => f.path.endsWith(n)).content;
+  assert.match(file('headerOffset.ts'), /position === 'fixed'/);
+  for (const n of ['LoginForm.tsx', 'ResetPassword.tsx']) {
+    assert.match(file(n), /useHeaderOffset\(\)/);
+    assert.doesNotMatch(file(n), /px-4 py-10">/); // todo contenedor lleva el margen del header
+  }
+});

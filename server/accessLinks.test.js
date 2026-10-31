@@ -44,17 +44,16 @@ const site = (extra = {}) => new Map(Object.entries({ 'src/components/layout/Hea
 const HEADER_FILE = 'src/components/layout/Header.tsx';
 const FOOTER_FILE = 'src/components/layout/Footer.tsx';
 
-test('con panel de admin → UN enlace «Acceso» en el MENÚ, a /login; el pie no se toca y no hay enlace a /admin', () => {
+test('Z9 (AC-A): con SOLO panel de admin no hay enlace público; se avisa para decirle al dueño que entra por /login', () => {
   const r = ensureAccessLinks(site(), { admin: true, cliente: false });
-  assert.deepEqual([...r.files.keys()], [HEADER_FILE]);
-  const header = r.files.get(HEADER_FILE);
-  assert.match(header, /\{ label: 'Acceso', to: '\/login' \},\n\];/);
-  assert.match(header, /\{ label: 'Contacto', to: '\/contacto' \},/); // lo que había se conserva
-  assert.doesNotMatch(header, /\/admin|\/cliente/);
-  assert.deepEqual(r.added, ['Acceso (menú) → /login']);
+  assert.equal(r.files.size, 0);
+  assert.deepEqual(r.added, []);
+  assert.equal(r.adminOnly, true);
+  assert.equal(ensureAccessLinks(site(), { admin: true, cliente: true }).adminOnly, false);
+  assert.equal(ensureAccessLinks(site(), { admin: false, cliente: false }).adminOnly, false);
 });
 
-test('con panel de clientes, o con la zona de un rol del dueño: el mismo único enlace a /login', () => {
+test('con panel de clientes, o con la zona de un rol del dueño: UN enlace «Acceso» en el MENÚ, a /login (el pie no se toca)', () => {
   for (const panels of [{ admin: false, cliente: true }, { admin: false, cliente: false, roles: true }]) {
     const r = ensureAccessLinks(site(), panels);
     assert.deepEqual(r.added, ['Acceso (menú) → /login']);
@@ -133,4 +132,26 @@ test('sin panel (se quitó su última página): el «Acceso» del pie que Wyrd p
   assert.equal(ensureAccessLinks(new Map([[FOOTER_FILE, withLink]]), { admin: false, cliente: false }).files.size, 0);
   const aiLink = FOOTER.replace('</footer>', '<Link to="/admin">Panel</Link></footer>');
   assert.equal(ensureAccessLinks(new Map([[FOOTER_FILE, aiLink]]), { admin: false, cliente: false, dropAdmin: true }).files.size, 0);
+});
+
+test('Z9: header sin menú ni <nav>: el enlace va DENTRO del contenedor del header, nunca suelto antes de </header>', () => {
+  const header = `export function Header() {
+  return (
+    <header className="fixed">
+      <div className="container">
+        <a href="/">Marca</a>
+      </div>
+    </header>
+  );
+}
+`;
+  const h = ensureAccessLinks(site({ [HEADER_FILE]: header }), { admin: false, cliente: true }).files.get(HEADER_FILE);
+  assert.ok(h.indexOf('Acceso') > h.indexOf('<div className="container">'));
+  assert.ok(h.indexOf('Acceso') < h.indexOf('</div>'));
+  assert.doesNotMatch(h, /<\/Link>\s*<\/header>/);
+  // Sin ningún contenedor: no se pega suelto, se reporta.
+  const bare = `export function Header() { return <header><a href="/">Marca</a></header>; }
+`;
+  const r = ensureAccessLinks(site({ [HEADER_FILE]: bare }), { admin: false, cliente: true });
+  assert.deepEqual([r.files.size, r.missed], [0, ['menú']]);
 });

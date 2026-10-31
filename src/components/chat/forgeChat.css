@@ -326,6 +326,8 @@
 }
 .fc-accion .fc-pieza-titulo { color: var(--crema); }
 .fc-accion-cuerpo { font-size: 14px; color: var(--fc-texto-2); line-height: 1.6; margin: 0 0 14px; }
+/* Z9: el mensaje de una tarjeta se lee en blanco, no en gris. */
+.fc-cuerpo-md, .fc-cuerpo-md .fc-markdown { color: var(--fc-texto); }
 .fc-accion code {
   font-family: var(--fc-mono); font-size: 12px; color: var(--crema); background: rgba(245, 240, 235, .06);
   padding: 2px 6px; border-radius: 4px;
