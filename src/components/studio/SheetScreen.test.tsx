@@ -88,6 +88,13 @@ describe('Tu Prompt (pantalla de la ficha)', () => {
     const p = screen.getByText(/Armando tu prompt/);
     expect(p.className).toContain('text-foreground');
     expect(p.className).not.toContain('text-muted-foreground');
-    expect(p.className).toContain('text-base');
+  });
+
+  // Z9: idéntica a «Generando tu proyecto»: la misma barra y el paso en curso.
+  it('la espera es la misma pantalla que la de generar: barra y paso en curso', () => {
+    setForgeLang('es');
+    render(<SheetLoading />);
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+    expect(screen.getByText('Escribiendo tu ficha con lo que me diste')).toBeTruthy();
   });
 });

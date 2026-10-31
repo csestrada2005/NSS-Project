@@ -53,7 +53,6 @@ import { ProjectMemoryService } from '../services/ProjectMemoryService';
 import { ChatPersistenceService } from '../services/ChatPersistenceService';
 import { DesignBriefService, BriefFailedError, type DesignHints, type DirectionProposal, type DirectionOption } from '../services/DesignBriefService';
 import { readAttachments } from '../services/AttachmentReader';
-import { DirectionPicker } from '../components/studio/DirectionPicker';
 import { QuestionsScreen } from '../components/studio/QuestionsScreen';
 import { SheetScreen, SheetLoading } from '../components/studio/SheetScreen';
 import type { ClientSheet } from '../utils/sheetRefiner.js';
@@ -198,10 +197,6 @@ export function StudioEngine() {
   // 6D-1: el material de la marca (PDF, imágenes) que el usuario adjuntó al crear el proyecto, ya subido.
   const navMaterial = (location.state as any)?.material as ProjectAsset[] | undefined;
   const hasProcessedInitialPrompt = useRef(false);
-  // 2b (2026-10-14): elección de la dirección de arte antes de generar.
-  const [directionChoice, setDirectionChoice] = useState<
-    { proposal: DirectionProposal; resolve: (o: DirectionOption) => void } | null
-  >(null);
   // 6D-2: preguntas antes de proponer los estilos (las respuestas cambian qué estilos se recomiendan).
   const [questionStage, setQuestionStage] = useState<{ questions: BriefQuestion[]; resolve: (answers: string[]) => void } | null>(null);
   // 6D-P/P3: la ficha del proyecto: `sheet: null` = armándola (espera); con ficha, la pantalla «Tu Prompt» hasta que se apruebe.
@@ -212,7 +207,6 @@ export function StudioEngine() {
   // que terminen las subidas y la lectura de las que no tienen etiqueta.
   const [, setClientUploads] = useState<ClientUpload[]>([]);
   const clientUploadsRef = useRef<ClientUpload[]>([]);
-  const [uploadProgress] = useState({ done: 0, total: 0 });
   const uploadProgressRef = useRef({ done: 0, total: 0 });
   const [, setScreenshotHints] = useState<Set<string>>(new Set());
   const photosPromptRef = useRef('');
@@ -1575,8 +1569,12 @@ export function StudioEngine() {
   // toma atómica (sólo una pestaña genera y cobra) → armar sin volver a llamar
   // a la IA (salvo R-A: brief caído, un reintento con la dirección fija).
   // -------------------------------------------------------------------------
-  const askDirection = (proposal: DirectionProposal) =>
-    new Promise<DirectionOption>((resolve) => setDirectionChoice({ proposal, resolve }));
+  // Z9 (Samuel): ya no se eligen estilos con miniaturas; la IA escoge siempre: su primera propuesta recomendada (sin recomendadas, la primera).
+  const pickDirection = (proposal: DirectionProposal): DirectionOption => {
+    const option = proposal.options.find((o) => o.recommended) ?? proposal.options[0];
+    if (!option) throw new Error('la propuesta no trae ninguna dirección');
+    return option;
+  };
 
   const readPhotos = () => {
     const run = (async () => {
@@ -1692,10 +1690,9 @@ export function StudioEngine() {
         const saved = await platformService.savePendingGeneration(projectId, { prompt, hints: hints ?? {}, proposal, uploads: clientUploadsRef.current });
         if (!saved) console.warn('[Dirección] no se pudo guardar la espera (¿falta la columna pending_generation?): si se cierra la pestaña no se podrá retomar');
       }
-      const option = await askDirection(proposal);
+      const option = pickDirection(proposal);
       await waitForPhotos();
       const claim = projectId ? await platformService.claimPendingGeneration(projectId) : 'unavailable';
-      setDirectionChoice(null);
       if (claim === 'taken') {
         // Ni búho (parecería que genera aquí) ni plantilla: un aviso con su botón.
         console.log('[Dirección] otra pestaña ya eligió: esta no genera');
@@ -1713,7 +1710,6 @@ export function StudioEngine() {
       if (projectId) void platformService.clearPendingGeneration(projectId);
       return merged;
     } catch (e) {
-      setDirectionChoice(null);
       setQuestionStage(null);
       // 2026-10-16: antes seguía SIN brief (sitio sin DESIGN.md ni dirección, en
       // silencio). Ahora el fallo sube: la primera generación se detiene y el
@@ -2924,13 +2920,6 @@ export function StudioEngine() {
                 ? <SheetScreen sheet={sheetStage.sheet} onDone={sheetStage.resolve} />
                 : <SheetLoading />)}
 
-              {directionChoice && (
-                <DirectionPicker
-                  proposal={directionChoice.proposal}
-                  onChoose={(o) => directionChoice.resolve(o)}
-                  uploadProgress={uploadProgress}
-                />
-              )}
 
               {/* CAMBIO 4 — overlay honesto tras cancelar: en vez de dejar ver la
                   navbar generada sobre el template crudo, se informa cuántos

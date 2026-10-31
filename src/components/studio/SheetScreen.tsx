@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { WyrdOwl } from '../brand/WyrdOwlLazy';
 import { approveSheet, proposedCount, type ClientSheet, type SheetLine } from '@/utils/sheetRefiner.js';
+import { StudioProgressOverlay } from './StudioLoadOverlay';
+import { GenerationPlanList } from './GenerationPlanList';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 
@@ -21,13 +23,18 @@ const AFTER = [
 ] as const;
 type Key = (typeof SIMPLE)[number][0] | (typeof AFTER)[number][0];
 
-/** Pantalla de espera mientras la IA arma la ficha. */
+/**
+ * Pantalla de espera mientras la IA arma la ficha. Z9: idéntica a la de «Generando tu proyecto» (misma rejilla, búho, barra y paso en
+ * curso); solo cambia el título y el paso, que es el que de verdad está haciendo la IA.
+ */
 export function SheetLoading() {
   const { t } = useForgeLang();
   return (
-    <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-background px-4 text-center" role="status">
-      <WyrdOwl size={220} state="reading" title="Wyrd" />
-      <p className="text-base font-medium text-foreground max-w-sm">{t('sheet.loading')}</p>
+    <div className="absolute inset-0 z-40" role="status">
+      <StudioProgressOverlay band={[0.05, 0.9]} title={t('sheet.loading')} showPercent={false}
+        loader={<div style={{ marginBottom: 28 }}><WyrdOwl size={350} state="reading" title="Wyrd" /></div>}>
+        <GenerationPlanList lines={[t('sheet.step.writing')]} current={0} />
+      </StudioProgressOverlay>
     </div>
   );
 }

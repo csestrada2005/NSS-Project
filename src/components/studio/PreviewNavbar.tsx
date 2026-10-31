@@ -99,6 +99,13 @@ export function PreviewNavbar({
             <span>{t('studio.nav.editor')}</span>
           </button>
         </div>
+        {/* Z9: junto a «Editor» (a la derecha tapaba el selector de Laptop / iPad / móvil). */}
+        {panelMode === 'preview' && pendingCount > 0 && onTogglePending && (
+          <button type="button" className={`wf-btn ${showPending ? 'wf-active' : ''}`} aria-pressed={showPending} onClick={onTogglePending}>
+            <EyeOff size={15} />
+            <span>{t('studio.nav.showPending')}</span>
+          </button>
+        )}
       </div>
 
       <div className="wf-zone wf-center">
@@ -114,12 +121,6 @@ export function PreviewNavbar({
       <div className="wf-zone wf-right">
         {panelMode === 'preview' && (
           <ViewportToggle mode={viewportMode} onChange={onViewportChange} />
-        )}
-        {panelMode === 'preview' && pendingCount > 0 && onTogglePending && (
-          <button type="button" className={`wf-btn ${showPending ? 'wf-active' : ''}`} aria-pressed={showPending} onClick={onTogglePending}>
-            <EyeOff size={15} />
-            <span>{t('studio.nav.showPending')}</span>
-          </button>
         )}
         <div className="wf-divider" />
         <LangToggle className="wf-btn" />
