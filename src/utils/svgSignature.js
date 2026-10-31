@@ -14,6 +14,7 @@ const ALLOWED = new Set(['svg', 'g', 'path', 'line', 'polyline', 'polygon', 'cir
 const SKIP_ATTR = /^(xmlns|xml:|xlink:|version$|enable-background|data-|aria-|role$|focusable$|tabindex$)/i;
 // En la raíz el tamaño lo da la página (la caja), no el archivo.
 const SKIP_ROOT_ATTR = /^(width|height|x|y)$/i;
+const ATTR_NAME = /^[a-zA-Z][\w:-]*$/;
 const camel = (n) => n.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 const ATTR_RENAME = { class: 'className', for: 'htmlFor' };
 
@@ -72,6 +73,8 @@ export function svgToJsx(markup) {
     for (const a of attrsRaw.matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g)) {
       const rawName = a[1];
       const value = a[2] ?? a[3] ?? '';
+      // Un nombre de atributo raro (comillas, llaves, paréntesis…) no entra al JSX: se rechaza todo el SVG.
+      if (!ATTR_NAME.test(rawName)) return null;
       if (/^on/i.test(rawName) || /^(href|src)$/i.test(rawName)) return null;
       if (SKIP_ATTR.test(rawName) || (name === 'svg' && SKIP_ROOT_ATTR.test(rawName))) continue;
       if (rawName === 'style') {

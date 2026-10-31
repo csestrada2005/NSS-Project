@@ -100,3 +100,10 @@ test('E-D SVG: el componente generado y StrokeDraw compilan con el compilador re
   const result = await compileFiles(Object.fromEntries(files));
   assert.equal(result.error, undefined, result.error);
 });
+
+test('E-D SVG: un nombre de atributo que no cumple /^[a-zA-Z][\w:-]*$/ rechaza el SVG', () => {
+  for (const attr of ['d"x', 'a{b}', '1abc', 'a(b)', "a'b", '-x']) {
+    assert.equal(svgToJsx(`<svg viewBox="0 0 1 1"><path ${attr}="1" stroke="red"/></svg>`), null, attr);
+  }
+  assert.ok(svgToJsx('<svg viewBox="0 0 1 1"><path stroke-width="2" data-x="1" d="M0 0" stroke="red"/></svg>'));
+});

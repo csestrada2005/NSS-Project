@@ -49,3 +49,10 @@ test('esquinas: fondo claro y opaco sí; recortado (transparente) o de color no'
   assert.equal(cornersAreLight([white, white, white, [8, 31, 44, 255]]), false); // navy
   assert.equal(cornersAreLight([white]), false);
 });
+
+test('una frase FUERTE («fondo oscuro») pesa más que una suave («limpio»): una fuerte le gana a dos suaves', () => {
+  assert.equal(aestheticTone('Estética limpia y limpia, con fondo oscuro.'), 'dark');
+  assert.equal(aestheticTone('Diseño oscuro y oscuro, con espacio en blanco.'), 'light');
+  // sin frases fuertes, mandan las suaves como antes
+  assert.equal(aestheticTone('Estética limpia y clara.'), 'light');
+});

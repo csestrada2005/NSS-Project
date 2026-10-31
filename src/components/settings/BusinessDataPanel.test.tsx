@@ -220,7 +220,8 @@ describe('BusinessDataPanel — aviso de privacidad', () => {
     expect(input.accept).toBe('application/pdf');
     await userEvent.upload(input, pdf());
     await vi.waitFor(() => expect(visibility).toHaveBeenCalledWith('p', 'a1', 'public'));
-    expect((within(section(container, 'privacy')).getByLabelText('Aviso de privacidad') as HTMLInputElement).value).toBe('https://x.supabase.co/aviso.pdf');
+    // La dirección llega después de que se resuelve el cambio de visibilidad: se espera a que aparezca (antes había una carrera).
+    await vi.waitFor(() => expect((within(section(container, 'privacy')).getByLabelText('Aviso de privacidad') as HTMLInputElement).value).toBe('https://x.supabase.co/aviso.pdf'));
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect((onSave.mock.calls[0][0] as SiteData).privacyUrl).toBe('https://x.supabase.co/aviso.pdf');
   });

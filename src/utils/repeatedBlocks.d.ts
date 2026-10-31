@@ -3,6 +3,7 @@ export interface BlockField { key: string; label: string; kind: 'head' | 'label'
 export interface RepeatedBlock { name: string; slug: string; source: string; fields: BlockField[]; items: Record<string, string>[]; size?: number }
 export const MIN_ITEMS: number;
 export const LONG_WORDS: number;
+export function normalizeForBlocks(text: string): string;
 export function detectRepeatedBlocks(docs: { name: string; text: string }[]): RepeatedBlock[];
 export function imageForItem(titulo: string, uploads: { name: string; url: string; roles?: string[] }[]): string | null;
 export function blocksTs(block: RepeatedBlock, uploads?: { name: string; url: string; roles?: string[] }[]): { path: string; content: string };

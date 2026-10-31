@@ -19,13 +19,15 @@ const STYLE_LINE = /(estetica|estilo|diseno|apariencia|aspecto|look|aesthetic|st
 const SOFT_LIGHT = /\b(limpi[oa]s?|claro|clara|claros|claras|clean|light|bright|minimalista)(?![\p{L}])/gu;
 const SOFT_DARK = /\b(oscur[oa]s?|dark|sombri[oa]s?|cinematograficas?|elegante y oscur[oa])(?![\p{L}])/gu;
 
+const STRONG_WEIGHT = 3;
 const count = (re, text) => (text.match(re) ?? []).length;
 
 /** 'light' | 'dark' | null según las palabras de estética del texto. Empate o nada → null. */
 export function aestheticTone(text) {
   const folded = fold(text);
-  let light = count(STRONG_LIGHT, folded);
-  let dark = count(STRONG_DARK, folded);
+  // Una frase fuerte («fondo oscuro», «espacio en blanco») pesa más que una suave («limpio»): una sola fuerte le gana a dos suaves.
+  let light = count(STRONG_LIGHT, folded) * STRONG_WEIGHT;
+  let dark = count(STRONG_DARK, folded) * STRONG_WEIGHT;
   for (const line of folded.split(/\n|(?<=[.;!?])\s/)) {
     if (!STYLE_LINE.test(line)) continue;
     light += count(SOFT_LIGHT, line);

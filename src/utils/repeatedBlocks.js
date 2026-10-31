@@ -40,11 +40,33 @@ function labelOf(line) {
 const isNoise = (para) => /\s\/\s/.test(para) || /\d{2}\s*$/.test(para);
 const isHeading = (para) => para.length > 0 && para.length <= 90 && !/[.:;]$/.test(para) && /\p{L}{3,}/u.test(para) && !isNoise(para) && !labelOf(para);
 
+// Encabezado o pie de página que se repite con número: «PRIORITY / AUTO 04» (la parte antes de « / » se repite ≥ 3 veces).
+const PAGE_HEADER = /^(\p{Lu}[\p{L} ]{2,30}?)\s*\/\s*(\p{Lu}[\p{L} ,]{1,50}?)(?:\s+\d{1,3})?$/u;
+const HEADER_TAIL = /\s*\p{Lu}[\p{L} ]{2,30}?\s\/\s\p{Lu}[\p{L} ,]{1,50}?(?:\s+\d{1,3})?$/u;
+
+/**
+ * E-C2: el texto limpio antes de detectar. Quita el Markdown de la lectura (# encabezados, **negritas**, ---, >), las sangrías y los espacios raros,
+ * junta los renglones vacíos repetidos y elimina los encabezados/pies de página repetidos con número («PRIORITY / AUTO 04»).
+ */
+export function normalizeForBlocks(text) {
+  const lines = String(text ?? '').replace(/\r/g, '').replace(/[\u00a0\u2007\u202f\t]/g, ' ').split('\n').map((raw) => {
+    let l = raw.trim();
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(l)) return '';
+    l = l.replace(/^#{1,6}\s+/, '').replace(/^>\s?/, '').replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/`/g, '');
+    return l.replace(/\s{2,}/g, ' ').trim();
+  });
+  const prefix = (l) => { const m = PAGE_HEADER.exec(l); return m ? fold(m[1]) : null; };
+  const counts = new Map();
+  for (const l of lines) { const k = prefix(l); if (k) counts.set(k, (counts.get(k) ?? 0) + 1); }
+  const kept = lines.filter((l) => { const k = prefix(l); return !(k && counts.get(k) >= MIN_ITEMS); });
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
 /** Párrafos del texto (separados por líneas en blanco), cada uno como lista de líneas. */
 function paragraphsOf(text) {
   const out = [];
   let cur = [];
-  for (const raw of String(text ?? '').replace(/\r/g, '').split('\n')) {
+  for (const raw of normalizeForBlocks(text).split('\n')) {
     // Basura de extracción («if if», números de página sueltos): una línea sin ninguna palabra de 3 letras no es contenido.
     if (raw.trim() && !/\p{L}{3,}/u.test(raw)) continue;
     if (raw.trim()) cur.push(raw.trim());
@@ -52,6 +74,27 @@ function paragraphsOf(text) {
   }
   if (cur.length) out.push(cur);
   return out;
+}
+
+/**
+ * E-C2: un valor nunca puede contener el encabezado de otro elemento: se corta un pie «PRIORITY / AUTO 04» que se coló, el título de otro
+ * elemento al final del valor, o el título de otro seguido de su frase.
+ */
+function scrubLeaks(items) {
+  for (const [i, it] of items.entries()) {
+    for (const key of Object.keys(it)) {
+      if (key === 'titulo' || key === 'frase') continue;
+      let v = String(it[key] ?? '');
+      v = v.replace(HEADER_TAIL, '');
+      for (const [j, other] of items.entries()) {
+        if (i === j || !other.titulo) continue;
+        const t = other.titulo;
+        if (v.endsWith(` ${t}`)) v = v.slice(0, -(t.length + 1));
+        if (other.frase) { const at = v.indexOf(` ${t} ${other.frase}`); if (at > 0) v = v.slice(0, at); }
+      }
+      it[key] = v.trim();
+    }
+  }
 }
 
 const slugOf = (label) => fold(label).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'campo';
@@ -94,14 +137,21 @@ function blockFromDoc(name, text) {
     const endPara = i + 1 < n ? anchors[i + 1].pi : paras.length;
     // Encabezados: hasta 2 párrafos cortos justo antes de la etiqueta ancla (el último es la frase, el anterior el título).
     const heads = [];
+    let headLines = null;
     for (let p = startPara - 1; p >= 0 && heads.length < 2; p--) {
       const para = oneLine(paras[p]);
       if (!/\p{L}{3,}/u.test(para)) continue; // basura de extracción («if if»)
       if (!isHeading(para)) break;
       heads.unshift(para);
+      if (heads.length === 1) headLines = paras[p];
     }
     if (heads.length === 0) return null;
-    const [titulo, frase = ''] = heads.length === 2 ? heads : [heads[0], ''];
+    let [titulo, frase = ''] = heads.length === 2 ? heads : [heads[0], ''];
+    // Título y frase en el MISMO párrafo (renglones de un PDF): la frase empieza en el primer renglón nuevo con mayúscula («Ahorro, inversión / y retiro / Darle dirección…»).
+    if (heads.length === 1 && headLines && headLines.length > 1) {
+      const cut = headLines.findIndex((l, k) => k > 0 && /^\p{Lu}/u.test(l));
+      if (cut > 0) { titulo = oneLine(headLines.slice(0, cut)); frase = oneLine(headLines.slice(cut)); }
+    }
     // Campos: de la ancla hasta la última etiqueta del molde en este elemento; los párrafos sin etiqueta entre medias son «Detalle».
     const labelled = mine.filter((f) => f.pi >= startPara && f.pi < endPara);
     const lastPi = labelled[labelled.length - 1].pi;
@@ -130,6 +180,7 @@ function blockFromDoc(name, text) {
     if (i === 0) order.push(...cols);
     items.push(values);
   }
+  scrubLeaks(items);
   if (order.length < 4) return null;
   // Cada elemento debe tener al menos la mitad de los campos con texto.
   if (items.some((it) => order.filter((c) => it[c.key]).length < order.length / 2)) return null;
