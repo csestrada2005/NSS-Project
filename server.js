@@ -8,7 +8,7 @@ import dns from 'dns/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
 import { compileFiles } from './server/compiler.js';
-import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations, usedPhotoBases } from './server/unsplash.js';
+import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations, siteFileContents, usedPhotoBases } from './server/unsplash.js';
 import { computeCreditsFromTokens } from './server/credits.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from './server/projectRoles.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
@@ -1158,9 +1158,9 @@ app.post('/api/projects/:id/images/downloads', async (req, res) => {
     if (!UNSPLASH_ACCESS_KEY) return res.json({ used: 0, triggered: 0, failed: 0 });
     const pool = Array.isArray(req.body?.pool) ? req.body.pool.slice(0, 60) : [];
     const { data: rows, error } = await supabaseAdmin
-      .from('forge_files').select('content').eq('project_id', projectId);
+      .from('forge_files').select('path, content').eq('project_id', projectId);
     if (error) throw error;
-    const locations = usedDownloadLocations(pool, (rows ?? []).map((r) => r.content));
+    const locations = usedDownloadLocations(pool, siteFileContents(rows));
     const { triggered, failed } = await triggerUnsplashDownloads({ downloadLocations: locations, accessKey: UNSPLASH_ACCESS_KEY });
     console.log(`[images/downloads] ${projectId} · grupo ${pool.length} · usadas ${locations.length} · triggered=${triggered} failed=${failed}`);
     res.json({ used: locations.length, triggered, failed });
