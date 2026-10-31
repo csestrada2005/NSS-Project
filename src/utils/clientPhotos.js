@@ -18,6 +18,8 @@ export const HERO_MIN_WIDTH = 1600;
 /** Tope de fotos sin etiqueta que se leen con IA (una sola llamada). */
 export const MAX_UNTAGGED_READS = 12;
 export const GALLERY_MIN = 3;
+/** E-B: marca en la nota de una imagen con fondo claro y opaco (la mide el navegador al subirla). */
+export const LIGHT_BG_MARK = '[fondo-claro]';
 
 /**
  * Aviso inmediato para una foto marcada Portada: pequeña para pantalla
@@ -48,6 +50,7 @@ export function clientPhotosBlock(uploads) {
     '- role "hero": it IS the hero image (replaces the stock HERO).',
     '- role "screenshot": the only images allowed inside DeviceFrame.',
     '- role "logo": the brand logo in the header and the footer.',
+    '- a note starting with [fondo-claro]: that image has its own opaque light background. Wyrd blends it into the page by itself: add no colored panel behind it and never crop it.',
     '- role "illustration": the own artwork of the client, pattern or print: show it whole (never crop it as a photo, never recolor it, no photo treatment) and use it as a pattern, sticker or collage piece.',
     gallery >= GALLERY_MIN
       ? `- ${gallery} gallery photo(s): the gallery section uses <Gallery> with these photos first (with 3–4 it takes its reduced form by itself).`
@@ -57,7 +60,7 @@ export function clientPhotosBlock(uploads) {
     '',
     '| URL | Role | Note | Origin |',
     '| --- | --- | --- | --- |',
-    ...list.map((u) => `| ${u.url} | ${rolesOf(u).join(', ')} | ${cell(u.note || u.reading || '')} | CLIENTE |`),
+    ...list.map((u) => `| ${u.url} | ${rolesOf(u).join(', ')} | ${u.lightBg ? LIGHT_BG_MARK + ' ' : ''}${cell(u.note || u.reading || '')} | CLIENTE |`),
     '',
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }

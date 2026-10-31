@@ -9,6 +9,7 @@ import { MATERIAL_ACCEPT, MAX_MATERIAL_FILES, addMaterial, type MaterialRejectio
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WyrdSelect } from '@/components/ui/WyrdSelect';
+import { imageHasLightBackground } from '@/utils/imageCorners';
 import { pngHasAlpha, readerFileHint, MATERIAL_ROLE_CHOICES, type MaterialChoice } from '@/utils/materialRoles.js';
 import type { SuggestedPalette } from '@/utils/colorPaletteSuggest.js';
 import { suggestTastePalettes } from '@/utils/tastePalettes.js';
@@ -80,6 +81,8 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   // Z2: el papel de cada archivo (clave nombre:tamaño) y si el PNG trae transparencia. Sin elegir = «Que Wyrd decida».
   const [choices, setChoices] = useState<Record<string, MaterialChoice>>({});
   const [alpha, setAlpha] = useState<Record<string, boolean>>({});
+  // E-B: imágenes con fondo claro y opaco (se miden las 4 esquinas en el navegador; sin llamadas).
+  const [lightBg, setLightBg] = useState<Record<string, boolean>>({});
   const fileKey = (f: File) => `${f.name}:${f.size}`;
   const pickMaterial = (list: FileList | null) => {
     if (!list || list.length === 0) return;
@@ -87,6 +90,9 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
     setMaterial(r.accepted);
     setRejected(r.rejected);
     for (const f of r.accepted) {
+      if (f.type.startsWith('image/') && f.type !== 'image/svg+xml' && !(fileKey(f) in lightBg)) {
+        void imageHasLightBackground(f).then((light) => setLightBg((prev) => ({ ...prev, [fileKey(f)]: light })));
+      }
       if (f.type !== 'image/png' || fileKey(f) in alpha) continue;
       void f.slice(0, 1024).arrayBuffer().then((b) => setAlpha((prev) => ({ ...prev, [fileKey(f)]: pngHasAlpha(new Uint8Array(b)) }))).catch(() => {});
     }
@@ -135,7 +141,8 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
           uploaded.push(r.value);
           const f = material[i];
           const c = choices[fileKey(f)];
-          if (c && c.role !== 'auto') chosen[r.value.id] = c;
+          const light = r.value.kind === 'image' && lightBg[fileKey(f)] === true;
+          if ((c && c.role !== 'auto') || light) chosen[r.value.id] = { ...(c ?? { role: 'auto' }), ...(light ? { lightBg: true } : {}) };
           if (r.value.kind === 'image') hints[r.value.id] = readerFileHint({ name: f.name, mime: f.type, alpha: alpha[fileKey(f)] });
         });
         materialPapers = { choices: chosen, hints };

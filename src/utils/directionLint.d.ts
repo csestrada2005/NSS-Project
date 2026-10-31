@@ -22,3 +22,5 @@ export function directionTelemetry(report: { found: Record<string, number>; rema
 export function autoFixMapBlock(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
 export function autoFixPalette(files: Map<string, string>, onlyPaths?: string[] | null): { files: Map<string, string>; fixed: number; paths: string[] };
 export function autoFixGridLayout(files: Map<string, string>, onlyPaths?: string[]): { files: Map<string, string>; fixed: number };
+export const MAX_DARK_BLOCKS: number;
+export function darkBlocks(files: Map<string, string>, designMd: string): { path: string; src: string; index: number }[];

@@ -57,7 +57,8 @@ import { QuestionsScreen } from '../components/studio/QuestionsScreen';
 import { SheetScreen, SheetLoading } from '../components/studio/SheetScreen';
 import type { ClientSheet } from '../utils/sheetRefiner.js';
 import { answersFor, type BriefQuestion } from '../utils/briefQuestions.js';
-import { seedMaterialUploads } from '../utils/materialRoles.js';
+import { seedMaterialUploads, DARK_LOGO_NOTE } from '../utils/materialRoles.js';
+import { toneFromReading, resolveBaseBackground } from '../utils/baseBackground.js';
 import { readUntaggedPhotos } from '../services/PhotoReader';
 import { logoShown, type ClientUpload } from '../utils/clientPhotos.js';
 import type { PendingGeneration } from '../services/PlatformService';
@@ -1657,6 +1658,14 @@ export function StudioEngine() {
       clientUploadsRef.current = seeded;
       setClientUploads(seeded);
       proposeHints = { ...proposeHints, photos: seeded.map((u) => ({ url: u.url, name: u.name, width: u.width, height: u.height, roles: u.roles })) };
+      // E-B: cómo se ven las piezas que el cliente ya diseñó (TONE de cada documento) pesa en el fondo del sitio.
+      const docTones = material.filter((a) => a.kind === 'document').map((a) => toneFromReading(readings.get(a.id)));
+      if (docTones.length > 0) proposeHints = { ...proposeHints, docTones };
+      // E-B: si el único logo es el claro (hecho para fondo oscuro) y el sitio saldrá claro, el header va oscuro y la ficha pregunta por el otro.
+      if (seeded.some((u) => u.roles.includes('logo' as never) && u.note === DARK_LOGO_NOTE) && !seeded.some((u) => u.roles.includes('logo' as never) && u.note !== DARK_LOGO_NOTE)
+        && resolveBaseBackground({ material: `${prompt}\n${proposeHints?.materialNote ?? ''}`, docTones }).base === 'light') {
+        proposeHints = { ...proposeHints, lightLogoQuestion: t('sheet.pending.lightLogo') };
+      }
       if (!existing) {
         // 6D-2: sin preguntas (o si la llamada falla) se va directo a proponer, como siempre.
         const questions = await DesignBriefService.askQuestions(prompt, proposeHints);

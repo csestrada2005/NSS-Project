@@ -8,6 +8,8 @@ export interface ClientUpload {
   height: number | null;
   roles: PhotoRole[];
   note: string;
+  /** E-B: el fondo de la imagen es claro y opaco (esquinas medidas al subirla). */
+  lightBg?: boolean;
   /** Lo que la IA vio en una foto sin etiqueta (lectura en la pausa). */
   reading?: string;
 }
@@ -15,6 +17,7 @@ export const PHOTO_ROLES: PhotoRole[];
 export const HERO_MIN_WIDTH: number;
 export const MAX_UNTAGGED_READS: number;
 export const GALLERY_MIN: number;
+export const LIGHT_BG_MARK: string;
 export function heroWarning(size: { width: number | null; height: number | null }): null | 'small' | 'portrait';
 export function rolesOf(u: { roles?: string[] }): string[];
 export function clientPhotosBlock(uploads: ClientUpload[] | undefined): string;

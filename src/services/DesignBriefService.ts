@@ -8,6 +8,7 @@ import {
   normalizeBrandSheet, applyBrandColors, resolveBrandFonts, fontOverrideLine, brandSheetMarkdown,
   type BrandSheet, type FontOverride,
 } from '../utils/brandSheet.js';
+import { resolveBaseBackground } from '../utils/baseBackground.js';
 import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
@@ -123,6 +124,10 @@ export interface DesignBrief {
  * confiando en que el modelo lo haya respetado al pie de la letra.
  */
 export interface DesignHints {
+  /** E-B: el tono (light|dark) que el lector anotó en cada documento del material; la mayoría pesa en el fondo del sitio. */
+  docTones?: (string | null)[];
+  /** E-B: pregunta (ya traducida) que la ficha agrega a Pendientes: solo existe el logo para fondo oscuro y el sitio saldrá claro. */
+  lightLogoQuestion?: string;
   /** Nombre del proyecto (paso 1 del asistente): la marca, salvo que el pedido escriba otra (K2). */
   projectName?: string;
   /** Vibe del wizard: QUITADO en 2b (2026-10-14). Se ignora si llega de un estado viejo. */
@@ -1091,13 +1096,16 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
     } catch (e) {
       console.warn('[DesignBriefService] image search failed — proposal without pool:', e);
     }
+    // E-B: el fondo base lo decide, en orden, el pedido, la estética del material, las piezas del cliente y por último el color de marca con papel de fondo.
+    const base = resolveBaseBackground({ requested: brief?.background, material: hints?.materialNote, docTones: hints?.docTones, brandBackground: brandBackgroundOf(brief?.brand_sheet) });
+    console.log(`[Fondo] base ${base.base ?? 'la dirección decide'} (${base.source})${base.brandBgDemoted ? ' · el color de marca con papel de fondo pinta bloques con peso, no el sitio' : ''}`);
     const options = buildDirectionOptions({
       palette: brief?.palette ?? null,
       aiDirections: brief?.directions ?? [],
       hints,
       energy: brief?.energy,
-      background: brief?.background,
-      brandBackground: brandBackgroundOf(brief?.brand_sheet),
+      background: base.source === 'marca' || !base.base ? brief?.background : base.base,
+      brandBackground: base.source === 'marca' ? base.base : null,
       strongMaterial: hasStrongMaterial(hints?.photos),
     });
     const rec = options.filter((o) => o.recommended);
@@ -1169,6 +1177,7 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
         return null;
       }
       const { sheet, report } = enforceSheet(parsed, input);
+      if (hints?.lightLogoQuestion && !sheet.pending.some((p) => p.t === hints.lightLogoQuestion)) sheet.pending.push({ t: hints.lightLogoQuestion });
       console.log(`[Ficha] tokens entrada ${usage?.input_tokens ?? '?'} · salida ${usage?.output_tokens ?? '?'} · propuestas ${report.proposed} · quitadas ${report.removed.length} · pasadas a propuesta ${report.demoted.length} · restituidas ${report.restored} · pendientes añadidos ${report.pendingAdded}`);
       for (const r of report.removed) console.log(`[Ficha] regla ${r.rule}: se quita «${r.line.slice(0, 80)}» (${r.why})`);
       return { sheet, markdown: sheetMarkdown(sheet), report };

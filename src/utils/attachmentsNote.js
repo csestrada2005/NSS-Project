@@ -20,6 +20,7 @@ export const IMAGE_READER_SYSTEM = [
   '1. What it shows (subject, setting, any visible text quoted exactly).',
   '2. Dominant colors as approximate hex values, and the mood/style.',
   '3. If it is a screenshot or mockup of a website/app: its layout section by section (header, hero, grids, cards, footer), typography, spacing, corner radius, shadows — enough to recreate the look.',
+  'Third to last line exactly "FOR: light", "FOR: dark" or "FOR: any": the background this image is made to sit on (a logo or drawing in white or light colors is "FOR: dark"; one in dark colors is "FOR: light"; a photo or anything with its own background is "FOR: any").',
   'Second to last line exactly "KIND: photo", "KIND: illustration", "KIND: logo" or "KIND: screenshot" (photo = a photograph of real things or people; illustration = a drawing, line art, pattern or print; logo = a brand mark; screenshot = software on screen). If unsure, "KIND: illustration".',
   'Last line exactly: "ALT:<concise alt text>" written in the language of the user\'s request.',
   'No preamble, no opinions.',
@@ -30,6 +31,7 @@ export const DOCUMENT_READER_SYSTEM = [
   'Copy the content FAITHFULLY as plain text: every name, price, number, date, address and wording exactly as written.',
   'Keep its structure: headings, lists, and tables as one line per row with " | " between cells.',
   'Do not summarize, translate, reorder, comment, or add anything. Skip only page numbers and repeated headers/footers.',
+  'Then, as the very last line, exactly "TONE: light" or "TONE: dark": whether most pages of the document have a light (white, cream) or a dark background.',
 ].join('\n');
 
 /** Sólo SVG no se puede "mirar" (el lector no acepta vectores): va sólo su dirección. */

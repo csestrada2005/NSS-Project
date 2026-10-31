@@ -590,7 +590,47 @@ export function lintFiles(files, opts = {}) {
       add('div-drawing', path, src, 0, `${drawn} fixed-size empty colored divs`, { warn: true });
     }
   }
+  for (const x of darkBlockViolations(files, designMdText, only)) v.push(x);
   return { direction: `${d.id}@${d.version}`, violations: v };
+}
+
+// ---------------------------------------------------------------------------
+// 6E · E-B: en un sitio CLARO, como máximo 2 bloques oscuros (el pie y una sección de énfasis). Priority salió con todo navy.
+// Un bloque oscuro = <section>/<footer> cuyo fondo es el color principal (si es oscuro), el texto o el negro, sin transparencia fuerte.
+// ---------------------------------------------------------------------------
+export const MAX_DARK_BLOCKS = 2;
+const DARK_ALWAYS = /^bg-(foreground|brand-fg|black)(\/(\d+))?$|^bg-\[hsl\(var\(--(foreground|brand-fg)\)(?:\/([\d.]+))?\)\]$/;
+const DARK_IF_PRIMARY_DARK = /^bg-(primary|brand-primary)(\/(\d+))?$|^bg-\[hsl\(var\(--(primary|brand-primary)\)(?:\/([\d.]+))?\)\]$/;
+function isDarkSurface(token, primaryDark) {
+  const t = bare(token);
+  const m = DARK_ALWAYS.exec(t) ?? (primaryDark ? DARK_IF_PRIMARY_DARK.exec(t) : null);
+  if (!m) return false;
+  const raw = m[3] ?? m[5];
+  if (raw === undefined) return true;
+  const alpha = Number(raw) > 1 ? Number(raw) / 100 : Number(raw);
+  return alpha >= 0.6;
+}
+/** Los bloques oscuros de un sitio claro (sección o pie), en orden de archivo. */
+export function darkBlocks(files, designMd) {
+  if (isDarkDesign(designMd)) return [];
+  const primary = parseDesignPalette(designMd)?.find((c) => c.var === '--brand-primary')?.hsl;
+  const primaryL = Number(String(primary ?? '').split(/\s+/)[2]?.replace('%', ''));
+  const primaryDark = Number.isFinite(primaryL) && primaryL < 35;
+  const found = [];
+  for (const [path, src] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    if (typeof src !== 'string' || !SECTION_CODE_RE.test(path) || SKIP_RE.test(path)) continue;
+    for (const tag of scanTags(blankComments(src))) {
+      if (tag.name !== 'section' && tag.name !== 'footer') continue;
+      if (classTokens(tag.attrs).some((t) => isDarkSurface(t, primaryDark))) found.push({ path, src, index: tag.start });
+    }
+  }
+  return found;
+}
+function darkBlockViolations(files, designMd, only) {
+  const blocks = darkBlocks(files, designMd);
+  return blocks.slice(MAX_DARK_BLOCKS)
+    .filter((b) => !only || only.has(b.path))
+    .map((b) => ({ rule: 'dark-blocks', path: b.path, line: lineOf(b.src, b.index), text: `${blocks.length} dark blocks in a light site (max ${MAX_DARK_BLOCKS})` }));
 }
 
 /** Conteo por regla. */
@@ -956,6 +996,7 @@ export function autoFixFadedPhotos(files, onlyPaths) {
 export function lintRepairMessage(v) {
   const M = {
     'button-radius': 'Buttons take their corner radius from the theme: remove the borderRadius style.',
+    'dark-blocks': 'This site has a LIGHT base and at most 2 dark blocks (the footer and one emphasis section): make this section light (hsl(var(--brand-bg)) or hsl(var(--card))) and keep the brand color for small accents, buttons and the emphasis block.',
     rounded: 'This art direction has NO rounded corners on blocks, cards or images: remove rounded-* classes (square corners).',
     shadows: 'This art direction has NO shadows: remove shadow-*/drop-shadow-* classes and boxShadow here.',
     gradients: 'This art direction has NO gradients: use flat brand colors (hsl(var(--brand-*))).',

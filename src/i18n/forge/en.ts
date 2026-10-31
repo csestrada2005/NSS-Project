@@ -1117,6 +1117,7 @@ export const en = {
   'direction.q.key': 'The one that changes your site the most',
   'sheet.title': 'Your Prompt',
   'sheet.hint': 'This is how we will build your site. Change anything: what you write wins.',
+  'sheet.pending.lightLogo': 'Do you have your logo for a light background?',
   'sheet.step.writing': 'Writing your sheet from what you gave me',
   'sheet.loading': 'Writing your prompt from what you gave me…',
   'sheet.counter.zero': 'Nothing proposed left to review',

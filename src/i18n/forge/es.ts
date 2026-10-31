@@ -1113,6 +1113,7 @@ export const es: Record<ForgeKey, string> = {
   'sheet.title': 'Tu Prompt',
   'sheet.hint': 'Así vamos a construir tu sitio. Cambia lo que quieras: lo que escribas tú manda.',
   'sheet.loading': 'Armando tu prompt con lo que me diste…',
+  'sheet.pending.lightLogo': '¿Tienes tu logo para fondo claro?',
   'sheet.step.writing': 'Escribiendo tu ficha con lo que me diste',
   'sheet.counter.zero': 'Nada propuesto por revisar',
   'sheet.counter.one': '1 texto propuesto por revisar',

@@ -5,6 +5,9 @@
 // N5: el desplegable ofrece solo estas dos; "inspiration" y "other" siguen entendidos por el resto del flujo pero ya no se ofrecen.
 export const MATERIAL_ROLE_CHOICES = ['auto', 'logo'];
 
+/** E-B: nota automática de un logo claro (FOR: dark): solo se lee sobre fondo oscuro, así que el header va oscuro. */
+export const DARK_LOGO_NOTE = 'Logo claro, hecho para fondo oscuro: úsalo solo sobre fondo oscuro (el header va oscuro).';
+
 /** ¿El PNG trae canal de transparencia? Solo mira la cabecera (color tipo 4 o 6, o un chunk tRNS). */
 export function pngHasAlpha(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? []);
@@ -65,7 +68,12 @@ export function seedMaterialUploads(material, choices, readings, unreadableIds =
     const byFile = a.mime_type === 'image/svg+xml' || unreadable.has(a.id);
     const kind = byFile ? kindFromName(a.original_name) : kindFromReading(readings?.get(a.id));
     const up = uploadForMaterial({ assetId: a.id, url: a.public_url, name: a.original_name, width: a.width ?? null, height: a.height ?? null }, choices?.[a.id], kind);
-    if (up) out.push(up);
+    if (!up) continue;
+    const isLogo = up.roles.includes('logo');
+    // E-B: un logo claro no lleva fondo propio; una imagen con fondo claro y opaco queda marcada para fundirla con la página.
+    if (isLogo && !up.note && /^FOR:\s*dark\b/im.test(String(readings?.get(a.id) ?? ''))) up.note = DARK_LOGO_NOTE;
+    if (!isLogo && choices?.[a.id]?.lightBg) up.lightBg = true;
+    out.push(up);
   }
   return out;
 }

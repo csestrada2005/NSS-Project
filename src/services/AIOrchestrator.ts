@@ -16,6 +16,7 @@ import {
 import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
 import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
 import { ensureAccessLinks } from '../utils/accessLinks.js';
+import { applyLightArt } from '../utils/lightArt.js';
 import { connectOrphans } from '../utils/wiringCheck.js';
 import { planAdminPanels } from '../utils/adminPanel.js';
 import { planClientPanels } from '../utils/clientPanel.js';
@@ -1527,6 +1528,8 @@ export class AIOrchestrator {
     });
     for (const [p, content] of access.files) wrote(p, content);
     this.adminOnlyLogin = access.adminOnly;
+    // E-B: las ilustraciones con fondo claro se funden con la página (o van sobre un panel claro en un sitio oscuro); sin IA.
+    for (const [p, content] of applyLightArt(merged)) { wrote(p, content); console.log('[Arte] ilustraciones con fondo claro: regla de CSS escrita'); }
     if (access.added.length > 0) console.log('[App] enlace de acceso agregado (sin IA): ' + access.added.join(', '));
     if (access.dropped) console.log('[App] enlace «Acceso» del pie quitado (sin IA): ya no hay panel de administración');
     if (access.langFallback) console.warn('[App] idioma del sitio no reconocido en site.json: el enlace de acceso va en inglés');
