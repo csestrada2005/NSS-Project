@@ -26,7 +26,7 @@ vi.mock('@/services/SupabaseService', () => ({
   },
 }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' }, loading: false }) }));
-vi.mock('@/services/ProjectMemoryService', () => ({ ProjectMemoryService: { getProjectSummary: async () => null } }));
+vi.mock('@/services/ProjectMemoryService', () => ({ ProjectMemoryService: { getProjectSummaries: async () => new Map() } }));
 vi.mock('@/services/ProjectDBService', () => ({ projectDBService: { deleteProject } }));
 vi.mock('@/components/forge/confirmProjectDelete', () => ({ confirmProjectDelete: confirmDelete }));
 vi.mock('@/utils/wyrdToast', () => ({ wyrdToast: { success: toastSuccess, error: toastError } }));

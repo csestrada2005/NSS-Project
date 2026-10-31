@@ -77,6 +77,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   );
   const [loading, setLoading] = useState(true);
   const mountedRef = useRef(true);
+  // N6: el usuario cuyo perfil ya se cargó bien. Supabase vuelve a avisar «sesión iniciada» cada vez que la pestaña recupera el foco.
+  const loadedUserIdRef = useRef<string | null>(null);
 
   const supabase = SupabaseService.getInstance().client;
 
@@ -125,7 +127,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const loadUserData = async (session: Awaited<ReturnType<typeof supabase.auth.getSession>>["data"]["session"], event: string) => {
       authResolved = true;
       const currentUser = session?.user ?? null;
-      setUser(currentUser);
+      // N6: el mismo usuario conserva el mismo objeto (si no, todo lo que depende de `user` se vuelve a ejecutar).
+      setUser((prev) => (prev && currentUser && prev.id === currentUser.id ? prev : currentUser));
+
+      if (currentUser && loadedUserIdRef.current === currentUser.id && event !== 'USER_UPDATED') {
+        if (mountedRef.current) setLoading(false);
+        return;
+      }
 
       if (currentUser) {
         // Race fetchProfile against a 3000ms timeout to prevent database
@@ -138,6 +146,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         if (!mountedRef.current) return;
 
         if (p) {
+          loadedUserIdRef.current = currentUser.id;
           setProfile(p);
         } else {
           // fetchProfile returned null (network error / cold-start 503).
@@ -153,6 +162,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           updateLastSeen(currentUser.id).catch(console.error);
         }
       } else {
+        loadedUserIdRef.current = null;
         setProfile(null);
         clearProfileCache();
       }

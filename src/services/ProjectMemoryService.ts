@@ -198,6 +198,31 @@ export class ProjectMemoryService {
     return memory;
   }
 
+  /** N6: los resúmenes de varios proyectos en UNA petición (antes una por proyecto). Los que no tienen memoria no aparecen. */
+  static async getProjectSummaries(projectIds: string[]): Promise<Map<string, { componentCount: number; routeCount: number; lastUpdated: string; techStack: string[] }>> {
+    const out = new Map<string, { componentCount: number; routeCount: number; lastUpdated: string; techStack: string[] }>();
+    if (projectIds.length === 0) return out;
+    try {
+      const supabase = SupabaseService.getInstance().client;
+      const { data, error } = await supabase
+        .from('forge_project_memory')
+        .select('project_id, component_registry, route_map, tech_stack, updated_at')
+        .in('project_id', projectIds);
+      if (error || !data) return out;
+      for (const row of data as Array<{ project_id: string; component_registry: unknown; route_map: unknown; tech_stack: Record<string, string> | null; updated_at: string }>) {
+        out.set(row.project_id, {
+          componentCount: Array.isArray(row.component_registry) ? row.component_registry.length : 0,
+          routeCount: Array.isArray(row.route_map) ? row.route_map.length : 0,
+          lastUpdated: row.updated_at,
+          techStack: row.tech_stack ? Object.keys(row.tech_stack) : [],
+        });
+      }
+    } catch (e) {
+      console.error('[ProjectMemoryService] getProjectSummaries error:', e);
+    }
+    return out;
+  }
+
   static async getProjectSummary(projectId: string): Promise<{
     componentCount: number;
     routeCount: number;

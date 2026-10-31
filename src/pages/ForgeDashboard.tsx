@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { AnimatePresence } from "framer-motion";
 import LoadingSquares from "@/components/brand/LoadingSquares";
 import { Layers, Flame, Plus, Search, Trash2, LayoutDashboard, Share2, ChevronLeft } from "lucide-react";
@@ -22,6 +22,7 @@ import { confirmProjectDelete } from '@/components/forge/confirmProjectDelete';
 import { OrphanDatabasesCard } from '@/components/forge/OrphanDatabasesCard';
 import { projectDBService } from '@/services/ProjectDBService';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
+import { createPreviewLoader } from '@/utils/previewLoader';
 
 interface ForgeProject {
   id: string;
@@ -30,16 +31,66 @@ interface ForgeProject {
   created_at: string;
   updated_at: string;
   deployment_url: string | null;
-  preview_html: string | null;
+  /** N6: la lista llega SIN el HTML compilado (pesa mucho); cada tarjeta lo pide cuando entra en pantalla. */
+  preview_html?: string | null;
   supabase_project_ref?: string | null;
+}
+
+// N6: la lista ya cargada se recuerda mientras la pestaña de Wyrd siga abierta: al volver a /forge se ve al instante y se revalida
+// en silencio (sin cargador). Un cierre de sesión recarga la página entera, así que la caché no cruza usuarios.
+let listCache: { userId: string; projects: ForgeProject[] } | null = null;
+
+const previewLoader = createPreviewLoader(async (projectId) => {
+  const { data } = await SupabaseService.getInstance().client
+    .from('forge_projects').select('preview_html').eq('id', projectId).maybeSingle();
+  return (data?.preview_html as string | null | undefined) ?? null;
+});
+
+/** La vista previa de una tarjeta: se pide solo cuando la tarjeta está (casi) en pantalla, y de tres en tres. */
+function ProjectPreview({ project, title }: { project: ForgeProject; title: string }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
+  const [html, setHtml] = useState<string | null | undefined>(undefined); // undefined = aún no se pide
+  useEffect(() => {
+    if (visible || !boxRef.current) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setVisible(true); io.disconnect(); }
+    }, { rootMargin: '200px' });
+    io.observe(boxRef.current);
+    return () => io.disconnect();
+  }, [visible]);
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    void previewLoader.load(project.id, project.updated_at).then((value) => { if (!cancelled) setHtml(value); });
+    return () => { cancelled = true; };
+  }, [visible, project.id, project.updated_at]);
+  return (
+    <div ref={boxRef} className="relative w-full aspect-video bg-muted overflow-hidden border-b border-border" data-testid="project-preview">
+      {html ? (
+        <iframe
+          srcDoc={html}
+          sandbox="allow-scripts"
+          tabIndex={-1}
+          title={title}
+          className="absolute top-0 left-0 origin-top-left pointer-events-none"
+          style={{ width: '400%', height: '400%', transform: 'scale(0.25)' }}
+        />
+      ) : (
+        <div className={`w-full h-full flex items-center justify-center text-muted-foreground/30 ${html === undefined && visible ? 'animate-pulse' : ''}`}>
+          <Layers size={28} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 const ForgeDashboard = () => {
   const [searchQuery, setSearchQuery] = useState("");
   // N2/1: proyectos que se están borrando (la tarjeta lo dice y no acepta clics hasta que termine).
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
-  const [projects, setProjects] = useState<ForgeProject[]>([]);
-  const [isLoadingProjects, setIsLoadingProjects] = useState(true);
+  const [projects, setProjects] = useState<ForgeProject[]>(() => listCache?.projects ?? []);
+  const [isLoadingProjects, setIsLoadingProjects] = useState(!listCache);
   const [error, setError] = useState<string | null>(null);
   const [shareProject, setShareProject] = useState<ForgeProject | null>(null);
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
@@ -59,21 +110,25 @@ const ForgeDashboard = () => {
 
   const loadProjects = async () => {
     if (!user) return;
-    setIsLoadingProjects(true);
+    // N6: con lista a la vista se revalida en silencio (sin cargador, sin tirar la lista).
+    const silent = listCache?.userId === user.id;
+    if (!silent) setIsLoadingProjects(true);
     setError(null);
     try {
       const { data, error: fetchError } = await supabase
         .from("forge_projects")
-        .select("id, name, description, created_at, updated_at, deployment_url, preview_html, supabase_project_ref")
+        .select("id, name, description, created_at, updated_at, deployment_url, supabase_project_ref")
         .eq("user_id", user.id)
         .order("updated_at", { ascending: false });
       if (fetchError) throw fetchError;
       if (data) {
+        listCache = { userId: user.id, projects: data as ForgeProject[] };
         setProjects(data as ForgeProject[]);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : tNow('dashboard.loadFailed');
-      setError(msg);
+      // Revalidando en silencio, un fallo no tira la lista que ya se ve.
+      if (silent) console.warn('[Forge] no se pudo revalidar la lista de proyectos', err);
+      else setError(err instanceof Error ? err.message : tNow('dashboard.loadFailed'));
     } finally {
       setIsLoadingProjects(false);
     }
@@ -86,20 +141,19 @@ const ForgeDashboard = () => {
       setIsLoadingProjects(false);
       return;
     }
+    if (listCache && listCache.userId !== user.id) listCache = null;
     loadProjects();
-  }, [user, authLoading]);
+    // N6: depende del id, no del objeto `user`: Supabase lo renueva al volver a la pestaña y eso recargaba todo.
+  }, [user?.id, authLoading]);
 
+  // N6: los resúmenes («8 componentes · 3 rutas») en UNA petición, después de pintar la lista.
+  const idsKey = projects.map((p) => p.id).join(',');
   useEffect(() => {
-    if (projects.length === 0) return;
-    Promise.all(
-      projects.map(p =>
-        ProjectMemoryService.getProjectSummary(p.id).then(summary => ({ id: p.id, summary }))
-      )
-    ).then(results => {
-      const map = new Map(results.map(r => [r.id, r.summary]));
-      setProjectSummaries(map);
-    });
-  }, [projects]);
+    if (!idsKey) return;
+    let cancelled = false;
+    ProjectMemoryService.getProjectSummaries(idsKey.split(',')).then((map) => { if (!cancelled) setProjectSummaries(map); });
+    return () => { cancelled = true; };
+  }, [idsKey]);
 
   const filteredProjects = projects.filter((p) =>
     p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -127,6 +181,7 @@ const ForgeDashboard = () => {
       const result = await projectDBService.deleteProject(projectId);
       if (result.ok) {
         setProjects((prev) => prev.filter((p) => p.id !== projectId));
+        if (listCache) listCache = { ...listCache, projects: listCache.projects.filter((p) => p.id !== projectId) };
         toast.success(t('dashboard.deleted'));
       } else {
         toast.error(t('dashboard.deleteFailed'));
@@ -303,22 +358,7 @@ const ForgeDashboard = () => {
                 {/* Thumbnail — última foto del preview compilado (guardada
                     automáticamente desde StudioEngine.tsx en cada compile
                     exitoso, sin depender de haber publicado el proyecto). */}
-                <div className="relative w-full aspect-video bg-muted overflow-hidden border-b border-border">
-                  {project.preview_html ? (
-                    <iframe
-                      srcDoc={project.preview_html}
-                      sandbox="allow-scripts"
-                      tabIndex={-1}
-                      title={t('dashboard.previewOf', { name: project.name })}
-                      className="absolute top-0 left-0 origin-top-left pointer-events-none"
-                      style={{ width: '400%', height: '400%', transform: 'scale(0.25)' }}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-muted-foreground/30">
-                      <Layers size={28} />
-                    </div>
-                  )}
-                </div>
+                <ProjectPreview project={project} title={t('dashboard.previewOf', { name: project.name })} />
 
                 <div className="p-5">
                   <h3 className="text-sm font-semibold text-foreground truncate pr-8">{project.name}</h3>
