@@ -1707,6 +1707,10 @@ export class AIOrchestrator {
     await this.logIntent({
       projectId,
       prompt: prompt + mark,
+      // intent_type e intent_risk son NOT NULL sin default: sin ellos el insert daba 400 y la fila del fallo se perdía (diagnóstico 2026-10-31).
+      // El brief se detiene en la primera generación de un proyecto nuevo.
+      intentType: 'new_feature',
+      intentRisk: 'low',
       modifiedFiles: [],
       outcome: 'failed',
       errorMessage,
