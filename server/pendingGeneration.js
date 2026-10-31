@@ -19,11 +19,19 @@ export function buildPending(body) {
   if (!body?.proposal || typeof body.proposal !== 'object' || !Array.isArray(body.proposal.options)) {
     return { error: 'proposal_required' };
   }
+  // Z7: los papeles de las imágenes del paso 2 se guardan CON la espera (antes iban en un PATCH aparte, que daba 409 porque la espera aún no existía).
+  let uploads;
+  if (body?.uploads !== undefined) {
+    const built = buildUploads(body);
+    if (built.error) return { error: built.error };
+    uploads = built.uploads;
+  }
   const pending = {
     status: PENDING_STATUS,
     prompt,
     hints: body.hints && typeof body.hints === 'object' ? body.hints : {},
     proposal: body.proposal,
+    ...(uploads ? { uploads } : {}),
     createdAt: new Date().toISOString(),
   };
   if (JSON.stringify(pending).length > MAX_BYTES) return { error: 'too_large' };

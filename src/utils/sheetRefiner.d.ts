@@ -16,6 +16,10 @@ export interface SheetReport {
   removed: { rule: number; line: string; why: string }[];
   /** Líneas «cliente»/«archivo» con un dato sin fuente que pasaron a «propuesta» (la regla 3 las quita si traen datos). */
   demoted: { line: string; why: string }[];
+  /** Z7: líneas a las que se les quitó HTML o una URL de asset. */
+  cleaned: number;
+  /** Z7: reglas «archivo:» que el material no dice y pasaron a «cliente» o «propuesta». */
+  relabeled: number;
   restored: number;
   pendingAdded: number;
   proposed: number;
@@ -25,6 +29,7 @@ export function sheetSystem(): string;
 export function sheetUser(input: SheetInput): string;
 export function parseSheet(raw: string | undefined): ClientSheet | null;
 export function canon(s: string): string;
+export function cleanAssetMarkup(t: string): string;
 export function enforceSheet(sheet: ClientSheet, input: SheetInput): { sheet: ClientSheet; report: SheetReport };
 export function sheetMarkdown(sheet: ClientSheet): string;
 export function proposedCount(sheet: ClientSheet): number;

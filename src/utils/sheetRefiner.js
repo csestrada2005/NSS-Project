@@ -28,6 +28,8 @@ export function sheetSystem() {
     '- pending: what is missing and nobody said, as short questions to the owner ("What is your office address?"). A missing thing is a gap, not a datum: never fill it with an invented one.\n' +
     'A "propuesta" line carries NO numbers, emails, phones, URLs, prices or dates, and only proper names that already appear in the input. ' +
     'Do NOT put in the sheet: contacts of third parties (the agency that made the material, a supplier), internal notes meant for the team (project phases, tools, vendors), or colors and fonts (those are decided elsewhere). ' +
+    'Never write HTML or URLs of the owner\'s images in the sheet: name each image by its file name and its role ("illustration salud.webp on the Salud card", "logo priority-logo.webp in the hero"). ' +
+    'A rule is "archivo:<name>" ONLY if the material says it; a rule you propose yourself is "propuesta". ' +
     'You cannot open links to claude.ai or pages that need a login: put them in "pending" ("I could not read this link, upload it as a file").'
   );
 }
@@ -93,13 +95,17 @@ const wordsOf = (s) => String(s ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** Nombres propios probables: palabras con mayúscula que no abren frase ni etiqueta. */
 // Siglas de uso común: no son nombre de nadie (GNP, que es una aseguradora, sí cuenta).
 const ACRONYMS = new Set(['CTA', 'FAQ', 'SEO', 'URL', 'PDF', 'CRM', 'API', 'USB', 'RFC', 'CURP', 'IVA', 'ISR']);
+// Siglas en plural («PDFs», «CTAs», «FAQs») tampoco son nombre de nadie.
+const PLURAL_ACRONYM = /^\p{Lu}{2,}s$/u;
 
 function properNames(t) {
-  return [...String(t).matchAll(/(?<!^)(?<![.!?:¿¡]\s)\b\p{Lu}[\p{L}]{2,}/gu)].map((m) => m[0]).filter((w) => !ACRONYMS.has(w));
+  return [...String(t).matchAll(/(?<!^)(?<![.!?:¿¡(«"“‘'—–]\s*)\b\p{Lu}[\p{L}]{2,}/gu)].map((m) => m[0]).filter((w) => !ACRONYMS.has(w) && !PLURAL_ACRONYM.test(w));
 }
 
 // Z6/B: la numeración de una lista («7. No usar…») no es una cifra del negocio.
-const noListNumber = (t) => String(t).replace(/^\s*\d{1,2}[.)]\s+/, '');
+// Z7: un nombre de archivo de imagen («ilustracion-1.webp») tampoco es una cifra ni un nombre.
+const IMAGE_FILE = /[\w.%-]+\.(?:webp|png|jpe?g|svg|gif|avif)(?![\w])/gi;
+const noListNumber = (t) => String(t).replace(/^\s*\d{1,2}[.)]\s+/, '').replace(IMAGE_FILE, ' ');
 
 /** ¿Esta línea trae algo que no está en la entrada? Devuelve el motivo o ''. */
 function unsupported(line, src) {
@@ -179,6 +185,30 @@ function contextOf(needle, source) {
   return i < 0 ? '' : rows.slice(Math.max(0, i - 1), i + 1).join(' ');
 }
 
+// Z7: la ficha no lleva HTML ni URLs de las imágenes del cliente: <img src="…/8ace4a0a-logo.webp"> pasa a «logo.webp».
+const IMG_TAG = /<img\b[^>]*>/gi;
+const OWN_ASSET_URL = /https?:\/\/[\w.-]+\.supabase\.co\/storage\/v1\/object\/public\/project-assets\/[^\s"'<>)]+/gi;
+const IMAGE_URL = /\.(?:webp|png|jpe?g|svg|gif|avif)(?:[?#][^\s]*)?$/i;
+const isOwnAsset = (url) => /supabase\.co\/storage\/v1\/object\/public\/project-assets\//i.test(url) || IMAGE_URL.test(url);
+function assetName(url) {
+  const last = String(url).split(/[?#]/)[0].split('/').pop() ?? '';
+  let name = last;
+  try { name = decodeURIComponent(last); } catch { /* se queda como vino */ }
+  return name.replace(/^[0-9a-f]{8}-/i, '');
+}
+/** Quita el HTML de imágenes y las URLs del storage de Wyrd, dejando el nombre del archivo. */
+export function cleanAssetMarkup(t) {
+  return String(t)
+    .replace(IMG_TAG, (tag) => {
+      const src = /src\s*=\s*['"]([^'"]+)['"]/i.exec(tag)?.[1];
+      const alt = /alt\s*=\s*['"]([^'"]*)['"]/i.exec(tag)?.[1];
+      return src ? assetName(src) : (alt || 'imagen');
+    })
+    .replace(OWN_ASSET_URL, (u) => assetName(u))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const SECTIONS = ['what', 'facts', 'rules', 'exact', 'invented', 'never'];
 
 /**
@@ -199,12 +229,36 @@ export function enforceSheet(sheet, input) {
   const demoted = [];
   const addPending = [];
   let restored = 0;
+  let cleaned = 0;
+  let relabeled = 0;
   const s = {
     ...sheet,
     ...Object.fromEntries(SECTIONS.map((k) => [k, sheet[k].map((l) => ({ ...l }))])),
     structure: sheet.structure.map((x) => ({ ...x, lines: x.lines.map((l) => ({ ...l })) })),
     pending: sheet.pending.map((l) => ({ ...l })),
   };
+
+  // Z7: sin HTML ni URLs de assets en ninguna línea (queda el nombre del archivo).
+  const clean = (l) => {
+    const t = cleanAssetMarkup(l.t);
+    if (t !== l.t) { l.t = t; cleaned++; }
+  };
+  for (const k of SECTIONS) s[k].forEach(clean);
+  s.structure.forEach((x) => x.lines.forEach(clean));
+
+  // Z7: una regla «archivo:» solo lo es si el material la dice. Si sus palabras salen de lo que escribió el dueño es «cliente»;
+  // si no salen de ninguno, la propuso la IA: «propuesta».
+  const materialWords = new Set(wordsOf(input?.material).map(canon).filter(Boolean));
+  const ownerWords = new Set(wordsOf([input?.prompt, ...(input?.answers ?? []).map((a) => a.question + ' ' + a.answer)].filter(Boolean).join(' ')).map(canon).filter(Boolean));
+  const coverage = (t, set) => {
+    const ws = wordsOf(noListNumber(t)).filter((w) => w.length >= 4).map(canon).filter(Boolean);
+    return ws.length < 3 ? 1 : ws.filter((w) => set.has(w)).length / ws.length;
+  };
+  for (const l of s.rules) {
+    if (!l.o.startsWith('archivo:') || coverage(l.t, materialWords) >= 0.6) continue;
+    l.o = coverage(l.t, ownerWords) >= 0.6 ? CLIENT : PROPOSED;
+    relabeled++;
+  }
 
   // Aplica `check(line, sectionKey)` a cada línea con contenido; si devuelve un motivo, la línea sale.
   const sweep = (check) => {
@@ -235,6 +289,7 @@ export function enforceSheet(sheet, input) {
     sweep((l) => {
       for (const c of [...(l.t.match(EMAIL) ?? []), ...(l.t.match(URL_RE) ?? [])]) {
         const contact = c.replace(/[.,;]+$/, '');
+        if (isOwnAsset(contact)) continue; // Z7: un asset del propio proyecto o una imagen no es el contacto de nadie
         if (!src.lower.includes(contact.toLowerCase()) || ownerText.includes(contact.toLowerCase())) continue;
         const dom = canon(domainOf(contact));
         if (nameWords.some((w) => dom.includes(w))) continue;
@@ -306,7 +361,7 @@ export function enforceSheet(sheet, input) {
   for (const t of addPending) if (!s.pending.some((p) => p.t === t)) s.pending.push({ t });
 
   const all = [...SECTIONS.flatMap((k) => s[k]), ...s.structure.flatMap((x) => x.lines)];
-  return { sheet: s, report: { removed, demoted, restored, pendingAdded: addPending.length, proposed: all.filter((l) => l.o === PROPOSED).length } };
+  return { sheet: s, report: { removed, demoted, cleaned, relabeled, restored, pendingAdded: addPending.length, proposed: all.filter((l) => l.o === PROPOSED).length } };
 }
 
 // --- DESIGN.md -------------------------------------------------------------------------------------------------------------------------

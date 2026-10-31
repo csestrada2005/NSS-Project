@@ -684,13 +684,14 @@ class PlatformService {
   }
 
   /** Guarda la espera. false si no se pudo (la elección sigue, sin poder retomarse). */
-  async savePendingGeneration(projectId: string, body: { prompt: string; hints: unknown; proposal: unknown }): Promise<boolean> {
+  async savePendingGeneration(projectId: string, body: { prompt: string; hints: unknown; proposal: unknown; uploads?: unknown[] }): Promise<boolean> {
     try {
       const headers = await this.getHeaders();
       const response = await fetch(`/api/projects/${projectId}/pending-generation`, {
         method: 'PUT', headers, body: JSON.stringify(body),
       });
       this.handleAuthError(response);
+      if (!response.ok) console.warn(`[Fotos] no se pudo guardar la espera con los papeles (${response.status})`);
       return response.ok;
     } catch {
       return false;
@@ -723,6 +724,8 @@ class PlatformService {
         method: 'PATCH', headers, body: JSON.stringify({ uploads }),
       });
       this.handleAuthError(response);
+      // Z7: nunca en silencio (el 409 de «no hay espera» pasaba sin que nadie lo viera).
+      if (!response.ok) console.warn(`[Fotos] no se pudieron guardar los papeles en la espera (${response.status})`);
       return response.ok;
     } catch {
       return false;

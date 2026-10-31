@@ -1654,7 +1654,6 @@ export function StudioEngine() {
       }
       clientUploadsRef.current = seeded;
       setClientUploads(seeded);
-      if (!existing && projectId && seeded.length > 0) void platformService.savePendingUploads(projectId, seeded);
       proposeHints = { ...proposeHints, photos: seeded.map((u) => ({ url: u.url, name: u.name, width: u.width, height: u.height, roles: u.roles })) };
       if (!existing) {
         // 6D-2: sin preguntas (o si la llamada falla) se va directo a proponer, como siempre.
@@ -1686,7 +1685,7 @@ export function StudioEngine() {
         AIOrchestrator.addNextIntentMark(briefFailedTelemetry(proposal.briefRecoveredFrom, 'recovered'));
       }
       if (!existing && projectId) {
-        const saved = await platformService.savePendingGeneration(projectId, { prompt, hints: hints ?? {}, proposal });
+        const saved = await platformService.savePendingGeneration(projectId, { prompt, hints: hints ?? {}, proposal, uploads: clientUploadsRef.current });
         if (!saved) console.warn('[Dirección] no se pudo guardar la espera (¿falta la columna pending_generation?): si se cierra la pestaña no se podrá retomar');
       }
       const option = await askDirection(proposal);
