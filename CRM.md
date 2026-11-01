@@ -107,6 +107,11 @@ Pendiente de decidir cómo se ven: etiqueta en el menú / gris sin entrar / esco
 
 ---
 
+## Regla: las pantallas viejas se REHACEN, no se parchan (decidido 2026-11-02)
+Proyectos, pipeline (deals), pagos, contactos, dashboards y métricas se construyeron ANTES de este rediseño. Cada una se vuelve a hacer dentro de su panel nuevo
+(proyectos → Admin/Dev, deals y contactos → Ventas, pagos → Ventas/Finanzas/Cliente). Mientras tanto la vieja sigue funcionando tal cual, sin arreglos nuevos.
+Lo que SÍ se conserva porque ya funciona en el servidor: el cobro del anticipo de un deal con Stripe (`server.js`, `deals.stripe_checkout_session_id`, `deposit_*`) y las revisiones de deal (`deal_revisions`).
+
 ## Orden propuesto (a confirmar con Samuel; un bloque por sesión)
 Criterio: lo que más conecta primero, porque todo lo demás cuelga de ahí.
 1. **2a Base de datos del núcleo:** leads con dueño, grupos, tareas, mensajes, encuesta (tablas + seguridad por rol, probado en Postgres real).
