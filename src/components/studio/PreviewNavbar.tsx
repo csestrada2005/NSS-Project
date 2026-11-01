@@ -3,6 +3,7 @@ import { Menu, Eye, EyeOff, Edit3, Code, Settings, MessageSquare } from 'lucide-
 import { PageDropdown } from './PageDropdown';
 import { ViewportToggle } from './ViewportToggle';
 import { LangToggle } from '../forge/LangToggle';
+import { ThemeToggle } from '../ThemeToggle';
 import type { ViewportMode, PanelMode } from './types';
 import './previewNavbar.css';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
@@ -123,6 +124,7 @@ export function PreviewNavbar({
           <ViewportToggle mode={viewportMode} onChange={onViewportChange} />
         )}
         <div className="wf-divider" />
+        <ThemeToggle iconOnly className="wf-btn" />
         <LangToggle className="wf-btn" />
         <button
           type="button"

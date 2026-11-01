@@ -15,20 +15,26 @@ const keys = (b, re) => [...b.matchAll(re)].map((m) => m[1]);
 
 test('el tema claro redefine todos los --color-* del oscuro (salvo el rojo, que es el mismo en ambos)', () => {
   const dark = keys(block('.nebu-modal,\n.wyrd-root,\n.nebu-crm {'), /(--color-[a-z-]+):/g).filter((k) => k !== '--color-primary' && k !== '--color-ring');
-  const light = new Set(keys(block(':root[data-theme="light"] .nebu-crm {'), /(--color-[a-z-]+):/g));
+  const light = new Set(keys(block(':root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal) {'), /(--color-[a-z-]+):/g));
   assert.ok(dark.length >= 10);
   for (const k of dark) assert.ok(light.has(k), `falta ${k} en el tema claro`);
 });
 
 test('el tema claro cubre la escala neutral completa y los tokens hsl() que leen las reglas globales', () => {
-  const b = block(':root[data-theme="light"] .nebu-crm {');
+  const b = block(':root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal) {');
   for (const n of [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]) assert.match(b, new RegExp(`--color-neutral-${n}:`), `neutral-${n}`);
   for (const v of ['--background', '--foreground', '--card', '--muted', '--accent', '--border', '--primary', '--ring']) assert.match(b, new RegExp(`${v}:`), v);
 });
 
-test('el tema no toca a Wyrd ni a los modales: ninguna regla del tema los menciona', () => {
-  const themed = css.slice(css.lastIndexOf('/*', css.indexOf('bloque 1d')));
-  assert.equal(/wyrd-root|nebu-modal/.test(themed.replace(/\/\*[\s\S]*?\*\//g, '')), false);
+test('el tema claro cubre CRM, Wyrd y modales, y trae su propia sidebar (si no, queda oscura en modo claro)', () => {
+  const b = block(':root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal) {');
+  for (const v of ['--sidebar-background', '--sidebar-foreground', '--sidebar-accent', '--sidebar-border']) assert.match(b, new RegExp(`${v}:`), v);
+});
+
+test('dark y light usan el MISMO rojo de marca (#D62828 / hsl 0 69% 48%)', () => {
+  assert.equal(/355 78% 56%/.test(css), false);
+  assert.equal(/hsl(0 100% 48%)/.test(css), false);
+  assert.equal((css.match(/--primary: 0 69% 48%;/g) || []).length >= 2, true);
 });
 
 test('las fuentes de la landing existen como archivos', () => {

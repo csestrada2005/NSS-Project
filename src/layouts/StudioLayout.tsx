@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { ThemeProvider } from '@/contexts/ThemeContext';
 import NebuLoader, { NEBU_LOADER_FULL } from '../components/brand/NebuLoader';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
@@ -32,8 +33,10 @@ export function StudioLayout() {
   }
 
   return (
-    <div className="wyrd-root h-screen w-screen overflow-hidden">
-      <Outlet />
-    </div>
+    <ThemeProvider storageKey="wyrd-theme" defaultTheme="dark">
+      <div className="wyrd-root h-screen w-screen overflow-hidden">
+        <Outlet />
+      </div>
+    </ThemeProvider>
   );
 }

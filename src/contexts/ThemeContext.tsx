@@ -4,13 +4,12 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 // que lo leen cuelgan de `.nebu-crm` (ver index.css), así que Wyrd no cambia.
 export type Theme = "light" | "dark";
 
-const KEY = "nebu-theme";
-
-const read = (): Theme => {
+const read = (key: string, fallback: Theme): Theme => {
   try {
-    return localStorage.getItem(KEY) === "dark" ? "dark" : "light";
+    const v = localStorage.getItem(key);
+    return v === "dark" || v === "light" ? v : fallback;
   } catch {
-    return "light";
+    return fallback;
   }
 };
 
@@ -21,17 +20,18 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType>({ theme: "light", setTheme: () => {} });
 
-export const ThemeProvider = ({ children }: { children: ReactNode }) => {
-  const [theme, setTheme] = useState<Theme>(read);
+// CRM: clave `nebu-theme`, claro por defecto. Wyrd: `wyrd-theme`, oscuro por defecto (su aspecto de siempre).
+export const ThemeProvider = ({ children, storageKey = "nebu-theme", defaultTheme = "light" }: { children: ReactNode; storageKey?: string; defaultTheme?: Theme }) => {
+  const [theme, setTheme] = useState<Theme>(() => read(storageKey, defaultTheme));
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
-      localStorage.setItem(KEY, theme);
+      localStorage.setItem(storageKey, theme);
     } catch {
       /* sin almacenamiento (ventana privada): el tema vale sólo para esta sesión */
     }
-  }, [theme]);
+  }, [theme, storageKey]);
 
   return <ThemeContext.Provider value={{ theme, setTheme }}>{children}</ThemeContext.Provider>;
 };
