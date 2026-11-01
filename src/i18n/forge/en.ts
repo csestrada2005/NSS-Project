@@ -1132,6 +1132,7 @@ export const en = {
   'sheet.step.writing': 'Writing your sheet from what you gave me',
   'sheet.loading': 'Writing your prompt from what you gave me…',
   'sheet.counter.zero': 'Nothing proposed left to review',
+  'sheet.fontNote': 'Your brand manual asks for {from}; we use {to} because {paid} has no web license.',
   'sheet.counter.one': '1 proposed text to review',
   'sheet.counter.other': '{n} proposed texts to review',
   'sheet.approve': 'Approve and see styles',

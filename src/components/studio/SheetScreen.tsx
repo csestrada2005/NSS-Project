@@ -41,7 +41,7 @@ export function SheetLoading() {
 
 const clone = (s: ClientSheet): ClientSheet => JSON.parse(JSON.stringify(s));
 
-export function SheetScreen({ sheet, onDone }: { sheet: ClientSheet; onDone: (approved: ClientSheet) => void }) {
+export function SheetScreen({ sheet, fontNotes = [], onDone }: { sheet: ClientSheet; fontNotes?: { from: string; paid: string; to: string; weight: number | null }[]; onDone: (approved: ClientSheet) => void }) {
   const { t } = useForgeLang();
   const [draft, setDraft] = useState<ClientSheet>(() => clone(sheet));
   const [answers, setAnswers] = useState<string[]>(() => sheet.pending.map(() => ''));
@@ -106,6 +106,12 @@ export function SheetScreen({ sheet, onDone }: { sheet: ClientSheet; onDone: (ap
             <p className="text-sm font-medium text-foreground" data-testid="sheet-counter">
               {left === 0 ? t('sheet.counter.zero') : t(left === 1 ? 'sheet.counter.one' : 'sheet.counter.other', { n: left })}
             </p>
+            {/* A7: aviso informativo, fuera de la ficha y sin editar: el manual pide una letra de paga y se usa la libre parecida. */}
+            {fontNotes.map((f) => (
+              <p key={f.from} className="text-xs text-muted-foreground rounded-lg bg-muted/50 px-3 py-2" data-testid="sheet-font-note">
+                {t('sheet.fontNote', { from: f.from, to: f.weight ? `${f.to} ${f.weight}` : f.to, paid: f.paid })}
+              </p>
+            ))}
           </div>
           {SIMPLE.map(([k, title]) => block(k, title))}
           {draft.structure.length > 0 && (

@@ -19,6 +19,8 @@ const MEDIA = /\b(photos?|images?|fotos?|imagen(?:es)?)\b/i;
 const SOCIAL_PROOF = /\b(people|persons?|customers?|clients?|users?|testimonials?|reviews?|gente|personas?|clientes?|usuarios?|testimonios?|reseñas?)\b/i;
 // Lo que Wyrd no hace: los formularios se guardan en su propia base, sin plataformas de correo ni automatización de terceros.
 const NOT_BUILT = /\b(klaviyo|mailchimp|sendgrid|hubspot|zapier|activecampaign|brevo)\b/i;
+// A8: lo que la experiencia necesita (confirmación del formulario, texto de un botón o CTA, un título) no se pregunta como dato con salida «No tengo / no mostrar»: Wyrd pone un valor genérico bueno.
+const EXPERIENCE_NEEDS = /\b(confirmaci[oó]n|mensaje\s+de\s+(?:gracias|[eé]xito)|bot[oó]n|llamada\s+a\s+la\s+acci[oó]n|cta|t[ií]tulo|titular|confirmation|thank[- ]you\s+message|button|call[- ]to[- ]action|headline|title)\b/i;
 const outOfScope = (q) => OUT_OF_SCOPE.test(q) || NOT_BUILT.test(q) || (MEDIA.test(q) && !SOCIAL_PROOF.test(q));
 
 /** Lo que se le pide a la IA. `lang` es el idioma de la interfaz; las preguntas van en el idioma del pedido. */
@@ -30,7 +32,7 @@ export function questionsSystem() {
     'Never ask about fonts, colors, photos of the product or place, or visual style: those are decided elsewhere (photos of people using the product are social proof and may be asked). Before writing each question, look for its topic in MATERIAL (a form, its fields, a segmentation, a contact, a claim): if the MATERIAL or REQUEST already says it, DO NOT ask it, not even to confirm. Never ask what the material already states. ' +
     'Never ask about things Wyrd cannot build: email platforms (Klaviyo, Mailchimp...), automations or third-party integrations; Wyrd stores form submissions in its own database. ' +
     `There are two kinds of question. "choose" (the default) is a decision (stage, tone, call to action): EXACTLY ${OPTIONS_PER_QUESTION} short answers the owner could pick, the first one being your recommendation for THIS business. ` +
-    '"data" is a fact only the owner knows (price, dates, incentive, contact, proof): "kind":"data" and NO options; never invent candidate values for it. ' +
+    '"data" is a fact only the owner knows (price, dates, incentive, contact, proof): "kind":"data" and NO options; never invent candidate values for it. Never ask a "data" question about something the site NEEDS (the form confirmation message, the text of a button or call to action, a title): the owner could answer "none" and the site would break; use a "choose" question whose first option is a good generic value, or do not ask. ' +
     'Every question has a "why": one short sentence (max 14 words) telling the owner what that answer defines in the site. ' +
     'Mark with "key":true the ONE question that changes the site the most (for example pre-launch or live campaign); the rest omit it. ' +
     'Write in the language of the REQUEST. Most requests need 0 to 3 questions: ask fewer when the material is rich, and [] when nothing is missing. ' +
@@ -62,6 +64,7 @@ export function parseQuestions(text) {
     const data = item?.kind === 'data';
     const options = data ? [] : Array.isArray(item?.options) ? item.options.map((o) => str(o, MAX_OPTION_CHARS)) : [];
     if (!q || q.length < MIN_TEXT || outOfScope(q)) continue;
+    if (data && EXPERIENCE_NEEDS.test(q)) continue;
     if (!data) {
       if (options.length !== OPTIONS_PER_QUESTION || options.some((o) => !o)) continue;
       if (new Set(options.map((o) => o.toLowerCase())).size !== OPTIONS_PER_QUESTION) continue;

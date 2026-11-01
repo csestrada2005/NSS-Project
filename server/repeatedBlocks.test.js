@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { detectRepeatedBlocks, blocksTs, blocksMarkdown, parseBlocks, blockViolations, imageForItem } from '../src/utils/repeatedBlocks.js';
+import { detectRepeatedBlocks, blocksTs, blocksMarkdown, parseBlocks, blockViolations, imageForItem, tidyLabelValue } from '../src/utils/repeatedBlocks.js';
 import { lintFiles, lintCounts, lintRepairMessage } from '../src/utils/directionLint.js';
 
 // 6E · E-C: el texto REAL del folleto y de Servicios de Priority (pdftotext, UTF-8).
@@ -60,7 +60,12 @@ test('E-C: el generador escribe src/data/areas.ts idéntico, con la imagen que c
   const json = content.slice(content.indexOf('export const areas: AreasItem[] = ') + 'export const areas: AreasItem[] = '.length, content.lastIndexOf(';'));
   const back = JSON.parse(json);
   assert.deepEqual(back.map((i) => i.titulo), AREAS);
-  assert.deepEqual(back.map(({ id, image, ...rest }) => rest), b.items);
+  // A6: solo los campos que salen de «Etiqueta: texto» cambian (mayúscula inicial y punto final de etiqueta corta); título, frase y detalle quedan tal cual.
+  const labelKeys = b.fields.filter((f) => f.kind === 'label').map((f) => f.key);
+  assert.deepEqual(back.map(({ id, image, ...rest }) => rest), b.items.map((it) => Object.fromEntries(Object.entries(it).map(([k, v]) => [k, labelKeys.includes(k) ? tidyLabelValue(v) : v]))));
+  assert.equal(back[0].herramienta, 'Seguro de gastos médicos mayores');
+  assert.match(back[0].que_cambia_para_ti, /^Cuando necesitas atención médica/);
+  assert.match(content, /Textos del cliente; solo se ajusta la mayúscula inicial y el punto final al separar etiquetas./);
   assert.equal(back[0].image, 'https://x/salud.webp');
   assert.equal(back[1].image, 'https://x/ahorro.webp');
   assert.equal(back[2].image, null); // ningún archivo se llama «auto»

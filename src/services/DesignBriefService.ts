@@ -5,7 +5,7 @@ import { callWithRetry, CircuitBreaker, healthProbes, takeChaosHeader } from './
 import { DIRECTIONS, CURRENT_VERSION } from './design/directions.js';
 import { currentDirection, directionFontHrefs, buildThemeFile, cleanIndexCss, applyFontOverride, THEME_FILE } from '../utils/directionTheme.js';
 import {
-  normalizeBrandSheet, applyBrandColors, resolveBrandFonts, fontOverrideLine, brandSheetMarkdown,
+  normalizeBrandSheet, applyBrandColors, resolveBrandFonts, fontOverrideLine, brandSheetMarkdown, fontSubstitutions, type FontSubstitution,
   type BrandSheet, type FontOverride,
 } from '../utils/brandSheet.js';
 import { resolveBaseBackground, ownerRequestedTone } from '../utils/baseBackground.js';
@@ -1161,7 +1161,7 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
    * el código revisa lo que escribió (enforceSheet). Falla en silencio (null): la generación sigue con la descripción. Todavía NO la llama
    * el flujo: la pantalla «Tu Prompt» y la aprobación son P3.
    */
-  static async refineSheet(prompt: string, hints?: DesignHints): Promise<{ sheet: ClientSheet; markdown: string; report: SheetReport } | null> {
+  static async refineSheet(prompt: string, hints?: DesignHints): Promise<{ sheet: ClientSheet; markdown: string; report: SheetReport; fontNotes: FontSubstitution[] } | null> {
     const input = { prompt, projectName: hints?.projectName, answers: hints?.ownerAnswers, material: hints?.materialNote?.trim().slice(0, MATERIAL_CHARS) };
     try {
       const call = await callWithRetry({
@@ -1190,7 +1190,9 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       if (hints?.lightLogoQuestion && !sheet.pending.some((p) => p.t === hints.lightLogoQuestion)) sheet.pending.push({ t: hints.lightLogoQuestion });
       console.log(`[Ficha] tokens entrada ${usage?.input_tokens ?? '?'} · salida ${usage?.output_tokens ?? '?'} · propuestas ${report.proposed} · quitadas ${report.removed.length} · pasadas a propuesta ${report.demoted.length} · restituidas ${report.restored} · pendientes añadidos ${report.pendingAdded}`);
       for (const r of report.removed) console.log(`[Ficha] regla ${r.rule}: se quita «${r.line.slice(0, 80)}» (${r.why})`);
-      return { sheet, markdown: sheetMarkdown(sheet), report };
+      // A7: lo que el manual pide en letras de paga y Wyrd sustituye: se le dice al dueño en «Tu Prompt» (no es parte de la ficha).
+      return { sheet, markdown: sheetMarkdown(sheet), report, fontNotes: fontSubstitutions(`${prompt}
+${input.material ?? ''}`) };
     } catch (e) {
       console.warn('[Ficha] no se pudo armar: se sigue con la descripción', e);
       return null;

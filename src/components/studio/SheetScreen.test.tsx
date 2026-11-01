@@ -21,6 +21,15 @@ const sheet = (): ClientSheet => ({
 });
 
 describe('Tu Prompt (pantalla de la ficha)', () => {
+  it('A7: dice qué letra libre sustituye a la de paga que pide el manual; sin sustitución no hay aviso', () => {
+    setForgeLang('es');
+    const { unmount } = render(<SheetScreen sheet={sheet()} fontNotes={[{ from: 'Gotham Black', paid: 'Gotham', to: 'Montserrat', weight: 900 }]} onDone={() => {}} />);
+    expect(screen.getByTestId('sheet-font-note').textContent).toBe('Tu manual pide Gotham Black; usamos Montserrat 900 porque Gotham no tiene licencia web.');
+    unmount();
+    render(<SheetScreen sheet={sheet()} onDone={() => {}} />);
+    expect(screen.queryByTestId('sheet-font-note')).toBeNull();
+  });
+
   it('muestra el origen de cada línea y cuántos textos propuestos quedan por revisar', () => {
     setForgeLang('es');
     render(<SheetScreen sheet={sheet()} onDone={() => {}} />);

@@ -232,12 +232,28 @@ export function imageForItem(titulo, uploads) {
   return best?.url ?? null;
 }
 
+/**
+ * A6: al separar «Etiqueta: texto», el texto empieza oración. Solo dos ajustes: mayúscula inicial (si la primera letra es minúscula) y quitar el
+ * punto final de una etiqueta corta (menos de 8 palabras y sin otro punto adentro: «Seguro de vida.»). Una oración completa conserva su punto.
+ * Nada más: ni comillas, ni acentos, ni nombres propios.
+ */
+export function tidyLabelValue(v) {
+  let s = String(v ?? '').trim();
+  if (!s) return s;
+  s = s.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+  const body = s.slice(0, -1);
+  if (s.endsWith('.') && !s.endsWith('..') && !body.includes('.') && body.trim().split(/\s+/).length < 8) s = body.trimEnd();
+  return s;
+}
+
 /** El archivo `src/data/<bloque>.ts`: los valores tal cual (JSON), más la imagen que le corresponde a cada elemento. */
 export function blocksTs(block, uploads = []) {
   const Name = pascal(block.slug);
-  const items = block.items.map((it, i) => ({ id: `${block.slug}-${i + 1}`, ...it, image: imageForItem(it.titulo, uploads) }));
+  const labelled = new Set(block.fields.filter((f) => f.kind === 'label').map((f) => f.key));
+  const tidy = (it) => Object.fromEntries(Object.entries(it).map(([k, v]) => [k, labelled.has(k) ? tidyLabelValue(v) : v]));
+  const items = block.items.map((it, i) => ({ id: `${block.slug}-${i + 1}`, ...tidy(it), image: imageForItem(it.titulo, uploads) }));
   const lines = [
-    `// Escrito por Wyrd desde la ficha aprobada (origen: ${block.source}). Los textos son los del cliente, tal cual: no se reescriben.`,
+    `// Escrito por Wyrd desde la ficha aprobada (origen: ${block.source}). Textos del cliente; solo se ajusta la mayúscula inicial y el punto final al separar etiquetas.`,
     `export interface ${Name}Item {`,
     '  id: string;',
     ...block.fields.map((f) => `  ${f.key}: string;`),

@@ -1,0 +1,92 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { enforceSheet, sheetSystem } from '../src/utils/sheetRefiner.js';
+import { fontSubstitutions, resolveBrandFonts } from '../src/utils/brandSheet.js';
+import { tidyLabelValue } from '../src/utils/repeatedBlocks.js';
+import { parseQuestions } from '../src/utils/briefQuestions.js';
+
+// Bloque 3a (qa/WYRD_REFINADOR_Y_GENERADOR.md · A1–A3, A6–A9). Los casos son los de la ronda 3 de Priority.
+const L = (t, o = 'cliente') => ({ t, o });
+const base = (extra = {}) => ({ what: [], facts: [], rules: [], exact: [], structure: [], invented: [], never: [], pending: [], ...extra });
+const run = (sheet, material = 'Brief de Priority. Botón de envío. Aseguradoras. Diseño.') => enforceSheet(sheet, { prompt: 'Sitio de Priority', answers: [], material });
+const texts = (arr) => arr.map((l) => l.t);
+
+test('A7: letras y colores no se quedan en Hechos (caso Priority), y lo demás sí', () => {
+  const { sheet, report } = run(base({ facts: [
+    L('Tipografía titulares: Gotham Black', 'archivo:m.pdf'),
+    L('Tipografía cuerpo: Avenir Next', 'archivo:m.pdf'),
+    L('Color principal: Azul marino Pantone 289C', 'archivo:m.pdf'),
+    L('Color secundario: Cian #00B5E2', 'archivo:m.pdf'),
+    L('Colores disponibles del producto: rojo y azul', 'cliente'),
+  ] }), 'Tipografía titulares: Gotham Black Tipografía cuerpo: Avenir Next Color principal: Azul marino Pantone 289C Color secundario: Cian #00B5E2 Colores disponibles del producto: rojo y azul');
+  assert.deepEqual(texts(sheet.facts), ['Colores disponibles del producto: rojo y azul']);
+  assert.equal(report.removed.filter((r) => r.rule === 'A7').length, 4);
+});
+
+test('A1: «a definir» sale de cualquier sección y queda la pregunta', () => {
+  const { sheet } = run(base({ structure: [{ section: 'Contacto', lines: [L('Botón de envío: texto a definir en diseño, tono cálido', 'propuesta'), L('Botón de envío: «Iniciar la conversación»', 'propuesta')] }] }));
+  assert.deepEqual(texts(sheet.structure[0].lines), ['Botón de envío: «Iniciar la conversación»']);
+  assert.ok(sheet.pending.some((p) => /Quedó sin definir: «Botón de envío: texto a definir/.test(p.t)));
+});
+
+test('A2: una pregunta de Falta saber no pide archivos; si solo pedía eso, desaparece', () => {
+  const { sheet, report } = run(base({ pending: [
+    { t: '¿Cuáles son las aseguradoras con las que trabajas? Por favor proporciona sus logotipos en archivo.' },
+    { t: 'Sube tu logo en PNG.' },
+    { t: '¿Cuál es tu dirección?' },
+  ] }));
+  assert.deepEqual(sheet.pending.map((p) => p.t), ['¿Cuáles son las aseguradoras con las que trabajas?', '¿Cuál es tu dirección?']);
+  assert.equal(report.removed.filter((r) => r.rule === 'A2').length, 2);
+});
+
+test('A2: las preguntas propias de Wyrd (link ilegible) conservan su «súbelo como archivo»', () => {
+  const { sheet } = run(base(), 'mira https://claude.ai/chat/abc123');
+  assert.ok(sheet.pending.some((p) => /súbelo como archivo/.test(p.t)));
+});
+
+test('A3: ninguna línea de Estructura describe un hueco o un «próximamente»', () => {
+  const { sheet } = run(base({ structure: [{ section: 'Aseguradoras', lines: [
+    L('Espacio reservado para logotipos (pendiente de provisión por el cliente)', 'propuesta'),
+    L('Próximamente: más aseguradoras', 'propuesta'),
+    L('Logos de aseguradoras: solo si hay archivos; si no, la franja muestra únicamente los dos textos legales', 'propuesta'),
+  ] }] }));
+  assert.deepEqual(texts(sheet.structure[0].lines), ['Logos de aseguradoras: solo si hay archivos; si no, la franja muestra únicamente los dos textos legales']);
+});
+
+test('A9: una línea «archivo» de Estructura que el archivo no dice pasa a «propuesta»', () => {
+  const { sheet } = run(base({ structure: [{ section: 'Inicio', lines: [L('Presentar una sola página con menú lateral deslizable plegable', 'archivo:brief.pdf')] }] }), 'Brief. Una sola página.');
+  assert.equal(sheet.structure[0].lines[0].o, 'propuesta');
+});
+
+test('el prompt del refinador trae A1–A4, A7–A9', () => {
+  const p = sheetSystem();
+  for (const needle of ['to be defined', 'TYPE', 'NOTHING on the site', 'Place every image', 'Not used', 'none / do not show', 'must be true', 'Pantone']) assert.ok(p.includes(needle), needle);
+});
+
+test('A6: mayúscula inicial y punto final solo en etiquetas cortas', () => {
+  assert.equal(tidyLabelValue('seguro de gastos médicos mayores.'), 'Seguro de gastos médicos mayores');
+  assert.equal(tidyLabelValue('Seguro de vida.'), 'Seguro de vida');
+  assert.equal(tidyLabelValue('Sabes qué cuidas y qué queda fuera, y cuál es el siguiente paso aquí.'), 'Sabes qué cuidas y qué queda fuera, y cuál es el siguiente paso aquí.');
+  assert.equal(tidyLabelValue('cuando necesitas atención médica, no tienes que descifrar solo tu seguro. Tienes claridad.'), 'Cuando necesitas atención médica, no tienes que descifrar solo tu seguro. Tienes claridad.');
+  assert.equal(tidyLabelValue('S.A. de C.V.'), 'S.A. de C.V.'); // otro punto adentro: se conserva
+  assert.equal(tidyLabelValue('¿Qué cuidas?'), '¿Qué cuidas?'); // nada más: ni signos ni comillas
+  assert.equal(tidyLabelValue('«hola»'), '«hola»');
+});
+
+test('A7: fuentes comerciales → libres, y lo que se avisa al dueño es lo que se aplica', () => {
+  const subs = fontSubstitutions('Titulares: Gotham Black. Cuerpo: Avenir Next. Alterna: Proxima Nova Bold, Helvetica Neue, Montserrat.');
+  assert.deepEqual(subs.map((s) => [s.from, s.to, s.weight]), [
+    ['Gotham Black', 'Montserrat', 900], ['Avenir Next', 'Nunito Sans', null], ['Proxima Nova Bold', 'Montserrat', 700], ['Helvetica Neue', 'Archivo', null],
+  ]);
+  const real = resolveBrandFonts([{ name: 'Gotham Black', role: 'heading', weight: null }, { name: 'Avenir Next', role: 'body', weight: null }]);
+  assert.deepEqual(real.override.heading, { family: 'Montserrat', weight: 900 });
+  assert.equal(real.override.body.family, 'Nunito Sans');
+});
+
+test('A8: una pregunta de dato sobre algo que la experiencia necesita no llega a la pantalla', () => {
+  const raw = JSON.stringify({ questions: [
+    { q: '¿Qué mensaje de confirmación quieres tras enviar el formulario?', kind: 'data' },
+    { q: '¿Cuál es el precio de la consulta inicial?', kind: 'data' },
+  ] });
+  assert.deepEqual(parseQuestions(raw).map((q) => q.q), ['¿Cuál es el precio de la consulta inicial?']);
+});

@@ -722,3 +722,9 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 ## Bloque 2 corregido (HECHO, falta check)
 - B3: presentacion (lado, numeracion, delays) se deriva; lo que describe algo real (posicion, opciones, precios, fechas) no se inventa: la pieza se omite. lineX va por Bloque 3 (campos extra en la ficha).
 - B6: UNA bandera `sheetAllowsStock(DESIGN.md)` (clientSheet.js). Ficha prohibe stock = sin pool en DESIGN.md + toda URL de stock es error; si no, solo vale el pool. priority_3: DESIGN.md traia pool Unsplash CONTRA su propia ficha; ahora el hero sale error.
+
+## Bloque 3a (HECHO, falta check)
+- Refinador: prompt + `enforceSheet` con A1 (por definir), A2 (preguntas sin pedir archivos; las propias de Wyrd conservan "súbelo"), A3 (sin huecos/proximamente en Estructura), A7 (letras/colores fuera de Hechos), A9 (origen "archivo" falso -> propuesta). A8: sin pregunta "dato" sobre lo que la experiencia necesita.
+- A6 en `blocksTs`: solo campos "Etiqueta: texto" (mayuscula inicial + punto de etiqueta corta); comentario de areas.ts cambiado.
+- A7: `FONT_EQUIVALENTS` + Proxima/Helvetica(Archivo)/Futura; linea informativa en Tu Prompt (`fontSubstitutions`). Inter/Figtree no estan en BRAND_FONTS: pendiente decidir si se agregan.
+- 3b (campos extra en la ficha: interes) pendiente; lineX fuera hasta que el lector dé puntos.

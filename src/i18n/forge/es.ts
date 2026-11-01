@@ -1127,6 +1127,7 @@ export const es: Record<ForgeKey, string> = {
   'sheet.pending.lightLogo': '¿Tienes tu logo para fondo claro?',
   'sheet.step.writing': 'Escribiendo tu ficha con lo que me diste',
   'sheet.counter.zero': 'Nada propuesto por revisar',
+  'sheet.fontNote': 'Tu manual pide {from}; usamos {to} porque {paid} no tiene licencia web.',
   'sheet.counter.one': '1 texto propuesto por revisar',
   'sheet.counter.other': '{n} textos propuestos por revisar',
   'sheet.approve': 'Aprobar y ver estilos',

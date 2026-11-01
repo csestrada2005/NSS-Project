@@ -147,6 +147,10 @@ export const FONT_EQUIVALENTS = Object.freeze({
   'gotham': 'Montserrat',
   'avenir next': 'Nunito Sans',
   'avenir': 'Nunito Sans',
+  'proxima nova': 'Montserrat',
+  'helvetica neue': 'Archivo',
+  'helvetica': 'Archivo',
+  'futura': 'Outfit',
 });
 
 const WEIGHT_WORDS = [
@@ -178,6 +182,29 @@ export function resolveBrandFonts(fonts) {
     if (!free) substitutions.push({ from: f.name, to: family });
   }
   return { override: override.heading || override.body ? override : null, substitutions, unknown };
+}
+
+const titleCase = (s) => String(s).toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
+
+/**
+ * A7: las letras de paga que el material nombra y la gratis que Wyrd usa en su lugar, para decírselo al dueño en «Tu Prompt».
+ * Es la misma tabla (FONT_EQUIVALENTS) y los mismos pesos que resolveBrandFonts: lo que se ve ahí es lo que se aplica.
+ * @returns {{ from: string, paid: string, to: string, weight: number | null }[]}
+ */
+export function fontSubstitutions(text) {
+  const names = Object.keys(FONT_EQUIVALENTS).sort((a, b) => b.length - a.length).map((n) => n.replace(/ /g, '\\s+'));
+  const re = new RegExp(`(?<!\\p{L})(${names.join('|')})(?:\\s+(black|heavy|ultra|extra\\s?bold|semi\\s?bold|demi|bold|medium|light|regular))?(?!\\p{L})`, 'giu');
+  const out = [];
+  for (const m of String(text ?? '').matchAll(re)) {
+    const paid = fold(m[1]).replace(/\s+/g, ' ');
+    const to = FONT_EQUIVALENTS[paid];
+    if (!to) continue;
+    const from = titleCase(m[2] ? `${m[1]} ${m[2]}` : m[1]).replace(/\s+/g, ' ');
+    if (out.some((x) => x.from === from)) continue;
+    const wanted = m[2] ? WEIGHT_WORDS.find(([w]) => w.test(fold(m[2])))?.[1] : null;
+    out.push({ from, paid: titleCase(paid), to, weight: wanted ? nearest(BRAND_FONTS[to], wanted) : null });
+  }
+  return out;
 }
 
 const part = (o) => (o ? `${o.family} ${o.weight}` : '-');

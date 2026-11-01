@@ -202,7 +202,7 @@ export function StudioEngine() {
   // 6D-2: preguntas antes de proponer los estilos (las respuestas cambian qué estilos se recomiendan).
   const [questionStage, setQuestionStage] = useState<{ questions: BriefQuestion[]; resolve: (answers: string[]) => void } | null>(null);
   // 6D-P/P3: la ficha del proyecto: `sheet: null` = armándola (espera); con ficha, la pantalla «Tu Prompt» hasta que se apruebe.
-  const [sheetStage, setSheetStage] = useState<{ sheet: ClientSheet | null; resolve?: (approved: ClientSheet) => void } | null>(null);
+  const [sheetStage, setSheetStage] = useState<{ sheet: ClientSheet | null; fontNotes?: { from: string; paid: string; to: string; weight: number | null }[]; resolve?: (approved: ClientSheet) => void } | null>(null);
   const [takenElsewhere, setTakenElsewhere] = useState(false);
   // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
   // pending_generation (sobreviven a cerrar la pestaña). La generación espera a
@@ -1688,7 +1688,7 @@ export function StudioEngine() {
         try {
           const refined = await DesignBriefService.refineSheet(prompt, { ...proposeHints, projectName: currentProjectName || undefined });
           if (refined) {
-            const approved = await new Promise<ClientSheet>((resolve) => setSheetStage({ sheet: refined.sheet, resolve }));
+            const approved = await new Promise<ClientSheet>((resolve) => setSheetStage({ sheet: refined.sheet, fontNotes: refined.fontNotes, resolve }));
             proposeHints = { ...proposeHints, sheet: approved };
             console.log(`[Ficha] aprobada · pendientes sin llenar: ${approved.pending.length}`);
           } else {
@@ -2933,7 +2933,7 @@ export function StudioEngine() {
               {questionStage && <QuestionsScreen questions={questionStage.questions} onDone={questionStage.resolve} />}
 
               {sheetStage && (sheetStage.sheet && sheetStage.resolve
-                ? <SheetScreen sheet={sheetStage.sheet} onDone={sheetStage.resolve} />
+                ? <SheetScreen sheet={sheetStage.sheet} fontNotes={sheetStage.fontNotes} onDone={sheetStage.resolve} />
                 : <SheetLoading />)}
 
 

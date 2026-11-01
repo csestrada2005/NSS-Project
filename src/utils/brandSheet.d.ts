@@ -23,6 +23,9 @@ export function applyBrandColors(
   palette: { var: string; hsl: string }[],
   sheet: Pick<BrandSheet, 'colors'> | null | undefined,
 ): { palette: { var: string; hsl: string }[]; applied: { primary: string | null; accent: string | null } };
+export interface FontSubstitution { from: string; paid: string; to: string; weight: number | null }
+/** A7: las letras de paga que el texto nombra y la libre que Wyrd usa en su lugar. */
+export function fontSubstitutions(text: string | undefined | null): FontSubstitution[];
 export function resolveBrandFonts(fonts: BrandSheet['fonts'] | undefined): {
   override: FontOverride | null;
   substitutions: { from: string; to: string }[];

@@ -27,7 +27,13 @@ export function sheetSystem() {
     '- never: prohibitions from the material plus the fixed ones: no invented testimonials, figures, prices or dates.\n' +
     '- pending: what is missing and nobody said, as short questions to the owner ("What is your office address?"). A missing thing is a gap, not a datum: never fill it with an invented one.\n' +
     'A "propuesta" line carries NO numbers, emails, phones, URLs, prices or dates, and only proper names that already appear in the input. ' +
-    'Do NOT put in the sheet: contacts of third parties (the agency that made the material, a supplier), internal notes meant for the team (project phases, tools, vendors), or colors and fonts (those are decided elsewhere). ' +
+    'Do NOT put in the sheet: contacts of third parties (the agency that made the material, a supplier), internal notes meant for the team (project phases, tools, vendors), or colors and fonts: never write a typeface, a color, a Pantone or a HEX value in any section (those are decided elsewhere). ' +
+    'A value is never "to be defined": a button text, a title or a message is written as the concrete text and tagged "propuesta"; if you cannot propose it with grounds, ask it in "pending". Never write "a definir", "por definir", "TBD" or "según diseño". ' +
+    '"pending" questions ask only for what the owner can TYPE: never ask them to upload, attach or send files, logos or photos (files are uploaded later in Files). If a section depends on files that are not there, write the rule instead ("insurer logos: only if files exist; otherwise the strip shows only the two legal texts"). ' +
+    'A missing datum shows NOTHING on the site: no section line describes a placeholder, an empty box, reserved space, "coming soon" or a "pending" note. ' +
+    'Place every image the owner uploaded: under the section that uses it, with its role ("hero: iam-direccion.webp, right side"). A visual slot with no client file says what takes its place (type, shapes, line art), never stock photography when the owner forbids it. Files you do not place go in a rule "Not used: <file> because …". ' +
+    'Never offer "none / do not show" for something the experience needs (the form confirmation, a call to action, a title): propose a good generic value instead. ' +
+    'The origin tag must be true: "cliente" or "archivo:<name>" only for what is written there; what you deduce or suggest (for example "more than one area" or "no navigation menu" when nobody said it) is "propuesta". ' +
     'Never write HTML or URLs of the owner\'s images in the sheet: name each image by its file name and its role ("illustration salud.webp on the Salud card", "logo priority-logo.webp in the hero"). ' +
     'A rule is "archivo:<name>" ONLY if the material says it; a rule you propose yourself is "propuesta". ' +
     'You cannot open links to claude.ai or pages that need a login: put them in "pending" ("I could not read this link, upload it as a file").'
@@ -213,6 +219,18 @@ export function cleanAssetMarkup(t) {
 
 const SECTIONS = ['what', 'facts', 'rules', 'exact', 'invented', 'never'];
 
+// qa/WYRD_REFINADOR_Y_GENERADOR.md · A1–A3, A7. Una red para los casos conocidos, como el resto de las reglas.
+const TO_DEFINE = /(?<!\p{L})(?:a|por)\s+definir|(?<!\p{L})(?:a|por)\s+determinar|(?<!\p{L})tbd(?!\p{L})|(?<!\p{L})seg[uú]n\s+dise[ñn]o|to\s+be\s+(?:defined|determined)/iu;
+const PLACEHOLDER_LINE = /(?:espacio|hueco|recuadro|marcador)\s+(?:reservado|vac[ií]o)|pr[oó]ximamente|pendiente\s+de\s+provisi[oó]n|(?:cuando|en\s+cuanto)\s+el\s+cliente|coming\s+soon|reserved\s+space|placeholder/iu;
+const FONT_LINE = /^\s*(?:tipograf[ií]as?|fuentes?\s+(?:de\s+)?(?:titulares?|cuerpo|texto|encabezados?)|typefaces?|fonts?)(?!\p{L})/iu;
+const COLOR_LINE = /(?<!\p{L})(?:pantone|cmyk|rgb)(?!\p{L})|#[0-9a-f]{6}(?![0-9a-f])|^\s*colou?r(?:es)?\s+(?:corporativ\w*|de\s+(?:la\s+)?marca|principal(?:es)?|secundari\w*|brand|primary|secondary)/iu;
+const ASK_DELIVERY = /(?<!\p{L})(?:sube|subir|sube\w*|adjunta\w*|proporciona\w*|env[ií]a\w*|mand[ae]\w*|comparte\w*|carga|upload|attach|send|provide)(?!\p{L})/iu;
+const FILE_WORD = /(?<!\p{L})(?:archivos?|logos?|logotipos?|fotos?|fotograf[ií]as?|im[aá]genes?|files?|images?|photos?)(?!\p{L})/iu;
+/** A2: de una pregunta de «Falta saber» se quita lo que pide entregar archivos (el campo es texto libre). Devuelve el texto que queda ('' si no queda nada). */
+function withoutFileRequests(t) {
+  return String(t).split(/(?<=[.?!])\s+/).filter((sentence) => !(ASK_DELIVERY.test(sentence) && FILE_WORD.test(sentence))).join(' ').trim();
+}
+
 /**
  * Las 7 reglas. `input` = { prompt, answers, material }. Devuelve la ficha corregida y qué se hizo:
  * { sheet, report: { removed: [{rule, line, why}], restored: n, pendingAdded: n, proposed: n } }.
@@ -275,6 +293,27 @@ export function enforceSheet(sheet, input) {
 
   // 5. Notas internas fuera.
   sweep((l) => (INTERNAL.test(l.t) ? { rule: 5, why: 'nota interna' } : null));
+
+  // A7. Letras y colores no van en la ficha (los lee la ficha de marca del material): una línea de Hechos que los trae sale.
+  sweep((l, key) => (key === 'facts' && (FONT_LINE.test(l.t) || COLOR_LINE.test(l.t)) ? { rule: 'A7', why: 'letras y colores se deciden en la ficha de marca' } : null));
+
+  // A1. Nunca un valor por definir: sale y queda la pregunta.
+  sweep((l) => {
+    if (!TO_DEFINE.test(l.t)) return null;
+    addPending.push(`Quedó sin definir: «${l.t.slice(0, 120)}». ¿Qué va ahí?`);
+    return { rule: 'A1', why: 'valor por definir' };
+  });
+
+  // A3. Sin respuesta no se muestra nada: ni un hueco, ni un «próximamente», en ninguna sección.
+  sweep((l, key) => (key === 'structure' && PLACEHOLDER_LINE.test(l.t) ? { rule: 'A3', why: 'describe un hueco o un aviso en el sitio' } : null));
+
+  // A2. Las preguntas de Falta saber piden solo texto: se quita lo que pide archivos, logos o fotos (el campo no los recibe).
+  s.pending = s.pending.flatMap((p) => {
+    const kept = withoutFileRequests(p.t);
+    if (kept === p.t) return [p];
+    removed.push({ rule: 'A2', line: p.t, why: kept ? 'pedía entregar archivos; se dejó la pregunta' : 'solo pedía entregar archivos' });
+    return kept ? [{ ...p, t: kept }] : [];
+  });
 
   // 6. Una instrucción del material no es contenido: sale y queda la pregunta.
   sweep((l) => {
@@ -341,6 +380,13 @@ export function enforceSheet(sheet, input) {
     const why = proposedData(l.t, src);
     return why ? { rule: 3, why: `propuesta con ${why}` } : null;
   });
+
+  // A9: la misma verdad en las demás secciones de texto libre (las que sobrevivieron; Hechos y Textos exactos tienen sus reglas 2 y 1).
+  for (const l of [...s.what, ...s.never, ...s.structure.flatMap((x) => x.lines)]) {
+    if (!l.o.startsWith('archivo:') || coverage(l.t, materialWords) >= 0.6) continue;
+    l.o = coverage(l.t, ownerWords) >= 0.6 ? CLIENT : PROPOSED;
+    relabeled++;
+  }
 
   // 1. Lo textual es textual: cada texto exacto debe estar en la entrada; si la IA cambió una palabra se restituye el original.
   s.exact = s.exact.flatMap((l) => {
