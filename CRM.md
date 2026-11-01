@@ -1,0 +1,125 @@
+# CRM.md — Nebu Studio (el sistema de Admin)
+
+Fuente de verdad de la IDEA del CRM, dictada por Samuel (2026-11-02). La cola de trabajo sigue en `QUEUE.md`; aquí está el mapa completo y qué parte ya existe.
+Wyrd Forge y el CRM siguen separados.
+
+## Cómo leer este archivo
+| Marca | Significa |
+|---|---|
+| ✅ | Ya existe y funciona (en `main`) |
+| 🟡 | Existe a medias o con otra forma; se dice qué falta |
+| ⬜ | No existe todavía |
+| 💤 | Existe, pero NO está en esta lista: se queda como «(will be soon)» (visible pero apagado/etiquetado) y no se toca |
+
+> Estado según rutas y archivos del repo al 2026-11-02; las marcas 🟡 se confirman leyendo el código al abrir cada bloque.
+
+## La idea en una frase
+**Conectar vendedores con desarrolladores y admin. Todo conectado, simple, con instrucciones claras, toda la información centralizada.**
+Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equipo habla dentro del software.
+
+---
+
+## 0. Cimientos (ya hechos)
+- ✅ Entrada con correo `@nebustudio.com` OBLIGATORIO para roles de equipo (bloque 1).
+- ✅ Roles: admin, dev, vendedor, marketing, diseñadora, finanzas, socio, cliente; el cliente sólo lee lo suyo; pagos del vendedor sólo los suyos (migración `20240115000000`, aplicada por Samuel).
+- ✅ Invitar cliente: endpoint `POST /api/admin/clients/invite` · ⬜ botón en la UI.
+- ✅ Pantallas de login / rol / pendiente con scroll, español por defecto, búho de carga.
+- ✅ Tema claro/oscuro (compartido con Wyrd), calcado de la landing.
+- ⬜ Encuesta al primer ingreso (nombre, edad, CV…).
+- ⬜ Cuestionario de personalidad (vendedores y desarrolladores).
+
+## 1. Transversal (afecta a todos los paneles)
+| Idea | Estado | Nota |
+|---|---|---|
+| **Grupos** con chat interno (red social del equipo); un proyecto cerrado se avisa solo a finanzas, admin y los que correspondan | ⬜ | Es el eje de todo; ver bloque «Grupos» |
+| **Grupos por afinidad:** el cuestionario de personalidad empareja vendedor↔desarrollador y crea el grupo | ⬜ | Depende de la encuesta y del cuestionario |
+| **Oficina virtual:** quién trabaja, en qué, horas medidas | ⬜ | |
+| **Transcripts de videollamadas:** cada panel puede subirlos (cliente, entre devs…) | ⬜ | |
+| **Lista de pendientes de todos** (se ve en Admin): admin manda tareas, los demás anotan las suyas | ⬜ | `NotificationsPage` existe, pero no es tareas |
+| **Calificación:** admin califica a los roles | ⬜ | |
+| **Instrucciones MUY claras por rol** (las escribe el admin) | ⬜ | |
+| **Aprobaciones del admin** (muchas) | 🟡 | Hoy: aprobar rol de usuario (`UserApprovalPanel`). Falta: aprobar cierres, tareas, etc. |
+| **Agente analista** (dónde bajar costos, mejorar, errores, que no se escape nada) | ⬜ | Importante |
+| **Alertas inteligentes** (seguimiento, cobrar mensualidad, cuello de botella…) | ⬜ | Hay notificaciones básicas |
+| **Admin ve proyectos por desarrollador y por vendedor, en «carpetas»** | ⬜ | |
+
+## 2. Panel Ventas (rol vendedor)
+| Idea | Estado | Nota |
+|---|---|---|
+| Dashboard por vendedor | 🟡 | `DashboardPage` sirve admin/dev/cliente; confirmar si el vendedor tiene el suyo |
+| Alertas inteligentes | ⬜ | |
+| Gráficas (cuánto cerraste, cuánto ganaste) | ⬜ | Las de `/metrics` son de otra cosa (💤) y el vendedor no entra ahí |
+| **Leads compartidos:** directorio con toda la info; click = el lead pasa a ser tuyo y sale de la lista | ⬜ | Hoy `/contacts` abierto a todo el equipo, sin «tomar» |
+| **Deals** (CRM básico): estatus, mensualidad, precio, deadlines | 🟡 | `DealsPage`: pipeline de 6 etapas; falta confirmar mensualidad/deadlines |
+| **Pagos:** cobrar fijos y mensualidades | 🟡 | `/finance` existe (registro); cobro real con Stripe ⬜ |
+| **Panel «videojuego» por vendedor:** instrucciones, ventas, cuánto se le paga, estatus, metas | ⬜ | |
+
+## 3. Panel Marketing + Diseñadora
+| Idea | Estado |
+|---|---|
+| Los 2 de marketing suben carrusel propuesto, plan, ideas, lo ya subido, métricas | ⬜ |
+| Diseñadora ve todo y sube ideas; marketing las ve | ⬜ |
+
+(Hoy estos roles sólo entran a inicio, notificaciones y ajustes.)
+
+## 4. Panel Admin
+| Idea | Estado |
+|---|---|
+| Análisis de todo (proyectos, finanzas, alertas de todos y de todo) | ⬜ (🟡 `AdminDashboard` básico) |
+| Proyectos de los socios (Sebas, Sam, Josep) + análisis generales | ⬜ |
+| Tareas: por socio, pagos pendientes, etc. | ⬜ |
+| Admin general desarrollador: ve TODOS los proyectos | 🟡 `/projects` ya lo da al admin |
+
+## 5. Panel Desarrolladores
+| Idea | Estado |
+|---|---|
+| Cómo usar Wyrd: reglas, todo explícito | ⬜ |
+| Qué tiene que hacer cada desarrollador | ⬜ |
+| Datos y archivos por proyecto | 🟡 `ProjectHubPage` (`/projects/:id/hub`) |
+| Conexión desarrollador↔vendedor (con Josep y Samuel como admin); **sólo el desarrollador modifica el proyecto de Wyrd**; updates entre ellos y hacia el cliente | ⬜ |
+
+## 6. Panel Finanzas
+| Idea | Estado |
+|---|---|
+| Todo el Sheets bien aplicado + dashboard (gastos, costos, ganancia) | ⬜ |
+
+(Hoy finanzas sólo entra a inicio, notificaciones y ajustes.)
+
+## 7. Panel Clientes
+| Idea | Estado |
+|---|---|
+| Pagos | ✅ `ClientFinance` |
+| Updates visuales del proyecto | 🟡 `ClientProjectPage` / `ClientProjects` |
+| Análisis | ⬜ |
+| Mensualidad | ⬜ |
+| Subir archivos (PDF, imágenes, links…) | ⬜ |
+| Pedir un cambio (documento o mensaje) | ⬜ |
+| Ver el desarrollo del proyecto | 🟡 |
+
+## 8. 💤 «Will be soon» — existen, NO están en la lista
+Se quedan etiquetadas «(will be soon)» y no se desarrollan hasta nuevo aviso:
+- `/metrics` completo (Performance, Forecast, Meta Ads, Web Analytics, AI Reports)
+- `/ai-studio`
+- `/proposals`
+- Cualquier otra pantalla del menú que no esté arriba.
+
+Pendiente de decidir cómo se ven: etiqueta en el menú / gris sin entrar / escondidas del vendedor (hoy el vendedor ya no entra a métricas ni AI Studio).
+
+---
+
+## Orden propuesto (a confirmar con Samuel; un bloque por sesión)
+Criterio: lo que más conecta primero, porque todo lo demás cuelga de ahí.
+1. **2a Base de datos del núcleo:** leads con dueño, grupos, tareas, mensajes, encuesta (tablas + seguridad por rol, probado en Postgres real).
+2. **2b Ventas:** leads compartidos con «tomar», deal completo, dashboard del vendedor.
+3. **2c Admin:** pendientes y tareas, carpetas por dev/vendedor, aprobaciones, reasignar.
+4. **3 Grupos y chat** (cierre de venta avisa a finanzas/admin/dev; vendedor↔dev).
+5. **4 Encuesta + personalidad + emparejamiento.**
+6. **5 Desarrolladores** (instrucciones, vínculo con vendedor, updates al cliente).
+7. **6 Cliente** (updates, archivos, pedir cambio) y cobro Stripe.
+8. **7 Marketing/Diseño, Finanzas, oficina virtual, transcripts, calificación, agente analista.**
+
+## Decisiones abiertas
+- ¿Qué ve el vendedor de los leads/deals de otros? (propuesta: leads compartidos, deals sólo los suyos).
+- Marcar lo «will be soon»: ¿etiqueta, gris, o escondido?
+- Cuestionario de personalidad: ¿lo diseñas tú o proponemos uno corto?
+- Cobro: Stripe (llaves `sk_…`, webhook propio `whsec_…`, ver conversación) y quién cobra mensualidades.

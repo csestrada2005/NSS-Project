@@ -20,7 +20,8 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 - **Check bloque 1 (2026-11-01):** M1, M2, M5 ✓. M4 = misma pantalla que M2. F1 y F3 sin medir en vivo (cubiertos por pruebas automáticas). M3/F2 esperan el botón de invitar.
 - **Bloque 1b (2026-11-01, ESPERA CHECK visual):** marco común Login/rol/pendiente con scroll (antes se cortaba logo y botón); rol: sólo dev, vendedor, marketing, diseñadora, finanzas (`admin` y `socio` sólo a mano en la DB; servidor no los aprueba), sin correo Nebu sólo mensaje; español por defecto en todo el CRM (`LanguageContext`; pantallas con texto fijo en inglés siguen así: contactos, proyectos, pagos, notificaciones); búho solo = `NEBU_LOADER_FULL` (A, 45vmin, tope 380px), también en Wyrd (`StudioLayout`). No medido en celular.
 - Pendiente: botón de invitar en la UI (hoy sólo el endpoint), `nebustudio.com` verificado en Resend (sin comprobar), `projects`/`contacts` siguen abiertos a todo el equipo (bloques 2-3), contraseña del cliente invitado = «olvidé mi contraseña».
-- SIGUIENTE: bloque 2 (vendedor y admin: leads compartidos, deal, panel del admin).
+- **Bloque 1d (2026-11-02, tema claro/oscuro CRM+Wyrd, `d05c19a`): HECHO, check de Samuel OK salvo 3 arreglos ya subidos.**
+- La idea completa del CRM (paneles, qué existe y qué no) vive en `CRM.md`. SIGUIENTE: bloque 2 según su «Orden propuesto»; espera ok de Samuel.
 
 ## 0. PLAN HASTA EL 31 Y ARRANQUE DEL SÁBADO (decidido por Samuel, 2026-10-25)
 
