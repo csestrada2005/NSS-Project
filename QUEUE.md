@@ -728,3 +728,7 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 - A6 en `blocksTs`: solo campos "Etiqueta: texto" (mayuscula inicial + punto de etiqueta corta); comentario de areas.ts cambiado.
 - A7: `FONT_EQUIVALENTS` + Proxima/Helvetica(Archivo)/Futura; linea informativa en Tu Prompt (`fontSubstitutions`). Inter/Figtree no estan en BRAND_FONTS: pendiente decidir si se agregan.
 - 3b (campos extra en la ficha: interes) pendiente; lineX fuera hasta que el lector dé puntos.
+
+## Bloque 3a+ (HECHO; falta corrida real del refinador)
+- Refinador recibe UPLOADED FILES (nombre, papel, medidas); revisor: aviso `asset-sin-usar` ("No usamos tu imagen X"); "a definir" de boton/confirmacion/CTA -> valor concreto (propuesta).
+- Corrida real con IA bloqueada desde esta PC (Anthropic 403): la hace Samuel en Render y pega la ficha de Tu Prompt. 3b NO abierto.
