@@ -222,7 +222,8 @@ export function cleanAssetMarkup(t) {
 const SECTIONS = ['what', 'facts', 'rules', 'exact', 'invented', 'never'];
 
 // qa/WYRD_REFINADOR_Y_GENERADOR.md · A1–A3, A7. Una red para los casos conocidos, como el resto de las reglas.
-const TO_DEFINE = /(?<!\p{L})(?:a|por)\s+definir|(?<!\p{L})(?:a|por)\s+determinar|(?<!\p{L})tbd(?!\p{L})|(?<!\p{L})seg[uú]n\s+dise[ñn]o|to\s+be\s+(?:defined|determined)/iu;
+// Solo marcadores («por definir», «texto a definir»), no el verbo («te ayudamos a definir a quién proteger»), y solo en líneas que la IA propuso.
+const TO_DEFINE = /(?<!\p{L})por\s+(?:definir|determinar)|[:—–]\s*a\s+(?:definir|determinar)(?!\p{L})|(?<!\p{L})(?:texto|valor|contenido|dato|copy|mensaje|t[ií]tulo|fecha|nombre|etiqueta|leyenda)\s+a\s+(?:definir|determinar)|(?<!\p{L})tbd(?!\p{L})|(?<!\p{L})seg[uú]n\s+dise[ñn]o|to\s+be\s+(?:defined|determined)/iu;
 const PLACEHOLDER_LINE = /(?:espacio|hueco|recuadro|marcador)\s+(?:reservado|vac[ií]o)|pr[oó]ximamente|pendiente\s+de\s+provisi[oó]n|(?:cuando|en\s+cuanto)\s+el\s+cliente|coming\s+soon|reserved\s+space|placeholder/iu;
 const FONT_LINE = /^\s*(?:tipograf[ií]as?|fuentes?\s+(?:de\s+)?(?:titulares?|cuerpo|texto|encabezados?)|typefaces?|fonts?)(?!\p{L})/iu;
 const COLOR_LINE = /(?<!\p{L})(?:pantone|cmyk|rgb)(?!\p{L})|#[0-9a-f]{6}(?![0-9a-f])|^\s*colou?r(?:es)?\s+(?:corporativ\w*|de\s+(?:la\s+)?marca|principal(?:es)?|secundari\w*|brand|primary|secondary)/iu;
@@ -325,7 +326,7 @@ export function enforceSheet(sheet, input) {
 
   // A1. Nunca un valor por definir: sale y queda la pregunta.
   sweep((l) => {
-    if (!TO_DEFINE.test(l.t)) return null;
+    if (l.o !== PROPOSED || !TO_DEFINE.test(l.t)) return null; // lo que viene del cliente o de su archivo nunca se toca
     const concrete = concreteDefault(l.t);
     if (concrete) { l.t = concrete; l.o = PROPOSED; return null; }
     addPending.push(`Quedó sin definir: «${l.t.slice(0, 120)}». ¿Qué va ahí?`);

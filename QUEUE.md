@@ -732,3 +732,6 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 ## Bloque 3a+ (HECHO; falta corrida real del refinador)
 - Refinador recibe UPLOADED FILES (nombre, papel, medidas); revisor: aviso `asset-sin-usar` ("No usamos tu imagen X"); "a definir" de boton/confirmacion/CTA -> valor concreto (propuesta).
 - Corrida real con IA bloqueada desde esta PC (Anthropic 403): la hace Samuel en Render y pega la ficha de Tu Prompt. 3b NO abierto.
+
+## A1 corregido (HECHO; falta repetir Tu Prompt)
+- La corrida real de Priority mostro que A1 borraba "ayudamos a definir..." del cliente (tarjeta Vida). Ahora solo marcadores ("por definir", "texto a definir", ": a definir") y solo en lineas "propuesta". Test con la frase real.

@@ -112,3 +112,21 @@ test('A8: una pregunta de dato sobre algo que la experiencia necesita no llega a
   ] });
   assert.deepEqual(parseQuestions(raw).map((q) => q.q), ['¿Cuál es el precio de la consulta inicial?']);
 });
+
+test('A1 (regresión de la ficha real de Priority): «ayudamos a definir…» del cliente no se toca, ni en Estructura ni en Textos exactos', () => {
+  const vida = 'Te ayudamos a definir a quién deseas proteger y a comprender si la suma asegurada y los beneficiarios siguen siendo congruentes con tu vida.';
+  const card = 'Tarjeta 4 — Vida. Título: «Vida». Frase: «Cuidar la continuidad de quienes amas». Cuerpo: «' + vida + '»';
+  const src = 'Tarjeta 4 — Vida. Título: Vida. Cuidar la continuidad de quienes amas. ' + vida;
+  const { sheet, report } = run(base({
+    exact: [L('Cuidar la continuidad de quienes amas', 'archivo:Servicios.pdf'), L(vida, 'archivo:Servicios.pdf')],
+    structure: [{ section: 'Cinco áreas', lines: [L(card, 'archivo:Servicios.pdf'), L('Resumen: ayudamos a definir tu protección', 'propuesta')] }],
+  }), src);
+  assert.equal(sheet.exact.length, 2);
+  assert.equal(sheet.structure[0].lines.length, 2);
+  assert.deepEqual(sheet.pending, []);
+  assert.equal(report.removed.filter((r) => r.rule === 'A1').length, 0);
+  // y un marcador real que la IA propuso sí sale, aunque no sea de los que tienen valor genérico
+  const m = run(base({ structure: [{ section: 'X', lines: [L('Título de la franja: por definir', 'propuesta')] }] }));
+  assert.equal(m.sheet.structure[0].lines.length, 0);
+  assert.equal(m.sheet.pending.length, 1);
+});
