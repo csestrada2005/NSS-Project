@@ -766,3 +766,8 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 ## Fix post-6D (HECHO, sin check por decision de Samuel)
 - Centrado: causa = `p { max-width }` en theme.css dejaba el <p> pegado a la izquierda dentro de text-center. Ahora `:is(.text-center, [class*="text-center"]) p { margin-inline: auto }` en la capa base (directionTheme.js).
 - "No es una aseguradora": refinador (prompt + regla A10 quita lineas de Estructura que describen intencion) y generador (nunca afirmar lo que el negocio ES o NO ES si el cliente no lo dijo). Resuelve los pendientes de intencion/claim.
+
+## CIERRE DE SESION (1-nov-2026)
+- 6D CERRADO y fixes post-6D subidos (ultimo commit de codigo 6e3be5f). Nada pendiente a medias en el repo.
+- SIGUIENTE: CRM de Nebu Studio, sesion nueva. Empezar leyendo la seccion 7 de este archivo y el CRM existente; diseño en frio primero. Wyrd y el CRM siguen separados.
+- Pendientes de 6D anotados arriba (no urgentes): errata "riegas", Proxima/Helvetica por lectura IA, "No sé aun" marcado archivo, lineX, via simple sin revisor, indices duplicados forge_files, Inter/Figtree, log positivo del revisor.
