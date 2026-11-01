@@ -27,6 +27,23 @@ export function collectReviewItems(written) {
   return items;
 }
 
+const squash = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * 6E-F · Y3: una frase que ya está LITERAL en el material (o en los textos exactos de la ficha, que viajan en la misma fuente) no se revisa:
+ * está respaldada por definición, y reescribirla cambia el texto que el cliente aprobó. Se compara sin mayúsculas, acentos ni signos.
+ * @param {{ id: string, path: string, text: string }[]} items
+ * @param {string} source todo lo que dijo el dueño (pedido, documentos, ficha), sin recortar
+ * @returns {{ id: string, path: string, text: string }[]}
+ */
+export function dropLiteralSentences(items, source) {
+  const hay = ` ${squash(source)} `;
+  return items.filter((i) => {
+    const t = squash(i.text);
+    return !t || !hay.includes(` ${t} `);
+  });
+}
+
 /** Lo que se le pide a la IA: las frases numeradas. */
 export function reviewListing(items) {
   return items.map((i) => `${i.id}: ${i.text}`).join('\n');

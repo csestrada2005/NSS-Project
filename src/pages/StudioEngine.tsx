@@ -59,7 +59,7 @@ import type { ClientSheet } from '../utils/sheetRefiner.js';
 import { answersFor, type BriefQuestion } from '../utils/briefQuestions.js';
 import { seedMaterialUploads, DARK_LOGO_NOTE } from '../utils/materialRoles.js';
 import { toneFromReading, resolveBaseBackground } from '../utils/baseBackground.js';
-import { detectRepeatedBlocks, type RepeatedBlock } from '../utils/repeatedBlocks.js';
+import { detectRepeatedBlocks } from '../utils/repeatedBlocks.js';
 import { readUntaggedPhotos } from '../services/PhotoReader';
 import { logoShown, type ClientUpload } from '../utils/clientPhotos.js';
 import type { PendingGeneration } from '../services/PlatformService';
@@ -202,7 +202,7 @@ export function StudioEngine() {
   // 6D-2: preguntas antes de proponer los estilos (las respuestas cambian qué estilos se recomiendan).
   const [questionStage, setQuestionStage] = useState<{ questions: BriefQuestion[]; resolve: (answers: string[]) => void } | null>(null);
   // 6D-P/P3: la ficha del proyecto: `sheet: null` = armándola (espera); con ficha, la pantalla «Tu Prompt» hasta que se apruebe.
-  const [sheetStage, setSheetStage] = useState<{ sheet: ClientSheet | null; resolve?: (approved: ClientSheet) => void; blocks?: RepeatedBlock[] } | null>(null);
+  const [sheetStage, setSheetStage] = useState<{ sheet: ClientSheet | null; resolve?: (approved: ClientSheet) => void } | null>(null);
   const [takenElsewhere, setTakenElsewhere] = useState(false);
   // Fotos del cliente en la pausa (2026-10-15): papeles por chip, guardadas en
   // pending_generation (sobreviven a cerrar la pestaña). La generación espera a
@@ -950,7 +950,7 @@ export function StudioEngine() {
     // generación cerraría SIN respuesta del asistente en el chat. Resume las
     // secciones/páginas generadas, lo eleva a chatHistory (render en vivo) y lo
     // persiste (rehidratación al re-entrar).
-    const summary = buildGenerationSummary(result.modifiedFiles);
+    const summary = buildGenerationSummary(result.modifiedFiles, filesRef.current);
     // CIRUGÍA 2 — la marca de propuesta de DDL también aquí. Este camino
     // NO pasa por ChatInterface, así que una migración generada por el
     // prompt inicial se quedaría sin botón de aprobación: el archivo
@@ -1688,7 +1688,7 @@ export function StudioEngine() {
         try {
           const refined = await DesignBriefService.refineSheet(prompt, { ...proposeHints, projectName: currentProjectName || undefined });
           if (refined) {
-            const approved = await new Promise<ClientSheet>((resolve) => setSheetStage({ sheet: refined.sheet, resolve, blocks: (proposeHints?.blocks ?? []) as unknown as RepeatedBlock[] }));
+            const approved = await new Promise<ClientSheet>((resolve) => setSheetStage({ sheet: refined.sheet, resolve }));
             proposeHints = { ...proposeHints, sheet: approved };
             console.log(`[Ficha] aprobada · pendientes sin llenar: ${approved.pending.length}`);
           } else {
@@ -2933,7 +2933,7 @@ export function StudioEngine() {
               {questionStage && <QuestionsScreen questions={questionStage.questions} onDone={questionStage.resolve} />}
 
               {sheetStage && (sheetStage.sheet && sheetStage.resolve
-                ? <SheetScreen sheet={sheetStage.sheet} onDone={sheetStage.resolve} blocks={sheetStage.blocks} />
+                ? <SheetScreen sheet={sheetStage.sheet} onDone={sheetStage.resolve} />
                 : <SheetLoading />)}
 
 

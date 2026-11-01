@@ -81,6 +81,8 @@ const MONTHS = /\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|
 const PRICE = /(\$|€|£|\b(mxn|usd|eur|pesos|dólares|dolares|euros)\b)/i;
 const AGENCY = /dise[ñn]ad[oa]\s+por|desarrollad[oa]\s+por|creado\s+por|hecho\s+por|elaborad[oa]\s+por|agencia|designed\s+by|created\s+by|built\s+by|made\s+by|agency/i;
 const INTERNAL = /\bfase\s*\d+\w?\b|\bphase\s*\d+\w?\b|\bnebu\b|\bclaude\b/i;
+/** Regla 5 de la ficha, para quien más lo necesite (6E-F · Y5): ¿es una nota interna del equipo y no algo para el dueño? */
+export const isInternalNote = (t) => INTERNAL.test(String(t ?? ''));
 // (?!\p{L}) en vez de \b: el \b de JS no ve la «í» como letra.
 const INSTRUCTION = /\b(colocar|insertar|incluir|poner|place|insert|put)\s+(aqu[ií]|here)(?!\p{L})/iu;
 const UNREADABLE_LINK = /https?:\/\/(?:[\w-]+\.)*claude\.ai[^\s)>\]"']*|https?:\/\/[^\s)>\]"']*(?:login|signin|sign-in|accounts\.google)[^\s)>\]"']*/gi;

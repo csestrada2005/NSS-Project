@@ -41,6 +41,11 @@ function derivedSegment(base) {
   return routeSegment(String(base).replace(/Page$/, '') || base);
 }
 
+/** 6E-F · Y5: ¿App.tsx monta de verdad un panel (una ruta bajo RequireRole)? Importarlo sin usarlo no cuenta. */
+export function panelRouteExists(appSource) {
+  return /<RequireRole\s+allow=/.test(String(appSource ?? ''));
+}
+
 /**
  * Lo que el plan declaró para una página, en una forma única. Acepta lo que guarda el
  * manifiesto: un texto ("/nosotros"), una lista, o `{ routes, access }`.

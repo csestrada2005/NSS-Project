@@ -310,6 +310,10 @@ export class Implementer {
     const maxPasses = plan.length * 2;
     let pass = 0;
 
+    // 6E-F · Y1: ningún paso se queda sin ejecutar en silencio. Si al terminar el ciclo quedan pasos esperando
+    // (una dependencia que nunca se cumple), se ejecutan SIN esperar dependencias en una segunda fase.
+    let forceDeps = false;
+    for (let phase = 0; phase < 2; phase++) {
     while (completed.size + failed.size < sorted.length && pass < maxPasses) {
       pass++;
       let progressed = false;
@@ -336,7 +340,7 @@ export class Implementer {
         }
 
         // Only proceed if all dependencies are complete
-        const depsReady = step.requires_steps.every(dep => completed.has(dep));
+        const depsReady = forceDeps || step.requires_steps.every(dep => completed.has(dep));
         if (!depsReady) continue;
 
         onProgress?.(completed.size + 1, sorted.length, step.file_path, step.description);
@@ -438,10 +442,18 @@ export class Implementer {
 
       if (!progressed) break;
     }
+    if (cancelled || completed.size + failed.size >= sorted.length) break;
+    console.warn('[Implementer] UNEXECUTED STEPS (dep deadlock?): se ejecutan sin esperar dependencias:',
+      sorted.filter(s => !completed.has(s.order) && !failed.has(s.order)).map(s => s.order));
+    forceDeps = true;
+    pass = 0;
+    }
 
-    if (completed.size + failed.size < sorted.length) {
-      console.warn('[Implementer] UNEXECUTED STEPS (dep deadlock?):',
-        sorted.filter(s => !completed.has(s.order) && !failed.has(s.order)).map(s => s.order));
+    // Lo que ni así corrió (solo una cancelación lo deja así) se cuenta como saltado: el mensaje final lo dice.
+    for (const s of sorted) {
+      if (completed.has(s.order) || failed.has(s.order)) continue;
+      console.warn('[Implementer] STEP NOT EXECUTED:', s.order, s.file_path);
+      if (!cancelled) { skippedSteps.push(s); failed.add(s.order); }
     }
 
     if (failedSteps.length > 0) {

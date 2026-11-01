@@ -36,6 +36,18 @@ export function aestheticTone(text) {
   return light > dark ? 'light' : dark > light ? 'dark' : null;
 }
 
+/**
+ * 6E-F · Y4: lo que el DUEÑO pidió con todas sus letras («fondo blanco», «estilo oscuro», «espacio en blanco»), leyendo solo lo que escribió
+ * (la descripción y sus respuestas). El campo background que llena la IA no cuenta: la IA lee la ficha y copió «fondo azul marino» del material.
+ * @returns {'light'|'dark'|null}
+ */
+export function ownerRequestedTone(text) {
+  const folded = fold(text);
+  const light = count(STRONG_LIGHT, folded);
+  const dark = count(STRONG_DARK, folded);
+  return light > dark ? 'light' : dark > light ? 'dark' : null;
+}
+
 /** La línea «TONE: light|dark» que el lector pone al final de un documento (null si falta). */
 export function toneFromReading(text) {
   const m = /^TONE:\s*(light|dark)\b/im.exec(String(text ?? ''));

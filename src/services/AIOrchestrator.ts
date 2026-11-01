@@ -13,7 +13,7 @@ import {
   materializeModules, modulesToInstall, readModuleManifest, installedKinds, pendingModules, moduleSqlRetryPaths,
   markSqlApplied, declaredRoutesOf, withDeclaredRoutes, allowedKeepingMode,
 } from '../utils/moduleMaterialize.js';
-import { assembleApp, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
+import { assembleApp, panelRouteExists, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
 import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
 import { ensureAccessLinks } from '../utils/accessLinks.js';
 import { applyLightArt } from '../utils/lightArt.js';
@@ -67,6 +67,9 @@ import {
   buildPlanRepairNote,
 } from '../utils/planGuard.js';
 import { planTruncatedTelemetry } from '../utils/planSalvage.js';
+import { sanitizeRequires, dropOwnedSteps } from '../utils/planSanity.js';
+import { mountOrphanSections } from '../utils/indexMount.js';
+import { parseBlocks } from '../utils/repeatedBlocks.js';
 import {
   withSiteData, parseSiteData, verifiedChatFacts, missingCopySources, applyFacts, siteDataFiles, pendingFields,
   SITE_JSON, CHAT_FACT_KEYS, SOCIAL_NETWORKS, withStated, type SavedFact, type SiteData, type Shipping,
@@ -75,7 +78,7 @@ import {
   factsOnlyMessage, statedClaimKeys, sheetStatedKeys, unstatedClaims, verifiedContentKinds, contentSections, confirmSections, dropOmittedSteps,
   openDrafts, catalogNamedByUser, catalogNames, truncateCatalog, DRAFT_CATALOG_MAX,
 } from '../utils/siteContent.js';
-import { collectReviewItems, reviewListing, parseReviewReply, applyReview } from '../utils/factReview.js';
+import { collectReviewItems, dropLiteralSentences, reviewListing, parseReviewReply, applyReview } from '../utils/factReview.js';
 import { savedFactsReply, copyMissingReply, formatShipping } from '../utils/siteFactsText';
 import { allowedInfra, infraAsk, infraCiteMark, filterPatterns, planInfraPaths, unrequestedInfraNote, infraUnrequestedTelemetry, dropPoliciesWithUndefinedRoleFns, KIND_LABEL } from '../utils/infraLock.js';
 import { planUnreadableNote, planUnreadableTelemetry, architectUnavailableTelemetry, PLAN_ERROR } from '../utils/planUnreadable.js';
@@ -874,6 +877,25 @@ export class AIOrchestrator {
     }
   }
 
+  /** 6E-F · Y2: los archivos de datos que Wyrd escribió desde la ficha (src/data/<bloque>.ts). La IA no los planea ni los reescribe. */
+  private static wyrdDataPaths(files: Map<string, string>): string[] {
+    return parseBlocks(files.get('DESIGN.md') ?? '').map((b) => `src/data/${b.slug}.ts`);
+  }
+
+  /** Repone, desde el mapa original, los archivos de datos de Wyrd que algún paso (plan, reparación, revisión) haya cambiado. */
+  private static pinWyrdData(map: Map<string, string>, original: Map<string, string>, notify = false): string[] {
+    const restored: string[] = [];
+    for (const p of this.wyrdDataPaths(original)) {
+      const mine = original.get(p);
+      if (typeof mine !== 'string' || map.get(p) === mine) continue;
+      map.set(p, mine);
+      restored.push(p);
+      if (notify) this.notifyFileUpdate(p, mine);
+    }
+    if (restored.length > 0) console.warn(`[Datos] la IA cambió un archivo de Wyrd: repuesto desde la ficha (${restored.join(', ')})`);
+    return restored;
+  }
+
   private static notifyFileUpdate(path: string, content: string) {
     this.runWrites.set(path, content);
     this.fileUpdateCallback?.(path, content);
@@ -996,7 +1018,9 @@ export class AIOrchestrator {
    * el pedido ni el material dieron (origen, fundadores, tallas, materiales, coberturas…). Funciona para cualquier giro. Si falla, no pasa nada.
    */
   private static async reviewFacts(written: Map<string, string>, source: string, stated: string[], signal?: AbortSignal): Promise<void> {
-    const items = collectReviewItems(written);
+    const all = collectReviewItems(written);
+    const items = dropLiteralSentences(all, source);
+    if (items.length < all.length) console.log(`[Datos] revisión: ${all.length - items.length} frases literales del material o de la ficha no se revisan`);
     if (items.length === 0) return;
     try {
       const response = await platformService.callForgeChat({
@@ -1229,6 +1253,8 @@ export class AIOrchestrator {
 
   /** 2026-10-20: este pedido instaló el módulo de cuentas (para decir cómo entrar al panel). */
   private static accountsInstalledNow = false;
+  /** 6E-F · Y5: el App.tsx con el que cerró la última generación del plan (para saber si el panel tiene ruta de verdad). */
+  private static finalApp: string | null = null;
   /** 2026-10-20: páginas que no entraron al sitio (fallaron o no se pueden cargar): archivos de src/pages. */
   private static pageFailures: string[] = [];
   /** 2026-10-20: la ruta que el plan declaró para cada página de este pedido. */
@@ -2169,6 +2195,7 @@ export class AIOrchestrator {
     this.productsSaved = false;
     this.paletteMapped = new Set();
     this.accountsInstalledNow = false;
+    this.finalApp = null;
     this.pageFailures = [];
     this.plannedRoutes = {};
     this.wyrdWrittenPaths = new Set();
@@ -2248,7 +2275,10 @@ export class AIOrchestrator {
     }
     if (this.contentNotice && result.outcome !== 'failed') result = { ...result, notice: result.notice ? `${result.notice}\n${this.contentNotice}` : this.contentNotice };
     // Cuentas instaladas por Wyrd: cómo se entra al panel (la base se crea aparte; el primer admin sale de la pestaña Roles).
-    if (this.accountsInstalledNow && result.outcome !== 'failed' && result.outcome !== 'cancelled') {
+    // 6E-F · Y5: «Tu panel está listo» solo si App.tsx monta de verdad una ruta de panel.
+    const panelMounted = panelRouteExists(this.finalApp ?? args[1].get('src/App.tsx') ?? '');
+    if (this.accountsInstalledNow && !panelMounted) console.log('[Panel] cuentas instaladas, pero App.tsx no tiene ruta de panel: no se dice «tu panel está listo»');
+    if (this.accountsInstalledNow && panelMounted && result.outcome !== 'failed' && result.outcome !== 'cancelled') {
       const line = tr('modules.accountsReady');
       result = { ...result, notice: result.notice ? `${result.notice}\n${line}` : line };
     } else if (result.outcome !== 'failed' && result.outcome !== 'cancelled' && sqlRetryPaths.length === 0
@@ -3262,6 +3292,20 @@ export class AIOrchestrator {
       }
     }
 
+    // 6E-F · Y1/Y2: el plan no trae dependencias imposibles ni toca los datos que escribió Wyrd.
+    {
+      const own = dropOwnedSteps(steps, this.wyrdDataPaths(files));
+      if (own.dropped.length > 0) {
+        console.warn(`[Plan] pasos sobre archivos de Wyrd quitados: ${own.dropped.join(', ')}`);
+        steps = own.steps;
+      }
+      const clean = sanitizeRequires(steps);
+      if (clean.fixes.length > 0) {
+        console.warn(`[Plan] dependencias imposibles quitadas: ${clean.fixes.map((f) => `paso ${f.order} → ${f.dep} (${f.why})`).join('; ')}`);
+        steps = clean.steps;
+      }
+    }
+
     const truncatedMark = planTruncatedTelemetry(truncated, steps.length);
 
     // El plan final (post-trim, post-guard) se notifica a la UI antes de ejecutar; punto de anclaje del gate.
@@ -3417,6 +3461,7 @@ export class AIOrchestrator {
       attachmentsNote
     );
     let modifiedFilesMap = implResult.files;
+    this.pinWyrdData(modifiedFilesMap, files);
     const { failedSteps, skippedSteps, deletedPaths, rejectedDeletes } = implResult;
     // Las fotos de objetos quedan registradas en DESIGN.md con su papel.
     if (objectPlan?.designMd && !modifiedFilesMap.has('DESIGN.md')) {
@@ -3557,6 +3602,15 @@ export class AIOrchestrator {
     const auditedDeps = depAudit?.added ?? [];
     const auditedPath = depAudit?.path ?? null;
 
+    // 6E-F · Y1: secciones que el plan creó y nadie monta → Index se arma sin IA, en el orden del plan.
+    if (isInitialBuild) {
+      const mount = mountOrphanSections({ steps, files: modifiedFilesMap });
+      if (mount) {
+        modifiedFilesMap = mount.files;
+        console.warn(`[Index] secciones creadas sin montar: Index armado por Wyrd con ${mount.mounted.join(', ')}`);
+      }
+    }
+
     // R2 · D3: revisión de datos con IA — reescribe lo que el texto afirme sin que el pedido ni el material lo digan.
     await this.reviewFacts(modifiedFilesMap, `${inputWithAttachments}\n\n${files.get('DESIGN.md') ?? ''}`, [...statedClaimKeys(inputWithAttachments), ...sheetStatedKeys(files.get('DESIGN.md'))], signal);
 
@@ -3684,6 +3738,9 @@ export class AIOrchestrator {
       contractMark += visualTelemetry(visual.report);
       this.afterVisualReview(visual.report, projectId, finalFiles, turnChanged, designContext, blueprint, 'plan');
     }
+
+    if (verifyResult.success) this.pinWyrdData(finalFiles, files, true);
+    this.finalApp = finalFiles.get('src/App.tsx') ?? null;
 
     if (verifyResult.success) {
       // ----------------------------------------------------------------

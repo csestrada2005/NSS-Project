@@ -27,6 +27,7 @@ export interface SheetReport {
 export function unlabel(t: string): string | null;
 export function sheetSystem(): string;
 export function sheetUser(input: SheetInput): string;
+export function isInternalNote(text: string): boolean;
 export function parseSheet(raw: string | undefined): ClientSheet | null;
 export function canon(s: string): string;
 export function cleanAssetMarkup(t: string): string;

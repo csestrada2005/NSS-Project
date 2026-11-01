@@ -52,3 +52,19 @@ test('applyReview: un `$` en la frase nueva se escribe tal cual', () => {
   const { files } = applyReview(written, items, [{ id: 't2', replacement: 'Pijamas desde 5$& para toda la familia mexicana.' }]);
   assert.ok(files.get(ABOUT).includes('5$& para toda'));
 });
+
+// 6E-F · Y3: la frase del subtítulo de Priority, literal en el material, no se manda a revisión.
+test('dropLiteralSentences: una frase literal del material o de los textos exactos no se revisa; una inventada sí', async () => {
+  const { dropLiteralSentences } = await import('../src/utils/factReview.js');
+  const HERO = 'Tu salud, tus planes, tus trayectos, las personas que amas y el lugar al que vuelves cada día no se protegen de la misma manera.';
+  const INVENTED = 'Somos la aseguradora fundada en 1998 con más de 20 oficinas en el país.';
+  const hero = 'src/components/sections/HeroSection.tsx';
+  const items = collectReviewItems(new Map([[hero, `export default function H() { return (<section><p>${HERO}</p><p>${INVENTED}</p></section>); }`]]));
+  assert.equal(items.length, 2);
+  // el material trae la frase con otro formato (comillas, saltos de línea, mayúsculas)
+  const source = `SERVICIOS\n«Tu salud, tus planes,\ntus trayectos, las personas que amas y el lugar al que vuelves cada día no se protegen de la misma manera.»\n\n## Textos exactos\n- ${HERO}`;
+  const kept = dropLiteralSentences(items, source);
+  assert.deepEqual(kept.map((i) => i.text), [INVENTED]);
+  // una frase solo parecida (palabra distinta) no se salva
+  assert.equal(dropLiteralSentences(items, source.replaceAll('trayectos', 'recorridos')).length, 2);
+});

@@ -1,4 +1,5 @@
 import { t as tNow, tn as tnNow } from '../i18n/forge/lang';
+import { buildImportedByMap } from './importGraph.js';
 
 // Nombre de componente a partir de un path del proyecto: basename sin extensión
 // ("src/components/HeroSection.tsx" → "HeroSection").
@@ -13,7 +14,10 @@ export function componentNameFromPath(filePath: string): string {
 // "páginas" los archivos de src/pages/*.tsx distintos del Index por defecto.
 // Devuelve null cuando no hay ni secciones ni páginas (nada que resumir).
 // N4/5: solo los conteos («Proyecto generado: 4 secciones y 4 páginas.»); los nombres están en el selector de páginas.
-export function buildGenerationSummary(modifiedFiles: string[]): string | null {
+// 6E-F · Y5: con `files` (el proyecto al cerrar) solo cuentan las secciones que alguien monta; una sección creada que nadie importa no cuenta.
+export function buildGenerationSummary(modifiedFiles: string[], files?: Map<string, string>): string | null {
+  let importedBy: Map<string, string[]> | null = null;
+  try { importedBy = files ? buildImportedByMap(files) : null; } catch { importedBy = null; }
   const sections: string[] = [];
   const pages: string[] = [];
   for (const path of modifiedFiles) {
@@ -25,6 +29,7 @@ export function buildGenerationSummary(modifiedFiles: string[]): string | null {
       !path.startsWith('src/components/motion/')
     ) {
       const name = componentNameFromPath(path);
+      if (importedBy && files!.has(path) && (importedBy.get(path) ?? []).length === 0) continue;
       if (!sections.includes(name)) sections.push(name);
     } else if (path.startsWith('src/pages/') && path.endsWith('.tsx')) {
       const name = componentNameFromPath(path);

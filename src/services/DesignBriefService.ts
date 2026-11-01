@@ -8,7 +8,7 @@ import {
   normalizeBrandSheet, applyBrandColors, resolveBrandFonts, fontOverrideLine, brandSheetMarkdown,
   type BrandSheet, type FontOverride,
 } from '../utils/brandSheet.js';
-import { resolveBaseBackground } from '../utils/baseBackground.js';
+import { resolveBaseBackground, ownerRequestedTone } from '../utils/baseBackground.js';
 import { blocksMarkdown, blocksTs } from '../utils/repeatedBlocks.js';
 import { withSignatureMotion } from '../utils/signatureMotion.js';
 import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type DirectionOption } from '../utils/directionProposal.js';
@@ -1105,14 +1105,16 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       console.warn('[DesignBriefService] image search failed — proposal without pool:', e);
     }
     // E-B: el fondo base lo decide, en orden, el pedido, la estética del material, las piezas del cliente y por último el color de marca con papel de fondo.
-    const base = resolveBaseBackground({ requested: brief?.background, material: hints?.materialNote, docTones: hints?.docTones, brandBackground: brandBackgroundOf(brief?.brand_sheet) });
+    // 6E-F · Y4: el «pedido» lo calcula el código sobre lo que escribió el dueño (descripción y respuestas), no el campo background de la IA.
+    const ownerText = [prompt, ...(hints?.ownerAnswers ?? []).map((a) => a.answer)].join('\n');
+    const base = resolveBaseBackground({ requested: ownerRequestedTone(ownerText) ?? 'none', material: `${ownerText}\n${hints?.materialNote ?? ''}`, docTones: hints?.docTones, brandBackground: brandBackgroundOf(brief?.brand_sheet) });
     console.log(`[Fondo] base ${base.base ?? 'la dirección decide'} (${base.source})${base.brandBgDemoted ? ' · el color de marca con papel de fondo pinta bloques con peso, no el sitio' : ''}`);
     const options = buildDirectionOptions({
       palette: brief?.palette ?? null,
       aiDirections: brief?.directions ?? [],
       hints,
       energy: brief?.energy,
-      background: base.source === 'marca' || !base.base ? brief?.background : base.base,
+      background: base.source === 'marca' || !base.base ? 'none' : base.base,
       brandBackground: base.source === 'marca' ? base.base : null,
       strongMaterial: hasStrongMaterial(hints?.photos),
     });

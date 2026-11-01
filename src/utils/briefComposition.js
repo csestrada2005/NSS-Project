@@ -3,6 +3,8 @@
 // valida la forma de lo que contesta la IA (parseComposition), lo contrasta con la realidad cuando ya se sabe qué subió el cliente
 // (resolveComposition) y lo deja escrito en DESIGN.md (compositionMarkdown). Lo que no cumple se cambia por lo más seguro, nunca se inventa.
 
+import { isInternalNote } from './sheetRefiner.js';
+
 export const PROTAGONISTS = ['client_photo', 'product', 'illustration', 'logo', 'big_text', 'the_tool'];
 // Solo lo que Wyrd ya sabe construir. Un cotizador, un asesor con IA o un cobro NO están aquí: van a `later` (pendientes).
 export const FUNCTIONS = ['lead_form', 'whatsapp_order', 'catalog', 'contact_only'];
@@ -11,6 +13,35 @@ export const KIT_SIGNATURES = ['firma/Grain', 'firma/Cursor', 'firma/Intro', 'fi
 const CATALOG_WORDS = /\b(grain|grano|noise|ruido|cursor|intro|giant\s?headline|titular\s+gigante|mono\s?label|etiqueta\s+mono)\b/i;
 const MAX_SECTIONS = 8;
 const MAX_LATER = 4;
+
+// 6E-F · Y5: lo de `later` llega al dueño. Pasa por el filtro de notas internas de la ficha (regla 5), más las marcas de «lo hará el equipo».
+const TEAM_NOTE = /equipo de desarrollo|development team|fase posterior|later phase|siguiente fase|next phase|pr[oó]xima fase/i;
+// Lo que la función del negocio ya construye: un sitio con formulario de leads SIEMPRE lleva su panel de leads.
+const LEAD_PANEL = /\bcrm\b|\b(panel|tablero|dashboard)\b[^.;]*\b(leads?|contactos|prospectos|administraci[oó]n|clientes)\b|\b(administraci[oó]n|gesti[oó]n) de (leads|contactos|prospectos)\b|\bleads? (panel|dashboard)\b/i;
+const LATER_MAX = 100;
+
+/** Recorta en el borde de una palabra (nunca a media palabra) y no deja un paréntesis abierto. */
+function shortLater(v) {
+  let s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '';
+  if (s.length > LATER_MAX) {
+    s = s.slice(0, LATER_MAX);
+    s = s.slice(0, Math.max(s.lastIndexOf(' '), 0)).trim();
+  }
+  const open = s.lastIndexOf('(');
+  if (open > -1 && s.indexOf(')', open) === -1) s = s.slice(0, open);
+  return s.replace(/[\s,;:\-–—]+$/, '');
+}
+
+/** Lo que Wyrd no construye aquí, sin notas internas, sin lo que la función ya trae y sin cortes a media palabra. */
+export function cleanLater(list, functionKind) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const s = shortLater(raw);
+    if (!s || isInternalNote(s) || TEAM_NOTE.test(s) || (functionKind === 'lead_form' && LEAD_PANEL.test(s))) continue;
+    out.push(s);
+  }
+  return out;
+}
 
 const str = (v, max) => (typeof v === 'string' && v.trim().length > 0 ? v.trim().slice(0, max) : null);
 
@@ -35,7 +66,7 @@ export function parseComposition(raw) {
   const kind = FUNCTIONS.includes(fn?.kind) ? fn.kind : 'contact_only';
   const area = kind === 'lead_form' ? str(fn?.area, 60) : null;
 
-  const later = (Array.isArray(raw.later) ? raw.later : []).map((x) => str(x, 80)).filter(Boolean).slice(0, MAX_LATER);
+  const later = cleanLater(raw.later, kind).slice(0, MAX_LATER);
   const seen = new Set();
   const sections = (Array.isArray(raw.sections) ? raw.sections : [])
     .map((x) => str(x, 40))

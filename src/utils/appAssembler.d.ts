@@ -5,6 +5,7 @@ export type DeclaredRoute = string | string[] | { routes?: string[]; route?: str
 export type DeclaredRoutes = Record<string, DeclaredRoute>;
 export function routeSegment(base: string): string;
 export function pageTitle(file: string): string;
+export function panelRouteExists(appSource: string | undefined): boolean;
 export function normalizeDeclared(value: unknown): { routes: string[]; access: PageAccess | null };
 export function isValidRoute(route: string, access?: PageAccess | null): boolean;
 /** Ruta pública de una página: la que declaró el plan si es válida; si no, la del nombre del archivo (sin el sufijo Page). */
