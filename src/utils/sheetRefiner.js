@@ -31,7 +31,7 @@ export function sheetSystem() {
     'A value is never "to be defined": a button text, a title or a message is written as the concrete text and tagged "propuesta"; if you cannot propose it with grounds, ask it in "pending". Never write "a definir", "por definir", "TBD" or "según diseño". ' +
     '"pending" questions ask only for what the owner can TYPE: never ask them to upload, attach or send files, logos or photos (files are uploaded later in Files). If a section depends on files that are not there, write the rule instead ("insurer logos: only if files exist; otherwise the strip shows only the two legal texts"). ' +
     'A missing datum shows NOTHING on the site: no section line describes a placeholder, an empty box, reserved space, "coming soon" or a "pending" note. ' +
-    'Place every image the owner uploaded: under the section that uses it, with its role ("hero: iam-direccion.webp, right side"). A visual slot with no client file says what takes its place (type, shapes, line art), never stock photography when the owner forbids it. Files you do not place go in a rule "Not used: <file> because …". ' +
+    'Place every image the owner uploaded: under the section that uses it, with its role ("hero: iam-direccion.webp, right side"). A visual slot with no client file says what takes its place (type, shapes, line art), never stock photography when the owner forbids it. Files you do not place go in a rule "No usado: <file> porque …" (in the language of the DESCRIPTION; use the file names from UPLOADED FILES). ' +
     'Never offer "none / do not show" for something the experience needs (the form confirmation, a call to action, a title): propose a good generic value instead. ' +
     'The origin tag must be true: "cliente" or "archivo:<name>" only for what is written there; what you deduce or suggest (for example "more than one area" or "no navigation menu" when nobody said it) is "propuesta". ' +
     'Never write HTML or URLs of the owner\'s images in the sheet: name each image by its file name and its role ("illustration salud.webp on the Salud card", "logo priority-logo.webp in the hero"). ' +
@@ -40,9 +40,11 @@ export function sheetSystem() {
   );
 }
 
-export function sheetUser({ prompt, answers, material }) {
+export function sheetUser({ prompt, answers, material, uploads }) {
   const owner = (answers ?? []).map((a) => `- ${a.question} → ${a.answer}`).join('\n');
-  return `DESCRIPTION:\n${String(prompt ?? '').slice(0, 4000)}\n\nANSWERS:\n${owner || '(none)'}\n\nMATERIAL:\n${String(material ?? '').trim() || '(none attached)'}`;
+  // A4: los archivos que el dueño subió (nombre, papel y medidas), para que cada uno tenga un lugar asignado o un «No usado».
+  const files = (uploads ?? []).map((u) => `- ${u.name} · ${(u.roles ?? []).join('/') || 'no role'}${u.width && u.height ? ` · ${u.width}x${u.height} px` : ''}`).join('\n');
+  return `DESCRIPTION:\n${String(prompt ?? '').slice(0, 4000)}\n\nANSWERS:\n${owner || '(none)'}\n\nMATERIAL:\n${String(material ?? '').trim() || '(none attached)'}${files ? `\n\nUPLOADED FILES (each one needs a place in a section, or a rule "No usado: <file> porque …" in the language of the DESCRIPTION):\n${files}` : ''}`;
 }
 
 // --- parser ----------------------------------------------------------------------------------------------------------------------------
@@ -226,6 +228,30 @@ const FONT_LINE = /^\s*(?:tipograf[ií]as?|fuentes?\s+(?:de\s+)?(?:titulares?|cu
 const COLOR_LINE = /(?<!\p{L})(?:pantone|cmyk|rgb)(?!\p{L})|#[0-9a-f]{6}(?![0-9a-f])|^\s*colou?r(?:es)?\s+(?:corporativ\w*|de\s+(?:la\s+)?marca|principal(?:es)?|secundari\w*|brand|primary|secondary)/iu;
 const ASK_DELIVERY = /(?<!\p{L})(?:sube|subir|sube\w*|adjunta\w*|proporciona\w*|env[ií]a\w*|mand[ae]\w*|comparte\w*|carga|upload|attach|send|provide)(?!\p{L})/iu;
 const FILE_WORD = /(?<!\p{L})(?:archivos?|logos?|logotipos?|fotos?|fotograf[ií]as?|im[aá]genes?|files?|images?|photos?)(?!\p{L})/iu;
+/**
+ * A1+A8: «Botón de envío: texto a definir en diseño, tono cálido y sin presión» → «Botón de envío: Iniciar la conversación». Lo que la experiencia
+ * necesita (botón de envío, confirmación del formulario, llamada a la acción) se resuelve con un valor genérico bueno, marcado «propuesta» para que
+ * el dueño lo vea y lo edite. null si la línea no es de esas: entonces sale y queda la pregunta.
+ */
+const WARM = /c[aá]lid|sin\s+presi[oó]n|warm|no\s+pressure|friendly|cercan/i;
+const SPANISH = /[áéíóúñ¿¡]|(?<!\p{L})(?:bot[oó]n|mensaje|env[ií]o|texto|t[ií]tulo|formulario|confirmaci[oó]n|llamada)(?!\p{L})/iu;
+export function concreteDefault(line) {
+  const t = String(line);
+  const es = SPANISH.test(t);
+  const label = t.includes(':') ? t.slice(0, t.indexOf(':')).trim() : '';
+  const make = (fallbackLabel, value) => `${label || fallbackLabel}: ${value}`;
+  if (/bot[oó]n.*(?:env[ií]o|enviar)|submit\s+button|send\s+button/i.test(label || t)) {
+    return es ? make('Botón de envío', WARM.test(t) ? 'Iniciar la conversación' : 'Enviar mensaje') : make('Submit button', WARM.test(t) ? 'Start the conversation' : 'Send message');
+  }
+  if (/confirmaci[oó]n|mensaje\s+de\s+(?:gracias|[eé]xito)|thank[- ]you|confirmation/i.test(label || t)) {
+    return es ? make('Confirmación del formulario', 'Gracias, recibimos tu mensaje.') : make('Form confirmation', 'Thanks, we received your message.');
+  }
+  if (/llamada\s+a\s+la\s+acci[oó]n|(?<!\p{L})cta(?!\p{L})|call[- ]to[- ]action/iu.test(label || t)) {
+    return es ? make('Llamada a la acción', 'Contáctanos') : make('Call to action', 'Contact us');
+  }
+  return null;
+}
+
 /** A2: de una pregunta de «Falta saber» se quita lo que pide entregar archivos (el campo es texto libre). Devuelve el texto que queda ('' si no queda nada). */
 function withoutFileRequests(t) {
   return String(t).split(/(?<=[.?!])\s+/).filter((sentence) => !(ASK_DELIVERY.test(sentence) && FILE_WORD.test(sentence))).join(' ').trim();
@@ -300,6 +326,8 @@ export function enforceSheet(sheet, input) {
   // A1. Nunca un valor por definir: sale y queda la pregunta.
   sweep((l) => {
     if (!TO_DEFINE.test(l.t)) return null;
+    const concrete = concreteDefault(l.t);
+    if (concrete) { l.t = concrete; l.o = PROPOSED; return null; }
     addPending.push(`Quedó sin definir: «${l.t.slice(0, 120)}». ¿Qué va ahí?`);
     return { rule: 'A1', why: 'valor por definir' };
   });

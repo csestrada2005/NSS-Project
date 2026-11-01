@@ -949,6 +949,8 @@ export const en = {
   'security.kind.rpc_mismatch.why': 'That action will fail on the published site with "Could not find the function". The page and the function must use the same argument names.',
   'security.kind.rpc_missing': 'The page {path} calls the function "{table}" and it does not exist in the database',
   'security.kind.rpc_missing.why': 'A migration probably still needs to be applied, or the function has a different name.',
+  'orch.assetUnusedOne': 'We did not use your image {list}.',
+  'orch.assetUnused': 'We did not use these images of yours: {list}.',
   'orch.checksLeftOne': 'One thing could not be fixed automatically: {list}.',
   'orch.checksLeft': '{n} things could not be fixed automatically: {list}.',
   'orch.check.alpha-entero': 'some text is hard to read against its background',

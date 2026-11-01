@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { enforceSheet, sheetSystem } from '../src/utils/sheetRefiner.js';
+import { enforceSheet, sheetSystem, sheetUser } from '../src/utils/sheetRefiner.js';
 import { fontSubstitutions, resolveBrandFonts } from '../src/utils/brandSheet.js';
 import { tidyLabelValue } from '../src/utils/repeatedBlocks.js';
 import { parseQuestions } from '../src/utils/briefQuestions.js';
@@ -23,10 +23,32 @@ test('A7: letras y colores no se quedan en Hechos (caso Priority), y lo demás s
   assert.equal(report.removed.filter((r) => r.rule === 'A7').length, 4);
 });
 
-test('A1: «a definir» sale de cualquier sección y queda la pregunta', () => {
-  const { sheet } = run(base({ structure: [{ section: 'Contacto', lines: [L('Botón de envío: texto a definir en diseño, tono cálido', 'propuesta'), L('Botón de envío: «Iniciar la conversación»', 'propuesta')] }] }));
+test('A1: un valor por definir que no es de la experiencia sale y queda la pregunta', () => {
+  const { sheet } = run(base({ structure: [{ section: 'Evento', lines: [L('Fecha del evento: por definir', 'propuesta'), L('Botón de envío: «Iniciar la conversación»', 'propuesta')] }] }));
   assert.deepEqual(texts(sheet.structure[0].lines), ['Botón de envío: «Iniciar la conversación»']);
-  assert.ok(sheet.pending.some((p) => /Quedó sin definir: «Botón de envío: texto a definir/.test(p.t)));
+  assert.ok(sheet.pending.some((p) => /Quedó sin definir: «Fecha del evento: por definir/.test(p.t)));
+});
+
+test('A1/A8 con el caso real de Priority: el botón de envío «a definir» termina como valor concreto, ni pregunta ni vacío', () => {
+  const { sheet, report } = run(base({ structure: [{ section: 'Contacto', lines: [L('Botón de envío: texto a definir en diseño, tono cálido y sin presión', 'propuesta')] }] }));
+  assert.deepEqual(sheet.structure[0].lines, [{ t: 'Botón de envío: Iniciar la conversación', o: 'propuesta' }]);
+  assert.deepEqual(sheet.pending, []);
+  assert.equal(report.removed.length, 0);
+  // sin el tono cálido, el genérico bueno; en inglés, en inglés
+  assert.equal(run(base({ structure: [{ section: 'C', lines: [L('Botón de envío: a definir', 'propuesta')] }] })).sheet.structure[0].lines[0].t, 'Botón de envío: Enviar mensaje');
+  assert.equal(run(base({ structure: [{ section: 'C', lines: [L('Submit button: TBD', 'propuesta')] }] })).sheet.structure[0].lines[0].t, 'Submit button: Send message');
+  assert.equal(run(base({ structure: [{ section: 'C', lines: [L('Confirmación del formulario: por definir', 'propuesta')] }] })).sheet.structure[0].lines[0].t, 'Confirmación del formulario: Gracias, recibimos tu mensaje.');
+});
+
+test('A4: el refinador recibe la lista de archivos subidos con papel y medidas; sin archivos no hay sección', () => {
+  const user = sheetUser({ prompt: 'x', answers: [], material: 'm', uploads: [
+    { name: 'iam-direccion.webp', roles: ['illustration'], width: 1600, height: 2000 }, { name: 'logo.webp', roles: ['logo'], width: null, height: null }, { name: 'raro.png', roles: [] },
+  ] });
+  assert.match(user, /UPLOADED FILES/);
+  assert.match(user, /- iam-direccion\.webp · illustration · 1600x2000 px/);
+  assert.match(user, /- logo\.webp · logo\n/);
+  assert.match(user, /- raro\.png · no role$/);
+  assert.doesNotMatch(sheetUser({ prompt: 'x', answers: [], material: 'm' }), /UPLOADED FILES/);
 });
 
 test('A2: una pregunta de Falta saber no pide archivos; si solo pedía eso, desaparece', () => {
@@ -60,7 +82,7 @@ test('A9: una línea «archivo» de Estructura que el archivo no dice pasa a «p
 
 test('el prompt del refinador trae A1–A4, A7–A9', () => {
   const p = sheetSystem();
-  for (const needle of ['to be defined', 'TYPE', 'NOTHING on the site', 'Place every image', 'Not used', 'none / do not show', 'must be true', 'Pantone']) assert.ok(p.includes(needle), needle);
+  for (const needle of ['to be defined', 'TYPE', 'NOTHING on the site', 'Place every image', 'No usado', 'none / do not show', 'must be true', 'Pantone']) assert.ok(p.includes(needle), needle);
 });
 
 test('A6: mayúscula inicial y punto final solo en etiquetas cortas', () => {

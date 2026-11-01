@@ -944,6 +944,8 @@ export const es: Record<ForgeKey, string> = {
   'security.kind.rpc_mismatch.why': 'Esa acción va a fallar en el sitio publicado con "Could not find the function". La página y la función deben usar los mismos nombres de argumentos.',
   'security.kind.rpc_missing': 'La página {path} llama a la función "{table}" y no existe en la base',
   'security.kind.rpc_missing.why': 'Probablemente falta aplicar una migración, o la función se llama distinto.',
+  'orch.assetUnusedOne': 'No usamos tu imagen {list}.',
+  'orch.assetUnused': 'No usamos estas imágenes tuyas: {list}.',
   'orch.checksLeftOne': 'Una cosa no se pudo corregir sola: {list}.',
   'orch.checksLeft': '{n} cosas no se pudieron corregir solas: {list}.',
   'orch.check.alpha-entero': 'hay texto que se lee mal sobre su fondo',

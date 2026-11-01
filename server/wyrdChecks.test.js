@@ -83,3 +83,19 @@ test('ficha que permite stock: solo vale el pool; cualquier otra URL de stock es
   const banned = checkProject({ 'DESIGN.md': FICHA('- Sin fotos de stock') + POOL, 'src/components/sections/H.tsx': HERO('https://images.unsplash.com/photo-1?fit=max') });
   assert.equal(errorsOf(banned).length, 1);
 });
+
+// A4: un archivo subido que ningún archivo del sitio usa y que la ficha no declara «No usado» es un AVISO con el nombre.
+import { unusedAssets } from '../src/utils/wyrdChecks.js';
+test('asset-sin-usar: AVISO por cada imagen subida que nadie usa; «No usado: … porque …» lo justifica; no bloquea', () => {
+  const U = (n) => `https://x.supabase.co/storage/v1/object/public/project-assets/p/ab12cd34-${n}`;
+  const md = (extra = '') => `## Client photos\n\n| URL | Role |\n| --- | --- |\n| ${U('salud.webp')} | illustration |\n| ${U('vida.webp')} | illustration |\n| ${U('logo.webp')} | logo |\n${extra}\n## Otro\n`;
+  const site = { 'src/data/site.json': `{"logo":"${U('logo.webp')}"}`, 'src/components/sections/A.tsx': `export const A = () => <img src="${U('salud.webp')}" alt="" />;` };
+  const found = checkProject({ 'DESIGN.md': md(), ...site });
+  assert.deepEqual(unusedAssets(found), ['vida.webp']);
+  assert.equal(found.find((x) => x.rule === 'asset-sin-usar').level, 'AVISO');
+  assert.match(found.find((x) => x.rule === 'asset-sin-usar').msg, /^No usamos tu imagen vida\.webp/);
+  assert.equal(errorsOf(found).length, 0);
+  // la ficha lo declara
+  const declared = md('\n### Reglas obligatorias\n- No usado: vida.webp porque la línea de vida ya cuenta esa historia (propuesta)\n');
+  assert.deepEqual(unusedAssets(checkProject({ 'DESIGN.md': declared, ...site })), []);
+});

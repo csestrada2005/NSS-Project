@@ -1258,6 +1258,8 @@ export class AIOrchestrator {
   private static finalApp: string | null = null;
   /** Reglas de la revisión automática que no se pudieron corregir en este turno (para el aviso al dueño). */
   private static checksLeft: string[] = [];
+  /** Archivos subidos que el sitio no usa (aviso al dueño: «No usamos tu imagen X»). */
+  private static unusedAssets: string[] = [];
   /** 2026-10-20: páginas que no entraron al sitio (fallaron o no se pueden cargar): archivos de src/pages. */
   private static pageFailures: string[] = [];
   /** 2026-10-20: la ruta que el plan declaró para cada página de este pedido. */
@@ -3688,6 +3690,7 @@ export class AIOrchestrator {
     // reparación. Va antes del diff-write, así lo que arregle se persiste solo.
     let contractMark = '';
     this.checksLeft = [];
+    this.unusedAssets = [];
     let contractLeft = 0;
     let formFiles: string[] = [];
     if (verifyResult.success) {
@@ -3748,6 +3751,7 @@ export class AIOrchestrator {
         if (finalFiles.get(p) !== c) { finalFiles.set(p, c); this.notifyFileUpdate(p, c); }
       }
       this.checksLeft = errorRules(checks.remaining);
+      this.unusedAssets = checks.unused;
     }
 
     if (verifyResult.success) this.pinWyrdData(finalFiles, files, true);
@@ -4669,6 +4673,9 @@ export class AIOrchestrator {
         warnings.push(functionDeployWarning);
       }
       if (contractLeft > 0) warnings.push(tr('orch.contractLeft'));
+      if (this.unusedAssets.length > 0) {
+        warnings.push(tr(this.unusedAssets.length === 1 ? 'orch.assetUnusedOne' : 'orch.assetUnused', { list: this.unusedAssets.join(', ') }));
+      }
       if (this.checksLeft.length > 0) {
         const list = this.checksLeft.map((r) => tr(`orch.check.${r}` as 'orch.check.duplicado')).filter((v, i, a) => a.indexOf(v) === i);
         warnings.push(tr(list.length === 1 ? 'orch.checksLeftOne' : 'orch.checksLeft', { n: list.length, list: list.join('; ') }));

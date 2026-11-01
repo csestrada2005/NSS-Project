@@ -170,6 +170,25 @@ export function checkProject(input, opts = {}) {
     if (n) add('AVISO', 'fuente-fuera-de-marca', f, lineOf(t, t.indexOf('font-mono')), `${n} textos en font-mono; la marca solo define Montserrat y Nunito Sans.`);
   }
 
+  // R9 · A4: un archivo que el dueño subió (tabla «Client photos» de DESIGN.md) que ningún archivo del sitio usa y que la ficha no declara
+  // «No usado: <archivo> porque …» es un AVISO (no bloquea): el dueño lo lee como «No usamos tu imagen X».
+  const md = content.get('DESIGN.md') ?? '';
+  const photosAt = md.indexOf('## Client photos');
+  if (photosAt !== -1) {
+    const photosEnd = md.indexOf('\n## ', photosAt + 5);
+    const urls = md.slice(photosAt, photosEnd === -1 ? md.length : photosEnd).match(/https?:\/\/[^\s|)]+/g) ?? [];
+    const site = [...content].filter(([p]) => p !== 'DESIGN.md' && /^(src\/|public\/|index\.html$)/.test(p)).map(([, c]) => c).join('\n');
+    const declared = [...md.matchAll(/(?:no\s+usad[oa]s?|not\s+used)\s*:\s*([^\n]+)/gi)].map((m) => m[1].toLowerCase()).join('\n');
+    for (const url of new Set(urls)) {
+      const base = url.split('?')[0];
+      const file = decodeURIComponent(base.split('/').pop() ?? '');
+      const name = file.replace(/^[0-9a-f]{8}-/i, '');
+      if (!name || site.includes(base) || site.includes(file)) continue;
+      if (declared.includes(name.toLowerCase())) continue;
+      findings.push({ level: 'AVISO', rule: 'asset-sin-usar', file: 'DESIGN.md', line: 1, name, msg: `No usamos tu imagen ${name}: ningún archivo del sitio la usa y la ficha no dice por qué.` });
+    }
+  }
+
   const order = { ERROR: 0, AVISO: 1 };
   return findings.sort((a, b) => order[a.level] - order[b.level] || a.file.localeCompare(b.file) || a.line - b.line);
 }
@@ -185,6 +204,9 @@ export function newErrors(before, after) {
   const known = new Set(errorsOf(before).map(findingKey));
   return errorsOf(after).filter((x) => !known.has(findingKey(x)));
 }
+
+/** Los archivos subidos que el sitio no usa (avisos asset-sin-usar), por nombre. */
+export const unusedAssets = (findings) => findings.filter((x) => x.rule === 'asset-sin-usar').map((x) => x.name);
 
 /** Reglas distintas con error, en orden de aparición: el orquestador las convierte en una frase para el dueño. */
 export const errorRules = (findings) => [...new Set(errorsOf(findings).map((x) => x.rule))];

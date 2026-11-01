@@ -11,7 +11,7 @@ export interface ClientSheet {
   never: SheetLine[];
   pending: { t: string }[];
 }
-export interface SheetInput { /** El nombre del proyecto: sin él no se juzgan los contactos de terceros. */ projectName?: string; prompt?: string; answers?: { question: string; answer: string }[]; material?: string }
+export interface SheetInput { /** El nombre del proyecto: sin él no se juzgan los contactos de terceros. */ projectName?: string; prompt?: string; answers?: { question: string; answer: string }[]; material?: string; /** A4: los archivos subidos (nombre, papel, medidas). */ uploads?: { name: string; roles?: string[]; width?: number | null; height?: number | null }[] }
 export interface SheetReport {
   removed: { rule: number; line: string; why: string }[];
   /** Líneas «cliente»/«archivo» con un dato sin fuente que pasaron a «propuesta» (la regla 3 las quita si traen datos). */
@@ -27,6 +27,8 @@ export interface SheetReport {
 export function unlabel(t: string): string | null;
 export function sheetSystem(): string;
 export function sheetUser(input: SheetInput): string;
+/** A1+A8: el valor genérico concreto de una línea «por definir» de lo que la experiencia necesita, o null. */
+export function concreteDefault(line: string): string | null;
 export function isInternalNote(text: string): boolean;
 export function parseSheet(raw: string | undefined): ClientSheet | null;
 export function canon(s: string): string;

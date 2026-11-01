@@ -38,7 +38,7 @@ import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import type { PatternSet } from './PatternRetriever';
 import { auditLinks, linkRepairMessage } from '../utils/linkAudit.js';
-import { checkProject, errorsOf, newErrors, type CheckFinding } from '../utils/wyrdChecks.js';
+import { checkProject, errorsOf, newErrors, unusedAssets, type CheckFinding } from '../utils/wyrdChecks.js';
 import { assembleApp } from '../utils/appAssembler.js';
 import type { DeclaredRoutes } from '../utils/appAssembler.js';
 import { readModuleManifest, installedKinds, declaredRoutesOf } from '../utils/moduleMaterialize.js';
@@ -899,11 +899,14 @@ export class Verifier {
     designContext: string = '',
     blueprint: string = '',
     maxRounds: number = 2,
-  ): Promise<{ files: Map<string, string>; found: CheckFinding[]; remaining: CheckFinding[]; rounds: number }> {
+  ): Promise<{ files: Map<string, string>; found: CheckFinding[]; remaining: CheckFinding[]; rounds: number; unused: string[] }> {
     let current = files;
     let findings = checkProject(current);
     const found = errorsOf(findings);
-    if (found.length === 0) return { files, found, remaining: [], rounds: 0 };
+    // Avisos que no se mandan a corregir: los archivos subidos que el sitio no usa (se dicen al dueño).
+    const unused = unusedAssets(findings);
+    for (const name of unused) console.warn(`[Checks] aviso [asset-sin-usar] ${name}`);
+    if (found.length === 0) return { files, found, remaining: [], rounds: 0, unused };
     console.warn(`[Checks] ${found.length} error(es) en el sitio generado`);
     for (const x of found) console.warn(`[Checks]   [${x.rule}] ${x.file}:${x.line} ${x.msg}`);
     let rounds = 0;
@@ -946,7 +949,7 @@ export class Verifier {
     }
     const remaining = errorsOf(findings);
     for (const x of remaining) console.warn(`[Checks] sin corregir [${x.rule}] ${x.file}:${x.line} ${x.msg}`);
-    return { files: current, found, remaining, rounds };
+    return { files: current, found, remaining, rounds, unused };
   }
 
   /**

@@ -136,6 +136,8 @@ export interface DesignHints {
   lightLogoQuestion?: string;
   /** Nombre del proyecto (paso 1 del asistente): la marca, salvo que el pedido escriba otra (K2). */
   projectName?: string;
+  /** A4: los archivos que el dueño subió (nombre, papel y medidas), para que la ficha les dé un lugar. */
+  uploads?: ClientUpload[];
   /** Vibe del wizard: QUITADO en 2b (2026-10-14). Se ignora si llega de un estado viejo. */
   tone?: string;
   /**
@@ -1162,7 +1164,7 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
    * el flujo: la pantalla «Tu Prompt» y la aprobación son P3.
    */
   static async refineSheet(prompt: string, hints?: DesignHints): Promise<{ sheet: ClientSheet; markdown: string; report: SheetReport; fontNotes: FontSubstitution[] } | null> {
-    const input = { prompt, projectName: hints?.projectName, answers: hints?.ownerAnswers, material: hints?.materialNote?.trim().slice(0, MATERIAL_CHARS) };
+    const input = { prompt, projectName: hints?.projectName, answers: hints?.ownerAnswers, material: hints?.materialNote?.trim().slice(0, MATERIAL_CHARS), uploads: hints?.uploads };
     try {
       const call = await callWithRetry({
         label: '[DesignBriefService] ficha',
