@@ -269,3 +269,66 @@ button, [role="button"], a { cursor: pointer; }
   .nebu-crm-main .bg-card { transition: none; }
 }
 ::selection { background: hsl(var(--primary) / 0.25); color: hsl(var(--foreground)); }
+
+/*
+ * CRM, bloque 1d: tema CLARO (por defecto) calcado de la landing nebu-agentes-ai.com — papel crema, tinta casi negra,
+ * rojo de marca, Archivo Black (títulos) + Hind (texto), alojadas en /fonts porque Google Fonts no carga desde China.
+ * Sólo cuelga de `data-theme="light"` + el marco del CRM; el tema oscuro es el bloque de arriba, sin cambios. Los
+ * bordes son más suaves que el negro de la landing (el CRM es denso). La escala neutral va invertida: las clases
+ * bg-neutral-900 / text-neutral-400 de las pantallas siguen funcionando.
+ */
+@font-face { font-family: "Archivo Black"; font-weight: 400; font-display: swap; src: url("/fonts/archivo-black-400.woff2") format("woff2"); }
+@font-face { font-family: "Hind"; font-weight: 400; font-display: swap; src: url("/fonts/hind-400.woff2") format("woff2"); }
+@font-face { font-family: "Hind"; font-weight: 600; font-display: swap; src: url("/fonts/hind-600.woff2") format("woff2"); }
+@font-face { font-family: "Hind"; font-weight: 700; font-display: swap; src: url("/fonts/hind-700.woff2") format("woff2"); }
+
+:root[data-theme="light"] .nebu-crm {
+  --font-display: "Archivo Black", sans-serif;
+  font-family: "Hind", system-ui, sans-serif;
+
+  --color-background: oklch(95.8% 0.007 55);      /* papel de la landing */
+  --color-foreground: oklch(9% 0 0);              /* tinta */
+  --color-card: oklch(98.5% 0.004 55);
+  --color-card-foreground: oklch(9% 0 0);
+  --color-muted: oklch(91% 0.006 55);
+  --color-muted-foreground: oklch(42% 0 0);       /* igual que la landing */
+  --color-secondary: oklch(89% 0.006 55);
+  --color-secondary-foreground: oklch(9% 0 0);
+  --color-accent: oklch(89% 0.006 55);
+  --color-accent-foreground: oklch(9% 0 0);
+  --color-border: oklch(80% 0.006 55);
+  --color-input: oklch(80% 0.006 55);
+  --color-primary: #D62828;
+  --color-primary-foreground: #FFFFFF;
+  --color-ring: #D62828;
+
+  --color-neutral-50: #141414;
+  --color-neutral-100: #1F1F1F;
+  --color-neutral-200: #2E2E2E;
+  --color-neutral-300: #444444;
+  --color-neutral-400: #5E5E5E;
+  --color-neutral-500: #7A7A7A;
+  --color-neutral-600: #A8A5A2;
+  --color-neutral-700: #CFCCC8;
+  --color-neutral-800: #E2DFDB;
+  --color-neutral-900: #EDEAE6;
+  --color-neutral-950: #F5F2EF;
+
+  --background: 30 17% 95%;
+  --foreground: 0 0% 4%;
+  --card: 30 20% 98%;
+  --card-foreground: 0 0% 4%;
+  --popover: 30 20% 98%;
+  --popover-foreground: 0 0% 4%;
+  --primary: 0 69% 48%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 30 8% 88%;
+  --secondary-foreground: 0 0% 4%;
+  --muted: 30 10% 91%;
+  --muted-foreground: 0 0% 35%;
+  --accent: 30 8% 88%;
+  --accent-foreground: 0 0% 4%;
+  --border: 30 6% 78%;
+  --input: 30 6% 78%;
+  --ring: 0 69% 48%;
+}

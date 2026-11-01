@@ -1,6 +1,7 @@
 import { Menu, ChevronRight, Globe } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface TopbarProps {
   onToggleSidebar: () => void;
@@ -43,15 +44,18 @@ export const Topbar = ({ onToggleSidebar }: TopbarProps) => {
         </nav>
       </div>
 
-      {/* Language toggle */}
-      <button
-        onClick={() => setLang(lang === "en" ? "es" : "en")}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-        aria-label="Toggle language"
-      >
-        <Globe size={14} />
-        <span className="uppercase">{lang}</span>
-      </button>
+      <div className="flex items-center gap-1">
+        <ThemeToggle />
+        {/* Language toggle */}
+        <button
+          onClick={() => setLang(lang === "en" ? "es" : "en")}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          aria-label="Toggle language"
+        >
+          <Globe size={14} />
+          <span className="uppercase">{lang}</span>
+        </button>
+      </div>
     </header>
   );
 };
