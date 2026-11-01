@@ -762,3 +762,7 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 ## 6D · aclaraciones de Samuel sobre la 4.a generacion
 - La frase "Priority no es una aseguradora" es FALSA: Priority si es aseguradora. El Brief decia "no una aseguradora MAS" (marca solida, no una mas); la IA lo leyo mal y la ficha lo etiqueto "archivo". Pendiente de sistema: lineas de Estructura que describen intencion ("Esta seccion refuerza que...") no deben llegar al sitio como copy.
 - Bloque "Acompañamiento en seguros y ahorro" + texto legal no queda centrado (IntroSection/AcompañamientoSection). Font-mono y logo duplicado: a Samuel no le molestan. El ® si se pregunto en Falta saber (mi error al decir que no).
+
+## Fix post-6D (HECHO, sin check por decision de Samuel)
+- Centrado: causa = `p { max-width }` en theme.css dejaba el <p> pegado a la izquierda dentro de text-center. Ahora `:is(.text-center, [class*="text-center"]) p { margin-inline: auto }` en la capa base (directionTheme.js).
+- "No es una aseguradora": refinador (prompt + regla A10 quita lineas de Estructura que describen intencion) y generador (nunca afirmar lo que el negocio ES o NO ES si el cliente no lo dijo). Resuelve los pendientes de intencion/claim.

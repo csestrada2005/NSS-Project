@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { enforceSheet, sheetSystem, sheetUser } from '../src/utils/sheetRefiner.js';
 import { fontSubstitutions, resolveBrandFonts } from '../src/utils/brandSheet.js';
 import { tidyLabelValue } from '../src/utils/repeatedBlocks.js';
@@ -191,4 +193,21 @@ test('4.ª ficha real: las etiquetas de la tarjeta tras «|» (Título, Subtítu
   // un nombre propio de verdad, tras «|», sigue sin pasar
   const bad = run(base({ structure: [{ section: 'X', lines: [L('TARJETA 1 — Salud | Respaldo: Quálitas y Zurich', 'archivo:Servicios.pdf')] }] }), material);
   assert.equal(bad.sheet.structure[0].lines.length, 0);
+});
+
+test('A10 (4.ª generación de Priority): «Esta sección refuerza que Priority no es una aseguradora…» no llega a la ficha; el contenido real de esa sección sí', () => {
+  const { sheet, report } = run(base({ structure: [{ section: 'Introducción a Priority', lines: [
+    L('Párrafo: «En Priority comenzamos por entender qué significa cada uno para ti.»', 'archivo:Brief.pdf'),
+    L('Esta sección refuerza que Priority no es una aseguradora sino un acompañante en la elección y comprensión de la protección.', 'archivo:Brief.pdf'),
+    L('The section reinforces trust', 'propuesta'),
+  ] }] }), 'Priority comenzamos por entender qué significa cada uno para ti.');
+  assert.deepEqual(texts(sheet.structure[0].lines), ['Párrafo: «En Priority comenzamos por entender qué significa cada uno para ti.»']);
+  assert.equal(report.removed.filter((r) => r.rule === 'A10').length, 2);
+});
+
+test('el refinador y el generador prohíben convertir un tono en «lo que el negocio es o no es»', () => {
+  assert.match(sheetSystem(), /not just another insurer/);
+  assert.match(sheetSystem(), /never means "it is not an insurer"/);
+  const rules = readFileSync(join(process.cwd(), 'src', 'services', 'promptRules.ts'), 'utf8');
+  assert.match(rules, /Never state what the business IS or IS NOT/);
 });

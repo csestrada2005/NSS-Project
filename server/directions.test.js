@@ -311,3 +311,9 @@ test('6D-L/2: BrandPhoto 1.4.0 deja un bloque del color de la marca si la foto n
   const { transform } = await import('esbuild');
   await transform(bp.content, { loader: 'tsx' });
 });
+
+test('theme.css: un párrafo con tope de ancho dentro de un bloque centrado se centra (caso Priority: texto corrido a la izquierda)', () => {
+  const css = buildThemeCss(currentDirection('warm-institutional'), 0, { onPrimary: '0 0% 98%', onAccent: '0 0% 9%' });
+  assert.match(css, /p \{ max-width: var\(--direction-text-width\); \}/);
+  assert.match(css, /:is\(\.text-center, \[class\*="text-center"\]\) p, p:is\(\.text-center, \[class\*="text-center"\]\) \{ margin-inline: auto; \}/);
+});

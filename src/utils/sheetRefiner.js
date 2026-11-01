@@ -33,6 +33,7 @@ export function sheetSystem() {
     'A missing datum shows NOTHING on the site: no section line describes a placeholder, an empty box, reserved space, "coming soon" or a "pending" note. ' +
     'Place every image the owner uploaded: under the section that uses it, with its role ("hero: iam-direccion.webp, right side"). A visual slot with no client file says what takes its place (type, shapes, line art), never stock photography when the owner forbids it. Files you do not place go in a rule "No usado: <file> porque …" (in the language of the DESCRIPTION; use the file names from UPLOADED FILES). ' +
     'Never offer "none / do not show" for something the experience needs (the form confirmation, a call to action, a title): propose a good generic value instead. ' +
+    'Structure lines say what a section SHOWS (a headline, a paragraph, a button, an image): never a line that explains why a section exists or what it should "reinforce" ("this section reinforces that…"), and never turn a tone or positioning phrase into a statement of what the business is or is not ("not just another insurer" asks for a solid, trustworthy brand; it never means "it is not an insurer"). ' +
     'The origin tag must be true: "cliente" or "archivo:<name>" only for what is written there; what you deduce or suggest (for example "more than one area" or "no navigation menu" when nobody said it) is "propuesta". ' +
     'Never write HTML or URLs of the owner\'s images in the sheet: name each image by its file name and its role ("illustration salud.webp on the Salud card", "logo priority-logo.webp in the hero"). ' +
     'A rule is "archivo:<name>" ONLY if the material says it; a rule you propose yourself is "propuesta". ' +
@@ -239,6 +240,8 @@ export function fixAssetNames(text, uploads) {
 // qa/WYRD_REFINADOR_Y_GENERADOR.md · A1–A3, A7. Una red para los casos conocidos, como el resto de las reglas.
 // Solo marcadores («por definir», «texto a definir»), no el verbo («te ayudamos a definir a quién proteger»), y solo en líneas que la IA propuso.
 const TO_DEFINE = /(?<!\p{L})por\s+(?:definir|determinar)|[:—–]\s*a\s+(?:definir|determinar)(?!\p{L})|(?<!\p{L})(?:texto|valor|contenido|dato|copy|mensaje|t[ií]tulo|fecha|nombre|etiqueta|leyenda)\s+a\s+(?:definir|determinar)|(?<!\p{L})tbd(?!\p{L})|(?<!\p{L})seg[uú]n\s+dise[ñn]o|to\s+be\s+(?:defined|determined)/iu;
+// Una línea de Estructura que explica para qué sirve la sección («Esta sección refuerza que…») es una instrucción, no algo que se muestra.
+const INTENT_LINE = /^\s*(?:esta|la|esa)\s+secci[oó]n\s+(?:refuerza|busca|sirve|pretende|comunica|transmite|debe|existe|ayuda\s+a|tiene\s+como)|^\s*(?:this|the)\s+section\s+(?:reinforces|aims|serves|should|exists|conveys)|^\s*el\s+objetivo\s+de\s+(?:esta|la)\s+secci[oó]n/iu;
 const PLACEHOLDER_LINE = /(?:espacio|hueco|recuadro|marcador)\s+(?:reservado|vac[ií]o)|pr[oó]ximamente|pendiente\s+de\s+provisi[oó]n|(?:cuando|en\s+cuanto)\s+el\s+cliente|coming\s+soon|reserved\s+space|placeholder/iu;
 const FONT_LINE = /^\s*(?:tipograf[ií]as?|fuentes?\s+(?:de\s+)?(?:titulares?|cuerpo|texto|encabezados?)|typefaces?|fonts?)(?!\p{L})/iu;
 const COLOR_LINE = /(?<!\p{L})(?:pantone|cmyk|rgb)(?!\p{L})|#[0-9a-f]{6}(?![0-9a-f])|^\s*colou?r(?:es)?\s+(?:corporativ\w*|de\s+(?:la\s+)?marca|principal(?:es)?|secundari\w*|brand|primary|secondary)/iu;
@@ -362,6 +365,9 @@ export function enforceSheet(sheet, input) {
 
   // A3. Sin respuesta no se muestra nada: ni un hueco, ni un «próximamente», en ninguna sección.
   sweep((l, key) => (key === 'structure' && PLACEHOLDER_LINE.test(l.t) ? { rule: 'A3', why: 'describe un hueco o un aviso en el sitio' } : null));
+
+  // A10. «Esta sección refuerza que Priority no es una aseguradora…»: describe una intención, no un contenido; el generador la convertía en copy (y mal leída).
+  sweep((l, key) => (key === 'structure' && INTENT_LINE.test(l.t) ? { rule: 'A10', why: 'describe la intención de la sección, no lo que muestra' } : null));
 
   // A2. Las preguntas de Falta saber piden solo texto: se quita lo que pide archivos, logos o fotos (el campo no los recibe).
   s.pending = s.pending.flatMap((p) => {

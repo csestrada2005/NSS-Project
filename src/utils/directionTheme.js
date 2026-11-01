@@ -325,6 +325,9 @@ export function buildThemeCss(direction, pairIndex, contrast) {
     // Mayúsculas: interlínea .95 SIEMPRE, mire o no el texto (MÉXICO, ÉXITO).
     '  :is(h1, h2, h3).uppercase, :is(h1, h2, h3)[class*="uppercase"] { line-height: 0.95; }',
     '  p { max-width: var(--direction-text-width); }',
+    // Un párrafo con tope de ancho dentro de un bloque centrado se centra también (si no, queda pegado a la izquierda y su texto se ve corrido).
+    // En la capa base: cualquier margen explícito de Tailwind (ml-*, mr-*, mx-*) sigue ganando.
+    '  :is(.text-center, [class*="text-center"]) p, p:is(.text-center, [class*="text-center"]) { margin-inline: auto; }',
     '}',
     // Barra de desplazamiento con el estilo del sitio (Chrome/Edge/Safari y Firefox).
     ...scrollbarCss(t.scrollbar),
