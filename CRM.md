@@ -23,6 +23,7 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 - ✅ Entrada con correo `@nebustudio.com` OBLIGATORIO para roles de equipo (bloque 1).
 - ✅ Roles: admin, dev, vendedor, marketing, diseñadora, finanzas, socio, cliente; el cliente sólo lee lo suyo; pagos del vendedor sólo los suyos (migración `20240115000000`, aplicada por Samuel).
 - ✅ **Equipo** (`/team`, sólo admin; 2c-1): quién está, última conexión, números de cada vendedor y su meta del mes.
+- ✅ **Reasignar** (2c-2): el admin ve el dueño de cada lead y el vendedor de cada deal, y los pasa a otro vendedor/admin (también asigna un lead del Pool); avisa a los dos. Reglas en `server/reassign.js`. Límite: no queda historial del cambio (haría falta migración) y los pagos ya creados no se mueven.
 - ✅ **Roles** (`/roles`, sólo admin; 2c-1): otorgar o cambiar el rol de equipo, incluidos admin y socio (advertencia roja y confirmación). Reglas en `server/roleGrant.js`: nadie cambia su propio rol, sólo correos @nebustudio.com, los clientes no se tocan aquí.
 - ✅ Invitar cliente: endpoint `POST /api/admin/clients/invite` · ⬜ botón en la UI.
 - ✅ Pantallas de login / rol / pendiente con scroll, español por defecto, búho de carga.

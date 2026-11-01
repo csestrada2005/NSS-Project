@@ -20,6 +20,7 @@ import { applyProductionSupabaseClient, withProductionSupabaseEnv } from './src/
 import { withPreviewTailwindBuild } from './src/utils/deployTailwind.js';
 import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
 import { planRoleGrant } from './server/roleGrant.js';
+import { planReassign } from './server/reassign.js';
 import { planClientInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
@@ -550,6 +551,36 @@ app.post('/api/admin/users/:userId/role', async (req, res) => {
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
   if (notifyError) console.error('[admin] role grant notification error:', notifyError);
   res.json({ ok: true, role: plan.update.role });
+});
+
+// CRM 2c-2: el admin pasa un lead o un deal a otro vendedor. La regla vive en server/reassign.js; aquí se escribe con la
+// llave de servidor (el candado de contacts deja pasar al servidor) y se avisa a los dos vendedores.
+app.post('/api/admin/reassign', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const { kind, id, toUserId } = req.body ?? {};
+  const table = kind === 'lead' ? 'contacts' : kind === 'deal' ? 'deals' : null;
+  if (!table || typeof id !== 'string' || typeof toUserId !== 'string') return res.status(400).json({ error: 'kind, id and toUserId are required' });
+
+  const columns = kind === 'lead' ? 'id, name, type, owner_id' : 'id, title, user_id';
+  const [rowRes, profRes] = await Promise.all([
+    supabaseAdmin.from(table).select(columns).eq('id', id).maybeSingle(),
+    supabaseAdmin.from('profiles').select('id, role').eq('id', toUserId).maybeSingle(),
+  ]);
+  if (rowRes.error || profRes.error) {
+    console.error('[admin] reassign read error:', rowRes.error || profRes.error);
+    return res.status(500).json({ error: 'Could not load data' });
+  }
+  const plan = planReassign({ kind, row: rowRes.data, toProfile: profRes.data });
+  if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+
+  const { error: writeError } = await supabaseAdmin.from(plan.table).update(plan.update).eq('id', id);
+  if (writeError) {
+    console.error('[admin] reassign write error:', writeError);
+    return res.status(500).json({ error: 'Could not reassign' });
+  }
+  const { error: notifyError } = await supabaseAdmin.from('notifications').insert(plan.notifications);
+  if (notifyError) console.error('[admin] reassign notification error:', notifyError);
+  res.json({ ok: true });
 });
 
 // Invitación de un cliente de Nebu a un proyecto (CRM). Sólo admin. El cliente no necesita correo Nebu: el servidor

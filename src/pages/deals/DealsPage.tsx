@@ -8,6 +8,9 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { getMyDeals, patchDeal, getDealStageHistory, type DealRow } from '@/services/data/supabaseData';
 import type { Deal, DealStageChange } from '@/types';
 import NebuLoader from '@/components/brand/NebuLoader';
+import ReassignControl, { personName } from '@/components/crm/ReassignControl';
+import { AdminService, type TeamProfile } from '@/services/AdminService';
+import { useAuth } from '@/contexts/AuthContext';
 
 type Lang = 'en' | 'es';
 type Stage = 'proposal' | 'negotiation' | 'closed_won' | 'closed_lost';
@@ -61,6 +64,10 @@ const DealsPage = () => {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
+  const [team, setTeam] = useState<TeamProfile[]>([]);
+  useEffect(() => { if (isAdmin) AdminService.getTeam().then(setTeam).catch(() => setTeam([])); }, [isAdmin]);
 
   const load = useCallback(async () => {
     const rows = await getMyDeals();
@@ -125,6 +132,7 @@ const DealsPage = () => {
                     <button key={d.id} onClick={() => setOpenId(d.id)} className="w-full text-left rounded-lg border border-border bg-card p-3 space-y-1.5 hover:border-primary/50 transition-colors">
                       <p className="font-semibold text-foreground text-sm truncate">{d.title}</p>
                       {d.contacts?.name && <p className="text-xs text-muted-foreground truncate">{d.contacts.name}</p>}
+                      {isAdmin && <p className="text-xs text-muted-foreground truncate">{personName(team, d.user_id, lang)}</p>}
                       <div className="flex items-center justify-between text-sm">
                         <span className="font-medium text-foreground">{money(d.value)}</span>
                         {d.monthly_amount ? <span className="text-xs text-muted-foreground flex items-center gap-1"><Repeat size={11} />{money(d.monthly_amount)}/mo</span> : null}
@@ -144,6 +152,7 @@ const DealsPage = () => {
           key={current.id}
           deal={current}
           lang={lang}
+          reassign={isAdmin ? <ReassignControl kind="deal" id={current.id} currentOwnerId={current.user_id} team={team} lang={lang} onDone={load} /> : null}
           onClose={() => { setOpenId(null); if (location.search) navigate('/deals', { replace: true }); }}
           onSaved={(d) => setDeals((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...d } : x)))}
         />
@@ -152,7 +161,7 @@ const DealsPage = () => {
   );
 };
 
-const DealPanel = ({ deal, lang, onClose, onSaved }: { deal: DealRow; lang: Lang; onClose: () => void; onSaved: (d: Deal) => void }) => {
+const DealPanel = ({ deal, lang, onClose, onSaved, reassign }: { deal: DealRow; lang: Lang; onClose: () => void; onSaved: (d: Deal) => void; reassign?: React.ReactNode }) => {
   const navigate = useNavigate();
   const [f, setF] = useState({
     title: deal.title,
@@ -210,6 +219,8 @@ const DealPanel = ({ deal, lang, onClose, onSaved }: { deal: DealRow; lang: Lang
           </div>
           <button onClick={onClose} aria-label="close" className="p-1 text-muted-foreground hover:text-foreground"><X size={18} /></button>
         </div>
+
+        {reassign}
 
         <div className="space-y-1">
           <p className="text-sm font-medium text-foreground">{t.stage[lang]}</p>

@@ -19,6 +19,8 @@ import {
 } from '@/services/data/supabaseData';
 import type { Contact } from '@/types';
 import NebuLoader from '@/components/brand/NebuLoader';
+import ReassignControl from '@/components/crm/ReassignControl';
+import { AdminService, type TeamProfile } from '@/services/AdminService';
 
 type Lang = 'en' | 'es';
 type Tab = 'pool' | 'mine' | 'add';
@@ -88,6 +90,7 @@ const LeadsPage = () => {
   const [tab, setTab] = useState<Tab>(tabs[0]);
   const [pool, setPool] = useState<Contact[]>([]);
   const [mine, setMine] = useState<Contact[]>([]);
+  const [team, setTeam] = useState<TeamProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -112,6 +115,9 @@ const LeadsPage = () => {
     }
     setLoading(false);
   }, [user, canSeePool, isAdmin, role, lang]);
+
+  // Sólo el admin puede leer a todo el equipo (nombres de los dueños para reasignar).
+  useEffect(() => { if (isAdmin) AdminService.getTeam().then(setTeam).catch(() => setTeam([])); }, [isAdmin]);
 
   useEffect(() => {
     load();
@@ -197,6 +203,7 @@ const LeadsPage = () => {
         <Grid empty={pool.length === 0 ? t.emptyPool[lang] : null}>
           {pool.map((c) => (
             <LeadCard key={c.id} lead={c} lang={lang}>
+              {isAdmin && <div className="basis-full"><ReassignControl kind="lead" id={c.id} currentOwnerId={null} team={team} lang={lang} onDone={load} /></div>}
               <Button size="sm" disabled={busyId === c.id} onClick={() => take(c.id)} className="gap-1.5">
                 <Hand size={14} />
                 {t.take[lang]}
@@ -210,6 +217,7 @@ const LeadsPage = () => {
         <Grid empty={mine.length === 0 ? t.emptyMine[lang] : null}>
           {mine.map((c) => (
             <LeadCard key={c.id} lead={c} lang={lang}>
+              {isAdmin && <div className="basis-full"><ReassignControl kind="lead" id={c.id} currentOwnerId={c.owner_id ?? null} team={team} lang={lang} onDone={load} /></div>}
               <div className="flex flex-wrap gap-1">
                 {STATUSES.map((s) => (
                   <button

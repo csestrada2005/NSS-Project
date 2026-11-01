@@ -55,6 +55,18 @@ export const AdminService = {
     }
   },
 
+  async reassign(kind: 'lead' | 'deal', id: string, toUserId: string): Promise<void> {
+    const response = await fetch('/api/admin/reassign', {
+      method: 'POST',
+      headers: await authHeaders(),
+      body: JSON.stringify({ kind, id, toUserId }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data?.error || `reassign ${response.status}`);
+    }
+  },
+
   async decideRole(userId: string, decision: 'approve' | 'reject'): Promise<void> {
     const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/role-decision`, {
       method: 'POST',
