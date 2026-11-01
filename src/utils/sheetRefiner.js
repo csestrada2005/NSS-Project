@@ -240,7 +240,7 @@ const TO_DEFINE = /(?<!\p{L})por\s+(?:definir|determinar)|[:—–]\s*a\s+(?:def
 const PLACEHOLDER_LINE = /(?:espacio|hueco|recuadro|marcador)\s+(?:reservado|vac[ií]o)|pr[oó]ximamente|pendiente\s+de\s+provisi[oó]n|(?:cuando|en\s+cuanto)\s+el\s+cliente|coming\s+soon|reserved\s+space|placeholder/iu;
 const FONT_LINE = /^\s*(?:tipograf[ií]as?|fuentes?\s+(?:de\s+)?(?:titulares?|cuerpo|texto|encabezados?)|typefaces?|fonts?)(?!\p{L})/iu;
 const COLOR_LINE = /(?<!\p{L})(?:pantone|cmyk|rgb)(?!\p{L})|#[0-9a-f]{6}(?![0-9a-f])|^\s*colou?r(?:es)?\s+(?:corporativ\w*|de\s+(?:la\s+)?marca|principal(?:es)?|secundari\w*|brand|primary|secondary)/iu;
-const ASK_DELIVERY = /(?<!\p{L})(?:sube|subir|sube\w*|adjunta\w*|proporciona\w*|env[ií]a\w*|mand[ae]\w*|comparte\w*|carga|upload|attach|send|provide)(?!\p{L})/iu;
+const ASK_DELIVERY = /(?<!\p{L})(?:s[uú]b(?:e|ir|a|as)\w*|adjunta\w*|proporciona\w*|env[ií]a\w*|mand[ae]\w*|comparte\w*|carga|upload|attach|send|provide)(?!\p{L})/iu;
 const FILE_WORD = /(?<!\p{L})(?:archivos?|logos?|logotipos?|fotos?|fotograf[ií]as?|im[aá]genes?|files?|images?|photos?)(?!\p{L})/iu;
 /**
  * A1+A8: «Botón de envío: texto a definir en diseño, tono cálido y sin presión» → «Botón de envío: Iniciar la conversación». Lo que la experiencia
@@ -342,6 +342,9 @@ export function enforceSheet(sheet, input) {
 
   // 5. Notas internas fuera.
   sweep((l) => (INTERNAL.test(l.t) ? { rule: 5, why: 'nota interna' } : null));
+
+  // 5b. Una regla que la IA propuso sobre la ficha misma («los colores los define el equipo de diseño fuera de esta hoja») es nota interna.
+  sweep((l) => (l.o === PROPOSED && /fuera\s+de\s+esta\s+hoja|equipo\s+de\s+dise[ñn]o/i.test(l.t) ? { rule: 5, why: 'nota interna del equipo' } : null));
 
   // A7. Letras y colores no van en la ficha (los lee la ficha de marca del material): una línea de Hechos que los trae sale.
   sweep((l, key) => (key === 'facts' && (FONT_LINE.test(l.t) || COLOR_LINE.test(l.t)) ? { rule: 'A7', why: 'letras y colores se deciden en la ficha de marca' } : null));

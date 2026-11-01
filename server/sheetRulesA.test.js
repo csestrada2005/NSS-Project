@@ -151,3 +151,20 @@ test('A7: una sola línea por familia de paga (Avenir Next con y sin peso es el 
   const w = fontSubstitutions('Avenir Next. Avenir Next Bold.');
   assert.deepEqual(w.map((s) => [s.from, s.weight]), [['Avenir Next Bold', 700]]);
 });
+
+test('A2 con tildes (4.ª ficha real): «Si los tienes, súbelos como archivos.» sale y la pregunta se queda', () => {
+  const q = '¿Hay logotipos de aseguradoras con relación vigente y uso de marca autorizado para incluir en la franja de respaldo? Si los tienes, súbelos como archivos.';
+  const { sheet } = run(base({ pending: [{ t: q }, { t: '¿El formulario debe conectarse a alguna plataforma de CRM o correo específico para recibir los leads?' }] }));
+  assert.deepEqual(sheet.pending.map((p) => p.t), [
+    '¿Hay logotipos de aseguradoras con relación vigente y uso de marca autorizado para incluir en la franja de respaldo?',
+    '¿El formulario debe conectarse a alguna plataforma de CRM o correo específico para recibir los leads?', // las preguntas de CRM se quedan: el dueño aclara que va dentro de la página
+  ]);
+});
+
+test('nota interna propuesta sobre la ficha («los define el equipo de diseño fuera de esta hoja») no llega a las reglas; la del cliente sí', () => {
+  const { sheet } = run(base({ rules: [
+    L('No usar colores, Pantone ni valores HEX en el contenido del sitio (los colores los define el equipo de diseño fuera de esta hoja)', 'propuesta'),
+    L('Nuestro equipo de diseño firma cada pieza', 'cliente'),
+  ] }), 'Nuestro equipo de diseño firma cada pieza');
+  assert.deepEqual(texts(sheet.rules), ['Nuestro equipo de diseño firma cada pieza']);
+});

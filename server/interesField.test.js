@@ -79,3 +79,11 @@ test('el contrato: con interes manda ese campo y ya no dice «PreselectLink inte
   assert.doesNotMatch(withField, /interest=\{title\}/);
   assert.match(blocksMarkdown([block()]), /interest=\{title\}/);
 });
+
+test('4.ª ficha real de Priority: «selector o botones de opción: … / Más de una (obligatorio)» da las 6 opciones y el interes llega a las áreas', () => {
+  const real = 'Campo: Área de interés — selector o botones de opción: Salud / Ahorro y retiro / Auto / Vida / Hogar / Más de una (obligatorio)';
+  const opts = formOptions(sheet([L(real, 'archivo:Brief.pdf')]));
+  assert.deepEqual(opts, OPTIONS);
+  assert.deepEqual(withInterests(block(), opts).items.map((i) => i.interes), ['Salud', 'Ahorro y retiro', 'Auto', 'Vida', 'Hogar']);
+  assert.deepEqual(formOptions(sheet([L('Selector: Tipo — opciones: Uno / Dos (opcional)')])), ['Uno', 'Dos']);
+});

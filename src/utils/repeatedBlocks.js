@@ -245,9 +245,10 @@ export function formOptions(sheet) {
     for (const line of section.lines ?? []) {
       const t = String(line.t ?? '');
       if (!/selector|select|desplegable|dropdown/i.test(t)) continue;
-      const m = /opciones\s*:\s*(.+)$/i.exec(t);
+      const m = /opci(?:ón|on|ones)\s*:\s*(.+)$/i.exec(t);
       if (!m) continue;
-      const raw = m[1].replace(/[.\s]+$/, '');
+      // «… / Más de una (obligatorio)»: el paréntesis final es una nota del campo, no una opción.
+      const raw = m[1].replace(/\s*\([^)]*\)\s*$/, '').replace(/[.\s]+$/, '');
       const pieces = raw.includes('/') ? raw.split('/') : raw.includes(';') ? raw.split(';') : raw.split(',');
       const out = pieces.map((p) => p.replace(/^[\s«"']+|[\s»"'.]+$/g, '')).filter(Boolean);
       if (out.length >= 2) return out;
