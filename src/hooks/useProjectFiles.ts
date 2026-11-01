@@ -7,7 +7,10 @@
  */
 
 import { useState, useRef, useCallback } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../services/SupabaseService';
+import { wyrdToast as toast } from '../utils/wyrdToast';
+import { t } from '../i18n/forge/lang';
 import { stripDataOid } from '../utils/stripDataOid';
 import { normalizeBrandVars, repairThemeAliases } from '../utils/normalizeBrandVars';
 
@@ -20,6 +23,38 @@ import { normalizeBrandVars, repairThemeAliases } from '../utils/normalizeBrandV
 // still work); only what hits forge_files goes through this funnel.
 const persistContent = (content: string): string =>
   stripDataOid(normalizeBrandVars(content));
+
+// 6E-F · Y6: un guardado que la base corta por tiempo (57014) o por un error del servidor (5xx) se reintenta; si aun así falla,
+// el dueño lo ve (antes solo quedaba en la consola y el archivo —package.json— se perdía sin que nadie lo supiera).
+export const SAVE_RETRY_DELAYS_MS = [500, 1500, 3000];
+const RETRYABLE_CODES = new Set(['57014', '40001', '40P01', '08006', '53300']);
+const isRetryable = (error: { code?: string; message?: string }, status?: number): boolean =>
+  RETRYABLE_CODES.has(String(error.code ?? '')) || (typeof status === 'number' && (status >= 500 || status === 0))
+  || /failed to fetch|network|timeout/i.test(String(error.message ?? ''));
+
+/** Guarda una fila. Devuelve null si se guardó, o el último error. `isCurrent`: false cuando ya hay un guardado más nuevo del mismo archivo. */
+async function upsertWithRetry(
+  supabase: SupabaseClient,
+  row: { project_id: string; path: string; content: string },
+  isCurrent: () => boolean = () => true,
+  delays: number[] = SAVE_RETRY_DELAYS_MS,
+): Promise<{ code?: string; message?: string } | null> {
+  for (let attempt = 0; ; attempt++) {
+    const { error, status } = await supabase.from('forge_files').upsert(row, { onConflict: 'project_id,path' });
+    if (!error) return null;
+    if (attempt >= delays.length || !isRetryable(error, status)) return error;
+    if (!isCurrent()) return null;
+    console.warn(`[useProjectFiles] guardado de ${row.path} falló (${error.code ?? status}); reintento ${attempt + 1} de ${delays.length}`);
+    await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    if (!isCurrent()) return null;
+  }
+}
+
+/** El guardado no se logró ni con reintentos: aviso visible con el nombre del archivo. */
+function reportSaveFailed(path: string, error: { code?: string; message?: string }) {
+  console.error('[useProjectFiles] Failed to save file:', path, error);
+  toast.error(t('studio.toast.fileNotSaved', { file: path }), { duration: Infinity });
+}
 
 export interface UseProjectFilesReturn {
   files: Map<string, string>;
@@ -76,10 +111,7 @@ export function useProjectFiles(): UseProjectFilesReturn {
       if (repaired && repaired.count > 0) {
         map.set('src/theme.css', repaired.css);
         console.log(`[Tema] reparado al abrir: ${repaired.count} alias de color guardados con hsl() de más`);
-        void supabase.from('forge_files').upsert(
-          { project_id: projectId, path: 'src/theme.css', content: repaired.css },
-          { onConflict: 'project_id,path' },
-        );
+        void upsertWithRetry(supabase, { project_id: projectId, path: 'src/theme.css', content: repaired.css });
       }
       setFiles(map);
     } catch (e) {
@@ -121,15 +153,14 @@ export function useProjectFiles(): UseProjectFilesReturn {
 
       // Persistence funnel — normalize brand-var color syntax + strip data-oid
       // before the row reaches forge_files (see persistContent above).
-      const { error } = await supabase
-        .from('forge_files')
-        .upsert(
-          { project_id: projectId, path, content: persistContent(content) },
-          { onConflict: 'project_id,path' }
-        );
+      const error = await upsertWithRetry(
+        supabase,
+        { project_id: projectId, path, content: persistContent(content) },
+        () => writeVersion.current.get(path) === thisVersion,
+      );
 
       if (error) {
-        console.error('[useProjectFiles] Failed to save file:', path, error);
+        reportSaveFailed(path, error);
       } else {
         if ((path.endsWith('.tsx') || path.endsWith('.ts')) && (path.startsWith('src/components/') || path.startsWith('src/pages/'))) {
           window.dispatchEvent(new CustomEvent('forge:file-saved', {
@@ -157,14 +188,9 @@ export function useProjectFiles(): UseProjectFilesReturn {
           (async () => {
             // Persistence funnel — same normalize + strip as the debounced
             // saveFile path (see persistContent above).
-            const { error } = await supabase
-              .from('forge_files')
-              .upsert(
-                { project_id: projectId, path, content: persistContent(content) },
-                { onConflict: 'project_id,path' }
-              );
+            const error = await upsertWithRetry(supabase, { project_id: projectId, path, content: persistContent(content) });
             if (error) {
-              console.error('[useProjectFiles] Failed to save file on flush:', path, error);
+              reportSaveFailed(path, error);
             } else {
               if ((path.endsWith('.tsx') || path.endsWith('.ts')) && (path.startsWith('src/components/') || path.startsWith('src/pages/'))) {
                 window.dispatchEvent(new CustomEvent('forge:file-saved', {

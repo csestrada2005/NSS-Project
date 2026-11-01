@@ -152,6 +152,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.busy.github': 'Espera a que termine la subida a GitHub',
   'studio.busy.lighthouse': 'Espera a que termine la medición de velocidad',
   'studio.toast.saved': 'Guardado',
+  'studio.toast.fileNotSaved': 'No se pudo guardar {file}. Vuelve a intentarlo; si sigue pasando, avisa antes de cerrar el proyecto.',
   'studio.toast.unsafeEdit': 'No pude aplicar el cambio con seguridad — usa el chat',
   'studio.toast.someNotFound': 'Algunos cambios no se pudieron localizar — revisa el resultado',
   'studio.toast.serverBusy': 'Servidor ocupado — reintentando…',

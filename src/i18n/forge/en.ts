@@ -157,6 +157,7 @@ export const en = {
   'studio.busy.github': 'Wait for the GitHub push to finish',
   'studio.busy.lighthouse': 'Wait for the speed test to finish',
   'studio.toast.saved': 'Saved',
+  'studio.toast.fileNotSaved': 'Could not save {file}. Try again; if it keeps happening, tell us before closing the project.',
   'studio.toast.unsafeEdit': "I couldn't apply that change safely — use the chat",
   'studio.toast.someNotFound': "Some changes couldn't be located — check the result",
   'studio.toast.serverBusy': 'Server busy — retrying…',
