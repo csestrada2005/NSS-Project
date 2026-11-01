@@ -168,3 +168,27 @@ test('nota interna propuesta sobre la ficha («los define el equipo de diseño f
   ] }), 'Nuestro equipo de diseño firma cada pieza');
   assert.deepEqual(texts(sheet.rules), ['Nuestro equipo de diseño firma cada pieza']);
 });
+
+test('4.ª ficha real (consola): la numeración «TARJETA 1» no es una cifra; las 5 tarjetas del archivo sobreviven aunque alguna se degrade', () => {
+  const cards = ['Salud', 'Ahorro y retiro', 'Auto', 'Vida', 'Hogar'].map((n, i) => L(`TARJETA ${i + 1} — ${n} | Título: «${n}» | Ilustración: ${n.toLowerCase().split(' ')[0]}.webp`, 'archivo:Servicios.pdf'));
+  // el material no trae ningún «1»…«5» suelto: antes la línea se degradaba a «propuesta» por «número 1» y la regla 3 la borraba por el mismo dígito
+  const material = 'Salud. Ahorro y retiro. Auto. Vida. Hogar. Título. Ilustración.';
+  const { sheet, report } = run(base({ structure: [{ section: 'Cinco áreas', lines: cards }] }), material);
+  assert.equal(sheet.structure[0].lines.length, 5);
+  assert.equal(report.removed.filter((r) => r.rule === 3).length, 0);
+  assert.equal(report.demoted.length, 0);
+  // un número que SÍ es dato sigue sin pasar
+  const bad = run(base({ structure: [{ section: 'X', lines: [L('TARJETA 1 — Salud, desde 1998 contigo', 'archivo:Servicios.pdf')] }] }), material);
+  assert.equal(bad.sheet.structure[0].lines.length, 0);
+});
+
+test('4.ª ficha real: las etiquetas de la tarjeta tras «|» (Título, Subtítulo, Texto ampliado) no son nombres propios; la tarjeta de archivo sobrevive entera', () => {
+  const card = 'TARJETA 1 — Salud | Título: «Salud» | Subtítulo: «Poder concentrarte en lo importante» | Herramienta: «Seguro de gastos médicos mayores» | Texto ampliado: «Te ayudamos a comprender tu cobertura.» | Ilustración: salud.webp; alt: Ilustración de flujo de salud integral';
+  const material = 'Salud. Poder concentrarte en lo importante. Seguro de gastos médicos mayores. Te ayudamos a comprender tu cobertura. salud.webp';
+  const { sheet, report } = run(base({ structure: [{ section: 'Cinco áreas', lines: [L(card, 'archivo:Servicios.pdf')] }] }), material);
+  assert.equal(sheet.structure[0].lines.length, 1);
+  assert.equal(report.demoted.length + report.removed.length, 0);
+  // un nombre propio de verdad, tras «|», sigue sin pasar
+  const bad = run(base({ structure: [{ section: 'X', lines: [L('TARJETA 1 — Salud | Respaldo: Quálitas y Zurich', 'archivo:Servicios.pdf')] }] }), material);
+  assert.equal(bad.sheet.structure[0].lines.length, 0);
+});

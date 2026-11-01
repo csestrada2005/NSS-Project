@@ -109,13 +109,15 @@ const ACRONYMS = new Set(['CTA', 'FAQ', 'SEO', 'URL', 'PDF', 'CRM', 'API', 'USB'
 const PLURAL_ACRONYM = /^\p{Lu}{2,}s$/u;
 
 function properNames(t) {
-  return [...String(t).matchAll(/(?<!^)(?<![.!?:¿¡(«"“‘'—–]\s*)\b\p{Lu}[\p{L}]{2,}/gu)].map((m) => m[0]).filter((w) => !ACRONYMS.has(w) && !PLURAL_ACRONYM.test(w));
+  return [...String(t).matchAll(/(?<!^)(?<![.!?:¿¡(«"“‘'—–|]\s*)\b\p{Lu}[\p{L}]{2,}/gu)].map((m) => m[0]).filter((w) => !ACRONYMS.has(w) && !PLURAL_ACRONYM.test(w));
 }
 
 // Z6/B: la numeración de una lista («7. No usar…») no es una cifra del negocio.
 // Z7: un nombre de archivo de imagen («ilustracion-1.webp») tampoco es una cifra ni un nombre.
 const IMAGE_FILE = /[\w.%-]+\.(?:webp|png|jpe?g|svg|gif|avif)(?![\w])/gi;
-const noListNumber = (t) => String(t).replace(/^\s*\d{1,2}[.)]\s+/, '').replace(IMAGE_FILE, ' ');
+// 6E: «TARJETA 1 — Salud» / «Paso 3»: el número ordena la ficha, no es una cifra del negocio (la 4.ª ficha de Priority perdió sus 5 tarjetas por esto).
+const STRUCT_NUM = /(?<!\p{L})(tarjeta|card|paso|step|secci[oó]n|section|bloque|block|[áa]rea|punto|[ií]tem|item)\s+\d{1,2}(?!\d)/giu;
+const noListNumber = (t) => String(t).replace(/^\s*\d{1,2}[.)]\s+/, '').replace(IMAGE_FILE, ' ').replace(STRUCT_NUM, '$1');
 
 /** ¿Esta línea trae algo que no está en la entrada? Devuelve el motivo o ''. */
 function unsupported(line, src) {

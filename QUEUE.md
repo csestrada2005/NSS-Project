@@ -745,3 +745,7 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 
 ## 3b ajustado con la 4.a ficha real (HECHO)
 - Selector: acepta "opcion/opciones" y recorta "(obligatorio)"; A2 con tildes ("subelos"); nota interna propuesta "equipo de diseño / fuera de esta hoja" fuera de las reglas. Preguntas de CRM en Falta saber se quedan (decision de Samuel).
+
+## 3b/ficha ajustes con la 5.a Tu Prompt (HECHO)
+- Consola real: regla 3 borro las 5 tarjetas. Causa: etiquetas tras "|" (Titulo, Subtitulo...) leidas como nombres propios -> degradada a propuesta -> borrada por el digito de "TARJETA N". Arreglo: "|" no abre nombre propio; numeracion de estructura (Tarjeta/Paso/Seccion N) no cuenta como cifra; log del motivo de cada degradacion ([Ficha] pasada a propuesta).
+- Selector del formulario leido por forma (3 redacciones reales), no por palabras.

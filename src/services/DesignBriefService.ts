@@ -1195,6 +1195,7 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       const { sheet, report } = enforceSheet(parsed, input);
       if (hints?.lightLogoQuestion && !sheet.pending.some((p) => p.t === hints.lightLogoQuestion)) sheet.pending.push({ t: hints.lightLogoQuestion });
       console.log(`[Ficha] tokens entrada ${usage?.input_tokens ?? '?'} · salida ${usage?.output_tokens ?? '?'} · propuestas ${report.proposed} · quitadas ${report.removed.length} · pasadas a propuesta ${report.demoted.length} · restituidas ${report.restored} · pendientes añadidos ${report.pendingAdded}`);
+      for (const d of report.demoted) console.log(`[Ficha] pasada a propuesta: «${d.line.slice(0, 80)}» (${d.why})`);
       for (const r of report.removed) console.log(`[Ficha] regla ${r.rule}: se quita «${r.line.slice(0, 80)}» (${r.why})`);
       // A7: lo que el manual pide en letras de paga y Wyrd sustituye: se le dice al dueño en «Tu Prompt» (no es parte de la ficha).
       return { sheet, markdown: sheetMarkdown(sheet), report, fontNotes: fontSubstitutions(`${prompt}

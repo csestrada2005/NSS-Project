@@ -244,14 +244,18 @@ export function formOptions(sheet) {
   for (const section of sheet?.structure ?? []) {
     for (const line of section.lines ?? []) {
       const t = String(line.t ?? '');
-      if (!/selector|select|desplegable|dropdown/i.test(t)) continue;
-      const m = /opci(?:ón|on|ones)\s*:\s*(.+)$/i.exec(t);
-      if (!m) continue;
+      if (!/campo|field|selector|select|desplegable|dropdown/i.test(t)) continue;
+      // Dos formas, porque la IA redacta distinto en cada corrida (4 ficha reales): «… opciones: A / B / C» (cualquier separador, 2 o más)
+      // y «Campo 3: Área de interés (selector o botones: A / B / C)» (lista con «/» tras los últimos dos puntos, 3 o más).
+      const named = /opci(?:ón|on|ones)\s*:\s*(.+)$/i.exec(t);
+      const lastColon = t.lastIndexOf(':');
+      const tail = named ? named[1] : lastColon >= 0 ? t.slice(lastColon + 1) : '';
+      if (!named && !tail.includes('/')) continue;
       // «… / Más de una (obligatorio)»: el paréntesis final es una nota del campo, no una opción.
-      const raw = m[1].replace(/\s*\([^)]*\)\s*$/, '').replace(/[.\s]+$/, '');
+      const raw = tail.replace(/\s*\([^)]*\)\s*$/, '').replace(/[.\s)]+$/, '');
       const pieces = raw.includes('/') ? raw.split('/') : raw.includes(';') ? raw.split(';') : raw.split(',');
-      const out = pieces.map((p) => p.replace(/^[\s«"']+|[\s»"'.]+$/g, '')).filter(Boolean);
-      if (out.length >= 2) return out;
+      const out = pieces.map((p) => p.replace(/^[\s«"'(]+|[\s»"'.)]+$/g, '')).filter(Boolean);
+      if (out.length >= (named ? 2 : 3)) return out;
     }
   }
   return [];

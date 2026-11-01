@@ -87,3 +87,18 @@ test('4.ª ficha real de Priority: «selector o botones de opción: … / Más d
   assert.deepEqual(withInterests(block(), opts).items.map((i) => i.interes), ['Salud', 'Ahorro y retiro', 'Auto', 'Vida', 'Hogar']);
   assert.deepEqual(formOptions(sheet([L('Selector: Tipo — opciones: Uno / Dos (opcional)')])), ['Uno', 'Dos']);
 });
+
+test('las TRES redacciones reales del selector (corridas 2, 3 y 4 de Priority) dan sus opciones', () => {
+  const lines = [
+    'Campo selector: Área de interés — opciones: Salud / Ahorro y retiro / Auto / Vida / Hogar / Más de una',
+    'Campo: Área de interés — selector o botones de opción: Salud / Ahorro y retiro / Auto / Vida / Hogar / Más de una (obligatorio)',
+    'Campo 3: Área de interés (selector o botones: Salud / Ahorro y retiro / Auto / Vida / Hogar / No sé aún)',
+  ];
+  const tails = ['Más de una', 'Más de una', 'No sé aún'];
+  lines.forEach((t, i) => assert.deepEqual(formOptions(sheet([L(t)])), [...OPTIONS.slice(0, 5), tails[i]], t));
+  // y con cualquiera de ellas, "Ahorro, inversión y retiro" llega a "Ahorro y retiro" y "No sé aún" no se asigna a nadie
+  assert.deepEqual(withInterests(block(), formOptions(sheet([L(lines[2])]))).items.map((i) => i.interes), ['Salud', 'Ahorro y retiro', 'Auto', 'Vida', 'Hogar']);
+  // lo que no es un selector no se lee como uno
+  assert.deepEqual(formOptions(sheet([L('Estética: botones / tarjetas / bordes suaves')])), []);
+  assert.deepEqual(formOptions(sheet([L('Campo obligatorio: Nombre completo')])), []);
+});
