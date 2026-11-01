@@ -23,9 +23,11 @@ export function WorkspaceLayout() {
 
   if (loading) {
     return (
-      <div className="h-screen flex items-center justify-center bg-background">
-        <NebuLoader size={NEBU_LOADER_FULL} />
-      </div>
+      <ThemeProvider>
+        <div className="nebu-crm h-screen flex items-center justify-center bg-background">
+          <NebuLoader size={NEBU_LOADER_FULL} />
+        </div>
+      </ThemeProvider>
     );
   }
 

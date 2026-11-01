@@ -285,6 +285,7 @@ button, [role="button"], a { cursor: pointer; }
 :root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal) {
   --font-display: "Archivo Black", sans-serif;
   font-family: "Hind", system-ui, sans-serif;
+  color: hsl(var(--foreground)); /* el texto heredado (botones fantasma, etc.) seguía claro: el body es de :root */
 
   --color-background: oklch(95.8% 0.007 55);      /* papel de la landing */
   --color-foreground: oklch(9% 0 0);              /* tinta */
@@ -366,3 +367,4 @@ button, [role="button"], a { cursor: pointer; }
   --active-bg: rgba(20, 20, 20, .10);
 }
 :root[data-theme="light"] .cso-root { background: #F5F2EF; }
+:root[data-theme="light"] .nebu-loader { fill: #141414; } /* el búho de carga, oscuro sobre fondo claro */

@@ -22,9 +22,11 @@ export function StudioLayout() {
 
   if (loading) {
     return (
-      <div className="wyrd-root h-screen w-screen flex items-center justify-center bg-background">
-        <NebuLoader size={NEBU_LOADER_FULL} />
-      </div>
+      <ThemeProvider>
+        <div className="wyrd-root h-screen w-screen flex items-center justify-center bg-background">
+          <NebuLoader size={NEBU_LOADER_FULL} />
+        </div>
+      </ThemeProvider>
     );
   }
 
@@ -33,7 +35,7 @@ export function StudioLayout() {
   }
 
   return (
-    <ThemeProvider storageKey="wyrd-theme" defaultTheme="dark">
+    <ThemeProvider>
       <div className="wyrd-root h-screen w-screen overflow-hidden">
         <Outlet />
       </div>

@@ -20,7 +20,7 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType>({ theme: "light", setTheme: () => {} });
 
-// CRM: clave `nebu-theme`, claro por defecto. Wyrd: `wyrd-theme`, oscuro por defecto (su aspecto de siempre).
+// Una sola preferencia (`nebu-theme`) para el CRM y Wyrd: si uno está en oscuro, el otro también. Claro por defecto.
 export const ThemeProvider = ({ children, storageKey = "nebu-theme", defaultTheme = "light" }: { children: ReactNode; storageKey?: string; defaultTheme?: Theme }) => {
   const [theme, setTheme] = useState<Theme>(() => read(storageKey, defaultTheme));
 
