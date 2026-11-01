@@ -9,14 +9,14 @@ export interface Item {
 export interface Profile {
   id: string;
   full_name: string | null;
-  role: 'admin' | 'dev' | 'vendedor' | 'cliente' | null;
+  role: 'admin' | 'dev' | 'vendedor' | 'cliente' | 'marketing' | 'disenadora' | 'finanzas' | 'socio' | null;
   email: string | null;
   avatar_url: string | null;
   last_seen: string | null;
   created_at: string;
   email_alerts?: boolean;
   push_notifications?: boolean;
-  pending_role?: 'admin' | 'dev' | 'cliente' | null;
+  pending_role?: 'admin' | 'dev' | 'vendedor' | 'marketing' | 'disenadora' | 'finanzas' | 'socio' | null;
   role_approved?: boolean | null;
 }
 

@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Shield, Code2, User, LogOut } from 'lucide-react';
+import { Shield, Code2, Briefcase, Megaphone, Palette, Wallet, Handshake, LogOut } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { SupabaseService } from '@/services/SupabaseService';
+import { isTeamEmail, TEAM_DOMAIN } from '@/utils/roleAccess';
 import { toast } from 'sonner';
 
-type RoleOption = 'admin' | 'dev' | 'cliente';
+// Sólo roles de equipo. Los clientes de Nebu no eligen rol: un admin los invita a su proyecto.
+type RoleOption = 'admin' | 'dev' | 'vendedor' | 'marketing' | 'disenadora' | 'finanzas' | 'socio';
 
 const ROLES: {
   id: RoleOption;
@@ -14,31 +16,31 @@ const ROLES: {
   description: string;
 }[] = [
   { id: 'admin', icon: Shield, title: 'Admin', description: 'Platform owner and manager' },
+  { id: 'socio', icon: Handshake, title: 'Socio', description: 'Partner: projects and analysis' },
+  { id: 'vendedor', icon: Briefcase, title: 'Vendedor', description: 'Leads, deals and payments' },
   { id: 'dev', icon: Code2, title: 'Developer', description: 'Building and managing projects' },
-  { id: 'cliente', icon: User, title: 'Client', description: 'Reviewing my projects' },
+  { id: 'marketing', icon: Megaphone, title: 'Marketing', description: 'Content, campaigns and metrics' },
+  { id: 'disenadora', icon: Palette, title: 'Diseñadora', description: 'Design ideas and assets' },
+  { id: 'finanzas', icon: Wallet, title: 'Finanzas', description: 'Costs, income and payments' },
 ];
 
 const RoleSelectionPage = () => {
   const { user, signOut } = useAuth();
   const [selected, setSelected] = useState<RoleOption | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const teamEmail = isTeamEmail(user?.email);
 
   const handleContinue = async () => {
-    if (!selected || !user) return;
+    if (!selected || !user || !teamEmail) return;
     setSubmitting(true);
 
     try {
       const supabase = SupabaseService.getInstance().client;
 
-      const isCliente = selected === 'cliente';
-
+      // Sólo se PIDE el rol: el admin lo concede desde el servidor (y allí se vuelve a exigir el correo Nebu).
       const { error } = await supabase
         .from('profiles')
-        .update({
-          pending_role: selected,
-          role: isCliente ? 'cliente' : null,
-          role_approved: isCliente ? true : false,
-        })
+        .update({ pending_role: selected })
         .eq('id', user.id);
 
       if (error) throw error;
@@ -81,7 +83,11 @@ const RoleSelectionPage = () => {
           <h1 className="font-display text-3xl sm:text-4xl tracking-tighter text-white uppercase">
             Welcome to NEBU
           </h1>
-          <p className="text-white/50 text-sm mt-2">What's your role?</p>
+          <p className="text-white/50 text-sm mt-2">
+            {teamEmail
+              ? "What's your role?"
+              : `Team roles need a @${TEAM_DOMAIN} email. If you are a client, ask your Nebu contact for an invitation to your project.`}
+          </p>
         </motion.div>
 
         {/* Role cards */}
@@ -89,7 +95,7 @@ const RoleSelectionPage = () => {
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3, duration: 0.5 }}
-          className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full mb-10"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full mb-10"
         >
           {ROLES.map((role) => {
             const Icon = role.icon;
@@ -98,7 +104,8 @@ const RoleSelectionPage = () => {
               <button
                 key={role.id}
                 onClick={() => setSelected(role.id)}
-                className={`flex flex-col items-center gap-4 p-6 rounded-sm border-2 transition-all duration-200 text-left group hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[3px_3px_0_rgba(214,40,40,0.4)] ${
+                disabled={!teamEmail}
+                className={`disabled:opacity-30 disabled:pointer-events-none flex flex-col items-center gap-4 p-6 rounded-sm border-2 transition-all duration-200 text-left group hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[3px_3px_0_rgba(214,40,40,0.4)] ${
                   isSelected
                     ? 'border-[#D62828] bg-[#D62828]/10 text-white'
                     : 'border-white/10 bg-white/[0.03] text-white/60 hover:border-white/30 hover:bg-white/[0.06] hover:text-white'
@@ -129,7 +136,7 @@ const RoleSelectionPage = () => {
           animate={{ opacity: 1 }}
           transition={{ delay: 0.5, duration: 0.5 }}
           onClick={handleContinue}
-          disabled={!selected || submitting}
+          disabled={!selected || submitting || !teamEmail}
           className="group relative flex items-center justify-center gap-3 px-10 py-3 text-sm font-medium tracking-widest uppercase overflow-hidden border-2 border-[#D62828] bg-transparent transition-all disabled:opacity-30 disabled:cursor-not-allowed enabled:text-[#D62828] enabled:hover:text-white"
         >
           <div className="absolute inset-0 bg-[#D62828] -translate-x-full transition-transform duration-300 ease-out group-enabled:group-hover:translate-x-0" />

@@ -14,6 +14,12 @@ Regla: las sesiones existen para ACHICAR esta cola. Un hallazgo nuevo va en una 
 
 ---
 
+## CRM NEBU (arrancó 2026-11-01, reconstruir sobre lo existente; Wyrd y CRM separados)
+- **Bloque 1 Cimientos: HECHO EN CÓDIGO, ESPERA CHECK.** Samuel debe aplicar `supabase/migrations/20240115000000_crm_roles_and_lockdown.sql` (DB principal) ANTES del check. Roles nuevos (marketing, disenadora, finanzas, socio), sin autoasignar `cliente`, cliente sólo lee deals/pagos, pagos del vendedor sólo los suyos. Correo `@nebustudio.com` para roles de equipo; invitación de cliente `POST /api/admin/clients/invite` (admin; Render: `CRM_RESEND_API_KEY`, opcional `CRM_MAIL_FROM`).
+- Mundos: M1 aprobar vendedor @nebustudio · M2 Gmail no puede pedir ni se aprueba · M3 invitar cliente → ve sólo su proyecto · M4 sin rol no ve «Cliente» · M5 vendedor sin /metrics ni /ai-studio · F1 consola no cambia rol · F2 cliente A no ve B · F3 aprobar 2 veces = 409 · F4 tus 3 cuentas entran igual.
+- Pendiente: botón de invitar en la UI (hoy sólo el endpoint), `nebustudio.com` verificado en Resend (sin comprobar), `projects`/`contacts` siguen abiertos a todo el equipo (bloques 2-3), contraseña del cliente invitado = «olvidé mi contraseña».
+- SIGUIENTE: bloque 2 (vendedor y admin: leads compartidos, deal, panel del admin).
+
 ## 0. PLAN HASTA EL 31 Y ARRANQUE DEL SÁBADO (decidido por Samuel, 2026-10-25)
 
 **REGLA DE ARRANQUE:** si Samuel dice «Qué sigue de QUEUE.md» y la fecha es **sábado 2026-10-31 o después**, NO seguir esta lista: se arranca con el

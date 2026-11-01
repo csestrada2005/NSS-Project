@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Outlet, Navigate } from 'react-router-dom';
+import { Outlet, Navigate, useLocation } from 'react-router-dom';
+import { canAccess } from '@/utils/roleAccess';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import AppSidebar from '@/components/AppSidebar';
@@ -12,6 +13,7 @@ import NebuLoader from '../components/brand/NebuLoader';
 export function WorkspaceLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { user, loading, profile, pendingApproval } = useAuth();
+  const location = useLocation();
 
   // Nombre de la pestaña por zona: Nebu Studio aquí, Wyrd Forge en StudioLayout.
   useEffect(() => {
@@ -53,6 +55,8 @@ export function WorkspaceLayout() {
       </LanguageProvider>
     );
   }
+
+  if (!canAccess(profile.role, location.pathname)) return <Navigate to="/" replace />;
 
   return (
     <LanguageProvider>

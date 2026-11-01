@@ -39,6 +39,8 @@ interface AppSidebarProps {
   onClose: () => void;
 }
 
+import { canAccess } from "@/utils/roleAccess";
+
 interface NavItem {
   id: Page;
   label: Record<"es" | "en", string>;
@@ -100,6 +102,10 @@ const ROLE_LABELS: Record<string, Record<"es" | "en", string>> = {
   vendedor: { es: "Vendedor", en: "Sales" },
   dev: { es: "Dev", en: "Dev" },
   cliente: { es: "Cliente", en: "Client" },
+  marketing: { es: "Marketing", en: "Marketing" },
+  disenadora: { es: "Diseñadora", en: "Designer" },
+  finanzas: { es: "Finanzas", en: "Finance" },
+  socio: { es: "Socio", en: "Partner" },
 };
 
 const routeMapping: Record<Page, string> = {
@@ -199,6 +205,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "proposals" && !isCliente) return null;
 
             const path = routeMapping[item.id];
+            if (!canAccess(profile?.role, path)) return null;
             const active =
               location.pathname === path ||
               (path !== "/" && location.pathname.startsWith(path));

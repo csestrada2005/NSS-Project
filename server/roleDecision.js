@@ -1,3 +1,5 @@
+import { TEAM_DOMAIN, isTeamEmail } from '../src/utils/roleAccess.js';
+
 // ---------------------------------------------------------------------------
 // roleDecision — aprobar o rechazar la petición de rol de un usuario de la
 // plataforma (Nebu Studio / Wyrd), SIEMPRE desde el servidor.
@@ -12,8 +14,13 @@
 // lee, llama y escribe con la llave de servidor.
 // ---------------------------------------------------------------------------
 
-/** Roles que se pueden PEDIR en el onboarding (RoleSelectionPage). */
-export const REQUESTABLE_ROLES = Object.freeze(['admin', 'dev', 'cliente']);
+/**
+ * Roles de EQUIPO que se pueden PEDIR en el onboarding (RoleSelectionPage). 'cliente' ya no se pide: se crea por
+ * invitación de un admin (server/clientInvite.js).
+ */
+export const REQUESTABLE_ROLES = Object.freeze(['admin', 'dev', 'vendedor', 'marketing', 'disenadora', 'finanzas', 'socio']);
+
+export { TEAM_DOMAIN, isTeamEmail };
 
 /**
  * ¿Este perfil (leído con la llave de servidor) es de un admin? Mismo
@@ -53,6 +60,10 @@ export function planRoleDecision(target, decision) {
   }
 
   if (decision === 'approve') {
+    // Rechazar siempre se puede; aprobar un rol de equipo exige correo Nebu (la UI lo pide, aquí se impone).
+    if (!isTeamEmail(target.email)) {
+      return { ok: false, status: 400, error: `Team roles require a @${TEAM_DOMAIN} email` };
+    }
     return {
       ok: true,
       update: { role: target.pending_role, role_approved: true, pending_role: null },

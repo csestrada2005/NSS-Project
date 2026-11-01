@@ -8,7 +8,7 @@ import { isPlatformAdmin, planRoleDecision, REQUESTABLE_ROLES } from './roleDeci
 // viva, y el resultado nunca asigna algo que no se pidió.
 // ---------------------------------------------------------------------------
 
-const pending = (pending_role) => ({ id: 'u1', role: null, pending_role, role_approved: false });
+const pending = (pending_role, email = 'ana@nebustudio.com') => ({ id: 'u1', role: null, pending_role, role_approved: false, email });
 
 test('isPlatformAdmin: mismo criterio que el resto del servidor (role === admin)', () => {
   assert.equal(isPlatformAdmin({ role: 'admin', role_approved: true }), true);
@@ -44,4 +44,17 @@ test('sin petición viva, usuario inexistente, decisión o rol inválidos → er
   assert.equal(planRoleDecision(null, 'approve').status, 404);
   assert.equal(planRoleDecision(pending('dev'), 'promote').status, 400);
   assert.equal(planRoleDecision(pending('superuser'), 'approve').status, 400);
+});
+
+test('roles de equipo: sólo se aprueban con correo @nebustudio.com (rechazar siempre se puede)', () => {
+  for (const email of ['ana@gmail.com', 'ana@nebustudio.com.mx', 'ana@evil-nebustudio.com', null, '']) {
+    assert.equal(planRoleDecision(pending('vendedor', email), 'approve').status, 400, String(email));
+  }
+  assert.equal(planRoleDecision(pending('vendedor', ' Ana@NebuStudio.com '), 'approve').ok, true);
+  assert.equal(planRoleDecision(pending('vendedor', 'ana@gmail.com'), 'reject').ok, true);
+});
+
+test('cliente ya no se pide por onboarding; los roles nuevos sí', () => {
+  assert.equal(planRoleDecision(pending('cliente'), 'approve').status, 400);
+  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio']) assert.equal(REQUESTABLE_ROLES.includes(r), true, r);
 });

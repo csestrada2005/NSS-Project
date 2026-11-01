@@ -19,6 +19,7 @@ import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } fr
 import { applyProductionSupabaseClient, withProductionSupabaseEnv } from './src/utils/deploySupabaseClient.js';
 import { withPreviewTailwindBuild } from './src/utils/deployTailwind.js';
 import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
+import { planClientInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
 import { describeLogFetch, fetchVercelTypeErrors } from './server/vercelBuildLog.js';
@@ -482,7 +483,7 @@ app.post('/api/admin/users/:userId/role-decision', async (req, res) => {
   const { userId } = req.params;
   const { data: target, error: readError } = await supabaseAdmin
     .from('profiles')
-    .select('id, role, pending_role, role_approved')
+    .select('id, email, role, pending_role, role_approved')
     .eq('id', userId)
     .maybeSingle();
   if (readError) {
@@ -507,6 +508,67 @@ app.post('/api/admin/users/:userId/role-decision', async (req, res) => {
   if (notifyError) console.error('[admin] role-decision notification error:', notifyError);
 
   res.json({ ok: true, role: plan.update.role ?? null });
+});
+
+// Invitación de un cliente de Nebu a un proyecto (CRM). Sólo admin. El cliente no necesita correo Nebu: el servidor
+// crea su usuario, le pone `cliente` (el candado de la base no deja que se lo ponga él) y lo liga al proyecto.
+// El correo sale con una llave de Resend propia del CRM (CRM_RESEND_API_KEY), separada de la de Wyrd.
+app.post('/api/admin/clients/invite', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const resendKey = process.env.CRM_RESEND_API_KEY;
+  if (!resendKey) return res.status(503).json({ error: 'Invite email is not configured' });
+  const email = normalizeEmail(req.body?.email);
+  const projectId = req.body?.projectId;
+  const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 120) : '';
+  if (!/^[0-9a-f-]{36}$/i.test(String(projectId ?? ''))) return res.status(400).json({ error: 'projectId is required' });
+
+  const [{ data: profile, error: profErr }, { data: project, error: projErr }] = await Promise.all([
+    supabaseAdmin.from('profiles').select('id, role').eq('email', email).maybeSingle(),
+    supabaseAdmin.from('projects').select('id, title, client_profile_id').eq('id', projectId ?? '').maybeSingle(),
+  ]);
+  if (profErr || projErr) {
+    console.error('[admin] client-invite read error:', profErr || projErr);
+    return res.status(500).json({ error: 'Could not load invite data' });
+  }
+  const plan = planClientInvite({ email, projectId }, profile, project);
+  if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+
+  const { data: link, error: linkErr } = await supabaseAdmin.auth.admin.generateLink({
+    type: plan.linkType,
+    email: plan.email,
+    options: { redirectTo: APP_URL, ...(fullName ? { data: { full_name: fullName } } : {}) },
+  });
+  const userId = link?.user?.id;
+  const actionLink = link?.properties?.action_link;
+  if (linkErr || !userId || !actionLink) {
+    console.error('[admin] client-invite link error:', linkErr?.message);
+    return res.status(500).json({ error: 'Could not create the invitation' });
+  }
+
+  const { data: updated, error: roleErr } = await supabaseAdmin
+    .from('profiles').update({ role: 'cliente', role_approved: true, pending_role: null }).eq('id', userId).select('id');
+  if (roleErr || !updated?.length) {
+    console.error('[admin] client-invite role error:', roleErr);
+    return res.status(500).json({ error: 'Could not set the client role' });
+  }
+  const { error: linkProjErr } = await supabaseAdmin.from('projects').update({ client_profile_id: userId }).eq('id', projectId);
+  if (linkProjErr) {
+    console.error('[admin] client-invite project error:', linkProjErr);
+    return res.status(500).json({ error: 'Could not link the project' });
+  }
+
+  const mail = inviteEmail({ name: fullName, projectName: project.title, link: actionLink });
+  const sent = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: process.env.CRM_MAIL_FROM || 'Nebu Studio <noreply@nebustudio.com>', to: [plan.email], subject: mail.subject, html: mail.html }),
+  }).catch(() => null);
+  if (!sent?.ok) {
+    console.error('[admin] client-invite email failed, status:', sent?.status);
+    // El usuario y el vínculo ya quedaron: reintentar es seguro (ya existe, así que sale un enlace de acceso).
+    return res.status(502).json({ error: 'Client linked, but the email could not be sent. Try again.' });
+  }
+  res.json({ ok: true, clientId: userId });
 });
 
 // ---------------------------------------------------------------------------
