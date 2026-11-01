@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const admin = vi.hoisted(() => ({ getTeam: vi.fn() }));
-const svc = vi.hoisted(() => ({ getTeamBusiness: vi.fn(), setMonthlyTarget: vi.fn() }));
+const svc = vi.hoisted(() => ({ getTeamBusiness: vi.fn(), setMonthlyTarget: vi.fn(), getAllMemberProfiles: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/AdminService', () => ({ AdminService: admin }));
 vi.mock('@/services/data/supabaseData', () => svc);
@@ -20,6 +20,9 @@ beforeEach(() => {
   ]);
   svc.getTeamBusiness.mockResolvedValue({ leads: [{ owner_id: 'v1', status: 'new' }], deals: [], targets: [{ user_id: 'v1', target: 20000 }] });
   svc.setMonthlyTarget.mockResolvedValue(true);
+  svc.getAllMemberProfiles.mockResolvedValue([
+    { profile_id: 'v1', full_name: 'Vera', age: 28, personality: { axes: { communication: 1, rhythm: 0, structure: 0.5, energy: 0 } }, completed_at: '2026-11-02T00:00:00Z' },
+  ]);
 });
 
 describe('TeamPage', () => {
@@ -48,5 +51,16 @@ describe('TeamPage', () => {
     admin.getTeam.mockRejectedValue(new Error('403'));
     render(<TeamPage />);
     expect(await screen.findByText('No se pudo cargar el equipo.')).toBeTruthy();
+  });
+});
+
+describe('TeamPage: perfil de cada persona', () => {
+  it('quien contestó la encuesta tiene «Ver» (edad y los 4 ejes); quien no, dice «Sin encuesta»', async () => {
+    render(<TeamPage />);
+    await screen.findByText('Vera');
+    expect(screen.getAllByText('Sin encuesta')).toHaveLength(1);        // Marta
+    fireEvent.click(screen.getByText('Ver'));
+    expect(screen.getByText('28')).toBeTruthy();
+    for (const axis of ['Comunicación', 'Ritmo', 'Estructura', 'Energía']) expect(screen.getByText(axis)).toBeTruthy();
   });
 });

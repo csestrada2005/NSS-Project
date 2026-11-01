@@ -29,14 +29,14 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 - ✅ **Quitar acceso** (en `/roles`): deja a la persona sin rol; sus leads/deals se reasignan aparte.
 - ✅ Pantallas de login / rol / pendiente con scroll, español por defecto, búho de carga.
 - ✅ Tema claro/oscuro (compartido con Wyrd), calcado de la landing.
-- ⬜ Encuesta al primer ingreso (nombre, edad, CV…).
-- ⬜ Cuestionario de personalidad (vendedores y desarrolladores).
+- ✅ **Encuesta al primer ingreso** (bloque 4a): nombre y edad, OBLIGATORIA para todo el equipo (el cliente no); bloquea el CRM hasta completarla; si la base falla deja pasar. CV descartado (decisión de Samuel: el emparejamiento debe ser casi automático).
+- ✅ **Cuestionario de trabajo** (vendedores y desarrolladores): 8 preguntas, 4 ejes (comunicación, ritmo, estructura, energía). Datos y puntaje en `src/utils/personality.ts`.
 
 ## 1. Transversal (afecta a todos los paneles)
 | Idea | Estado | Nota |
 |---|---|---|
 | **Grupos** con chat interno (red social del equipo); un proyecto cerrado se avisa solo a finanzas, admin y los que correspondan | ✅ | `/groups` (bloque 3): chat en tiempo real, texto y enlaces; al ganar un deal se crea el grupo (vendedor + admins + finanzas) y el admin agrega al desarrollador; grupo «General» del equipo; no leídos en el menú. Archivos: con el panel del cliente |
-| **Grupos por afinidad:** el cuestionario de personalidad empareja vendedor↔desarrollador y crea el grupo | ⬜ | Depende de la encuesta y del cuestionario |
+| **Grupos por afinidad:** el cuestionario de personalidad empareja vendedor↔desarrollador y crea el grupo | ✅ | Bloque 4b: al ganar un deal, el admin ve en el grupo la sugerencia (afinidad por parecido, máx. 3 proyectos por dev) y lo agrega con un clic. El admin ve el perfil de cada persona en `/team` |
 | **Oficina virtual:** quién trabaja, en qué, horas medidas | ⬜ | |
 | **Transcripts de videollamadas:** cada panel puede subirlos (cliente, entre devs…) | ⬜ | |
 | **Lista de pendientes de todos** (se ve en Admin): admin manda tareas, los demás anotan las suyas | ✅ | `/tasks` (2c-3): título, detalle, fecha límite, estado; pestaña «Todos» y asignar a cualquiera sólo admin; salen en «Para hoy» del vendedor |

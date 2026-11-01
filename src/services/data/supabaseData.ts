@@ -949,12 +949,12 @@ export const deleteTask = async (id: string): Promise<boolean> => {
 
 // ── Grupos y chat (CRM bloque 3b) ───────────────────────────────────────────────────────────────────────────────
 // RLS: cada quien ve sólo sus grupos (el admin, todos). Los nombres vienen de crm_group_people (un vendedor no lee perfiles).
-export interface CrmGroup { id: string; name: string; kind: 'project' | 'team'; deal_id: string | null; created_at: string }
+export interface CrmGroup { id: string; name: string; kind: 'project' | 'team'; deal_id: string | null; created_by: string; created_at: string }
 export interface GroupMessage { id: string; group_id: string; author_id: string | null; kind: 'user' | 'system'; body: string; created_at: string }
 export interface GroupPerson { profile_id: string; full_name: string | null; email: string | null; role: string | null }
 
 export const getMyGroups = async (): Promise<CrmGroup[] | null> => {
-  const { data, error } = await supabase.from('crm_groups').select('id, name, kind, deal_id, created_at').order('created_at', { ascending: false });
+  const { data, error } = await supabase.from('crm_groups').select('id, name, kind, deal_id, created_by, created_at').order('created_at', { ascending: false });
   if (error) { console.error('Error fetching groups:', error); return null; }
   return (data ?? []) as CrmGroup[];
 };
@@ -1009,4 +1009,44 @@ export const getInvitableProjects = async (): Promise<{ id: string; title: strin
   const { data, error } = await supabase.from('projects').select('id, title').is('client_profile_id', null).order('created_at', { ascending: false });
   if (error) { console.error('Error fetching projects:', error); return []; }
   return (data ?? []) as { id: string; title: string }[];
+};
+
+// ── Encuesta y perfiles del equipo (CRM bloque 4) ───────────────────────────────────────────────────────────────
+// member_profiles: cada quien lee/escribe el suyo; el admin lee todos (RLS de la 20240116).
+export interface MemberProfileRow { profile_id: string; full_name: string | null; age: number | null; personality: unknown; completed_at: string | null }
+
+/** ok:false = la base falló (el que llama decide; la puerta de la encuesta deja pasar). row:null = aún no tiene fila. */
+export const getOwnMemberProfile = async (userId: string): Promise<{ ok: true; row: MemberProfileRow | null } | { ok: false }> => {
+  const { data, error } = await supabase.from('member_profiles').select('profile_id, full_name, age, personality, completed_at').eq('profile_id', userId).maybeSingle();
+  if (error) { console.error('Error fetching member profile:', error); return { ok: false }; }
+  return { ok: true, row: (data as MemberProfileRow | null) ?? null };
+};
+
+export const saveMemberProfile = async (userId: string, input: { fullName: string; age: number; personality: object }): Promise<boolean> => {
+  const now = new Date().toISOString();
+  const { error } = await supabase.from('member_profiles').upsert(
+    { profile_id: userId, full_name: input.fullName, age: input.age, personality: input.personality, completed_at: now, updated_at: now },
+    { onConflict: 'profile_id' },
+  );
+  if (error) { console.error('Error saving member profile:', error); return false; }
+  // El nombre también va a profiles: de ahí lo leen Equipo, Grupos y las reasignaciones.
+  const { error: nameError } = await supabase.from('profiles').update({ full_name: input.fullName }).eq('id', userId);
+  if (nameError) console.error('Error saving profile name:', nameError);
+  return true;
+};
+
+export const getAllMemberProfiles = async (): Promise<MemberProfileRow[]> => {
+  const { data, error } = await supabase.from('member_profiles').select('profile_id, full_name, age, personality, completed_at');
+  if (error) { console.error('Error fetching member profiles:', error); return []; }
+  return (data ?? []) as MemberProfileRow[];
+};
+
+/** profile_id -> en cuántos grupos de PROYECTO está (la carga de un desarrollador). Sólo tiene sentido para el admin. */
+export const getProjectGroupLoad = async (): Promise<Record<string, number>> => {
+  const { data: groups, error } = await supabase.from('crm_groups').select('id').eq('kind', 'project');
+  if (error || !groups?.length) return {};
+  const { data: members } = await supabase.from('crm_group_members').select('profile_id').in('group_id', groups.map((g: { id: string }) => g.id));
+  const load: Record<string, number> = {};
+  for (const m of (members ?? []) as { profile_id: string }[]) load[m.profile_id] = (load[m.profile_id] ?? 0) + 1;
+  return load;
 };

@@ -13,6 +13,7 @@ import {
 import { useGroupUnread, GROUPS_READ_EVENT } from '@/hooks/useGroupUnread';
 import { linkify } from '@/utils/linkify';
 import NebuLoader from '@/components/brand/NebuLoader';
+import DevSuggestion from '@/components/crm/DevSuggestion';
 
 type Lang = 'en' | 'es';
 
@@ -151,6 +152,11 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
         </div>
         {isAdmin && <AddPerson groupId={group.id} adminId={userId} memberIds={people.map((p) => p.profile_id)} lang={lang} onAdded={reloadPeople} />}
       </div>
+
+      {/* Grupo de proyecto sin desarrollador todavía: el admin ve a quién sumar (el vendedor del deal es created_by). */}
+      {isAdmin && group.kind === 'project' && people.length > 0 && !people.some((p) => p.role === 'dev') && (
+        <DevSuggestion key={people.length} groupId={group.id} sellerId={group.created_by} adminId={userId} lang={lang} onAdded={reloadPeople} />
+      )}
 
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
         {messages.map((m) => m.kind === 'system' ? (

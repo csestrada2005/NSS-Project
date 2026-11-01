@@ -3,6 +3,7 @@ import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { canAccess } from '@/utils/roleAccess';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import SurveyGate from '@/components/onboarding/SurveyGate';
 import { useAuth } from '@/contexts/AuthContext';
 import AppSidebar from '@/components/AppSidebar';
 import { Topbar } from '@/components/Topbar';
@@ -64,6 +65,7 @@ export function WorkspaceLayout() {
   return (
     <LanguageProvider>
       <ThemeProvider>
+        <SurveyGate>
         <div className="nebu-crm h-screen flex overflow-hidden bg-background">
           <AppSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
           <div className="flex-1 flex flex-col overflow-hidden">
@@ -75,6 +77,7 @@ export function WorkspaceLayout() {
             </main>
           </div>
         </div>
+        </SurveyGate>
       </ThemeProvider>
     </LanguageProvider>
   );

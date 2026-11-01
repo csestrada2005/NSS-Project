@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
   getMyGroups: vi.fn(), getGroupMessages: vi.fn(), sendGroupMessage: vi.fn(), getGroupPeople: vi.fn(), markGroupRead: vi.fn(),
-  addGroupMember: vi.fn(), subscribeGroupMessages: vi.fn(), getUnreadCounts: vi.fn(),
+  addGroupMember: vi.fn(), subscribeGroupMessages: vi.fn(), getUnreadCounts: vi.fn(), getAllMemberProfiles: vi.fn(), getProjectGroupLoad: vi.fn(),
 }));
 const admin = vi.hoisted(() => ({ getTeam: vi.fn() }));
 const auth = vi.hoisted(() => ({ role: 'vendedor' }));
@@ -25,13 +25,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.role = 'vendedor';
   Element.prototype.scrollIntoView = vi.fn();
-  svc.getMyGroups.mockResolvedValue([{ id: 'g1', name: 'Sitio Luna', kind: 'project', deal_id: 'd1', created_at: '2026-11-02T09:00:00Z' }]);
+  svc.getMyGroups.mockResolvedValue([{ id: 'g1', name: 'Sitio Luna', kind: 'project', deal_id: 'd1', created_by: 'me', created_at: '2026-11-02T09:00:00Z' }]);
   svc.getGroupMessages.mockResolvedValue([msg({ id: 's', author_id: null, kind: 'system', body: 'Deal ganado: "Sitio Luna" por $25,000' }), msg({})]);
   svc.getGroupPeople.mockResolvedValue([{ profile_id: 'me', full_name: 'Vera', email: null, role: 'vendedor' }, { profile_id: 'fin', full_name: 'Fina', email: null, role: 'finanzas' }]);
   svc.markGroupRead.mockResolvedValue(undefined);
   svc.sendGroupMessage.mockResolvedValue(true);
   svc.getUnreadCounts.mockResolvedValue({ g1: 2 });
   svc.addGroupMember.mockResolvedValue(true);
+  svc.getAllMemberProfiles.mockResolvedValue([]);
+  svc.getProjectGroupLoad.mockResolvedValue({});
   svc.subscribeGroupMessages.mockImplementation((_id: string, cb: (m: unknown) => void) => { live.push = cb; return live.unsub; });
   admin.getTeam.mockResolvedValue([{ id: 'dev', full_name: 'Dani', email: 'd@nebustudio.com', role: 'dev' }, { id: 'fin', full_name: 'Fina', email: 'f@nebustudio.com', role: 'finanzas' }]);
 });
