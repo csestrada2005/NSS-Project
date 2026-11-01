@@ -738,3 +738,7 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 
 ## A4/A7 ajustados (HECHO)
 - A4: la ficha corrige la extension de un archivo subido (.png -> .webp) si es unico (`fixAssetNames`). A7: un solo aviso por familia de paga. Helvetica se queda: sale del texto leido.
+
+## Bloque 3b (HECHO, falta check)
+- A5: `interes` por elemento en areas.ts = opcion EXACTA del selector de la ficha ("Campo selector ... opciones: A / B"). Lo calcula el codigo (`formOptions`/`interestFor`/`withInterests`), no la IA; sin selector o sin emparejamiento no hay campo. No se pinta como texto; el contrato de DESIGN.md manda `interest={item.interes}` (antes decia interest={title}, origen del bug de la 3a generacion).
+- lineX sigue fuera (decision de Samuel) hasta que el lector de los puntos.

@@ -232,6 +232,53 @@ export function imageForItem(titulo, uploads) {
   return best?.url ?? null;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// A5 (qa/WYRD_REFINADOR_Y_GENERADOR.md): un valor que viaja entre piezas se escribe una sola vez. La tarjeta «Ahorro, inversión y retiro» manda
+// al formulario su opción «Ahorro y retiro»: Wyrd agrega a cada elemento el campo `interes` con el texto EXACTO de la opción del formulario.
+// Lo calcula el código (es un valor real, no se inventa): la opción cuyas palabras están todas en el título del elemento.
+// ---------------------------------------------------------------------------------------------------------------------------
+const tokensOf = (s) => fold(s).split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+
+/** Las opciones del selector del formulario, de la línea de la ficha «Campo selector: Área de interés — opciones: A / B / C». [] si no hay. */
+export function formOptions(sheet) {
+  for (const section of sheet?.structure ?? []) {
+    for (const line of section.lines ?? []) {
+      const t = String(line.t ?? '');
+      if (!/selector|select|desplegable|dropdown/i.test(t)) continue;
+      const m = /opciones\s*:\s*(.+)$/i.exec(t);
+      if (!m) continue;
+      const raw = m[1].replace(/[.\s]+$/, '');
+      const pieces = raw.includes('/') ? raw.split('/') : raw.includes(';') ? raw.split(';') : raw.split(',');
+      const out = pieces.map((p) => p.replace(/^[\s«"']+|[\s»"'.]+$/g, '')).filter(Boolean);
+      if (out.length >= 2) return out;
+    }
+  }
+  return [];
+}
+
+/** La opción del formulario que le corresponde a un título, o null. Exacta, o la que tiene más palabras y todas están en el título (sin empate). */
+export function interestFor(titulo, options) {
+  const want = new Set(tokensOf(titulo));
+  if (want.size === 0) return null;
+  const exact = options.find((o) => fold(o) === fold(titulo));
+  if (exact) return exact;
+  const fits = options.map((o) => ({ o, t: tokensOf(o) })).filter((x) => x.t.length > 0 && x.t.every((w) => want.has(w)));
+  const best = Math.max(0, ...fits.map((x) => x.t.length));
+  const top = fits.filter((x) => x.t.length === best);
+  return top.length === 1 ? top[0].o : null;
+}
+
+/** El bloque con el campo extra `interes` por elemento (solo donde hay opción clara). El bloque igual si no hay opciones o ningún elemento empareja. */
+export function withInterests(block, options) {
+  if (!options?.length) return block;
+  const items = block.items.map((it) => {
+    const interes = interestFor(it.titulo, options);
+    return interes ? { ...it, interes } : it;
+  });
+  if (!items.some((it) => it.interes)) return block;
+  return { ...block, items, extra: [...(block.extra ?? []), { key: 'interes', label: 'Opción del formulario' }] };
+}
+
 /**
  * A6: al separar «Etiqueta: texto», el texto empieza oración. Solo dos ajustes: mayúscula inicial (si la primera letra es minúscula) y quitar el
  * punto final de una etiqueta corta (menos de 8 palabras y sin otro punto adentro: «Seguro de vida.»). Una oración completa conserva su punto.
@@ -257,6 +304,7 @@ export function blocksTs(block, uploads = []) {
     `export interface ${Name}Item {`,
     '  id: string;',
     ...block.fields.map((f) => `  ${f.key}: string;`),
+    ...(block.extra ?? []).map((f) => `  ${f.key}?: string;`),
     '  image: string | null;',
     '}',
     '',
@@ -276,8 +324,11 @@ export function blocksMarkdown(blocks) {
   const out = [MD_OPEN, '', 'The client\'s material repeats the same set of fields several times. Build that section ONLY from the data file Wyrd wrote (never retype, shorten or add texts, bullets or facts):', ''];
   for (const b of blocks) {
     out.push(`- **Block:** ${b.name} · file: \`src/data/${b.slug}.ts\` · export: \`${camel(b.slug)}\` (${b.items.length} items) · fields: \`${camel(b.slug)}Fields\``);
+    if (b.extra?.some((f) => f.key === 'interes')) {
+      out.push('  - Extra data, NOT painted as text: `interes` = the exact option of the contact form that this item preselects. Where the item has a contact button or link and the site uses PreselectLink (funcion kit), pass `interest={item.interes}`; never type the option by hand, and omit the preselection for an item without `interes`.');
+    }
     out.push(`  - Fields in order: ${b.fields.map((f) => `${f.key} (${f.label})${f.highlight ? ' ★ highlight' : ''}${f.long ? ' ◆ long' : ''}`).join(', ')}.`);
-    out.push(`  - Paint every field in that order. The ★ highlight goes in a box with an accent border and its label. The ◆ long field goes in a CLOSED accordion. On desktop the image and the text alternate sides; on mobile the image goes on top (\`image\` is set only when a client file matches the item). Give each item's element id={item.id} (the signature points link to it). If the business function is lead_form and the item title is one of the form interests, add a <PreselectLink interest={title}>.`);
+    out.push(`  - Paint every field in that order. The ★ highlight goes in a box with an accent border and its label. The ◆ long field goes in a CLOSED accordion. On desktop the image and the text alternate sides; on mobile the image goes on top (\`image\` is set only when a client file matches the item). Give each item's element id={item.id} (the signature points link to it). If the business function is lead_form and the item title is one of the form interests, add a <PreselectLink interest={title}>.`.replace(b.extra?.some((f) => f.key === 'interes') ? / If the business function is lead_form and the item title[^.]*\.$/ : /(?!)/, '')); // con interes manda ese campo (la opción exacta), no el título
   }
   return [...out, ''].join('\n');
 }

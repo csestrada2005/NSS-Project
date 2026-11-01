@@ -9,7 +9,7 @@ import {
   type BrandSheet, type FontOverride,
 } from '../utils/brandSheet.js';
 import { resolveBaseBackground, ownerRequestedTone } from '../utils/baseBackground.js';
-import { blocksMarkdown, blocksTs } from '../utils/repeatedBlocks.js';
+import { blocksMarkdown, blocksTs, formOptions, withInterests } from '../utils/repeatedBlocks.js';
 import { withSignatureMotion } from '../utils/signatureMotion.js';
 import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
@@ -196,6 +196,10 @@ export interface DesignHints {
  * `generate()` ya devuelve null en ese caso. Pura y exportada para
  * testearla sin red (DesignBriefService.test.ts).
  */
+/** A5: los bloques repetidos con el campo interes (la opción del formulario de cada elemento), si la ficha define el selector. */
+const blocksOf = (brief: { repeated_blocks?: unknown[]; client_sheet?: ClientSheet }) =>
+  (brief.repeated_blocks ?? []).map((b) => withInterests(b as never, formOptions(brief.client_sheet)));
+
 export function applyPaletteHints(brief: DesignBrief, hints?: DesignHints): DesignBrief {
   if (!hints) return brief;
   if (hints.pinnedPalette && hints.pinnedPalette.length === REQUIRED_BRAND_VARS.length) {
@@ -724,7 +728,7 @@ export class DesignBriefService {
       ...(brief.brand_sheet ? [brandSheetMarkdown(brief.brand_sheet, brief.font_notes)] : []),
       ...(brief.art_direction && brief.composition ? [compositionMarkdown(brief.composition, brief.hero_form ? heroFormLine(brief.hero_form) : '', { sheetText: brief.client_sheet ? sheetMarkdown(brief.client_sheet) : '', hasWhatsapp: !!brief.facts?.whatsapp })] : []),
       ...(brief.art_direction && brief.client_sheet ? [sheetMarkdown(brief.client_sheet)] : []),
-      ...(brief.art_direction && brief.repeated_blocks?.length ? [blocksMarkdown(brief.repeated_blocks as never)] : []),
+      ...(brief.art_direction && brief.repeated_blocks?.length ? [blocksMarkdown(blocksOf(brief))] : []),
       ...(brief.art_direction
         ? [`## User overrides`, ``,
           `Changes the user explicitly asked for. They win over the art direction; never "correct" them back.`, ``,
@@ -1347,8 +1351,8 @@ ${input.material ?? ''}`) };
     // E-D: el SVG de la firma, ya convertido en componente (solo si tiene trazos y nada que ejecute).
     if (motion.motion?.component) out.set(motion.motion.component.path, motion.motion.component.content);
     // E-C: el molde repetido del material: Wyrd escribe los datos tal cual (con la imagen que coincide por nombre); la sección solo los pinta.
-    for (const block of brief.repeated_blocks ?? []) {
-      const data = blocksTs(block as never, uploads);
+    for (const block of blocksOf(brief)) {
+      const data = blocksTs(block, uploads);
       out.set(data.path, data.content);
     }
 
