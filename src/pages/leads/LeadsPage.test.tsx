@@ -22,14 +22,14 @@ beforeEach(() => {
 });
 
 describe('LeadsPage (vendedor)', () => {
-  it('muestra el lead libre del pozo y al tomarlo avisa y pasa a Mis leads', async () => {
+  it('muestra el lead libre del Pool y al tomarlo avisa y pasa a Mis leads', async () => {
     svc.claimLead.mockResolvedValue({ ok: true, data: { ...lead, in_pool: false, owner_id: 'v1' } });
     render(<LeadsPage />);
     expect(await screen.findByText('Cafe Luna')).toBeTruthy();
     fireEvent.click(screen.getByText('Tomar'));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Ahora el lead es tuyo.'));
     expect(svc.claimLead).toHaveBeenCalledWith('l1');
-    expect(screen.getByText('Aún no tienes leads. Toma uno del pozo.')).toBeTruthy();
+    expect(screen.getByText('Aún no tienes leads. Toma uno del Pool.')).toBeTruthy();
   });
 
   it('si otro vendedor se adelantó: aviso claro (sin error técnico) y se vuelve a cargar la lista', async () => {

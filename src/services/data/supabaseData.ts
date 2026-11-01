@@ -745,7 +745,7 @@ export const getDealRevisions = async (dealId: string) => {
 };
 
 // ── Leads (CRM bloque 2b-1) ────────────────────────────────────────────────────────────────────────────────────
-// Un lead es un contacto en el pozo (sin dueño). Tomarlo y soltarlo pasan por funciones de la base (atómicas).
+// Un lead es un contacto en el Pool (sin dueño). Tomarlo y soltarlo pasan por funciones de la base (atómicas).
 export type LeadResult<T> = { ok: true; data: T } | { ok: false; reason: 'taken' | 'missing_migration' | 'forbidden' | 'error' };
 
 const leadFail = (error: { code?: string; message?: string }): { ok: false; reason: 'taken' | 'missing_migration' | 'forbidden' | 'error' } => {
