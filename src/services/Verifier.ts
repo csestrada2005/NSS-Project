@@ -901,7 +901,14 @@ export class Verifier {
     maxRounds: number = 2,
   ): Promise<{ files: Map<string, string>; found: CheckFinding[]; remaining: CheckFinding[]; rounds: number; unused: string[] }> {
     let current = files;
-    let findings = checkProject(current);
+    let findings: CheckFinding[];
+    try {
+      findings = checkProject(current);
+    } catch (e) {
+      // Un fallo del propio revisor nunca rompe una generación: se sigue sin revisar y queda en la consola.
+      console.error('[Checks] el revisor falló (se sigue sin revisar)', e);
+      return { files, found: [], remaining: [], rounds: 0, unused: [] };
+    }
     const found = errorsOf(findings);
     // Avisos que no se mandan a corregir: los archivos subidos que el sitio no usa (se dicen al dueño).
     const unused = unusedAssets(findings);

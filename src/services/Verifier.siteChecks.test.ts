@@ -52,3 +52,18 @@ describe('Verifier.repairSiteChecks', () => {
     expect(r.remaining).toHaveLength(1);
   });
 });
+
+describe('Verifier.repairSiteChecks · fail-open', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('si el revisor mismo falla, la generación sigue: devuelve los archivos tal cual y no llama al generador', async () => {
+    const fix = vi.spyOn(Verifier as any, 'fixBatch');
+    class Boom extends Map<string, string> { [Symbol.iterator](): any { throw new Error('boom'); } }
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const input = new Boom([[PATH, BAD]]);
+    const r = await Verifier.repairSiteChecks(input, input);
+    expect(r.files).toBe(input);
+    expect(r).toMatchObject({ found: [], remaining: [], rounds: 0, unused: [] });
+    expect(fix).not.toHaveBeenCalled();
+  });
+});

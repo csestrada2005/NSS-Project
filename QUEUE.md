@@ -749,3 +749,7 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 ## 3b/ficha ajustes con la 5.a Tu Prompt (HECHO)
 - Consola real: regla 3 borro las 5 tarjetas. Causa: etiquetas tras "|" (Titulo, Subtitulo...) leidas como nombres propios -> degradada a propuesta -> borrada por el digito de "TARJETA N". Arreglo: "|" no abre nombre propio; numeracion de estructura (Tarjeta/Paso/Seccion N) no cuenta como cifra; log del motivo de cada degradacion ([Ficha] pasada a propuesta).
 - Selector del formulario leido por forma (3 redacciones reales), no por palabras.
+
+## Antes de la corrida final de 6D (HECHO)
+- Auditoria offline: cadena real folleto+servicios -> areas.ts con interes y A6 correcta. Arreglos: imagen de cada area desempata por nombre mas especifico (vida.webp, no linea-de-vida.webp); el revisor es fail-open (si falla, la generacion sigue).
+- PENDIENTE (no se arregla en este ciclo): errata "riegas" del Folleto se publica tal cual; Proxima/Helvetica salen de la lectura de la IA; A9 "No sé aún" marcado archivo; lineX hasta que el lector de puntos; la via simple (runSimpleLane) no llama al revisor; indices duplicados en forge_files; Inter/Figtree no estan en BRAND_FONTS.

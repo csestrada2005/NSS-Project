@@ -223,11 +223,14 @@ export function imageForItem(titulo, uploads) {
   const tokens = fold(titulo).split(/[^a-z0-9]+/).filter((t) => t.length >= 4);
   let best = null;
   let bestScore = 0;
+  let bestExtra = Infinity;
   for (const u of uploads ?? []) {
     if ((u.roles ?? []).includes('logo')) continue;
     const name = fold(String(u.name ?? '').replace(/\.[a-z0-9]+$/i, ''));
     const score = tokens.filter((t) => name.includes(t)).length;
-    if (score > bestScore) { best = u; bestScore = score; }
+    // Empate: gana el nombre más específico (menos palabras de más): «vida.webp» para «Vida», no «linea-de-vida.webp».
+    const extra = name.split(/[^a-z0-9]+/).filter(Boolean).length;
+    if (score > bestScore || (score > 0 && score === bestScore && extra < bestExtra)) { best = u; bestScore = score; bestExtra = extra; }
   }
   return best?.url ?? null;
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { formOptions, interestFor, withInterests, blocksTs, blocksMarkdown, parseBlocks } from '../src/utils/repeatedBlocks.js';
+import { formOptions, interestFor, withInterests, blocksTs, blocksMarkdown, parseBlocks, imageForItem } from '../src/utils/repeatedBlocks.js';
 import { checkProject, errorsOf } from '../src/utils/wyrdChecks.js';
 
 // Bloque 3b · A5: el campo `interes` de cada área, con el texto EXACTO de la opción del formulario.
@@ -101,4 +101,15 @@ test('las TRES redacciones reales del selector (corridas 2, 3 y 4 de Priority) d
   // lo que no es un selector no se lee como uno
   assert.deepEqual(formOptions(sheet([L('Estética: botones / tarjetas / bordes suaves')])), []);
   assert.deepEqual(formOptions(sheet([L('Campo obligatorio: Nombre completo')])), []);
+});
+
+test('imagen de cada área: «vida.webp» para Vida aunque «linea-de-vida.webp» venga primero; el empate lo gana el nombre más específico', () => {
+  const up = (n, roles = ['illustration']) => ({ name: n, url: `https://x/${n}`, roles });
+  const all = [up('linea-de-vida.webp'), up('priority-logo-clear.webp', ['logo']), up('salud.webp'), up('ahorro-retiro.webp'), up('vida.webp'), up('auto.webp'), up('hogar.webp')];
+  assert.equal(imageForItem('Vida', all), 'https://x/vida.webp');
+  assert.equal(imageForItem('Vida', [...all].reverse()), 'https://x/vida.webp');
+  assert.equal(imageForItem('Ahorro, inversión y retiro', all), 'https://x/ahorro-retiro.webp');
+  assert.equal(imageForItem('Salud', all), 'https://x/salud.webp');
+  assert.equal(imageForItem('Cuidado de mascotas', all), null);
+  assert.equal(imageForItem('Vida', [up('linea-de-vida.webp')]), 'https://x/linea-de-vida.webp'); // sin otro candidato, el único que coincide
 });
