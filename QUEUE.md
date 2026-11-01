@@ -753,3 +753,8 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 ## Antes de la corrida final de 6D (HECHO)
 - Auditoria offline: cadena real folleto+servicios -> areas.ts con interes y A6 correcta. Arreglos: imagen de cada area desempata por nombre mas especifico (vida.webp, no linea-de-vida.webp); el revisor es fail-open (si falla, la generacion sigue).
 - PENDIENTE (no se arregla en este ciclo): errata "riegas" del Folleto se publica tal cual; Proxima/Helvetica salen de la lectura de la IA; A9 "No sé aún" marcado archivo; lineX hasta que el lector de puntos; la via simple (runSimpleLane) no llama al revisor; indices duplicados en forge_files; Inter/Figtree no estan en BRAND_FONTS.
+
+## 6D CERRADO (4.a generacion de Priority, 1-nov; proyecto af4d81fe)
+- OK verificado en la base: 81 archivos guardados (package.json si, sin 57014); areas.ts con `interes` en las 5 areas y vida.webp en Vida; revisor CLI sobre lo guardado = 0 errores; footer con getFullYear; Index monta las 6 secciones; 5 tarjetas en Tu Prompt.
+- NO ARREGLADO (anotado): pill "AHORRO," (AreasSection usa titulo.split(" ")[0]); font-mono en etiquetas (solo AVISO, no se repara); claim inventado "asesor independiente" (IntroSection) nacido de una linea de Estructura que describe intencion ("Esta sección refuerza que..."); "Priority ®" en footer sin confirmar el titulo; logo duplicado header+hero; sin log positivo cuando [Checks] sale limpio.
+- Antes ya anotados: errata "riegas", Proxima/Helvetica por lectura IA, "No sé aun" marcado archivo, lineX, via simple sin revisor, indices duplicados forge_files, Inter/Figtree.
