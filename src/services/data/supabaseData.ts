@@ -946,3 +946,60 @@ export const deleteTask = async (id: string): Promise<boolean> => {
   if (error) console.error('Error deleting task:', error);
   return !error && (data?.length ?? 0) > 0;
 };
+
+// ── Grupos y chat (CRM bloque 3b) ───────────────────────────────────────────────────────────────────────────────
+// RLS: cada quien ve sólo sus grupos (el admin, todos). Los nombres vienen de crm_group_people (un vendedor no lee perfiles).
+export interface CrmGroup { id: string; name: string; kind: 'project' | 'team'; deal_id: string | null; created_at: string }
+export interface GroupMessage { id: string; group_id: string; author_id: string | null; kind: 'user' | 'system'; body: string; created_at: string }
+export interface GroupPerson { profile_id: string; full_name: string | null; email: string | null; role: string | null }
+
+export const getMyGroups = async (): Promise<CrmGroup[] | null> => {
+  const { data, error } = await supabase.from('crm_groups').select('id, name, kind, deal_id, created_at').order('created_at', { ascending: false });
+  if (error) { console.error('Error fetching groups:', error); return null; }
+  return (data ?? []) as CrmGroup[];
+};
+
+export const getGroupMessages = async (groupId: string): Promise<GroupMessage[] | null> => {
+  const { data, error } = await supabase.from('crm_group_messages').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(200);
+  if (error) { console.error('Error fetching messages:', error); return null; }
+  return ((data ?? []) as GroupMessage[]).reverse();
+};
+
+export const sendGroupMessage = async (groupId: string, authorId: string, body: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_group_messages').insert({ group_id: groupId, author_id: authorId, body });
+  if (error) console.error('Error sending message:', error);
+  return !error;
+};
+
+export const getGroupPeople = async (groupId: string): Promise<GroupPerson[]> => {
+  const { data, error } = await supabase.rpc('crm_group_people', { gid: groupId });
+  if (error) { console.error('Error fetching group people:', error); return []; }
+  return (data ?? []) as GroupPerson[];
+};
+
+export const markGroupRead = async (groupId: string): Promise<void> => {
+  const { error } = await supabase.rpc('crm_mark_read', { gid: groupId });
+  if (error) console.error('Error marking group read:', error);
+};
+
+/** group_id -> mensajes sin leer. Vacío si la base aún no tiene la migración 20240119. */
+export const getUnreadCounts = async (): Promise<Record<string, number>> => {
+  const { data, error } = await supabase.rpc('crm_unread_counts');
+  if (error) return {};
+  return Object.fromEntries(((data ?? []) as { group_id: string; unread: number }[]).map((r) => [r.group_id, r.unread]));
+};
+
+export const addGroupMember = async (groupId: string, profileId: string, addedBy: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_group_members').insert({ group_id: groupId, profile_id: profileId, added_by: addedBy });
+  if (error) console.error('Error adding member:', error);
+  return !error;
+};
+
+/** Mensajes nuevos de un grupo en tiempo real (Supabase Realtime; RLS decide qué llega). Devuelve la función para dejar de escuchar. */
+export const subscribeGroupMessages = (groupId: string, onInsert: (m: GroupMessage) => void): (() => void) => {
+  const channel = supabase
+    .channel(`crm-group-${groupId}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'crm_group_messages', filter: `group_id=eq.${groupId}` }, (payload: { new: unknown }) => onInsert(payload.new as GroupMessage))
+    .subscribe();
+  return () => { supabase.removeChannel(channel); };
+};

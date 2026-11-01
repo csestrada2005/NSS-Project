@@ -34,7 +34,7 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 ## 1. Transversal (afecta a todos los paneles)
 | Idea | Estado | Nota |
 |---|---|---|
-| **Grupos** con chat interno (red social del equipo); un proyecto cerrado se avisa solo a finanzas, admin y los que correspondan | ⬜ | Es el eje de todo; ver bloque «Grupos» |
+| **Grupos** con chat interno (red social del equipo); un proyecto cerrado se avisa solo a finanzas, admin y los que correspondan | ✅ | `/groups` (bloque 3): chat en tiempo real, texto y enlaces; al ganar un deal se crea el grupo (vendedor + admins + finanzas) y el admin agrega al desarrollador; grupo «General» del equipo; no leídos en el menú. Archivos: con el panel del cliente |
 | **Grupos por afinidad:** el cuestionario de personalidad empareja vendedor↔desarrollador y crea el grupo | ⬜ | Depende de la encuesta y del cuestionario |
 | **Oficina virtual:** quién trabaja, en qué, horas medidas | ⬜ | |
 | **Transcripts de videollamadas:** cada panel puede subirlos (cliente, entre devs…) | ⬜ | |

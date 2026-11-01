@@ -1,0 +1,106 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+
+const svc = vi.hoisted(() => ({
+  getMyGroups: vi.fn(), getGroupMessages: vi.fn(), sendGroupMessage: vi.fn(), getGroupPeople: vi.fn(), markGroupRead: vi.fn(),
+  addGroupMember: vi.fn(), subscribeGroupMessages: vi.fn(), getUnreadCounts: vi.fn(),
+}));
+const admin = vi.hoisted(() => ({ getTeam: vi.fn() }));
+const auth = vi.hoisted(() => ({ role: 'vendedor' }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const live = vi.hoisted(() => ({ push: null as null | ((m: unknown) => void), unsub: vi.fn() }));
+vi.mock('@/services/data/supabaseData', () => svc);
+vi.mock('@/services/AdminService', () => ({ AdminService: admin }));
+vi.mock('sonner', () => ({ toast }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn(), useLocation: () => ({ search: '' }) }));
+vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' }, profile: { role: auth.role } }) }));
+vi.mock('@/components/brand/NebuLoader', () => ({ default: () => null }));
+
+import GroupsPage from './GroupsPage';
+
+const msg = (o: object) => ({ id: 'm1', group_id: 'g1', author_id: 'fin', kind: 'user', body: 'hola', created_at: '2026-11-02T10:00:00Z', ...o });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  auth.role = 'vendedor';
+  Element.prototype.scrollIntoView = vi.fn();
+  svc.getMyGroups.mockResolvedValue([{ id: 'g1', name: 'Sitio Luna', kind: 'project', deal_id: 'd1', created_at: '2026-11-02T09:00:00Z' }]);
+  svc.getGroupMessages.mockResolvedValue([msg({ id: 's', author_id: null, kind: 'system', body: 'Deal ganado: "Sitio Luna" por $25,000' }), msg({})]);
+  svc.getGroupPeople.mockResolvedValue([{ profile_id: 'me', full_name: 'Vera', email: null, role: 'vendedor' }, { profile_id: 'fin', full_name: 'Fina', email: null, role: 'finanzas' }]);
+  svc.markGroupRead.mockResolvedValue(undefined);
+  svc.sendGroupMessage.mockResolvedValue(true);
+  svc.getUnreadCounts.mockResolvedValue({ g1: 2 });
+  svc.addGroupMember.mockResolvedValue(true);
+  svc.subscribeGroupMessages.mockImplementation((_id: string, cb: (m: unknown) => void) => { live.push = cb; return live.unsub; });
+  admin.getTeam.mockResolvedValue([{ id: 'dev', full_name: 'Dani', email: 'd@nebustudio.com', role: 'dev' }, { id: 'fin', full_name: 'Fina', email: 'f@nebustudio.com', role: 'finanzas' }]);
+});
+
+const openChat = async () => { render(<GroupsPage />); fireEvent.click(await screen.findByText('Sitio Luna')); await screen.findByText(/Deal ganado/); };
+
+describe('GroupsPage', () => {
+  it('sin grupos explica cuándo se crea uno', async () => {
+    svc.getMyGroups.mockResolvedValue([]);
+    render(<GroupsPage />);
+    expect(await screen.findByText(/Se crea uno cuando se gana un deal/)).toBeTruthy();
+  });
+
+  it('lista el grupo con sus no leídos; al abrirlo muestra el aviso del sistema y el mensaje con el NOMBRE de quien lo escribió, y lo marca leído', async () => {
+    render(<GroupsPage />);
+    expect(await screen.findByText('2')).toBeTruthy();                       // no leídos
+    fireEvent.click(screen.getByText('Sitio Luna'));
+    expect(await screen.findByText(/Deal ganado/)).toBeTruthy();
+    expect(await screen.findByText(/Fina · /)).toBeTruthy();
+    expect(screen.getByText('hola')).toBeTruthy();
+    await waitFor(() => expect(svc.markGroupRead).toHaveBeenCalledWith('g1'));
+    expect(svc.subscribeGroupMessages).toHaveBeenCalledWith('g1', expect.any(Function));
+  });
+
+  it('un mensaje que llega en tiempo real aparece sin recargar y no se duplica', async () => {
+    await openChat();
+    live.push!(msg({ id: 'm2', body: 'ya llegó el brief' }));
+    expect(await screen.findByText('ya llegó el brief')).toBeTruthy();
+    live.push!(msg({ id: 'm2', body: 'ya llegó el brief' }));
+    expect(screen.getAllByText('ya llegó el brief')).toHaveLength(1);
+  });
+
+  it('enviar: con Enter manda el texto con el autor correcto; vacío no manda; Shift+Enter no manda', async () => {
+    await openChat();
+    const box = screen.getByLabelText('Escribe un mensaje…');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(svc.sendGroupMessage).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: 'revisen esto' } });
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    expect(svc.sendGroupMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(svc.sendGroupMessage).toHaveBeenCalledWith('g1', 'me', 'revisen esto'));
+  });
+
+  it('los enlaces http(s) son clicables y seguros; el HTML se queda como texto', async () => {
+    svc.getGroupMessages.mockResolvedValue([msg({ body: 'brief en https://nebu.mx/doc <b>x</b>' })]);
+    render(<GroupsPage />);
+    fireEvent.click(await screen.findByText('Sitio Luna'));
+    const link = await screen.findByText('https://nebu.mx/doc');
+    expect(link.tagName).toBe('A');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(document.querySelector('b')).toBeNull();
+  });
+
+  it('sólo el admin ve «Agregar persona»; el vendedor no', async () => {
+    await openChat();
+    expect(screen.queryByText('Agregar persona')).toBeNull();
+  });
+
+  it('el admin agrega a alguien que aún no está: sólo ofrece a los que faltan y lo agrega con su id como autor del alta', async () => {
+    auth.role = 'admin';
+    await openChat();
+    fireEvent.click(screen.getByText('Agregar persona'));
+    await screen.findByRole('combobox');
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Elige una persona…', 'Dani']));   // Fina ya está
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dev' } });
+    fireEvent.click(screen.getByText('Agregar'));
+    await waitFor(() => expect(svc.addGroupMember).toHaveBeenCalledWith('g1', 'dev', 'me'));
+    expect(toast.success).toHaveBeenCalled();
+  });
+});

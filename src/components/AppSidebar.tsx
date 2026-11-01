@@ -17,12 +17,14 @@ import {
   UsersRound,
   ShieldCheck,
   ListChecks,
+  MessagesSquare,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useNotifications } from "@/hooks/useNotifications";
+import { useGroupUnread } from "@/hooks/useGroupUnread";
 import { useViewMode } from "@/contexts/ViewModeContext";
 import { UserApprovalPanel } from "@/components/admin/UserApprovalPanel";
 import { AdminService } from "@/services/AdminService";
@@ -31,6 +33,7 @@ export type Page =
   | "dashboard"
   | "leads"
   | "tasks"
+  | "groups"
   | "team"
   | "roles"
   | "proyectos"
@@ -66,6 +69,11 @@ const navItems: NavItem[] = [
     id: "leads",
     label: { es: "Leads", en: "Leads" },
     icon: Users,
+  },
+  {
+    id: "groups",
+    label: { es: "Grupos", en: "Groups" },
+    icon: MessagesSquare,
   },
   {
     id: "tasks",
@@ -140,6 +148,7 @@ const routeMapping: Record<Page, string> = {
   dashboard: "/",
   leads: "/leads",
   tasks: "/tasks",
+  groups: "/groups",
   team: "/team",
   roles: "/roles",
   proyectos: "/projects",
@@ -161,6 +170,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { unreadCount } = useNotifications();
+  const { total: groupsUnread } = useGroupUnread(!isCliente);
   const { viewMode, setViewMode } = useViewMode();
 
   // Fetch pending approval count for admins
@@ -243,7 +253,8 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
               location.pathname === path ||
               (path !== "/" && location.pathname.startsWith(path));
             const isNotifications = item.id === "notifications";
-            const showBadge = isNotifications && unreadCount > 0;
+            const badgeCount = item.id === "groups" ? groupsUnread : isNotifications ? unreadCount : 0;
+            const showBadge = badgeCount > 0;
 
             return (
               <button
@@ -269,7 +280,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
                 )}
                 {!collapsed && showBadge && (
                   <span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center text-xs font-bold rounded-full bg-primary text-primary-foreground px-1">
-                    {unreadCount > 99 ? "99+" : unreadCount}
+                    {badgeCount > 99 ? "99+" : badgeCount}
                   </span>
                 )}
               </button>

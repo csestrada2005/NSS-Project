@@ -120,6 +120,9 @@ const NotificationsPage = () => {
     if (!notification.read) {
       await markAsRead(notification.id);
     }
+    // Avisos de grupos (proyecto ganado, te agregaron): abren el chat.
+    const groupId = (notification.payload as { group_id?: string } | null)?.group_id;
+    if (groupId) window.location.assign(`/groups?open=${encodeURIComponent(groupId)}`);
   };
 
   const handleInvitationAction = async (notification: Notification) => {

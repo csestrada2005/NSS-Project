@@ -43,3 +43,8 @@ test('Pendientes: todo el equipo entra (vendedor, marketing, diseñadora, finanz
   for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'admin']) assert.equal(canAccess(r, '/tasks'), true, r);
   assert.equal(canAccess('cliente', '/tasks'), false);
 });
+
+test('Grupos: todo el equipo entra (incluye dev y admin); el cliente no', () => {
+  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'admin']) assert.equal(canAccess(r, '/groups'), true, r);
+  assert.equal(canAccess('cliente', '/groups'), false);
+});
