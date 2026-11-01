@@ -13,7 +13,8 @@ import {
   materializeModules, modulesToInstall, readModuleManifest, installedKinds, pendingModules, moduleSqlRetryPaths,
   markSqlApplied, declaredRoutesOf, withDeclaredRoutes, allowedKeepingMode,
 } from '../utils/moduleMaterialize.js';
-import { assembleApp, panelRouteExists, repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
+import { errorRules } from '../utils/wyrdChecks.js';
+import { assembleApp, panelRouteExists,repairLinks, pageTitle, routesForFile, normalizeDeclared, siteRoutesNote, type DeclaredRoutes } from '../utils/appAssembler.js';
 import { auditLinks, applyLinkFixes } from '../utils/linkAudit.js';
 import { ensureAccessLinks } from '../utils/accessLinks.js';
 import { applyLightArt } from '../utils/lightArt.js';
@@ -1255,6 +1256,8 @@ export class AIOrchestrator {
   private static accountsInstalledNow = false;
   /** 6E-F · Y5: el App.tsx con el que cerró la última generación del plan (para saber si el panel tiene ruta de verdad). */
   private static finalApp: string | null = null;
+  /** Reglas de la revisión automática que no se pudieron corregir en este turno (para el aviso al dueño). */
+  private static checksLeft: string[] = [];
   /** 2026-10-20: páginas que no entraron al sitio (fallaron o no se pueden cargar): archivos de src/pages. */
   private static pageFailures: string[] = [];
   /** 2026-10-20: la ruta que el plan declaró para cada página de este pedido. */
@@ -3684,6 +3687,7 @@ export class AIOrchestrator {
     // el código de ESTE pedido usa y las migraciones no crean → un intento de
     // reparación. Va antes del diff-write, así lo que arregle se persiste solo.
     let contractMark = '';
+    this.checksLeft = [];
     let contractLeft = 0;
     let formFiles: string[] = [];
     if (verifyResult.success) {
@@ -3737,6 +3741,13 @@ export class AIOrchestrator {
       }
       contractMark += visualTelemetry(visual.report);
       this.afterVisualReview(visual.report, projectId, finalFiles, turnChanged, designContext, blueprint, 'plan');
+
+      // Revisión automática del sitio (wyrdChecks): va después de todos los repairs y antes de pinWyrdData y del guardado.
+      const checks = await Verifier.repairSiteChecks(finalFiles, files, signal, designContext, blueprint);
+      for (const [p, c] of checks.files) {
+        if (finalFiles.get(p) !== c) { finalFiles.set(p, c); this.notifyFileUpdate(p, c); }
+      }
+      this.checksLeft = errorRules(checks.remaining);
     }
 
     if (verifyResult.success) this.pinWyrdData(finalFiles, files, true);
@@ -4658,6 +4669,10 @@ export class AIOrchestrator {
         warnings.push(functionDeployWarning);
       }
       if (contractLeft > 0) warnings.push(tr('orch.contractLeft'));
+      if (this.checksLeft.length > 0) {
+        const list = this.checksLeft.map((r) => tr(`orch.check.${r}` as 'orch.check.duplicado')).filter((v, i, a) => a.indexOf(v) === i);
+        warnings.push(tr(list.length === 1 ? 'orch.checksLeftOne' : 'orch.checksLeft', { n: list.length, list: list.join('; ') }));
+      }
       if (formFiles.length > 0) warnings.push(tr('orch.publicFormRisk', { files: formFiles.join(', ') }));
 
       return {

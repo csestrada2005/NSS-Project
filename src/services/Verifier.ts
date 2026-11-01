@@ -38,6 +38,7 @@ import { cachedSystemBlocks } from './promptCache';
 import { buildProjectContextPrefix, buildBlueprintBlock } from './promptRules';
 import type { PatternSet } from './PatternRetriever';
 import { auditLinks, linkRepairMessage } from '../utils/linkAudit.js';
+import { checkProject, errorsOf, newErrors, type CheckFinding } from '../utils/wyrdChecks.js';
 import { assembleApp } from '../utils/appAssembler.js';
 import type { DeclaredRoutes } from '../utils/appAssembler.js';
 import { readModuleManifest, installedKinds, declaredRoutesOf } from '../utils/moduleMaterialize.js';
@@ -48,6 +49,11 @@ const LINK_REPAIR_LABEL =
   'Internal link rule (a link or navigate() in the cited file goes to a route the site does not have: change ONLY the ' +
   'cited links to a route from the list in the message, or remove the link if none fits — do not invent routes and do not ' +
   'change anything else)';
+
+/** Revisión automática del sitio (qa/WYRD_REFINADOR_Y_GENERADOR.md, C): se corrige solo lo citado. */
+const CHECK_REPAIR_LABEL =
+  'Site quality rule (each cited line is a concrete defect found by an automatic check: fix ONLY the cited defects exactly as ' +
+  'the message says; do not change anything else, do not restyle, do not rename, do not touch files that are not cited)';
 
 /** Tope de patrones en una reparación que recrea archivos (capa 3). */
 const RECREATE_PATTERN_MAX_CHARS = 10000;
@@ -879,6 +885,68 @@ export class Verifier {
     const remaining = scope(auditLinks(current, table(current)).needsAi).length;
     console.log(`[links] reparado ${Math.max(0, first.length - remaining)}/${first.length}` + (remaining ? ` · quedan ${remaining}` : ''));
     return { files: current, found: first.length, remaining };
+  }
+
+  /**
+   * Revisión automática del sitio (wyrdChecks): los errores se le devuelven al generador, máximo `maxRounds` vueltas.
+   * Después de cada vuelta se revisa TODO otra vez; si la vuelta metió errores que no había, se descarta y se para.
+   * Nunca bloquea: devuelve lo que quedó para que el orquestador lo avise.
+   */
+  static async repairSiteChecks(
+    files: Map<string, string>,
+    originalFiles: Map<string, string>,
+    signal?: AbortSignal,
+    designContext: string = '',
+    blueprint: string = '',
+    maxRounds: number = 2,
+  ): Promise<{ files: Map<string, string>; found: CheckFinding[]; remaining: CheckFinding[]; rounds: number }> {
+    let current = files;
+    let findings = checkProject(current);
+    const found = errorsOf(findings);
+    if (found.length === 0) return { files, found, remaining: [], rounds: 0 };
+    console.warn(`[Checks] ${found.length} error(es) en el sitio generado`);
+    for (const x of found) console.warn(`[Checks]   [${x.rule}] ${x.file}:${x.line} ${x.msg}`);
+    let rounds = 0;
+    for (let round = 1; round <= maxRounds; round++) {
+      const errors = errorsOf(findings);
+      if (errors.length === 0 || signal?.aborted) break;
+      try {
+        const details: CompileErrorDetail[] = errors.slice(0, 24).map((x) => ({
+          message: `[${x.rule}] ${x.msg}`,
+          file: x.file,
+          line: x.line,
+          lineText: current.get(x.file)?.split('\n')[x.line - 1] ?? null,
+        }));
+        const batches = groupCompileErrors(details, (p) => current.get(p), {
+          classify: () => 'site-checks',
+          label: () => CHECK_REPAIR_LABEL,
+        });
+        let repaired = current;
+        for (const batch of batches) {
+          const fixed = await this.fixBatch(batch, repaired, originalFiles, signal, designContext, blueprint);
+          if (fixed) repaired = fixed;
+        }
+        rounds = round;
+        const kept = await this.keepCompilingRepairs(current, repaired, signal);
+        const after = checkProject(kept);
+        const fresh = newErrors(findings, after);
+        if (fresh.length > 0) {
+          console.warn(`[Checks] vuelta ${round} descartada: metió ${fresh.length} error(es) nuevo(s)`);
+          for (const x of fresh) console.warn(`[Checks]   nuevo [${x.rule}] ${x.file}:${x.line} ${x.msg}`);
+          break;
+        }
+        current = kept;
+        findings = after;
+        console.log(`[Checks] vuelta ${round}: quedan ${errorsOf(after).length} de ${found.length}`);
+      } catch (e) {
+        if (isAbortError(e)) throw e;
+        console.error('[Checks] la reparación falló (se conserva lo anterior)', e);
+        break;
+      }
+    }
+    const remaining = errorsOf(findings);
+    for (const x of remaining) console.warn(`[Checks] sin corregir [${x.rule}] ${x.file}:${x.line} ${x.msg}`);
+    return { files: current, found, remaining, rounds };
   }
 
   /**
