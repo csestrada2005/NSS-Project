@@ -1,5 +1,6 @@
 import { SupabaseService } from '../SupabaseService';
 import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
+import type { SellerRaw } from '../../utils/sellerDashboard';
 
 const supabase = SupabaseService.getInstance().client;
 
@@ -865,4 +866,25 @@ export const getDealStageHistory = async (dealId: string): Promise<DealStageChan
   const { data, error } = await supabase.from('deal_stage_history').select('*').eq('deal_id', dealId).order('created_at', { ascending: true });
   if (error) return [];
   return (data ?? []) as DealStageChange[];
+};
+
+// ── Dashboard del vendedor (CRM bloque 2b-3) ────────────────────────────────────────────────────────────────────
+// Todo se pide con la sesión del vendedor: la base ya le entrega solo lo suyo. Si una parte falla, esa parte queda vacía.
+export const getSellerRaw = async (userId: string, now: Date = new Date()): Promise<SellerRaw> => {
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
+  const [leads, deals, paid, tasks, target] = await Promise.all([
+    supabase.from('contacts').select('id, name, status, created_at').eq('type', 'lead').eq('in_pool', false).eq('owner_id', userId),
+    supabase.from('deals').select('id, title, value, stage, monthly_amount, deadline, closed_at').eq('user_id', userId),
+    supabase.from('payments').select('amount').eq('user_id', userId).eq('status', 'paid').gte('created_at', monthStart).lt('created_at', nextMonth),
+    supabase.from('crm_tasks').select('id, title, due_date').eq('assigned_to', userId).in('status', ['pendiente', 'en_curso']),
+    supabase.from('revenue_targets').select('target').eq('user_id', userId).eq('year', now.getFullYear()).eq('month', now.getMonth() + 1).limit(1),
+  ]);
+  return {
+    leads: leads.data ?? [],
+    deals: (deals.data ?? []) as SellerRaw['deals'],
+    paidThisMonth: (paid.data ?? []).reduce((s: number, p: { amount: number }) => s + Number(p.amount || 0), 0),
+    tasks: tasks.data ?? [],
+    target: target.data?.[0]?.target != null ? Number(target.data[0].target) : null,
+  };
 };

@@ -46,13 +46,18 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 ## 2. Panel Ventas (rol vendedor)
 | Idea | Estado | Nota |
 |---|---|---|
-| Dashboard por vendedor | 🟡 | `DashboardPage` sirve admin/dev/cliente; confirmar si el vendedor tiene el suyo |
-| Alertas inteligentes | ⬜ | |
-| Gráficas (cuánto cerraste, cuánto ganaste) | ⬜ | Las de `/metrics` son de otra cosa (💤) y el vendedor no entra ahí |
+| Dashboard por vendedor | ✅ | `SellerDashboard` (2b-3): 4 números, meta del mes, «Para hoy», barras de 6 meses, mensualidades por cobrar |
+| Alertas inteligentes | 🟡 | «Para hoy» en el dashboard: deadlines ≤7 días o vencidos, leads Nuevo sin tocar >3 días, tareas. Faltan: cobrar mensualidad, cuello de botella, avisos por correo |
+| Gráficas (cuánto cerraste, cuánto ganaste) | 🟡 | Barras de lo cerrado por mes en su dashboard; falta «cuánto has ganado» (comisión) |
 | **Leads compartidos:** directorio con toda la info; click = el lead pasa a ser tuyo y sale de la lista | ✅ | Pantalla `/leads` (Pool, Mis leads, Agregar); bloque 2b-1 |
 | **Deals** (CRM básico): estatus, mensualidad, precio, deadlines | ✅ | `/deals` nuevo (2b-2): 4 etapas, mensualidad, deadline, historial; nace de un lead «Interesado». «Enviar al cliente»/revisiones siguen en `/deals/legacy` hasta el bloque del cliente |
 | **Pagos:** cobrar fijos y mensualidades | 🟡 | `/finance` existe (registro); cobro real con Stripe ⬜ |
 | **Panel «videojuego» por vendedor:** instrucciones, ventas, cuánto se le paga, estatus, metas | ⬜ | |
+
+**Regla de pago al vendedor (Samuel, 2026-11-02):** 10% de la mensualidad POR MES. Los proyectos son de 3 meses MÍNIMO (plan de noviembre);
+con ~$25,000 al mes el vendedor se lleva ~$2,500/mes y un mínimo de ~$7,500 por proyecto (las cifras varían). El mes 4 en adelante se maneja aparte (otra propuesta).
+Pendiente: mostrarlo en el panel «videojuego» (se calcula desde `deals.monthly_amount` y `closed_at`).
+**Meta del mes:** la fija el admin en `revenue_targets` (pantalla en el 2c; mientras, por SQL).
 
 ## 3. Panel Marketing + Diseñadora
 | Idea | Estado |
