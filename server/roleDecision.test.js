@@ -56,5 +56,13 @@ test('roles de equipo: sólo se aprueban con correo @nebustudio.com (rechazar si
 
 test('cliente ya no se pide por onboarding; los roles nuevos sí', () => {
   assert.equal(planRoleDecision(pending('cliente'), 'approve').status, 400);
-  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio']) assert.equal(REQUESTABLE_ROLES.includes(r), true, r);
+  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas']) assert.equal(REQUESTABLE_ROLES.includes(r), true, r);
+});
+
+test('admin y socio no se piden: una petición forzada no se aprueba, pero sí se rechaza', () => {
+  for (const r of ['admin', 'socio']) {
+    assert.equal(REQUESTABLE_ROLES.includes(r), false, r);
+    assert.equal(planRoleDecision(pending(r), 'approve').status, 400, r);
+    assert.equal(planRoleDecision(pending(r), 'reject').ok, true, r);
+  }
 });

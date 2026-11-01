@@ -16,7 +16,7 @@ export interface Profile {
   created_at: string;
   email_alerts?: boolean;
   push_notifications?: boolean;
-  pending_role?: 'admin' | 'dev' | 'vendedor' | 'marketing' | 'disenadora' | 'finanzas' | 'socio' | null;
+  pending_role?: 'dev' | 'vendedor' | 'marketing' | 'disenadora' | 'finanzas' | null;
   role_approved?: boolean | null;
 }
 

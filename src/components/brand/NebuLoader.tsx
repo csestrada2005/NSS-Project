@@ -15,6 +15,8 @@ import { useEffect, useId, useState, type CSSProperties } from "react";
  */
 
 export const NEBU_LOADER_COLOR = "#E8E8E8";
+/** Tamaño del búho cuando va SOLO en pantalla (sin texto ni barra): cerca de la mitad del lado corto. */
+export const NEBU_LOADER_FULL = "min(45vmin, 380px)";
 
 const VIEWBOX = "0 0 578 556";
 // [relleno, línea guía de la máscara, grosor de la máscara]

@@ -18,7 +18,7 @@ import { TEAM_DOMAIN, isTeamEmail } from '../src/utils/roleAccess.js';
  * Roles de EQUIPO que se pueden PEDIR en el onboarding (RoleSelectionPage). 'cliente' ya no se pide: se crea por
  * invitación de un admin (server/clientInvite.js).
  */
-export const REQUESTABLE_ROLES = Object.freeze(['admin', 'dev', 'vendedor', 'marketing', 'disenadora', 'finanzas', 'socio']);
+export const REQUESTABLE_ROLES = Object.freeze(['dev', 'vendedor', 'marketing', 'disenadora', 'finanzas']);
 
 export { TEAM_DOMAIN, isTeamEmail };
 
@@ -55,11 +55,13 @@ export function planRoleDecision(target, decision) {
   if (!target.pending_role) {
     return { ok: false, status: 409, error: 'User has no pending role request' };
   }
-  if (!REQUESTABLE_ROLES.includes(target.pending_role)) {
-    return { ok: false, status: 400, error: 'Pending role is not a requestable role' };
-  }
 
   if (decision === 'approve') {
+    // `admin` y `socio` no se piden: se asignan a mano en la base. Una petición forzada por consola no se aprueba,
+    // pero sí se puede rechazar (limpia el pendiente).
+    if (!REQUESTABLE_ROLES.includes(target.pending_role)) {
+      return { ok: false, status: 400, error: 'Pending role is not a requestable role' };
+    }
     // Rechazar siempre se puede; aprobar un rol de equipo exige correo Nebu (la UI lo pide, aquí se impone).
     if (!isTeamEmail(target.email)) {
       return { ok: false, status: 400, error: `Team roles require a @${TEAM_DOMAIN} email` };

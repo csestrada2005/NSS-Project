@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import NebuLoader from '../components/brand/NebuLoader';
+import NebuLoader, { NEBU_LOADER_FULL } from '../components/brand/NebuLoader';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
 export function StudioLayout() {
@@ -22,7 +22,7 @@ export function StudioLayout() {
   if (loading) {
     return (
       <div className="wyrd-root h-screen w-screen flex items-center justify-center bg-background">
-        <NebuLoader size={160} />
+        <NebuLoader size={NEBU_LOADER_FULL} />
       </div>
     );
   }

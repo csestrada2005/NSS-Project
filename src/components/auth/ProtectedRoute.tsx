@@ -1,6 +1,6 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import NebuLoader from '../brand/NebuLoader';
+import NebuLoader, { NEBU_LOADER_FULL } from '../brand/NebuLoader';
 
 export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, loading } = useAuth();
@@ -12,7 +12,7 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen w-screen bg-background">
-        <NebuLoader size={160} />
+        <NebuLoader size={NEBU_LOADER_FULL} />
       </div>
     );
   }

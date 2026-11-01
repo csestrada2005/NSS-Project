@@ -8,7 +8,7 @@ import { Topbar } from '@/components/Topbar';
 import SetupPage from '@/pages/SetupPage';
 import RoleSelectionPage from '@/pages/RoleSelectionPage';
 import PendingApprovalPage from '@/pages/PendingApprovalPage';
-import NebuLoader from '../components/brand/NebuLoader';
+import NebuLoader, { NEBU_LOADER_FULL } from '../components/brand/NebuLoader';
 
 export function WorkspaceLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -23,7 +23,7 @@ export function WorkspaceLayout() {
   if (loading) {
     return (
       <div className="h-screen flex items-center justify-center bg-background">
-        <NebuLoader size={160} />
+        <NebuLoader size={NEBU_LOADER_FULL} />
       </div>
     );
   }

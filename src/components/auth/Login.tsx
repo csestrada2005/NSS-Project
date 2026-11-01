@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { motion, useMotionValue, useSpring, useReducedMotion } from 'framer-motion';
-import NebuLoader from '../brand/NebuLoader';
+import NebuLoader, { NEBU_LOADER_FULL } from '../brand/NebuLoader';
+import { AuthFrame } from './AuthFrame';
 
 // Botón Magnético para Google Auth
 const MagneticLoginBtn = ({ onClick }: { onClick: () => void }) => {
@@ -29,7 +30,7 @@ const MagneticLoginBtn = ({ onClick }: { onClick: () => void }) => {
       whileTap={{ scale: 0.95 }}
       className="mt-8 px-8 py-4 rounded-sm bg-[#D62828] text-white font-bold text-sm uppercase tracking-wider transition-shadow hover:bg-red-600 w-full sm:w-auto z-20 relative"
     >
-      Log in with Google
+      Entrar con Google
     </motion.button>
   );
 };
@@ -88,23 +89,14 @@ export const Login = () => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen w-screen bg-[#0D0D0D] text-white">
-        <NebuLoader size={160} />
+        <NebuLoader size={NEBU_LOADER_FULL} />
       </div>
     );
   }
 
   return (
-    <section className="relative h-screen w-screen flex flex-col items-center justify-center overflow-hidden bg-[#0D0D0D]">
-      {/* Dark Scrim & Grid */}
-      <div className="absolute inset-0 bg-black/40 pointer-events-none" />
-      <div className="absolute inset-0 opacity-[0.04] bg-[linear-gradient(rgba(255,255,255,0.4)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.4)_1px,transparent_1px)] bg-[size:60px_60px]" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_50%,transparent_40%,rgba(10,10,10,0.85)_100%)] pointer-events-none" />
-
-      <div className="relative z-10 flex flex-col items-center px-6">
-        {/* Asegúrate de colocar la ruta correcta hacia el logo */}
-        {/* Increased size from w-24 sm:w-32 to w-48 sm:w-64 (double) */}
-        <img src="/logo.png" alt="Nebu Studio" className="w-48 sm:w-64 mb-8 opacity-90 drop-shadow-2xl" />
-
+    <AuthFrame>
+      <div className="flex flex-col items-center">
         <SumiHeroReveal />
 
         <motion.p
@@ -113,15 +105,13 @@ export const Login = () => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 1.5, duration: 0.6 }}
         >
-          Welcome to Nebu Studio System, your personalized builder and manager
+          Bienvenido a Nebu Studio System, tu constructor y administrador personalizado
         </motion.p>
 
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.8, duration: 0.6 }}>
           <MagneticLoginBtn onClick={() => signInWithGoogle()} />
         </motion.div>
       </div>
-
-      <div className="absolute bottom-0 left-0 right-0 h-[6px] bg-[#D62828] shadow-[0_0_16px_rgba(214,40,40,0.5),0_0_50px_rgba(214,40,40,0.15)]" />
-    </section>
+    </AuthFrame>
   );
 };
