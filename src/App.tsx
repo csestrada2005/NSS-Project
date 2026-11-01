@@ -17,6 +17,7 @@ import { Login } from './components/auth/Login';
 import ForgeDashboard from './pages/ForgeDashboard';
 import ProjectHubPage from './pages/ProjectHubPage';
 import { PublicPreviewPage } from './pages/PublicPreviewPage';
+import LeadsPage from './pages/leads/LeadsPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PhoneGate } from './components/studio/PhoneGate';
 
@@ -32,6 +33,7 @@ function App() {
         <Route element={<WorkspaceLayout />}>
           <Route index element={<DashboardPage />} />
           <Route path="contacts" element={<ContactsPage />} />
+          <Route path="leads" element={<LeadsPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="finance" element={<FinancePage />} />
           <Route path="metrics" element={<MetricsPage />} />

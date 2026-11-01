@@ -3,15 +3,19 @@
 const OPEN = ['/', '/notifications', '/settings'];
 
 const BY_ROLE = {
-  vendedor: [...OPEN, '/contacts', '/deals', '/projects', '/finance', '/project'],
-  marketing: OPEN,
+  vendedor: [...OPEN, '/leads', '/deals', '/projects', '/finance', '/project'],
+  marketing: [...OPEN, '/leads'],
   disenadora: OPEN,
   finanzas: OPEN,
   socio: OPEN,
 };
 
+// Rutas que ni siquiera los roles sin lista pueden abrir: los leads son del equipo comercial (el dev y el cliente no venden).
+const DENY = { dev: ['/leads'], cliente: ['/leads'] };
+
 /** ¿Puede este rol abrir esta ruta? Los roles sin lista (admin, dev, cliente) pasan. */
 export function canAccess(role, pathname) {
+  if (DENY[role]?.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return false;
   const allowed = BY_ROLE[role];
   if (!allowed) return true;
   return allowed.some((p) => (p === '/' ? pathname === '/' : pathname === p || pathname.startsWith(`${p}/`)));

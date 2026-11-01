@@ -13,6 +13,7 @@ import {
   Shield,
   Code2,
   FileText,
+  Users,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -25,6 +26,7 @@ import { AdminService } from "@/services/AdminService";
 
 export type Page =
   | "dashboard"
+  | "leads"
   | "proyectos"
   | "pagos"
   | "deals"
@@ -53,6 +55,11 @@ const navItems: NavItem[] = [
     id: "dashboard",
     label: { es: "Dashboard", en: "Dashboard" },
     icon: LayoutDashboard,
+  },
+  {
+    id: "leads",
+    label: { es: "Leads", en: "Leads" },
+    icon: Users,
   },
   {
     id: "proyectos",
@@ -110,6 +117,7 @@ const ROLE_LABELS: Record<string, Record<"es" | "en", string>> = {
 
 const routeMapping: Record<Page, string> = {
   dashboard: "/",
+  leads: "/leads",
   proyectos: "/projects",
   pagos: "/finance",
   deals: "/deals",

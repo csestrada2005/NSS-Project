@@ -743,3 +743,74 @@ export const getDealRevisions = async (dealId: string) => {
     .order('revision_number', { ascending: false });
   return data ?? [];
 };
+
+// ── Leads (CRM bloque 2b-1) ────────────────────────────────────────────────────────────────────────────────────
+// Un lead es un contacto en el pozo (sin dueño). Tomarlo y soltarlo pasan por funciones de la base (atómicas).
+export type LeadResult<T> = { ok: true; data: T } | { ok: false; reason: 'taken' | 'missing_migration' | 'forbidden' | 'error' };
+
+const leadFail = (error: { code?: string; message?: string }): { ok: false; reason: 'taken' | 'missing_migration' | 'forbidden' | 'error' } => {
+  const msg = error.message ?? '';
+  // 42883/PGRST202: la función no existe · 42703: la columna no existe (falta aplicar 20240116)
+  if (['42883', 'PGRST202', '42703'].includes(error.code ?? '') || /claim_lead|release_lead|in_pool|owner_id/.test(msg) && /does not exist|schema cache|Could not find/.test(msg)) {
+    return { ok: false, reason: 'missing_migration' };
+  }
+  if (/lead_not_available|lead_not_releasable/.test(msg)) return { ok: false, reason: 'taken' };
+  if (error.code === '42501') return { ok: false, reason: 'forbidden' };
+  console.error('Error en leads:', error);
+  return { ok: false, reason: 'error' };
+};
+
+export const getPoolLeads = async (): Promise<LeadResult<Contact[]>> => {
+  const { data, error } = await supabase
+    .from('contacts')
+    .select('*')
+    .eq('in_pool', true)
+    .is('owner_id', null)
+    .order('created_at', { ascending: false });
+  if (error) return leadFail(error);
+  return { ok: true, data: (data ?? []) as Contact[] };
+};
+
+/** Leads con dueño. Sin `ownerId` (admin) trae los de todos; la base ya limita lo que cada rol puede ver. */
+export const getOwnedLeads = async (ownerId?: string): Promise<LeadResult<Contact[]>> => {
+  let query = supabase.from('contacts').select('*').eq('type', 'lead').eq('in_pool', false).not('owner_id', 'is', null)
+    .order('created_at', { ascending: false });
+  if (ownerId) query = query.eq('owner_id', ownerId);
+  const { data, error } = await query;
+  if (error) return leadFail(error);
+  return { ok: true, data: (data ?? []) as Contact[] };
+};
+
+export const claimLead = async (id: string): Promise<LeadResult<Contact>> => {
+  const { data, error } = await supabase.rpc('claim_lead', { p_id: id });
+  if (error) return leadFail(error);
+  return { ok: true, data: data as Contact };
+};
+
+export const releaseLead = async (id: string): Promise<LeadResult<Contact>> => {
+  const { data, error } = await supabase.rpc('release_lead', { p_id: id });
+  if (error) return leadFail(error);
+  return { ok: true, data: data as Contact };
+};
+
+export const createLead = async (
+  lead: { name: string; company?: string; email?: string; phone?: string; project_summary?: string; source?: string },
+  toPool: boolean
+): Promise<LeadResult<Contact>> => {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { ok: false, reason: 'forbidden' };
+  const clean = Object.fromEntries(Object.entries(lead).map(([k, v]) => [k, typeof v === 'string' && v.trim() ? v.trim() : null]));
+  const { data, error } = await supabase
+    .from('contacts')
+    .insert({ ...clean, type: 'lead', status: 'new', user_id: user.id, in_pool: toPool })
+    .select()
+    .single();
+  if (error) return leadFail(error);
+  return { ok: true, data: data as Contact };
+};
+
+export const updateLeadStatus = async (id: string, status: string): Promise<LeadResult<Contact>> => {
+  const { data, error } = await supabase.from('contacts').update({ status }).eq('id', id).select().single();
+  if (error) return leadFail(error);
+  return { ok: true, data: data as Contact };
+};

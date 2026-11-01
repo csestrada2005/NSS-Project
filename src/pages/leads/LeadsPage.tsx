@@ -1,0 +1,325 @@
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { Building2, Plus, RotateCcw, Hand } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  getPoolLeads,
+  getOwnedLeads,
+  claimLead,
+  releaseLead,
+  createLead,
+  updateLeadStatus,
+  type LeadResult,
+} from '@/services/data/supabaseData';
+import type { Contact } from '@/types';
+import NebuLoader from '@/components/brand/NebuLoader';
+
+type Lang = 'en' | 'es';
+type Tab = 'pool' | 'mine' | 'add';
+
+const STATUSES = ['new', 'contacted', 'interested', 'not_interested'] as const;
+
+const t = {
+  title: { en: 'Leads', es: 'Leads' },
+  subtitle: {
+    en: 'Shared directory: take a lead and it becomes yours.',
+    es: 'Directorio compartido: toma un lead y pasa a ser tuyo.',
+  },
+  pool: { en: 'Pool', es: 'Pozo' },
+  mine: { en: 'My leads', es: 'Mis leads' },
+  all: { en: 'All leads', es: 'Todos los leads' },
+  add: { en: 'Add lead', es: 'Agregar lead' },
+  take: { en: 'Take', es: 'Tomar' },
+  release: { en: 'Return to pool', es: 'Devolver al pozo' },
+  emptyPool: { en: 'No free leads right now.', es: 'No hay leads libres por ahora.' },
+  emptyMine: { en: 'You have no leads yet. Take one from the pool.', es: 'Aún no tienes leads. Toma uno del pozo.' },
+  taken: { en: 'Another seller already took this lead.', es: 'Otro vendedor ya tomó este lead.' },
+  took: { en: 'Lead is yours now.', es: 'Ahora el lead es tuyo.' },
+  released: { en: 'Lead returned to the pool.', es: 'Lead devuelto al pozo.' },
+  added: { en: 'Lead added.', es: 'Lead agregado.' },
+  error: { en: 'Something went wrong. Try again.', es: 'Algo salió mal. Intenta de nuevo.' },
+  forbidden: { en: 'You do not have permission for that.', es: 'No tienes permiso para eso.' },
+  missing: {
+    en: 'The CRM database update (20240116) has not been applied yet.',
+    es: 'Falta aplicar la actualización de la base del CRM (20240116).',
+  },
+  name: { en: 'Name', es: 'Nombre' },
+  company: { en: 'Company', es: 'Empresa' },
+  email: { en: 'Email', es: 'Correo' },
+  phone: { en: 'Phone', es: 'Teléfono' },
+  summary: { en: 'What do they need?', es: '¿Qué necesitan?' },
+  source: { en: 'Where did it come from?', es: '¿De dónde vino?' },
+  toPool: { en: 'Add to the shared pool', es: 'Agregar al pozo compartido' },
+  toMine: { en: 'Keep it as mine', es: 'Dejarlo como mío' },
+  save: { en: 'Save', es: 'Guardar' },
+  nameRequired: { en: 'Name is required', es: 'El nombre es obligatorio' },
+  noSummary: { en: 'No project description yet.', es: 'Sin descripción del proyecto todavía.' },
+};
+
+const statusLabel: Record<(typeof STATUSES)[number], Record<Lang, string>> = {
+  new: { en: 'New', es: 'Nuevo' },
+  contacted: { en: 'Contacted', es: 'Contactado' },
+  interested: { en: 'Interested', es: 'Interesado' },
+  not_interested: { en: 'Not interested', es: 'Sin interés' },
+};
+
+const failMessage = (r: Extract<LeadResult<unknown>, { ok: false }>, lang: Lang) =>
+  r.reason === 'taken' ? t.taken[lang] : r.reason === 'missing_migration' ? t.missing[lang] : r.reason === 'forbidden' ? t.forbidden[lang] : t.error[lang];
+
+const dateOf = (iso: string, lang: Lang) => new Date(iso).toLocaleDateString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short' });
+
+const LeadsPage = () => {
+  const { lang } = useLanguage();
+  const { user, profile } = useAuth();
+  const role = profile?.role;
+  const isAdmin = role === 'admin';
+  const canSeePool = role === 'vendedor' || isAdmin;
+  const tabs: Tab[] = role === 'marketing' ? ['add'] : ['pool', 'mine', 'add'];
+
+  const [tab, setTab] = useState<Tab>(tabs[0]);
+  const [pool, setPool] = useState<Contact[]>([]);
+  const [mine, setMine] = useState<Contact[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    const [p, m] = await Promise.all([canSeePool ? getPoolLeads() : null, role === 'marketing' ? null : getOwnedLeads(isAdmin ? undefined : user.id)]);
+    for (const r of [p, m]) {
+      if (r && !r.ok) {
+        setBlocked(failMessage(r, lang));
+        setLoading(false);
+        return;
+      }
+    }
+    setBlocked(null);
+    if (p?.ok) setPool(p.data);
+    if (m?.ok) setMine(m.data);
+    setLoading(false);
+  }, [user, canSeePool, isAdmin, role, lang]);
+
+  useEffect(() => {
+    load();
+    // Otro vendedor puede tomar un lead mientras miras la lista: se refresca sola.
+    const timer = setInterval(load, 20000);
+    const onFocus = () => load();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [load]);
+
+  const take = async (id: string) => {
+    setBusyId(id);
+    const r = await claimLead(id);
+    setBusyId(null);
+    if (r.ok) toast.success(t.took[lang]);
+    else toast.error(failMessage(r, lang));
+    await load();
+    if (r.ok) setTab('mine');
+  };
+
+  const giveBack = async (id: string) => {
+    setBusyId(id);
+    const r = await releaseLead(id);
+    setBusyId(null);
+    if (r.ok) toast.success(t.released[lang]);
+    else toast.error(failMessage(r, lang));
+    await load();
+  };
+
+  const setStatus = async (id: string, status: string) => {
+    setMine((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
+    const r = await updateLeadStatus(id, status);
+    if (!r.ok) {
+      toast.error(failMessage(r, lang));
+      await load();
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <NebuLoader size={64} />
+      </div>
+    );
+  }
+
+  const tabLabel = (k: Tab) => (k === 'pool' ? `${t.pool[lang]} (${pool.length})` : k === 'mine' ? `${(isAdmin ? t.all : t.mine)[lang]} (${mine.length})` : t.add[lang]);
+
+  return (
+    <div className="space-y-6 max-w-5xl">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+      </div>
+
+      {blocked && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">{blocked}</div>}
+
+      <div className="flex gap-1 border-b border-border">
+        {tabs.map((k) => (
+          <button
+            key={k}
+            onClick={() => setTab(k)}
+            className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${tab === k ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+          >
+            {tabLabel(k)}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'pool' && (
+        <Grid empty={pool.length === 0 ? t.emptyPool[lang] : null}>
+          {pool.map((c) => (
+            <LeadCard key={c.id} lead={c} lang={lang}>
+              <Button size="sm" disabled={busyId === c.id} onClick={() => take(c.id)} className="gap-1.5">
+                <Hand size={14} />
+                {t.take[lang]}
+              </Button>
+            </LeadCard>
+          ))}
+        </Grid>
+      )}
+
+      {tab === 'mine' && (
+        <Grid empty={mine.length === 0 ? t.emptyMine[lang] : null}>
+          {mine.map((c) => (
+            <LeadCard key={c.id} lead={c} lang={lang}>
+              <div className="flex flex-wrap gap-1">
+                {STATUSES.map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setStatus(c.id, s)}
+                    className={`px-2 py-1 rounded text-xs border transition-colors ${(c.status ?? 'new') === s ? 'bg-primary text-primary-foreground border-primary' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                  >
+                    {statusLabel[s][lang]}
+                  </button>
+                ))}
+              </div>
+              <Button size="sm" variant="ghost" disabled={busyId === c.id} onClick={() => giveBack(c.id)} className="gap-1.5 shrink-0">
+                <RotateCcw size={14} />
+                {t.release[lang]}
+              </Button>
+            </LeadCard>
+          ))}
+        </Grid>
+      )}
+
+      {tab === 'add' && (
+        <AddLead
+          lang={lang}
+          canKeep={role !== 'marketing'}
+          onDone={async (toPool) => {
+            await load();
+            setTab(role === 'marketing' ? 'add' : toPool ? 'pool' : 'mine');
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+const Grid = ({ children, empty }: { children: React.ReactNode; empty: string | null }) =>
+  empty ? <p className="text-sm text-muted-foreground py-10 text-center">{empty}</p> : <div className="grid gap-3 md:grid-cols-2">{children}</div>;
+
+const LeadCard = ({ lead, lang, children }: { lead: Contact; lang: Lang; children: React.ReactNode }) => (
+  <div className="rounded-lg border border-border bg-card p-4 flex flex-col gap-3">
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="font-semibold text-foreground truncate">{lead.name}</p>
+        {lead.company && (
+          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+            <Building2 size={12} />
+            {lead.company}
+          </p>
+        )}
+      </div>
+      <span className="text-xs text-muted-foreground shrink-0">{dateOf(lead.created_at, lang)}</span>
+    </div>
+    <p className="text-sm text-foreground/80">{lead.project_summary || t.noSummary[lang]}</p>
+    <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+      {lead.source && <span>{lead.source}</span>}
+      {lead.email && <span>{lead.email}</span>}
+      {lead.phone && <span>{lead.phone}</span>}
+    </div>
+    <div className="flex items-center justify-between gap-2 flex-wrap">{children}</div>
+  </div>
+);
+
+const AddLead = ({ lang, canKeep, onDone }: { lang: Lang; canKeep: boolean; onDone: (toPool: boolean) => Promise<void> }) => {
+  const empty = { name: '', company: '', email: '', phone: '', project_summary: '', source: '' };
+  const [f, setF] = useState(empty);
+  const [toPool, setToPool] = useState(true);
+  const [nameError, setNameError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    setF((p) => ({ ...p, [k]: e.target.value }));
+    if (k === 'name') setNameError(false);
+  };
+
+  const submit = async () => {
+    if (!f.name.trim()) return setNameError(true);
+    setSaving(true);
+    const pool = canKeep ? toPool : true;
+    const r = await createLead(f, pool);
+    setSaving(false);
+    if (!r.ok) return void toast.error(failMessage(r, lang));
+    toast.success(t.added[lang]);
+    setF(empty);
+    await onDone(pool);
+  };
+
+  const field = (k: keyof typeof empty, label: string) => (
+    <div className="space-y-1">
+      <label className="text-sm font-medium text-foreground">{label}</label>
+      <Input value={f[k]} onChange={set(k)} disabled={saving} className={k === 'name' && nameError ? 'border-red-500' : ''} />
+      {k === 'name' && nameError && <p className="text-xs text-red-500">{t.nameRequired[lang]}</p>}
+    </div>
+  );
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 space-y-4 max-w-xl">
+      {field('name', t.name[lang])}
+      {field('company', t.company[lang])}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {field('email', t.email[lang])}
+        {field('phone', t.phone[lang])}
+      </div>
+      <div className="space-y-1">
+        <label className="text-sm font-medium text-foreground">{t.summary[lang]}</label>
+        <textarea
+          value={f.project_summary}
+          onChange={set('project_summary')}
+          disabled={saving}
+          rows={3}
+          className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+        />
+      </div>
+      {field('source', t.source[lang])}
+      {canKeep && (
+        <div className="flex gap-1">
+          {[true, false].map((v) => (
+            <button
+              key={String(v)}
+              onClick={() => setToPool(v)}
+              className={`px-3 py-1.5 rounded text-xs border transition-colors ${toPool === v ? 'bg-primary text-primary-foreground border-primary' : 'border-border text-muted-foreground hover:text-foreground'}`}
+            >
+              {(v ? t.toPool : t.toMine)[lang]}
+            </button>
+          ))}
+        </div>
+      )}
+      <Button onClick={submit} disabled={saving} className="gap-1.5">
+        <Plus size={14} />
+        {t.save[lang]}
+      </Button>
+    </div>
+  );
+};
+
+export default LeadsPage;

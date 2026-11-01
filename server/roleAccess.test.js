@@ -6,10 +6,12 @@ test('admin, dev y cliente no se restringen aquí (la base los limita)', () => {
   for (const r of ['admin', 'dev', 'cliente', null]) assert.equal(canAccess(r, '/metrics'), true, String(r));
 });
 
-test('vendedor: sin métricas ni AI Studio, ni por URL directa; con deals, contactos y proyectos', () => {
+test('vendedor: sin métricas ni AI Studio, ni por URL directa; con deals, leads y proyectos', () => {
   assert.equal(canAccess('vendedor', '/metrics'), false);
   assert.equal(canAccess('vendedor', '/ai-studio'), false);
   assert.equal(canAccess('vendedor', '/deals'), true);
+  assert.equal(canAccess('vendedor', '/leads'), true);
+  assert.equal(canAccess('vendedor', '/contacts'), false);
   assert.equal(canAccess('vendedor', '/project/abc/status'), true);
   assert.equal(canAccess('vendedor', '/metricsx'), false);
 });
@@ -21,4 +23,11 @@ test('roles nuevos: sólo inicio, notificaciones y ajustes', () => {
     assert.equal(canAccess(r, '/finance'), false, r);
     assert.equal(canAccess(r, '/deals'), false, r);
   }
+});
+
+test('leads: vendedor, marketing y admin entran; dev y cliente no, ni por URL directa', () => {
+  for (const r of ['vendedor', 'marketing', 'admin']) assert.equal(canAccess(r, '/leads'), true, r);
+  for (const r of ['dev', 'cliente']) assert.equal(canAccess(r, '/leads'), false, r);
+  assert.equal(canAccess('dev', '/deals'), true);
+  assert.equal(canAccess('finanzas', '/leads'), false);
 });

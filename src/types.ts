@@ -56,6 +56,13 @@ export interface Contact {
   type: 'lead' | 'client' | 'partner';
   status: string | null;
   created_at: string;
+  // Bloque 2a (leads): vacíos en bases sin la migración 20240116.
+  company?: string | null;
+  project_summary?: string | null;
+  source?: string | null;
+  in_pool?: boolean;
+  owner_id?: string | null;
+  claimed_at?: string | null;
 }
 
 export interface DashboardKPIs {
