@@ -13,6 +13,16 @@ export interface PendingProfile {
   avatar_url: string | null;
 }
 
+export interface TeamProfile {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  role: string | null;
+  pending_role: string | null;
+  last_seen: string | null;
+  avatar_url: string | null;
+}
+
 async function authHeaders() {
   const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
   return { 'Content-Type': 'application/json', Authorization };
@@ -24,6 +34,25 @@ export const AdminService = {
     if (!response.ok) throw new Error(`pending-users ${response.status}`);
     const data = await response.json();
     return Array.isArray(data?.users) ? data.users : [];
+  },
+
+  async getTeam(): Promise<TeamProfile[]> {
+    const response = await fetch('/api/admin/team', { headers: await authHeaders() });
+    if (!response.ok) throw new Error(`team ${response.status}`);
+    const data = await response.json();
+    return Array.isArray(data?.users) ? data.users : [];
+  },
+
+  async grantRole(userId: string, role: string): Promise<void> {
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+      method: 'POST',
+      headers: await authHeaders(),
+      body: JSON.stringify({ role }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data?.error || `role ${response.status}`);
+    }
   },
 
   async decideRole(userId: string, decision: 'approve' | 'reject'): Promise<void> {

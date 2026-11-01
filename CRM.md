@@ -22,6 +22,8 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 ## 0. Cimientos (ya hechos)
 - ✅ Entrada con correo `@nebustudio.com` OBLIGATORIO para roles de equipo (bloque 1).
 - ✅ Roles: admin, dev, vendedor, marketing, diseñadora, finanzas, socio, cliente; el cliente sólo lee lo suyo; pagos del vendedor sólo los suyos (migración `20240115000000`, aplicada por Samuel).
+- ✅ **Equipo** (`/team`, sólo admin; 2c-1): quién está, última conexión, números de cada vendedor y su meta del mes.
+- ✅ **Roles** (`/roles`, sólo admin; 2c-1): otorgar o cambiar el rol de equipo, incluidos admin y socio (advertencia roja y confirmación). Reglas en `server/roleGrant.js`: nadie cambia su propio rol, sólo correos @nebustudio.com, los clientes no se tocan aquí.
 - ✅ Invitar cliente: endpoint `POST /api/admin/clients/invite` · ⬜ botón en la UI.
 - ✅ Pantallas de login / rol / pendiente con scroll, español por defecto, búho de carga.
 - ✅ Tema claro/oscuro (compartido con Wyrd), calcado de la landing.
@@ -72,7 +74,8 @@ Pendiente: mostrarlo en el panel «videojuego» (se calcula desde `deals.monthly
 |---|---|
 | Análisis de todo (proyectos, finanzas, alertas de todos y de todo) | ⬜ (🟡 `AdminDashboard` básico) |
 | Proyectos de los socios (Sebas, Sam, Josep) + análisis generales | ⬜ |
-| Tareas: por socio, pagos pendientes, etc. | ⬜ |
+| Meta del mes por vendedor | ✅ en `/team` |
+| Tareas: por socio, pagos pendientes, etc. | ⬜ (2c-3) |
 | Admin general desarrollador: ve TODOS los proyectos | 🟡 `/projects` ya lo da al admin |
 
 ## 5. Panel Desarrolladores

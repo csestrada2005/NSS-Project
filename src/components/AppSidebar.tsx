@@ -14,6 +14,8 @@ import {
   Code2,
   FileText,
   Users,
+  UsersRound,
+  ShieldCheck,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -27,6 +29,8 @@ import { AdminService } from "@/services/AdminService";
 export type Page =
   | "dashboard"
   | "leads"
+  | "team"
+  | "roles"
   | "proyectos"
   | "pagos"
   | "deals"
@@ -60,6 +64,16 @@ const navItems: NavItem[] = [
     id: "leads",
     label: { es: "Leads", en: "Leads" },
     icon: Users,
+  },
+  {
+    id: "team",
+    label: { es: "Equipo", en: "Team" },
+    icon: UsersRound,
+  },
+  {
+    id: "roles",
+    label: { es: "Roles", en: "Roles" },
+    icon: ShieldCheck,
   },
   {
     id: "proyectos",
@@ -118,6 +132,8 @@ const ROLE_LABELS: Record<string, Record<"es" | "en", string>> = {
 const routeMapping: Record<Page, string> = {
   dashboard: "/",
   leads: "/leads",
+  team: "/team",
+  roles: "/roles",
   proyectos: "/projects",
   pagos: "/finance",
   deals: "/deals",
@@ -211,6 +227,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
         <nav className="flex-1 overflow-y-auto py-4 px-2.5 space-y-1">
           {navItems.map((item) => {
             if (item.id === "proposals" && !isCliente) return null;
+            if ((item.id === "team" || item.id === "roles") && !isAdmin) return null;
 
             const path = routeMapping[item.id];
             if (!canAccess(profile?.role, path)) return null;

@@ -1,6 +1,7 @@
 import { SupabaseService } from '../SupabaseService';
 import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
 import type { SellerRaw } from '../../utils/sellerDashboard';
+import type { TeamBusiness } from '../../utils/teamStats';
 
 const supabase = SupabaseService.getInstance().client;
 
@@ -887,4 +888,32 @@ export const getSellerRaw = async (userId: string, now: Date = new Date()): Prom
     tasks: tasks.data ?? [],
     target: target.data?.[0]?.target != null ? Number(target.data[0].target) : null,
   };
+};
+
+// ── Equipo (CRM bloque 2c-1) ────────────────────────────────────────────────────────────────────────────────────
+// Sólo el admin puede leer lo de todos (RLS); para cualquier otro rol esto vuelve vacío.
+export const getTeamBusiness = async (now: Date = new Date()): Promise<TeamBusiness> => {
+  const [leads, deals, targets] = await Promise.all([
+    supabase.from('contacts').select('owner_id, status').eq('type', 'lead').eq('in_pool', false).not('owner_id', 'is', null),
+    supabase.from('deals').select('user_id, stage, value, closed_at'),
+    supabase.from('revenue_targets').select('user_id, target').eq('year', now.getFullYear()).eq('month', now.getMonth() + 1),
+  ]);
+  return {
+    leads: (leads.data ?? []) as TeamBusiness['leads'],
+    deals: (deals.data ?? []) as TeamBusiness['deals'],
+    targets: (targets.data ?? []).map((t: { user_id: string; target: number }) => ({ user_id: t.user_id, target: Number(t.target) })),
+  };
+};
+
+/** Fija la meta del mes de un vendedor (actualiza la que hay o crea una). Sólo admin (RLS). */
+export const setMonthlyTarget = async (userId: string, target: number, now: Date = new Date()): Promise<boolean> => {
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  const { data: found, error: readErr } = await supabase.from('revenue_targets').select('id').eq('user_id', userId).eq('year', year).eq('month', month).limit(1);
+  if (readErr) { console.error('Error reading target:', readErr); return false; }
+  const { error } = found?.[0]
+    ? await supabase.from('revenue_targets').update({ target }).eq('id', found[0].id)
+    : await supabase.from('revenue_targets').insert({ user_id: userId, year, month, target });
+  if (error) { console.error('Error saving target:', error); return false; }
+  return true;
 };

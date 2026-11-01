@@ -11,7 +11,8 @@ const BY_ROLE = {
 };
 
 // Rutas que ni siquiera los roles sin lista pueden abrir: los leads son del equipo comercial (el dev y el cliente no venden).
-const DENY = { dev: ['/leads'], cliente: ['/leads'] };
+// Equipo y Roles son sólo del admin: los roles con lista ya no los traen; dev y cliente (sin lista) se niegan aquí.
+const DENY = { dev: ['/leads', '/team', '/roles'], cliente: ['/leads', '/team', '/roles'] };
 
 /** ¿Puede este rol abrir esta ruta? Los roles sin lista (admin, dev, cliente) pasan. */
 export function canAccess(role, pathname) {

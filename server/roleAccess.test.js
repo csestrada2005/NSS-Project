@@ -31,3 +31,10 @@ test('leads: vendedor, marketing y admin entran; dev y cliente no, ni por URL di
   assert.equal(canAccess('dev', '/deals'), true);
   assert.equal(canAccess('finanzas', '/leads'), false);
 });
+
+test('Equipo y Roles: sólo el admin entra, ni por URL directa', () => {
+  for (const path of ['/team', '/roles']) {
+    assert.equal(canAccess('admin', path), true, path);
+    for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, path), false, `${r} ${path}`);
+  }
+});

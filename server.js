@@ -19,6 +19,7 @@ import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } fr
 import { applyProductionSupabaseClient, withProductionSupabaseEnv } from './src/utils/deploySupabaseClient.js';
 import { withPreviewTailwindBuild } from './src/utils/deployTailwind.js';
 import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
+import { planRoleGrant } from './server/roleGrant.js';
 import { planClientInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
@@ -508,6 +509,47 @@ app.post('/api/admin/users/:userId/role-decision', async (req, res) => {
   if (notifyError) console.error('[admin] role-decision notification error:', notifyError);
 
   res.json({ ok: true, role: plan.update.role ?? null });
+});
+
+// CRM 2c-1: el equipo (sin clientes) y la pantalla «Roles». Un admin sólo lee su propia fila de profiles, así que la lista
+// sale del servidor. Quién puede dar qué rol vive en server/roleGrant.js.
+app.get('/api/admin/team', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const { data, error } = await supabaseAdmin
+    .from('profiles')
+    .select('id, full_name, email, role, pending_role, last_seen, avatar_url')
+    .or('role.is.null,role.neq.cliente')
+    .order('created_at', { ascending: true });
+  if (error) {
+    console.error('[admin] team error:', error);
+    return res.status(500).json({ error: 'Could not load team' });
+  }
+  res.json({ users: data ?? [] });
+});
+
+app.post('/api/admin/users/:userId/role', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const { userId } = req.params;
+  const { data: target, error: readError } = await supabaseAdmin
+    .from('profiles')
+    .select('id, email, role')
+    .eq('id', userId)
+    .maybeSingle();
+  if (readError) {
+    console.error('[admin] role grant read error:', readError);
+    return res.status(500).json({ error: 'Could not load user' });
+  }
+  const plan = planRoleGrant({ actorId: req.userId, target, role: req.body?.role });
+  if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+
+  const { error: writeError } = await supabaseAdmin.from('profiles').update(plan.update).eq('id', userId);
+  if (writeError) {
+    console.error('[admin] role grant write error:', writeError);
+    return res.status(500).json({ error: 'Could not save role' });
+  }
+  const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
+  if (notifyError) console.error('[admin] role grant notification error:', notifyError);
+  res.json({ ok: true, role: plan.update.role });
 });
 
 // Invitación de un cliente de Nebu a un proyecto (CRM). Sólo admin. El cliente no necesita correo Nebu: el servidor
