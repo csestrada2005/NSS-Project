@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Building2, Plus, RotateCcw, Hand } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Building2, Plus, RotateCcw, Hand, Handshake } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -12,6 +13,8 @@ import {
   releaseLead,
   createLead,
   updateLeadStatus,
+  getDealIdsByContact,
+  createDealFromLead,
   type LeadResult,
 } from '@/services/data/supabaseData';
 import type { Contact } from '@/types';
@@ -56,6 +59,9 @@ const t = {
   toMine: { en: 'Keep it as mine', es: 'Dejarlo como mío' },
   save: { en: 'Save', es: 'Guardar' },
   nameRequired: { en: 'Name is required', es: 'El nombre es obligatorio' },
+  createDeal: { en: 'Create deal', es: 'Crear deal' },
+  viewDeal: { en: 'View deal', es: 'Ver deal' },
+  dealCreated: { en: 'Deal created. Fill in price and deadlines.', es: 'Deal creado. Completa precio y plazos.' },
   noSummary: { en: 'No project description yet.', es: 'Sin descripción del proyecto todavía.' },
 };
 
@@ -85,6 +91,8 @@ const LeadsPage = () => {
   const [loading, setLoading] = useState(true);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [dealOf, setDealOf] = useState<Record<string, string>>({});
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -98,7 +106,10 @@ const LeadsPage = () => {
     }
     setBlocked(null);
     if (p?.ok) setPool(p.data);
-    if (m?.ok) setMine(m.data);
+    if (m?.ok) {
+      setMine(m.data);
+      setDealOf(await getDealIdsByContact(m.data.filter((c) => c.status === 'interested').map((c) => c.id)));
+    }
     setLoading(false);
   }, [user, canSeePool, isAdmin, role, lang]);
 
@@ -131,6 +142,15 @@ const LeadsPage = () => {
     if (r.ok) toast.success(t.released[lang]);
     else toast.error(failMessage(r, lang));
     await load();
+  };
+
+  const makeDeal = async (c: Contact) => {
+    setBusyId(c.id);
+    const d = await createDealFromLead(c);
+    setBusyId(null);
+    if (!d) return void toast.error(t.error[lang]);
+    toast.success(t.dealCreated[lang]);
+    navigate(`/deals?open=${d.id}`);
   };
 
   const setStatus = async (id: string, status: string) => {
@@ -201,6 +221,12 @@ const LeadsPage = () => {
                   </button>
                 ))}
               </div>
+              {c.status === 'interested' && (
+                <Button size="sm" disabled={busyId === c.id} onClick={() => (dealOf[c.id] ? navigate(`/deals?open=${dealOf[c.id]}`) : makeDeal(c))} className="gap-1.5 shrink-0">
+                  <Handshake size={14} />
+                  {(dealOf[c.id] ? t.viewDeal : t.createDeal)[lang]}
+                </Button>
+              )}
               <Button size="sm" variant="ghost" disabled={busyId === c.id} onClick={() => giveBack(c.id)} className="gap-1.5 shrink-0">
                 <RotateCcw size={14} />
                 {t.release[lang]}

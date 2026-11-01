@@ -49,8 +49,8 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 | Dashboard por vendedor | 🟡 | `DashboardPage` sirve admin/dev/cliente; confirmar si el vendedor tiene el suyo |
 | Alertas inteligentes | ⬜ | |
 | Gráficas (cuánto cerraste, cuánto ganaste) | ⬜ | Las de `/metrics` son de otra cosa (💤) y el vendedor no entra ahí |
-| **Leads compartidos:** directorio con toda la info; click = el lead pasa a ser tuyo y sale de la lista | ⬜ | Hoy `/contacts` abierto a todo el equipo, sin «tomar» |
-| **Deals** (CRM básico): estatus, mensualidad, precio, deadlines | 🟡 | `DealsPage`: pipeline de 6 etapas; falta confirmar mensualidad/deadlines |
+| **Leads compartidos:** directorio con toda la info; click = el lead pasa a ser tuyo y sale de la lista | ✅ | Pantalla `/leads` (Pool, Mis leads, Agregar); bloque 2b-1 |
+| **Deals** (CRM básico): estatus, mensualidad, precio, deadlines | ✅ | `/deals` nuevo (2b-2): 4 etapas, mensualidad, deadline, historial; nace de un lead «Interesado». «Enviar al cliente»/revisiones siguen en `/deals/legacy` hasta el bloque del cliente |
 | **Pagos:** cobrar fijos y mensualidades | 🟡 | `/finance` existe (registro); cobro real con Stripe ⬜ |
 | **Panel «videojuego» por vendedor:** instrucciones, ventas, cuánto se le paga, estatus, metas | ⬜ | |
 

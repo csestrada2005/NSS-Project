@@ -110,4 +110,17 @@ export interface Deal {
   stripe_checkout_session_id: string | null;
   deposit_invoice_id: string | null;
   created_at: string;
+  // Bloque 2b-2 (migración 20240117): vacíos en bases sin ella.
+  monthly_amount?: number | null;
+  deadline?: string | null;
+  closed_at?: string | null;
+  lost_reason?: string | null;
+}
+
+export interface DealStageChange {
+  id: string;
+  from_stage: string | null;
+  to_stage: string;
+  changed_by: string | null;
+  created_at: string;
 }

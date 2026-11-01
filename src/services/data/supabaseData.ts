@@ -1,5 +1,5 @@
 import { SupabaseService } from '../SupabaseService';
-import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal } from '../../types';
+import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
 
 const supabase = SupabaseService.getInstance().client;
 
@@ -813,4 +813,56 @@ export const updateLeadStatus = async (id: string, status: string): Promise<Lead
   const { data, error } = await supabase.from('contacts').update({ status }).eq('id', id).select().single();
   if (error) return leadFail(error);
   return { ok: true, data: data as Contact };
+};
+
+// ── Deals (CRM bloque 2b-2) ─────────────────────────────────────────────────────────────────────────────────────
+// RLS ya limita: el vendedor ve sus deals; el admin, todos.
+export type DealRow = Deal & { contacts: { name: string } | null };
+
+export const getMyDeals = async (): Promise<DealRow[] | null> => {
+  const { data, error } = await supabase.from('deals').select('*, contacts(name)').order('created_at', { ascending: false });
+  if (error) { console.error('Error fetching deals:', error); return null; }
+  return (data ?? []) as DealRow[];
+};
+
+/** Deal nuevo desde un lead: hereda nombre, empresa y descripción; el vendedor completa precio y plazos. */
+export const createDealFromLead = async (lead: Contact): Promise<Deal | null> => {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from('deals')
+    .insert({
+      user_id: user.id,
+      contact_id: lead.id,
+      title: lead.company?.trim() || lead.name,
+      value: 0,
+      stage: 'proposal',
+      probability: 40,
+      status: 'draft',
+      scope_description: lead.project_summary ?? null,
+    })
+    .select()
+    .single();
+  if (error) { console.error('Error creating deal from lead:', error); return null; }
+  return data as Deal;
+};
+
+export const patchDeal = async (id: string, patch: Partial<Deal>): Promise<Deal | null> => {
+  const { data, error } = await supabase.from('deals').update(patch).eq('id', id).select().single();
+  if (error) { console.error('Error updating deal:', error); return null; }
+  return data as Deal;
+};
+
+/** contact_id -> id del deal, para saber qué leads ya tienen deal. */
+export const getDealIdsByContact = async (contactIds: string[]): Promise<Record<string, string>> => {
+  if (contactIds.length === 0) return {};
+  const { data, error } = await supabase.from('deals').select('id, contact_id').in('contact_id', contactIds);
+  if (error) { console.error('Error fetching deals by contact:', error); return {}; }
+  return Object.fromEntries((data ?? []).map((d: { id: string; contact_id: string }) => [d.contact_id, d.id]));
+};
+
+export const getDealStageHistory = async (dealId: string): Promise<DealStageChange[]> => {
+  const { data, error } = await supabase.from('deal_stage_history').select('*').eq('deal_id', dealId).order('created_at', { ascending: true });
+  if (error) return [];
+  return (data ?? []) as DealStageChange[];
 };

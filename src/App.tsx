@@ -9,7 +9,8 @@ import FinancePage from './pages/FinancePage';
 import MetricsPage from './pages/MetricsPage';
 import SettingsPage from './pages/SettingsPage';
 import AIStudioPage from './pages/AIStudioPage';
-import DealsPage from './pages/DealsPage';
+import LegacyDealsPage from './pages/DealsPage';
+import DealsPage from './pages/deals/DealsPage';
 import NotificationsPage from './pages/NotificationsPage';
 import ClientProjectPage from './pages/ClientProjectPage';
 import ProposalsPage from './pages/ProposalsPage';
@@ -40,6 +41,8 @@ function App() {
           <Route path="settings" element={<SettingsPage />} />
           <Route path="ai-studio" element={<AIStudioPage />} />
           <Route path="deals" element={<DealsPage />} />
+          {/* Versión anterior: sólo para enviar al cliente y revisiones hasta que el bloque del cliente la reemplace. */}
+          <Route path="deals/legacy" element={<LegacyDealsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="proposals" element={<ProposalsPage />} />
           <Route path="project/:projectId/status" element={<ClientProjectPage />} />

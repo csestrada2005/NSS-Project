@@ -3,7 +3,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
   getPoolLeads: vi.fn(), getOwnedLeads: vi.fn(), claimLead: vi.fn(), releaseLead: vi.fn(), createLead: vi.fn(), updateLeadStatus: vi.fn(),
+  getDealIdsByContact: vi.fn(), createDealFromLead: vi.fn(),
 }));
+const nav = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', () => ({ useNavigate: () => nav }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
@@ -19,6 +22,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   svc.getPoolLeads.mockResolvedValue({ ok: true, data: [lead] });
   svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [] });
+  svc.getDealIdsByContact.mockResolvedValue({});
 });
 
 describe('LeadsPage (vendedor)', () => {
@@ -44,5 +48,31 @@ describe('LeadsPage (vendedor)', () => {
     svc.getPoolLeads.mockResolvedValue({ ok: false, reason: 'missing_migration' });
     render(<LeadsPage />);
     expect(await screen.findByText(/Falta aplicar la actualización de la base del CRM/)).toBeTruthy();
+  });
+});
+
+describe('LeadsPage: de lead a deal', () => {
+  const mineLead = (status: string) => ({ ...lead, in_pool: false, owner_id: 'v1', status });
+
+  it('«Crear deal» sólo aparece con el lead en Interesado; crea el deal y abre su ficha', async () => {
+    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mineLead('contacted'), { ...mineLead('interested'), id: 'l2', name: 'Taller Z' }] });
+    svc.createDealFromLead.mockResolvedValue({ id: 'd1' });
+    render(<LeadsPage />);
+    fireEvent.click(await screen.findByText(/Mis leads/));
+    expect(await screen.findByText('Taller Z')).toBeTruthy();
+    expect(screen.getAllByText('Crear deal')).toHaveLength(1);
+    fireEvent.click(screen.getByText('Crear deal'));
+    await waitFor(() => expect(nav).toHaveBeenCalledWith('/deals?open=d1'));
+    expect(svc.createDealFromLead).toHaveBeenCalledWith(expect.objectContaining({ id: 'l2' }));
+  });
+
+  it('si el lead ya tiene deal, el botón dice «Ver deal» y no crea otro', async () => {
+    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mineLead('interested')] });
+    svc.getDealIdsByContact.mockResolvedValue({ l1: 'd9' });
+    render(<LeadsPage />);
+    fireEvent.click(await screen.findByText(/Mis leads/));
+    fireEvent.click(await screen.findByText('Ver deal'));
+    expect(nav).toHaveBeenCalledWith('/deals?open=d9');
+    expect(svc.createDealFromLead).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,264 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { X, CalendarClock, Repeat } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { getMyDeals, patchDeal, getDealStageHistory, type DealRow } from '@/services/data/supabaseData';
+import type { Deal, DealStageChange } from '@/types';
+import NebuLoader from '@/components/brand/NebuLoader';
+
+type Lang = 'en' | 'es';
+type Stage = 'proposal' | 'negotiation' | 'closed_won' | 'closed_lost';
+
+// Etapas simples (bloque 2b-2). La probabilidad se pone sola: el vendedor no la maneja.
+const STAGES: Stage[] = ['proposal', 'negotiation', 'closed_won', 'closed_lost'];
+const PROBABILITY: Record<Stage, number> = { proposal: 40, negotiation: 70, closed_won: 100, closed_lost: 0 };
+const stageLabel: Record<Stage, Record<Lang, string>> = {
+  proposal: { en: 'Proposal', es: 'Propuesta' },
+  negotiation: { en: 'Negotiation', es: 'Negociación' },
+  closed_won: { en: 'Won', es: 'Ganado' },
+  closed_lost: { en: 'Lost', es: 'Perdido' },
+};
+const stageOf = (d: Deal): Stage => (STAGES as string[]).includes(d.stage) ? (d.stage as Stage) : 'proposal';
+
+const t = {
+  title: { en: 'Deals', es: 'Deals' },
+  subtitle: { en: 'Every deal comes from a lead. Open one to set price, monthly fee and deadline.', es: 'Cada deal nace de un lead. Ábrelo para poner precio, mensualidad y deadline.' },
+  open: { en: 'Open pipeline', es: 'Pipeline abierto' },
+  monthly: { en: 'Monthly (won)', es: 'Mensual (ganados)' },
+  won: { en: 'Won', es: 'Ganado' },
+  empty: { en: 'No deals yet. Mark a lead as “Interested” to create one.', es: 'Aún no hay deals. Marca un lead como «Interesado» para crear uno.' },
+  none: { en: 'Nothing here', es: 'Nada aquí' },
+  price: { en: 'Price (USD)', es: 'Precio (USD)' },
+  monthlyFee: { en: 'Monthly fee (USD, empty = none)', es: 'Mensualidad (USD, vacío = sin mensualidad)' },
+  deadline: { en: 'Delivery deadline', es: 'Deadline de entrega' },
+  scope: { en: 'Scope', es: 'Alcance' },
+  timeline: { en: 'Timeline notes', es: 'Notas de plazos' },
+  titleField: { en: 'Name', es: 'Nombre' },
+  lostReason: { en: 'Why was it lost?', es: '¿Por qué se perdió?' },
+  stage: { en: 'Stage', es: 'Etapa' },
+  save: { en: 'Save', es: 'Guardar' },
+  saved: { en: 'Deal saved.', es: 'Deal guardado.' },
+  error: { en: 'Could not save. Try again.', es: 'No se pudo guardar. Intenta de nuevo.' },
+  history: { en: 'Stage history', es: 'Historial de etapas' },
+  by: { en: 'server', es: 'servidor' },
+  depositNote: { en: 'The deposit is 50% of the price and is charged when the client accepts.', es: 'El anticipo es el 50% del precio y se cobra cuando el cliente acepta.' },
+  legacy: { en: 'Send to client / revisions (previous version)', es: 'Enviar al cliente / revisiones (versión anterior)' },
+  loadFail: { en: 'Could not load deals.', es: 'No se pudieron cargar los deals.' },
+  lead: { en: 'Lead', es: 'Lead' },
+};
+
+const money = (n: number | null | undefined) => (n ? `$${Number(n).toLocaleString('en-US')}` : '—');
+const day = (iso: string | null | undefined, lang: Lang) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+
+const DealsPage = () => {
+  const { lang } = useLanguage();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [deals, setDeals] = useState<DealRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const rows = await getMyDeals();
+    if (rows) setDeals(rows);
+    setFailed(rows === null);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  // /deals?open=<id> (viene de Leads al crear el deal)
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('open');
+    if (id) setOpenId(id);
+  }, [location.search]);
+
+  const stats = useMemo(() => {
+    const openDeals = deals.filter((d) => ['proposal', 'negotiation'].includes(stageOf(d)));
+    const won = deals.filter((d) => stageOf(d) === 'closed_won');
+    return {
+      pipeline: openDeals.reduce((s, d) => s + Number(d.value || 0), 0),
+      monthly: won.reduce((s, d) => s + Number(d.monthly_amount || 0), 0),
+      won: won.reduce((s, d) => s + Number(d.value || 0), 0),
+    };
+  }, [deals]);
+
+  const current = deals.find((d) => d.id === openId) ?? null;
+
+  if (loading) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+      </div>
+
+      {failed && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">{t.loadFail[lang]}</div>}
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        {[[t.open, stats.pipeline], [t.monthly, stats.monthly], [t.won, stats.won]].map(([label, v]) => (
+          <div key={(label as typeof t.open).en} className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">{(label as typeof t.open)[lang]}</p>
+            <p className="text-xl font-bold text-foreground mt-1">{money(v as number) === '—' ? '$0' : money(v as number)}</p>
+          </div>
+        ))}
+      </div>
+
+      {deals.length === 0 && !failed ? (
+        <p className="text-sm text-muted-foreground py-10 text-center">{t.empty[lang]}</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {STAGES.map((s) => {
+            const inStage = deals.filter((d) => stageOf(d) === s);
+            return (
+              <div key={s} className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{stageLabel[s][lang]} · {inStage.length}</p>
+                {inStage.length === 0 && <p className="text-xs text-muted-foreground/70 py-3">{t.none[lang]}</p>}
+                {inStage.map((d) => {
+                  const late = d.deadline && !['closed_won', 'closed_lost'].includes(s) && new Date(`${d.deadline}T23:59:59`) < new Date();
+                  return (
+                    <button key={d.id} onClick={() => setOpenId(d.id)} className="w-full text-left rounded-lg border border-border bg-card p-3 space-y-1.5 hover:border-primary/50 transition-colors">
+                      <p className="font-semibold text-foreground text-sm truncate">{d.title}</p>
+                      {d.contacts?.name && <p className="text-xs text-muted-foreground truncate">{d.contacts.name}</p>}
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="font-medium text-foreground">{money(d.value)}</span>
+                        {d.monthly_amount ? <span className="text-xs text-muted-foreground flex items-center gap-1"><Repeat size={11} />{money(d.monthly_amount)}/mo</span> : null}
+                      </div>
+                      {d.deadline && <p className={`text-xs flex items-center gap-1 ${late ? 'text-red-500' : 'text-muted-foreground'}`}><CalendarClock size={11} />{day(d.deadline, lang)}</p>}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {current && (
+        <DealPanel
+          key={current.id}
+          deal={current}
+          lang={lang}
+          onClose={() => { setOpenId(null); if (location.search) navigate('/deals', { replace: true }); }}
+          onSaved={(d) => setDeals((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...d } : x)))}
+        />
+      )}
+    </div>
+  );
+};
+
+const DealPanel = ({ deal, lang, onClose, onSaved }: { deal: DealRow; lang: Lang; onClose: () => void; onSaved: (d: Deal) => void }) => {
+  const navigate = useNavigate();
+  const [f, setF] = useState({
+    title: deal.title,
+    value: String(deal.value ?? ''),
+    monthly: deal.monthly_amount != null ? String(deal.monthly_amount) : '',
+    deadline: deal.deadline ?? '',
+    scope: deal.scope_description ?? '',
+    timeline: deal.timeline ?? '',
+    lost: deal.lost_reason ?? '',
+    stage: stageOf(deal),
+  });
+  const [saving, setSaving] = useState(false);
+  const [history, setHistory] = useState<DealStageChange[]>([]);
+  useEffect(() => { getDealStageHistory(deal.id).then(setHistory); }, [deal.id, deal.stage]);
+
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
+
+  const save = async () => {
+    const value = Number(f.value);
+    const monthly = f.monthly.trim() === '' ? null : Number(f.monthly);
+    if (!f.title.trim() || !Number.isFinite(value) || value < 0 || (monthly !== null && (!Number.isFinite(monthly) || monthly < 0))) return void toast.error(t.error[lang]);
+    setSaving(true);
+    const saved = await patchDeal(deal.id, {
+      title: f.title.trim(),
+      value,
+      monthly_amount: monthly,
+      deadline: f.deadline || null,
+      scope_description: f.scope.trim() || null,
+      timeline: f.timeline.trim() || null,
+      lost_reason: f.stage === 'closed_lost' ? f.lost.trim() || null : null,
+      stage: f.stage,
+      probability: PROBABILITY[f.stage],
+    });
+    setSaving(false);
+    if (!saved) return void toast.error(t.error[lang]);
+    toast.success(t.saved[lang]);
+    onSaved(saved);
+    getDealStageHistory(deal.id).then(setHistory);
+  };
+
+  const field = (k: 'title' | 'value' | 'monthly' | 'deadline', label: string, type = 'text') => (
+    <div className="space-y-1">
+      <label className="text-sm font-medium text-foreground">{label}</label>
+      <Input type={type} value={f[k]} onChange={set(k)} disabled={saving} />
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
+      <div className="h-full w-full max-w-md overflow-y-auto bg-background border-l border-border p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-foreground truncate">{deal.title}</h2>
+            {deal.contacts?.name && <p className="text-xs text-muted-foreground">{t.lead[lang]}: {deal.contacts.name}</p>}
+          </div>
+          <button onClick={onClose} aria-label="close" className="p-1 text-muted-foreground hover:text-foreground"><X size={18} /></button>
+        </div>
+
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-foreground">{t.stage[lang]}</p>
+          <div className="flex flex-wrap gap-1">
+            {STAGES.map((s) => (
+              <button key={s} onClick={() => setF((p) => ({ ...p, stage: s }))} className={`px-2.5 py-1 rounded text-xs border transition-colors ${f.stage === s ? 'bg-primary text-primary-foreground border-primary' : 'border-border text-muted-foreground hover:text-foreground'}`}>
+                {stageLabel[s][lang]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {field('title', t.titleField[lang])}
+        {field('value', t.price[lang], 'number')}
+        <p className="text-xs text-muted-foreground -mt-2">{t.depositNote[lang]}</p>
+        {field('monthly', t.monthlyFee[lang], 'number')}
+        {field('deadline', t.deadline[lang], 'date')}
+
+        {(['scope', 'timeline'] as const).map((k) => (
+          <div key={k} className="space-y-1">
+            <label className="text-sm font-medium text-foreground">{t[k][lang]}</label>
+            <textarea value={f[k]} onChange={set(k)} disabled={saving} rows={3} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+          </div>
+        ))}
+
+        {f.stage === 'closed_lost' && (
+          <div className="space-y-1">
+            <label className="text-sm font-medium text-foreground">{t.lostReason[lang]}</label>
+            <textarea value={f.lost} onChange={set('lost')} disabled={saving} rows={2} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+          </div>
+        )}
+
+        <Button onClick={save} disabled={saving} className="w-full">{t.save[lang]}</Button>
+
+        {history.length > 0 && (
+          <div className="space-y-1 pt-2 border-t border-border">
+            <p className="text-sm font-medium text-foreground">{t.history[lang]}</p>
+            {history.map((h) => (
+              <p key={h.id} className="text-xs text-muted-foreground">
+                {day(h.created_at, lang)} · {h.from_stage ? `${stageLabel[(h.from_stage as Stage)]?.[lang] ?? h.from_stage} → ` : ''}{stageLabel[(h.to_stage as Stage)]?.[lang] ?? h.to_stage}{h.changed_by ? '' : ` (${t.by[lang]})`}
+              </p>
+            ))}
+          </div>
+        )}
+
+        <button onClick={() => navigate('/deals/legacy')} className="text-xs text-muted-foreground underline hover:text-foreground">{t.legacy[lang]}</button>
+      </div>
+    </div>
+  );
+};
+
+export default DealsPage;
