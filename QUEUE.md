@@ -718,3 +718,7 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 ## Revisor automatico, Bloque 2 (HECHO, falta check)
 - Reglas B1-B9 como bloque "SITE QUALITY RULES" en `promptRules.ts` (prefijo cacheado de todos los pasos). El revisor sigue siendo la garantia.
 - B3 adaptada: si el dato lo genera Wyrd (areas.ts, pinWyrdData lo repone) la IA no agrega campos, los deriva en el componente.
+
+## Bloque 2 corregido (HECHO, falta check)
+- B3: presentacion (lado, numeracion, delays) se deriva; lo que describe algo real (posicion, opciones, precios, fechas) no se inventa: la pieza se omite. lineX va por Bloque 3 (campos extra en la ficha).
+- B6: UNA bandera `sheetAllowsStock(DESIGN.md)` (clientSheet.js). Ficha prohibe stock = sin pool en DESIGN.md + toda URL de stock es error; si no, solo vale el pool. priority_3: DESIGN.md traia pool Unsplash CONTRA su propia ficha; ahora el hero sale error.

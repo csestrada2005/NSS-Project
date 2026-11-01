@@ -34,6 +34,21 @@ export function sheetChrome(designMd) {
   return { present: true, noHeader: noMenuRule(rules), noFooter: NO_FOOTER.test(rules) };
 }
 
+// Una línea de «Reglas obligatorias» / «No hacer» que habla de fotos de stock Y las rechaza («no usar fotografía de stock», «en lugar de fotografía de stock», «sin stock»).
+const STOCK_WORD = /(?<!\p{L})(stock|banco\s+de\s+im[aá]genes|unsplash|pexels|pixabay|shutterstock|istock)(?!\p{L})/iu;
+const STOCK_REJECTED = /(?<!\p{L})(no|sin|nunca|prohib\w*|evit\w*|en\s+lugar\s+de|en\s+vez\s+de|instead\s+of|never|without|avoid|don'?t|do\s+not)(?!\p{L})/iu;
+
+/**
+ * ¿La ficha deja usar fotos de stock? false si una regla obligatoria o un «No hacer» las rechaza; true si no dice nada (o no hay ficha).
+ * UNA sola bandera: el generador no recibe el «pool aprobado» cuando es false y el revisor marca cualquier URL de stock.
+ */
+export function sheetAllowsStock(designMd) {
+  const sheet = clientSheetText(designMd);
+  if (!sheet) return true;
+  const rules = `${subsection(sheet, 'Reglas obligatorias')}\n${subsection(sheet, 'No hacer')}`;
+  return !rules.split(/\r?\n/).some((l) => STOCK_WORD.test(l) && STOCK_REJECTED.test(l));
+}
+
 /** Los «Textos exactos» de la ficha, uno por línea de lista. */
 export function exactTexts(designMd) {
   return subsection(clientSheetText(designMd), 'Textos exactos')

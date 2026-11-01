@@ -14,7 +14,7 @@ import { withSignatureMotion } from '../utils/signatureMotion.js';
 import { buildDirectionOptions, brandBackgroundOf, hasStrongMaterial, type DirectionOption } from '../utils/directionProposal.js';
 import { detectLanguage, notFoundPage } from '../utils/notFoundPage.js';
 import { clientPhotosBlock, type ClientUpload } from '../utils/clientPhotos.js';
-import { sheetChrome, layoutWithoutHeader } from '../utils/clientSheet.js';
+import { sheetChrome, layoutWithoutHeader, sheetAllowsStock } from '../utils/clientSheet.js';
 import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/productFacts.js';
 import { fitsPhotoMood, withoutPeople, NO_PEOPLE_TEXT, NO_STOCK_PEOPLE_DIRECTIONS } from '../utils/objectPlan.js';
 import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
@@ -1271,8 +1271,11 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
 
     // Fotos verificadas (buscadas al proponer) al final de DESIGN.md.
     let designMd = this.toMarkdown(brief);
-    this.lastImagePool = pool;
-    if (pool.length > 0) {
+    // La ficha prohíbe stock: no se ofrece el pool (el revisor marca cualquier URL de stock con esta misma bandera).
+    const stockOk = sheetAllowsStock(designMd);
+    if (!stockOk && pool.length > 0) console.log(`[Fotos] la ficha prohíbe fotos de stock: sin pool (${pool.length} fotos descartadas)`);
+    this.lastImagePool = stockOk ? pool : [];
+    if (stockOk && pool.length > 0) {
       designMd = this.appendImagePool(designMd, pool);
       console.log(`[DesignBriefService] image pool: added ${pool.length} verified images to DESIGN.md`);
     } else {

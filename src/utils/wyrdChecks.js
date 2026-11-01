@@ -3,6 +3,16 @@
 // Las usan el orquestador (con finalFiles) y el CLI qa/wyrd-checks.mjs (con una carpeta leída a un mapa). Nada de disco ni de red.
 // Regla nueva = se agrega aquí, con su test; nunca en otra copia.
 
+import { sheetAllowsStock } from './clientSheet.js';
+
+/** Las URLs del «Approved Image Pool» de DESIGN.md (sin parámetros): lo único de stock que se acepta cuando la ficha no lo prohíbe. */
+function poolUrls(designMd) {
+  const at = designMd.indexOf('## Approved Image Pool');
+  if (at === -1) return new Set();
+  const end = designMd.indexOf('\n## ', at + 5);
+  return new Set((designMd.slice(at, end === -1 ? designMd.length : end).match(/https?:\/\/[^\s|)"']+/g) ?? []).map((u) => u.split('?')[0]));
+}
+
 /** Las rutas se comparan siempre con "/" (en Windows el CLI traería "\"). */
 const norm = (p) => String(p).replace(/\\/g, '/');
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
@@ -17,7 +27,7 @@ const PLACEHOLDER_CI = /(próximamente|en cuanto el cliente|pendiente de provisi
 
 /**
  * @param {Map<string,string> | Record<string,string>} input  mapa de archivos del proyecto
- * @param {{ allowStock?: boolean }} [opts]
+ * @param {{ allowStock?: boolean }} [opts]  allowStock:true = no revisar stock (CLI --allow-stock). Si no, manda DESIGN.md: la ficha prohíbe stock → toda URL de stock es error; no lo prohíbe → solo vale el pool aprobado.
  * @returns {{ level: 'ERROR'|'AVISO', rule: string, file: string, line: number, msg: string }[]}
  */
 export function checkProject(input, opts = {}) {
@@ -44,11 +54,17 @@ export function checkProject(input, opts = {}) {
   }
 
   // R2 · Fotos de stock cuando el brief las prohíbe.
-  if (!opts.allowStock) {
+  if (opts.allowStock !== true) {
+    const md = content.get('DESIGN.md') ?? '';
+    const forbidden = !sheetAllowsStock(md);
+    const pool = forbidden ? new Set() : poolUrls(md);
     for (const f of generated) {
       const t = stripComments(read(f));
       for (const m of t.matchAll(/https?:\/\/(images\.unsplash\.com|[\w.]*pexels\.com|[\w.]*pixabay\.com|[\w.]*shutterstock\.com|[\w.]*istockphoto\.com)[^\s"'`)]*/g)) {
-        add('ERROR', 'foto-stock', f, lineOf(t, m.index), `Imagen de stock (${m[1]}). Usa un asset del cliente o deja la zona sin foto.`);
+        if (pool.has(m[0].split('?')[0])) continue;
+        add('ERROR', 'foto-stock', f, lineOf(t, m.index), forbidden
+          ? `Imagen de stock (${m[1]}) y la ficha las prohíbe. Usa un asset del cliente o deja la zona sin foto.`
+          : `Imagen de stock (${m[1]}) que no está en el pool aprobado de DESIGN.md. Usa una del pool, un asset del cliente o deja la zona sin foto.`);
       }
     }
   }

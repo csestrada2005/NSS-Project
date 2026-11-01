@@ -5,7 +5,7 @@
 // Envoltorio delgado: lee la carpeta a un mapa { ruta: contenido } y llama al MISMO módulo que usa el orquestador
 // (src/utils/wyrdChecks.js). Las reglas viven solo allí.
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { checkProject, errorsOf } from '../src/utils/wyrdChecks.js';
 
@@ -28,6 +28,9 @@ const files = new Map(
     .filter((f) => /\.(tsx?|css)$/.test(f))
     .map((f) => [relative(root, f).split('\\').join('/'), readFileSync(f, 'utf8')]),
 );
+
+// DESIGN.md lleva la ficha y el pool de fotos: de ahí sale la regla de stock (la misma que usa el orquestador).
+if (existsSync(join(root, 'DESIGN.md'))) files.set('DESIGN.md', readFileSync(join(root, 'DESIGN.md'), 'utf8'));
 
 const findings = checkProject(files, { allowStock });
 for (const x of findings) console.log(`${x.level.padEnd(5)} [${x.rule}] ${x.file}:${x.line}  ${x.msg}`);

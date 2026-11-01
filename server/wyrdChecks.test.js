@@ -51,3 +51,35 @@ test('el prompt del generador trae las reglas B1–B9 y sus ejemplos buenos pasa
   const good = "export const A = () => <div className=\"bg-[hsl(var(--brand-primary)_/_0.05)] border-[hsl(var(--brand-primary)/5%)]\" />;";
   assert.equal(errorsOf(checkProject({ 'src/components/sections/A.tsx': good })).length, 0);
 });
+
+// Bloque 2 (corrección): UNA bandera de stock para el generador (pool) y el revisor (foto-stock), leída de la ficha.
+import { sheetAllowsStock } from '../src/utils/clientSheet.js';
+const FICHA = (rules) => `## Ficha del cliente\n\n### Reglas obligatorias\n${rules}\n\n### Textos exactos\n- x\n`;
+const POOL = '\n## Approved Image Pool\n\n| URL | alt |\n| https://images.unsplash.com/photo-1?fit=max | a |\n\n## Otro\n';
+const HERO = (url) => `export const H = () => <img src="${url}" alt="x" />;`;
+
+test('sheetAllowsStock: la ficha de priority_3 prohíbe stock; sin ficha o sin mención se permite', () => {
+  assert.equal(sheetAllowsStock(readFileSync(join(ROOT, 'DESIGN.md'), 'utf8')), false);
+  assert.equal(sheetAllowsStock(FICHA('- No usar fotografía de stock')), false);
+  assert.equal(sheetAllowsStock(FICHA('- Una sola página, sin menú')), true);
+  assert.equal(sheetAllowsStock('# DESIGN.md sin ficha'), true);
+});
+
+test('priority_3: la foto de Unsplash del hero sigue siendo error, por la ficha (aunque el pool exista)', () => {
+  const stock = errorsOf(checkProject(load())).filter((x) => x.rule === 'foto-stock');
+  assert.equal(stock.length, 1);
+  assert.match(stock[0].msg, /ficha las prohíbe/);
+});
+
+test('ficha que permite stock: solo vale el pool; cualquier otra URL de stock es error', () => {
+  const md = FICHA('- Tono cálido') + POOL;
+  const inPool = checkProject({ 'DESIGN.md': md, 'src/components/sections/H.tsx': HERO('https://images.unsplash.com/photo-1?fit=max&w=800') });
+  assert.equal(errorsOf(inPool).filter((x) => x.rule === 'foto-stock').length, 0);
+  const outside = checkProject({ 'DESIGN.md': md, 'src/components/sections/H.tsx': HERO('https://images.unsplash.com/photo-999') });
+  assert.match(errorsOf(outside)[0].msg, /pool aprobado/);
+  // sin pool y sin ficha: ningún stock vale
+  assert.equal(errorsOf(checkProject({ 'src/components/sections/H.tsx': HERO('https://images.unsplash.com/photo-1') })).length, 1);
+  // la ficha prohíbe: ni siquiera la URL del pool
+  const banned = checkProject({ 'DESIGN.md': FICHA('- Sin fotos de stock') + POOL, 'src/components/sections/H.tsx': HERO('https://images.unsplash.com/photo-1?fit=max') });
+  assert.equal(errorsOf(banned).length, 1);
+});
