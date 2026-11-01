@@ -61,3 +61,22 @@ describe('RolesPage', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
+
+describe('RolesPage: quitar acceso', () => {
+  it('«Quitar acceso» pide confirmar con su advertencia; no aparece en tu propia fila; al confirmar llama al servidor', async () => {
+    admin.getTeam.mockResolvedValue([
+      u({ id: 'me', email: 'yo@nebustudio.com', role: 'admin', full_name: 'Yo' }),
+      u({ id: 'v1', email: 'v1@nebustudio.com', role: 'vendedor', full_name: 'Vera' }),
+    ]);
+    admin.revokeRole = vi.fn().mockResolvedValue(undefined);
+    render(<RolesPage />);
+    await screen.findByText('Vera');
+    expect(screen.getAllByText('Quitar acceso')).toHaveLength(1);       // sólo la de Vera
+    fireEvent.click(screen.getByText('Quitar acceso'));
+    expect(screen.getByText(/se quedan a su nombre hasta que los reasignes/)).toBeTruthy();
+    expect(admin.revokeRole).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Confirmar'));
+    await waitFor(() => expect(admin.revokeRole).toHaveBeenCalledWith('v1'));
+    expect(toast.success).toHaveBeenCalledWith('Acceso quitado.');
+  });
+});

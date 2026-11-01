@@ -7,6 +7,7 @@ import { AdminService } from '@/services/AdminService';
 import { getTeamBusiness, setMonthlyTarget } from '@/services/data/supabaseData';
 import { buildTeamRows, ago, type TeamBusiness, type TeamProfileLite, type TeamRow } from '@/utils/teamStats';
 import NebuLoader from '@/components/brand/NebuLoader';
+import InviteClient from '@/components/crm/InviteClient';
 
 type Lang = 'en' | 'es';
 
@@ -63,6 +64,8 @@ const TeamPage = () => {
         <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
         <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
       </div>
+
+      <InviteClient lang={lang} />
 
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground py-10 text-center">{t.empty[lang]}</p>

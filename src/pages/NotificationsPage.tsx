@@ -121,8 +121,9 @@ const NotificationsPage = () => {
       await markAsRead(notification.id);
     }
     // Avisos de grupos (proyecto ganado, te agregaron): abren el chat.
-    const groupId = (notification.payload as { group_id?: string } | null)?.group_id;
-    if (groupId) window.location.assign(`/groups?open=${encodeURIComponent(groupId)}`);
+    const payload = notification.payload as { group_id?: string; task_id?: string } | null;
+    if (payload?.group_id) window.location.assign(`/groups?open=${encodeURIComponent(payload.group_id)}`);
+    else if (payload?.task_id) window.location.assign('/tasks');
   };
 
   const handleInvitationAction = async (notification: Notification) => {

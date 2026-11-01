@@ -31,3 +31,20 @@ export function planRoleGrant({ actorId, target, role }) {
     },
   };
 }
+
+/**
+ * Quitar el acceso a alguien del equipo (queda sin rol: ve la pantalla de «pendiente» y puede volver a pedir uno).
+ * Sus leads y deals se quedan a su nombre: el admin los reasigna aparte.
+ * @param {{ actorId: string, target: { id: string, role: string|null }|null }} input
+ */
+export function planRoleRevoke({ actorId, target }) {
+  if (!target) return { ok: false, status: 404, error: 'User not found' };
+  if (target.id === actorId) return { ok: false, status: 400, error: 'You cannot change your own role' };
+  if (target.role === 'cliente') return { ok: false, status: 409, error: 'Clients cannot be changed here' };
+  if (!target.role) return { ok: false, status: 409, error: 'User has no role' };
+  return {
+    ok: true,
+    update: { role: null, role_approved: false, pending_role: null },
+    notification: { type: 'role_revoked', title: 'Your access was removed', body: 'Contact your administrator if this is a mistake.' },
+  };
+}

@@ -59,6 +59,9 @@ interface NavItem {
   badge?: string;
 }
 
+// Pantallas que existen pero no están en el plan actual del CRM (ver CRM.md, «will be soon»): visibles, atenuadas y con etiqueta.
+const SOON: Page[] = ["metricas", "ai-studio"];
+
 const navItems: NavItem[] = [
   {
     id: "dashboard",
@@ -263,7 +266,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
                   navigate(path);
                   onClose();
                 }}
-                className={`w-full flex items-center gap-3 rounded-lg text-[13px] transition-all duration-150 group ${collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2.5"} ${active ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground hover:text-primary hover:bg-primary/10"}`}
+                className={`w-full flex items-center gap-3 rounded-lg text-[13px] transition-all duration-150 group ${collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2.5"} ${active ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground hover:text-primary hover:bg-primary/10"} ${SOON.includes(item.id) ? "opacity-60" : ""}`}
                 title={collapsed ? item.label[lang] : undefined}
               >
                 <div className="relative shrink-0">
@@ -273,10 +276,16 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
                   )}
                 </div>
                 {!collapsed && <span className="flex-1 text-left">{item.label[lang]}</span>}
-                {!collapsed && item.badge && (
-                  <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary">
-                    {item.badge}
+                {!collapsed && SOON.includes(item.id) ? (
+                  <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                    {lang === "es" ? "Pronto" : "Soon"}
                   </span>
+                ) : (
+                  !collapsed && item.badge && (
+                    <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary">
+                      {item.badge}
+                    </span>
+                  )
                 )}
                 {!collapsed && showBadge && (
                   <span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center text-xs font-bold rounded-full bg-primary text-primary-foreground px-1">

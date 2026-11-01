@@ -25,7 +25,8 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 - ✅ **Equipo** (`/team`, sólo admin; 2c-1): quién está, última conexión, números de cada vendedor y su meta del mes.
 - ✅ **Reasignar** (2c-2): el admin ve el dueño de cada lead y el vendedor de cada deal, y los pasa a otro vendedor/admin (también asigna un lead del Pool); avisa a los dos. Reglas en `server/reassign.js`. Límite: no queda historial del cambio (haría falta migración) y los pagos ya creados no se mueven.
 - ✅ **Roles** (`/roles`, sólo admin; 2c-1): otorgar o cambiar el rol de equipo, incluidos admin y socio (advertencia roja y confirmación). Reglas en `server/roleGrant.js`: nadie cambia su propio rol, sólo correos @nebustudio.com, los clientes no se tocan aquí.
-- ✅ Invitar cliente: endpoint `POST /api/admin/clients/invite` · ⬜ botón en la UI.
+- ✅ Invitar cliente: endpoint `POST /api/admin/clients/invite` + botón «Invitar cliente» en `/team` (elige proyecto sin cliente). Necesita `CRM_RESEND_API_KEY` en Render y `nebustudio.com` verificado en Resend.
+- ✅ **Quitar acceso** (en `/roles`): deja a la persona sin rol; sus leads/deals se reasignan aparte.
 - ✅ Pantallas de login / rol / pendiente con scroll, español por defecto, búho de carga.
 - ✅ Tema claro/oscuro (compartido con Wyrd), calcado de la landing.
 - ⬜ Encuesta al primer ingreso (nombre, edad, CV…).
@@ -106,7 +107,7 @@ Pendiente: mostrarlo en el panel «videojuego» (se calcula desde `deals.monthly
 | Ver el desarrollo del proyecto | 🟡 |
 
 ## 8. 💤 «Will be soon» — existen, NO están en la lista
-Se quedan etiquetadas «(will be soon)» y no se desarrollan hasta nuevo aviso:
+Se quedan etiquetadas «(will be soon)» y no se desarrollan hasta nuevo aviso. **Hecho:** en el menú `Métricas` y `AI Studio` salen atenuadas con la etiqueta «Pronto» (siguen abriendo). `/proposals` es del flujo del cliente.
 - `/metrics` completo (Performance, Forecast, Meta Ads, Web Analytics, AI Reports)
 - `/ai-studio`
 - `/proposals`

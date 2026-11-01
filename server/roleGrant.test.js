@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planRoleGrant, GRANTABLE_ROLES } from './roleGrant.js';
+import { planRoleGrant, planRoleRevoke, GRANTABLE_ROLES } from './roleGrant.js';
 
 const target = (o = {}) => ({ id: 'u2', email: 'ana@nebustudio.com', role: null, ...o });
 const plan = (o = {}) => planRoleGrant({ actorId: 'u1', target: target(), role: 'vendedor', ...o });
@@ -48,4 +48,15 @@ test('cambiar de un rol de equipo a otro funciona (vendedor → marketing)', () 
   const r = plan({ target: target({ role: 'vendedor' }), role: 'marketing' });
   assert.equal(r.ok, true);
   assert.equal(r.update.role, 'marketing');
+});
+
+test('quitar acceso: deja al usuario sin rol ni petición; no a uno mismo, ni a clientes, ni a quien ya no tiene rol', () => {
+  const r = planRoleRevoke({ actorId: 'u1', target: { id: 'u2', role: 'vendedor' } });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.update, { role: null, role_approved: false, pending_role: null });
+  assert.equal(r.notification.type, 'role_revoked');
+  assert.equal(planRoleRevoke({ actorId: 'u1', target: { id: 'u1', role: 'admin' } }).status, 400);
+  assert.equal(planRoleRevoke({ actorId: 'u1', target: { id: 'u2', role: 'cliente' } }).status, 409);
+  assert.equal(planRoleRevoke({ actorId: 'u1', target: { id: 'u2', role: null } }).status, 409);
+  assert.equal(planRoleRevoke({ actorId: 'u1', target: null }).status, 404);
 });

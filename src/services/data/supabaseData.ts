@@ -1003,3 +1003,10 @@ export const subscribeGroupMessages = (groupId: string, onInsert: (m: GroupMessa
     .subscribe();
   return () => { supabase.removeChannel(channel); };
 };
+
+/** Proyectos que aún no tienen cliente (para invitar a uno). RLS: el admin ve todos. */
+export const getInvitableProjects = async (): Promise<{ id: string; title: string }[]> => {
+  const { data, error } = await supabase.from('projects').select('id, title').is('client_profile_id', null).order('created_at', { ascending: false });
+  if (error) { console.error('Error fetching projects:', error); return []; }
+  return (data ?? []) as { id: string; title: string }[];
+};

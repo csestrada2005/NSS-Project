@@ -34,6 +34,9 @@ const t = {
   done: { en: 'Role updated.', es: 'Rol actualizado.' },
   loadFail: { en: 'Could not load the team.', es: 'No se pudo cargar el equipo.' },
   failed: { en: 'Could not change the role.', es: 'No se pudo cambiar el rol.' },
+  revoke: { en: 'Remove access', es: 'Quitar acceso' },
+  revokeWarn: { en: 'They lose access now. Their leads and deals stay in their name until you reassign them.', es: 'Pierde el acceso ahora. Sus leads y deals se quedan a su nombre hasta que los reasignes.' },
+  revoked: { en: 'Access removed.', es: 'Acceso quitado.' },
 };
 
 const RolesPage = () => {
@@ -69,6 +72,7 @@ const RolesPage = () => {
 const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boolean; lang: Lang; onChanged: () => void }) => {
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const teamMail = isTeamEmail(u.email);
 
   const apply = async () => {
@@ -77,6 +81,20 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
       await AdminService.grantRole(u.id, pick);
       toast.success(t.done[lang]);
       setPick('');
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : t.failed[lang]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async () => {
+    setBusy(true);
+    try {
+      await AdminService.revokeRole(u.id);
+      toast.success(t.revoked[lang]);
+      setRevoking(false);
       onChanged();
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t.failed[lang]);
@@ -113,6 +131,17 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
           )}
         </div>
       )}
+      {!isSelf && u.role && (
+        revoking ? (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="destructive" onClick={revoke} disabled={busy}>{t.confirm[lang]}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setRevoking(false)} disabled={busy}>{t.cancel[lang]}</Button>
+          </div>
+        ) : (
+          <button onClick={() => setRevoking(true)} disabled={busy} className="text-xs underline text-muted-foreground hover:text-red-500">{t.revoke[lang]}</button>
+        )
+      )}
+      {revoking && <p className="basis-full text-xs text-red-500">{t.revokeWarn[lang]}</p>}
       {pick && WARN[pick] && <p className="basis-full text-xs text-red-500">{WARN[pick][lang]}</p>}
     </div>
   );

@@ -55,6 +55,22 @@ export const AdminService = {
     }
   },
 
+  async revokeRole(userId: string): Promise<void> {
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/revoke`, { method: 'POST', headers: await authHeaders() });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data?.error || `revoke ${response.status}`);
+    }
+  },
+
+  async inviteClient(input: { email: string; fullName: string; projectId: string }): Promise<void> {
+    const response = await fetch('/api/admin/clients/invite', { method: 'POST', headers: await authHeaders(), body: JSON.stringify(input) });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data?.error || `invite ${response.status}`);
+    }
+  },
+
   async reassign(kind: 'lead' | 'deal', id: string, toUserId: string): Promise<void> {
     const response = await fetch('/api/admin/reassign', {
       method: 'POST',
