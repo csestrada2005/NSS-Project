@@ -2,6 +2,7 @@ import { SupabaseService } from '../SupabaseService';
 import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
 import type { SellerRaw } from '../../utils/sellerDashboard';
 import type { TeamBusiness } from '../../utils/teamStats';
+import type { CrmTask } from '../../utils/tasks';
 
 const supabase = SupabaseService.getInstance().client;
 
@@ -916,4 +917,32 @@ export const setMonthlyTarget = async (userId: string, target: number, now: Date
     : await supabase.from('revenue_targets').insert({ user_id: userId, year, month, target });
   if (error) { console.error('Error saving target:', error); return false; }
   return true;
+};
+
+// ── Pendientes (CRM bloque 2c-3) ────────────────────────────────────────────────────────────────────────────────
+// RLS: cada quien ve las suyas (asignadas a él o creadas por él); el admin ve todas.
+export const getTasks = async (assignedTo?: string): Promise<CrmTask[] | null> => {
+  let query = supabase.from('crm_tasks').select('*').neq('status', 'cancelada').order('created_at', { ascending: false });
+  if (assignedTo) query = query.eq('assigned_to', assignedTo);
+  const { data, error } = await query;
+  if (error) { console.error('Error fetching tasks:', error); return null; }
+  return (data ?? []) as CrmTask[];
+};
+
+export const createTask = async (task: { title: string; detail: string | null; due_date: string | null; assigned_to: string; created_by: string }): Promise<boolean> => {
+  const { error } = await supabase.from('crm_tasks').insert(task);
+  if (error) console.error('Error creating task:', error);
+  return !error;
+};
+
+export const updateTask = async (id: string, patch: { status: string; done_at: string | null }): Promise<boolean> => {
+  const { error } = await supabase.from('crm_tasks').update(patch).eq('id', id);
+  if (error) console.error('Error updating task:', error);
+  return !error;
+};
+
+export const deleteTask = async (id: string): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_tasks').delete().eq('id', id).select('id');
+  if (error) console.error('Error deleting task:', error);
+  return !error && (data?.length ?? 0) > 0;
 };

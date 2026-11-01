@@ -16,7 +16,7 @@ test('vendedor: sin métricas ni AI Studio, ni por URL directa; con deals, leads
   assert.equal(canAccess('vendedor', '/metricsx'), false);
 });
 
-test('roles nuevos: sólo inicio, notificaciones y ajustes', () => {
+test('roles nuevos: sólo inicio, notificaciones, ajustes y pendientes', () => {
   for (const r of ['marketing', 'disenadora', 'finanzas', 'socio']) {
     assert.equal(canAccess(r, '/'), true);
     assert.equal(canAccess(r, '/settings'), true);
@@ -37,4 +37,9 @@ test('Equipo y Roles: sólo el admin entra, ni por URL directa', () => {
     assert.equal(canAccess('admin', path), true, path);
     for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, path), false, `${r} ${path}`);
   }
+});
+
+test('Pendientes: todo el equipo entra (vendedor, marketing, diseñadora, finanzas, socio, dev, admin); el cliente no', () => {
+  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'admin']) assert.equal(canAccess(r, '/tasks'), true, r);
+  assert.equal(canAccess('cliente', '/tasks'), false);
 });

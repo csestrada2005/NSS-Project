@@ -60,7 +60,7 @@ const SellerDashboard = () => {
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
   if (!view) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
 
-  const go = (it: TodayItem) => navigate(it.kind === 'deal_deadline' ? `/deals?open=${it.id}` : it.kind === 'lead_stale' ? '/leads' : '/');
+  const go = (it: TodayItem) => navigate(it.kind === 'deal_deadline' ? `/deals?open=${it.id}` : it.kind === 'lead_stale' ? '/leads' : '/tasks');
   const iconOf = (it: TodayItem) => (it.kind === 'deal_deadline' ? <CalendarClock size={15} /> : it.kind === 'lead_stale' ? <Snowflake size={15} /> : <ListChecks size={15} />);
   const max = Math.max(1, ...view.months.map((m) => m.total));
 

@@ -37,7 +37,7 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 | **Grupos por afinidad:** el cuestionario de personalidad empareja vendedor↔desarrollador y crea el grupo | ⬜ | Depende de la encuesta y del cuestionario |
 | **Oficina virtual:** quién trabaja, en qué, horas medidas | ⬜ | |
 | **Transcripts de videollamadas:** cada panel puede subirlos (cliente, entre devs…) | ⬜ | |
-| **Lista de pendientes de todos** (se ve en Admin): admin manda tareas, los demás anotan las suyas | ⬜ | `NotificationsPage` existe, pero no es tareas |
+| **Lista de pendientes de todos** (se ve en Admin): admin manda tareas, los demás anotan las suyas | ✅ | `/tasks` (2c-3): título, detalle, fecha límite, estado; pestaña «Todos» y asignar a cualquiera sólo admin; salen en «Para hoy» del vendedor |
 | **Calificación:** admin califica a los roles | ⬜ | |
 | **Instrucciones MUY claras por rol** (las escribe el admin) | ⬜ | |
 | **Aprobaciones del admin** (muchas) | 🟡 | Hoy: aprobar rol de usuario (`UserApprovalPanel`). Falta: aprobar cierres, tareas, etc. |
@@ -75,7 +75,7 @@ Pendiente: mostrarlo en el panel «videojuego» (se calcula desde `deals.monthly
 | Análisis de todo (proyectos, finanzas, alertas de todos y de todo) | ⬜ (🟡 `AdminDashboard` básico) |
 | Proyectos de los socios (Sebas, Sam, Josep) + análisis generales | ⬜ |
 | Meta del mes por vendedor | ✅ en `/team` |
-| Tareas: por socio, pagos pendientes, etc. | ⬜ (2c-3) |
+| Tareas: por socio, pagos pendientes, etc. | 🟡 `/tasks` (2c-3) para todo el equipo; falta «pagos pendientes» y tareas por socio como vista propia |
 | Admin general desarrollador: ve TODOS los proyectos | 🟡 `/projects` ya lo da al admin |
 
 ## 5. Panel Desarrolladores
