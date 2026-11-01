@@ -221,6 +221,19 @@ export function cleanAssetMarkup(t) {
 
 const SECTIONS = ['what', 'facts', 'rules', 'exact', 'invented', 'never'];
 
+const IMG_NAME = /[\w%.-]+\.(?:webp|png|jpe?g|svg|gif|avif)(?![\w])/gi;
+const stemOf = (n) => String(n).replace(/\.[a-z0-9]+$/i, '').toLowerCase();
+/** A4: «priority-logo-horizontal-clear.png» → «priority-logo-horizontal-clear.webp» si lo subido se llama así y solo cambia la extensión (y es un único archivo). */
+export function fixAssetNames(text, uploads) {
+  const names = (uploads ?? []).map((u) => u.name).filter(Boolean);
+  if (names.length === 0) return text;
+  return String(text).replace(IMG_NAME, (m) => {
+    if (names.some((n) => n.toLowerCase() === m.toLowerCase())) return m;
+    const same = names.filter((n) => stemOf(n) === stemOf(m));
+    return same.length === 1 ? same[0] : m;
+  });
+}
+
 // qa/WYRD_REFINADOR_Y_GENERADOR.md · A1–A3, A7. Una red para los casos conocidos, como el resto de las reglas.
 // Solo marcadores («por definir», «texto a definir»), no el verbo («te ayudamos a definir a quién proteger»), y solo en líneas que la IA propuso.
 const TO_DEFINE = /(?<!\p{L})por\s+(?:definir|determinar)|[:—–]\s*a\s+(?:definir|determinar)(?!\p{L})|(?<!\p{L})(?:texto|valor|contenido|dato|copy|mensaje|t[ií]tulo|fecha|nombre|etiqueta|leyenda)\s+a\s+(?:definir|determinar)|(?<!\p{L})tbd(?!\p{L})|(?<!\p{L})seg[uú]n\s+dise[ñn]o|to\s+be\s+(?:defined|determined)/iu;
@@ -292,6 +305,15 @@ export function enforceSheet(sheet, input) {
   };
   for (const k of SECTIONS) s[k].forEach(clean);
   s.structure.forEach((x) => x.lines.forEach(clean));
+
+  // A4: nombres de archivo con la extensión que de verdad se subió.
+  let renamed = 0;
+  const rename = (l) => {
+    const t = fixAssetNames(l.t, input?.uploads);
+    if (t !== l.t) { l.t = t; renamed++; }
+  };
+  for (const k of SECTIONS) s[k].forEach(rename);
+  s.structure.forEach((x) => x.lines.forEach(rename));
 
   // Z7: una regla «archivo:» solo lo es si el material la dice. Si sus palabras salen de lo que escribió el dueño es «cliente»;
   // si no salen de ninguno, la propuso la IA: «propuesta».
@@ -438,7 +460,7 @@ export function enforceSheet(sheet, input) {
   for (const t of addPending) if (!s.pending.some((p) => p.t === t)) s.pending.push({ t });
 
   const all = [...SECTIONS.flatMap((k) => s[k]), ...s.structure.flatMap((x) => x.lines)];
-  return { sheet: s, report: { removed, demoted, cleaned, relabeled, restored, pendingAdded: addPending.length, proposed: all.filter((l) => l.o === PROPOSED).length } };
+  return { sheet: s, report: { removed, demoted, cleaned, renamed, relabeled, restored, pendingAdded: addPending.length, proposed: all.filter((l) => l.o === PROPOSED).length } };
 }
 
 // --- DESIGN.md -------------------------------------------------------------------------------------------------------------------------

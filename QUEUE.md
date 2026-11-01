@@ -735,3 +735,6 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 
 ## A1 corregido (HECHO; falta repetir Tu Prompt)
 - La corrida real de Priority mostro que A1 borraba "ayudamos a definir..." del cliente (tarjeta Vida). Ahora solo marcadores ("por definir", "texto a definir", ": a definir") y solo en lineas "propuesta". Test con la frase real.
+
+## A4/A7 ajustados (HECHO)
+- A4: la ficha corrige la extension de un archivo subido (.png -> .webp) si es unico (`fixAssetNames`). A7: un solo aviso por familia de paga. Helvetica se queda: sale del texto leido.

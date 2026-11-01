@@ -130,3 +130,24 @@ test('A1 (regresión de la ficha real de Priority): «ayudamos a definir…» de
   assert.equal(m.sheet.structure[0].lines.length, 0);
   assert.equal(m.sheet.pending.length, 1);
 });
+
+test('A4: el logo que la ficha escribe .png se corrige al .webp que de verdad se subió; lo ambiguo o ajeno no se toca', async () => {
+  const { fixAssetNames } = await import('../src/utils/sheetRefiner.js');
+  const uploads = [{ name: 'priority-logo-horizontal-clear.webp' }, { name: 'priority-logo-horizontal-dark-bg.webp' }, { name: 'salud.webp' }, { name: 'salud.png' }];
+  assert.equal(fixAssetNames('Logo: priority-logo-horizontal-clear.png, centrado', uploads), 'Logo: priority-logo-horizontal-clear.webp, centrado');
+  assert.equal(fixAssetNames('Footer: priority-logo-horizontal-dark-bg.png', uploads), 'Footer: priority-logo-horizontal-dark-bg.webp');
+  assert.equal(fixAssetNames('Ilustración: salud.jpg', uploads), 'Ilustración: salud.jpg'); // dos archivos con ese nombre: ambiguo
+  assert.equal(fixAssetNames('foto: otra.png', uploads), 'foto: otra.png'); // no existe: no se inventa
+  assert.equal(fixAssetNames('Logo: salud.webp', uploads), 'Logo: salud.webp'); // ya es el real
+  const { sheet, report } = enforceSheet(base({ structure: [{ section: 'Hero', lines: [L('Logo: priority-logo-horizontal-clear.png sobre fondo claro', 'archivo:m.pdf')] }] }),
+    { prompt: 'x', answers: [], material: 'Logo: priority-logo-horizontal-clear.png sobre fondo claro', uploads });
+  assert.equal(sheet.structure[0].lines[0].t, 'Logo: priority-logo-horizontal-clear.webp sobre fondo claro');
+  assert.equal(report.renamed, 1);
+});
+
+test('A7: una sola línea por familia de paga (Avenir Next con y sin peso es el mismo aviso)', () => {
+  const subs = fontSubstitutions('Cuerpo: Avenir Next Regular. Navegación: Avenir Next. Titulares: Gotham Black. Alterna: Helvetica.');
+  assert.deepEqual(subs.map((s) => [s.paid, s.to]), [['Avenir Next', 'Nunito Sans'], ['Gotham', 'Montserrat'], ['Helvetica', 'Archivo']]);
+  const w = fontSubstitutions('Avenir Next. Avenir Next Bold.');
+  assert.deepEqual(w.map((s) => [s.from, s.weight]), [['Avenir Next Bold', 700]]);
+});

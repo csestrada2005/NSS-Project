@@ -28,6 +28,8 @@ export function unlabel(t: string): string | null;
 export function sheetSystem(): string;
 export function sheetUser(input: SheetInput): string;
 /** A1+A8: el valor genérico concreto de una línea «por definir» de lo que la experiencia necesita, o null. */
+/** A4: corrige la extensión de un nombre de archivo subido (.png → .webp) cuando solo eso cambia. */
+export function fixAssetNames(text: string, uploads?: { name: string }[]): string;
 export function concreteDefault(line: string): string | null;
 export function isInternalNote(text: string): boolean;
 export function parseSheet(raw: string | undefined): ClientSheet | null;

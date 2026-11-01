@@ -200,9 +200,12 @@ export function fontSubstitutions(text) {
     const to = FONT_EQUIVALENTS[paid];
     if (!to) continue;
     const from = titleCase(m[2] ? `${m[1]} ${m[2]}` : m[1]).replace(/\s+/g, ' ');
-    if (out.some((x) => x.from === from)) continue;
     const wanted = m[2] ? WEIGHT_WORDS.find(([w]) => w.test(fold(m[2])))?.[1] : null;
-    out.push({ from, paid: titleCase(paid), to, weight: wanted ? nearest(BRAND_FONTS[to], wanted) : null });
+    const entry = { from, paid: titleCase(paid), to, weight: wanted ? nearest(BRAND_FONTS[to], wanted) : null };
+    // Una sola línea por familia: la que trae peso gana sobre la que no.
+    const at = out.findIndex((x) => x.paid === entry.paid);
+    if (at === -1) out.push(entry);
+    else if (out[at].weight === null && entry.weight !== null) out[at] = entry;
   }
   return out;
 }
