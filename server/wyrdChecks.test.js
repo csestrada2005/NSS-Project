@@ -39,3 +39,15 @@ test('corregir los defectos deja 0 errores y newErrors detecta los nuevos', () =
   assert.deepEqual(newErrors(after, checkProject(worse)).map((x) => x.rule), ['texto-interno']);
   assert.ok(errorRules(before).includes('campo-inexistente'));
 });
+
+// Bloque 2: las reglas B del prompt del generador y el revisor dicen lo mismo.
+test('el prompt del generador trae las reglas B1–B9 y sus ejemplos buenos pasan el revisor', () => {
+  const rules = readFileSync(join(process.cwd(), 'src', 'services', 'promptRules.ts'), 'utf8');
+  const block = rules.slice(rules.indexOf('SITE QUALITY RULES'), rules.indexOf('SECTION GRANULARITY'));
+  assert.ok(block.length > 500, 'bloque presente antes de SECTION GRANULARITY');
+  for (const needle of ['/ 0.05', 'area.image', 'StickyCta', 'próximamente', 'Pexels', 'font-mono', '18px', '4.5:1', '--brand-on-primary']) {
+    assert.ok(block.includes(needle), `falta: ${needle}`);
+  }
+  const good = "export const A = () => <div className=\"bg-[hsl(var(--brand-primary)_/_0.05)] border-[hsl(var(--brand-primary)/5%)]\" />;";
+  assert.equal(errorsOf(checkProject({ 'src/components/sections/A.tsx': good })).length, 0);
+});

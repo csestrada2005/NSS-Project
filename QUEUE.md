@@ -714,3 +714,7 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 - `Verifier.repairSiteChecks`: tras los repairs y antes de pinWyrdData; max 2 vueltas, descarta la que mete errores nuevos; aviso al dueño en lenguaje simple (`orch.checksLeft*`), detalle en consola `[Checks]`.
 - Tipos: ya corren en `Verifier.verify` (typePhase); atrapa `area.lineX` (TS2339) y el revisor tambien (campo-inexistente).
 - Pendiente: Bloque 2 (reglas B1-B9 en el prompt del generador) y 3 (A1-A9 en el refinador). La via simple (runSimpleLane) aun no llama al revisor.
+
+## Revisor automatico, Bloque 2 (HECHO, falta check)
+- Reglas B1-B9 como bloque "SITE QUALITY RULES" en `promptRules.ts` (prefijo cacheado de todos los pasos). El revisor sigue siendo la garantia.
+- B3 adaptada: si el dato lo genera Wyrd (areas.ts, pinWyrdData lo repone) la IA no agrega campos, los deriva en el componente.
