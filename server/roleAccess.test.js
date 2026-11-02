@@ -48,3 +48,8 @@ test('Grupos: todo el equipo entra (incluye dev y admin); el cliente no', () => 
   for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'admin']) assert.equal(canAccess(r, '/groups'), true, r);
   assert.equal(canAccess('cliente', '/groups'), false);
 });
+
+test('Contenido: sólo marketing, diseñadora y admin entran, ni por URL directa', () => {
+  for (const r of ['marketing', 'disenadora', 'admin']) assert.equal(canAccess(r, '/content'), true, r);
+  for (const r of ['vendedor', 'finanzas', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/content'), false, r);
+});

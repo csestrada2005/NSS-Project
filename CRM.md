@@ -66,10 +66,9 @@ Pendiente: mostrarlo en el panel «videojuego» (se calcula desde `deals.monthly
 ## 3. Panel Marketing + Diseñadora
 | Idea | Estado |
 |---|---|
-| Los 2 de marketing suben carrusel propuesto, plan, ideas, lo ya subido, métricas | ⬜ |
-| Diseñadora ve todo y sube ideas; marketing las ve | ⬜ |
+| Los 2 de marketing suben carrusel propuesto, plan, ideas, lo ya subido, métricas | ✅ `/content` (7a): imágenes + enlaces; métricas en texto libre |
+| Diseñadora ve todo y sube ideas; marketing las ve | ✅ `/content` (7a): la diseñadora sólo crea «Idea» |
 
-(Hoy estos roles sólo entran a inicio, notificaciones y ajustes.)
 
 ## 4. Panel Admin
 | Idea | Estado |
@@ -91,7 +90,7 @@ Pendiente: mostrarlo en el panel «videojuego» (se calcula desde `deals.monthly
 ## 6. Panel Finanzas
 | Idea | Estado |
 |---|---|
-| Todo el Sheets bien aplicado + dashboard (gastos, costos, ganancia) | ⬜ |
+| Dashboard de gastos, costos y ganancia. **El Sheets ya no existe: las finanzas se manejan desde cero dentro del CRM** (decisión de Samuel, 2026-11-02); falta diseñar qué se registra | ⬜ |
 
 (Hoy finanzas sólo entra a inicio, notificaciones y ajustes.)
 

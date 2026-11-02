@@ -1062,6 +1062,51 @@ export const getClientFileUrl = async (path: string): Promise<string | null> => 
   return data?.signedUrl ?? null;
 };
 
+// ── Contenido de Marketing + Diseñadora (CRM bloque 7a) ─────────────────────────────────────────────────────────
+// RLS: leen admin, marketing y diseñadora; la diseñadora sólo crea «idea»; cada quien borra lo suyo (el admin todo).
+export type ContentKind = 'carrusel' | 'plan' | 'idea' | 'publicado';
+export interface ContentItem { id: string; kind: ContentKind; title: string; body: string | null; link: string | null; images: string[]; metrics: string | null; created_by: string; created_at: string }
+export const CONTENT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+export const CONTENT_MAX_IMAGES = 10;
+
+export const getContentItems = async (): Promise<ContentItem[] | null> => {
+  const { data, error } = await supabase.from('crm_content_items').select('*').order('created_at', { ascending: false }).limit(200);
+  if (error) { console.error('Error fetching content:', error); return null; }
+  return (data ?? []) as ContentItem[];
+};
+
+/** Sube las imágenes (ruta <userId>/…) y crea la entrada; si la fila falla, borra lo subido. */
+export const createContentItem = async (
+  userId: string,
+  item: { kind: ContentKind; title: string; body: string | null; link: string | null; metrics: string | null },
+  files: File[],
+): Promise<boolean> => {
+  const paths: string[] = [];
+  for (const f of files) {
+    const path = `${userId}/${Date.now()}-${paths.length}-${f.name.replace(/[^\w.\-]+/g, '_').slice(-100)}`;
+    const up = await supabase.storage.from('content-files').upload(path, f, { contentType: f.type });
+    if (up.error) { console.error('Error uploading content image:', up.error); if (paths.length) await supabase.storage.from('content-files').remove(paths); return false; }
+    paths.push(path);
+  }
+  const { error } = await supabase.from('crm_content_items').insert({ ...item, images: paths, created_by: userId });
+  if (error) { console.error('Error creating content:', error); if (paths.length) await supabase.storage.from('content-files').remove(paths); }
+  return !error;
+};
+
+export const deleteContentItem = async (item: ContentItem): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_content_items').delete().eq('id', item.id).select('id');
+  if (error) { console.error('Error deleting content:', error); return false; }
+  if ((data?.length ?? 0) === 0) return false;
+  if (item.images.length) await supabase.storage.from('content-files').remove(item.images);
+  return true;
+};
+
+export const getContentImageUrl = async (path: string): Promise<string | null> => {
+  const { data, error } = await supabase.storage.from('content-files').createSignedUrl(path, 600);
+  if (error) console.error('Error signing content image:', error);
+  return data?.signedUrl ?? null;
+};
+
 export const markGroupRead = async (groupId: string): Promise<void> => {
   const { error } = await supabase.rpc('crm_mark_read', { gid: groupId });
   if (error) console.error('Error marking group read:', error);

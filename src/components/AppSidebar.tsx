@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   ListChecks,
   MessagesSquare,
+  Megaphone,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -36,6 +37,7 @@ export type Page =
   | "groups"
   | "my-projects"
   | "portal"
+  | "content"
   | "team"
   | "roles"
   | "proyectos"
@@ -89,6 +91,11 @@ const navItems: NavItem[] = [
     id: "portal",
     label: { es: "Mi proyecto", en: "My project" },
     icon: FolderOpen,
+  },
+  {
+    id: "content",
+    label: { es: "Contenido", en: "Content" },
+    icon: Megaphone,
   },
   {
     id: "tasks",
@@ -166,6 +173,7 @@ const routeMapping: Record<Page, string> = {
   groups: "/groups",
   "my-projects": "/my-projects",
   portal: "/portal",
+  content: "/content",
   team: "/team",
   roles: "/roles",
   proyectos: "/projects",
@@ -265,6 +273,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if ((item.id === "team" || item.id === "roles") && !isAdmin) return null;
             if (item.id === "my-projects" && profile?.role !== "dev") return null;
             if (item.id === "portal" && !isCliente) return null;
+            if (item.id === "content" && !["admin", "marketing", "disenadora"].includes(profile?.role ?? "")) return null;
 
             const path = routeMapping[item.id];
             if (!canAccess(profile?.role, path)) return null;
