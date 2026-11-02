@@ -5,7 +5,7 @@ import { newDb, asUser } from './pgHarness.js';
 
 // CRM bloque 7c-F2 (2026-11-02): la migración 20240125 contra un Postgres real, encadenada después de la 16, 17, 19, 21, 22 y 24.
 const mig = (n) => readFileSync(new URL(`../supabase/migrations/${n}.sql`, import.meta.url), 'utf8');
-const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel', '20240124000000_crm_finance', '20240125000000_crm_finance_projects'];
+const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel', '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix'];
 
 const BEFORE = `
 create or replace function auth.jwt() returns jsonb language sql stable as $$
@@ -62,7 +62,7 @@ test('R1 el proyecto junta cobrado, créditos de Forge (spend + admin_usage), ga
   const pay = async (amount, status) => (await w.db.query('insert into payments (user_id, amount, status) values ($1, $2, $3) returning id', [w.U.v1.id, amount, status])).rows[0].id;
   const p1 = await pay(10000, 'paid'); const p2 = await pay(500, 'pending'); await pay(7000, 'paid');       // el último queda sin proyecto
   for (const id of [p1, p2]) await w.q(w.U.fin, 'insert into crm_payment_links (payment_id, group_id) values ($1, $2)', [id, w.gid]);
-  await w.db.query(`insert into forge_credit_transactions (project_id, type, amount_credits, cost_usd) values ($1, 'spend', -300, 1.5), ($1, 'admin_usage', 0, 0.5), ($1, 'purchase', 5000, null)`, [w.forgeId]);
+  await w.db.query(`insert into forge_credit_transactions (project_id, type, amount_credits, cost_usd) values ($1, 'deduction', -200, 1.0), ($1, 'spend', -100, 0.5), ($1, 'admin_usage', 0, 0.5), ($1, 'purchase', 5000, null)`, [w.forgeId]);
   await w.q(w.U.fin, `insert into crm_project_costs (group_id, concept, amount) values ($1, 'Dominio', 400), ($1, 'Freelancer', 1600)`, [w.gid]);
   const [p] = await w.projects(w.U.fin);
   assert.deepEqual([p.name, p.seller, Number(p.monthly_amount), Number(p.collected), Number(p.credits_usd), Number(p.credits_units), Number(p.extras), p.forge_project_id],
@@ -72,10 +72,10 @@ test('R1 el proyecto junta cobrado, créditos de Forge (spend + admin_usage), ga
 test('R2 si el dev ya publicó para el cliente, esa liga también vale; la del admin gana si hay las dos', async () => {
   const w = await world();
   await w.db.query(`insert into crm_client_previews (group_id, forge_project_id, html, published_by) values ($1, $2, '<html/>', $3)`, [w.gid, w.forgeId, w.U.dev.id]);
-  await w.db.query(`insert into forge_credit_transactions (project_id, type, amount_credits, cost_usd) values ($1, 'spend', -100, 3)`, [w.forgeId]);
+  await w.db.query(`insert into forge_credit_transactions (project_id, type, amount_credits, cost_usd) values ($1, 'deduction', -100, 3)`, [w.forgeId]);
   assert.equal(Number((await w.projects(w.U.admin))[0].credits_usd), 3);
   const other = (await w.db.query(`insert into forge_projects (name) values ('otro') returning id`)).rows[0].id;
-  await w.db.query(`insert into forge_credit_transactions (project_id, type, amount_credits, cost_usd) values ($1, 'spend', -100, 9)`, [other]);
+  await w.db.query(`insert into forge_credit_transactions (project_id, type, amount_credits, cost_usd) values ($1, 'deduction', -100, 9)`, [other]);
   await w.q(w.U.admin, 'insert into crm_project_links (group_id, forge_project_id) values ($1, $2)', [w.gid, other]);
   assert.equal(Number((await w.projects(w.U.admin))[0].credits_usd), 9);
 });
