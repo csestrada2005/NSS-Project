@@ -23,6 +23,7 @@ const t = {
   noVersion: { en: 'There is no version to review yet. You will see it here when the team publishes it.', es: 'Aún no hay versión para revisar. La verás aquí cuando el equipo la publique.' },
   published: { en: 'Published', es: 'Publicada' },
   viewOnly: { en: 'View only: you can click around, but nothing here can be edited.', es: 'Solo para ver: puedes navegar, pero nada aquí se puede editar.' },
+  testData: { en: 'Note: this is a test version. Anything you type or send here (forms, sign-ups) is test data and is not a real request.', es: 'Aviso: esta es una versión de prueba. Lo que escribas o envíes aquí (formularios, registros) son datos de prueba y no cuentan como una solicitud real.' },
   change: { en: 'Ask for a change', es: 'Pedir un cambio' },
   changePh: { en: 'Describe what you would like to change…', es: 'Describe qué te gustaría cambiar…' },
   send: { en: 'Send request', es: 'Enviar petición' },
@@ -135,6 +136,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
           <>
             <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)} · {t.viewOnly[lang]}</p>
             {/* Sin allow-same-origin: la página publicada no puede tocar la sesión ni los datos del cliente. */}
+            <p className="text-xs text-amber-500">{t.testData[lang]}</p>
             <iframe title={group.name} srcDoc={preview.html} sandbox="allow-scripts allow-modals" className="w-full h-[70vh] rounded-md border border-border bg-white" />
           </>
         )}
