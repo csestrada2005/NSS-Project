@@ -24,4 +24,11 @@ export function canAccess(role, pathname) {
 
 /** Los roles de equipo sólo se conceden a correos de este dominio (la pantalla de rol y la aprobación del servidor). */
 export const TEAM_DOMAIN = 'nebustudio.com';
-export const isTeamEmail = (email) => typeof email === 'string' && email.trim().toLowerCase().endsWith(`@${TEAM_DOMAIN}`);
+/**
+ * ¿Se exige correo @nebustudio.com para recibir un rol de equipo? APAGADO a pedido de Samuel (2026-11-02, «por ahora»: no tiene tantos
+ * correos del dominio para probar). Con esto apagado cualquier correo puede pedir rol; el admin sigue aprobando a mano cada solicitud.
+ * Para volver a exigirlo: poner `true` (aplica a la pantalla de rol y a la aprobación del servidor).
+ */
+export const ENFORCE_TEAM_DOMAIN = false;
+export const isTeamEmail = (email, enforce = ENFORCE_TEAM_DOMAIN) =>
+  typeof email === 'string' && email.trim() !== '' && (!enforce || email.trim().toLowerCase().endsWith(`@${TEAM_DOMAIN}`));

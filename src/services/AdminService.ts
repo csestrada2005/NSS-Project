@@ -63,6 +63,15 @@ export const AdminService = {
     }
   },
 
+  /** Elimina a una persona (definitivo). Si el servidor lo rechaza, el error trae `code` (has_projects, has_activity, is_admin, self…). */
+  async deleteUser(userId: string): Promise<void> {
+    const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, { method: 'DELETE', headers: await authHeaders() });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw Object.assign(new Error(data?.error || `delete ${response.status}`), { code: data?.code as string | undefined });
+    }
+  },
+
   async inviteClient(input: { email: string; fullName: string; projectId: string }): Promise<void> {
     const response = await fetch('/api/admin/clients/invite', { method: 'POST', headers: await authHeaders(), body: JSON.stringify(input) });
     if (!response.ok) {

@@ -2,7 +2,7 @@ import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const admin = vi.hoisted(() => ({ getTeam: vi.fn(), grantRole: vi.fn() }));
+const admin = vi.hoisted(() => ({ getTeam: vi.fn(), grantRole: vi.fn(), deleteUser: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/AdminService', () => ({ AdminService: admin }));
 vi.mock('sonner', () => ({ toast }));
@@ -22,20 +22,21 @@ beforeEach(() => {
     u({ id: 'ext', email: 'ext@gmail.com', role: null, full_name: 'Externo' }),
   ]);
   admin.grantRole.mockResolvedValue(undefined);
+  admin.deleteUser.mockResolvedValue(undefined);
 });
 
 describe('RolesPage', () => {
-  it('uno mismo y los correos que no son Nebu no tienen selector; se ve qué rol pidió quien lo pidió', async () => {
+  it('uno mismo no tiene selector; por ahora cualquier correo sí (dominio sin exigir); se ve qué rol pidió quien lo pidió', async () => {
     render(<RolesPage />);
     expect(await screen.findByText('Tú')).toBeTruthy();
-    expect(screen.getByText('Necesita correo @nebustudio.com')).toBeTruthy();
+    expect(screen.queryByText('Necesita correo @nebustudio.com')).toBeNull();
     expect(screen.getByText(/Pidió: Vendedor/)).toBeTruthy();
-    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    expect(screen.getAllByRole('combobox')).toHaveLength(2);
   });
 
   it('elegir un rol pide confirmar y sólo entonces llama al servidor; el panel se recarga', async () => {
     render(<RolesPage />);
-    const select = await screen.findByRole('combobox');
+    const select = (await screen.findAllByRole('combobox'))[0];
     pick(select, 'marketing');
     expect(admin.grantRole).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Confirmar'));
@@ -46,7 +47,7 @@ describe('RolesPage', () => {
 
   it('admin y socio muestran una advertencia roja antes de confirmar; cancelar no llama al servidor', async () => {
     render(<RolesPage />);
-    pick(await screen.findByRole('combobox'), 'admin');
+    pick((await screen.findAllByRole('combobox'))[0], 'admin');
     expect(screen.getByText(/ve y puede cambiar TODO/)).toBeTruthy();
     fireEvent.click(screen.getByText('Cancelar'));
     expect(screen.queryByText(/ve y puede cambiar TODO/)).toBeNull();
@@ -56,7 +57,7 @@ describe('RolesPage', () => {
   it('si el servidor rechaza, se muestra su mensaje y no se recarga como si hubiera pasado', async () => {
     admin.grantRole.mockRejectedValue(new Error('User already has that role'));
     render(<RolesPage />);
-    pick(await screen.findByRole('combobox'), 'dev');
+    pick((await screen.findAllByRole('combobox'))[0], 'dev');
     fireEvent.click(screen.getByText('Confirmar'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('User already has that role'));
     expect(toast.success).not.toHaveBeenCalled();
@@ -79,5 +80,38 @@ describe('RolesPage: quitar acceso', () => {
     fireEvent.click(screen.getByText('Confirmar'));
     await waitFor(() => expect(admin.revokeRole).toHaveBeenCalledWith('v1'));
     expect(toast.success).toHaveBeenCalledWith('Acceso quitado.');
+  });
+});
+
+describe('RolesPage: eliminar personas', () => {
+  it('no se ofrece eliminarse a uno mismo; para los demás pide confirmar antes de llamar al servidor y recarga', async () => {
+    render(<RolesPage />);
+    await screen.findByText('Tú');
+    expect(screen.getAllByText('Eliminar persona')).toHaveLength(2);           // Ana y Externo, no «Yo»
+    fireEvent.click(screen.getAllByText('Eliminar persona')[0]);
+    expect(screen.getByText(/no se puede deshacer/)).toBeTruthy();
+    expect(admin.deleteUser).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Confirmar'));
+    await waitFor(() => expect(admin.deleteUser).toHaveBeenCalledWith('ana'));
+    expect(toast.success).toHaveBeenCalledWith('Persona eliminada.');
+    expect(admin.getTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancelar no elimina', async () => {
+    render(<RolesPage />);
+    fireEvent.click((await screen.findAllByText('Eliminar persona'))[0]);
+    fireEvent.click(screen.getByText('Cancelar'));
+    expect(admin.deleteUser).not.toHaveBeenCalled();
+    expect(screen.queryByText(/no se puede deshacer/)).toBeNull();
+  });
+
+  it('si tiene historial, el aviso se lee en español y explica qué hacer; no se recarga', async () => {
+    admin.deleteUser.mockRejectedValue(Object.assign(new Error('User has history in the CRM'), { code: 'has_activity' }));
+    render(<RolesPage />);
+    fireEvent.click((await screen.findAllByText('Eliminar persona'))[0]);
+    fireEvent.click(screen.getByText('Confirmar'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Quítale el acceso')));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(admin.getTeam).toHaveBeenCalledTimes(1);
   });
 });

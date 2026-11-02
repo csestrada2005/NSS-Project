@@ -25,9 +25,9 @@ test('roles que no existen o que no se otorgan (cliente, jefe, vacío) se rechaz
   }
 });
 
-test('correo fuera de @nebustudio.com no recibe rol de equipo, ni siquiera socio', () => {
+test('con el dominio exigido, un correo fuera de @nebustudio.com no recibe rol de equipo, ni siquiera socio', () => {
   for (const email of ['x@gmail.com', null, 'a@nebustudio.com.evil.io']) {
-    const r = plan({ target: target({ email }), role: 'socio' });
+    const r = plan({ target: target({ email }), role: 'socio', enforceDomain: true });
     assert.equal(r.ok, false, String(email));
     assert.equal(r.status, 400);
   }
@@ -59,4 +59,9 @@ test('quitar acceso: deja al usuario sin rol ni petición; no a uno mismo, ni a 
   assert.equal(planRoleRevoke({ actorId: 'u1', target: { id: 'u2', role: 'cliente' } }).status, 409);
   assert.equal(planRoleRevoke({ actorId: 'u1', target: { id: 'u2', role: null } }).status, 409);
   assert.equal(planRoleRevoke({ actorId: 'u1', target: null }).status, 404);
+});
+
+test('por ahora (dominio sin exigir, pedido de Samuel): un correo de cualquier dominio recibe rol; sin correo, no', () => {
+  assert.equal(plan({ target: target({ email: 'x@gmail.com' }) }).ok, true);
+  assert.equal(plan({ target: target({ email: null }) }).status, 400);
 });

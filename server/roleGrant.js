@@ -12,7 +12,7 @@ export const GRANTABLE_ROLES = Object.freeze(['admin', 'socio', 'dev', 'vendedor
  * @param {{ actorId: string, target: { id: string, email: string|null, role: string|null }|null, role: string }} input
  * @returns {{ ok: true, update: object, notification: object } | { ok: false, status: number, error: string }}
  */
-export function planRoleGrant({ actorId, target, role }) {
+export function planRoleGrant({ actorId, target, role, enforceDomain }) {
   if (!GRANTABLE_ROLES.includes(role)) return { ok: false, status: 400, error: 'role is not grantable' };
   if (!target) return { ok: false, status: 404, error: 'User not found' };
   // Nadie se cambia a sí mismo: evita que un admin se quite el acceso por un click (para eso está el SQL).
@@ -20,7 +20,7 @@ export function planRoleGrant({ actorId, target, role }) {
   // Los clientes entran por invitación y se quedan clientes: convertirlos en equipo les abriría el CRM completo.
   if (target.role === 'cliente') return { ok: false, status: 409, error: 'Clients cannot be changed here' };
   if (target.role === role) return { ok: false, status: 409, error: 'User already has that role' };
-  if (!isTeamEmail(target.email)) return { ok: false, status: 400, error: `Team roles require a @${TEAM_DOMAIN} email` };
+  if (!isTeamEmail(target.email, enforceDomain)) return { ok: false, status: 400, error: `Team roles require a @${TEAM_DOMAIN} email` };
   return {
     ok: true,
     update: { role, role_approved: true, pending_role: null },

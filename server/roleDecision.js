@@ -40,7 +40,7 @@ export function isPlatformAdmin(profile) {
  * @returns {{ ok: true, update: object, notification: { type: string, title: string, body: string } }
  *         | { ok: false, status: number, error: string }}
  */
-export function planRoleDecision(target, decision) {
+export function planRoleDecision(target, decision, { enforceDomain } = {}) {
   if (decision !== 'approve' && decision !== 'reject') {
     return { ok: false, status: 400, error: 'decision must be "approve" or "reject"' };
   }
@@ -63,7 +63,7 @@ export function planRoleDecision(target, decision) {
       return { ok: false, status: 400, error: 'Pending role is not a requestable role' };
     }
     // Rechazar siempre se puede; aprobar un rol de equipo exige correo Nebu (la UI lo pide, aquí se impone).
-    if (!isTeamEmail(target.email)) {
+    if (!isTeamEmail(target.email, enforceDomain)) {
       return { ok: false, status: 400, error: `Team roles require a @${TEAM_DOMAIN} email` };
     }
     return {

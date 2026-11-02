@@ -21,6 +21,7 @@ import { applyProductionSupabaseClient, withProductionSupabaseEnv } from './src/
 import { withPreviewTailwindBuild } from './src/utils/deployTailwind.js';
 import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
 import { planRoleGrant, planRoleRevoke } from './server/roleGrant.js';
+import { planUserDelete, isForeignKeyError } from './server/userDelete.js';
 import { planReassign } from './server/reassign.js';
 import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
 import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
@@ -477,6 +478,34 @@ app.post('/api/admin/users/:userId/revoke', async (req, res) => {
   }
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
   if (notifyError) console.error('[admin] role revoke notification error:', notifyError);
+  res.json({ ok: true });
+});
+
+// Eliminar a una persona (admin). DEFINITIVO: ver server/userDelete.js. Se rechaza si tiene proyectos de Wyrd (se borrarían con su cuenta)
+// o historial en el CRM (la base lo impide por llave foránea); en esos casos se usa «Quitar acceso».
+app.delete('/api/admin/users/:userId', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const { userId } = req.params;
+  const { data: target, error: readError } = await supabaseAdmin.from('profiles').select('id, role').eq('id', userId).maybeSingle();
+  if (readError) {
+    console.error('[admin] user delete read error:', readError);
+    return res.status(500).json({ error: 'Could not load user' });
+  }
+  const plan = planUserDelete({ actorId: req.userId, target });
+  if (!plan.ok) return res.status(plan.status).json({ error: plan.error, code: plan.code });
+  const { count, error: countError } = await supabaseAdmin.from('forge_projects').select('id', { count: 'exact', head: true }).eq('user_id', userId);
+  if (countError) {
+    console.error('[admin] user delete projects check error:', countError);
+    return res.status(500).json({ error: 'Could not check the projects of this user' });
+  }
+  if ((count ?? 0) > 0) return res.status(409).json({ error: 'User has Wyrd projects', code: 'has_projects' });
+  const { error: delError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+  if (delError) {
+    if (isForeignKeyError(delError)) return res.status(409).json({ error: 'User has history in the CRM', code: 'has_activity' });
+    console.error('[admin] user delete error:', delError);
+    return res.status(500).json({ error: 'Could not delete user' });
+  }
+  console.log(`[admin] user ${userId} deleted by ${req.userId}`);
   res.json({ ok: true });
 });
 

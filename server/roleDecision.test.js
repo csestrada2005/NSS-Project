@@ -46,12 +46,18 @@ test('sin petición viva, usuario inexistente, decisión o rol inválidos → er
   assert.equal(planRoleDecision(pending('superuser'), 'approve').status, 400);
 });
 
-test('roles de equipo: sólo se aprueban con correo @nebustudio.com (rechazar siempre se puede)', () => {
+test('con el dominio exigido: sólo se aprueban roles de equipo con correo @nebustudio.com (rechazar siempre se puede)', () => {
+  const strict = { enforceDomain: true };
   for (const email of ['ana@gmail.com', 'ana@nebustudio.com.mx', 'ana@evil-nebustudio.com', null, '']) {
-    assert.equal(planRoleDecision(pending('vendedor', email), 'approve').status, 400, String(email));
+    assert.equal(planRoleDecision(pending('vendedor', email), 'approve', strict).status, 400, String(email));
   }
-  assert.equal(planRoleDecision(pending('vendedor', ' Ana@NebuStudio.com '), 'approve').ok, true);
-  assert.equal(planRoleDecision(pending('vendedor', 'ana@gmail.com'), 'reject').ok, true);
+  assert.equal(planRoleDecision(pending('vendedor', ' Ana@NebuStudio.com '), 'approve', strict).ok, true);
+  assert.equal(planRoleDecision(pending('vendedor', 'ana@gmail.com'), 'reject', strict).ok, true);
+});
+
+test('por ahora (dominio sin exigir, pedido de Samuel): cualquier correo con rol pedido se puede aprobar; sin correo, no', () => {
+  assert.equal(planRoleDecision(pending('vendedor', 'ana@gmail.com'), 'approve').ok, true);
+  assert.equal(planRoleDecision(pending('vendedor', null), 'approve').status, 400);
 });
 
 test('cliente ya no se pide por onboarding; los roles nuevos sí', () => {

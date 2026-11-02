@@ -96,12 +96,12 @@ describe('RoleSelectionPage', () => {
     await waitFor(() => expect(reload).toHaveBeenCalled());
   });
 
-  it('con un correo que no es del equipo explica por qué y no ofrece roles ni «Continuar»', () => {
+  it('por ahora (dominio sin exigir, pedido de Samuel) cualquier correo puede pedir rol: ve las opciones y «Continuar»', () => {
     auth.value.user = { id: 'u2', email: 'persona@gmail.com' };
     render(<RoleSelectionPage />);
-    expect(screen.getByText(/No puedes pedir un rol con este correo/)).toBeTruthy();
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.queryByText('Continuar')).toBeNull();
+    expect(screen.queryByText(/No puedes pedir un rol con este correo/)).toBeNull();
+    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    expect(screen.getByText('Continuar')).toBeTruthy();
   });
 
   it('«Cerrar sesión» cierra la sesión', () => {

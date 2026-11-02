@@ -39,6 +39,14 @@ const t = {
   revoke: { en: 'Remove access', es: 'Quitar acceso' },
   revokeWarn: { en: 'They lose access now. Their leads and deals stay in their name until you reassign them.', es: 'Pierde el acceso ahora. Sus leads y deals se quedan a su nombre hasta que los reasignes.' },
   revoked: { en: 'Access removed.', es: 'Acceso quitado.' },
+  del: { en: 'Delete person', es: 'Eliminar persona' },
+  delWarn: { en: 'This deletes their account for good and cannot be undone. If they have history here, use Remove access instead.', es: 'Se elimina su cuenta para siempre y no se puede deshacer. Si ya tiene historial aquí, usa Quitar acceso.' },
+  deleted: { en: 'Person deleted.', es: 'Persona eliminada.' },
+  delCodes: {
+    has_projects: { en: 'They own Wyrd projects, so the account cannot be deleted. Remove their access instead.', es: 'Tiene proyectos en Wyrd, así que no se puede eliminar la cuenta. Quítale el acceso.' },
+    has_activity: { en: 'They have history in the CRM (tasks, messages, leads or deals), so the account cannot be deleted. Remove their access instead.', es: 'Tiene historial en el CRM (tareas, mensajes, leads o deals), así que no se puede eliminar la cuenta. Quítale el acceso.' },
+    is_admin: { en: "Remove this admin's access first.", es: 'Primero quítale el acceso a este admin.' },
+  } as Record<string, Record<Lang, string>>,
 };
 
 const RolesPage = () => {
@@ -75,6 +83,7 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const teamMail = isTeamEmail(u.email);
 
   const apply = async () => {
@@ -100,6 +109,21 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
       onChanged();
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t.failed[lang]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await AdminService.deleteUser(u.id);
+      toast.success(t.deleted[lang]);
+      onChanged();
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      toast.error((code && t.delCodes[code]?.[lang]) || (e instanceof Error && e.message ? e.message : t.failed[lang]));
+      setDeleting(false);
     } finally {
       setBusy(false);
     }
@@ -143,7 +167,18 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
           <button onClick={() => setRevoking(true)} disabled={busy} className="text-xs underline text-muted-foreground hover:text-red-500">{t.revoke[lang]}</button>
         )
       )}
+      {!isSelf && (
+        deleting ? (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="destructive" onClick={remove} disabled={busy}>{t.confirm[lang]}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setDeleting(false)} disabled={busy}>{t.cancel[lang]}</Button>
+          </div>
+        ) : (
+          <button onClick={() => setDeleting(true)} disabled={busy} className="text-xs underline text-muted-foreground hover:text-red-500">{t.del[lang]}</button>
+        )
+      )}
       {revoking && <p className="basis-full text-xs text-red-500">{t.revokeWarn[lang]}</p>}
+      {deleting && <p className="basis-full text-xs text-red-500">{t.delWarn[lang]}</p>}
       {pick && WARN[pick] && <p className="basis-full text-xs text-red-500">{WARN[pick][lang]}</p>}
     </div>
   );
