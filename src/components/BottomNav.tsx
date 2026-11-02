@@ -1,5 +1,5 @@
 import { useNavigate, useLocation } from "react-router-dom";
-import { LayoutDashboard, FolderOpen, CreditCard, BarChart3, Bot, TrendingUp } from "lucide-react";
+import { LayoutDashboard, FolderOpen, CreditCard, Bot, TrendingUp } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 const navItems = [
@@ -26,12 +26,6 @@ const navItems = [
     label: { es: "Pipeline", en: "Pipeline" },
     icon: TrendingUp,
     path: "/deals",
-  },
-  {
-    id: "metricas",
-    label: { es: "Métricas", en: "Metrics" },
-    icon: BarChart3,
-    path: "/metrics",
   },
   {
     id: "ai-studio",

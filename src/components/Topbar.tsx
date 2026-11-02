@@ -8,13 +8,28 @@ interface TopbarProps {
 }
 
 const PAGE_NAMES: Record<string, Record<"en" | "es", string>> = {
-  "/":         { en: "Dashboard",  es: "Dashboard" },
-  "/projects": { en: "Projects",   es: "Proyectos" },
-  "/finance":  { en: "Finance",    es: "Pagos" },
-  "/metrics":  { en: "Metrics",    es: "Métricas" },
-  "/studio":   { en: "AI Studio",  es: "AI Studio" },
-  "/settings": { en: "Settings",   es: "Ajustes" },
-  "/contacts": { en: "Contacts",   es: "Contactos" },
+  "/":              { en: "Dashboard",     es: "Dashboard" },
+  "/projects":      { en: "Projects",      es: "Proyectos" },
+  "/my-projects":   { en: "My Projects",   es: "Mis Proyectos" },
+  "/portal":        { en: "Client Portal", es: "Portal del Cliente" },
+  "/finance":       { en: "Payments",      es: "Pagos" },
+  "/finanzas":      { en: "Finance",       es: "Finanzas" },
+  "/credits":       { en: "Credits",       es: "Créditos" },
+  "/office":        { en: "Virtual Office", es: "Oficina Virtual" },
+  "/analyst":       { en: "Analyst",       es: "Analista" },
+  "/content":       { en: "Content",       es: "Contenido" },
+  "/team":          { en: "Team",          es: "Equipo" },
+  "/roles":         { en: "Roles",         es: "Roles" },
+  "/leads":         { en: "Leads",         es: "Leads" },
+  "/deals":         { en: "Pipeline",      es: "Pipeline" },
+  "/tasks":         { en: "Tasks",         es: "Tareas" },
+  "/groups":        { en: "Groups",        es: "Grupos" },
+  "/notifications": { en: "Notifications", es: "Notificaciones" },
+  "/proposals":     { en: "Proposals",     es: "Propuestas" },
+  "/approvals":     { en: "Approvals",     es: "Aprobaciones" },
+  "/forge":         { en: "Forge",         es: "Forge" },
+  "/settings":      { en: "Settings",      es: "Ajustes" },
+  "/contacts":      { en: "Contacts",      es: "Contactos" },
 };
 
 export const Topbar = ({ onToggleSidebar }: TopbarProps) => {

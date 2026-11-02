@@ -6,7 +6,7 @@ import DashboardPage from './pages/DashboardPage';
 import ContactsPage from './pages/ContactsPage';
 import ProjectsPage from './pages/ProjectsPage';
 import FinancePage from './pages/FinancePage';
-import MetricsPage from './pages/MetricsPage';
+import ApprovalsPage from './pages/ApprovalsPage';
 import SettingsPage from './pages/SettingsPage';
 import AIStudioPage from './pages/AIStudioPage';
 import LegacyDealsPage from './pages/DealsPage';
@@ -61,7 +61,7 @@ function App() {
           <Route path="roles" element={<RolesPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="finance" element={<FinancePage />} />
-          <Route path="metrics" element={<MetricsPage />} />
+          <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="ai-studio" element={<AIStudioPage />} />
           <Route path="deals" element={<DealsPage />} />

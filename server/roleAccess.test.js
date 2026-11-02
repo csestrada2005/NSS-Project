@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import { canAccess } from '../src/utils/roleAccess.js';
 
 test('admin, dev y cliente no se restringen aquí (la base los limita)', () => {
-  for (const r of ['admin', 'dev', 'cliente', null]) assert.equal(canAccess(r, '/metrics'), true, String(r));
+  for (const r of ['admin', 'dev', 'cliente', null]) assert.equal(canAccess(r, '/deals'), true, String(r));
 });
 
-test('vendedor: sin métricas ni AI Studio, ni por URL directa; con deals, leads y proyectos', () => {
-  assert.equal(canAccess('vendedor', '/metrics'), false);
+test('vendedor: sin AI Studio ni aprobaciones, ni por URL directa; con deals, leads y proyectos', () => {
+  assert.equal(canAccess('vendedor', '/approvals'), false);
   assert.equal(canAccess('vendedor', '/ai-studio'), false);
   assert.equal(canAccess('vendedor', '/deals'), true);
   assert.equal(canAccess('vendedor', '/leads'), true);
   assert.equal(canAccess('vendedor', '/contacts'), false);
   assert.equal(canAccess('vendedor', '/project/abc/status'), true);
-  assert.equal(canAccess('vendedor', '/metricsx'), false);
+  assert.equal(canAccess('vendedor', '/approvalsx'), false);
 });
 
 test('roles nuevos: sólo inicio, notificaciones, ajustes y pendientes', () => {

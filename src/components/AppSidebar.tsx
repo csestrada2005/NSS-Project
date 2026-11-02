@@ -2,7 +2,6 @@ import {
   LayoutDashboard,
   FolderOpen,
   CreditCard,
-  BarChart3,
   Bot,
   Settings,
   LogOut,
@@ -30,8 +29,6 @@ import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useGroupUnread } from "@/hooks/useGroupUnread";
-import { useViewMode } from "@/contexts/ViewModeContext";
-import { UserApprovalPanel } from "@/components/admin/UserApprovalPanel";
 import { AdminService } from "@/services/AdminService";
 
 export type Page =
@@ -51,11 +48,11 @@ export type Page =
   | "proyectos"
   | "pagos"
   | "deals"
-  | "metricas"
   | "ai-studio"
   | "notifications"
   | "settings"
-  | "proposals";
+  | "proposals"
+  | "approvals";
 
 interface AppSidebarProps {
   open: boolean;
@@ -72,7 +69,7 @@ interface NavItem {
 }
 
 // Pantallas que existen pero no están en el plan actual del CRM (ver CRM.md, «will be soon»): visibles, atenuadas y con etiqueta.
-const SOON: Page[] = ["metricas", "ai-studio"];
+const SOON: Page[] = ["ai-studio"];
 
 const navItems: NavItem[] = [
   {
@@ -156,11 +153,6 @@ const navItems: NavItem[] = [
     icon: TrendingUp,
   },
   {
-    id: "metricas",
-    label: { es: "Métricas", en: "Metrics" },
-    icon: BarChart3,
-  },
-  {
     id: "ai-studio",
     label: { es: "AI Studio", en: "AI Studio" },
     icon: Bot,
@@ -175,6 +167,11 @@ const navItems: NavItem[] = [
     id: "proposals",
     label: { es: "Propuestas", en: "Proposals" },
     icon: FileText,
+  },
+  {
+    id: "approvals",
+    label: { es: "Aprobaciones", en: "Approvals" },
+    icon: Shield,
   },
   {
     id: "settings",
@@ -211,10 +208,10 @@ const routeMapping: Record<Page, string> = {
   proyectos: "/projects",
   pagos: "/finance",
   deals: "/deals",
-  metricas: "/metrics",
   "ai-studio": "/ai-studio",
   notifications: "/notifications",
   proposals: "/proposals",
+  approvals: "/approvals",
   settings: "/settings",
 };
 
@@ -222,13 +219,11 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
   const { lang } = useLanguage();
   const { profile, signOut, isAdmin, isCliente } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
-  const [approvalPanelOpen, setApprovalPanelOpen] = useState(false);
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
   const { unreadCount } = useNotifications();
   const { total: groupsUnread } = useGroupUnread(!isCliente);
-  const { viewMode, setViewMode } = useViewMode();
 
   // Fetch pending approval count for admins
   useEffect(() => {
@@ -244,7 +239,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
     fetchCount();
     const interval = setInterval(fetchCount, 30000);
     return () => clearInterval(interval);
-  }, [isAdmin]);
+  }, [isAdmin, location.pathname]); // al salir de Approvals el número se refresca
 
   const sidebarWidth = collapsed ? 64 : 220;
 
@@ -306,6 +301,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "my-projects" && profile?.role !== "dev") return null;
             if (item.id === "portal" && !isCliente) return null;
             if (item.id === "credits" && !isAdmin) return null;
+            if (item.id === "approvals" && !isAdmin) return null;
             if (item.id === "office" && isCliente) return null;
             if (item.id === "analyst" && !isAdmin) return null;
             if (item.id === "content" && !["admin", "marketing", "disenadora"].includes(profile?.role ?? "")) return null;
@@ -316,7 +312,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
               location.pathname === path ||
               (path !== "/" && location.pathname.startsWith(path));
             const isNotifications = item.id === "notifications";
-            const badgeCount = item.id === "groups" ? groupsUnread : isNotifications ? unreadCount : 0;
+            const badgeCount = item.id === "groups" ? groupsUnread : isNotifications ? unreadCount : item.id === "approvals" ? pendingApprovalCount : 0;
             const showBadge = badgeCount > 0;
 
             return (
@@ -356,64 +352,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             );
           })}
 
-          {/* Admin-only Approvals button */}
-          {isAdmin && (
-            <button
-              onClick={() => setApprovalPanelOpen(true)}
-              className={`w-full flex items-center gap-3 rounded-lg text-[13px] transition-all duration-150 ${collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2.5"} text-muted-foreground hover:text-primary hover:bg-primary/10`}
-              title={collapsed ? "Approvals" : undefined}
-            >
-              <div className="relative shrink-0">
-                <Shield size={18} strokeWidth={1.5} />
-                {pendingApprovalCount > 0 && collapsed && (
-                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-red-500" />
-                )}
-              </div>
-              {!collapsed && <span className="flex-1 text-left">Approvals</span>}
-              {!collapsed && pendingApprovalCount > 0 && (
-                <span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center text-xs font-bold rounded-full bg-red-500 text-white px-1">
-                  {pendingApprovalCount > 99 ? "99+" : pendingApprovalCount}
-                </span>
-              )}
-            </button>
-          )}
         </nav>
-
-        {/* Admin view toggle (only for admins) */}
-        {isAdmin && !collapsed && (
-          <div
-            className="px-3 py-3 shrink-0"
-            style={{ borderTop: "1px solid hsl(var(--border))" }}
-          >
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-2 px-1">
-              View as
-            </p>
-            <div className="flex rounded-lg overflow-hidden border border-border">
-              <button
-                onClick={() => setViewMode('admin')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium transition-colors ${
-                  viewMode === 'admin'
-                    ? 'bg-primary/15 text-primary'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-                }`}
-              >
-                <Shield size={13} />
-                Admin
-              </button>
-              <button
-                onClick={() => setViewMode('dev')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium transition-colors border-l border-border ${
-                  viewMode === 'dev'
-                    ? 'bg-primary/15 text-primary'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-                }`}
-              >
-                <Code2 size={13} />
-                Dev
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* User footer */}
         <div
@@ -463,18 +402,6 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
         </div>
       </aside>
 
-      {isAdmin && (
-        <UserApprovalPanel
-          open={approvalPanelOpen}
-          onClose={() => {
-            setApprovalPanelOpen(false);
-            // Refresh count after panel closes
-            AdminService.getPendingUsers()
-              .then((users) => setPendingApprovalCount(users.length))
-              .catch((e) => console.error('[AppSidebar] pending count error:', e));
-          }}
-        />
-      )}
     </>
   );
 };
