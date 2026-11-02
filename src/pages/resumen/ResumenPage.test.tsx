@@ -43,7 +43,7 @@ beforeEach(() => {
 describe('cardsFor (quién ve qué)', () => {
   const ids = (r: string) => cardsFor(r).map((c) => c.id);
   it('admin ve todas las áreas de gestión', () => {
-    expect(ids('admin')).toEqual(expect.arrayContaining(['leads', 'pipeline', 'projects', 'payments', 'finanzas', 'credits', 'approvals', 'analyst', 'forge', 'tasks', 'office', 'notifications']));
+    expect(ids('admin')).toEqual(expect.arrayContaining(['leads', 'pipeline', 'projects', 'payments', 'finanzas', 'credits', 'roles', 'analyst', 'forge', 'tasks', 'office', 'notifications']));
     expect(ids('admin')).not.toContain('mimes');
   });
   it('dev: sus proyectos y Forge; nada de dinero ni leads', () => {
@@ -69,7 +69,7 @@ describe('ResumenPage', () => {
     const fin = screen.getByLabelText('Finanzas');
     await waitFor(() => expect(within(fin).getByText('$1,000')).toBeTruthy());
     expect(within(fin).getByText('$3,000')).toBeTruthy();
-    const ap = screen.getByLabelText('Aprobaciones');
+    const ap = screen.getByLabelText('Roles');
     await waitFor(() => expect(within(ap).getByText('2')).toBeTruthy());
     expect(within(screen.getByLabelText('Notificaciones')).getByText('4')).toBeTruthy();
     expect(within(screen.getByLabelText('Tareas')).getAllByText('1').length).toBe(2);  // 1 pendiente, 1 vencida

@@ -56,8 +56,8 @@ export function PublishForClientModal({ projectId, html, canPublish, onClose }: 
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-lg border border-border bg-card p-5 space-y-4" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t.title[lang]}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-md p-4" onClick={onClose}>
+      <div className="nebu-modal w-full max-w-md rounded-2xl border border-border bg-card shadow-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t.title[lang]}>
         <h2 className="text-lg font-semibold text-foreground">{t.title[lang]}</h2>
         <p className="text-sm text-muted-foreground">{t.intro[lang]}</p>
         {!canPublish ? <p className="text-sm text-amber-500">{t.noPreview[lang]}</p> : groups === null ? null : linkedId ? (

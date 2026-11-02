@@ -19,24 +19,26 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 1.7 «Cerrar sesión» funciona en roles y en pendiente.
 
 ## 2. Admin: estructura general (10 min)
-- [ ] 2.1 Menú lateral: NO existe «View as», NO existe «Métricas». Aparece «Resumen», «Forge» (no «AI Studio») y «Aprobaciones».
+- [ ] 2.1 Menú lateral: NO existe «View as», NO existe «Métricas». Aparece «Resumen», «Forge» (no «AI Studio»); ya NO hay «Aprobaciones».
 - [ ] 2.2 El rojo del menú (opción activa, números) es el mismo rojo de los botones, en claro y en oscuro.
 - [ ] 2.3 Barra de arriba: en español dice «NEBU Analista» en `/analyst`; en inglés (botón EN) «NEBU Analyst». Revisa 5 pantallas más en los dos idiomas.
 - [ ] 2.4 Cambiar de pestaña: carga con 3 puntitos grandes y centrados (no el búho de línea).
 - [ ] 2.5 Notificaciones también carga con 3 puntitos.
 - [ ] 2.6 Colapsa y expande el menú: se ve bien.
 
-## 3. Aprobaciones (5 min)
-- [ ] 3.1 «Aprobaciones» abre una PÁGINA (no un panel lateral). Muestra la solicitud del paso 1.4.
-- [ ] 3.2 Aprobar → desaparece, el número del menú baja; la persona del paso 1 entra con su rol al recargar.
-- [ ] 3.3 Rechazar con otra solicitud → desaparece.
-- [ ] 3.4 Con un rol que no es admin, `/approvals` por URL directa NO abre.
+## 3. Solicitudes de rol, en Roles (5 min)
+- [ ] 3.1 No existe «Aprobaciones» en el menú. En «Roles» arriba aparece «Solicitudes pendientes (n)» con la solicitud del paso 1.4, con el rol que pidió YA puesto en el selector y «Confirmar» al lado.
+- [ ] 3.2 Confirmar → la persona entra con ese rol al recargar. El número del menú en «Roles» baja.
+- [ ] 3.3 «Rechazar» en otra solicitud → desaparece y la persona ve el selector otra vez.
+- [ ] 3.4 Cambiar el selector a otro rol y confirmar da ESE rol.
+- [ ] 3.5 Eliminar a una persona de prueba: si entra con la sesión abierta, NO se queda en «Cuenta en configuración»: en unos segundos vuelve al login. Al entrar de nuevo ve el selector de roles.
+- [ ] 3.6 Con un rol que no es admin, `/roles` por URL directa NO abre.
 
 ## 4. Resumen (antes Dashboard) (10 min)
 - [ ] 4.1 Menú y barra de arriba dicen «Resumen» (inglés: «Summary»). En la Oficina virtual, «Inicio» también aparece como «Resumen».
-- [ ] 4.2 Admin: tarjetas de Leads, Pipeline, Proyectos, Pagos, Finanzas, Créditos, Aprobaciones, Analista, Forge, Tareas, Oficina, Contenido y Notificaciones. Cada una carga con sus puntitos y muestra cifras.
+- [ ] 4.2 Admin: tarjetas de Leads, Pipeline, Proyectos, Pagos, Finanzas, Créditos, Roles, Analista, Forge, Tareas, Oficina, Contenido y Notificaciones. Cada una carga con sus puntitos y muestra cifras.
 - [ ] 4.3 Cada botón «Ver todo» abre la pantalla completa correcta.
-- [ ] 4.4 Compara 3 cifras con la pantalla completa (por ejemplo Aprobaciones, Finanzas «Por cobrar» y Tareas pendientes). Anota cualquiera que no coincida.
+- [ ] 4.4 Compara 3 cifras con la pantalla completa (por ejemplo Roles, Finanzas «Por cobrar» y Tareas pendientes). Anota cualquiera que no coincida.
 - [ ] 4.5 Dev ve solo: Forge, Mis proyectos, Tareas, Oficina, Notificaciones. Vendedor ve «Mi mes», Leads, Pipeline, Proyectos, Pagos, Tareas, Oficina, Notificaciones. Marketing, Diseñadora y Finanzas ven solo lo suyo.
 - [ ] 4.6 Cliente conserva su vista de proyecto y pagos.
 

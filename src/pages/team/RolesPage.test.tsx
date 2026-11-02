@@ -2,7 +2,7 @@ import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const admin = vi.hoisted(() => ({ getTeam: vi.fn(), grantRole: vi.fn(), deleteUser: vi.fn() }));
+const admin = vi.hoisted(() => ({ getTeam: vi.fn(), grantRole: vi.fn(), deleteUser: vi.fn(), decideRole: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/AdminService', () => ({ AdminService: admin }));
 vi.mock('sonner', () => ({ toast }));
@@ -91,7 +91,7 @@ describe('RolesPage: eliminar personas', () => {
     fireEvent.click(screen.getAllByText('Eliminar persona')[0]);
     expect(screen.getByText(/no se puede deshacer/)).toBeTruthy();
     expect(admin.deleteUser).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('Confirmar'));
+    fireEvent.click(screen.getAllByText('Confirmar').at(-1)!);   // el último: el de eliminar (el primero aprueba el rol pedido)
     await waitFor(() => expect(admin.deleteUser).toHaveBeenCalledWith('ana'));
     expect(toast.success).toHaveBeenCalledWith('Persona eliminada.');
     expect(admin.getTeam).toHaveBeenCalledTimes(2);
@@ -109,9 +109,38 @@ describe('RolesPage: eliminar personas', () => {
     admin.deleteUser.mockRejectedValue(Object.assign(new Error('User has history in the CRM'), { code: 'has_activity' }));
     render(<RolesPage />);
     fireEvent.click((await screen.findAllByText('Eliminar persona'))[0]);
-    fireEvent.click(screen.getByText('Confirmar'));
+    fireEvent.click(screen.getAllByText('Confirmar').at(-1)!);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Quítale el acceso')));
     expect(toast.success).not.toHaveBeenCalled();
     expect(admin.getTeam).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RolesPage: solicitudes pendientes (antes en Aprobaciones)', () => {
+  beforeEach(() => { admin.decideRole.mockResolvedValue(undefined); });
+
+  it('quien pidió rol aparece arriba, con el rol pedido ya puesto y «Confirmar» al lado', async () => {
+    render(<RolesPage />);
+    expect(await screen.findByText('Solicitudes pendientes (1)')).toBeTruthy();
+    const combo = screen.getAllByRole('combobox')[0];
+    expect(combo.textContent).toContain('Vendedor');                    // lo que pidió Ana, sin tocar nada
+    expect(screen.getByText('Confirmar')).toBeTruthy();
+    fireEvent.click(screen.getByText('Confirmar'));
+    await waitFor(() => expect(admin.grantRole).toHaveBeenCalledWith('ana', 'vendedor'));
+  });
+
+  it('«Rechazar» manda la decisión al servidor y recarga', async () => {
+    render(<RolesPage />);
+    fireEvent.click(await screen.findByText('Rechazar'));
+    await waitFor(() => expect(admin.decideRole).toHaveBeenCalledWith('ana', 'reject'));
+    expect(toast.success).toHaveBeenCalledWith('Solicitud rechazada.');
+  });
+
+  it('quien no pidió nada no trae rol puesto ni «Rechazar»', async () => {
+    admin.getTeam.mockResolvedValue([u({ id: 'me', email: 'yo@x.com', role: 'admin' }), u({ id: 'ext', email: 'ext@gmail.com', role: null, full_name: 'Externo' })]);
+    render(<RolesPage />);
+    await screen.findByText('Externo');
+    expect(screen.queryByText('Rechazar')).toBeNull();
+    expect(screen.queryByText(/Solicitudes pendientes/)).toBeNull();
   });
 });

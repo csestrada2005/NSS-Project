@@ -9,7 +9,6 @@ import {
   ChevronRight,
   TrendingUp,
   Bell,
-  Shield,
   Code2,
   FileText,
   Users,
@@ -51,8 +50,7 @@ export type Page =
   | "forge"
   | "notifications"
   | "settings"
-  | "proposals"
-  | "approvals";
+  | "proposals";
 
 interface AppSidebarProps {
   open: boolean;
@@ -168,11 +166,6 @@ const navItems: NavItem[] = [
     icon: FileText,
   },
   {
-    id: "approvals",
-    label: { es: "Aprobaciones", en: "Approvals" },
-    icon: Shield,
-  },
-  {
     id: "settings",
     label: { es: "Ajustes", en: "Settings" },
     icon: Settings,
@@ -210,7 +203,6 @@ const routeMapping: Record<Page, string> = {
   forge: "/forge",
   notifications: "/notifications",
   proposals: "/proposals",
-  approvals: "/approvals",
   settings: "/settings",
 };
 
@@ -300,7 +292,6 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "my-projects" && profile?.role !== "dev") return null;
             if (item.id === "portal" && !isCliente) return null;
             if (item.id === "credits" && !isAdmin) return null;
-            if (item.id === "approvals" && !isAdmin) return null;
             if (item.id === "office" && isCliente) return null;
             if (item.id === "analyst" && !isAdmin) return null;
             if (item.id === "content" && !["admin", "marketing", "disenadora"].includes(profile?.role ?? "")) return null;
@@ -311,7 +302,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
               location.pathname === path ||
               (path !== "/" && location.pathname.startsWith(path));
             const isNotifications = item.id === "notifications";
-            const badgeCount = item.id === "groups" ? groupsUnread : isNotifications ? unreadCount : item.id === "approvals" ? pendingApprovalCount : 0;
+            const badgeCount = item.id === "groups" ? groupsUnread : isNotifications ? unreadCount : item.id === "roles" ? pendingApprovalCount : 0;
             const showBadge = badgeCount > 0;
 
             return (

@@ -198,8 +198,8 @@ const StaffContacts = () => {
 
       {/* Add contact modal */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl shadow-xl w-full max-w-md p-6">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="nebu-modal bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md p-6">
             <h2 className="text-sm font-semibold text-foreground mb-4">
               {labels.addContact[lang]}
             </h2>

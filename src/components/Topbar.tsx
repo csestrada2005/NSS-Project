@@ -29,7 +29,6 @@ const PAGE_NAMES: Record<string, Record<"en" | "es", string>> = {
   "/groups":        { en: "Groups",        es: "Grupos" },
   "/notifications": { en: "Notifications", es: "Notificaciones" },
   "/proposals":     { en: "Proposals",     es: "Propuestas" },
-  "/approvals":     { en: "Approvals",     es: "Aprobaciones" },
   "/forge":         { en: "Forge",         es: "Forge" },
   "/settings":      { en: "Settings",      es: "Ajustes" },
   "/contacts":      { en: "Contacts",      es: "Contactos" },

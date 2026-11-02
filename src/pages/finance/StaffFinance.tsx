@@ -413,7 +413,7 @@ const StaffFinance = () => {
       {showAddForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-30" onClick={() => setShowAddForm(false)} />
-          <div className="relative w-full max-w-md bg-card border border-border shadow-2xl z-40 rounded-xl overflow-hidden max-h-[90vh] flex flex-col">
+          <div className="nebu-modal relative w-full max-w-md bg-card border border-border shadow-2xl z-40 rounded-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between px-5 py-4 border-b border-border">
               <h2 className="text-lg font-semibold text-foreground">{labels.addPayment[lang]}</h2>
               <button

@@ -76,7 +76,7 @@ export const RESUMEN_CARDS: ResumenCardDef[] = [
     },
   },
   {
-    id: 'approvals', title: { es: 'Aprobaciones', en: 'Approvals' }, route: '/approvals', roles: ['admin'],
+    id: 'roles', title: { es: 'Roles', en: 'Roles' }, route: '/roles', roles: ['admin'],
     load: async () => [{ label: { es: 'Solicitudes pendientes', en: 'Pending requests' }, value: String((await AdminService.getPendingUsers()).length) }],
   },
   {

@@ -155,7 +155,8 @@ const DealsPage = () => {
           lang={lang}
           reassign={isAdmin ? <ReassignControl kind="deal" id={current.id} currentOwnerId={current.user_id} team={team} lang={lang} onDone={load} /> : null}
           onClose={() => { setOpenId(null); if (location.search) navigate('/deals', { replace: true }); }}
-          onSaved={(d) => setDeals((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...d } : x)))}
+          // Al guardar la propuesta la ventana lateral se cierra sola (Samuel, check 5).
+          onSaved={(d) => { setDeals((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...d } : x))); setOpenId(null); if (location.search) navigate('/deals', { replace: true }); }}
         />
       )}
     </div>
@@ -211,8 +212,8 @@ const DealPanel = ({ deal, lang, onClose, onSaved, reassign }: { deal: DealRow; 
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
-      <div className="h-full w-full max-w-md overflow-y-auto bg-background border-l border-border p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-md" onClick={onClose}>
+      <div className="nebu-modal h-full w-full max-w-md overflow-y-auto bg-card border-l border-border shadow-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-foreground truncate">{deal.title}</h2>

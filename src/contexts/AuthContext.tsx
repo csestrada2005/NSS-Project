@@ -34,6 +34,8 @@ const AuthContext = createContext<AuthContextType>({
 });
 
 const PROFILE_CACHE_KEY = 'nebu_profile_cache';
+/** Esperas entre reintentos de pedir el perfil cuando una persona ya entró pero aún no lo tiene. */
+export const PROFILE_RETRY_MS = [1000, 2000, 4000, 8000];
 
 function readProfileCache(): Pick<Profile, 'role' | 'pending_role' | 'role_approved' | 'full_name' | 'avatar_url' | 'email'> | null {
   try {
@@ -79,6 +81,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const mountedRef = useRef(true);
   // N6: el usuario cuyo perfil ya se cargó bien. Supabase vuelve a avisar «sesión iniciada» cada vez que la pestaña recupera el foco.
   const loadedUserIdRef = useRef<string | null>(null);
+  const latestUserIdRef = useRef<string | null>(null);
 
   const supabase = SupabaseService.getInstance().client;
 
@@ -120,6 +123,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (error) console.error("Error updating last_seen:", error);
   };
 
+  // Reintenta pedir el perfil de quien ya inició sesión pero aún no lo tiene (ver loadUserData). Se detiene si cambia la persona.
+  const retryProfile = async (u: User) => {
+    for (const wait of PROFILE_RETRY_MS) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (!mountedRef.current || latestUserIdRef.current !== u.id || loadedUserIdRef.current === u.id) return;
+      const p = await fetchProfile(u.id);
+      if (!mountedRef.current || latestUserIdRef.current !== u.id) return;
+      if (p) {
+        loadedUserIdRef.current = u.id;
+        setProfile(p);
+        return;
+      }
+    }
+    // Sigue sin perfil: ¿la cuenta ya no existe (la eliminaron) o es un fallo de red? Sólo en el primer caso se cierra la sesión.
+    const { data, error } = await supabase.from('profiles').select('id').eq('id', u.id).maybeSingle();
+    if (!error && !data && mountedRef.current && latestUserIdRef.current === u.id) {
+      clearProfileCache();
+      await supabase.auth.signOut();
+      window.location.href = '/login';
+    }
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     let authResolved = false;
@@ -127,6 +152,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const loadUserData = async (session: Awaited<ReturnType<typeof supabase.auth.getSession>>["data"]["session"], event: string) => {
       authResolved = true;
       const currentUser = session?.user ?? null;
+      latestUserIdRef.current = currentUser?.id ?? null;
       // N6: el mismo usuario conserva el mismo objeto (si no, todo lo que depende de `user` se vuelve a ejecutar).
       setUser((prev) => (prev && currentUser && prev.id === currentUser.id ? prev : currentUser));
 
@@ -153,8 +179,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           // Fall back to the localStorage cache so the user sees their
           // dashboard immediately rather than being stranded on SetupPage.
           const cached = readProfileCache();
-          if (cached) {
+          const mine = !!cached && (!cached.email || cached.email === currentUser.email);
+          if (cached && mine) {
             setProfile(cached as unknown as Profile);
+          } else {
+            // Sin perfil y sin uno guardado que sea suyo: nunca quedarse en «Cuenta en configuración». Se reintenta (la fila puede tardar en
+            // crearse la primera vez) y, si de verdad ya no existe (la cuenta fue eliminada), se cierra la sesión.
+            void retryProfile(currentUser);
           }
         }
 

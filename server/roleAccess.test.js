@@ -7,13 +7,13 @@ test('admin, dev y cliente no se restringen aquí (la base los limita)', () => {
 });
 
 test('vendedor: sin Forge ni aprobaciones, ni por URL directa; con deals, leads y proyectos', () => {
-  assert.equal(canAccess('vendedor', '/approvals'), false);
+  assert.equal(canAccess('vendedor', '/roles'), false);
   assert.equal(canAccess('vendedor', '/forge'), false);
   assert.equal(canAccess('vendedor', '/deals'), true);
   assert.equal(canAccess('vendedor', '/leads'), true);
   assert.equal(canAccess('vendedor', '/contacts'), false);
   assert.equal(canAccess('vendedor', '/project/abc/status'), true);
-  assert.equal(canAccess('vendedor', '/approvalsx'), false);
+  assert.equal(canAccess('vendedor', '/rolesx'), false);
 });
 
 test('roles nuevos: sólo inicio, notificaciones, ajustes y pendientes', () => {

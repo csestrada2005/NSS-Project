@@ -6,7 +6,6 @@ import DashboardPage from './pages/DashboardPage';
 import ContactsPage from './pages/ContactsPage';
 import ProjectsPage from './pages/ProjectsPage';
 import FinancePage from './pages/FinancePage';
-import ApprovalsPage from './pages/ApprovalsPage';
 import SettingsPage from './pages/SettingsPage';
 import LegacyDealsPage from './pages/DealsPage';
 import DealsPage from './pages/deals/DealsPage';
@@ -60,7 +59,7 @@ function App() {
           <Route path="roles" element={<RolesPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="finance" element={<FinancePage />} />
-          <Route path="approvals" element={<ApprovalsPage />} />
+          <Route path="approvals" element={<Navigate to="/roles" replace />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="ai-studio" element={<Navigate to="/forge" replace />} />
           <Route path="deals" element={<DealsPage />} />

@@ -28,6 +28,10 @@ const t = {
   subtitle: { en: 'Give or change the role of someone on the team. They are notified.', es: 'Otorga o cambia el rol de alguien del equipo. Se le avisa.' },
   none: { en: 'No role yet', es: 'Sin rol todavía' },
   asked: { en: 'Asked for', es: 'Pidió' },
+  pendingTitle: { en: 'Pending requests', es: 'Solicitudes pendientes' },
+  everyone: { en: 'Everyone else', es: 'El resto del equipo' },
+  reject: { en: 'Reject', es: 'Rechazar' },
+  rejected: { en: 'Request rejected.', es: 'Solicitud rechazada.' },
   you: { en: 'You', es: 'Tú' },
   needsMail: { en: 'Needs a @nebustudio.com email', es: 'Necesita correo @nebustudio.com' },
   pick: { en: 'Choose a role…', es: 'Elige un rol…' },
@@ -63,6 +67,9 @@ const RolesPage = () => {
   // Los que piden rol (sin rol aún) primero.
   const sorted = useMemo(() => [...(users ?? [])].sort((a, b) => Number(!!a.role) - Number(!!b.role) || (a.full_name ?? a.email ?? '').localeCompare(b.full_name ?? b.email ?? '')), [users]);
 
+  const pendingList = sorted.filter((u) => !u.role && u.pending_role);
+  const others = sorted.filter((u) => !(!u.role && u.pending_role));
+
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
   if (!users) return <PageLoading />;
 
@@ -72,15 +79,24 @@ const RolesPage = () => {
         <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
         <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
       </div>
-      <div className="space-y-2">
-        {sorted.map((u) => <RoleRow key={u.id} u={u} isSelf={u.id === user?.id} lang={lang} onChanged={load} />)}
-      </div>
+      {pendingList.length > 0 && (
+        <section className="space-y-2" aria-label={t.pendingTitle[lang]}>
+          <h2 className="text-sm font-semibold text-foreground">{t.pendingTitle[lang]} ({pendingList.length})</h2>
+          {pendingList.map((u) => <RoleRow key={u.id} u={u} isSelf={u.id === user?.id} lang={lang} onChanged={load} />)}
+        </section>
+      )}
+      <section className="space-y-2">
+        {pendingList.length > 0 && <h2 className="text-sm font-semibold text-foreground">{t.everyone[lang]}</h2>}
+        {others.map((u) => <RoleRow key={u.id} u={u} isSelf={u.id === user?.id} lang={lang} onChanged={load} />)}
+      </section>
     </div>
   );
 };
 
 const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boolean; lang: Lang; onChanged: () => void }) => {
-  const [pick, setPick] = useState('');
+  // Quien pidió un rol ya trae ese rol puesto en el selector, con «Confirmar» al lado: aprobar es un clic.
+  const asking = !u.role && !!u.pending_role;
+  const [pick, setPick] = useState(asking ? (u.pending_role as string) : '');
   const [busy, setBusy] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -92,6 +108,19 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
       await AdminService.grantRole(u.id, pick);
       toast.success(t.done[lang]);
       setPick('');
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : t.failed[lang]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rejectRequest = async () => {
+    setBusy(true);
+    try {
+      await AdminService.decideRole(u.id, 'reject');
+      toast.success(t.rejected[lang]);
       onChanged();
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t.failed[lang]);
@@ -152,7 +181,8 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
           {pick && (
             <>
               <Button size="sm" variant={WARN[pick] ? 'destructive' : 'default'} onClick={apply} disabled={busy}>{t.confirm[lang]}</Button>
-              <Button size="sm" variant="ghost" onClick={() => setPick('')} disabled={busy}>{t.cancel[lang]}</Button>
+              {asking && <Button size="sm" variant="outline" onClick={rejectRequest} disabled={busy}>{t.reject[lang]}</Button>}
+              {(!asking || pick !== u.pending_role) && <Button size="sm" variant="ghost" onClick={() => setPick(asking ? (u.pending_role as string) : '')} disabled={busy}>{t.cancel[lang]}</Button>}
             </>
           )}
         </div>
