@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock, Flame, ListChecks, Repeat, Snowflake } from 'lucide-react';
@@ -5,7 +6,6 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { getSellerRaw } from '@/services/data/supabaseData';
 import { buildSellerView, type SellerRaw, type TodayItem } from '@/utils/sellerDashboard';
-import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
 
@@ -58,7 +58,7 @@ const SellerDashboard = () => {
   const view = useMemo(() => (raw ? buildSellerView(raw, new Date(), MONTHS[lang]) : null), [raw, lang]);
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!view) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!view) return <PageLoading />;
 
   const go = (it: TodayItem) => navigate(it.kind === 'deal_deadline' ? `/deals?open=${it.id}` : it.kind === 'lead_stale' ? '/leads' : '/tasks');
   const iconOf = (it: TodayItem) => (it.kind === 'deal_deadline' ? <CalendarClock size={15} /> : it.kind === 'lead_stale' ? <Snowflake size={15} /> : <ListChecks size={15} />);

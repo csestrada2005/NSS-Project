@@ -1,9 +1,10 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { getOfficeNow, getOfficeHours, runWorkRollup, type OfficePresence } from '@/services/data/supabaseData';
 import { formatDuration, whereLabel, groupHours, localDay, type HourRow } from '@/utils/office';
-import NebuLoader from '@/components/brand/NebuLoader';
+import LoadingSquares from '@/components/brand/LoadingSquares';
 
 type Lang = 'en' | 'es';
 type Range = 'today' | 'week' | 'month';
@@ -60,7 +61,7 @@ const OfficePage = () => {
   const groups = useMemo(() => groupHours(rows ?? []), [rows]);
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!present) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!present) return <PageLoading />;
 
   return (
     <div className="space-y-8 max-w-4xl">
@@ -92,7 +93,7 @@ const OfficePage = () => {
             <button key={r} onClick={() => setRange(r)} className={`px-3 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${range === r ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{t[r][lang]}</button>
           ))}
         </div>
-        {rows === null ? <div className="flex justify-center py-6"><NebuLoader size={40} /></div> : groups.length === 0 ? (
+        {rows === null ? <div className="flex justify-center py-6"><LoadingSquares size={40} /></div> : groups.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t.noHours[lang]}</p>
         ) : groups.map((g) => (
           <div key={g.user_id} className="rounded-lg border border-border bg-card p-3 space-y-1">

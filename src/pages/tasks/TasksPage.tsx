@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { CalendarClock, Plus, Trash2 } from 'lucide-react';
@@ -8,7 +9,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
 import { getTasks, createTask, updateTask, deleteTask } from '@/services/data/supabaseData';
 import { daysLeft, sortTasks, type CrmTask, type TaskStatus } from '@/utils/tasks';
-import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
 type Tab = 'mine' | 'all';
@@ -84,7 +84,7 @@ const TasksPage = () => {
   };
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!tasks || !user) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!tasks || !user) return <PageLoading />;
 
   const dueLabel = (due: string | null) => {
     const d = daysLeft(due, new Date());

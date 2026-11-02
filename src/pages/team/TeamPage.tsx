@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,6 @@ import { AdminService } from '@/services/AdminService';
 import { getTeamBusiness, setMonthlyTarget, getAllMemberProfiles, type MemberProfileRow } from '@/services/data/supabaseData';
 import { AXES, AXIS_POLES, parseAxes } from '@/utils/personality';
 import { buildTeamRows, ago, type TeamBusiness, type TeamProfileLite, type TeamRow } from '@/utils/teamStats';
-import NebuLoader from '@/components/brand/NebuLoader';
 import InviteClient from '@/components/crm/InviteClient';
 
 type Lang = 'en' | 'es';
@@ -64,7 +64,7 @@ const TeamPage = () => {
   const rows = useMemo(() => (profiles ? buildTeamRows(profiles, biz, now) : []), [profiles, biz, now]);
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!profiles) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!profiles) return <PageLoading />;
 
   return (
     <div className="space-y-6 max-w-5xl">

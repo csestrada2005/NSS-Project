@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -12,7 +13,6 @@ import {
 } from '@/services/data/supabaseData';
 import { useGroupUnread, GROUPS_READ_EVENT } from '@/hooks/useGroupUnread';
 import { linkify } from '@/utils/linkify';
-import NebuLoader from '@/components/brand/NebuLoader';
 import DevSuggestion from '@/components/crm/DevSuggestion';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 
@@ -62,7 +62,7 @@ const GroupsPage = () => {
   const open = (id: string | null) => { setOpenId(id); if (location.search) navigate('/groups', { replace: true }); };
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!groups || !user) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!groups || !user) return <PageLoading />;
 
   const current = groups.find((g) => g.id === openId) ?? null;
 

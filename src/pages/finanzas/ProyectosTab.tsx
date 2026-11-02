@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,6 @@ import {
 } from '@/services/data/supabaseData';
 import { projectFigures, COMMISSION_MONTHS, type ProjectRow } from '@/utils/finance';
 import { formatCredits } from '@/lib/creditDisplay';
-import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
 
@@ -87,7 +87,7 @@ export const ProyectosTab = () => {
   useEffect(() => { load(); }, [load]);
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!projects || !settings) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!projects || !settings) return <PageLoading />;
 
   const saveRates = async () => {
     const next = { usd_mxn: Number(fx), alert_pct: Math.round(Number(pct)) };

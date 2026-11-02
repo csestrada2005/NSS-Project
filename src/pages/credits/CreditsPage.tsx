@@ -1,10 +1,10 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getCreditsOverview, grantProjectCredits, type CreditsOverview, type CreditRow, type CreditRequest } from '@/services/data/supabaseData';
 import { parseCreditsInput, showCredits } from '@/utils/projectCredits';
-import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
 
@@ -58,7 +58,7 @@ const CreditsPage = () => {
   };
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!data) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!data) return <PageLoading />;
 
   const giveNew = async () => {
     if (!project || !dev) return;

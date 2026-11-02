@@ -1,10 +1,10 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getAnalystReports, getDismissedFindings, dismissFinding, reopenFinding, runAnalystRequest, type AnalystReport } from '@/services/data/supabaseData';
 import { groupFindings, runsLeftClient, SECTION_TITLES, MAX_RUNS_PER_DAY } from '@/utils/analyst';
-import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
 
@@ -77,7 +77,7 @@ const AnalystPage = () => {
   };
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!reports) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!reports) return <PageLoading />;
 
   return (
     <div className="space-y-6 max-w-4xl">

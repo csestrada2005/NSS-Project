@@ -1,10 +1,10 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getFinanceOverview, getCosts, addCost, endCost, deleteCost, type FinanceOverview } from '@/services/data/supabaseData';
 import { monthKey, addMonths, lastMonths, costAppliesTo, monthTotals, profit, coverage, type CostRow } from '@/utils/finance';
-import NebuLoader from '@/components/brand/NebuLoader';
 import { ProyectosTab } from './ProyectosTab';
 
 type Lang = 'en' | 'es';
@@ -90,7 +90,7 @@ const MesTab = () => {
   };
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!overview || !costs) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!overview || !costs) return <PageLoading />;
 
   const paidOf = (m: string) => overview.income_by_month.find((r) => r.month === m)?.paid ?? 0;
   const totals = monthTotals(costs, month);

@@ -209,3 +209,11 @@
   .np-auth :is(.np-btn, .np-chip, .np-toggle) { transition: none; }
   .np-auth :is(.np-btn, .np-toggle):hover:not(:disabled) { transform: none; }
 }
+
+/* Un solo rojo de marca: menú lateral, insignias, enlaces y anillos de foco usan el mismo rojo que los botones. */
+:is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat) {
+  --primary: 352 90% 47%;
+  --ring: 352 90% 47%;
+  --sidebar-primary: 352 90% 47%;
+  --sidebar-ring: 352 90% 47%;
+}

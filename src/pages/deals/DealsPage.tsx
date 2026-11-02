@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -7,7 +8,6 @@ import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getMyDeals, patchDeal, getDealStageHistory, type DealRow } from '@/services/data/supabaseData';
 import type { Deal, DealStageChange } from '@/types';
-import NebuLoader from '@/components/brand/NebuLoader';
 import ReassignControl, { personName } from '@/components/crm/ReassignControl';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
 import { useAuth } from '@/contexts/AuthContext';
@@ -96,7 +96,7 @@ const DealsPage = () => {
 
   const current = deals.find((d) => d.id === openId) ?? null;
 
-  if (loading) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (loading) return <PageLoading />;
 
   return (
     <div className="space-y-6">

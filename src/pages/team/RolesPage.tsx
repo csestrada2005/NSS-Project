@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -5,7 +6,6 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
 import { isTeamEmail } from '@/utils/roleAccess';
-import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
 
@@ -54,7 +54,7 @@ const RolesPage = () => {
   const sorted = useMemo(() => [...(users ?? [])].sort((a, b) => Number(!!a.role) - Number(!!b.role) || (a.full_name ?? a.email ?? '').localeCompare(b.full_name ?? b.email ?? '')), [users]);
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!users) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!users) return <PageLoading />;
 
   return (
     <div className="space-y-6 max-w-4xl">

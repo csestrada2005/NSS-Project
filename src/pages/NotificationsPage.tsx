@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import {
   Bell,
   Check,
@@ -19,7 +20,6 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { SupabaseService } from '@/services/SupabaseService';
 import { toast } from 'sonner';
 import type { Notification } from '@/services/NotificationService';
-import LoadingSquares from '../components/brand/LoadingSquares';
 
 function notificationIcon(type: string) {
   switch (type) {
@@ -156,9 +156,7 @@ const NotificationsPage = () => {
 
       {/* List */}
       {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <LoadingSquares size={40} />
-        </div>
+        <PageLoading />
       ) : notifications.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center gap-3">
           <Bell size={36} className="text-muted-foreground/40" />

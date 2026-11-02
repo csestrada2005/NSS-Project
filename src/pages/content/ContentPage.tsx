@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -8,7 +9,6 @@ import {
   CONTENT_IMAGE_TYPES, CONTENT_MAX_IMAGES, CLIENT_FILE_MAX_BYTES,
   type ContentItem, type ContentKind,
 } from '@/services/data/supabaseData';
-import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
 const KINDS: ContentKind[] = ['carrusel', 'plan', 'idea', 'publicado'];
@@ -102,7 +102,7 @@ const ContentPage = () => {
   };
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
-  if (!items || !user) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+  if (!items || !user) return <PageLoading />;
 
   const visible = items.filter((i) => filter === 'all' || i.kind === filter);
   const field = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm';

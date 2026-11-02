@@ -9,7 +9,7 @@ const noComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
 const blocks = [...noComments.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1].trim().replace(/\s+/g, ' '), body: m[2] }));
 
 const ALLOWED = [/^:root\[data-theme="light"\] :is\(\.nebu-crm, \.wyrd-root, \.nebu-modal, \.forge-chat, \.np-auth\)$/, /^:root:not\(\[data-theme="light"\]\) :is\(\.nebu-crm, \.wyrd-root, \.nebu-modal, \.forge-chat, \.np-auth\)$/,
-  /^:root:not\(\[data-theme="light"\]\) \.forge-chat$/, /^:is\(\.nebu-crm, \.wyrd-root, \.nebu-modal\) /, /^\.nebu-modal \.nebu-cta/, /^\.forge-chat /, /^\.np-auth( |$|:)/];
+  /^:root:not\(\[data-theme="light"\]\) \.forge-chat$/, /^:is\(\.nebu-crm, \.wyrd-root, \.nebu-modal\) /, /^\.nebu-modal \.nebu-cta/, /^\.forge-chat /, /^\.np-auth( |$|:)/, /^:is\(\.nebu-crm, \.wyrd-root, \.nebu-modal, \.forge-chat\)$/];
 
 describe('neoPaper.css', () => {
   it('hay reglas (el análisis del archivo funciona)', () => {

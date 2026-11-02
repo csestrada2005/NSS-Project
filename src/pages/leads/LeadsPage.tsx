@@ -1,3 +1,4 @@
+import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
@@ -18,7 +19,6 @@ import {
   type LeadResult,
 } from '@/services/data/supabaseData';
 import type { Contact } from '@/types';
-import NebuLoader from '@/components/brand/NebuLoader';
 import ReassignControl from '@/components/crm/ReassignControl';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
 
@@ -170,9 +170,7 @@ const LeadsPage = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <NebuLoader size={64} />
-      </div>
+      <PageLoading />
     );
   }
 
