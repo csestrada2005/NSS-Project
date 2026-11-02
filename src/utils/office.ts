@@ -32,7 +32,7 @@ export const SECTION_LABELS: Record<string, { en: string; es: string }> = {
   finance: { en: 'Payments', es: 'Pagos' }, finanzas: { en: 'Finance', es: 'Finanzas' }, credits: { en: 'Credits', es: 'Créditos' }, content: { en: 'Content', es: 'Contenido' },
   'my-projects': { en: 'My projects', es: 'Mis proyectos' }, portal: { en: 'My project', es: 'Mi proyecto' }, office: { en: 'Office', es: 'Oficina' },
   notifications: { en: 'Notifications', es: 'Notificaciones' }, settings: { en: 'Settings', es: 'Ajustes' }, forge: { en: 'Wyrd dashboard', es: 'Panel de Wyrd' },
-  contacts: { en: 'Contacts', es: 'Contactos' }, metrics: { en: 'Metrics', es: 'Métricas' }, 'ai-studio': { en: 'AI Studio', es: 'AI Studio' }, proposals: { en: 'Proposals', es: 'Propuestas' },
+  contacts: { en: 'Contacts', es: 'Contactos' }, metrics: { en: 'Metrics', es: 'Métricas' }, 'ai-studio': { en: 'Forge', es: 'Forge' }, proposals: { en: 'Proposals', es: 'Propuestas' },
 };
 
 export interface HourRow { user_id: string; name: string | null; role: string | null; kind: 'studio' | 'crm'; project_id: string | null; project_name: string | null; section: string | null; seconds: number }

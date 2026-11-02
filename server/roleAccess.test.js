@@ -6,9 +6,9 @@ test('admin, dev y cliente no se restringen aquí (la base los limita)', () => {
   for (const r of ['admin', 'dev', 'cliente', null]) assert.equal(canAccess(r, '/deals'), true, String(r));
 });
 
-test('vendedor: sin AI Studio ni aprobaciones, ni por URL directa; con deals, leads y proyectos', () => {
+test('vendedor: sin Forge ni aprobaciones, ni por URL directa; con deals, leads y proyectos', () => {
   assert.equal(canAccess('vendedor', '/approvals'), false);
-  assert.equal(canAccess('vendedor', '/ai-studio'), false);
+  assert.equal(canAccess('vendedor', '/forge'), false);
   assert.equal(canAccess('vendedor', '/deals'), true);
   assert.equal(canAccess('vendedor', '/leads'), true);
   assert.equal(canAccess('vendedor', '/contacts'), false);

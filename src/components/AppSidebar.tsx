@@ -2,7 +2,7 @@ import {
   LayoutDashboard,
   FolderOpen,
   CreditCard,
-  Bot,
+  Hammer,
   Settings,
   LogOut,
   ChevronLeft,
@@ -48,7 +48,7 @@ export type Page =
   | "proyectos"
   | "pagos"
   | "deals"
-  | "ai-studio"
+  | "forge"
   | "notifications"
   | "settings"
   | "proposals"
@@ -69,7 +69,7 @@ interface NavItem {
 }
 
 // Pantallas que existen pero no están en el plan actual del CRM (ver CRM.md, «will be soon»): visibles, atenuadas y con etiqueta.
-const SOON: Page[] = ["ai-studio"];
+const SOON: Page[] = [];
 
 const navItems: NavItem[] = [
   {
@@ -153,10 +153,9 @@ const navItems: NavItem[] = [
     icon: TrendingUp,
   },
   {
-    id: "ai-studio",
-    label: { es: "AI Studio", en: "AI Studio" },
-    icon: Bot,
-    badge: "AI",
+    id: "forge",
+    label: { es: "Forge", en: "Forge" },
+    icon: Hammer,
   },
   {
     id: "notifications",
@@ -208,7 +207,7 @@ const routeMapping: Record<Page, string> = {
   proyectos: "/projects",
   pagos: "/finance",
   deals: "/deals",
-  "ai-studio": "/ai-studio",
+  forge: "/forge",
   notifications: "/notifications",
   proposals: "/proposals",
   approvals: "/approvals",

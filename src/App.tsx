@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { WorkspaceLayout } from './layouts/WorkspaceLayout';
 import { StudioLayout } from './layouts/StudioLayout';
 import { StudioEngine } from './pages/StudioEngine';
@@ -8,7 +8,6 @@ import ProjectsPage from './pages/ProjectsPage';
 import FinancePage from './pages/FinancePage';
 import ApprovalsPage from './pages/ApprovalsPage';
 import SettingsPage from './pages/SettingsPage';
-import AIStudioPage from './pages/AIStudioPage';
 import LegacyDealsPage from './pages/DealsPage';
 import DealsPage from './pages/deals/DealsPage';
 import NotificationsPage from './pages/NotificationsPage';
@@ -63,7 +62,7 @@ function App() {
           <Route path="finance" element={<FinancePage />} />
           <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="settings" element={<SettingsPage />} />
-          <Route path="ai-studio" element={<AIStudioPage />} />
+          <Route path="ai-studio" element={<Navigate to="/forge" replace />} />
           <Route path="deals" element={<DealsPage />} />
           {/* Versión anterior: sólo para enviar al cliente y revisiones hasta que el bloque del cliente la reemplace. */}
           <Route path="deals/legacy" element={<LegacyDealsPage />} />
