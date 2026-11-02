@@ -13,7 +13,7 @@
  */
 
 /* ── Colores ── */
-:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat) {
+:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth) {
   --np-paper: oklch(95.8% .007 55);
   --np-ink: oklch(9% 0 0);
   --np-red: oklch(58% .23 25);
@@ -23,8 +23,10 @@
   --np-on-ink: var(--np-paper);        /* texto sobre un botón de tinta */
   --np-shadow-red: var(--np-ink);      /* sombra del botón rojo */
   --nebu-owl: var(--np-ink);           /* el búho de carga */
+  --np-soft: oklch(42% 0 0);           /* texto de apoyo */
+  --np-on-ink: var(--np-paper);        /* texto sobre una opción elegida (fondo de tinta) */
 }
-:root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat) {
+:root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth) {
   --np-paper: #0D0D0D;                 /* el «blanco» pasa a negro (el mismo fondo del tema oscuro) */
   --np-ink: oklch(58% .23 25);         /* el «negro» pasa a rojo: bordes y sombras */
   --np-red: oklch(58% .23 25);
@@ -34,6 +36,8 @@
   --np-on-ink: oklch(98.5% 0 0);
   --np-shadow-red: oklch(36% .15 25);
   --nebu-owl: var(--np-red);
+  --np-soft: oklch(78% .01 55);
+  --np-on-ink: oklch(98.5% 0 0);
 }
 
 /* ── El chat de Wyrd (la ventana): en oscuro, tarjetas negras, líneas rojas y texto blanco; en claro no cambia ── */
@@ -138,4 +142,70 @@
   .nebu-modal .nebu-cta, .forge-chat :is(.fc-accion-btn, .fc-pill) { transition: none; }
   :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:hover:not(:disabled),
   .nebu-modal .nebu-cta:hover:not(:disabled), .forge-chat :is(.fc-accion-btn, .fc-pill):hover:not(:disabled) { transform: none; }
+}
+
+/*
+ * ── Páginas de entrada: login, selector de rol y aprobación pendiente (AuthFrame) ──
+ * Se sienten como la landing: papel liso, Archivo Black en los títulos, Hind en el texto, etiqueta roja en mayúsculas, botones con
+ * sombra dura y las opciones de rol como las «chips» del formulario. El búho es la imagen real (logo.png) teñida con el color del tema:
+ * tinta en claro, rojo en oscuro. Claro por defecto, con interruptor arriba a la derecha.
+ */
+.np-auth { position: fixed; inset: 0; overflow-y: auto; background: var(--np-paper); color: var(--np-text); font-family: "Hind", system-ui, sans-serif; }
+.np-auth .np-auth-toggle { position: absolute; top: 16px; right: 16px; z-index: 5; }
+.np-auth .np-auth-body { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 64px 24px 48px; }
+.np-auth .np-auth-center { min-height: 100%; display: flex; align-items: center; justify-content: center; }
+.np-auth .np-toggle {
+  width: 40px; height: 40px; display: grid; place-items: center; cursor: pointer;
+  background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: .2rem .2rem 0 var(--np-ink);
+  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+}
+.np-auth .np-toggle:hover { background: var(--np-red); color: var(--np-on-red); transform: translate(-2px, -2px); }
+.np-auth .np-toggle:active { transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink); }
+
+.np-auth .np-owl {
+  flex: none; width: min(11rem, 55vw); aspect-ratio: 600 / 416; margin-bottom: 1.4rem; background: var(--nebu-owl);
+  -webkit-mask: url("/logo.png") center / contain no-repeat; mask: url("/logo.png") center / contain no-repeat;
+}
+.np-auth .np-owl-lg { width: min(16rem, 66vw); }
+
+.np-auth .np-kicker { margin: 0 0 .6rem; font-size: .8125rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--np-red); }
+.np-auth .np-title { margin: 0; font-family: "Archivo Black", sans-serif; font-weight: 400; letter-spacing: -.02em; line-height: 1.02; color: var(--np-text); }
+.np-auth .np-title-md { font-size: clamp(1.9rem, 5vw, 2.6rem); }
+.np-auth .np-lead { margin: 1rem 0 0; max-width: 28.5rem; font-size: 1.05rem; line-height: 1.5; color: var(--np-soft); }
+
+.np-auth .np-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .6rem; min-height: 3.5rem; padding: 0 1.75rem; cursor: pointer;
+  font: 700 .875rem "Hind", sans-serif; letter-spacing: .06em; text-transform: uppercase;
+  border: 2px solid var(--np-ink); border-radius: .35rem; transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+}
+.np-auth .np-btn:hover:not(:disabled) { transform: translate(-2px, -2px); }
+.np-auth .np-btn:active:not(:disabled) { transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink); }
+.np-auth .np-btn:disabled { opacity: .5; cursor: not-allowed; }
+.np-auth .np-btn-primary { margin-top: 1.9rem; background: var(--np-red); color: var(--np-on-red); box-shadow: .28rem .28rem 0 var(--np-shadow-red); }
+.np-auth .np-btn-primary:hover:not(:disabled) { background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink); }
+.np-auth .np-btn-outline { margin-top: 1.9rem; background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink); }
+.np-auth .np-btn-outline:hover:not(:disabled) { background: var(--np-red); color: var(--np-on-red); }
+.np-auth .np-textbtn { display: inline-flex; align-items: center; gap: .4rem; margin-top: 1.6rem; padding: 0 0 2px; cursor: pointer; background: none; border: 0; border-bottom: 1px solid var(--np-ink); color: var(--np-text); font: 600 .875rem "Hind", sans-serif; }
+.np-auth .np-textbtn:hover { color: var(--np-red); border-color: var(--np-red); }
+
+.np-auth .np-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; width: 100%; max-width: 48rem; margin-top: 1.6rem; }
+.np-auth .np-chip {
+  position: relative; display: flex; align-items: center; gap: .75rem; min-height: 4.6rem; padding: .6rem 2rem .6rem .75rem; text-align: left; cursor: pointer;
+  background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 3px 3px 0 var(--np-ink); font-family: "Hind", sans-serif;
+  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+}
+.np-auth .np-chip::after { content: "→"; position: absolute; right: .75rem; top: 50%; transform: translateY(-50%); color: var(--np-red); font-weight: 700; }
+.np-auth .np-chip:hover { background: var(--np-muted); }
+.np-auth .np-chip[data-on="true"] { background: var(--np-ink); color: var(--np-on-ink); box-shadow: 0 0 0 var(--np-ink); transform: translate(3px, 3px); }
+.np-auth .np-chip[data-on="true"]::after { content: "✓"; color: var(--np-on-ink); }
+.np-auth .np-chip-ico { flex: none; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; border: 2px solid currentColor; border-radius: .35rem; }
+.np-auth .np-chip-name { display: block; font-size: .95rem; font-weight: 700; }
+.np-auth .np-chip-desc { display: block; margin-top: 2px; font-size: .8125rem; line-height: 1.25; opacity: .8; }
+
+.np-auth .np-badge { display: inline-block; margin-top: 1.1rem; padding: .35rem .85rem; border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 2px 2px 0 var(--np-ink); color: var(--np-red); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.np-auth .np-clock { width: 4rem; height: 4rem; display: grid; place-items: center; margin-bottom: 1.6rem; border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 4px 4px 0 var(--np-ink); color: var(--np-red); }
+
+@media (prefers-reduced-motion: reduce) {
+  .np-auth :is(.np-btn, .np-chip, .np-toggle) { transition: none; }
+  .np-auth :is(.np-btn, .np-toggle):hover:not(:disabled) { transform: none; }
 }

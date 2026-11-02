@@ -57,85 +57,71 @@ const RoleSelectionPage = () => {
 
   return (
     <AuthFrame>
-      <div className="flex flex-col items-center max-w-3xl w-full text-center">
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2, duration: 0.5 }}
-          className="mb-8"
-        >
-          <h1 className="font-display text-3xl sm:text-4xl tracking-tighter text-white uppercase">
-            Bienvenido a NEBU
-          </h1>
-          <p className="text-white/50 text-sm mt-2 max-w-md mx-auto">
-            {teamEmail
-              ? '¿Cuál es tu rol?'
-              : `No puedes pedir un rol con este correo. Los roles de equipo requieren un correo @${TEAM_DOMAIN}. Si eres cliente, pide a tu contacto en Nebu la invitación a tu proyecto.`}
-          </p>
-        </motion.div>
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.2, duration: 0.5 }}
+        className="flex flex-col items-center"
+      >
+        <h1 className="np-title np-title-md">Bienvenido a NEBU</h1>
+        <p className="np-lead">
+          {teamEmail
+            ? '¿Cuál es tu rol?'
+            : `No puedes pedir un rol con este correo. Los roles de equipo requieren un correo @${TEAM_DOMAIN}. Si eres cliente, pide a tu contacto en Nebu la invitación a tu proyecto.`}
+        </p>
+      </motion.div>
 
-        {teamEmail && (
-          <>
-            <motion.div
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3, duration: 0.5 }}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 w-full mb-8"
-            >
-              {ROLES.map((role) => {
-                const Icon = role.icon;
-                const isSelected = selected === role.id;
-                return (
-                  <button
-                    key={role.id}
-                    onClick={() => setSelected(role.id)}
-                    className={`flex flex-col items-center gap-4 p-6 rounded-sm border-2 transition-all duration-200 text-left group hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[3px_3px_0_rgba(214,40,40,0.4)] ${
-                      isSelected
-                        ? 'border-[#D62828] bg-[#D62828]/10 text-white'
-                        : 'border-white/10 bg-white/[0.03] text-white/60 hover:border-white/30 hover:bg-white/[0.06] hover:text-white'
-                    }`}
-                  >
-                    <div
-                      className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
-                        isSelected ? 'bg-[#D62828]/20' : 'bg-white/5 group-hover:bg-white/10'
-                      }`}
-                    >
-                      <Icon
-                        size={22}
-                        className={isSelected ? 'text-[#D62828]' : 'text-white/50 group-hover:text-white/80'}
-                      />
-                    </div>
-                    <div className="text-center">
-                      <p className={`font-semibold text-sm uppercase tracking-wide ${isSelected ? 'text-white' : ''}`}>{role.title}</p>
-                      <p className="text-xs mt-1 text-white/40 leading-relaxed">{role.description}</p>
-                    </div>
-                  </button>
-                );
-              })}
-            </motion.div>
+      {teamEmail && (
+        <>
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3, duration: 0.5 }}
+            className="np-roles"
+            role="radiogroup"
+            aria-label="Rol"
+          >
+            {ROLES.map((role) => {
+              const Icon = role.icon;
+              const isSelected = selected === role.id;
+              return (
+                <button
+                  key={role.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  data-on={isSelected}
+                  onClick={() => setSelected(role.id)}
+                  className="np-chip"
+                >
+                  <span className="np-chip-ico"><Icon size={20} /></span>
+                  <span>
+                    <span className="np-chip-name">{role.title}</span>
+                    <span className="np-chip-desc">{role.description}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </motion.div>
 
-            <motion.button
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.5, duration: 0.5 }}
-              onClick={handleContinue}
-              disabled={!selected || submitting}
-              className="group relative flex items-center justify-center gap-3 px-10 py-3 text-sm font-medium tracking-widest uppercase overflow-hidden border-2 border-[#D62828] bg-transparent transition-all disabled:opacity-30 disabled:cursor-not-allowed enabled:text-[#D62828] enabled:hover:text-white"
-            >
-              <div className="absolute inset-0 bg-[#D62828] -translate-x-full transition-transform duration-300 ease-out group-enabled:group-hover:translate-x-0" />
-              <span className="relative z-10">{submitting ? 'Guardando...' : 'Continuar'}</span>
-            </motion.button>
-          </>
-        )}
+          <motion.button
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.5, duration: 0.5 }}
+            type="button"
+            onClick={handleContinue}
+            disabled={!selected || submitting}
+            className="np-btn np-btn-primary"
+          >
+            {submitting ? 'Guardando...' : 'Continuar'}
+          </motion.button>
+        </>
+      )}
 
-        <button
-          onClick={signOut}
-          className="mt-6 flex items-center gap-2 text-xs text-white/30 hover:text-white/60 transition-colors"
-        >
-          <LogOut size={13} />
-          Cerrar sesión
-        </button>
-      </div>
+      <button type="button" onClick={signOut} className="np-textbtn">
+        <LogOut size={14} />
+        Cerrar sesión
+      </button>
     </AuthFrame>
   );
 };

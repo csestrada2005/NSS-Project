@@ -8,8 +8,8 @@ const css = readFileSync(resolve(process.cwd(), 'src/neoPaper.css'), 'utf8');
 const noComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
 const blocks = [...noComments.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1].trim().replace(/\s+/g, ' '), body: m[2] }));
 
-const ALLOWED = [/^:root\[data-theme="light"\] :is\(\.nebu-crm, \.wyrd-root, \.nebu-modal, \.forge-chat\)$/, /^:root:not\(\[data-theme="light"\]\) :is\(\.nebu-crm, \.wyrd-root, \.nebu-modal, \.forge-chat\)$/,
-  /^:root:not\(\[data-theme="light"\]\) \.forge-chat$/, /^:is\(\.nebu-crm, \.wyrd-root, \.nebu-modal\) /, /^\.nebu-modal \.nebu-cta/, /^\.forge-chat /];
+const ALLOWED = [/^:root\[data-theme="light"\] :is\(\.nebu-crm, \.wyrd-root, \.nebu-modal, \.forge-chat, \.np-auth\)$/, /^:root:not\(\[data-theme="light"\]\) :is\(\.nebu-crm, \.wyrd-root, \.nebu-modal, \.forge-chat, \.np-auth\)$/,
+  /^:root:not\(\[data-theme="light"\]\) \.forge-chat$/, /^:is\(\.nebu-crm, \.wyrd-root, \.nebu-modal\) /, /^\.nebu-modal \.nebu-cta/, /^\.forge-chat /, /^\.np-auth( |$|:)/];
 
 describe('neoPaper.css', () => {
   it('hay reglas (el análisis del archivo funciona)', () => {
@@ -30,6 +30,14 @@ describe('neoPaper.css', () => {
 
   it('el estilo no cubre casilleros, interruptores ni selectores de archivo, y deja fuera el cuadro de escribir del chat y el editor de código', () => {
     for (const bit of ['[type="checkbox"]', '[type="radio"]', '[type="file"]', '.typebar *', '.monaco-editor *']) expect(css).toContain(bit);
+  });
+
+  it('las páginas de entrada (login, rol, pendiente) llevan el búho como máscara de la imagen real, en Archivo Black y Hind, y claro por defecto', () => {
+    expect(css).toMatch(/\.np-auth \.np-owl \{[^}]*mask: url\("\/logo\.png"\)/);
+    expect(css).toMatch(/\.np-auth \.np-title \{[^}]*font-family: "Archivo Black"/);
+    expect(css).toMatch(/\.np-auth \{[^}]*font-family: "Hind"/);
+    expect(css).toMatch(/\.np-owl-lg \{ width: min\(16rem/);                    // el búho del login: 256 px
+    expect(css).toMatch(/\.np-auth \.np-chip\[data-on="true"\]/);               // la opción elegida se «hunde»
   });
 
   it('claro: papel cálido, tinta casi negra y rojo de Nebu (los de la landing)', () => {
