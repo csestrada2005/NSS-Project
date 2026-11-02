@@ -40,8 +40,8 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 | **Oficina virtual:** quién trabaja, en qué, horas medidas | ⬜ | |
 | **Transcripts de videollamadas:** cada panel puede subirlos (cliente, entre devs…) | ⬜ | |
 | **Lista de pendientes de todos** (se ve en Admin): admin manda tareas, los demás anotan las suyas | ✅ | `/tasks` (2c-3): título, detalle, fecha límite, estado; pestaña «Todos» y asignar a cualquiera sólo admin; salen en «Para hoy» del vendedor |
-| **Calificación:** admin califica a los roles | ⬜ | |
-| **Instrucciones MUY claras por rol** (las escribe el admin) | ⬜ | |
+| **Calificación:** admin califica a los roles | ❌ | Descartada por Samuel (2026-11-02) |
+| **Instrucciones MUY claras por rol** (las escribe el admin) | ✅ | `/instructions` (7b): vendedor, marketing, diseñadora, finanzas, socio. El dev tiene su tutorial aparte (pendiente) |
 | **Aprobaciones del admin** (muchas) | 🟡 | Hoy: aprobar rol de usuario (`UserApprovalPanel`). Falta: aprobar cierres, tareas, etc. |
 | **Agente analista** (dónde bajar costos, mejorar, errores, que no se escape nada) | ⬜ | Importante |
 | **Alertas inteligentes** (seguimiento, cobrar mensualidad, cuello de botella…) | ⬜ | Hay notificaciones básicas |
