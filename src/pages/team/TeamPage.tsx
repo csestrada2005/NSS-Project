@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -43,7 +44,7 @@ const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 
 const TeamPage = () => {
   const { lang } = useLanguage();
-  const [profiles, setProfiles] = useState<TeamProfileLite[] | null>(null);
+  const [profiles, setProfiles] = useCachedState<TeamProfileLite[] | null>('team:profiles', null);
   const [biz, setBiz] = useState<TeamBusiness>({ leads: [], deals: [], targets: [] });
   const [failed, setFailed] = useState(false);
   const [memberProfiles, setMemberProfiles] = useState<MemberProfileRow[]>([]);

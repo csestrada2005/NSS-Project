@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -36,7 +37,7 @@ const when = (iso: string, lang: Lang) => new Date(iso).toLocaleString(lang === 
 
 const AnalystPage = () => {
   const { lang } = useLanguage();
-  const [reports, setReports] = useState<AnalystReport[] | null>(null);
+  const [reports, setReports] = useCachedState<AnalystReport[] | null>('analyst:reports', null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);

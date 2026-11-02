@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -37,10 +38,10 @@ const OfficePage = () => {
   const { lang } = useLanguage();
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
-  const [present, setPresent] = useState<OfficePresence[] | null>(null);
+  const [present, setPresent] = useCachedState<OfficePresence[] | null>('office:present', null);
   const [failed, setFailed] = useState(false);
   const [range, setRange] = useState<Range>('today');
-  const [rows, setRows] = useState<HourRow[] | null>(null);
+  const [rows, setRows] = useCachedState<HourRow[] | null>(`office:rows:${range}`, null);
 
   const loadNow = useCallback(() => { getOfficeNow().then((p) => (p === null ? setFailed(true) : setPresent(p))); }, []);
   useEffect(() => {
@@ -52,7 +53,6 @@ const OfficePage = () => {
   useEffect(() => { if (isAdmin) void runWorkRollup(); }, [isAdmin]);   // retención de 90 días; el resultado no se espera
 
   useEffect(() => {
-    setRows(null);
     const now = new Date();
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Mexico_City';
     getOfficeHours(localDay(now, RANGE_DAYS[range]), localDay(now), tz).then((r) => setRows(r ?? []));

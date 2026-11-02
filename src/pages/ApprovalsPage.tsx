@@ -1,3 +1,4 @@
+import { useCachedState, hasCached } from '@/utils/dataCache';
 import { useState, useEffect } from 'react';
 import { CheckCircle, XCircle, Shield } from 'lucide-react';
 import { AdminService, type PendingProfile } from '@/services/AdminService';
@@ -27,8 +28,8 @@ function getInitials(name: string | null): string {
 /** Aprobaciones de rol (sólo admin; la ruta la cierra roleAccess y el servidor lo vuelve a comprobar). */
 const ApprovalsPage = () => {
   const { lang } = useLanguage();
-  const [pendingUsers, setPendingUsers] = useState<PendingProfile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [pendingUsers, setPendingUsers] = useCachedState<PendingProfile[]>('approvals:pending', []);
+  const [loading, setLoading] = useState(() => !hasCached('approvals:pending'));
   const [processingId, setProcessingId] = useState<string | null>(null);
 
   // Todo por el servidor (AdminService): la base ya no deja escribir `role` desde el navegador.

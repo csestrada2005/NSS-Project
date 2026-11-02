@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -49,7 +50,7 @@ const TasksPage = () => {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
   const [tab, setTab] = useState<Tab>('mine');
-  const [tasks, setTasks] = useState<CrmTask[] | null>(null);
+  const [tasks, setTasks] = useCachedState<CrmTask[] | null>('tasks:list', null);
   const [team, setTeam] = useState<TeamProfile[]>([]);
   const [failed, setFailed] = useState(false);
 

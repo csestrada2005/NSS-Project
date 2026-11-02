@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -50,7 +51,7 @@ const ContentPage = () => {
   const isAdmin = profile?.role === 'admin';
   const isDesigner = profile?.role === 'disenadora';
   const allowedKinds = isDesigner ? (['idea'] as ContentKind[]) : KINDS;   // la diseñadora sólo crea ideas (lo exige también la base)
-  const [items, setItems] = useState<ContentItem[] | null>(null);
+  const [items, setItems] = useCachedState<ContentItem[] | null>('content:items', null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<'all' | ContentKind>('all');
   const [kind, setKind] = useState<ContentKind>(allowedKinds[0]);

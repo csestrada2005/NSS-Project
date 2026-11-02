@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -51,8 +52,8 @@ const monthLabel = (key: string, lang: Lang) => new Date(`${key}T12:00:00`).toLo
 const MesTab = () => {
   const { lang } = useLanguage();
   const [month, setMonth] = useState(() => monthKey(new Date()));
-  const [overview, setOverview] = useState<FinanceOverview | null>(null);
-  const [costs, setCosts] = useState<CostRow[] | null>(null);
+  const [overview, setOverview] = useCachedState<FinanceOverview | null>(`finanzas:overview:${month}`, null);
+  const [costs, setCosts] = useCachedState<CostRow[] | null>('finanzas:costs', null);
   const [failed, setFailed] = useState(false);
   const [kind, setKind] = useState<'fijo' | 'variable'>('fijo');
   const [name, setName] = useState('');
@@ -63,7 +64,6 @@ const MesTab = () => {
 
   useEffect(() => { getCosts().then((c) => (c === null ? setFailed(true) : setCosts(c))); }, []);
   useEffect(() => {
-    setOverview(null);
     getFinanceOverview(months[0], month).then((o) => (o === null ? setFailed(true) : setOverview(o)));
   }, [months, month]);
 

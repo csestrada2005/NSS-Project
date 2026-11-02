@@ -1,3 +1,4 @@
+import { useCachedState, hasCached } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -88,13 +89,13 @@ const LeadsPage = () => {
   const tabs: Tab[] = role === 'marketing' ? ['add'] : ['pool', 'mine', 'add'];
 
   const [tab, setTab] = useState<Tab>(tabs[0]);
-  const [pool, setPool] = useState<Contact[]>([]);
-  const [mine, setMine] = useState<Contact[]>([]);
+  const [pool, setPool] = useCachedState<Contact[]>('leads:pool', []);
+  const [mine, setMine] = useCachedState<Contact[]>('leads:mine', []);
   const [team, setTeam] = useState<TeamProfile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !hasCached('leads:mine') && !hasCached('leads:pool'));
   const [blocked, setBlocked] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [dealOf, setDealOf] = useState<Record<string, string>>({});
+  const [dealOf, setDealOf] = useCachedState<Record<string, string>>('leads:dealOf', {});
   const navigate = useNavigate();
 
   const load = useCallback(async () => {

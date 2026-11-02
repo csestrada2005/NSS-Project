@@ -1,3 +1,4 @@
+import { useCachedState, hasCached } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -60,8 +61,8 @@ const DealsPage = () => {
   const { lang } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
-  const [deals, setDeals] = useState<DealRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [deals, setDeals] = useCachedState<DealRow[]>('deals:list', []);
+  const [loading, setLoading] = useState(() => !hasCached('deals:list'));
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const { profile } = useAuth();

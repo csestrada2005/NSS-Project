@@ -1,3 +1,4 @@
+import { useCachedState, hasCached } from '@/utils/dataCache';
 import { tr } from '@/utils/tr';
 import { useState, useEffect } from 'react';
 import { DollarSign, CheckCircle, Clock, Receipt } from 'lucide-react';
@@ -56,9 +57,9 @@ const formatCurrency = (amount: number) =>
 
 const ClientFinance = () => {
   const { lang } = useLanguage();
-  const [payments, setPayments] = useState<PaymentWithProject[]>([]);
-  const [kpis, setKpis] = useState({ totalBilled: 0, paid: 0, pending: 0 });
-  const [isLoading, setIsLoading] = useState(true);
+  const [payments, setPayments] = useCachedState<PaymentWithProject[]>('clientfinance:payments', []);
+  const [kpis, setKpis] = useCachedState('clientfinance:kpis', { totalBilled: 0, paid: 0, pending: 0 });
+  const [isLoading, setIsLoading] = useState(() => !hasCached('clientfinance:payments'));
   // Cobros del CRM que se pagan con tarjeta (Stripe): para ésos va «Pagar» en vez de «Marcar como pagado».
   const [payable, setPayable] = useState<Set<string>>(new Set());
   const [refreshKey, setRefreshKey] = useState(0);

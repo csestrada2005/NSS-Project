@@ -1,3 +1,4 @@
+import { peekCache, putCache, hasCached } from '@/utils/dataCache';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { FileText, ChevronDown, ChevronUp } from 'lucide-react';
@@ -62,8 +63,8 @@ const ProposalsPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const [deals, setDeals] = useState<ProposalDeal[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [deals, setDeals] = useState<ProposalDeal[]>(() => peekCache('proposals:deals', []));
+  const [isLoading, setIsLoading] = useState(() => !hasCached('proposals:deals'));
   const [expandedHistory, setExpandedHistory] = useState<Set<string>>(new Set());
   const [expandedScope, setExpandedScope] = useState<Set<string>>(new Set());
   const [confirmAcceptDeal, setConfirmAcceptDeal] = useState<ProposalDeal | null>(null);
@@ -95,6 +96,7 @@ const ProposalsPage = () => {
       .eq('client_profile_id', user.id)
       .order('created_at', { ascending: false });
 
+    putCache('proposals:deals', (data as ProposalDeal[]) ?? []);
     setDeals((data as ProposalDeal[]) ?? []);
     setIsLoading(false);
   };

@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -17,7 +18,7 @@ const T = {
 
 function ResumenCard({ def, ctx, lang }: { def: ResumenCardDef; ctx: LoadCtx; lang: 'es' | 'en' }) {
   const navigate = useNavigate();
-  const [stats, setStats] = useState<Stat[] | null>(null);
+  const [stats, setStats] = useCachedState<Stat[] | null>(`resumen:${def.id}`, null);
   const [failed, setFailed] = useState(false);
 
   // Cada tarjeta carga por su cuenta: si una falla, las demás siguen.
@@ -32,7 +33,7 @@ function ResumenCard({ def, ctx, lang }: { def: ResumenCardDef; ctx: LoadCtx; la
     <section className="bg-card border border-border rounded-xl p-4 flex flex-col gap-3" aria-label={def.title[lang]}>
       <h2 className="text-sm font-semibold text-foreground">{def.title[lang]}</h2>
       <div className="flex-1 min-h-[3.5rem]">
-        {failed ? <p className="text-xs text-muted-foreground">{T.failed[lang]}</p>
+        {failed && stats === null ? <p className="text-xs text-muted-foreground">{T.failed[lang]}</p>
           : stats === null ? <LoadingSquares size={32} />
           : <dl className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(stats.length, 3)}, minmax(0, 1fr))` }}>
               {stats.map((s) => (

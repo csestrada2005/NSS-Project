@@ -1,3 +1,4 @@
+import { peekCache, putCache, hasCached } from '@/utils/dataCache';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { UserPlus, Users } from 'lucide-react';
@@ -47,19 +48,21 @@ const PAGE_SIZE = 20;
 
 const StaffContacts = () => {
   const { lang } = useLanguage();
-  const [contacts, setContacts] = useState<Contact[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [contacts, setContacts] = useState<Contact[]>(() => peekCache('contacts:rows', []));
+  const [totalCount, setTotalCount] = useState(() => peekCache('contacts:count', 0));
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('contacts:rows'));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { currentPage, totalPages, goToPage } = usePagination(totalCount, PAGE_SIZE);
 
   const loadContacts = async (page: number, search: string) => {
-    setIsLoading(true);
+    const home = page === 1 && search === '';
+    setIsLoading(!(home && hasCached('contacts:rows')));
     const { data, count } = await getContacts(page, PAGE_SIZE, search);
+    if (home) { putCache('contacts:rows', data); putCache('contacts:count', count); }
     setContacts(data);
     setTotalCount(count);
     setIsLoading(false);

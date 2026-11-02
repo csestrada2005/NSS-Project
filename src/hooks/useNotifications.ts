@@ -1,3 +1,4 @@
+import { useCachedState, hasCached } from '@/utils/dataCache';
 import { useState, useEffect, useCallback } from 'react';
 import { NotificationService, type Notification } from '@/services/NotificationService';
 import { useAuth } from '@/contexts/AuthContext';
@@ -6,14 +7,14 @@ const ALWAYS_SHOW_TYPES = ['role_approved', 'role_rejected', 'role_request'];
 
 export function useNotifications() {
   const { user, profile } = useAuth();
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [notifications, setNotifications] = useCachedState<Notification[]>('notifications:list', []);
+  const [loading, setLoading] = useState(() => !hasCached('notifications:list'));
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const fetchNotifications = useCallback(async () => {
     if (!user?.id) return;
-    setLoading(true);
+    setLoading(!hasCached('notifications:list'));
     const data = await NotificationService.getNotifications(user.id);
     setNotifications(data);
     setLoading(false);

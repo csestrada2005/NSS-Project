@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { setCacheOwner } from '@/utils/dataCache';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { canAccess } from '@/utils/roleAccess';
 import { LanguageProvider } from '@/contexts/LanguageContext';
@@ -14,6 +15,8 @@ import NebuLoader, { NEBU_LOADER_FULL } from '../components/brand/NebuLoader';
 
 export function WorkspaceLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Cambiar este número vuelve a montar la pantalla abierta: pide todo de nuevo y, como lo guardado se ve al instante, sin puntitos.
+  const [refreshKey, setRefreshKey] = useState(0);
   const { user, loading, profile, pendingApproval } = useAuth();
   const location = useLocation();
 
@@ -33,8 +36,10 @@ export function WorkspaceLayout() {
   }
 
   if (!user) {
+    setCacheOwner(null);   // sin sesión no queda nada guardado
     return <Navigate to="/login" replace />;
   }
+  setCacheOwner(user.id); // si es otra persona, se borra lo de la anterior
 
   if (!profile?.role) {
     if (pendingApproval) {
@@ -69,10 +74,10 @@ export function WorkspaceLayout() {
         <div className="nebu-crm h-screen flex overflow-hidden bg-background">
           <AppSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
           <div className="flex-1 flex flex-col overflow-hidden">
-            <Topbar onToggleSidebar={() => setSidebarOpen((p) => !p)} />
+            <Topbar onToggleSidebar={() => setSidebarOpen((p) => !p)} onRefresh={() => setRefreshKey((k) => k + 1)} />
             <main className="nebu-crm-main flex-1 overflow-y-auto p-6 md:p-8 pb-20 lg:pb-8">
               <div className="animate-fade-in">
-                <Outlet />
+                <Outlet key={refreshKey} />
               </div>
             </main>
           </div>

@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
@@ -39,7 +40,7 @@ const field = 'rounded-md border border-border bg-background px-3 py-1.5 text-sm
 
 const CreditsPage = () => {
   const { lang } = useLanguage();
-  const [data, setData] = useState<CreditsOverview | null>(null);
+  const [data, setData] = useCachedState<CreditsOverview | null>('credits:data', null);
   const [failed, setFailed] = useState(false);
   const [project, setProject] = useState('');
   const [dev, setDev] = useState('');

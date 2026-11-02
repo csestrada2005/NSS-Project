@@ -97,3 +97,27 @@ describe('ResumenPage', () => {
     expect(svc.getPayments).not.toHaveBeenCalled();
   });
 });
+
+describe('memoria de datos y botón Actualizar', () => {
+  it('al volver al Resumen se ve lo de la vez pasada al instante, sin puntitos, y se actualiza por detrás', async () => {
+    const first = setup();
+    await waitFor(() => expect(within(screen.getByLabelText('Leads')).getByText('3')).toBeTruthy());
+    first.unmount();
+    // la carga siguiente tarda: lo guardado ya está a la vista
+    svc.getPoolLeads.mockReturnValue(new Promise(() => {}));
+    setup();
+    expect(within(screen.getByLabelText('Leads')).getByText('3')).toBeTruthy();
+    expect(within(screen.getByLabelText('Leads')).queryByRole('status')).toBeNull();
+  });
+
+  it('si la actualización falla, se queda lo que ya se veía', async () => {
+    const first = setup();
+    await waitFor(() => expect(within(screen.getByLabelText('Créditos')).getByText('2')).toBeTruthy());
+    first.unmount();
+    svc.getCreditsOverview.mockResolvedValue(null);
+    setup();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(screen.getByLabelText('Créditos')).getByText('2')).toBeTruthy();
+    expect(within(screen.getByLabelText('Créditos')).queryByText('No se pudo cargar esta tarjeta.')).toBeNull();
+  });
+});

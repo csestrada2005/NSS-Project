@@ -1,3 +1,4 @@
+import { useCachedState, hasCached } from '@/utils/dataCache';
 import { useState, useEffect } from 'react';
 import { Folders } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -38,8 +39,8 @@ const statusBadgeClass: Record<Project['status'], string> = {
 
 const ClientProjects = () => {
   const { lang } = useLanguage();
-  const [projects, setProjects] = useState<ProjectWithClient[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [projects, setProjects] = useCachedState<ProjectWithClient[]>('clientprojects:list', []);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('clientprojects:list'));
 
   useEffect(() => {
     getProjectsForClient().then((data) => {

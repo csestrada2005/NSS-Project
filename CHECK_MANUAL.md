@@ -40,6 +40,15 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 4.5 Dev ve solo: Forge, Mis proyectos, Tareas, Oficina, Notificaciones. Vendedor ve «Mi mes», Leads, Pipeline, Proyectos, Pagos, Tareas, Oficina, Notificaciones. Marketing, Diseñadora y Finanzas ven solo lo suyo.
 - [ ] 4.6 Cliente conserva su vista de proyecto y pagos.
 
+## 4b. Memoria de pantallas y botón «Actualizar» (10 min)
+- [ ] 4b.1 Abre Leads (la primera vez tarda, con puntitos). Ve a Resumen y regresa a Leads: aparece AL INSTANTE, sin puntitos.
+- [ ] 4b.2 Repite con Pipeline, Proyectos, Pagos, Tareas, Contactos y Notificaciones: al volver se ven al instante.
+- [ ] 4b.3 Arriba a la derecha hay un botón «Actualizar» (en inglés «Refresh»). Al apretarlo gira un momento y la pantalla se vuelve a pedir SIN recargar toda la página y sin puntitos.
+- [ ] 4b.4 En dos navegadores: toma un lead en uno y en el otro apreta «Actualizar»: el cambio aparece.
+- [ ] 4b.5 Cierra sesión y entra con OTRA cuenta: no se ve nada de lo de la anterior (ni un instante).
+- [ ] 4b.6 F5 (recargar la página) vuelve a empezar de cero: es lo esperado.
+- [ ] 4b.7 Anota cualquier pantalla donde seguiste viendo puntitos al volver.
+
 ## 5. Ventas: Leads, Pipeline (Deals), Contactos, Propuestas (15 min)
 - [ ] 5.1 Leads: lista, crear, editar, filtrar. Botones y campos con el estilo nuevo.
 - [ ] 5.2 Pipeline: mover un deal de etapa; abrir uno.

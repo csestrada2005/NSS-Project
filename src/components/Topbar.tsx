@@ -1,10 +1,13 @@
-import { Menu, ChevronRight, Globe } from "lucide-react";
+import { Menu, ChevronRight, Globe, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface TopbarProps {
   onToggleSidebar: () => void;
+  /** Vuelve a pedir los datos de la pantalla abierta (sin recargar la página). */
+  onRefresh?: () => void;
 }
 
 const PAGE_NAMES: Record<string, Record<"en" | "es", string>> = {
@@ -32,7 +35,8 @@ const PAGE_NAMES: Record<string, Record<"en" | "es", string>> = {
   "/contacts":      { en: "Contacts",      es: "Contactos" },
 };
 
-export const Topbar = ({ onToggleSidebar }: TopbarProps) => {
+export const Topbar = ({ onToggleSidebar, onRefresh }: TopbarProps) => {
+  const [spinning, setSpinning] = useState(false);
   const location = useLocation();
   const { lang, setLang } = useLanguage();
 
@@ -60,6 +64,17 @@ export const Topbar = ({ onToggleSidebar }: TopbarProps) => {
       </div>
 
       <div className="flex items-center gap-1">
+        {onRefresh && (
+          <button
+            onClick={() => { setSpinning(true); onRefresh(); setTimeout(() => setSpinning(false), 700); }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+            aria-label={lang === "es" ? "Actualizar" : "Refresh"}
+            title={lang === "es" ? "Actualizar los datos de esta pantalla" : "Refresh this screen's data"}
+          >
+            <RefreshCw size={14} className={spinning ? "animate-spin" : ""} />
+            <span className="hidden sm:inline">{lang === "es" ? "Actualizar" : "Refresh"}</span>
+          </button>
+        )}
         <ThemeToggle />
         {/* Language toggle */}
         <button

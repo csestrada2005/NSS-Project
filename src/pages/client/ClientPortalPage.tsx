@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -46,7 +47,7 @@ const when = (iso: string, lang: Lang) => new Date(iso).toLocaleString(lang === 
 
 const ClientPortalPage = () => {
   const { lang } = useLanguage();
-  const [projects, setProjects] = useState<CrmGroup[] | null>(null);
+  const [projects, setProjects] = useCachedState<CrmGroup[] | null>('portal:projects', null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {

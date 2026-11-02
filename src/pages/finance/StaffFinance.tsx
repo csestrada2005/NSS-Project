@@ -1,3 +1,4 @@
+import { peekCache, putCache, hasCached } from '@/utils/dataCache';
 import { tr } from '@/utils/tr';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
@@ -65,14 +66,14 @@ const PAGE_SIZE = 20;
 
 const StaffFinance = () => {
   const { lang } = useLanguage();
-  const [payments, setPayments] = useState<PaymentWithProject[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [payments, setPayments] = useState<PaymentWithProject[]>(() => peekCache('finance:rows', []));
+  const [totalCount, setTotalCount] = useState(() => peekCache('finance:count', 0));
   const [projects, setProjects] = useState<{ id: string; title: string }[]>([]);
-  const [kpis, setKpis] = useState({ totalCollected: 0, pending: 0, overdue: 0, monthlyRevenue: 0 });
+  const [kpis, setKpis] = useState(() => peekCache('finance:kpis', { totalCollected: 0, pending: 0, overdue: 0, monthlyRevenue: 0 }));
   const [selectedPayment, setSelectedPayment] = useState<PaymentWithProject | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
-  const [kpisLoading, setKpisLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('finance:rows'));
+  const [kpisLoading, setKpisLoading] = useState(() => !hasCached('finance:kpis'));
   const [showAddForm, setShowAddForm] = useState(false);
 
   const { currentPage, totalPages, goToPage } = usePagination(totalCount, PAGE_SIZE);
@@ -85,8 +86,10 @@ const StaffFinance = () => {
   };
 
   const loadPayments = async (page: number, search: string) => {
-    setIsLoading(true);
+    const home = page === 1 && search === '';
+    setIsLoading(!(home && hasCached('finance:rows')));
     const { data, count } = await getPayments(page, PAGE_SIZE, search);
+    if (home) { putCache('finance:rows', data); putCache('finance:count', count); }
     setPayments(data);
     setTotalCount(count);
     setIsLoading(false);
@@ -98,6 +101,7 @@ const StaffFinance = () => {
       getStaffFinanceKPIs(),
     ]).then(([projectData, kpiData]) => {
       setProjects(projectData);
+      putCache('finance:kpis', kpiData);
       setKpis(kpiData);
       setKpisLoading(false);
     });

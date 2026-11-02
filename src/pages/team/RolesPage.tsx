@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -43,7 +44,7 @@ const t = {
 const RolesPage = () => {
   const { lang } = useLanguage();
   const { user } = useAuth();
-  const [users, setUsers] = useState<TeamProfile[] | null>(null);
+  const [users, setUsers] = useCachedState<TeamProfile[] | null>('roles:users', null);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {

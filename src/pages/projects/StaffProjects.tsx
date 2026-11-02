@@ -1,3 +1,4 @@
+import { peekCache, putCache, hasCached } from '@/utils/dataCache';
 import { tr } from '@/utils/tr';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
@@ -58,18 +59,20 @@ const PAGE_SIZE = 20;
 const StaffProjects = () => {
   const { lang } = useLanguage();
   const navigate = useNavigate();
-  const [projects, setProjects] = useState<ProjectWithClient[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [projects, setProjects] = useState<ProjectWithClient[]>(() => peekCache('projects:rows', []));
+  const [totalCount, setTotalCount] = useState(() => peekCache('projects:count', 0));
   const [contacts, setContacts] = useState<{ id: string; name: string }[]>([]);
   const [selectedProject, setSelectedProject] = useState<ProjectWithClient | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('projects:rows'));
 
   const { currentPage, totalPages, goToPage } = usePagination(totalCount, PAGE_SIZE);
 
   const loadProjects = async (page: number, search: string) => {
-    setIsLoading(true);
+    const home = page === 1 && search === '';   // sólo la primera página sin búsqueda se guarda: es la que se ve al volver
+    setIsLoading(!(home && hasCached('projects:rows')));
     const { data, count } = await getProjects(page, PAGE_SIZE, search);
+    if (home) { putCache('projects:rows', data); putCache('projects:count', count); }
     setProjects(data);
     setTotalCount(count);
     setIsLoading(false);

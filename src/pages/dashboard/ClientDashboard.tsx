@@ -1,3 +1,4 @@
+import { useCachedState, hasCached } from '@/utils/dataCache';
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { FolderOpen, CreditCard } from "lucide-react";
@@ -46,14 +47,14 @@ const formatCurrency = (amount: number, locale: string) =>
 const ClientDashboard = () => {
   const { lang } = useLanguage();
   const navigate = useNavigate();
-  const [isLoading, setIsLoading] = useState(true);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [payments, setPayments] = useState<Payment[]>([]);
+  const [isLoading, setIsLoading] = useState(() => !hasCached('clientdash:projects'));
+  const [projects, setProjects] = useCachedState<Project[]>('clientdash:projects', []);
+  const [payments, setPayments] = useCachedState<Payment[]>('clientdash:payments', []);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      setIsLoading(true);
+      setIsLoading(!hasCached('clientdash:projects'));
       try {
         const projectsData = await getClientProjects();
         if (cancelled) return;

@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -47,7 +48,7 @@ const GroupsPage = () => {
   const isAdmin = profile?.role === 'admin';
   const navigate = useNavigate();
   const location = useLocation();
-  const [groups, setGroups] = useState<CrmGroup[] | null>(null);
+  const [groups, setGroups] = useCachedState<CrmGroup[] | null>('groups:groups', null);
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(new URLSearchParams(location.search).get('open'));
   const { counts, refresh } = useGroupUnread();

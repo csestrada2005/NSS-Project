@@ -1,3 +1,4 @@
+import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
@@ -69,8 +70,8 @@ const field = 'rounded-md border border-border bg-background px-3 py-1.5 text-sm
 
 export const ProyectosTab = () => {
   const { lang } = useLanguage();
-  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
-  const [settings, setSettings] = useState<FinanceSettings | null>(null);
+  const [projects, setProjects] = useCachedState<ProjectRow[] | null>('finanzas:projects', null);
+  const [settings, setSettings] = useCachedState<FinanceSettings | null>('finanzas:settings', null);
   const [costs, setCosts] = useState<ProjectCostRow[]>([]);
   const [unlinked, setUnlinked] = useState<UnlinkedPayment[]>([]);
   const [charges, setCharges] = useState<ChargeRow[]>([]);
