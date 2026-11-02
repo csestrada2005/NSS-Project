@@ -126,12 +126,12 @@ begin
 end;
 $$;
 
--- 3. El SERVIDOR descuenta el costo de una acción del saldo del proyecto (sólo service_role).
+-- 3. El SERVIDOR descuenta el costo de una acción del saldo del proyecto (sólo service_role). `charged` = lo que de verdad se cobró.
 create or replace function public.deduct_project_credits(
   p_user_id uuid, p_project_id uuid, p_amount integer,
   p_intent_type text default null, p_tokens_input integer default 0, p_tokens_output integer default 0, p_cost_usd numeric default null
 )
-returns table (success boolean, new_balance integer, partial boolean)
+returns table (success boolean, new_balance integer, partial boolean, charged integer)
 language plpgsql
 security definer
 set search_path = public
@@ -142,24 +142,24 @@ begin
     raise exception 'deduct_project_credits: p_amount must be a non-negative integer, got %', p_amount;
   end if;
   if p_user_id is null or p_project_id is null then
-    return query select false, 0, false; return;
+    return query select false, 0, false, 0; return;
   end if;
   select c.balance into v_bal from public.crm_project_credits c where c.project_id = p_project_id and c.developer_id = p_user_id for update;
   if not found then
-    return query select false, 0, false; return;
+    return query select false, 0, false, 0; return;
   end if;
   if p_amount = 0 then
-    return query select true, v_bal, false; return;
+    return query select true, v_bal, false, 0; return;
   end if;
   v_take := least(v_bal, p_amount);
   if v_take <= 0 then
-    return query select false, v_bal, false; return;
+    return query select false, v_bal, false, 0; return;
   end if;
   update public.crm_project_credits c set balance = c.balance - v_take, updated_at = now()
    where c.project_id = p_project_id and c.developer_id = p_user_id;
   insert into public.forge_credit_transactions (user_id, project_id, type, description, amount_credits, tokens_input, tokens_output, cost_usd)
   values (p_user_id, p_project_id, 'deduction', p_intent_type, -v_take, p_tokens_input, p_tokens_output, p_cost_usd);
-  return query select true, v_bal - v_take, v_take < p_amount;
+  return query select true, v_bal - v_take, v_take < p_amount, v_take;
 end;
 $$;
 

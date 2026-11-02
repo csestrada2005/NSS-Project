@@ -77,7 +77,7 @@ test('C3 descuento: cobra completo si alcanza; el registro lleva el proyecto, el
   const w = await world();
   await w.grant(w.U.admin, w.A, w.U.dev1, 1000);
   const r = await w.deduct(w.U.dev1, w.A, 300, 0.25);
-  assert.deepEqual([r.success, r.new_balance, r.partial], [true, 700, false]);
+  assert.deepEqual([r.success, r.new_balance, r.partial, r.charged], [true, 700, false, 300]);
   const tx = (await w.db.query('select user_id, project_id, type, description, amount_credits, tokens_input, tokens_output, cost_usd from forge_credit_transactions')).rows;
   assert.equal(tx.length, 1);
   assert.deepEqual([tx[0].user_id, tx[0].project_id, tx[0].type, tx[0].description, tx[0].amount_credits, Number(tx[0].cost_usd)], [w.U.dev1.id, w.A, 'deduction', 'edit', -300, 0.25]);
@@ -88,11 +88,11 @@ test('C4 si no alcanza pero queda algo, drena a cero y registra el costo real CO
   const w = await world();
   await w.grant(w.U.admin, w.A, w.U.dev1, 200);
   const r = await w.deduct(w.U.dev1, w.A, 500, 0.9);
-  assert.deepEqual([r.success, r.new_balance, r.partial], [true, 0, true]);
+  assert.deepEqual([r.success, r.new_balance, r.partial, r.charged], [true, 0, true, 200]);
   const tx = (await w.db.query('select amount_credits, cost_usd from forge_credit_transactions')).rows;
   assert.deepEqual([tx.length, tx[0].amount_credits, Number(tx[0].cost_usd)], [1, -200, 0.9]);
   const none = await w.deduct(w.U.dev1, w.A, 50);
-  assert.deepEqual([none.success, none.new_balance, none.partial], [false, 0, false]);
+  assert.deepEqual([none.success, none.new_balance, none.partial, none.charged], [false, 0, false, 0]);
   assert.equal((await w.db.query('select count(*)::int n from forge_credit_transactions')).rows[0].n, 1);
 });
 

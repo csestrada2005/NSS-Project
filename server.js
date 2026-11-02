@@ -10,6 +10,7 @@ import { createClient } from '@supabase/supabase-js';
 import { compileFiles } from './server/compiler.js';
 import { searchUnsplash, triggerUnsplashDownloads, usedDownloadLocations, siteFileContents, usedPhotoBases } from './server/unsplash.js';
 import { computeCreditsFromTokens } from './server/credits.js';
+import { cleanProjectId, isProjectBilled, projectPreflight, projectChargeResult } from './server/projectCredits.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from './server/projectRoles.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
 import { bootstrapProject, bootstrapProjectWithRetry } from './server/bootstrapProject.js';
@@ -980,6 +981,10 @@ app.post('/api/chat-forge', async (req, res) => {
 // the client for how it is shown to the user).
 const CREDIT_PREFLIGHT_FLOOR = 10;
 
+// Créditos por proyecto (CRM): un desarrollador (rol `dev`) gasta SÓLO lo que el admin le otorgó para el proyecto en el que trabaja.
+// PROJECT_CREDITS_ENFORCE=off en Render lo apaga sin tocar código (todo vuelve a cobrarse de la cartera como antes).
+const PROJECT_CREDITS_ENFORCE = process.env.PROJECT_CREDITS_ENFORCE !== 'off';
+
 // Has this user ever purchased credits? Used only on the 402 path to pick the
 // honest copy: a user who never bought (free prompt spent, balance below floor)
 // sees the "free build used" message; anyone who has purchased sees the neutral
@@ -1021,7 +1026,8 @@ async function getCreditContext(userId) {
     const freePromptAvailable = !wallet || wallet.free_prompt_used === false;
     const balance = wallet?.balance_credits ?? 0;
 
-    return { isAdmin, unlimited, freePromptAvailable, balance, walletExists: !!wallet };
+    const isDev = profile?.role === 'dev';
+    return { isAdmin, isDev, unlimited, freePromptAvailable, balance, walletExists: !!wallet };
   } catch (err) {
     console.error('[credits] getCreditContext error:', err);
     return null;
@@ -1046,6 +1052,24 @@ app.post('/api/credits/check', async (req, res) => {
   }
   if (ctx.isAdmin || ctx.unlimited) {
     return res.json({ allowed: true, isAdmin: true, unlimited: true, balance: null });
+  }
+  // Créditos por proyecto: el desarrollador se revisa contra el saldo de ESTE proyecto, nunca contra su cartera.
+  if (isProjectBilled(ctx, PROJECT_CREDITS_ENFORCE)) {
+    const projectId = cleanProjectId(req.body?.projectId);
+    let grant = null;
+    if (projectId) {
+      const { data, error } = await supabaseAdmin.from('crm_project_credits').select('balance').eq('project_id', projectId).eq('developer_id', userId).maybeSingle();
+      if (error) {
+        console.error('[credits] project credit read error:', error);
+        return res.json({ allowed: true, isFreePrompt: false, balance: null }); // falla abierta, igual que el resto
+      }
+      grant = data;
+    }
+    const decision = projectPreflight(ctx, projectId, grant, { enforce: PROJECT_CREDITS_ENFORCE, floor: CREDIT_PREFLIGHT_FLOOR });
+    if (!decision.allowed) {
+      return res.status(402).json({ allowed: false, error: 'INSUFFICIENT_CREDITS', reason: decision.reason, balance: decision.balance, message: decision.message, projectScoped: true });
+    }
+    return res.json({ allowed: true, isFreePrompt: false, balance: decision.balance, projectScoped: true });
   }
   if (ctx.freePromptAvailable) {
     return res.json({ allowed: true, isFreePrompt: true, balance: ctx.balance });
@@ -1139,6 +1163,29 @@ async function chargeAccumulatedIntent(rec) {
     // Empty intent (no served work) → nothing to charge, free prompt untouched.
     if (!servedWork) {
       return { balance: ctx.balance, deducted: 0 };
+    }
+
+    // Créditos por proyecto: el desarrollador se cobra del saldo de ESTE proyecto, nunca de su cartera ni del crédito gratis.
+    if (isProjectBilled(ctx, PROJECT_CREDITS_ENFORCE)) {
+      const pid = cleanProjectId(projectId);
+      if (!pid) {
+        console.warn(`[credits] dev ${userId}: trabajo servido sin proyecto válido (${intentType}); no se cobra`);
+        return { balance: null, deducted: 0 };
+      }
+      const { data, error } = await supabaseAdmin.rpc('deduct_project_credits', {
+        p_user_id: userId,
+        p_project_id: pid,
+        p_amount: Math.max(1, rawCredits),
+        p_intent_type: intentType,
+        p_tokens_input: tokensInput,
+        p_tokens_output: tokensOutput,
+        p_cost_usd: totalCostUsd,
+      });
+      if (error) {
+        console.error('[credits] deduct_project_credits rpc error:', error);
+        return { balance: null, deducted: 0 };
+      }
+      return projectChargeResult(Array.isArray(data) ? data[0] : data, null);
     }
 
     // Free prompt still available → burn it instead of charging. Update the flag
