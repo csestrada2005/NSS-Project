@@ -99,12 +99,12 @@ Pendiente: mostrarlo en el panel «videojuego» (se calcula desde `deals.monthly
 | Idea | Estado |
 |---|---|
 | Pagos | ✅ `ClientFinance` |
-| Updates visuales del proyecto | 🟡 `ClientProjectPage` / `ClientProjects` |
+| Updates visuales del proyecto | ✅ `/portal` lee los updates del dev (bloque 5) |
 | Análisis | ⬜ |
 | Mensualidad | ⬜ |
-| Subir archivos (PDF, imágenes, links…) | ⬜ |
-| Pedir un cambio (documento o mensaje) | ⬜ |
-| Ver el desarrollo del proyecto | 🟡 |
+| Subir archivos (PDF, imágenes, links…) | ✅ `/portal` (bloque 6a): bucket privado, 10 MB; el equipo los ve en `/my-projects` |
+| Pedir un cambio (documento o mensaje) | ✅ mensaje (6a); avisa a admin, vendedor y dev. Documento: con los archivos |
+| Ver el desarrollo del proyecto | ✅ foto fija que publica el dev con «Publicar para el cliente»; el cliente navega pero no edita |
 
 ## 8. 💤 «Will be soon» — existen, NO están en la lista
 Se quedan etiquetadas «(will be soon)» y no se desarrollan hasta nuevo aviso. **Hecho:** en el menú `Métricas` y `AI Studio` salen atenuadas con la etiqueta «Pronto» (siguen abriendo). `/proposals` es del flujo del cliente.
@@ -130,7 +130,7 @@ Criterio: lo que más conecta primero, porque todo lo demás cuelga de ahí.
 4. **3 Grupos y chat** (cierre de venta avisa a finanzas/admin/dev; vendedor↔dev).
 5. **4 Encuesta + personalidad + emparejamiento.**
 6. **5 Desarrolladores** (instrucciones, vínculo con vendedor, updates al cliente).
-7. **6 Cliente** (updates, archivos, pedir cambio) y cobro Stripe.
+7. **6 Cliente** (updates, archivos, pedir cambio): ✅ 6a. El cobro con Stripe (6b) pasa al FINAL del CRM.
 8. **7 Marketing/Diseño, Finanzas, oficina virtual, transcripts, calificación, agente analista.**
 
 ## Decisiones abiertas

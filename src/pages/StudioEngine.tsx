@@ -64,6 +64,7 @@ import { readUntaggedPhotos } from '../services/PhotoReader';
 import { logoShown, type ClientUpload } from '../utils/clientPhotos.js';
 import type { PendingGeneration } from '../services/PlatformService';
 import { ShareProjectModal } from '../components/forge/ShareProjectModal';
+import { PublishForClientModal } from '../components/crm/PublishForClientModal';
 import { CodePanel } from '../components/studio/CodePanel';
 import { PreviewNavbar } from '../components/studio/PreviewNavbar';
 import NebuLoader from '../components/brand/NebuLoader';
@@ -413,6 +414,7 @@ export function StudioEngine() {
 
   const [isPublic, setIsPublic] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showPublishClient, setShowPublishClient] = useState(false);
   const [currentProjectName, setCurrentProjectName] = useState<string>('');
   const [isProjectReady, setIsProjectReady] = useState(false);
   // Avance de la barra de carga (StudioLoadOverlay). Ref y no state: persiste
@@ -2643,6 +2645,15 @@ export function StudioEngine() {
                     <UserPlus size={16} />
                     {t('studio.menu.invite')}
                   </button>
+                  {projectId && !isReadOnly && (
+                    <button
+                      onClick={() => { setIsMenuPanelOpen(false); setShowPublishClient(true); }}
+                      className="w-full flex items-center gap-3 px-5 py-3 text-sm text-foreground hover:bg-primary/10 hover:text-primary transition-colors"
+                    >
+                      <Eye size={16} />
+                      {t('studio.menu.publishClient')}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -3007,6 +3018,14 @@ export function StudioEngine() {
           </CommandModal>
         )}
         </AnimatePresence>
+        {showPublishClient && projectId && (
+          <PublishForClientModal
+            projectId={projectId}
+            html={compiledHtml}
+            canPublish={hasValidPreview && compiledHtml !== '' && !isPreviewError(compiledHtml)}
+            onClose={() => setShowPublishClient(false)}
+          />
+        )}
         <AnimatePresence>
           {showShareModal && projectId && (
             <ShareProjectModal

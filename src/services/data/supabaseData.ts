@@ -993,6 +993,75 @@ export const addProjectUpdate = async (groupId: string, authorId: string, body: 
   return !error;
 };
 
+// ── Panel del cliente (CRM bloque 6a) ───────────────────────────────────────────────────────────────────────────
+// RLS: el cliente lee sólo lo de los deals donde él es client_profile_id; nunca el chat ni los miembros.
+export interface ChangeRequest { id: string; group_id: string; author_id: string; body: string; created_at: string }
+export interface ClientFile { id: string; group_id: string; uploader_id: string; kind: 'file' | 'link'; name: string; path: string | null; url: string | null; created_at: string }
+
+export const CLIENT_FILE_MAX_BYTES = 10 * 1024 * 1024;
+export const CLIENT_FILE_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'];
+
+/** Publica (o republica) la foto del proyecto para el cliente. Una sola fila por grupo. */
+export const publishClientPreview = async (groupId: string, forgeProjectId: string, userId: string, html: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_client_previews')
+    .upsert({ group_id: groupId, forge_project_id: forgeProjectId, html, published_by: userId, published_at: new Date().toISOString() }, { onConflict: 'group_id' });
+  if (error) console.error('Error publishing preview:', error);
+  return !error;
+};
+
+/** ¿Este proyecto de Wyrd ya está ligado a un grupo? (null = no, o no se pudo leer) */
+export const getPreviewGroupForProject = async (forgeProjectId: string): Promise<{ group_id: string; published_at: string } | null> => {
+  const { data, error } = await supabase.from('crm_client_previews').select('group_id, published_at').eq('forge_project_id', forgeProjectId).maybeSingle();
+  if (error) console.error('Error reading preview link:', error);
+  return data ?? null;
+};
+
+export const getClientPreview = async (groupId: string): Promise<{ html: string; published_at: string } | null> => {
+  const { data, error } = await supabase.from('crm_client_previews').select('html, published_at').eq('group_id', groupId).maybeSingle();
+  if (error) console.error('Error reading client preview:', error);
+  return data ?? null;
+};
+
+export const getChangeRequests = async (groupId: string): Promise<ChangeRequest[] | null> => {
+  const { data, error } = await supabase.from('crm_change_requests').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(50);
+  if (error) { console.error('Error fetching change requests:', error); return null; }
+  return (data ?? []) as ChangeRequest[];
+};
+
+export const addChangeRequest = async (groupId: string, authorId: string, body: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_change_requests').insert({ group_id: groupId, author_id: authorId, body });
+  if (error) console.error('Error adding change request:', error);
+  return !error;
+};
+
+export const getClientFiles = async (groupId: string): Promise<ClientFile[] | null> => {
+  const { data, error } = await supabase.from('crm_client_files').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(100);
+  if (error) { console.error('Error fetching client files:', error); return null; }
+  return (data ?? []) as ClientFile[];
+};
+
+export const addClientLink = async (groupId: string, uploaderId: string, name: string, url: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_client_files').insert({ group_id: groupId, uploader_id: uploaderId, kind: 'link', name, url });
+  if (error) console.error('Error adding link:', error);
+  return !error;
+};
+
+export const uploadClientFile = async (groupId: string, uploaderId: string, file: File): Promise<boolean> => {
+  const safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-120);
+  const path = `${groupId}/${Date.now()}-${safe}`;
+  const up = await supabase.storage.from('client-files').upload(path, file, { contentType: file.type });
+  if (up.error) { console.error('Error uploading file:', up.error); return false; }
+  const { error } = await supabase.from('crm_client_files').insert({ group_id: groupId, uploader_id: uploaderId, kind: 'file', name: file.name.slice(0, 200), path });
+  if (error) { console.error('Error saving file record:', error); await supabase.storage.from('client-files').remove([path]); }
+  return !error;
+};
+
+export const getClientFileUrl = async (path: string): Promise<string | null> => {
+  const { data, error } = await supabase.storage.from('client-files').createSignedUrl(path, 300);
+  if (error) console.error('Error signing file url:', error);
+  return data?.signedUrl ?? null;
+};
+
 export const markGroupRead = async (groupId: string): Promise<void> => {
   const { error } = await supabase.rpc('crm_mark_read', { gid: groupId });
   if (error) console.error('Error marking group read:', error);

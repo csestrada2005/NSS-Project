@@ -190,6 +190,7 @@ export const es: Record<ForgeKey, string> = {
   'pending.open': 'Abrir el chat',
   'studio.menu.export': 'Exportar ZIP',
   'studio.menu.invite': 'Invitar colaboradores',
+  'studio.menu.publishClient': 'Publicar para el cliente',
   'studio.viewOnly': 'Sólo lectura',
   'studio.live': 'En vivo',
   'studio.compiling': 'Compilando…',

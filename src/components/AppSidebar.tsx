@@ -35,6 +35,7 @@ export type Page =
   | "tasks"
   | "groups"
   | "my-projects"
+  | "portal"
   | "team"
   | "roles"
   | "proyectos"
@@ -83,6 +84,11 @@ const navItems: NavItem[] = [
     id: "my-projects",
     label: { es: "Mis proyectos", en: "My projects" },
     icon: Code2,
+  },
+  {
+    id: "portal",
+    label: { es: "Mi proyecto", en: "My project" },
+    icon: FolderOpen,
   },
   {
     id: "tasks",
@@ -159,6 +165,7 @@ const routeMapping: Record<Page, string> = {
   tasks: "/tasks",
   groups: "/groups",
   "my-projects": "/my-projects",
+  portal: "/portal",
   team: "/team",
   roles: "/roles",
   proyectos: "/projects",
@@ -257,6 +264,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "proposals" && !isCliente) return null;
             if ((item.id === "team" || item.id === "roles") && !isAdmin) return null;
             if (item.id === "my-projects" && profile?.role !== "dev") return null;
+            if (item.id === "portal" && !isCliente) return null;
 
             const path = routeMapping[item.id];
             if (!canAccess(profile?.role, path)) return null;

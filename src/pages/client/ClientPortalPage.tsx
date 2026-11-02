@@ -1,0 +1,173 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  getMyGroups, getProjectUpdates, getClientPreview, getChangeRequests, addChangeRequest, addClientLink, uploadClientFile,
+  CLIENT_FILE_MAX_BYTES, CLIENT_FILE_TYPES,
+  type CrmGroup, type ProjectUpdate, type ChangeRequest,
+} from '@/services/data/supabaseData';
+import { ClientFilesList } from '@/components/crm/ClientFilesList';
+import NebuLoader from '@/components/brand/NebuLoader';
+
+type Lang = 'en' | 'es';
+
+const t = {
+  title: { en: 'My project', es: 'Mi proyecto' },
+  empty: { en: 'You have no projects yet. When your project starts, it will appear here.', es: 'Aún no tienes proyectos. Cuando tu proyecto arranque, aparecerá aquí.' },
+  loadFail: { en: 'Could not load your projects.', es: 'No se pudieron cargar tus proyectos.' },
+  progress: { en: 'Progress', es: 'Avances' },
+  noUpdates: { en: 'No updates yet.', es: 'Aún no hay avances.' },
+  version: { en: 'Latest version', es: 'Última versión' },
+  noVersion: { en: 'There is no version to review yet. You will see it here when the team publishes it.', es: 'Aún no hay versión para revisar. La verás aquí cuando el equipo la publique.' },
+  published: { en: 'Published', es: 'Publicada' },
+  viewOnly: { en: 'View only: you can click around, but nothing here can be edited.', es: 'Solo para ver: puedes navegar, pero nada aquí se puede editar.' },
+  change: { en: 'Ask for a change', es: 'Pedir un cambio' },
+  changePh: { en: 'Describe what you would like to change…', es: 'Describe qué te gustaría cambiar…' },
+  send: { en: 'Send request', es: 'Enviar petición' },
+  sent: { en: 'Request sent. The team was notified.', es: 'Petición enviada. Se avisó al equipo.' },
+  noChanges: { en: 'No requests yet.', es: 'Aún no has pedido cambios.' },
+  files: { en: 'Files', es: 'Archivos' },
+  noFiles: { en: 'No files yet.', es: 'Aún no hay archivos.' },
+  upload: { en: 'Upload file', es: 'Subir archivo' },
+  uploadHint: { en: 'PDF, images or text, up to 10 MB.', es: 'PDF, imágenes o texto, hasta 10 MB.' },
+  linkName: { en: 'Link name', es: 'Nombre del enlace' },
+  linkUrl: { en: 'https://…', es: 'https://…' },
+  addLink: { en: 'Add link', es: 'Agregar enlace' },
+  badFile: { en: 'That file type or size is not allowed.', es: 'Ese tipo o tamaño de archivo no está permitido.' },
+  badLink: { en: 'The link must start with http:// or https://', es: 'El enlace debe empezar con http:// o https://' },
+  error: { en: 'Something went wrong. Your text is still here.', es: 'Algo salió mal. Tu texto sigue aquí.' },
+};
+
+const when = (iso: string, lang: Lang) => new Date(iso).toLocaleString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+const ClientPortalPage = () => {
+  const { lang } = useLanguage();
+  const [projects, setProjects] = useState<CrmGroup[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    getMyGroups().then((rows) => (rows === null ? setFailed(true) : setProjects(rows.filter((g) => g.kind === 'project'))));
+  }, []);
+
+  if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
+  if (!projects) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+
+  return (
+    <div className="space-y-8 max-w-4xl">
+      <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+      {projects.length === 0 && <p className="text-sm text-muted-foreground py-8 text-center">{t.empty[lang]}</p>}
+      {projects.map((g) => <Project key={g.id} group={g} lang={lang} />)}
+    </div>
+  );
+};
+
+const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
+  const { user } = useAuth();
+  const [updates, setUpdates] = useState<ProjectUpdate[]>([]);
+  const [preview, setPreview] = useState<{ html: string; published_at: string } | null | undefined>(undefined);
+  const [requests, setRequests] = useState<ChangeRequest[]>([]);
+  const [request, setRequest] = useState('');
+  const [sending, setSending] = useState(false);
+  const [linkName, setLinkName] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [filesKey, setFilesKey] = useState(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const loadRequests = useCallback(() => { getChangeRequests(group.id).then((r) => r && setRequests(r)); }, [group.id]);
+  useEffect(() => {
+    getProjectUpdates(group.id).then((u) => u && setUpdates(u));
+    getClientPreview(group.id).then(setPreview);
+    loadRequests();
+  }, [group.id, loadRequests]);
+
+  const sendRequest = async () => {
+    const body = request.trim();
+    if (!body || !user || sending) return;
+    setSending(true);
+    const ok = await addChangeRequest(group.id, user.id, body);
+    setSending(false);
+    if (!ok) return void toast.error(t.error[lang]);
+    toast.success(t.sent[lang]);
+    setRequest('');
+    loadRequests();
+  };
+
+  const pickFile = async (file: File | undefined) => {
+    if (fileInput.current) fileInput.current.value = '';
+    if (!file || !user) return;
+    if (!CLIENT_FILE_TYPES.includes(file.type) || file.size > CLIENT_FILE_MAX_BYTES) return void toast.error(t.badFile[lang]);
+    if (!(await uploadClientFile(group.id, user.id, file))) return void toast.error(t.error[lang]);
+    setFilesKey((k) => k + 1);
+  };
+
+  const addLink = async () => {
+    const name = linkName.trim();
+    const url = linkUrl.trim();
+    if (!name || !user) return;
+    if (!/^https?:\/\//i.test(url)) return void toast.error(t.badLink[lang]);
+    if (!(await addClientLink(group.id, user.id, name, url))) return void toast.error(t.error[lang]);
+    setLinkName(''); setLinkUrl('');
+    setFilesKey((k) => k + 1);
+  };
+
+  return (
+    <section className="rounded-lg border border-border bg-card p-4 space-y-6">
+      <h2 className="text-lg font-semibold text-foreground">{group.name}</h2>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold text-foreground">{t.progress[lang]}</h3>
+        {updates.length === 0 && <p className="text-xs text-muted-foreground">{t.noUpdates[lang]}</p>}
+        {updates.map((u) => (
+          <div key={u.id} className="border-t border-border pt-2">
+            <p className="text-sm text-foreground whitespace-pre-wrap">{u.body}</p>
+            <p className="text-xs text-muted-foreground">{when(u.created_at, lang)}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold text-foreground">{t.version[lang]}</h3>
+        {preview === undefined ? null : preview === null ? (
+          <p className="text-xs text-muted-foreground">{t.noVersion[lang]}</p>
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)} · {t.viewOnly[lang]}</p>
+            {/* Sin allow-same-origin: la página publicada no puede tocar la sesión ni los datos del cliente. */}
+            <iframe title={group.name} srcDoc={preview.html} sandbox="allow-scripts allow-modals" className="w-full h-[70vh] rounded-md border border-border bg-white" />
+          </>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold text-foreground">{t.change[lang]}</h3>
+        <textarea aria-label={t.changePh[lang]} value={request} onChange={(e) => setRequest(e.target.value)} maxLength={4000} rows={3} placeholder={t.changePh[lang]} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
+        <Button size="sm" onClick={sendRequest} disabled={sending || !request.trim()}>{t.send[lang]}</Button>
+        {requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noChanges[lang]}</p>}
+        {requests.map((r) => (
+          <div key={r.id} className="border-t border-border pt-2">
+            <p className="text-sm text-foreground whitespace-pre-wrap">{r.body}</p>
+            <p className="text-xs text-muted-foreground">{when(r.created_at, lang)}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold text-foreground">{t.files[lang]}</h3>
+        <ClientFilesList groupId={group.id} reloadKey={filesKey} empty={t.noFiles[lang]} />
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <input ref={fileInput} type="file" accept={CLIENT_FILE_TYPES.join(',')} aria-label={t.upload[lang]} className="text-xs" onChange={(e) => pickFile(e.target.files?.[0])} />
+          <span className="text-xs text-muted-foreground">{t.uploadHint[lang]}</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input value={linkName} onChange={(e) => setLinkName(e.target.value)} placeholder={t.linkName[lang]} aria-label={t.linkName[lang]} className="rounded-md border border-border bg-background px-2 py-1 text-sm" />
+          <input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder={t.linkUrl[lang]} aria-label={t.linkUrl[lang]} className="flex-1 min-w-[12rem] rounded-md border border-border bg-background px-2 py-1 text-sm" />
+          <Button size="sm" variant="outline" onClick={addLink} disabled={!linkName.trim() || !linkUrl.trim()}>{t.addLink[lang]}</Button>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export default ClientPortalPage;

@@ -1,0 +1,82 @@
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { SupabaseService } from '@/services/SupabaseService';
+import { getMyGroups, getPreviewGroupForProject, publishClientPreview, type CrmGroup } from '@/services/data/supabaseData';
+import { useForgeLang } from '@/i18n/forge/useForgeLang';
+
+const t = {
+  title: { en: 'Publish for the client', es: 'Publicar para el cliente' },
+  intro: { en: 'The client will see a snapshot of the project as it is right now (read-only, they can browse but not edit). They will not see later changes until you publish again.', es: 'El cliente verá una foto del proyecto tal como está ahora (solo para ver: puede navegar, no editar). No verá los cambios posteriores hasta que publiques otra vez.' },
+  linked: { en: 'This project is linked to:', es: 'Este proyecto está ligado a:' },
+  pick: { en: 'Which client project is this for?', es: '¿Para cuál proyecto de cliente es?' },
+  choose: { en: 'Choose a project…', es: 'Elige un proyecto…' },
+  none: { en: 'You are not in any client project yet. The admin adds you when a deal is won.', es: 'Aún no estás en ningún proyecto de cliente. El admin te agrega cuando se gana un deal.' },
+  noPreview: { en: 'There is no valid preview to publish yet. Wait until the project compiles without errors.', es: 'Aún no hay una vista válida para publicar. Espera a que el proyecto compile sin errores.' },
+  publish: { en: 'Publish', es: 'Publicar' },
+  cancel: { en: 'Cancel', es: 'Cancelar' },
+  ok: { en: 'Published. The client can see it now.', es: 'Publicado. El cliente ya lo puede ver.' },
+  fail: { en: 'Could not publish. The client keeps seeing the previous version.', es: 'No se pudo publicar. El cliente sigue viendo la versión anterior.' },
+};
+
+// «Publicar para el cliente»: guarda una foto del HTML ya compilado del studio. La primera vez el desarrollador elige a qué proyecto
+// de cliente pertenece (queda ligado); después sólo confirma.
+export function PublishForClientModal({ projectId, html, canPublish, onClose }: { projectId: string; html: string; canPublish: boolean; onClose: () => void }) {
+  const { lang } = useForgeLang();
+  const [groups, setGroups] = useState<CrmGroup[] | null>(null);
+  const [linkedId, setLinkedId] = useState<string | null>(null);
+  const [pick, setPick] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([getMyGroups(), getPreviewGroupForProject(projectId)]).then(([rows, link]) => {
+      if (!alive) return;
+      setGroups((rows ?? []).filter((g) => g.kind === 'project'));
+      setLinkedId(link?.group_id ?? null);
+    });
+    return () => { alive = false; };
+  }, [projectId]);
+
+  const targetId = linkedId ?? pick;
+  const linkedName = groups?.find((g) => g.id === linkedId)?.name;
+
+  const publish = async () => {
+    if (!targetId || busy) return;
+    setBusy(true);
+    try {
+      const { data } = await SupabaseService.getInstance().client.auth.getUser();
+      const ok = data.user ? await publishClientPreview(targetId, projectId, data.user.id, html) : false;
+      if (!ok) return void toast.error(t.fail[lang]);
+      toast.success(t.ok[lang]);
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-lg border border-border bg-card p-5 space-y-4" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t.title[lang]}>
+        <h2 className="text-lg font-semibold text-foreground">{t.title[lang]}</h2>
+        <p className="text-sm text-muted-foreground">{t.intro[lang]}</p>
+        {!canPublish ? <p className="text-sm text-amber-500">{t.noPreview[lang]}</p> : groups === null ? null : linkedId ? (
+          <p className="text-sm text-foreground">{t.linked[lang]} <b>{linkedName ?? '—'}</b></p>
+        ) : groups.length === 0 ? (
+          <p className="text-sm text-amber-500">{t.none[lang]}</p>
+        ) : (
+          <label className="block text-sm text-foreground space-y-1">
+            <span>{t.pick[lang]}</span>
+            <select value={pick} onChange={(e) => setPick(e.target.value)} className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm">
+              <option value="">{t.choose[lang]}</option>
+              {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </label>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 text-sm rounded-md border border-border text-foreground hover:bg-accent">{t.cancel[lang]}</button>
+          <button type="button" onClick={publish} disabled={!canPublish || !targetId || busy} className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground disabled:opacity-50">{t.publish[lang]}</button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -195,6 +195,7 @@ export const en = {
   'pending.open': 'Open the chat',
   'studio.menu.export': 'Export Zip',
   'studio.menu.invite': 'Invite Collaborators',
+  'studio.menu.publishClient': 'Publish for the client',
   'studio.viewOnly': 'View only',
   'studio.live': 'Live',
   'studio.compiling': 'Compiling…',

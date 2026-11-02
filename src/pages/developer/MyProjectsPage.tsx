@@ -4,9 +4,10 @@ import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  getMyGroups, getGroupPeople, getProjectUpdates, addProjectUpdate,
-  type CrmGroup, type GroupPerson, type ProjectUpdate,
+  getMyGroups, getGroupPeople, getProjectUpdates, addProjectUpdate, getChangeRequests,
+  type CrmGroup, type GroupPerson, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
+import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
@@ -22,6 +23,10 @@ const t = {
   none: { en: 'No updates yet.', es: 'Aún no hay updates.' },
   error: { en: 'Could not save the update. Your text is still here.', es: 'No se pudo guardar el update. Tu texto sigue aquí.' },
   loadFail: { en: 'Could not load your projects.', es: 'No se pudieron cargar tus proyectos.' },
+  requests: { en: 'Changes asked by the client', es: 'Cambios pedidos por el cliente' },
+  noRequests: { en: 'No requests yet.', es: 'Sin peticiones.' },
+  clientFiles: { en: 'Client files', es: 'Archivos del cliente' },
+  noClientFiles: { en: 'No files yet.', es: 'Sin archivos.' },
 };
 
 const when = (iso: string, lang: Lang) => new Date(iso).toLocaleString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -57,8 +62,9 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const [requests, setRequests] = useState<ChangeRequest[]>([]);
   const load = useCallback(() => { getProjectUpdates(group.id).then((u) => u && setUpdates(u)); }, [group.id]);
-  useEffect(() => { getGroupPeople(group.id).then(setPeople); load(); }, [group.id, load]);
+  useEffect(() => { getGroupPeople(group.id).then(setPeople); load(); getChangeRequests(group.id).then((r) => r && setRequests(r)); }, [group.id, load]);
 
   const sellers = people.filter((p) => p.profile_id === group.created_by && p.role === 'vendedor');
   const nameOf = (id: string) => people.find((p) => p.profile_id === id)?.full_name || people.find((p) => p.profile_id === id)?.email || '—';
@@ -98,6 +104,15 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
             <p className="text-xs text-muted-foreground">{nameOf(u.author_id)} · {when(u.created_at, lang)}</p>
           </div>
         ))}
+      </div>
+      <div className="border-t border-border pt-2 space-y-1">
+        <p className="text-xs font-semibold text-foreground">{t.requests[lang]}</p>
+        {requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noRequests[lang]}</p>}
+        {requests.map((r) => <p key={r.id} className="text-sm text-foreground whitespace-pre-wrap">{r.body} <span className="text-xs text-muted-foreground">· {when(r.created_at, lang)}</span></p>)}
+      </div>
+      <div className="border-t border-border pt-2 space-y-1">
+        <p className="text-xs font-semibold text-foreground">{t.clientFiles[lang]}</p>
+        <ClientFilesList groupId={group.id} empty={t.noClientFiles[lang]} />
       </div>
     </div>
   );
