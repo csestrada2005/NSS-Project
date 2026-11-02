@@ -1,5 +1,7 @@
 import * as React from "react";
 import { WyrdOwlScene, WyrdOwlPerch as PerchController, type OwlState, type OwlColors, type OwlPulse, type PerchAlign } from "./wyrdOwlEngine";
+import { useTheme } from "@/contexts/ThemeContext";
+import { owlColorsFor } from "./owlTheme";
 
 export type { OwlState, OwlPulse, PerchAlign } from "./wyrdOwlEngine";
 
@@ -35,10 +37,12 @@ export interface WyrdOwl3DProps {
 export const WyrdOwl3D = React.forwardRef<WyrdOwl3DHandle, WyrdOwl3DProps>(function WyrdOwl3D(
   {
     state = "idle", size = 220, glow = true, background = null, followPointer = true,
-    colors, fallback = null, className, style, title = "Búho de Wyrd",
+    colors: colorsProp, fallback = null, className, style, title = "Búho de Wyrd",
   },
   ref,
 ) {
+  const { theme } = useTheme();
+  const colors = owlColorsFor(theme, colorsProp);
   const el = React.useRef<HTMLDivElement>(null);
   const sceneRef = React.useRef<WyrdOwlScene | null>(null);
   const stateRef = React.useRef(state);
@@ -109,9 +113,11 @@ export interface WyrdOwlPerchProps {
  *     anchor={card ?? bar} align={card ? "right" : "center"} visible={!peek} />
  */
 export const WyrdOwlPerch = React.forwardRef<WyrdOwl3DHandle, WyrdOwlPerchProps>(function WyrdOwlPerch(
-  { state, anchor, align = "right", visible = true, size = 150, inset = 44, zIndex = 60, colors, onUnsupported },
+  { state, anchor, align = "right", visible = true, size = 150, inset = 44, zIndex = 60, colors: colorsProp, onUnsupported },
   ref,
 ) {
+  const { theme } = useTheme();
+  const colors = owlColorsFor(theme, colorsProp);
   const ctl = React.useRef<PerchController | null>(null);
   const latest = React.useRef({ state, anchor, align, visible });
   latest.current = { state, anchor, align, visible };

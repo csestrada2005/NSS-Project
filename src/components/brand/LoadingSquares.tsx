@@ -30,7 +30,7 @@ function useSquaresStyles() {
 
 export default function LoadingSquares({
   size = 16,
-  color = "#E8E8E8",
+  color = "var(--nebu-owl, #E8E8E8)",
   label = "Cargando",
   className = "",
   style,

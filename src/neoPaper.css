@@ -1,0 +1,141 @@
+/*
+ * Estilo «papel y tinta» (2026-11-02, pedido de Samuel): botones y recuadros de texto calcados del formulario de la landing
+ * nebu-agentes-ai.com — borde grueso de tinta, sombra dura sin difuminar, y al pasar el mouse el botón se levanta y se invierte.
+ * Vale para el CRM (.nebu-crm), Wyrd (.wyrd-root), sus ventanas (.nebu-modal) y el chat (.forge-chat). No toca tarjetas, menú lateral,
+ * pestañas ni íconos, ni los casilleros, interruptores y selectores de archivo.
+ *
+ * Claro: igual que la landing (papel cálido, tinta casi negra, rojo de Nebu).
+ * Oscuro (regla de Samuel): el blanco se vuelve negro, el negro se vuelve rojo y el rojo se queda rojo; el TEXTO va en blanco.
+ *   Un botón rojo con sombra del mismo rojo se funde en una mancha, así que ahí la sombra es un rojo más oscuro.
+ *
+ * Reglas SIN @layer, a propósito (mismo criterio que index.css): ganan sobre las utilidades de Tailwind sin usar !important.
+ * Se carga DESPUÉS de index.css (main.tsx) para ganar también a .nebu-modal .nebu-cta.
+ */
+
+/* ── Colores ── */
+:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat) {
+  --np-paper: oklch(95.8% .007 55);
+  --np-ink: oklch(9% 0 0);
+  --np-red: oklch(58% .23 25);
+  --np-muted: oklch(84.8% .006 55);
+  --np-text: var(--np-ink);            /* texto sobre papel */
+  --np-on-red: var(--np-paper);        /* texto sobre un botón rojo */
+  --np-on-ink: var(--np-paper);        /* texto sobre un botón de tinta */
+  --np-shadow-red: var(--np-ink);      /* sombra del botón rojo */
+  --nebu-owl: var(--np-ink);           /* el búho de carga */
+}
+:root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat) {
+  --np-paper: #0D0D0D;                 /* el «blanco» pasa a negro (el mismo fondo del tema oscuro) */
+  --np-ink: oklch(58% .23 25);         /* el «negro» pasa a rojo: bordes y sombras */
+  --np-red: oklch(58% .23 25);
+  --np-muted: oklch(22% .04 25);
+  --np-text: oklch(95.8% .007 55);     /* texto en blanco */
+  --np-on-red: oklch(98.5% 0 0);
+  --np-on-ink: oklch(98.5% 0 0);
+  --np-shadow-red: oklch(36% .15 25);
+  --nebu-owl: var(--np-red);
+}
+
+/* ── El chat de Wyrd (la ventana): en oscuro, tarjetas negras, líneas rojas y texto blanco; en claro no cambia ── */
+:root:not([data-theme="light"]) .forge-chat {
+  --carbon: #0D0D0D;
+  --linea: rgba(214, 40, 40, .45);
+  --linea-fuerte: rgba(214, 40, 40, .8);
+  --fc-texto: rgba(245, 240, 235, .96);
+  --fc-texto-2: rgba(245, 240, 235, .74);
+  --fc-texto-3: rgba(245, 240, 235, .52);
+}
+
+/* ── Botones de los componentes (Button): CRM, Wyrd y sus ventanas ── */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"], [data-variant="outline"], [data-variant="secondary"]) {
+  border: 2px solid var(--np-ink);
+  border-radius: .35rem;
+  font-weight: 700;
+  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+}
+/* principal: rojo */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="default"] {
+  background: var(--np-red); color: var(--np-on-red); box-shadow: .28rem .28rem 0 var(--np-shadow-red);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+  background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink);
+}
+/* secundario: papel con borde */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]) {
+  background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]):hover:not(:disabled) {
+  background: var(--np-red); color: var(--np-on-red);
+}
+/* borrar: tinta */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="destructive"] {
+  background: var(--np-ink); color: var(--np-on-ink); box-shadow: .28rem .28rem 0 var(--np-ink);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="destructive"]:hover:not(:disabled) {
+  background: var(--np-red); color: var(--np-on-red);
+}
+/* los tres: se levantan al pasar el mouse y se hunden al apretar */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"], [data-variant="outline"], [data-variant="secondary"]):hover:not(:disabled) {
+  transform: translate(-2px, -2px);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"], [data-variant="outline"], [data-variant="secondary"]):active:not(:disabled) {
+  transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink);
+}
+
+/* ── Botones propios de Wyrd: el CTA de las ventanas y los del chat ── */
+.nebu-modal .nebu-cta {
+  border: 2px solid var(--np-ink); border-radius: .35rem; background: var(--np-red); color: var(--np-on-red);
+  box-shadow: .28rem .28rem 0 var(--np-shadow-red);
+}
+.nebu-modal .nebu-cta:hover:not(:disabled) { background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink); transform: translate(-2px, -2px); }
+.nebu-modal .nebu-cta:active:not(:disabled) { transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink); }
+
+/* El chat ya tenía sombras duras propias (forgeChat.css, más específicas): se igualan con :not() para ganarles sin !important. */
+.forge-chat :is(.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar), .fc-pill-primario, .fc-enviar:not(.fc-cancelar)) {
+  border: 2px solid var(--np-ink); border-radius: .35rem; background: var(--np-red); color: var(--np-on-red); font-weight: 700;
+  box-shadow: .28rem .28rem 0 var(--np-shadow-red); transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+}
+.forge-chat :is(.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar), .fc-pill-primario, .fc-enviar:not(.fc-cancelar)):hover:not(:disabled) {
+  background: var(--np-paper); color: var(--np-text); border-color: var(--np-ink); box-shadow: .28rem .28rem 0 var(--np-ink); transform: translate(-2px, -2px);
+}
+.forge-chat :is(.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar), .fc-pill-primario, .fc-enviar:not(.fc-cancelar)):active:not(:disabled) {
+  transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink);
+}
+.forge-chat :is(.fc-accion-btn.fc-secundario, .fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar, .fc-pill:not(.fc-pill-primario)) {
+  border: 2px solid var(--np-ink); border-radius: .35rem; background: var(--np-paper); color: var(--np-text); font-weight: 700;
+  box-shadow: .2rem .2rem 0 var(--np-ink); transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+}
+.forge-chat :is(.fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar) { color: var(--np-red); }
+.forge-chat :is(.fc-accion-btn.fc-secundario, .fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar, .fc-pill:not(.fc-pill-primario)):hover:not(:disabled) {
+  background: var(--np-red); color: var(--np-on-red); border-color: var(--np-ink); transform: translate(-2px, -2px);
+}
+.forge-chat :is(.fc-accion-btn.fc-secundario, .fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar, .fc-pill:not(.fc-pill-primario)):active:not(:disabled) {
+  transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink);
+}
+
+/* ── Recuadros de texto (campos, listas y áreas) ── */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], .typebar *, .monaco-editor *) {
+  border: 1.5px solid var(--np-ink);
+  border-radius: .35rem;
+  background-color: var(--np-paper);
+  color: var(--np-text);
+  outline: none;
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) :is(input, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], .typebar *, .monaco-editor *)::placeholder {
+  color: var(--np-text); opacity: .55;
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], .typebar *, .monaco-editor *):focus {
+  border-color: var(--np-red);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--np-red) 30%, transparent);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], .typebar *, .monaco-editor *):disabled {
+  opacity: .6;
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) select option { background-color: var(--np-paper); color: var(--np-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"],
+  .nebu-modal .nebu-cta, .forge-chat :is(.fc-accion-btn, .fc-pill) { transition: none; }
+  :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:hover:not(:disabled),
+  .nebu-modal .nebu-cta:hover:not(:disabled), .forge-chat :is(.fc-accion-btn, .fc-pill):hover:not(:disabled) { transform: none; }
+}

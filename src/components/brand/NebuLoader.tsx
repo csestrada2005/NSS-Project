@@ -15,6 +15,8 @@ import { useEffect, useId, useState, type CSSProperties } from "react";
  */
 
 export const NEBU_LOADER_COLOR = "#E8E8E8";
+/** Sin color explícito: el del tema (neoPaper.css define --nebu-owl dentro del CRM y de Wyrd); fuera de ellos, el blanco de siempre. */
+export const NEBU_LOADER_THEMED = `var(--nebu-owl, ${NEBU_LOADER_COLOR})`;
 /** Tamaño del búho cuando va SOLO en pantalla (sin texto ni barra): cerca de la mitad del lado corto. */
 export const NEBU_LOADER_FULL = "min(45vmin, 380px)";
 
@@ -48,7 +50,7 @@ export interface NebuLoaderProps {
 
 export default function NebuLoader({
   size = 64,
-  color = NEBU_LOADER_COLOR,
+  color = NEBU_LOADER_THEMED,
   duration = 2.8,
   delay = 300,
   label = "Cargando",
@@ -75,7 +77,7 @@ export default function NebuLoader({
       fill={color}
       role="status"
       aria-label={label}
-      style={{ "--nebu-loader-duration": `${duration}s`, height: "auto", ...style } as CSSProperties}
+      style={{ "--nebu-loader-duration": `${duration}s`, height: "auto", fill: color, ...style } as CSSProperties}
     >
       <defs>
         {SEGMENTS.map(([, guide, w], i) => (
