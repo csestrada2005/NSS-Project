@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { useLanguage } from '@/contexts/LanguageContext';
+import {
+  getFinanceProjects, getUnlinkedPayments, getForgeProjectsToLink, getFinanceSettings, saveFinanceSettings, linkForgeProject, assignPayment,
+  getProjectCosts, addProjectCost, deleteProjectCost,
+  type FinanceSettings, type ProjectCostRow, type UnlinkedPayment,
+} from '@/services/data/supabaseData';
+import { projectFigures, COMMISSION_MONTHS, type ProjectRow } from '@/utils/finance';
+import { formatCredits } from '@/lib/creditDisplay';
+import NebuLoader from '@/components/brand/NebuLoader';
+
+type Lang = 'en' | 'es';
+
+const t = {
+  rates: { en: 'Rates', es: 'Ajustes' },
+  fx: { en: 'Exchange rate (MXN per USD)', es: 'Tipo de cambio (MXN por USD)' },
+  alertPct: { en: 'Warn when costs pass this % of what was collected', es: 'Avisar cuando los costos pasen este % de lo cobrado' },
+  save: { en: 'Save', es: 'Guardar' },
+  saved: { en: 'Saved.', es: 'Guardado.' },
+  empty: { en: 'There are no won projects yet.', es: 'Aún no hay proyectos ganados.' },
+  seller: { en: 'Salesperson', es: 'Vendedor' },
+  monthly: { en: 'monthly', es: 'mensualidad' },
+  collected: { en: 'Collected', es: 'Cobrado' },
+  credits: { en: 'Forge credits', es: 'Créditos de Forge' },
+  extras: { en: 'Extra costs', es: 'Gastos extra' },
+  commission: { en: 'Commission (estimate)', es: 'Comisión (estimada)' },
+  margin: { en: 'Margin', es: 'Margen' },
+  warn: { en: 'Costs are', es: 'Los costos son' },
+  warnOf: { en: 'of what was collected', es: 'de lo cobrado' },
+  warnNone: { en: 'Costs but nothing collected yet', es: 'Hay costos y aún no se cobra nada' },
+  commissionNote: { en: `10% of the monthly fee x ${COMMISSION_MONTHS} months`, es: `10% de la mensualidad x ${COMMISSION_MONTHS} meses` },
+  wyrd: { en: 'Wyrd project', es: 'Proyecto de Wyrd' },
+  notLinked: { en: 'Not linked: credits show as 0', es: 'Sin ligar: los créditos salen en 0' },
+  pickWyrd: { en: 'Choose a Wyrd project…', es: 'Elige un proyecto de Wyrd…' },
+  link: { en: 'Link', es: 'Ligar' },
+  linked: { en: 'Linked.', es: 'Ligado.' },
+  concept: { en: 'What was it', es: 'Qué fue' },
+  amount: { en: 'Amount (MXN)', es: 'Monto (MXN)' },
+  addExtra: { en: 'Add extra cost', es: 'Agregar gasto extra' },
+  del: { en: 'Delete', es: 'Borrar' },
+  unlinked: { en: 'Paid payments without a project', es: 'Pagos cobrados sin proyecto' },
+  unlinkedNote: { en: 'Assign each one so it counts in its project.', es: 'Asigna cada uno para que cuente en su proyecto.' },
+  pickProject: { en: 'Choose a project…', es: 'Elige un proyecto…' },
+  assign: { en: 'Assign', es: 'Asignar' },
+  noneUnlinked: { en: 'Every paid payment already has a project.', es: 'Todos los pagos cobrados ya tienen proyecto.' },
+  loadFail: { en: 'Could not load the projects.', es: 'No se pudieron cargar los proyectos.' },
+  error: { en: 'Something went wrong. Your data is still here.', es: 'Algo salió mal. Tus datos siguen aquí.' },
+};
+
+const money = (n: number, lang: Lang) => new Intl.NumberFormat(lang === 'es' ? 'es-MX' : 'en-US', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(n);
+const field = 'rounded-md border border-border bg-background px-3 py-1.5 text-sm';
+
+export const ProyectosTab = () => {
+  const { lang } = useLanguage();
+  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [settings, setSettings] = useState<FinanceSettings | null>(null);
+  const [costs, setCosts] = useState<ProjectCostRow[]>([]);
+  const [unlinked, setUnlinked] = useState<UnlinkedPayment[]>([]);
+  const [forge, setForge] = useState<{ id: string; name: string }[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [fx, setFx] = useState('');
+  const [pct, setPct] = useState('');
+
+  const load = useCallback(async () => {
+    const [p, s, c, u, f] = await Promise.all([getFinanceProjects(), getFinanceSettings(), getProjectCosts(), getUnlinkedPayments(), getForgeProjectsToLink()]);
+    if (!p || !s) return void setFailed(true);
+    setProjects(p); setSettings(s); setCosts(c ?? []); setUnlinked(u ?? []); setForge(f);
+    setFx(String(s.usd_mxn)); setPct(String(s.alert_pct));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
+  if (!projects || !settings) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+
+  const saveRates = async () => {
+    const next = { usd_mxn: Number(fx), alert_pct: Math.round(Number(pct)) };
+    if (!(next.usd_mxn > 0) || !(next.alert_pct >= 1 && next.alert_pct <= 100)) return void toast.error(t.error[lang]);
+    if (!(await saveFinanceSettings(next))) return void toast.error(t.error[lang]);
+    setSettings(next);
+    toast.success(t.saved[lang]);
+  };
+
+  const ratesChanged = Number(fx) !== settings.usd_mxn || Math.round(Number(pct)) !== settings.alert_pct;
+
+  return (
+    <div className="space-y-8">
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-foreground">{t.rates[lang]}</h2>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs text-muted-foreground space-y-1 block">{t.fx[lang]}
+            <input aria-label={t.fx[lang]} type="number" min="0" step="0.01" value={fx} onChange={(e) => setFx(e.target.value)} className={`${field} w-32 block`} />
+          </label>
+          <label className="text-xs text-muted-foreground space-y-1 block">{t.alertPct[lang]}
+            <input aria-label={t.alertPct[lang]} type="number" min="1" max="100" value={pct} onChange={(e) => setPct(e.target.value)} className={`${field} w-24 block`} />
+          </label>
+          <Button size="sm" onClick={saveRates} disabled={!ratesChanged}>{t.save[lang]}</Button>
+        </div>
+      </section>
+
+      {projects.length === 0 && <p className="text-sm text-muted-foreground py-6 text-center">{t.empty[lang]}</p>}
+      {projects.map((p) => <ProjectCard key={p.group_id} p={p} settings={settings} costs={costs.filter((c) => c.group_id === p.group_id)} forge={forge} lang={lang} onChange={load} />)}
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-foreground">{t.unlinked[lang]}</h2>
+        <p className="text-xs text-muted-foreground">{t.unlinkedNote[lang]}</p>
+        {unlinked.length === 0 && <p className="text-xs text-muted-foreground">{t.noneUnlinked[lang]}</p>}
+        {unlinked.map((u) => <UnlinkedRow key={u.id} u={u} projects={projects} lang={lang} onChange={load} />)}
+      </section>
+    </div>
+  );
+};
+
+const ProjectCard = ({ p, settings, costs, forge, lang, onChange }: { p: ProjectRow; settings: FinanceSettings; costs: ProjectCostRow[]; forge: { id: string; name: string }[]; lang: Lang; onChange: () => void }) => {
+  const f = projectFigures(p, settings.usd_mxn, settings.alert_pct);
+  const [wyrd, setWyrd] = useState('');
+  const [concept, setConcept] = useState('');
+  const [amount, setAmount] = useState('');
+  const linkedName = forge.find((x) => x.id === p.forge_project_id)?.name;
+
+  const link = async () => {
+    if (!wyrd) return;
+    if (!(await linkForgeProject(p.group_id, wyrd))) return void toast.error(t.error[lang]);
+    toast.success(t.linked[lang]); setWyrd(''); onChange();
+  };
+  const add = async () => {
+    const value = Number(amount);
+    if (!concept.trim() || !(value > 0)) return;
+    if (!(await addProjectCost(p.group_id, concept.trim(), value))) return void toast.error(t.error[lang]);
+    setConcept(''); setAmount(''); onChange();
+  };
+  const remove = async (id: string) => {
+    if (!(await deleteProjectCost(id))) return void toast.error(t.error[lang]);
+    onChange();
+  };
+
+  const Fig = ({ label, value, tone, note }: { label: string; value: string; tone?: string; note?: string }) => (
+    <div><p className="text-xs text-muted-foreground">{label}</p><p className={`text-base font-bold ${tone ?? 'text-foreground'}`}>{value}</p>{note && <p className="text-[11px] text-muted-foreground">{note}</p>}</div>
+  );
+
+  return (
+    <article className="rounded-lg border border-border bg-card p-4 space-y-4">
+      <div>
+        <p className="text-lg font-semibold text-foreground">{p.name}</p>
+        <p className="text-xs text-muted-foreground">{t.seller[lang]}: {p.seller ?? '—'} · {money(p.deal_value, lang)}{p.monthly_amount > 0 ? ` + ${money(p.monthly_amount, lang)} ${t.monthly[lang]}` : ''}</p>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <Fig label={t.collected[lang]} value={money(p.collected, lang)} />
+        <Fig label={t.credits[lang]} value={money(f.creditsMxn, lang)} note={`${formatCredits(p.credits_units)} ${lang === 'es' ? 'créditos' : 'credits'}`} />
+        <Fig label={t.extras[lang]} value={money(p.extras, lang)} />
+        <Fig label={t.commission[lang]} value={money(f.commission, lang)} note={t.commissionNote[lang]} />
+        <Fig label={t.margin[lang]} value={money(f.margin, lang)} tone={f.margin < 0 ? 'text-red-500' : 'text-emerald-500'} />
+      </div>
+      {f.alert && (
+        <p className="text-sm text-amber-500">⚠ {f.spentPct === null ? t.warnNone[lang] : `${t.warn[lang]} ${Math.round(f.spentPct)}% ${t.warnOf[lang]}`}</p>
+      )}
+
+      <div className="space-y-1">
+        <p className="text-xs font-semibold text-foreground">{t.wyrd[lang]}: <span className="font-normal text-muted-foreground">{p.forge_project_id ? (linkedName ?? p.forge_project_id.slice(0, 8)) : t.notLinked[lang]}</span></p>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label={`${t.wyrd[lang]} ${p.name}`} value={wyrd} onChange={(e) => setWyrd(e.target.value)} className={field}>
+            <option value="">{t.pickWyrd[lang]}</option>
+            {forge.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+          <Button size="sm" variant="outline" onClick={link} disabled={!wyrd}>{t.link[lang]}</Button>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        {costs.map((c) => (
+          <div key={c.id} className="flex items-center justify-between gap-2 text-sm">
+            <span className="text-foreground">{c.concept}</span>
+            <span className="flex items-center gap-2"><b>{money(c.amount, lang)}</b><Button size="sm" variant="outline" onClick={() => remove(c.id)}>{t.del[lang]}</Button></span>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2 pt-1">
+          <input aria-label={`${t.concept[lang]} ${p.name}`} placeholder={t.concept[lang]} value={concept} onChange={(e) => setConcept(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />
+          <input aria-label={`${t.amount[lang]} ${p.name}`} placeholder={t.amount[lang]} type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${field} w-32`} />
+          <Button size="sm" variant="outline" onClick={add} disabled={!concept.trim() || !(Number(amount) > 0)}>{t.addExtra[lang]}</Button>
+        </div>
+      </div>
+    </article>
+  );
+};
+
+const UnlinkedRow = ({ u, projects, lang, onChange }: { u: UnlinkedPayment; projects: ProjectRow[]; lang: Lang; onChange: () => void }) => {
+  const [group, setGroup] = useState('');
+  const assign = async () => {
+    if (!group) return;
+    if (!(await assignPayment(u.id, group))) return void toast.error(t.error[lang]);
+    onChange();
+  };
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+      <span className="min-w-0 truncate text-foreground">{u.description || u.invoice_number || '—'} · <b>{money(u.amount, lang)}</b></span>
+      <span className="flex gap-2">
+        <select aria-label={`${t.pickProject[lang]} ${u.id}`} value={group} onChange={(e) => setGroup(e.target.value)} className={field}>
+          <option value="">{t.pickProject[lang]}</option>
+          {projects.map((p) => <option key={p.group_id} value={p.group_id}>{p.name}</option>)}
+        </select>
+        <Button size="sm" variant="outline" onClick={assign} disabled={!group}>{t.assign[lang]}</Button>
+      </span>
+    </div>
+  );
+};

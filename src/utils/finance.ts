@@ -35,3 +35,24 @@ export const profit = (income: number, t: { fijos: number; variables: number }):
 
 /** Qué parte de los costos fijos cubren las mensualidades (null si no hay costos fijos). */
 export const coverage = (mrr: number, fijos: number): number | null => (fijos > 0 ? mrr / fijos : null);
+
+// ── Rentabilidad por proyecto (F2) ──────────────────────────────────────────────────────────────────────────────
+/** Comisión del vendedor: 10% de la mensualidad por mes, 3 meses mínimo (regla de Samuel, 2026-11-02). Es un ESTIMADO. */
+export const COMMISSION_RATE = 0.1;
+export const COMMISSION_MONTHS = 3;
+
+export interface ProjectRow {
+  group_id: string; name: string; seller: string | null; deal_value: number; monthly_amount: number; closed_at: string | null;
+  forge_project_id: string | null; collected: number; credits_usd: number; credits_units: number; extras: number;
+}
+
+export function projectFigures(p: ProjectRow, usdMxn: number, alertPct: number) {
+  const creditsMxn = p.credits_usd * usdMxn;
+  const commission = p.monthly_amount * COMMISSION_RATE * COMMISSION_MONTHS;
+  const spent = creditsMxn + p.extras;                      // lo que cuesta producirlo (sin la comisión)
+  const margin = p.collected - spent - commission;
+  const spentPct = p.collected > 0 ? (spent / p.collected) * 100 : null;
+  // Aviso: gasta más del % permitido de lo que ha cobrado, o ya gastó sin haber cobrado nada.
+  const alert = spent > 0 && (spentPct === null || spentPct > alertPct);
+  return { creditsMxn, commission, spent, margin, spentPct, alert };
+}

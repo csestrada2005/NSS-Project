@@ -1,0 +1,110 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+
+const svc = vi.hoisted(() => ({
+  getFinanceProjects: vi.fn(), getUnlinkedPayments: vi.fn(), getForgeProjectsToLink: vi.fn(), getFinanceSettings: vi.fn(), saveFinanceSettings: vi.fn(),
+  linkForgeProject: vi.fn(), assignPayment: vi.fn(), getProjectCosts: vi.fn(), addProjectCost: vi.fn(), deleteProjectCost: vi.fn(),
+}));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock('@/services/data/supabaseData', () => svc);
+vi.mock('sonner', () => ({ toast }));
+vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
+vi.mock('@/components/brand/NebuLoader', () => ({ default: () => null }));
+
+import { ProyectosTab } from './ProyectosTab';
+
+const project = (o: object = {}) => ({ group_id: 'g1', name: 'Sitio Luna', seller: 'Vera', deal_value: 25000, monthly_amount: 2500, closed_at: null,
+  forge_project_id: 'f1', collected: 10000, credits_usd: 100, credits_units: 3000, extras: 500, ...o });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  svc.getFinanceProjects.mockResolvedValue([project()]);
+  svc.getFinanceSettings.mockResolvedValue({ usd_mxn: 18, alert_pct: 30 });
+  svc.getProjectCosts.mockResolvedValue([{ id: 'c1', group_id: 'g1', concept: 'Dominio', amount: 500 }]);
+  svc.getUnlinkedPayments.mockResolvedValue([{ id: 'p9', amount: 700, description: 'Pago suelto', invoice_number: null, created_at: '2026-10-01' }]);
+  svc.getForgeProjectsToLink.mockResolvedValue([{ id: 'f1', name: 'luna-web' }, { id: 'f2', name: 'otro-web' }]);
+  svc.saveFinanceSettings.mockResolvedValue(true);
+  svc.linkForgeProject.mockResolvedValue(true);
+  svc.assignPayment.mockResolvedValue(true);
+  svc.addProjectCost.mockResolvedValue(true);
+  svc.deleteProjectCost.mockResolvedValue(true);
+});
+
+describe('ProyectosTab', () => {
+  it('muestra cobrado, créditos en pesos (usd x tipo de cambio), comisión estimada y margen', async () => {
+    render(<ProyectosTab />);
+    expect(await screen.findByText(/Vendedor: Vera/)).toBeTruthy();
+    expect(screen.getByText(/\$10,000/)).toBeTruthy();                       // cobrado
+    expect(screen.getByText(/\$1,800/)).toBeTruthy();                        // 100 USD x 18
+    expect(screen.getByText(/30\.0 créditos/)).toBeTruthy();                 // 3000 / 100
+    expect(screen.getByText(/\$750/)).toBeTruthy();                          // 10% x 2,500 x 3
+    expect(screen.getByText(/\$6,950/)).toBeTruthy();                        // 10,000 - 1,800 - 500 - 750
+    expect(screen.queryByText(/⚠/)).toBeNull();                              // 23% < 30%
+  });
+
+  it('avisa cuando los costos pasan el %; y cuando hay costos sin cobro', async () => {
+    svc.getFinanceProjects.mockResolvedValue([project({ credits_usd: 150 }), project({ group_id: 'g2', name: 'Sin cobro', collected: 0 })]);
+    render(<ProyectosTab />);
+    expect(await screen.findByText(/Los costos son 32% de lo cobrado/)).toBeTruthy();
+    expect(screen.getByText(/Hay costos y aún no se cobra nada/)).toBeTruthy();
+  });
+
+  it('sin proyecto de Wyrd ligado lo dice; ligar manda el proyecto elegido', async () => {
+    svc.getFinanceProjects.mockResolvedValue([project({ forge_project_id: null })]);
+    render(<ProyectosTab />);
+    expect(await screen.findByText(/Sin ligar: los créditos salen en 0/)).toBeTruthy();
+    const link = screen.getByText('Ligar') as HTMLButtonElement;
+    expect(link.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Proyecto de Wyrd Sitio Luna'), { target: { value: 'f2' } });
+    fireEvent.click(link);
+    await waitFor(() => expect(svc.linkForgeProject).toHaveBeenCalledWith('g1', 'f2'));
+  });
+
+  it('gastos extra: agrega con concepto y monto, borra; no manda vacío ni monto 0', async () => {
+    render(<ProyectosTab />);
+    await screen.findByText(/Vendedor: Vera/);
+    const add = screen.getByText('Agregar gasto extra') as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Qué fue Sitio Luna'), { target: { value: 'Freelancer' } });
+    fireEvent.change(screen.getByLabelText('Monto (MXN) Sitio Luna'), { target: { value: '0' } });
+    expect(add.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Monto (MXN) Sitio Luna'), { target: { value: '1600' } });
+    fireEvent.click(add);
+    await waitFor(() => expect(svc.addProjectCost).toHaveBeenCalledWith('g1', 'Freelancer', 1600));
+    fireEvent.click(screen.getAllByText('Borrar')[0]);
+    await waitFor(() => expect(svc.deleteProjectCost).toHaveBeenCalledWith('c1'));
+  });
+
+  it('pagos sin proyecto: se asigna el elegido; sin elegir el botón está apagado', async () => {
+    render(<ProyectosTab />);
+    await screen.findByText(/Pago suelto/);
+    const assign = screen.getByText('Asignar') as HTMLButtonElement;
+    expect(assign.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Elige un proyecto… p9'), { target: { value: 'g1' } });
+    fireEvent.click(assign);
+    await waitFor(() => expect(svc.assignPayment).toHaveBeenCalledWith('p9', 'g1'));
+  });
+
+  it('ajustes: guarda el tipo de cambio y el %; valores inválidos no se mandan', async () => {
+    render(<ProyectosTab />);
+    await screen.findByText(/Vendedor: Vera/);
+    const save = screen.getAllByText('Guardar')[0] as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Tipo de cambio (MXN por USD)'), { target: { value: '0' } });
+    fireEvent.click(save);
+    expect(svc.saveFinanceSettings).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Tipo de cambio (MXN por USD)'), { target: { value: '17.5' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(svc.saveFinanceSettings).toHaveBeenCalledWith({ usd_mxn: 17.5, alert_pct: 30 }));
+  });
+
+  it('si no carga muestra el aviso; sin proyectos explica', async () => {
+    svc.getFinanceProjects.mockResolvedValue(null);
+    const { unmount } = render(<ProyectosTab />);
+    expect(await screen.findByText('No se pudieron cargar los proyectos.')).toBeTruthy();
+    unmount();
+    svc.getFinanceProjects.mockResolvedValue([]);
+    render(<ProyectosTab />);
+    expect(await screen.findByText('Aún no hay proyectos ganados.')).toBeTruthy();
+  });
+});

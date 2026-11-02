@@ -5,6 +5,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { getFinanceOverview, getCosts, addCost, endCost, deleteCost, type FinanceOverview } from '@/services/data/supabaseData';
 import { monthKey, addMonths, lastMonths, costAppliesTo, monthTotals, profit, coverage, type CostRow } from '@/utils/finance';
 import NebuLoader from '@/components/brand/NebuLoader';
+import { ProyectosTab } from './ProyectosTab';
 
 type Lang = 'en' | 'es';
 
@@ -46,7 +47,7 @@ const t = {
 const money = (n: number, lang: Lang) => new Intl.NumberFormat(lang === 'es' ? 'es-MX' : 'en-US', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(n);
 const monthLabel = (key: string, lang: Lang) => new Date(`${key}T12:00:00`).toLocaleDateString(lang === 'es' ? 'es-MX' : 'en-US', { month: 'long', year: 'numeric' });
 
-const FinanzasPage = () => {
+const MesTab = () => {
   const { lang } = useLanguage();
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [overview, setOverview] = useState<FinanceOverview | null>(null);
@@ -192,6 +193,33 @@ const FinanzasPage = () => {
           </div>
         ))}
       </section>
+    </div>
+  );
+};
+
+const FinanzasPage = () => {
+  const { lang } = useLanguage();
+  const [tab, setTab] = useState<'mes' | 'proyectos'>('mes');
+  const tabs: { id: 'mes' | 'proyectos'; label: string }[] = [
+    { id: 'mes', label: lang === 'es' ? 'El mes' : 'The month' },
+    { id: 'proyectos', label: lang === 'es' ? 'Proyectos' : 'Projects' },
+  ];
+  return (
+    <div className="space-y-6 max-w-4xl">
+      <div className="flex gap-1 border-b border-border">
+        {tabs.map((x) => (
+          <button key={x.id} onClick={() => setTab(x.id)} className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${tab === x.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{x.label}</button>
+        ))}
+      </div>
+      {tab === 'mes' ? <MesTab /> : (
+        <>
+          <div>
+            <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+            <p className="text-sm text-muted-foreground mt-1">{lang === 'es' ? 'Cuánto deja cada proyecto: lo cobrado menos créditos de Forge, gastos extra y comisión.' : 'What each project leaves: collected minus Forge credits, extra costs and commission.'}</p>
+          </div>
+          <ProyectosTab />
+        </>
+      )}
     </div>
   );
 };

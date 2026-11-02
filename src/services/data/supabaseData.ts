@@ -1,5 +1,5 @@
 import { SupabaseService } from '../SupabaseService';
-import type { CostRow } from '@/utils/finance';
+import type { CostRow, ProjectRow } from '@/utils/finance';
 import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
 import type { SellerRaw } from '../../utils/sellerDashboard';
 import type { TeamBusiness } from '../../utils/teamStats';
@@ -1130,6 +1130,73 @@ export const endCost = async (id: string, lastMonth: string): Promise<boolean> =
 export const deleteCost = async (id: string): Promise<boolean> => {
   const { data, error } = await supabase.from('crm_costs').delete().eq('id', id).select('id');
   if (error) console.error('Error deleting cost:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
+// ── Finanzas F2: rentabilidad por proyecto ─────────────────────────────────────────────────────────────────────
+export interface FinanceSettings { usd_mxn: number; alert_pct: number }
+export interface ProjectCostRow { id: string; group_id: string; concept: string; amount: number }
+export interface UnlinkedPayment { id: string; amount: number; description: string | null; invoice_number: string | null; created_at: string }
+
+const num = (v: unknown) => Number(v ?? 0);
+
+export const getFinanceProjects = async (): Promise<ProjectRow[] | null> => {
+  const { data, error } = await supabase.rpc('crm_finance_projects');
+  if (error || !Array.isArray(data)) { console.error('Error fetching finance projects:', error); return null; }
+  return (data as ProjectRow[]).map((p) => ({ ...p, deal_value: num(p.deal_value), monthly_amount: num(p.monthly_amount), collected: num(p.collected), credits_usd: num(p.credits_usd), credits_units: num(p.credits_units), extras: num(p.extras) }));
+};
+
+export const getUnlinkedPayments = async (): Promise<UnlinkedPayment[] | null> => {
+  const { data, error } = await supabase.rpc('crm_finance_unlinked_payments');
+  if (error || !Array.isArray(data)) { console.error('Error fetching unlinked payments:', error); return null; }
+  return (data as UnlinkedPayment[]).map((p) => ({ ...p, amount: num(p.amount) }));
+};
+
+export const getForgeProjectsToLink = async (): Promise<{ id: string; name: string }[]> => {
+  const { data, error } = await supabase.rpc('crm_finance_forge_projects');
+  if (error || !Array.isArray(data)) { console.error('Error fetching forge projects:', error); return []; }
+  return data as { id: string; name: string }[];
+};
+
+export const getFinanceSettings = async (): Promise<FinanceSettings | null> => {
+  const { data, error } = await supabase.from('crm_finance_settings').select('usd_mxn, alert_pct').maybeSingle();
+  if (error || !data) { console.error('Error fetching finance settings:', error); return null; }
+  return { usd_mxn: num(data.usd_mxn), alert_pct: num(data.alert_pct) };
+};
+
+export const saveFinanceSettings = async (s: FinanceSettings): Promise<boolean> => {
+  const { error } = await supabase.from('crm_finance_settings').update({ usd_mxn: s.usd_mxn, alert_pct: s.alert_pct, updated_at: new Date().toISOString() }).eq('id', true);
+  if (error) console.error('Error saving finance settings:', error);
+  return !error;
+};
+
+export const linkForgeProject = async (groupId: string, forgeProjectId: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_project_links').upsert({ group_id: groupId, forge_project_id: forgeProjectId }, { onConflict: 'group_id' });
+  if (error) console.error('Error linking forge project:', error);
+  return !error;
+};
+
+export const assignPayment = async (paymentId: string, groupId: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_payment_links').insert({ payment_id: paymentId, group_id: groupId });
+  if (error) console.error('Error assigning payment:', error);
+  return !error;
+};
+
+export const getProjectCosts = async (): Promise<ProjectCostRow[] | null> => {
+  const { data, error } = await supabase.from('crm_project_costs').select('id, group_id, concept, amount').order('created_at', { ascending: false });
+  if (error) { console.error('Error fetching project costs:', error); return null; }
+  return (data ?? []).map((c: ProjectCostRow) => ({ ...c, amount: num(c.amount) }));
+};
+
+export const addProjectCost = async (groupId: string, concept: string, amount: number): Promise<boolean> => {
+  const { error } = await supabase.from('crm_project_costs').insert({ group_id: groupId, concept, amount });
+  if (error) console.error('Error adding project cost:', error);
+  return !error;
+};
+
+export const deleteProjectCost = async (id: string): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_project_costs').delete().eq('id', id).select('id');
+  if (error) console.error('Error deleting project cost:', error);
   return !error && (data?.length ?? 0) > 0;
 };
 

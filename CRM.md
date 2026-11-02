@@ -90,7 +90,7 @@ Pendiente: mostrarlo en el panel «videojuego» (se calcula desde `deals.monthly
 ## 6. Panel Finanzas
 | Idea | Estado |
 |---|---|
-| Dashboard de gastos, costos y ganancia. **El Sheets ya no existe: las finanzas se manejan desde cero dentro del CRM** (decisión de Samuel, 2026-11-02) | 🟡 F1 hecho en `/finanzas`: costos fijos/variables, cobrado, ganancia, por cobrar, mensualidades. Falta F2: costo por proyecto (créditos de Forge), rentabilidad, comisión del vendedor, tipo de cambio |
+| Dashboard de gastos, costos y ganancia. **El Sheets ya no existe: las finanzas se manejan desde cero dentro del CRM** (decisión de Samuel, 2026-11-02) | ✅ `/finanzas`: F1 el mes (costos fijos/variables, cobrado, ganancia, por cobrar, mensualidades) y F2 pestaña «Proyectos» (créditos de Forge en pesos, gastos extra, comisión estimada, margen, aviso, tipo de cambio) |
 
 (Hoy finanzas sólo entra a inicio, notificaciones y ajustes.)
 
