@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  getContentItems, createContentItem, deleteContentItem, getContentImageUrl,
+  getContentItems, createContentItem, updateContentItem, deleteContentItem, getContentImageUrl,
   CONTENT_IMAGE_TYPES, CONTENT_MAX_IMAGES, CLIENT_FILE_MAX_BYTES,
   type ContentItem, type ContentKind,
 } from '@/services/data/supabaseData';
@@ -29,6 +29,9 @@ const t = {
   images: { en: 'Images', es: 'Imágenes' },
   imagesHint: { en: 'Up to 10 images, 10 MB each.', es: 'Hasta 10 imágenes, 10 MB cada una.' },
   save: { en: 'Save', es: 'Guardar' },
+  edit: { en: 'Edit', es: 'Editar' },
+  cancel: { en: 'Cancel', es: 'Cancelar' },
+  editing: { en: 'Editing (type and images stay as they are)', es: 'Editando (el tipo y las imágenes se quedan igual)' },
   saved: { en: 'Saved.', es: 'Guardado.' },
   del: { en: 'Delete', es: 'Borrar' },
   empty: { en: 'Nothing here yet.', es: 'Aún no hay nada aquí.' },
@@ -56,6 +59,7 @@ const ContentPage = () => {
   const [metrics, setMetrics] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -71,17 +75,24 @@ const ContentPage = () => {
     setFiles(chosen);
   };
 
+  const startEdit = (i: ContentItem) => {
+    setEditingId(i.id); setKind(i.kind); setTitle(i.title); setBody(i.body ?? ''); setLink(i.link ?? ''); setMetrics(i.metrics ?? ''); setFiles([]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const reset = () => { setEditingId(null); setTitle(''); setBody(''); setLink(''); setMetrics(''); setFiles([]); setKind(allowedKinds[0]); };
+
   const save = async () => {
     const name = title.trim();
     const url = link.trim();
     if (!name || !user || saving) return;
     if (url && !/^https?:\/\//i.test(url)) return void toast.error(t.badLink[lang]);
     setSaving(true);
-    const ok = await createContentItem(user.id, { kind, title: name, body: body.trim() || null, link: url || null, metrics: kind === 'publicado' ? metrics.trim() || null : null }, files);
+    const fields = { title: name, body: body.trim() || null, link: url || null, metrics: kind === 'publicado' ? metrics.trim() || null : null };
+    const ok = editingId ? await updateContentItem(editingId, fields) : await createContentItem(user.id, { kind, ...fields }, files);
     setSaving(false);
     if (!ok) return void toast.error(t.error[lang]);
     toast.success(t.saved[lang]);
-    setTitle(''); setBody(''); setLink(''); setMetrics(''); setFiles([]);
+    reset();
     load();
   };
 
@@ -105,7 +116,7 @@ const ContentPage = () => {
 
       <div className="rounded-lg border border-border bg-card p-4 space-y-3">
         <div className="flex flex-wrap gap-2">
-          <select aria-label={t.kind[lang]} value={kind} onChange={(e) => setKind(e.target.value as ContentKind)} className="rounded-md border border-border bg-background px-2 py-1.5 text-sm">
+          <select aria-label={t.kind[lang]} disabled={!!editingId} value={kind} onChange={(e) => setKind(e.target.value as ContentKind)} className="rounded-md border border-border bg-background px-2 py-1.5 text-sm">
             {allowedKinds.map((k) => <option key={k} value={k}>{t[k][lang]}</option>)}
           </select>
           <input aria-label={t.name[lang]} placeholder={t.name[lang]} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className="flex-1 min-w-[12rem] rounded-md border border-border bg-background px-3 py-1.5 text-sm" />
@@ -113,11 +124,15 @@ const ContentPage = () => {
         <textarea aria-label={t.text[lang]} placeholder={t.text[lang]} value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} rows={3} className={field} />
         <input aria-label={t.link[lang]} placeholder={t.link[lang]} value={link} onChange={(e) => setLink(e.target.value)} className={field} />
         {kind === 'publicado' && <textarea aria-label={t.metrics[lang]} placeholder={t.metrics[lang]} value={metrics} onChange={(e) => setMetrics(e.target.value)} maxLength={2000} rows={2} className={field} />}
-        <div className="flex flex-wrap items-center gap-2">
+        {editingId && <p className="text-xs text-muted-foreground">{t.editing[lang]}</p>}
+        {!editingId && <div className="flex flex-wrap items-center gap-2">
           <input ref={fileInput} type="file" multiple accept={CONTENT_IMAGE_TYPES.join(',')} aria-label={t.images[lang]} className="text-xs" onChange={(e) => pick(e.target.files)} />
           <span className="text-xs text-muted-foreground">{files.length ? `${files.length} ✓` : t.imagesHint[lang]}</span>
+        </div>}
+        <div className="flex gap-2">
+          <Button size="sm" onClick={save} disabled={saving || !title.trim()}>{t.save[lang]}</Button>
+          {editingId && <Button size="sm" variant="outline" onClick={reset}>{t.cancel[lang]}</Button>}
         </div>
-        <Button size="sm" onClick={save} disabled={saving || !title.trim()}>{t.save[lang]}</Button>
       </div>
 
       <div className="flex flex-wrap gap-1 border-b border-border">
@@ -135,7 +150,7 @@ const ContentPage = () => {
                 <p className="font-medium text-foreground">{i.title}</p>
                 <p className="text-xs text-muted-foreground">{t[i.kind][lang]} · {when(i.created_at, lang)}</p>
               </div>
-              {(isAdmin || i.created_by === user.id) && <Button size="sm" variant="outline" onClick={() => remove(i)}>{t.del[lang]}</Button>}
+              {(isAdmin || i.created_by === user.id) && <div className="flex gap-2 shrink-0"><Button size="sm" variant="outline" onClick={() => startEdit(i)}>{t.edit[lang]}</Button><Button size="sm" variant="outline" onClick={() => remove(i)}>{t.del[lang]}</Button></div>}
             </div>
             {i.body && <p className="text-sm text-foreground whitespace-pre-wrap">{i.body}</p>}
             {i.link && <a href={i.link} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline break-all">{i.link}</a>}

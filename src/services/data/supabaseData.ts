@@ -1093,6 +1093,13 @@ export const createContentItem = async (
   return !error;
 };
 
+/** Edita texto, enlace y métricas de una entrada (el tipo y las imágenes no cambian). */
+export const updateContentItem = async (id: string, patch: { title: string; body: string | null; link: string | null; metrics: string | null }): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_content_items').update(patch).eq('id', id).select('id');
+  if (error) console.error('Error updating content:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
 export const deleteContentItem = async (item: ContentItem): Promise<boolean> => {
   const { data, error } = await supabase.from('crm_content_items').delete().eq('id', item.id).select('id');
   if (error) { console.error('Error deleting content:', error); return false; }

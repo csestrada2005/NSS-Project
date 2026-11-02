@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
-  getContentItems: vi.fn(), createContentItem: vi.fn(), deleteContentItem: vi.fn(), getContentImageUrl: vi.fn(),
+  getContentItems: vi.fn(), createContentItem: vi.fn(), updateContentItem: vi.fn(), deleteContentItem: vi.fn(), getContentImageUrl: vi.fn(),
   CONTENT_IMAGE_TYPES: ['image/png', 'image/jpeg'], CONTENT_MAX_IMAGES: 10, CLIENT_FILE_MAX_BYTES: 10 * 1024 * 1024,
 }));
 const auth = vi.hoisted(() => ({ role: 'marketing' }));
@@ -23,6 +23,7 @@ beforeEach(() => {
   svc.getContentItems.mockResolvedValue([item({}), item({ id: 'i2', kind: 'plan', title: 'Plan nov', created_by: 'otro' })]);
   svc.createContentItem.mockResolvedValue(true);
   svc.deleteContentItem.mockResolvedValue(true);
+  svc.updateContentItem.mockResolvedValue(true);
   svc.getContentImageUrl.mockResolvedValue(null);
 });
 
@@ -73,6 +74,21 @@ describe('ContentPage', () => {
     render(<ContentPage />);
     await screen.findByText('Idea de reel');
     expect(screen.getAllByText('Borrar')).toHaveLength(1);
+  });
+
+  it('editar: carga la entrada, guarda con updateContentItem (sin crear otra) y el tipo queda fijo', async () => {
+    render(<ContentPage />);
+    await screen.findByText('Idea de reel');
+    window.scrollTo = vi.fn();
+    fireEvent.click(screen.getByText('Editar'));
+    const title = screen.getByLabelText('Título') as HTMLInputElement;
+    expect(title.value).toBe('Idea de reel');
+    expect((screen.getByLabelText('Tipo') as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(title, { target: { value: 'Idea de reel v2' } });
+    fireEvent.click(screen.getByText('Guardar'));
+    await waitFor(() => expect(svc.updateContentItem).toHaveBeenCalledWith('i1', { title: 'Idea de reel v2', body: null, link: null, metrics: null }));
+    expect(svc.createContentItem).not.toHaveBeenCalled();
+    await waitFor(() => expect((screen.getByLabelText('Título') as HTMLInputElement).value).toBe(''));
   });
 
   it('una imagen de tipo no permitido se rechaza', async () => {
