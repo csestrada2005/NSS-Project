@@ -254,3 +254,30 @@
   :is(.nebu-crm, .wyrd-root) .fixed.inset-0.justify-end:not(.pointer-events-none) > :not(.inset-0) { animation: np-slide .32s cubic-bezier(.16, 1, .3, 1); }
   .np-menu { animation: np-pop .16s ease-out; }
 }
+
+/*
+ * ── Botones sueltos (<button> con clases propias, sin el componente Button) ──
+ * Se reconocen por su forma: relleno horizontal de botón con texto (px-3 o más), esquinas redondeadas y un color de fondo o borde.
+ * Quedan fuera los íconos solos (relleno chico), las pestañas, las opciones de listas y el menú lateral. El rojo sólido (bg-primary,
+ * bg-red-5/6xx, bg-destructive) pasa a botón principal; el resto (con borde, tenue, gris o de color suave) a botón secundario.
+ */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *) {
+  border: 2px solid var(--np-ink); border-radius: .35rem; font-weight: 700;
+  background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink);
+  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) button[class]:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-red-500"], [class~="bg-red-600"], [class*="bg-destructive"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *) {
+  background: var(--np-red); color: var(--np-on-red); box-shadow: .28rem .28rem 0 var(--np-shadow-red);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):hover:not(:disabled) {
+  transform: translate(-2px, -2px); background: var(--np-red); color: var(--np-on-red);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) button[class]:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-red-500"], [class~="bg-red-600"], [class*="bg-destructive"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):hover:not(:disabled) {
+  background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):active:not(:disabled) {
+  transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):disabled {
+  opacity: .5; box-shadow: none;
+}
