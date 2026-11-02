@@ -53,8 +53,3 @@ test('Contenido: sólo marketing, diseñadora y admin entran, ni por URL directa
   for (const r of ['marketing', 'disenadora', 'admin']) assert.equal(canAccess(r, '/content'), true, r);
   for (const r of ['vendedor', 'finanzas', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/content'), false, r);
 });
-
-test('Instrucciones: todo el equipo menos el dev (que tiene su tutorial) y el admin entra; el cliente no', () => {
-  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'admin']) assert.equal(canAccess(r, '/instructions'), true, r);
-  for (const r of ['dev', 'cliente']) assert.equal(canAccess(r, '/instructions'), false, r);
-});

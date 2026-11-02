@@ -1093,23 +1093,6 @@ export const createContentItem = async (
   return !error;
 };
 
-// ── Instrucciones por rol (CRM bloque 7b) ──────────────────────────────────────────────────────────────────────
-// RLS: cada quien lee sólo el texto de su rol (el admin todos); sólo el admin escribe.
-export const INSTRUCTION_ROLES = ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio'] as const;
-export type InstructionRole = typeof INSTRUCTION_ROLES[number];
-
-export const getRoleInstructions = async (): Promise<Record<string, string> | null> => {
-  const { data, error } = await supabase.from('crm_role_instructions').select('role, body');
-  if (error) { console.error('Error fetching instructions:', error); return null; }
-  return Object.fromEntries((data ?? []).map((r: { role: string; body: string }) => [r.role, r.body]));
-};
-
-export const saveRoleInstructions = async (role: InstructionRole, body: string, adminId: string): Promise<boolean> => {
-  const { error } = await supabase.from('crm_role_instructions').upsert({ role, body, updated_by: adminId, updated_at: new Date().toISOString() }, { onConflict: 'role' });
-  if (error) console.error('Error saving instructions:', error);
-  return !error;
-};
-
 /** Edita texto, enlace y métricas de una entrada (el tipo y las imágenes no cambian). */
 export const updateContentItem = async (id: string, patch: { title: string; body: string | null; link: string | null; metrics: string | null }): Promise<boolean> => {
   const { data, error } = await supabase.from('crm_content_items').update(patch).eq('id', id).select('id');

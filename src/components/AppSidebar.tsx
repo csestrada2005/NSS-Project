@@ -19,7 +19,6 @@ import {
   ListChecks,
   MessagesSquare,
   Megaphone,
-  BookOpen,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -39,7 +38,6 @@ export type Page =
   | "my-projects"
   | "portal"
   | "content"
-  | "instructions"
   | "team"
   | "roles"
   | "proyectos"
@@ -98,11 +96,6 @@ const navItems: NavItem[] = [
     id: "content",
     label: { es: "Contenido", en: "Content" },
     icon: Megaphone,
-  },
-  {
-    id: "instructions",
-    label: { es: "Instrucciones", en: "Instructions" },
-    icon: BookOpen,
   },
   {
     id: "tasks",
@@ -181,7 +174,6 @@ const routeMapping: Record<Page, string> = {
   "my-projects": "/my-projects",
   portal: "/portal",
   content: "/content",
-  instructions: "/instructions",
   team: "/team",
   roles: "/roles",
   proyectos: "/projects",
