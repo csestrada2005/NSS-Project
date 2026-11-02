@@ -1,3 +1,5 @@
+import { useLanguage } from '@/contexts/LanguageContext';
+import { tr } from '@/utils/tr';
 import PageLoading from '@/components/brand/PageLoading';
 import {
   Bell,
@@ -60,6 +62,7 @@ function InvitationActions({
   notification: Notification;
   onAction: () => void;
 }) {
+  const { lang } = useLanguage();
   const payload = notification.payload as {
     project_id?: string;
     collaborator_id?: string;
@@ -74,9 +77,9 @@ function InvitationActions({
         .update({ status: 'accepted' })
         .eq('id', payload.collaborator_id);
       onAction();
-      toast.success('Invitation accepted');
+      toast.success(tr(lang, 'Invitation accepted'));
     } catch {
-      toast.error('Failed to accept invitation');
+      toast.error(tr(lang, 'Failed to accept invitation'));
     }
   };
 
@@ -89,9 +92,9 @@ function InvitationActions({
         .update({ status: 'declined' })
         .eq('id', payload.collaborator_id);
       onAction();
-      toast.success('Invitation declined');
+      toast.success(tr(lang, 'Invitation declined'));
     } catch {
-      toast.error('Failed to decline invitation');
+      toast.error(tr(lang, 'Failed to decline invitation'));
     }
   };
 
@@ -114,6 +117,7 @@ function InvitationActions({
 }
 
 const NotificationsPage = () => {
+  const { lang } = useLanguage();
   const { notifications, unreadCount, markAsRead, markAllAsRead, loading } = useNotifications();
 
   const handleNotificationClick = async (notification: Notification) => {
@@ -160,7 +164,7 @@ const NotificationsPage = () => {
       ) : notifications.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center gap-3">
           <Bell size={36} className="text-muted-foreground/40" />
-          <p className="text-sm text-muted-foreground">No notifications yet</p>
+          <p className="text-sm text-muted-foreground">{tr(lang, 'No notifications yet')}</p>
         </div>
       ) : (
         <div className="space-y-2">

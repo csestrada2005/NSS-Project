@@ -1,3 +1,5 @@
+import { useLanguage } from '@/contexts/LanguageContext';
+import { tr } from '@/utils/tr';
 import { Select } from '@/components/ui/Select';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -66,6 +68,7 @@ function MilestoneCard({
   onAddNote: (milestoneId: string, content: string) => Promise<void>;
   onUpdateStatus: (milestoneId: string, status: Milestone['status']) => Promise<void>;
 }) {
+  const { lang } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [submittingNote, setSubmittingNote] = useState(false);
@@ -113,10 +116,10 @@ function MilestoneCard({
               onChange={(e) => onUpdateStatus(milestone.id, e.target.value as Milestone['status'])}
               className="text-xs bg-muted border border-border text-foreground rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
             >
-              <option value="pending">Pending</option>
-              <option value="in_progress">In Progress</option>
-              <option value="completed">Completed</option>
-              <option value="blocked">Blocked</option>
+              <option value="pending">{tr(lang, 'Pending')}</option>
+              <option value="in_progress">{tr(lang, 'In Progress')}</option>
+              <option value="completed">{tr(lang, 'Completed')}</option>
+              <option value="blocked">{tr(lang, 'Blocked')}</option>
             </Select>
             </span>
           )}
@@ -138,7 +141,7 @@ function MilestoneCard({
           </div>
 
           {notes.length === 0 ? (
-            <p className="text-xs text-muted-foreground/60 mb-3">No notes yet.</p>
+            <p className="text-xs text-muted-foreground/60 mb-3">{tr(lang, 'No notes yet.')}</p>
           ) : (
             <div className="space-y-3 mb-4">
               {notes.map((note) => (
@@ -171,7 +174,7 @@ function MilestoneCard({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleAddNote();
               }}
-              placeholder="Add a note..."
+              placeholder={tr(lang, 'Add a note...')}
               className="flex-1 text-xs bg-muted border border-border rounded-lg px-3 py-2 text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             />
             <button
@@ -189,6 +192,7 @@ function MilestoneCard({
 }
 
 const ClientProjectPage = () => {
+  const { lang } = useLanguage();
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -290,7 +294,7 @@ const ClientProjectPage = () => {
         }));
       }
     } catch {
-      toast.error('Failed to add note');
+      toast.error(tr(lang, 'Failed to add note'));
     }
   };
 
@@ -304,7 +308,7 @@ const ClientProjectPage = () => {
         prev.map((m) => (m.id === milestoneId ? { ...m, ...updates } : m))
       );
     } catch {
-      toast.error('Failed to update milestone');
+      toast.error(tr(lang, 'Failed to update milestone'));
     }
   };
 
@@ -329,10 +333,10 @@ const ClientProjectPage = () => {
         setMilestones((prev) => [...prev, data as Milestone]);
         setNewMilestone({ title: '', description: '', status: 'pending', due_date: '' });
         setShowAddMilestone(false);
-        toast.success('Milestone added');
+        toast.success(tr(lang, 'Milestone added'));
       }
     } catch {
-      toast.error('Failed to add milestone');
+      toast.error(tr(lang, 'Failed to add milestone'));
     } finally {
       setAddingMilestone(false);
     }
@@ -349,7 +353,7 @@ const ClientProjectPage = () => {
   if (!project) {
     return (
       <div className="flex items-center justify-center py-20">
-        <p className="text-muted-foreground text-sm">Project not found.</p>
+        <p className="text-muted-foreground text-sm">{tr(lang, 'Project not found.')}</p>
       </div>
     );
   }
@@ -389,7 +393,7 @@ const ClientProjectPage = () => {
               className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-sm font-medium transition-colors shrink-0"
             >
               <Globe size={14} />
-              View Live
+              {tr(lang, 'View Live')}
             </a>
           )}
         </div>
@@ -405,7 +409,7 @@ const ClientProjectPage = () => {
             <iframe
               src={project.deployment_url}
               className="w-full h-full border-0"
-              title="Project Preview"
+              title={tr(lang, 'Project Preview')}
               sandbox="allow-scripts allow-same-origin"
             />
           </div>
@@ -422,7 +426,7 @@ const ClientProjectPage = () => {
               className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
             >
               <Plus size={13} />
-              Add Milestone
+              {tr(lang, 'Add Milestone')}
             </button>
           )}
         </div>
@@ -455,14 +459,14 @@ const ClientProjectPage = () => {
                   }
                   className="w-full text-sm bg-muted border border-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                 >
-                  <option value="pending">Pending</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="completed">Completed</option>
-                  <option value="blocked">Blocked</option>
+                  <option value="pending">{tr(lang, 'Pending')}</option>
+                  <option value="in_progress">{tr(lang, 'In Progress')}</option>
+                  <option value="completed">{tr(lang, 'Completed')}</option>
+                  <option value="blocked">{tr(lang, 'Blocked')}</option>
                 </Select>
               </div>
               <div className="flex-1">
-                <label className="text-xs text-muted-foreground mb-1 block">Due Date</label>
+                <label className="text-xs text-muted-foreground mb-1 block">{tr(lang, 'Due Date')}</label>
                 <input
                   type="date"
                   value={newMilestone.due_date}
@@ -484,7 +488,7 @@ const ClientProjectPage = () => {
                 className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {addingMilestone && <LoadingSquares size={12} />}
-                Add Milestone
+                {tr(lang, 'Add Milestone')}
               </button>
             </div>
           </div>
@@ -492,7 +496,7 @@ const ClientProjectPage = () => {
 
         {milestones.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center gap-2 rounded-xl border border-border bg-card">
-            <p className="text-sm text-muted-foreground">No milestones added yet.</p>
+            <p className="text-sm text-muted-foreground">{tr(lang, 'No milestones added yet.')}</p>
           </div>
         ) : (
           <div className="space-y-3">

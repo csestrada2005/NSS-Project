@@ -1,3 +1,4 @@
+import { tr } from '@/utils/tr';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
@@ -144,15 +145,15 @@ const StaffProjects = () => {
               <div className="w-12 h-12 rounded-full bg-muted/50 flex items-center justify-center">
                 <Folders size={24} className="text-muted-foreground" />
               </div>
-              <p className="text-sm font-medium text-foreground">No projects yet</p>
+              <p className="text-sm font-medium text-foreground">{tr(lang, 'No projects yet')}</p>
               <p className="text-xs text-muted-foreground max-w-xs">
-                Projects are created through Wyrd Forge. Head there to start building.
+                {tr(lang, 'Projects are created through Wyrd Forge. Head there to start building.')}
               </p>
               <button
                 onClick={() => navigate('/forge')}
                 className="mt-2 px-4 py-2 bg-primary text-primary-foreground text-sm font-medium rounded-lg hover:bg-primary/90 transition-colors"
               >
-                Open Wyrd Forge
+                {tr(lang, 'Open Wyrd Forge')}
               </button>
             </div>
           ) : (

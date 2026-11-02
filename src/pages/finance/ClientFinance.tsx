@@ -1,3 +1,4 @@
+import { tr } from '@/utils/tr';
 import { useState, useEffect } from 'react';
 import { DollarSign, CheckCircle, Clock, Receipt } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -122,7 +123,7 @@ const ClientFinance = () => {
       .eq('id', payment.id);
 
     if (error) {
-      toast.error('Failed to mark as paid');
+      toast.error(tr(lang, 'Failed to mark as paid'));
       return;
     }
 
@@ -173,7 +174,7 @@ const ClientFinance = () => {
       }
     }
 
-    toast.success('Marked as paid');
+    toast.success(tr(lang, 'Marked as paid'));
   };
 
   return (

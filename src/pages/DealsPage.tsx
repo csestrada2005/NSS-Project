@@ -1,3 +1,4 @@
+import { tr } from '@/utils/tr';
 import { Select } from '@/components/ui/Select';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { toast } from 'sonner';
@@ -79,6 +80,7 @@ const PAGE_SIZE = 20;
 
 // DealHistoryPanel component
 const DealHistoryPanel = ({ deal, onClose }: { deal: DealWithContact; onClose: () => void }) => {
+  const { lang } = useLanguage();
   const [revisions, setRevisions] = useState<DealRevision[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -110,7 +112,7 @@ const DealHistoryPanel = ({ deal, onClose }: { deal: DealWithContact; onClose: (
               <LoadingSquares size={32} />
             </div>
           ) : revisions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No revisions yet.</p>
+            <p className="text-sm text-muted-foreground">{tr(lang, 'No revisions yet.')}</p>
           ) : revisions.map(rev => (
             <div key={rev.id} className="rounded-lg border border-border bg-background p-4 space-y-2">
               <div className="flex items-center justify-between">

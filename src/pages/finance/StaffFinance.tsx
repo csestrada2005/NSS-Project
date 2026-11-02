@@ -1,3 +1,4 @@
+import { tr } from '@/utils/tr';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { DollarSign, TrendingUp, Clock, AlertCircle, Receipt } from 'lucide-react';
@@ -180,7 +181,7 @@ const StaffFinance = () => {
       .maybeSingle();
 
     if (!recipientProfile) {
-      toast.error("This client hasn't registered in Nebu yet. Contact the client.");
+      toast.error(tr(lang, "This client hasn't registered in Nebu yet. Contact the client."));
       return;
     }
 

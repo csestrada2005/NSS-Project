@@ -1,3 +1,4 @@
+import { tr } from '@/utils/tr';
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Users, Briefcase, DollarSign, Clock, Flame, Zap, Globe } from "lucide-react";
@@ -514,12 +515,12 @@ const AdminDashboard = () => {
                 <LoadingSquares size={32} />
               </div>
             ) : !forgeStats?.mostActiveProjects.length ? (
-              <p className="text-sm text-muted-foreground text-center py-8">No forge activity yet</p>
+              <p className="text-sm text-muted-foreground text-center py-8">{tr(lang, 'No forge activity yet')}</p>
             ) : (
               <table className="w-full text-xs">
                 <thead>
                   <tr className="text-muted-foreground">
-                    <th className="text-left px-3 py-2 font-medium">Project</th>
+                    <th className="text-left px-3 py-2 font-medium">{tr(lang, 'Project')}</th>
                     <th className="text-left px-3 py-2 font-medium">AI Calls</th>
                     <th className="text-left px-3 py-2 font-medium">Last Active</th>
                   </tr>

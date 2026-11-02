@@ -1,3 +1,4 @@
+import { tr } from '@/utils/tr';
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { Save, User, Bell, Mail, Camera } from 'lucide-react';
@@ -59,7 +60,7 @@ function AvatarUpload({ userId, avatarUrl, displayName, onUpload }: AvatarUpload
 
   const uploadAvatar = async (file: File) => {
     if (file.size > 2 * 1024 * 1024) {
-      toast.error('Image must be under 2MB');
+      toast.error(tr(lang, 'Image must be under 2MB'));
       return;
     }
     const fileExt = file.name.split('.').pop();
@@ -71,7 +72,7 @@ function AvatarUpload({ userId, avatarUrl, displayName, onUpload }: AvatarUpload
       .upload(filePath, file, { upsert: true });
 
     if (uploadError) {
-      toast.error('Failed to upload image');
+      toast.error(tr(lang, 'Failed to upload image'));
       setUploading(false);
       return;
     }
@@ -81,7 +82,7 @@ function AvatarUpload({ userId, avatarUrl, displayName, onUpload }: AvatarUpload
 
     await supabase.from('profiles').update({ avatar_url: publicUrl }).eq('id', userId);
     onUpload(publicUrl);
-    toast.success('Profile picture updated');
+    toast.success(tr(lang, 'Profile picture updated'));
     setUploading(false);
   };
 
