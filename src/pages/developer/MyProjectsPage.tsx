@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  getMyGroups, getGroupPeople, getProjectUpdates, addProjectUpdate,
+  type CrmGroup, type GroupPerson, type ProjectUpdate,
+} from '@/services/data/supabaseData';
+import NebuLoader from '@/components/brand/NebuLoader';
+
+type Lang = 'en' | 'es';
+
+const t = {
+  title: { en: 'My projects', es: 'Mis proyectos' },
+  subtitle: { en: 'Projects you are in. Write short updates: the salesperson sees them in the group and the client will see them in their panel.', es: 'Los proyectos donde estás. Escribe avances cortos: el vendedor los ve en el grupo y el cliente los verá en su panel.' },
+  empty: { en: 'You are not in any project yet. The admin adds you when a deal is won.', es: 'Aún no estás en ningún proyecto. El admin te agrega cuando se gana un deal.' },
+  seller: { en: 'Salesperson', es: 'Vendedor' },
+  noSeller: { en: 'not assigned', es: 'sin asignar' },
+  placeholder: { en: 'Write an update…', es: 'Escribe un update…' },
+  publish: { en: 'Post update', es: 'Publicar update' },
+  none: { en: 'No updates yet.', es: 'Aún no hay updates.' },
+  error: { en: 'Could not save the update. Your text is still here.', es: 'No se pudo guardar el update. Tu texto sigue aquí.' },
+  loadFail: { en: 'Could not load your projects.', es: 'No se pudieron cargar tus proyectos.' },
+};
+
+const when = (iso: string, lang: Lang) => new Date(iso).toLocaleString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+const MyProjectsPage = () => {
+  const { lang } = useLanguage();
+  const [projects, setProjects] = useState<CrmGroup[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    getMyGroups().then((rows) => (rows === null ? setFailed(true) : setProjects(rows.filter((g) => g.kind === 'project'))));
+  }, []);
+
+  if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
+  if (!projects) return <div className="flex items-center justify-center py-20"><NebuLoader size={64} /></div>;
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+      </div>
+      {projects.length === 0 && <p className="text-sm text-muted-foreground py-8 text-center">{t.empty[lang]}</p>}
+      {projects.map((g) => <ProjectCard key={g.id} group={g} lang={lang} />)}
+    </div>
+  );
+};
+
+const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
+  const { user } = useAuth();
+  const [people, setPeople] = useState<GroupPerson[]>([]);
+  const [updates, setUpdates] = useState<ProjectUpdate[]>([]);
+  const [text, setText] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => { getProjectUpdates(group.id).then((u) => u && setUpdates(u)); }, [group.id]);
+  useEffect(() => { getGroupPeople(group.id).then(setPeople); load(); }, [group.id, load]);
+
+  const sellers = people.filter((p) => p.profile_id === group.created_by && p.role === 'vendedor');
+  const nameOf = (id: string) => people.find((p) => p.profile_id === id)?.full_name || people.find((p) => p.profile_id === id)?.email || '—';
+
+  const publish = async () => {
+    const body = text.trim();
+    if (!body || !user || saving) return;
+    setSaving(true);
+    const ok = await addProjectUpdate(group.id, user.id, body);
+    setSaving(false);
+    if (!ok) return void toast.error(t.error[lang]);
+    setText('');
+    load();
+  };
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+      <div>
+        <p className="font-semibold text-foreground">{group.name}</p>
+        <p className="text-xs text-muted-foreground">{t.seller[lang]}: {sellers.length ? sellers.map((s) => s.full_name || s.email).join(', ') : t.noSeller[lang]}</p>
+      </div>
+      <textarea
+        aria-label={t.placeholder[lang]}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={2000}
+        rows={2}
+        placeholder={t.placeholder[lang]}
+        className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+      />
+      <Button size="sm" onClick={publish} disabled={saving || !text.trim()}>{t.publish[lang]}</Button>
+      <div className="space-y-2 pt-1">
+        {updates.length === 0 && <p className="text-xs text-muted-foreground">{t.none[lang]}</p>}
+        {updates.map((u) => (
+          <div key={u.id} className="border-t border-border pt-2">
+            <p className="text-sm text-foreground whitespace-pre-wrap">{u.body}</p>
+            <p className="text-xs text-muted-foreground">{nameOf(u.author_id)} · {when(u.created_at, lang)}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default MyProjectsPage;

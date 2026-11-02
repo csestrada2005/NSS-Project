@@ -22,6 +22,7 @@ import LeadsPage from './pages/leads/LeadsPage';
 import TeamPage from './pages/team/TeamPage';
 import TasksPage from './pages/tasks/TasksPage';
 import GroupsPage from './pages/groups/GroupsPage';
+import MyProjectsPage from './pages/developer/MyProjectsPage';
 import RolesPage from './pages/team/RolesPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PhoneGate } from './components/studio/PhoneGate';
@@ -41,6 +42,7 @@ function App() {
           <Route path="leads" element={<LeadsPage />} />
           <Route path="tasks" element={<TasksPage />} />
           <Route path="groups" element={<GroupsPage />} />
+          <Route path="my-projects" element={<MyProjectsPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="roles" element={<RolesPage />} />
           <Route path="projects" element={<ProjectsPage />} />

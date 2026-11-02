@@ -977,6 +977,22 @@ export const getGroupPeople = async (groupId: string): Promise<GroupPerson[]> =>
   return (data ?? []) as GroupPerson[];
 };
 
+// ── Updates de proyecto (CRM bloque 5) ──────────────────────────────────────────────────────────────────────────
+// RLS: los lee quien está en el grupo (o el admin); los escribe sólo un dev del grupo o el admin.
+export interface ProjectUpdate { id: string; group_id: string; author_id: string; body: string; created_at: string }
+
+export const getProjectUpdates = async (groupId: string): Promise<ProjectUpdate[] | null> => {
+  const { data, error } = await supabase.from('crm_project_updates').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(50);
+  if (error) { console.error('Error fetching updates:', error); return null; }
+  return (data ?? []) as ProjectUpdate[];
+};
+
+export const addProjectUpdate = async (groupId: string, authorId: string, body: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_project_updates').insert({ group_id: groupId, author_id: authorId, body });
+  if (error) console.error('Error adding update:', error);
+  return !error;
+};
+
 export const markGroupRead = async (groupId: string): Promise<void> => {
   const { error } = await supabase.rpc('crm_mark_read', { gid: groupId });
   if (error) console.error('Error marking group read:', error);
