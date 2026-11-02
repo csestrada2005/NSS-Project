@@ -19,6 +19,7 @@ import {
   ListChecks,
   MessagesSquare,
   Megaphone,
+  Wallet,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -38,6 +39,7 @@ export type Page =
   | "my-projects"
   | "portal"
   | "content"
+  | "finanzas"
   | "team"
   | "roles"
   | "proyectos"
@@ -96,6 +98,11 @@ const navItems: NavItem[] = [
     id: "content",
     label: { es: "Contenido", en: "Content" },
     icon: Megaphone,
+  },
+  {
+    id: "finanzas",
+    label: { es: "Finanzas", en: "Finance" },
+    icon: Wallet,
   },
   {
     id: "tasks",
@@ -174,6 +181,7 @@ const routeMapping: Record<Page, string> = {
   "my-projects": "/my-projects",
   portal: "/portal",
   content: "/content",
+  finanzas: "/finanzas",
   team: "/team",
   roles: "/roles",
   proyectos: "/projects",

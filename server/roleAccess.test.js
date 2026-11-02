@@ -53,3 +53,9 @@ test('Contenido: sólo marketing, diseñadora y admin entran, ni por URL directa
   for (const r of ['marketing', 'disenadora', 'admin']) assert.equal(canAccess(r, '/content'), true, r);
   for (const r of ['vendedor', 'finanzas', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/content'), false, r);
 });
+
+test('Finanzas: sólo admin y finanzas entran, ni por URL directa', () => {
+  for (const r of ['admin', 'finanzas']) assert.equal(canAccess(r, '/finanzas'), true, r);
+  for (const r of ['vendedor', 'marketing', 'disenadora', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/finanzas'), false, r);
+  assert.equal(canAccess('vendedor', '/finance'), true);   // el registro de pagos de siempre sigue igual
+});

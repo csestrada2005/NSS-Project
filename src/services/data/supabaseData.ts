@@ -1,4 +1,5 @@
 import { SupabaseService } from '../SupabaseService';
+import type { CostRow } from '@/utils/finance';
 import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
 import type { SellerRaw } from '../../utils/sellerDashboard';
 import type { TeamBusiness } from '../../utils/teamStats';
@@ -1091,6 +1092,45 @@ export const createContentItem = async (
   const { error } = await supabase.from('crm_content_items').insert({ ...item, images: paths, created_by: userId });
   if (error) { console.error('Error creating content:', error); if (paths.length) await supabase.storage.from('content-files').remove(paths); }
   return !error;
+};
+
+// ── Finanzas (CRM bloque 7c-F1) ─────────────────────────────────────────────────────────────────────────────────
+// RLS: sólo admin y finanzas. Los pagos y deals se leen por una función de la base (no se abren al rol finanzas). Todo en pesos.
+export interface FinanceReceivable { id: string; amount: number; status: 'pending' | 'overdue'; due_date: string | null; description: string | null; invoice_number: string | null }
+export interface FinanceOverview { income_by_month: { month: string; paid: number }[]; pending_total: number; overdue_total: number; receivables: FinanceReceivable[]; mrr: number }
+
+export const getFinanceOverview = async (fromMonth: string, toMonth: string): Promise<FinanceOverview | null> => {
+  const { data, error } = await supabase.rpc('crm_finance_overview', { p_from: fromMonth, p_to: toMonth });
+  if (error || !data) { console.error('Error fetching finance overview:', error); return null; }
+  const o = data as FinanceOverview;
+  return { ...o, pending_total: Number(o.pending_total), overdue_total: Number(o.overdue_total), mrr: Number(o.mrr),
+    income_by_month: o.income_by_month.map((r) => ({ month: r.month, paid: Number(r.paid) })),
+    receivables: o.receivables.map((r) => ({ ...r, amount: Number(r.amount) })) };
+};
+
+export const getCosts = async (): Promise<CostRow[] | null> => {
+  const { data, error } = await supabase.from('crm_costs').select('id, kind, name, amount, start_month, end_month, source').order('created_at', { ascending: false });
+  if (error) { console.error('Error fetching costs:', error); return null; }
+  return (data ?? []).map((c: CostRow) => ({ ...c, amount: Number(c.amount) }));
+};
+
+export const addCost = async (cost: { kind: 'fijo' | 'variable'; name: string; amount: number; start_month: string }): Promise<boolean> => {
+  const { error } = await supabase.from('crm_costs').insert(cost);
+  if (error) console.error('Error adding cost:', error);
+  return !error;
+};
+
+/** Termina un fijo: deja de contar a partir del mes siguiente a `lastMonth`. */
+export const endCost = async (id: string, lastMonth: string): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_costs').update({ end_month: lastMonth }).eq('id', id).select('id');
+  if (error) console.error('Error ending cost:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
+export const deleteCost = async (id: string): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_costs').delete().eq('id', id).select('id');
+  if (error) console.error('Error deleting cost:', error);
+  return !error && (data?.length ?? 0) > 0;
 };
 
 /** Edita texto, enlace y métricas de una entrada (el tipo y las imágenes no cambian). */
