@@ -26,6 +26,7 @@ import MyProjectsPage from './pages/developer/MyProjectsPage';
 import ClientPortalPage from './pages/client/ClientPortalPage';
 import ContentPage from './pages/content/ContentPage';
 import FinanzasPage from './pages/finanzas/FinanzasPage';
+import CreditsPage from './pages/credits/CreditsPage';
 import RolesPage from './pages/team/RolesPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PhoneGate } from './components/studio/PhoneGate';
@@ -49,6 +50,7 @@ function App() {
           <Route path="portal" element={<ClientPortalPage />} />
           <Route path="content" element={<ContentPage />} />
           <Route path="finanzas" element={<FinanzasPage />} />
+          <Route path="credits" element={<CreditsPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="roles" element={<RolesPage />} />
           <Route path="projects" element={<ProjectsPage />} />

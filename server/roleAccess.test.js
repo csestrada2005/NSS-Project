@@ -59,3 +59,8 @@ test('Finanzas: sólo admin y finanzas entran, ni por URL directa', () => {
   for (const r of ['vendedor', 'marketing', 'disenadora', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/finanzas'), false, r);
   assert.equal(canAccess('vendedor', '/finance'), true);   // el registro de pagos de siempre sigue igual
 });
+
+test('Créditos: sólo el admin entra, ni por URL directa', () => {
+  assert.equal(canAccess('admin', '/credits'), true);
+  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/credits'), false, r);
+});

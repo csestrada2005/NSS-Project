@@ -1200,6 +1200,37 @@ export const deleteProjectCost = async (id: string): Promise<boolean> => {
   return !error && (data?.length ?? 0) > 0;
 };
 
+// ── Créditos por proyecto (pestaña «Créditos» del admin y saldo del desarrollador) ───────────────────────────────
+// Unidades internas (la pantalla divide entre 100). Sólo las funciones de la base escriben.
+export interface CreditRow { project_id: string; project_name: string; developer_id: string; developer_name: string | null; granted: number; balance: number; used: number }
+export interface CreditRequest { id: string; project_id: string; project_name: string; developer_id: string; developer_name: string | null; note: string | null; created_at: string }
+export interface CreditsOverview { rows: CreditRow[]; requests: CreditRequest[]; developers: { id: string; name: string | null }[]; projects: { id: string; name: string }[] }
+
+export const getCreditsOverview = async (): Promise<CreditsOverview | null> => {
+  const { data, error } = await supabase.rpc('crm_credits_overview');
+  if (error || !data) { console.error('Error fetching credits overview:', error); return null; }
+  return data as CreditsOverview;
+};
+
+export const grantProjectCredits = async (projectId: string, developerId: string, deltaUnits: number): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_grant_project_credits', { p_project: projectId, p_dev: developerId, p_delta: deltaUnits });
+  if (error) console.error('Error granting project credits:', error);
+  return !error;
+};
+
+/** Saldo del desarrollador en UN proyecto (null si no tiene fila o no se pudo leer). */
+export const getMyProjectCredit = async (projectId: string, userId: string): Promise<{ granted: number; balance: number } | null> => {
+  const { data, error } = await supabase.from('crm_project_credits').select('granted, balance').eq('project_id', projectId).eq('developer_id', userId).maybeSingle();
+  if (error) console.error('Error reading project credit:', error);
+  return data ? { granted: Number(data.granted), balance: Number(data.balance) } : null;
+};
+
+export const requestProjectCredits = async (projectId: string, note?: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_request_project_credits', { p_project: projectId, p_note: note ?? null });
+  if (error) console.error('Error requesting project credits:', error);
+  return !error;
+};
+
 /** Edita texto, enlace y métricas de una entrada (el tipo y las imágenes no cambian). */
 export const updateContentItem = async (id: string, patch: { title: string; body: string | null; link: string | null; metrics: string | null }): Promise<boolean> => {
   const { data, error } = await supabase.from('crm_content_items').update(patch).eq('id', id).select('id');
