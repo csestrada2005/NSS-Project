@@ -1,5 +1,6 @@
 import { SupabaseService } from '../SupabaseService';
 import type { CostRow, ProjectRow } from '@/utils/finance';
+import type { HourRow } from '@/utils/office';
 import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
 import type { SellerRaw } from '../../utils/sellerDashboard';
 import type { TeamBusiness } from '../../utils/teamStats';
@@ -1276,6 +1277,35 @@ export const getTranscriptFileUrl = async (path: string): Promise<string | null>
   const { data, error } = await supabase.storage.from('transcripts').createSignedUrl(path, 300);
   if (error) console.error('Error signing transcript url:', error);
   return data?.signedUrl ?? null;
+};
+
+// ── Oficina virtual (CRM) ───────────────────────────────────────────────────────────────────────────────────────
+// Sólo funciones de la base: el equipo ve quién está y dónde; las horas, cada quien las suyas (el admin todas).
+export interface OfficePresence { user_id: string; name: string | null; role: string | null; kind: 'studio' | 'crm'; project_id: string | null; project_name: string | null; section: string | null; since: string; last_ping: string }
+
+/** «Sigo aquí». Nunca lanza: si falla, ese minuto simplemente no cuenta. */
+export const pingWork = async (ctx: { kind: 'studio'; projectId: string } | { kind: 'crm'; section: string }): Promise<void> => {
+  try {
+    await supabase.rpc('crm_ping', { p_kind: ctx.kind, p_project: ctx.kind === 'studio' ? ctx.projectId : null, p_section: ctx.kind === 'crm' ? ctx.section : null });
+  } catch { /* medir no debe romper nada */ }
+};
+
+export const getOfficeNow = async (): Promise<OfficePresence[] | null> => {
+  const { data, error } = await supabase.rpc('crm_office_now');
+  if (error || !Array.isArray(data)) { console.error('Error fetching office presence:', error); return null; }
+  return data as OfficePresence[];
+};
+
+export const getOfficeHours = async (from: string, to: string, tz: string): Promise<HourRow[] | null> => {
+  const { data, error } = await supabase.rpc('crm_office_hours', { p_from: from, p_to: to, p_tz: tz });
+  if (error || !Array.isArray(data)) { console.error('Error fetching office hours:', error); return null; }
+  return (data as HourRow[]).map((r) => ({ ...r, seconds: Number(r.seconds) }));
+};
+
+/** Pasa a totales por día lo de más de 90 días (sólo admin; se llama al abrir la Oficina, sin esperar el resultado). */
+export const runWorkRollup = async (): Promise<void> => {
+  const { error } = await supabase.rpc('crm_work_rollup');
+  if (error) console.error('Error running work rollup:', error);
 };
 
 /** Edita texto, enlace y métricas de una entrada (el tipo y las imágenes no cambian). */

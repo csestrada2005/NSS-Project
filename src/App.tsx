@@ -27,6 +27,8 @@ import ClientPortalPage from './pages/client/ClientPortalPage';
 import ContentPage from './pages/content/ContentPage';
 import FinanzasPage from './pages/finanzas/FinanzasPage';
 import CreditsPage from './pages/credits/CreditsPage';
+import OfficePage from './pages/office/OfficePage';
+import { WorkPing } from './components/WorkPing';
 import RolesPage from './pages/team/RolesPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PhoneGate } from './components/studio/PhoneGate';
@@ -34,6 +36,7 @@ import { PhoneGate } from './components/studio/PhoneGate';
 function App() {
   return (
     <BrowserRouter>
+      <WorkPing />
       <Routes>
         {/* Public routes */}
         <Route path="login" element={<Login />} />
@@ -51,6 +54,7 @@ function App() {
           <Route path="content" element={<ContentPage />} />
           <Route path="finanzas" element={<FinanzasPage />} />
           <Route path="credits" element={<CreditsPage />} />
+          <Route path="office" element={<OfficePage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="roles" element={<RolesPage />} />
           <Route path="projects" element={<ProjectsPage />} />
