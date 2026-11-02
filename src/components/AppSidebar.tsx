@@ -74,7 +74,7 @@ const SOON: Page[] = [];
 const navItems: NavItem[] = [
   {
     id: "dashboard",
-    label: { es: "Dashboard", en: "Dashboard" },
+    label: { es: "Resumen", en: "Summary" },
     icon: LayoutDashboard,
   },
   {

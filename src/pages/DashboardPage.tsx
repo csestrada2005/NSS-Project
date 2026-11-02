@@ -1,28 +1,13 @@
-import PageLoading from '@/components/brand/PageLoading';
 import { useAuth } from "@/contexts/AuthContext";
-import AdminDashboard from "@/pages/dashboard/AdminDashboard";
-import DevDashboard from "@/pages/dashboard/DevDashboard";
-import SellerDashboard from "@/pages/dashboard/SellerDashboard";
+import ResumenPage from "@/pages/resumen/ResumenPage";
 import ClientDashboard from "@/pages/dashboard/ClientDashboard";
+import PageLoading from '../components/brand/PageLoading';
 
+/** «Resumen» (antes Dashboard): una pantalla para todos los roles; el cliente conserva su vista de proyecto y pagos. */
 const DashboardPage = () => {
-  const { loading, isAdmin, isDev, isVendedor, isCliente } = useAuth();
-
-  if (loading) {
-    return (
-      <PageLoading />
-    );
-  }
-
-  if (isAdmin) {
-    return <AdminDashboard />;
-  }
-  if (isVendedor) return <SellerDashboard />;
-  if (isDev) return <DevDashboard />;
-  if (isCliente) return <ClientDashboard />;
-
-  // Fallback for any unrecognised role
-  return <DevDashboard />;
+  const { loading, isCliente } = useAuth();
+  if (loading) return <PageLoading />;
+  return isCliente ? <ClientDashboard /> : <ResumenPage />;
 };
 
 export default DashboardPage;

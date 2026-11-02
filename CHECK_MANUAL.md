@@ -19,7 +19,7 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 1.7 «Cerrar sesión» funciona en roles y en pendiente.
 
 ## 2. Admin: estructura general (10 min)
-- [ ] 2.1 Menú lateral: NO existe «View as», NO existe «Métricas». Aparece «Forge» (no «AI Studio») y «Aprobaciones».
+- [ ] 2.1 Menú lateral: NO existe «View as», NO existe «Métricas». Aparece «Resumen», «Forge» (no «AI Studio») y «Aprobaciones».
 - [ ] 2.2 El rojo del menú (opción activa, números) es el mismo rojo de los botones, en claro y en oscuro.
 - [ ] 2.3 Barra de arriba: en español dice «NEBU Analista» en `/analyst`; en inglés (botón EN) «NEBU Analyst». Revisa 5 pantallas más en los dos idiomas.
 - [ ] 2.4 Cambiar de pestaña: carga con 3 puntitos grandes y centrados (no el búho de línea).
@@ -32,8 +32,13 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 3.3 Rechazar con otra solicitud → desaparece.
 - [ ] 3.4 Con un rol que no es admin, `/approvals` por URL directa NO abre.
 
-## 4. Dashboard del admin (5 min)
-- [ ] 4.1 Abre. (El rediseño funcional del dashboard está pendiente; anota qué falta o qué ya no funciona.)
+## 4. Resumen (antes Dashboard) (10 min)
+- [ ] 4.1 Menú y barra de arriba dicen «Resumen» (inglés: «Summary»). En la Oficina virtual, «Inicio» también aparece como «Resumen».
+- [ ] 4.2 Admin: tarjetas de Leads, Pipeline, Proyectos, Pagos, Finanzas, Créditos, Aprobaciones, Analista, Forge, Tareas, Oficina, Contenido y Notificaciones. Cada una carga con sus puntitos y muestra cifras.
+- [ ] 4.3 Cada botón «Ver todo» abre la pantalla completa correcta.
+- [ ] 4.4 Compara 3 cifras con la pantalla completa (por ejemplo Aprobaciones, Finanzas «Por cobrar» y Tareas pendientes). Anota cualquiera que no coincida.
+- [ ] 4.5 Dev ve solo: Forge, Mis proyectos, Tareas, Oficina, Notificaciones. Vendedor ve «Mi mes», Leads, Pipeline, Proyectos, Pagos, Tareas, Oficina, Notificaciones. Marketing, Diseñadora y Finanzas ven solo lo suyo.
+- [ ] 4.6 Cliente conserva su vista de proyecto y pagos.
 
 ## 5. Ventas: Leads, Pipeline (Deals), Contactos, Propuestas (15 min)
 - [ ] 5.1 Leads: lista, crear, editar, filtrar. Botones y campos con el estilo nuevo.
@@ -42,7 +47,7 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 5.4 Entra como vendedor: solo ve lo suyo (sin Equipo, Roles, Créditos, Analista, Finanzas).
 
 ## 6. Proyectos, Mis proyectos, Pagos (15 min)
-- [ ] 6.1 Proyectos: lista y detalle. Textos en español (si ves «No projects yet» o «Open Wyrd Forge» en inglés: ANÓTALO).
+- [ ] 6.1 Proyectos: lista y detalle. Textos en español (el texto de «sin proyectos» y «Abrir Wyrd Forge» ya deben salir en español, y el botón con estilo).
 - [ ] 6.2 Pagos → «Agregar Pago»: abre la ventana; revisa sus listas desplegables (estilo) y el botón Guardar.
 - [ ] 6.3 Como dev: «Mis proyectos» muestra solo los suyos.
 - [ ] 6.4 «Publicar para el cliente» en el menú del estudio: muestra el aviso de versión de prueba.

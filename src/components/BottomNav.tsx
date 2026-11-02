@@ -5,7 +5,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 const navItems = [
   {
     id: "dashboard",
-    label: { es: "Dashboard", en: "Dashboard" },
+    label: { es: "Resumen", en: "Summary" },
     icon: LayoutDashboard,
     path: "/",
   },
