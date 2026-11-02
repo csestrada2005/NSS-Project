@@ -96,6 +96,9 @@ export const en = {
   // Créditos y pantallas de carga
   'credits.unlimited': 'Admin — Unlimited',
   'credits.freeBuild': '1 free build remaining',
+  'credits.project': '{amount} credits in this project',
+  'credits.request': 'Ask for more',
+  'credits.requested': 'Request sent',
   'credits.amount': '{amount} credits',
   'credits.buy': 'Buy credits',
   'loader.loadingProject': 'Loading your project…',
@@ -285,6 +288,7 @@ export const en = {
   'chat.verb.delete': 'Deleting',
   'chat.error.freeSpent': "You've used your free build. Top up credits to continue building.",
   'chat.error.noCredits': 'Not enough credits — top up to continue.',
+  'chat.error.noProjectCredits': 'This project has no credits for you — ask the admin with the "Ask for more" button above.',
   'chat.error.compile': "The AI couldn't fix the compile error after 3 attempts. Your last working version is preserved.",
   'chat.error.planUnavailable': "I couldn't plan your request: the AI service didn't respond. Nothing was written to your project.",
   'chat.error.planUnreadable': "I couldn't plan your request: the AI answered twice with a plan that couldn't be read. Nothing was written to your project.",

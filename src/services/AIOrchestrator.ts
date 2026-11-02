@@ -2535,7 +2535,7 @@ export class AIOrchestrator {
         creditUserId = user.id;
         // Server-authoritative preflight: the pipeline must not run when the
         // user is out of credits (the server answers 402 → allowed:false).
-        const creditCheck = await CreditService.canMakeCall();
+        const creditCheck = await CreditService.canMakeCall(projectId);
         creditAllowed = creditCheck.allowed;
         creditReason = creditCheck.reason;
       }

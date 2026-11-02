@@ -23,7 +23,8 @@ export function firstGenerationFailure(
 ): { messageKey: string; messageParams?: Record<string, string>; errorType: 'insufficient_credits' | 'generic'; retry?: 'first-generation' | 'restart' } {
   if (err.error === 'INSUFFICIENT_CREDITS') {
     return {
-      messageKey: err.errorReason === 'FREE_PROMPT_SPENT' ? 'chat.error.freeSpent' : 'chat.error.noCredits',
+      messageKey: err.errorReason === 'NO_PROJECT_CREDITS' || err.errorReason === 'PROJECT_REQUIRED' ? 'chat.error.noProjectCredits'
+        : err.errorReason === 'FREE_PROMPT_SPENT' ? 'chat.error.freeSpent' : 'chat.error.noCredits',
       errorType: 'insufficient_credits',
     };
   }

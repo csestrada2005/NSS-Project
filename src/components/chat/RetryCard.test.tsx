@@ -44,6 +44,11 @@ describe('primera generación: decisiones', () => {
   it('G-4: excepción → mensaje genérico con Reintentar; sin créditos → sin botón; brief → Empezar de nuevo', () => {
     expect(firstGenerationFailure({ error: 'UNEXPECTED' }, 'build')).toEqual({ messageKey: 'chat.error.generic', errorType: 'generic', retry: 'first-generation' });
     expect(firstGenerationFailure({ error: 'INSUFFICIENT_CREDITS', errorReason: 'FREE_PROMPT_SPENT' }, 'build')).toEqual({ messageKey: 'chat.error.freeSpent', errorType: 'insufficient_credits' });
+    // Créditos por proyecto (desarrollador): mensaje propio, sin botón de reintento.
+    for (const reason of ['NO_PROJECT_CREDITS', 'PROJECT_REQUIRED']) {
+      expect(firstGenerationFailure({ error: 'INSUFFICIENT_CREDITS', errorReason: reason }, 'build')).toEqual({ messageKey: 'chat.error.noProjectCredits', errorType: 'insufficient_credits' });
+    }
+    expect(firstGenerationFailure({ error: 'INSUFFICIENT_CREDITS', errorReason: 'INSUFFICIENT_BALANCE' }, 'build').messageKey).toBe('chat.error.noCredits');
     expect(firstGenerationFailure({ error: 'UNEXPECTED' }, 'brief').retry).toBe('restart');
     expect(firstGenerationFailure({ error: 'PLAN_UNREADABLE' }, 'build').messageKey).toBe('chat.error.planUnreadable');
     expect(firstGenerationFailure({ error: 'Build failed: x' }, 'build').messageKey).toBe('chat.error.firstBuildFailed');

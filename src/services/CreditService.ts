@@ -17,13 +17,13 @@ export class CreditService {
    * is authoritative for admin / unlimited / free-prompt / balance. When
    * `allowed` is false the caller must NOT run the pipeline (out of credits).
    */
-  static async canMakeCall(): Promise<{
+  static async canMakeCall(projectId?: string | null): Promise<{
     allowed: boolean;
     reason?: string;
     isFreePrompt?: boolean;
     isAdmin?: boolean;
   }> {
-    const res = await platformService.checkCredits();
+    const res = await platformService.checkCredits(projectId);
     return {
       allowed: res.allowed,
       reason: res.reason,

@@ -313,8 +313,9 @@ export function ChatInterface({
       }
       if (result.error === 'INSUFFICIENT_CREDITS') {
         const freePromptSpent = result.errorReason === 'FREE_PROMPT_SPENT';
+        const projectScoped = result.errorReason === 'NO_PROJECT_CREDITS' || result.errorReason === 'PROJECT_REQUIRED';
         return {
-          content: freePromptSpent ? tNow('chat.error.freeSpent') : tNow('chat.error.noCredits'),
+          content: projectScoped ? tNow('chat.error.noProjectCredits') : freePromptSpent ? tNow('chat.error.freeSpent') : tNow('chat.error.noCredits'),
           errorType: 'insufficient_credits',
         };
       }
@@ -850,7 +851,7 @@ export function ChatInterface({
     <div className="forge-chat" data-estado={estado}>
       <div className={`fc-modal-layer ${typebarHidden ? 'fc-hidden' : ''}`}>
         <div className="fc-stack" ref={stackRef}>
-          <CreditsBadge />
+          <CreditsBadge projectId={projectId} />
           {selectedElement && (
             <div className="fc-pieza" data-owl-skip style={{ padding: '8px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 12, color: 'var(--fc-texto-2)' }}>

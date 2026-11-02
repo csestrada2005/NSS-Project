@@ -461,7 +461,7 @@ class PlatformService {
    * (allowed:true) on any network/parse error so a transient blip never blocks
    * a paying user.
    */
-  async checkCredits(): Promise<{
+  async checkCredits(projectId?: string | null): Promise<{
     allowed: boolean;
     reason?: string;
     isFreePrompt?: boolean;
@@ -471,7 +471,7 @@ class PlatformService {
   }> {
     try {
       const headers = await this.getHeaders();
-      const response = await fetch('/api/credits/check', { method: 'POST', headers });
+      const response = await fetch('/api/credits/check', { method: 'POST', headers, body: JSON.stringify({ projectId: projectId ?? null }) });
       this.handleAuthError(response);
       if (response.status === 402) {
         // CAMBIO 2c — carry the server's reason so the UI picks the honest copy
