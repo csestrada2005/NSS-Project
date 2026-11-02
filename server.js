@@ -19,7 +19,7 @@ import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } fr
 import { applyProductionSupabaseClient, withProductionSupabaseEnv } from './src/utils/deploySupabaseClient.js';
 import { withPreviewTailwindBuild } from './src/utils/deployTailwind.js';
 import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
-import { planRoleGrant } from './server/roleGrant.js';
+import { planRoleGrant, planRoleRevoke } from './server/roleGrant.js';
 import { planReassign } from './server/reassign.js';
 import { planClientInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { runTypecheck } from './server/typecheckPool.js';
@@ -551,6 +551,26 @@ app.post('/api/admin/users/:userId/role', async (req, res) => {
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
   if (notifyError) console.error('[admin] role grant notification error:', notifyError);
   res.json({ ok: true, role: plan.update.role });
+});
+
+app.post('/api/admin/users/:userId/revoke', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const { userId } = req.params;
+  const { data: target, error: readError } = await supabaseAdmin.from('profiles').select('id, role').eq('id', userId).maybeSingle();
+  if (readError) {
+    console.error('[admin] role revoke read error:', readError);
+    return res.status(500).json({ error: 'Could not load user' });
+  }
+  const plan = planRoleRevoke({ actorId: req.userId, target });
+  if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+  const { error: writeError } = await supabaseAdmin.from('profiles').update(plan.update).eq('id', userId);
+  if (writeError) {
+    console.error('[admin] role revoke write error:', writeError);
+    return res.status(500).json({ error: 'Could not remove access' });
+  }
+  const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
+  if (notifyError) console.error('[admin] role revoke notification error:', notifyError);
+  res.json({ ok: true });
 });
 
 // CRM 2c-2: el admin pasa un lead o un deal a otro vendedor. La regla vive en server/reassign.js; aquí se escribe con la
