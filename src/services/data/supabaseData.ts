@@ -1,6 +1,7 @@
 import { SupabaseService } from '../SupabaseService';
 import type { CostRow, ProjectRow } from '@/utils/finance';
 import type { HourRow } from '@/utils/office';
+import type { AnalystFinding } from '@/utils/analyst';
 import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
 import type { SellerRaw } from '../../utils/sellerDashboard';
 import type { TeamBusiness } from '../../utils/teamStats';
@@ -1306,6 +1307,50 @@ export const getOfficeHours = async (from: string, to: string, tz: string): Prom
 export const runWorkRollup = async (): Promise<void> => {
   const { error } = await supabase.rpc('crm_work_rollup');
   if (error) console.error('Error running work rollup:', error);
+};
+
+// ── Agente analista (sólo admin) ────────────────────────────────────────────────────────────────────────────────
+// Los reportes los crea el servidor; aquí sólo se leen, se marcan hallazgos como atendidos y se pide una corrida.
+export interface AnalystReport { id: string; created_at: string; findings: AnalystFinding[]; summary: string | null; ai_status: 'ok' | 'failed'; cost_usd: number }
+
+export const getAnalystReports = async (): Promise<AnalystReport[] | null> => {
+  const { data, error } = await supabase.from('crm_analyst_reports').select('id, created_at, findings, summary, ai_status, cost_usd').order('created_at', { ascending: false }).limit(20);
+  if (error) { console.error('Error fetching analyst reports:', error); return null; }
+  return (data ?? []).map((r: AnalystReport) => ({ ...r, cost_usd: Number(r.cost_usd) }));
+};
+
+export const getDismissedFindings = async (): Promise<string[] | null> => {
+  const { data, error } = await supabase.from('crm_analyst_dismissed').select('key');
+  if (error) { console.error('Error fetching dismissed findings:', error); return null; }
+  return (data ?? []).map((d: { key: string }) => d.key);
+};
+
+export const dismissFinding = async (key: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_analyst_dismissed').insert({ key });
+  if (error && error.code !== '23505') console.error('Error dismissing finding:', error);
+  return !error || error.code === '23505';
+};
+
+export const reopenFinding = async (key: string): Promise<boolean> => {
+  const { error } = await supabase.from('crm_analyst_dismissed').delete().eq('key', key);
+  if (error) console.error('Error reopening finding:', error);
+  return !error;
+};
+
+export type AnalystRunResult = { ok: true; report: AnalystReport } | { ok: false; reason: 'limit' | 'error'; nextAt?: string | null };
+
+export const runAnalystRequest = async (): Promise<AnalystRunResult> => {
+  try {
+    const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
+    const response = await fetch('/api/admin/analyst/run', { method: 'POST', headers: { Authorization, 'Content-Type': 'application/json' } });
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 429) return { ok: false, reason: 'limit', nextAt: body?.nextAt ?? null };
+    if (!response.ok || !body?.report) return { ok: false, reason: 'error' };
+    return { ok: true, report: { ...body.report, cost_usd: Number(body.report.cost_usd) } };
+  } catch (err) {
+    console.error('Error running analyst:', err);
+    return { ok: false, reason: 'error' };
+  }
 };
 
 /** Edita texto, enlace y métricas de una entrada (el tipo y las imágenes no cambian). */

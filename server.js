@@ -22,6 +22,7 @@ import { withPreviewTailwindBuild } from './src/utils/deployTailwind.js';
 import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
 import { planRoleGrant, planRoleRevoke } from './server/roleGrant.js';
 import { planReassign } from './server/reassign.js';
+import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
 import { planClientInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
@@ -572,6 +573,20 @@ app.post('/api/admin/users/:userId/revoke', async (req, res) => {
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
   if (notifyError) console.error('[admin] role revoke notification error:', notifyError);
   res.json({ ok: true });
+});
+
+// CRM Agente analista (sólo admin): lee el CRM, aplica reglas fijas y pide la lectura a la IA. NUNCA modifica datos; lo único que
+// escribe es el propio reporte. Máximo 5 corridas en 24 h. Toda la lógica vive en server/analystRun.js (probada con base e IA simuladas).
+app.post('/api/admin/analyst/run', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  if (!ANTHROPIC_API_KEY) return res.status(500).json({ error: 'Server misconfigured: API Key missing.' });
+  try {
+    const out = await runAnalyst({ db: supabaseAdmin, ai: anthropicAnalystAI(ANTHROPIC_API_KEY), userId: req.userId });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[analyst] run failed:', err);
+    res.status(500).json({ error: 'No se pudo completar el análisis.' });
+  }
 });
 
 // CRM 2c-2: el admin pasa un lead o un deal a otro vendedor. La regla vive en server/reassign.js; aquí se escribe con la

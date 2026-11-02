@@ -28,6 +28,7 @@ import ContentPage from './pages/content/ContentPage';
 import FinanzasPage from './pages/finanzas/FinanzasPage';
 import CreditsPage from './pages/credits/CreditsPage';
 import OfficePage from './pages/office/OfficePage';
+import AnalystPage from './pages/analyst/AnalystPage';
 import { WorkPing } from './components/WorkPing';
 import RolesPage from './pages/team/RolesPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
@@ -55,6 +56,7 @@ function App() {
           <Route path="finanzas" element={<FinanzasPage />} />
           <Route path="credits" element={<CreditsPage />} />
           <Route path="office" element={<OfficePage />} />
+          <Route path="analyst" element={<AnalystPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="roles" element={<RolesPage />} />
           <Route path="projects" element={<ProjectsPage />} />

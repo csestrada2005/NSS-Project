@@ -43,7 +43,7 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 | **Calificación:** admin califica a los roles | ❌ | Descartada por Samuel (2026-11-02) |
 | **Instrucciones MUY claras por rol** (las escribe el admin) | ⏸ | Se harán con VIDEOS por rol (Samuel, 2026-11-02); se quitó la pantalla de texto |
 | **Aprobaciones del admin** (muchas) | 🟡 | Hoy: aprobar rol de usuario (`UserApprovalPanel`). Falta: aprobar cierres, tareas, etc. |
-| **Agente analista** (dónde bajar costos, mejorar, errores, que no se escape nada) | ⬜ | Importante |
+| **Agente analista** (dónde bajar costos, mejorar, errores, que no se escape nada) | ✅ | `/analyst`, sólo admin: reglas fijas + lectura de la IA, botón «Analizar ahora» (máx 5 al día), historial y «Atendido». Nunca modifica datos |
 | **Alertas inteligentes** (seguimiento, cobrar mensualidad, cuello de botella…) | ⬜ | Hay notificaciones básicas |
 | **Admin ve proyectos por desarrollador y por vendedor, en «carpetas»** | ⬜ | |
 

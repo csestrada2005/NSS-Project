@@ -22,6 +22,7 @@ import {
   Wallet,
   Zap,
   Building2,
+  Sparkles,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -44,6 +45,7 @@ export type Page =
   | "finanzas"
   | "credits"
   | "office"
+  | "analyst"
   | "team"
   | "roles"
   | "proyectos"
@@ -117,6 +119,11 @@ const navItems: NavItem[] = [
     id: "office",
     label: { es: "Oficina", en: "Office" },
     icon: Building2,
+  },
+  {
+    id: "analyst",
+    label: { es: "Analista", en: "Analyst" },
+    icon: Sparkles,
   },
   {
     id: "tasks",
@@ -198,6 +205,7 @@ const routeMapping: Record<Page, string> = {
   finanzas: "/finanzas",
   credits: "/credits",
   office: "/office",
+  analyst: "/analyst",
   team: "/team",
   roles: "/roles",
   proyectos: "/projects",
@@ -299,6 +307,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "portal" && !isCliente) return null;
             if (item.id === "credits" && !isAdmin) return null;
             if (item.id === "office" && isCliente) return null;
+            if (item.id === "analyst" && !isAdmin) return null;
             if (item.id === "content" && !["admin", "marketing", "disenadora"].includes(profile?.role ?? "")) return null;
 
             const path = routeMapping[item.id];
