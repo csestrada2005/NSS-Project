@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -52,7 +53,7 @@ describe('FinanzasPage', () => {
     fireEvent.change(screen.getByLabelText('Monto (MXN)'), { target: { value: '0' } });
     expect(add.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Monto (MXN)'), { target: { value: '250' } });
-    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'variable' } });
+    pick(screen.getByLabelText('Tipo'), 'variable');
     fireEvent.click(add);
     await waitFor(() => expect(svc.addCost).toHaveBeenCalledWith({ kind: 'variable', name: 'Figma', amount: 250, start_month: NOW }));
   });

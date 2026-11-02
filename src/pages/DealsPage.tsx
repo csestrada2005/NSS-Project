@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { toast } from 'sonner';
 import { Plus, TrendingUp, Send, Edit2, History, ExternalLink, X } from 'lucide-react';
@@ -570,11 +571,11 @@ const DealsPage = () => {
 
             <div className="space-y-1">
               <label className="text-sm font-medium text-foreground">{lang === 'es' ? 'Contacto' : 'Contact'}</label>
-              <select value={formContactId} onChange={e => setFormContactId(e.target.value)} disabled={isSubmitting}
+              <Select value={formContactId} onChange={e => setFormContactId(e.target.value)} disabled={isSubmitting}
                 className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50">
                 <option value="">{lang === 'es' ? 'Sin contacto' : 'No contact'}</option>
                 {contacts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              </Select>
             </div>
 
             <div className="space-y-1">
@@ -625,14 +626,14 @@ const DealsPage = () => {
                   {pendingCollaborators.map(c => (
                     <span key={c.id} className="inline-flex items-center gap-1.5 bg-accent border border-border text-foreground text-xs px-3 py-1.5 rounded-full">
                       {c.full_name ?? c.email ?? c.id}
-                      <select
+                      <Select
                         value={c.role}
                         onChange={e => setPendingCollaborators(prev => prev.map(p => p.id === c.id ? { ...p, role: e.target.value as 'read' | 'edit' } : p))}
                         className="bg-transparent text-xs focus:outline-none ml-1"
                       >
                         <option value="read">read</option>
                         <option value="edit">edit</option>
-                      </select>
+                      </Select>
                       <button onClick={() => setPendingCollaborators(prev => prev.filter(p => p.id !== c.id))} type="button" className="hover:text-red-400 transition-colors">
                         <X size={12} />
                       </button>
@@ -687,10 +688,10 @@ const DealsPage = () => {
 
             <div className="space-y-1">
               <label className="text-sm font-medium text-foreground">{lang === 'es' ? 'Etapa' : 'Stage'}</label>
-              <select value={formStage} onChange={e => setFormStage(e.target.value as Deal['stage'])} disabled={isSubmitting}
+              <Select value={formStage} onChange={e => setFormStage(e.target.value as Deal['stage'])} disabled={isSubmitting}
                 className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50">
                 {STAGES.map(s => <option key={s} value={s}>{stageLabel[s][lang]}</option>)}
-              </select>
+              </Select>
             </div>
 
             <div className="space-y-1">

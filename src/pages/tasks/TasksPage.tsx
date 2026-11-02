@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -182,10 +183,10 @@ const NewTask = ({ lang, userId, team, onCreated }: { lang: Lang; userId: string
         {team && (
           <div className="space-y-1">
             <label className="text-xs text-muted-foreground">{t.assignTo[lang]}</label>
-            <select value={assignee} onChange={(e) => setAssignee(e.target.value)} disabled={saving} className="h-10 rounded-md border border-border bg-background px-2 text-sm text-foreground">
+            <Select aria-label={t.assignTo[lang]} value={assignee} onChange={(e) => setAssignee(e.target.value)} disabled={saving} className="h-10 rounded-md border border-border bg-background px-2 text-sm text-foreground">
               <option value={userId}>{t.me[lang]}</option>
               {team.filter((p) => p.id !== userId && p.role).map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email}</option>)}
-            </select>
+            </Select>
           </div>
         )}
         <Button onClick={submit} disabled={saving} className="gap-1.5"><Plus size={14} />{t.add[lang]}</Button>

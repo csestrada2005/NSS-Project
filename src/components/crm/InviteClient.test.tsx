@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -16,14 +17,14 @@ beforeEach(() => {
   admin.inviteClient.mockResolvedValue(undefined);
 });
 
-const openForm = async () => { render(<InviteClient lang="es" />); fireEvent.click(screen.getByText('Invitar cliente')); await screen.findByText('Sitio Luna'); };
+const openForm = async () => { render(<InviteClient lang="es" />); fireEvent.click(screen.getByText('Invitar cliente')); await waitFor(() => expect((screen.getByLabelText('Proyecto') as HTMLButtonElement).disabled).toBe(false)); };
 
 describe('InviteClient', () => {
   it('envía correo, nombre y proyecto elegido al servidor y avisa', async () => {
     await openForm();
     fireEvent.change(screen.getByLabelText('Correo del cliente'), { target: { value: 'cli@gmail.com' } });
     fireEvent.change(screen.getByLabelText('Nombre (opcional)'), { target: { value: 'Cli' } });
-    fireEvent.change(screen.getByLabelText('Proyecto'), { target: { value: 'p1' } });
+    pick(screen.getByLabelText('Proyecto'), 'p1');
     fireEvent.click(screen.getByText('Enviar invitación'));
     await waitFor(() => expect(admin.inviteClient).toHaveBeenCalledWith({ email: 'cli@gmail.com', fullName: 'Cli', projectId: 'p1' }));
     expect(toast.success).toHaveBeenCalledWith('Invitación enviada.');
@@ -32,7 +33,7 @@ describe('InviteClient', () => {
   it('un correo inválido no llega al servidor', async () => {
     await openForm();
     fireEvent.change(screen.getByLabelText('Correo del cliente'), { target: { value: 'no-es-correo' } });
-    fireEvent.change(screen.getByLabelText('Proyecto'), { target: { value: 'p1' } });
+    pick(screen.getByLabelText('Proyecto'), 'p1');
     fireEvent.click(screen.getByText('Enviar invitación'));
     expect(admin.inviteClient).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('Escribe un correo válido.');
@@ -42,7 +43,7 @@ describe('InviteClient', () => {
     admin.inviteClient.mockRejectedValue(new Error('Invite email is not configured'));
     await openForm();
     fireEvent.change(screen.getByLabelText('Correo del cliente'), { target: { value: 'cli@gmail.com' } });
-    fireEvent.change(screen.getByLabelText('Proyecto'), { target: { value: 'p1' } });
+    pick(screen.getByLabelText('Proyecto'), 'p1');
     fireEvent.click(screen.getByText('Enviar invitación'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Invite email is not configured'));
   });

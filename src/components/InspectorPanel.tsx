@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useState, useEffect } from 'react';
 import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 import { type TargetElement, extractComponentProps, type PropDef } from '../utils/ast';
@@ -83,7 +84,7 @@ export function InspectorPanel({ selectedElement, onUpdateStyle, onUpdateProp, f
                     <div key={prop.name} className="flex flex-col gap-1">
                         <span className="text-[10px] text-gray-400 capitalize">{prop.name}</span>
                         {prop.type === 'enum' && prop.options ? (
-                             <select
+                             <Select
                                 value={propValues[prop.name] as string || ''}
                                 onChange={(e) => handlePropChange(prop.name, e.target.value)}
                                 className="w-full text-xs p-1 border border-gray-200 rounded bg-white text-gray-700 focus:outline-none focus:border-red-500"
@@ -91,7 +92,7 @@ export function InspectorPanel({ selectedElement, onUpdateStyle, onUpdateProp, f
                                 {prop.options.map(opt => (
                                     <option key={opt} value={opt}>{opt}</option>
                                 ))}
-                            </select>
+                            </Select>
                         ) : prop.type === 'boolean' ? (
                              <div className="flex items-center justify-between">
                                 <span className="text-xs text-gray-600">{prop.name}</span>

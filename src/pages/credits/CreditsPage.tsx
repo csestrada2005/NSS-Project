@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -81,14 +82,14 @@ const CreditsPage = () => {
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-foreground">{t.newGrant[lang]}</h2>
         <div className="flex flex-wrap gap-2">
-          <select aria-label={t.project[lang]} value={project} onChange={(e) => setProject(e.target.value)} className={field}>
+          <Select aria-label={t.project[lang]} value={project} onChange={(e) => setProject(e.target.value)} className={field}>
             <option value="">{t.pickProject[lang]}</option>
             {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <select aria-label={t.developer[lang]} value={dev} onChange={(e) => setDev(e.target.value)} className={field}>
+          </Select>
+          <Select aria-label={t.developer[lang]} value={dev} onChange={(e) => setDev(e.target.value)} className={field}>
             <option value="">{t.pickDev[lang]}</option>
             {data.developers.map((d) => <option key={d.id} value={d.id}>{d.name ?? d.id.slice(0, 8)}</option>)}
-          </select>
+          </Select>
           <input aria-label={t.amount[lang]} placeholder={t.amount[lang]} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${field} w-28`} />
           <Button size="sm" onClick={giveNew} disabled={!project || !dev || !amount.trim()}>{t.give[lang]}</Button>
         </div>

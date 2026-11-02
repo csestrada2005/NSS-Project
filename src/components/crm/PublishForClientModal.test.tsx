@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -23,9 +24,9 @@ describe('PublishForClientModal', () => {
     const onClose = vi.fn();
     render(<PublishForClientModal projectId="p1" html="<html>x</html>" canPublish onClose={onClose} />);
     const select = await screen.findByRole('combobox');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Elige un proyecto…', 'Sitio Luna']);
+    expect(optionLabels(select)).toEqual(['Elige un proyecto…', 'Sitio Luna']);
     expect((screen.getByText('Publicar') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(select, { target: { value: 'g1' } });
+    pick(select, 'g1');
     fireEvent.click(screen.getByText('Publicar'));
     await waitFor(() => expect(svc.publishClientPreview).toHaveBeenCalledWith('g1', 'p1', 'dev1', '<html>x</html>'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());

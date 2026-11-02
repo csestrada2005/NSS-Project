@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -65,8 +66,8 @@ describe('CreditsPage', () => {
     render(<CreditsPage />);
     const give = (await screen.findAllByText('Otorgar')).pop() as HTMLButtonElement;
     expect(give.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Proyecto'), { target: { value: 'pa' } });
-    fireEvent.change(screen.getByLabelText('Desarrollador'), { target: { value: 'd2' } });
+    pick(screen.getByLabelText('Proyecto'), 'pa');
+    pick(screen.getByLabelText('Desarrollador'), 'd2');
     fireEvent.change(screen.getAllByLabelText('Créditos')[0], { target: { value: '5' } });
     fireEvent.click(give);
     await waitFor(() => expect(svc.grantProjectCredits).toHaveBeenCalledWith('pa', 'd2', 500));

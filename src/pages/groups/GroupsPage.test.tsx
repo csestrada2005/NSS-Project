@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -119,8 +120,8 @@ describe('GroupsPage', () => {
     await openChat();
     fireEvent.click(screen.getByText('Agregar persona'));
     await screen.findByRole('combobox');
-    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Elige una persona…', 'Dani']));   // Fina ya está
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dev' } });
+    await waitFor(() => expect(optionLabels(screen.getByRole('combobox'))).toEqual(['Elige una persona…', 'Dani']));   // Fina ya está
+    pick(screen.getByRole('combobox'), 'dev');
     fireEvent.click(screen.getByText('Agregar'));
     await waitFor(() => expect(svc.addGroupMember).toHaveBeenCalledWith('g1', 'dev', 'me'));
     expect(toast.success).toHaveBeenCalled();

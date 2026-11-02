@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -77,7 +78,7 @@ describe('TasksPage (admin)', () => {
     expect(screen.getByText('Subir carrusel')).toBeTruthy();
     expect(screen.getByText('Marta', { selector: 'span' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('¿Qué hay que hacer?'), { target: { value: 'Revisar métricas' } });
-    fireEvent.change(screen.getByDisplayValue('Yo'), { target: { value: 'mk' } });
+    pick(screen.getByLabelText('Asignar a'), 'mk');
     fireEvent.click(screen.getByText('Agregar tarea'));
     await waitFor(() => expect(svc.createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Revisar métricas', assigned_to: 'mk', created_by: 'me' })));
   });

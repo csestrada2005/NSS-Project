@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -35,7 +36,7 @@ describe('RolesPage', () => {
   it('elegir un rol pide confirmar y sólo entonces llama al servidor; el panel se recarga', async () => {
     render(<RolesPage />);
     const select = await screen.findByRole('combobox');
-    fireEvent.change(select, { target: { value: 'marketing' } });
+    pick(select, 'marketing');
     expect(admin.grantRole).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Confirmar'));
     await waitFor(() => expect(admin.grantRole).toHaveBeenCalledWith('ana', 'marketing'));
@@ -45,7 +46,7 @@ describe('RolesPage', () => {
 
   it('admin y socio muestran una advertencia roja antes de confirmar; cancelar no llama al servidor', async () => {
     render(<RolesPage />);
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'admin' } });
+    pick(await screen.findByRole('combobox'), 'admin');
     expect(screen.getByText(/ve y puede cambiar TODO/)).toBeTruthy();
     fireEvent.click(screen.getByText('Cancelar'));
     expect(screen.queryByText(/ve y puede cambiar TODO/)).toBeNull();
@@ -55,7 +56,7 @@ describe('RolesPage', () => {
   it('si el servidor rechaza, se muestra su mensaje y no se recarga como si hubiera pasado', async () => {
     admin.grantRole.mockRejectedValue(new Error('User already has that role'));
     render(<RolesPage />);
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'dev' } });
+    pick(await screen.findByRole('combobox'), 'dev');
     fireEvent.click(screen.getByText('Confirmar'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('User already has that role'));
     expect(toast.success).not.toHaveBeenCalled();

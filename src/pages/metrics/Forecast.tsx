@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useEffect, useState, useCallback } from 'react';
 import {
   ComposedChart,
@@ -174,7 +175,7 @@ const Forecast = () => {
     loadData(year);
   }, [user, authLoading, year, loadData]);
 
-  const handleYearChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+  const handleYearChange = (e: { target: { value: string } }) => {
     const y = Number(e.target.value);
     setYear(y);
     loadData(y);
@@ -228,15 +229,15 @@ const Forecast = () => {
         </div>
         <div className="flex items-center gap-2">
           <label className="text-neutral-400 text-xs">{l('yearSelector')}:</label>
-          <select
-            value={year}
+          <Select
+            value={String(year)}
             onChange={handleYearChange}
             className="bg-neutral-700 text-neutral-200 text-xs rounded-lg px-3 py-1.5 border border-neutral-600 focus:outline-none focus:border-emerald-500"
           >
             {yearOptions.map((y) => (
               <option key={y} value={y}>{y}</option>
             ))}
-          </select>
+          </Select>
         </div>
       </div>
 

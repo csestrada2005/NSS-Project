@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -23,7 +24,7 @@ describe('ReassignControl', () => {
     setup();
     expect(screen.getByText('Vera')).toBeTruthy();
     fireEvent.click(screen.getByText('Reasignar'));
-    const options = screen.getAllByRole('option').map((o) => o.textContent);
+    const options = optionLabels(screen.getByRole('combobox'));
     expect(options).toEqual(['Elige un vendedor…', 'Raúl']);     // ni Vera (ya es suya) ni Marta (marketing)
   });
 
@@ -36,7 +37,7 @@ describe('ReassignControl', () => {
   it('elegir y confirmar llama al servidor con tipo, id y destinatario, avisa y recarga', async () => {
     setup();
     fireEvent.click(screen.getByText('Reasignar'));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'v2' } });
+    pick(screen.getByRole('combobox'), 'v2');
     expect(admin.reassign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Confirmar'));
     await waitFor(() => expect(admin.reassign).toHaveBeenCalledWith('lead', 'l1', 'v2'));
@@ -48,7 +49,7 @@ describe('ReassignControl', () => {
     admin.reassign.mockRejectedValue(new Error('Already assigned to that person'));
     setup();
     fireEvent.click(screen.getByText('Reasignar'));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'v2' } });
+    pick(screen.getByRole('combobox'), 'v2');
     fireEvent.click(screen.getByText('Confirmar'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Already assigned to that person'));
     expect(onDone).not.toHaveBeenCalled();

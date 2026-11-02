@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -192,10 +193,10 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
       <div className="space-y-1">
         <p className="text-xs font-semibold text-foreground">{t.wyrd[lang]}: <span className="font-normal text-muted-foreground">{p.forge_project_id ? (linkedName ?? p.forge_project_id.slice(0, 8)) : t.notLinked[lang]}</span></p>
         <div className="flex flex-wrap gap-2">
-          <select aria-label={`${t.wyrd[lang]} ${p.name}`} value={wyrd} onChange={(e) => setWyrd(e.target.value)} className={field}>
+          <Select aria-label={`${t.wyrd[lang]} ${p.name}`} value={wyrd} onChange={(e) => setWyrd(e.target.value)} className={field}>
             <option value="">{t.pickWyrd[lang]}</option>
             {forge.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          </Select>
           <Button size="sm" variant="outline" onClick={link} disabled={!wyrd}>{t.link[lang]}</Button>
         </div>
       </div>
@@ -224,9 +225,9 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
           </div>
         ))}
         <div className="flex flex-wrap items-end gap-2 pt-1">
-          <select aria-label={`${t.chargeKind[lang]} ${p.name}`} value={kind} onChange={(e) => setKind(e.target.value as 'mensualidad' | 'unico')} className={field}>
+          <Select aria-label={`${t.chargeKind[lang]} ${p.name}`} value={kind} onChange={(e) => setKind(e.target.value as 'mensualidad' | 'unico')} className={field}>
             <option value="mensualidad">{t.monthlyFee[lang]}</option><option value="unico">{t.single[lang]}</option>
-          </select>
+          </Select>
           {kind === 'mensualidad'
             ? <input aria-label={`${t.chargeMonth[lang]} ${p.name}`} type="month" value={chargeMonth} onChange={(e) => setChargeMonth(e.target.value)} className={field} />
             : <input aria-label={`${t.chargeConcept[lang]} ${p.name}`} placeholder={t.chargeConcept[lang]} value={chargeConcept} onChange={(e) => setChargeConcept(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />}
@@ -250,10 +251,10 @@ const UnlinkedRow = ({ u, projects, lang, onChange }: { u: UnlinkedPayment; proj
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
       <span className="min-w-0 truncate text-foreground">{u.description || u.invoice_number || '—'} · <b>{money(u.amount, lang)}</b></span>
       <span className="flex gap-2">
-        <select aria-label={`${t.pickProject[lang]} ${u.id}`} value={group} onChange={(e) => setGroup(e.target.value)} className={field}>
+        <Select aria-label={`${t.pickProject[lang]} ${u.id}`} value={group} onChange={(e) => setGroup(e.target.value)} className={field}>
           <option value="">{t.pickProject[lang]}</option>
           {projects.map((p) => <option key={p.group_id} value={p.group_id}>{p.name}</option>)}
-        </select>
+        </Select>
         <Button size="sm" variant="outline" onClick={assign} disabled={!group}>{t.assign[lang]}</Button>
       </span>
     </div>

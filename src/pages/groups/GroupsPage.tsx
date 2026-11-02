@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -220,10 +221,10 @@ const AddPerson = ({ groupId, adminId, memberIds, lang, onAdded }: { groupId: st
   if (!open) return <Button size="sm" variant="outline" onClick={() => setOpen(true)} className="gap-1.5 shrink-0"><UserPlus size={14} />{t.addPerson[lang]}</Button>;
   return (
     <div className="flex items-center gap-2 shrink-0">
-      <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t.choose[lang]} className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground">
+      <Select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t.choose[lang]} className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground">
         <option value="">{t.choose[lang]}</option>
         {team.filter((p) => p.role && !memberIds.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email}</option>)}
-      </select>
+      </Select>
       {pick && <Button size="sm" onClick={add}>{t.add[lang]}</Button>}
       <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setPick(''); }}>×</Button>
     </div>

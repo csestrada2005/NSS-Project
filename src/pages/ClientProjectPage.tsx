@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -106,17 +107,18 @@ function MilestoneCard({
 
         <div className="flex items-center gap-2 shrink-0">
           {canEdit && (
-            <select
+            <span onClick={(e) => e.stopPropagation()}>
+            <Select
               value={milestone.status}
               onChange={(e) => onUpdateStatus(milestone.id, e.target.value as Milestone['status'])}
-              onClick={(e) => e.stopPropagation()}
               className="text-xs bg-muted border border-border text-foreground rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="pending">Pending</option>
               <option value="in_progress">In Progress</option>
               <option value="completed">Completed</option>
               <option value="blocked">Blocked</option>
-            </select>
+            </Select>
+            </span>
           )}
           <button
             onClick={() => setExpanded((p) => !p)}
@@ -446,7 +448,7 @@ const ClientProjectPage = () => {
             <div className="flex gap-3">
               <div className="flex-1">
                 <label className="text-xs text-muted-foreground mb-1 block">Status</label>
-                <select
+                <Select
                   value={newMilestone.status}
                   onChange={(e) =>
                     setNewMilestone((p) => ({ ...p, status: e.target.value as Milestone['status'] }))
@@ -457,7 +459,7 @@ const ClientProjectPage = () => {
                   <option value="in_progress">In Progress</option>
                   <option value="completed">Completed</option>
                   <option value="blocked">Blocked</option>
-                </select>
+                </Select>
               </div>
               <div className="flex-1">
                 <label className="text-xs text-muted-foreground mb-1 block">Due Date</label>

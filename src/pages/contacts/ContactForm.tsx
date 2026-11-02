@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,7 +85,7 @@ const ContactForm = ({ initialData, onSubmit, onCancel, isLoading, lang }: Conta
 
       <div className="space-y-1">
         <label className="text-sm font-medium text-foreground">{labels.type[lang]}</label>
-        <select
+        <Select
           value={type}
           onChange={(e) => setType(e.target.value as Contact['type'])}
           disabled={isLoading}
@@ -93,7 +94,7 @@ const ContactForm = ({ initialData, onSubmit, onCancel, isLoading, lang }: Conta
           <option value="lead">Lead</option>
           <option value="client">Client</option>
           <option value="partner">Partner</option>
-        </select>
+        </Select>
       </div>
 
       <div className="space-y-1">

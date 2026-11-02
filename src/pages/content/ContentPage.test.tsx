@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -39,14 +40,14 @@ describe('ContentPage', () => {
   it('marketing elige entre los 4 tipos; la diseñadora sólo «Idea»', async () => {
     render(<ContentPage />);
     const select = await screen.findByLabelText('Tipo');
-    expect(Array.from(select.querySelectorAll('option')).map((o) => o.textContent)).toEqual(['Carrusel', 'Plan', 'Idea', 'Ya publicado']);
+    expect(optionLabels(select)).toEqual(['Carrusel', 'Plan', 'Idea', 'Ya publicado']);
   });
 
   it('la diseñadora sólo ve el tipo Idea', async () => {
     auth.role = 'disenadora';
     render(<ContentPage />);
     const select = await screen.findByLabelText('Tipo');
-    expect(Array.from(select.querySelectorAll('option')).map((o) => o.textContent)).toEqual(['Idea']);
+    expect(optionLabels(select)).toEqual(['Idea']);
   });
 
   it('guardar manda el tipo, título y el autor; un enlace no http se rechaza sin guardar', async () => {

@@ -28,10 +28,12 @@ interface WyrdSelectProps {
   disabled?: boolean;
   ariaLabel?: string;
   size?: 'sm' | 'md';
+  /** El Select del CRM (forma de <select>) se anuncia como combobox; el de Wyrd sigue siendo un botón. */
+  combobox?: boolean;
   className?: string;
 }
 
-export function WyrdSelect({ value, options, onChange, placeholder, disabled, ariaLabel, size = 'md', className = '' }: WyrdSelectProps) {
+export function WyrdSelect({ value, options, onChange, placeholder, disabled, ariaLabel, size = 'md', className = '', combobox }: WyrdSelectProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [rect, setRect] = useState<{ left: number; top: number; width: number; up: boolean } | null>(null);
@@ -104,12 +106,13 @@ export function WyrdSelect({ value, options, onChange, placeholder, disabled, ar
         ref={buttonRef}
         type="button"
         disabled={disabled}
+        role={combobox ? 'combobox' : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => (open ? close() : openMenu())}
         onKeyDown={onKeyDown}
-        className={`inline-flex items-center justify-between gap-2 rounded-md border bg-background ${pad} text-left transition-colors
+        className={`np-select inline-flex items-center justify-between gap-2 rounded-md border bg-background ${pad} text-left transition-colors
           ${open ? 'border-primary' : 'border-border hover:border-muted-foreground/60'}
           ${selected ? 'text-foreground' : 'text-muted-foreground'}
           focus:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
@@ -124,7 +127,7 @@ export function WyrdSelect({ value, options, onChange, placeholder, disabled, ar
           aria-label={ariaLabel}
           onKeyDown={onKeyDown}
           style={{ position: 'fixed', left: rect.left, top: rect.top, minWidth: rect.width, maxHeight: 280 }}
-          className="z-[190] overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-xl shadow-black/40 animate-in fade-in zoom-in-95 duration-100"
+          className="np-menu z-[190] overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-xl shadow-black/40 animate-in fade-in zoom-in-95 duration-100"
         >
           {options.map((o, i) => {
             const isSel = o.value === value;
@@ -132,6 +135,7 @@ export function WyrdSelect({ value, options, onChange, placeholder, disabled, ar
               <li
                 key={o.value}
                 role="option"
+                data-value={o.value}
                 aria-selected={isSel}
                 onMouseEnter={() => setActive(i)}
                 onMouseDown={(e) => e.preventDefault()}

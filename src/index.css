@@ -243,31 +243,7 @@ button, [role="button"], a { cursor: pointer; }
   font-family: var(--font-display);
 }
 
-/*
- * CRM (Nebu Studio, 5.5 fase 2): mismo sistema que Wyrd (.nebu-crm en
- * WorkspaceLayout) y, pedido de Samuel, los CONTENEDORES del área de
- * contenido sólo se dibujan al pasar el mouse — en reposo se ve el texto.
- * Contenedor = .bg-card (tarjetas, paneles, Card de shadcn). Se excluyen
- * campos de formulario, menús y popups (fixed/absolute/dialog), que deben
- * verse siempre. :focus-within los revela también con teclado. Sólo en
- * dispositivos con hover real: en táctil no hay forma de "pasar encima", así
- * que ahí se siguen viendo (si no, nada indicaría qué se puede tocar).
- */
-@media (hover: hover) {
-  .nebu-crm-main .bg-card:not(input, textarea, select, .absolute, .fixed, .fixed *, [role="dialog"], [role="dialog"] *, [role="menu"], [role="menu"] *) {
-    background-color: transparent;
-    border-color: transparent;
-    box-shadow: none;
-    transition: background-color 150ms ease, border-color 150ms ease;
-  }
-  .nebu-crm-main .bg-card:not(input, textarea, select, .absolute, .fixed, .fixed *, [role="dialog"], [role="dialog"] *, [role="menu"], [role="menu"] *):is(:hover, :focus-within) {
-    background-color: var(--color-card);
-    border-color: var(--color-border);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nebu-crm-main .bg-card { transition: none; }
-}
+/* Las tarjetas del CRM y de Wyrd se dibujan siempre: ver «Tarjetas» en neoPaper.css (antes sólo al pasar el mouse). */
 ::selection { background: hsl(var(--primary) / 0.25); color: hsl(var(--foreground)); }
 
 /*

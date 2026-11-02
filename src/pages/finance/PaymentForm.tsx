@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -152,7 +153,7 @@ const PaymentForm = ({
 
       <div className="space-y-1">
         <label className="text-sm font-medium text-foreground">{labels.status[lang]}</label>
-        <select
+        <Select
           value={status}
           onChange={(e) => setStatus(e.target.value as Payment['status'])}
           disabled={isLoading}
@@ -161,7 +162,7 @@ const PaymentForm = ({
           <option value="pending">{labels.statusPending[lang]}</option>
           <option value="paid">{labels.statusPaid[lang]}</option>
           <option value="overdue">{labels.statusOverdue[lang]}</option>
-        </select>
+        </Select>
       </div>
 
       <div className="space-y-1">
@@ -176,7 +177,7 @@ const PaymentForm = ({
 
       <div className="space-y-1">
         <label className="text-sm font-medium text-foreground">{labels.project[lang]}</label>
-        <select
+        <Select
           value={projectId}
           onChange={(e) => { setProjectId(e.target.value); setProjectError(false); }}
           disabled={isLoading}
@@ -186,7 +187,7 @@ const PaymentForm = ({
           {projects.map((p) => (
             <option key={p.id} value={p.id}>{p.title}</option>
           ))}
-        </select>
+        </Select>
         {projectError && (
           <p className="text-xs text-red-500">{labels.projectRequired[lang]}</p>
         )}

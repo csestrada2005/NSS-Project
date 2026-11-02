@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -63,10 +64,10 @@ const ReassignControl = ({ kind, id, currentOwnerId, team, lang, onDone }: Props
         <button onClick={() => setOpen(true)} className="underline text-muted-foreground hover:text-foreground">{currentOwnerId ? t.reassign[lang] : t.assign[lang]}</button>
       ) : (
         <>
-          <select value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy} aria-label={t.pick[lang]} className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground">
+          <Select value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy} aria-label={t.pick[lang]} className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground">
             <option value="">{t.pick[lang]}</option>
             {team.filter((p) => canReceive(p) && p.id !== currentOwnerId).map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email}</option>)}
-          </select>
+          </Select>
           {pick && <Button size="sm" onClick={apply} disabled={busy}>{t.confirm[lang]}</Button>}
           <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setPick(''); }} disabled={busy}>{t.cancel[lang]}</Button>
         </>

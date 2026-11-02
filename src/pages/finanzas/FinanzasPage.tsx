@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -159,9 +160,9 @@ const MesTab = () => {
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-foreground">{t.costs[lang]} · <span className="capitalize">{monthLabel(month, lang)}</span></h2>
         <div className="flex flex-wrap gap-2">
-          <select aria-label={t.kind[lang]} value={kind} onChange={(e) => setKind(e.target.value as 'fijo' | 'variable')} className={field}>
+          <Select aria-label={t.kind[lang]} value={kind} onChange={(e) => setKind(e.target.value as 'fijo' | 'variable')} className={field}>
             <option value="fijo">{t.fijo[lang]}</option><option value="variable">{t.variable1[lang]}</option>
-          </select>
+          </Select>
           <input aria-label={t.name[lang]} placeholder={t.name[lang]} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />
           <input aria-label={t.amount[lang]} placeholder={t.amount[lang]} type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${field} w-36`} />
           <Button size="sm" onClick={save} disabled={saving || !name.trim() || !(Number(amount) > 0)}>{t.add[lang]}</Button>

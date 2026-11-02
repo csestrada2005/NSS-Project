@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -116,9 +117,9 @@ const ContentPage = () => {
 
       <div className="rounded-lg border border-border bg-card p-4 space-y-3">
         <div className="flex flex-wrap gap-2">
-          <select aria-label={t.kind[lang]} disabled={!!editingId} value={kind} onChange={(e) => setKind(e.target.value as ContentKind)} className="rounded-md border border-border bg-background px-2 py-1.5 text-sm">
+          <Select aria-label={t.kind[lang]} disabled={!!editingId} value={kind} onChange={(e) => setKind(e.target.value as ContentKind)} className="rounded-md border border-border bg-background px-2 py-1.5 text-sm">
             {allowedKinds.map((k) => <option key={k} value={k}>{t[k][lang]}</option>)}
-          </select>
+          </Select>
           <input aria-label={t.name[lang]} placeholder={t.name[lang]} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className="flex-1 min-w-[12rem] rounded-md border border-border bg-background px-3 py-1.5 text-sm" />
         </div>
         <textarea aria-label={t.text[lang]} placeholder={t.text[lang]} value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} rows={3} className={field} />

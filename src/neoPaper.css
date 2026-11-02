@@ -13,7 +13,7 @@
  */
 
 /* ── Colores ── */
-:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth) {
+:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu) {
   --np-paper: oklch(95.8% .007 55);
   --np-ink: oklch(9% 0 0);
   --np-red: oklch(58% .23 25);
@@ -26,7 +26,7 @@
   --np-soft: oklch(42% 0 0);           /* texto de apoyo */
   --np-on-ink: var(--np-paper);        /* texto sobre una opción elegida (fondo de tinta) */
 }
-:root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth) {
+:root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu) {
   --np-paper: #0D0D0D;                 /* el «blanco» pasa a negro (el mismo fondo del tema oscuro) */
   --np-ink: oklch(58% .23 25);         /* el «negro» pasa a rojo: bordes y sombras */
   --np-red: oklch(58% .23 25);
@@ -216,4 +216,41 @@
   --ring: 352 90% 47%;
   --sidebar-primary: 352 90% 47%;
   --sidebar-ring: 352 90% 47%;
+}
+
+/* ── Listas desplegables (Select / WyrdSelect): el botón como un campo, el menú como una tarjeta ── */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-select {
+  border: 1.5px solid var(--np-ink); border-radius: .35rem; background-color: var(--np-paper); color: var(--np-text);
+  box-shadow: 2px 2px 0 var(--np-ink); outline: none; min-height: 2.25rem;
+  transition: border-color .12s, box-shadow .12s;
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-select:is(:focus-visible, [aria-expanded="true"]) {
+  border-color: var(--np-red); box-shadow: 2px 2px 0 var(--np-ink), 0 0 0 3px color-mix(in oklch, var(--np-red) 30%, transparent);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-select:disabled { opacity: .6; box-shadow: none; }
+.np-menu { background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: .28rem .28rem 0 var(--np-shadow-red); }
+.np-menu [role="option"] { color: var(--np-text); border-radius: .2rem; }
+.np-menu [role="option"].bg-accent { background: var(--np-muted); }
+.np-menu [role="option"][aria-selected="true"] { background: var(--np-ink); color: var(--np-on-ink); }
+
+/* ── Tarjetas: borde de tinta y sombra dura, siempre (CRM y Wyrd). Una tarjeta dentro de otra queda plana para no apilar sombras. ── */
+:is(.nebu-crm, .wyrd-root) .bg-card:not(input, textarea, select, button, tr, td, th, [role="menu"], [role="menu"] *, [role="listbox"], [role="listbox"] *) {
+  border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 4px 4px 0 var(--np-shadow-red);
+  transition: transform .12s, box-shadow .12s;
+}
+:is(.nebu-crm, .wyrd-root) .bg-card .bg-card:not(input, textarea, select, button, tr, td, th) {
+  border-width: 1.5px; box-shadow: none;
+}
+:is(.nebu-crm, .wyrd-root) .bg-card:is(.cursor-pointer, [role="button"], a):hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--np-shadow-red); }
+
+/* ── Entrada animada de ventanas, paneles laterales y hojas («Agregar Pago», detalles, etc.). Sólo entrada: la salida
+      exigiría reescribir cada ventana para que siga montada mientras se va. El chat y los diálogos de Wyrd ya traen la suya. ── */
+@keyframes np-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes np-pop { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes np-slide { from { opacity: 0; transform: translateX(36px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.nebu-crm, .wyrd-root) .fixed.inset-0:not(.pointer-events-none, .z-\[200\], .z-\[201\]) { animation: np-fade .2s ease-out; }
+  :is(.nebu-crm, .wyrd-root) .fixed.inset-0:not(.pointer-events-none, .z-\[200\], .z-\[201\]) > :not(.inset-0) { animation: np-pop .32s cubic-bezier(.16, 1, .3, 1); }
+  :is(.nebu-crm, .wyrd-root) .fixed.inset-0.justify-end:not(.pointer-events-none) > :not(.inset-0) { animation: np-slide .32s cubic-bezier(.16, 1, .3, 1); }
+  .np-menu { animation: np-pop .16s ease-out; }
 }

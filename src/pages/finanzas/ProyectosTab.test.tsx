@@ -1,3 +1,4 @@
+import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -61,7 +62,7 @@ describe('ProyectosTab', () => {
     expect(await screen.findByText(/Sin ligar: los créditos salen en 0/)).toBeTruthy();
     const link = screen.getByText('Ligar') as HTMLButtonElement;
     expect(link.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Proyecto de Wyrd Sitio Luna'), { target: { value: 'f2' } });
+    pick(screen.getByLabelText('Proyecto de Wyrd Sitio Luna'), 'f2');
     fireEvent.click(link);
     await waitFor(() => expect(svc.linkForgeProject).toHaveBeenCalledWith('g1', 'f2'));
   });
@@ -86,7 +87,7 @@ describe('ProyectosTab', () => {
     await screen.findByText(/Pago suelto/);
     const assign = screen.getByText('Asignar') as HTMLButtonElement;
     expect(assign.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Elige un proyecto… p9'), { target: { value: 'g1' } });
+    pick(screen.getByLabelText('Elige un proyecto… p9'), 'g1');
     fireEvent.click(assign);
     await waitFor(() => expect(svc.assignPayment).toHaveBeenCalledWith('p9', 'g1'));
   });
@@ -137,7 +138,7 @@ describe('ProyectosTab', () => {
   it('crear pago único: exige concepto y monto; manda concepto y fecha límite; limpia el formulario', async () => {
     render(<ProyectosTab />);
     await screen.findByLabelText('Tipo de cobro Sitio Luna');
-    fireEvent.change(screen.getByLabelText('Tipo de cobro Sitio Luna'), { target: { value: 'unico' } });
+    pick(screen.getByLabelText('Tipo de cobro Sitio Luna'), 'unico');
     const create = screen.getByText('Crear cobro') as HTMLButtonElement;
     expect(create.disabled).toBe(true);                                              // sin concepto
     fireEvent.change(screen.getByLabelText('Concepto Sitio Luna'), { target: { value: '  Anticipo  ' } });

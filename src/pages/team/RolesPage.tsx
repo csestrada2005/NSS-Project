@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -119,10 +120,10 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
         <span className="text-xs text-muted-foreground">{t.needsMail[lang]}</span>
       ) : (
         <div className="flex items-center gap-2">
-          <select value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy} aria-label={`${t.title[lang]} ${u.email}`} className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground">
+          <Select value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy} aria-label={`${t.title[lang]} ${u.email}`} className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground">
             <option value="">{t.pick[lang]}</option>
             {ROLES.filter((r) => r !== u.role).map((r) => <option key={r} value={r}>{label[r][lang]}</option>)}
-          </select>
+          </Select>
           {pick && (
             <>
               <Button size="sm" variant={WARN[pick] ? 'destructive' : 'default'} onClick={apply} disabled={busy}>{t.confirm[lang]}</Button>

@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Mail } from 'lucide-react';
@@ -63,10 +64,10 @@ const InviteClient = ({ lang }: { lang: Lang }) => {
       {projects !== null && projects.length === 0 ? (
         <p className="text-sm text-amber-500">{t.noProjects[lang]}</p>
       ) : (
-        <select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={busy || projects === null} aria-label={t.project[lang]} className="h-10 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground">
+        <Select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={busy || projects === null} aria-label={t.project[lang]} className="h-10 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground">
           <option value="">{t.pick[lang]}</option>
           {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-        </select>
+        </Select>
       )}
       <div className="flex gap-2">
         <Button onClick={send} disabled={busy || !email.trim() || !projectId}>{t.send[lang]}</Button>

@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,7 +85,7 @@ const ProjectForm = ({ initialData, contacts, onSubmit, onCancel, isLoading, lan
 
       <div className="space-y-1">
         <label className="text-sm font-medium text-foreground">{labels.status[lang]}</label>
-        <select
+        <Select
           value={status}
           onChange={(e) => setStatus(e.target.value as Project['status'])}
           disabled={isLoading}
@@ -94,12 +95,12 @@ const ProjectForm = ({ initialData, contacts, onSubmit, onCancel, isLoading, lan
           <option value="completed">{labels.statusCompleted[lang]}</option>
           <option value="paused">{labels.statusPaused[lang]}</option>
           <option value="cancelled">{labels.statusCancelled[lang]}</option>
-        </select>
+        </Select>
       </div>
 
       <div className="space-y-1">
         <label className="text-sm font-medium text-foreground">{labels.client[lang]}</label>
-        <select
+        <Select
           value={clientId}
           onChange={(e) => setClientId(e.target.value)}
           disabled={isLoading}
@@ -109,7 +110,7 @@ const ProjectForm = ({ initialData, contacts, onSubmit, onCancel, isLoading, lan
           {contacts.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
-        </select>
+        </Select>
       </div>
 
       <div className="flex gap-2 pt-2">

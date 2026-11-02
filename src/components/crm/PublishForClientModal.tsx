@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { SupabaseService } from '@/services/SupabaseService';
@@ -66,10 +67,10 @@ export function PublishForClientModal({ projectId, html, canPublish, onClose }: 
         ) : (
           <label className="block text-sm text-foreground space-y-1">
             <span>{t.pick[lang]}</span>
-            <select value={pick} onChange={(e) => setPick(e.target.value)} className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm">
+            <Select value={pick} onChange={(e) => setPick(e.target.value)} className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm">
               <option value="">{t.choose[lang]}</option>
               {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
+            </Select>
           </label>
         )}
         <div className="flex justify-end gap-2">
