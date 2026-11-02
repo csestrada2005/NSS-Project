@@ -29,11 +29,13 @@ const InstructionsPage = () => {
   const [texts, setTexts] = useState<Record<string, string> | null>(null);
   const [failed, setFailed] = useState(false);
   const [role, setRole] = useState<InstructionRole>('vendedor');
-  const [draft, setDraft] = useState('');
+  const [edits, setEdits] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => { getRoleInstructions().then((r) => (r === null ? setFailed(true) : setTexts(r))); }, []);
-  useEffect(() => { setDraft(texts?.[role] ?? ''); }, [role, texts]);
+
+  // Sin efecto que copie el texto al editor: lo escrito (edits) manda; si no hay, el guardado.
+  const draft = edits[role] ?? texts?.[role] ?? '';
 
   const save = async () => {
     if (!user || saving) return;
@@ -42,6 +44,7 @@ const InstructionsPage = () => {
     setSaving(false);
     if (!ok) return void toast.error(t.error[lang]);
     setTexts((prev) => ({ ...(prev ?? {}), [role]: draft }));
+    setEdits(({ [role]: _saved, ...rest }) => rest);
     toast.success(t.saved[lang]);
   };
 
@@ -63,7 +66,7 @@ const InstructionsPage = () => {
               <button key={r} onClick={() => setRole(r)} className={`px-3 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${role === r ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{roleName[r][lang]}</button>
             ))}
           </div>
-          <textarea aria-label={t.placeholder[lang]} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={20000} rows={14} placeholder={t.placeholder[lang]} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
+          <textarea aria-label={t.placeholder[lang]} value={draft} onChange={(e) => setEdits((prev) => ({ ...prev, [role]: e.target.value }))} maxLength={20000} rows={14} placeholder={t.placeholder[lang]} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
           <Button size="sm" onClick={save} disabled={saving || draft === (texts[role] ?? '')}>{t.save[lang]}</Button>
         </>
       ) : own?.trim() ? (
