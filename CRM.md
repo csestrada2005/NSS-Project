@@ -55,7 +55,7 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 | Gráficas (cuánto cerraste, cuánto ganaste) | 🟡 | Barras de lo cerrado por mes en su dashboard; falta «cuánto has ganado» (comisión) |
 | **Leads compartidos:** directorio con toda la info; click = el lead pasa a ser tuyo y sale de la lista | ✅ | Pantalla `/leads` (Pool, Mis leads, Agregar); bloque 2b-1 |
 | **Deals** (CRM básico): estatus, mensualidad, precio, deadlines | ✅ | `/deals` nuevo (2b-2): 4 etapas, mensualidad, deadline, historial; nace de un lead «Interesado». «Enviar al cliente»/revisiones siguen en `/deals/legacy` hasta el bloque del cliente |
-| **Pagos:** cobrar fijos y mensualidades | 🟡 | `/finance` existe (registro); cobro real con Stripe ⬜ |
+| **Pagos:** cobrar fijos y mensualidades | ✅ | Stripe en pesos (modo prueba primero): el admin/finanzas crean el cobro en Finanzas > Proyectos y el cliente paga con «Pagar» en `/finance`. Mensualidad mes a mes (no suscripción); el Analista avisa si falta generarla |
 | **Panel «videojuego» por vendedor:** instrucciones, ventas, cuánto se le paga, estatus, metas | ⬜ | |
 
 **Regla de pago al vendedor (Samuel, 2026-11-02):** 10% de la mensualidad POR MES. Los proyectos son de 3 meses MÍNIMO (plan de noviembre);

@@ -19,7 +19,7 @@ export async function gatherAnalystData(db, now = new Date()) {
   const monthStart = `${monthKey}-01`;
 
   const [settingsRows, pendingPay, paidPay, links, groups, deals, members, profiles, updates, requests, projLinks, previews, tx, projCosts, contacts, history,
-    targets, tasks, creditReqs, credits, forgeProjects, costs] = await Promise.all([
+    targets, tasks, creditReqs, credits, forgeProjects, costs, charges] = await Promise.all([
     rows('crm_finance_settings', db.from('crm_finance_settings').select('usd_mxn, alert_pct')),
     rows('payments', db.from('payments').select('id, amount, status, due_date, description').in('status', ['pending', 'overdue']).limit(500)),
     rows('payments', db.from('payments').select('id, amount, created_at').eq('status', 'paid').limit(5000)),
@@ -42,6 +42,7 @@ export async function gatherAnalystData(db, now = new Date()) {
     rows('crm_project_credits', db.from('crm_project_credits').select('project_id, developer_id, granted, balance')),
     rows('forge_projects', db.from('forge_projects').select('id, name').limit(1000)),
     rows('crm_costs', db.from('crm_costs').select('kind, amount, start_month, end_month')),
+    rows('crm_charges', db.from('crm_charges').select('group_id, kind, period').limit(3000)),
   ]);
 
   const name = new Map(profiles.map((p) => [p.id, p.full_name || p.email || null]));
@@ -77,7 +78,8 @@ export async function gatherAnalystData(db, now = new Date()) {
     const fid = forgeOf.get(g.id) ?? null;
     return { group_id: g.id, name: g.name, seller: d ? name.get(d.user_id) ?? null : null, monthly_amount: num(d?.monthly_amount), closed_at: d?.closed_at ?? null,
       forge_project_id: fid, collected: collectedBy.get(g.id) ?? 0, credits_usd: fid ? usdBy.get(fid) ?? 0 : 0, extras: extrasBy.get(g.id) ?? 0,
-      has_dev: hasDev.has(g.id), last_update_at: lastUpdate.get(g.id) ?? null };
+      has_dev: hasDev.has(g.id), last_update_at: lastUpdate.get(g.id) ?? null,
+      has_month_charge: charges.some((c) => c.group_id === g.id && c.kind === 'mensualidad' && String(c.period).slice(0, 7) === monthKey) };
   });
 
   const groupName = new Map(groups.map((g) => [g.id, g.name]));

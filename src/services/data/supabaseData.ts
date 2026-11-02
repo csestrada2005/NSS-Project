@@ -1353,6 +1353,46 @@ export const runAnalystRequest = async (): Promise<AnalystRunResult> => {
   }
 };
 
+// ── Cobro con Stripe (CRM) ──────────────────────────────────────────────────────────────────────────────────────
+// Los cobros los crea y los marca pagados el SERVIDOR; aquí sólo se leen (finanzas/admin todos, el cliente los suyos) y se piden.
+export interface ChargeRow { id: string; payment_id: string; group_id: string; kind: 'unico' | 'mensualidad'; period: string | null; concept: string; amount: number; status: 'pending' | 'paid'; due_date: string | null; paid_at: string | null }
+export type ChargeInput = { groupId: string; kind: 'unico' | 'mensualidad'; amount: number; concept?: string; period?: string; dueDate?: string };
+export type ApiResult<T> = ({ ok: true } & T) | { ok: false; error: string; message: string };
+
+export const getCharges = async (): Promise<ChargeRow[] | null> => {
+  const { data, error } = await supabase.from('crm_charges').select('id, payment_id, group_id, kind, period, concept, amount, status, due_date, paid_at').order('created_at', { ascending: false }).limit(300);
+  if (error) { console.error('Error fetching charges:', error); return null; }
+  return (data ?? []).map((c: ChargeRow) => ({ ...c, amount: Number(c.amount) }));
+};
+
+async function postJson(path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
+  const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
+  const response = await fetch(path, { method: 'POST', headers: { Authorization, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: response.status, json: (await response.json().catch(() => ({}))) as Record<string, unknown> };
+}
+
+export const createChargeRequest = async (input: ChargeInput): Promise<ApiResult<{ charge: ChargeRow }>> => {
+  try {
+    const { status, json } = await postJson('/api/crm/charges', input);
+    if (status === 201 && json.charge) return { ok: true, charge: json.charge as ChargeRow };
+    return { ok: false, error: String(json.error ?? 'ERROR'), message: String(json.message ?? json.error ?? 'No se pudo crear el cobro.') };
+  } catch (err) {
+    console.error('Error creating charge:', err);
+    return { ok: false, error: 'NETWORK', message: 'No se pudo crear el cobro.' };
+  }
+};
+
+export const startChargeCheckout = async (paymentId: string): Promise<ApiResult<{ url: string }>> => {
+  try {
+    const { status, json } = await postJson(`/api/crm/charges/${encodeURIComponent(paymentId)}/checkout`);
+    if (status === 200 && typeof json.url === 'string') return { ok: true, url: json.url };
+    return { ok: false, error: String(json.error ?? 'ERROR'), message: String(json.message ?? json.error ?? 'No se pudo abrir el pago.') };
+  } catch (err) {
+    console.error('Error starting checkout:', err);
+    return { ok: false, error: 'NETWORK', message: 'No se pudo abrir el pago.' };
+  }
+};
+
 /** Edita texto, enlace y métricas de una entrada (el tipo y las imágenes no cambian). */
 export const updateContentItem = async (id: string, patch: { title: string; body: string | null; link: string | null; metrics: string | null }): Promise<boolean> => {
   const { data, error } = await supabase.from('crm_content_items').update(patch).eq('id', id).select('id');

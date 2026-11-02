@@ -12,7 +12,8 @@ import {
 } from '@/components/ui/table';
 import EmptyState from '@/components/EmptyState';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getClientFinanceKPIs } from '@/services/data/supabaseData';
+import { getClientFinanceKPIs, getCharges } from '@/services/data/supabaseData';
+import { PayChargeButton } from '@/components/crm/PayChargeButton';
 import { SupabaseService } from '@/services/SupabaseService';
 import { toast } from 'sonner';
 import type { Payment } from '@/types';
@@ -39,6 +40,8 @@ const labels = {
     es: 'No se encontraron registros de pago para tu cuenta.',
   },
   markAsPaid: { en: 'Mark as Paid', es: 'Marcar como Pagado' },
+  thanks: { en: 'Thank you! Your payment is being confirmed — it can take a few seconds.', es: '¡Gracias! Estamos confirmando tu pago; puede tardar unos segundos.' },
+  canceled: { en: 'The payment was canceled. You can pay whenever you want.', es: 'El pago se canceló. Puedes pagar cuando quieras.' },
 };
 
 const statusBadgeClass: Record<Payment['status'], string> = {
@@ -55,6 +58,21 @@ const ClientFinance = () => {
   const [payments, setPayments] = useState<PaymentWithProject[]>([]);
   const [kpis, setKpis] = useState({ totalBilled: 0, paid: 0, pending: 0 });
   const [isLoading, setIsLoading] = useState(true);
+  // Cobros del CRM que se pagan con tarjeta (Stripe): para ésos va «Pagar» en vez de «Marcar como pagado».
+  const [payable, setPayable] = useState<Set<string>>(new Set());
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // Stripe regresa aquí con ?paid=1 (o ?canceled=1): se avisa y, si pagó, se vuelve a leer en unos segundos (el aviso del servidor tarda un poco).
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('paid') === '1') {
+      toast.success(labels.thanks[lang]);
+      const id = setTimeout(() => setRefreshKey((k) => k + 1), 4000);
+      return () => clearTimeout(id);
+    }
+    if (q.get('canceled') === '1') toast.message(labels.canceled[lang]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const supabase = SupabaseService.getInstance().client;
@@ -83,6 +101,8 @@ const ClientFinance = () => {
 
       const fetchedPayments = (paymentData ?? []) as PaymentWithProject[];
       setPayments(fetchedPayments);
+      const charges = await getCharges();
+      setPayable(new Set((charges ?? []).filter((c) => c.status === 'pending').map((c) => c.payment_id)));
 
       const projectIds = fetchedPayments
         .map((p) => p.project_id)
@@ -92,7 +112,7 @@ const ClientFinance = () => {
       setIsLoading(false);
     };
     load();
-  }, []);
+  }, [refreshKey]);
 
   const handleMarkAsPaid = async (payment: PaymentWithProject) => {
     const supabase = SupabaseService.getInstance().client;
@@ -262,7 +282,8 @@ const ClientFinance = () => {
                       : '—'}
                   </TableCell>
                   <TableCell>
-                    {payment.status === 'pending' && (
+                    {payable.has(payment.id) && payment.status !== 'paid' && <PayChargeButton paymentId={payment.id} lang={lang} />}
+                    {payment.status === 'pending' && !payable.has(payment.id) && (
                       <button
                         onClick={() => handleMarkAsPaid(payment)}
                         className="px-2 py-1 text-xs font-medium rounded-md bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 border border-emerald-500/20 transition-colors"

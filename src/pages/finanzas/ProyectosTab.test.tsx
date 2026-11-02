@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
   getFinanceProjects: vi.fn(), getUnlinkedPayments: vi.fn(), getForgeProjectsToLink: vi.fn(), getFinanceSettings: vi.fn(), saveFinanceSettings: vi.fn(),
-  linkForgeProject: vi.fn(), assignPayment: vi.fn(), getProjectCosts: vi.fn(), addProjectCost: vi.fn(), deleteProjectCost: vi.fn(),
+  linkForgeProject: vi.fn(), assignPayment: vi.fn(), getProjectCosts: vi.fn(), addProjectCost: vi.fn(), deleteProjectCost: vi.fn(), getCharges: vi.fn(), createChargeRequest: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
@@ -28,6 +28,12 @@ beforeEach(() => {
   svc.assignPayment.mockResolvedValue(true);
   svc.addProjectCost.mockResolvedValue(true);
   svc.deleteProjectCost.mockResolvedValue(true);
+  svc.getCharges.mockResolvedValue([
+    { id: 'c1', payment_id: 'p1', group_id: 'g1', kind: 'mensualidad', period: '2026-10-01', concept: 'Mensualidad de octubre 2026 — Sitio Luna', amount: 2500, status: 'paid', due_date: '2026-10-08', paid_at: '2026-10-05T10:00:00Z' },
+    { id: 'c2', payment_id: 'p2', group_id: 'g1', kind: 'unico', period: null, concept: 'Extra del logo', amount: 900, status: 'pending', due_date: '2026-11-30', paid_at: null },
+    { id: 'c3', payment_id: 'p3', group_id: 'otro', kind: 'unico', period: null, concept: 'De otro proyecto', amount: 1, status: 'pending', due_date: null, paid_at: null },
+  ]);
+  svc.createChargeRequest.mockResolvedValue({ ok: true, charge: {} });
 });
 
 describe('ProyectosTab', () => {
@@ -106,5 +112,57 @@ describe('ProyectosTab', () => {
     svc.getFinanceProjects.mockResolvedValue([]);
     render(<ProyectosTab />);
     expect(await screen.findByText('Aún no hay proyectos ganados.')).toBeTruthy();
+  });
+
+  it('los cobros de cada proyecto salen con su estado (pagado o pendiente), sin mezclar los de otros proyectos', async () => {
+    render(<ProyectosTab />);
+    expect(await screen.findByText(/Mensualidad de octubre 2026/)).toBeTruthy();
+    expect(screen.getByText('Pagado')).toBeTruthy();
+    expect(screen.getByText('Pendiente')).toBeTruthy();
+    expect(screen.getByText(/vence 2026-11-30/)).toBeTruthy();
+    expect(screen.queryByText('De otro proyecto')).toBeNull();
+  });
+
+  it('crear mensualidad: viene con el monto de la mensualidad del deal y el mes actual, y manda tipo, mes y monto', async () => {
+    render(<ProyectosTab />);
+    const amount = (await screen.findByLabelText('Monto a cobrar (MXN) Sitio Luna')) as HTMLInputElement;
+    expect(amount.value).toBe('2500');
+    fireEvent.change(screen.getByLabelText('Mes Sitio Luna'), { target: { value: '2026-12' } });
+    fireEvent.click(screen.getByText('Crear cobro'));
+    await waitFor(() => expect(svc.createChargeRequest).toHaveBeenCalledWith({ groupId: 'g1', kind: 'mensualidad', amount: 2500, period: '2026-12' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await waitFor(() => expect(svc.getCharges).toHaveBeenCalledTimes(2));            // recarga la lista
+  });
+
+  it('crear pago único: exige concepto y monto; manda concepto y fecha límite; limpia el formulario', async () => {
+    render(<ProyectosTab />);
+    await screen.findByLabelText('Tipo de cobro Sitio Luna');
+    fireEvent.change(screen.getByLabelText('Tipo de cobro Sitio Luna'), { target: { value: 'unico' } });
+    const create = screen.getByText('Crear cobro') as HTMLButtonElement;
+    expect(create.disabled).toBe(true);                                              // sin concepto
+    fireEvent.change(screen.getByLabelText('Concepto Sitio Luna'), { target: { value: '  Anticipo  ' } });
+    fireEvent.change(screen.getByLabelText('Monto a cobrar (MXN) Sitio Luna'), { target: { value: '12500.50' } });
+    fireEvent.change(screen.getByLabelText('Fecha límite (opcional) Sitio Luna'), { target: { value: '2026-12-01' } });
+    fireEvent.click(create);
+    await waitFor(() => expect(svc.createChargeRequest).toHaveBeenCalledWith({ groupId: 'g1', kind: 'unico', amount: 12500.5, concept: 'Anticipo', dueDate: '2026-12-01' }));
+    await waitFor(() => expect((screen.getByLabelText('Concepto Sitio Luna') as HTMLInputElement).value).toBe(''));
+  });
+
+  it('si el servidor rechaza (mes repetido, sin cliente…) muestra SU mensaje y no recarga ni limpia', async () => {
+    svc.createChargeRequest.mockResolvedValue({ ok: false, error: 'DUPLICATE_MONTH', message: 'Ya existe la mensualidad de noviembre 2026 para este proyecto.' });
+    render(<ProyectosTab />);
+    await screen.findByLabelText('Monto a cobrar (MXN) Sitio Luna');
+    fireEvent.click(screen.getByText('Crear cobro'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Ya existe la mensualidad de noviembre 2026 para este proyecto.'));
+    expect(svc.getCharges).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('un proyecto sin mensualidad arranca en pago único y no ofrece mes', async () => {
+    svc.getFinanceProjects.mockResolvedValue([project({ monthly_amount: 0 })]);
+    render(<ProyectosTab />);
+    await screen.findByLabelText('Concepto Sitio Luna');
+    expect(screen.queryByLabelText('Mes Sitio Luna')).toBeNull();
+    expect((screen.getByLabelText('Monto a cobrar (MXN) Sitio Luna') as HTMLInputElement).value).toBe('');
   });
 });

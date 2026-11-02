@@ -153,3 +153,17 @@ test('límite de corridas: 5 en las últimas 24 horas; la más vieja libera su l
   const old = [new Date(NOW.getTime() - 25 * 3_600_000).toISOString(), ...four];
   assert.equal(runsLeft(old, NOW).used, 4);                                  // la de hace 25 h ya no cuenta
 });
+
+test('cobro con Stripe: avisa si a un proyecto con mensualidad le falta el cobro del mes (sólo con la señal explícita y pasados 25 días)', () => {
+  const month = { key: '2026-11', income: 9000, fijos: 1000, variables: 0, mrr: 9000 };
+  const keys = (p) => buildFindings({ now: NOW, month, projects: [project(p)] }).map((x) => x.key);
+  assert.deepEqual(keys({ has_month_charge: false }), ['monthly_missing:g1:2026-11']);
+  assert.deepEqual(keys({ has_month_charge: true }), []);
+  assert.deepEqual(keys({}), []);                                              // sin la señal (datos viejos) no avisa
+  assert.deepEqual(keys({ has_month_charge: false, closed_at: ago(10) }), []);   // recién ganado: aún no le toca
+  assert.deepEqual(keys({ has_month_charge: false, monthly_amount: 0 }), []);    // sin mensualidad no hay nada que cobrar
+  const f = buildFindings({ now: NOW, month, projects: [project({ has_month_charge: false })] })[0];
+  assert.deepEqual([f.section, f.severity], ['escapando', 2]);
+  assert.match(f.title, /falta generar la mensualidad de noviembre 2026/);
+  assert.match(f.detail, /\$2,500/);
+});

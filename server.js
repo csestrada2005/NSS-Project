@@ -23,6 +23,7 @@ import { isPlatformAdmin, planRoleDecision } from './server/roleDecision.js';
 import { planRoleGrant, planRoleRevoke } from './server/roleGrant.js';
 import { planReassign } from './server/reassign.js';
 import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
+import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
 import { planClientInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
@@ -147,6 +148,20 @@ function decryptAES256(encryptedText) {
 // ---------------------------------------------------------------------------
 // Express setup
 // ---------------------------------------------------------------------------
+// CRM Cobro con Stripe (mensualidades y pagos únicos). Llaves PROPIAS del CRM (CRM_STRIPE_SECRET_KEY y CRM_STRIPE_WEBHOOK_SECRET), separadas de las
+// de Wyrd. El webhook se registra ANTES del parser JSON global: la firma de Stripe se verifica sobre los bytes originales (ver server/crmCharges.js).
+let crmStripeClient = null;
+async function getCrmStripe() {
+  const key = process.env.CRM_STRIPE_SECRET_KEY;
+  if (!key) return null;
+  if (!crmStripeClient) {
+    const { default: Stripe } = await import('stripe');
+    crmStripeClient = new Stripe(key);
+  }
+  return crmStripeClient;
+}
+registerCrmStripeWebhook(app, express, { getDb: () => supabaseAdmin, getStripe: getCrmStripe, getSecret: () => process.env.CRM_STRIPE_WEBHOOK_SECRET });
+
 app.use(express.json({ limit: '50mb' }));
 
 // 1. Force HTTPS
@@ -573,6 +588,30 @@ app.post('/api/admin/users/:userId/revoke', async (req, res) => {
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
   if (notifyError) console.error('[admin] role revoke notification error:', notifyError);
   res.json({ ok: true });
+});
+
+// CRM Cobro con Stripe: admin o finanzas crean un cobro; el CLIENTE paga el suyo. Toda la lógica vive en server/crmCharges.js (probada con
+// base y Stripe simulados). El monto sale SIEMPRE de la base, nunca del navegador.
+app.post('/api/crm/charges', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  try {
+    const out = await createCharge({ db: supabaseAdmin, userId: req.userId, input: req.body });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[charges] create failed:', err);
+    res.status(500).json({ error: 'No se pudo crear el cobro.' });
+  }
+});
+
+app.post('/api/crm/charges/:paymentId/checkout', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+  try {
+    const out = await startCheckout({ db: supabaseAdmin, stripe: await getCrmStripe(), userId: req.userId, paymentId: req.params.paymentId, appUrl: APP_URL });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[charges] checkout failed:', err);
+    res.status(500).json({ error: 'No se pudo abrir el pago.' });
+  }
 });
 
 // CRM Agente analista (sólo admin): lee el CRM, aplica reglas fijas y pide la lectura a la IA. NUNCA modifica datos; lo único que

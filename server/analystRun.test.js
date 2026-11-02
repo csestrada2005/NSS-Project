@@ -160,3 +160,19 @@ test('la llamada real a la IA: manda modelo, sistema y mensaje; devuelve texto y
   assert.deepEqual([sent.url, sent.init.headers['x-api-key'], body.model, body.system, body.messages], ['https://api.anthropic.com/v1/messages', 'KEY', 'claude-sonnet-4-6', 'S', [{ role: 'user', content: 'U' }]]);
   await assert.rejects(anthropicAnalystAI('KEY', { fetchImpl: async () => ({ ok: false, status: 529 }) })({ system: 'S', user: 'U' }), /529/);
 });
+
+test('gather: marca si el proyecto ya tiene el cobro de la mensualidad de ESTE mes (no la de otro mes ni un pago único)', async () => {
+  const has = async (charges) => (await gatherAnalystData(fakeDb(crm({ crm_charges: charges })), NOW)).data.projects[0].has_month_charge;
+  assert.equal(await has([]), false);
+  assert.equal(await has([{ group_id: 'g1', kind: 'mensualidad', period: '2026-10-01' }]), false);
+  assert.equal(await has([{ group_id: 'g1', kind: 'unico', period: null }]), false);
+  assert.equal(await has([{ group_id: 'otro', kind: 'mensualidad', period: '2026-11-01' }]), false);
+  assert.equal(await has([{ group_id: 'g1', kind: 'mensualidad', period: '2026-11-01' }]), true);
+});
+
+test('corrida: a un proyecto con mensualidad y sin cobro del mes el reporte le avisa; con el cobro creado deja de avisar', async () => {
+  const missing = await runAnalyst({ db: fakeDb(crm()), userId: ADMIN, now: NOW, ai: ai() });
+  assert.ok(missing.body.report.findings.some((f) => f.key === 'monthly_missing:g1:2026-11'));
+  const done = await runAnalyst({ db: fakeDb(crm({ crm_charges: [{ group_id: 'g1', kind: 'mensualidad', period: '2026-11-01' }] })), userId: ADMIN, now: NOW, ai: ai() });
+  assert.ok(!done.body.report.findings.some((f) => f.key.startsWith('monthly_missing')));
+});

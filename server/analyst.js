@@ -10,7 +10,7 @@
 //   payments       [{ id, amount, status, due_date, description }]          pendientes y vencidos
 //   unlinkedPaid   [{ id, amount }]                                          cobrados sin proyecto asignado
 //   projects       [{ group_id, name, seller, monthly_amount, closed_at, forge_project_id, collected, credits_usd, extras,
-//                     has_dev, last_update_at }]                             proyectos ganados
+//                     has_dev, last_update_at, has_month_charge }]           proyectos ganados (has_month_charge: ya hay cobro de la mensualidad del mes)
 //   changeRequests [{ id, group_id, project_name, created_at, answered }]    pedidos de cambio del cliente
 //   leads          [{ id, name, status, created_at, owner_name, in_pool }]
 //   openDeals      [{ id, title, stage, value, deadline, last_move_at, seller }]
@@ -25,12 +25,13 @@
 export const MAX_RUNS_PER_DAY = 5;
 export const LIMITS = {
   STALE_LEAD_DAYS: 3, STALE_DEAL_DAYS: 14, DEADLINE_WINDOW_DAYS: 7, CLIENT_REQUEST_DAYS: 3, NO_UPDATE_DAYS: 7,
-  CREDIT_REQUEST_DAYS: 1, INACTIVE_PERSON_DAYS: 7, NO_DEV_DAYS: 2, TARGET_CHECK_DAY: 15, TARGET_PACE: 0.5, CAP: 8,
+  CREDIT_REQUEST_DAYS: 1, INACTIVE_PERSON_DAYS: 7, NO_DEV_DAYS: 2, TARGET_CHECK_DAY: 15, TARGET_PACE: 0.5, CAP: 8, MONTHLY_AFTER_DAYS: 25,
 };
 // Misma regla que src/utils/finance.ts (projectFigures): comisión del vendedor = 10% de la mensualidad x 3 meses.
 const COMMISSION_RATE = 0.1;
 const COMMISSION_MONTHS = 3;
 const SECTION_ORDER = ['urgente', 'costos', 'mejorar', 'datos', 'escapando'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DAY = 86_400_000;
 
 const mx = (n) => { const v = Math.round(Number(n) || 0); return `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString('en-US')}`; };
@@ -91,6 +92,11 @@ export function buildFindings(data) {
     } else if (f.spent > 0 && (f.spentPct === null || f.spentPct > alertPct)) {
       add(`project_cost_ratio:${p.group_id}`, 'costos', 2, `${p.name}: los costos pasan el ${alertPct}% de lo cobrado`,
         f.spentPct === null ? 'Ya hay costos y todavía no se cobra nada.' : `Los costos son el ${Math.round(f.spentPct)}% de lo cobrado.`, { type: 'project', id: p.group_id, name: p.name });
+    }
+    // Cobro con Stripe en modo mes a mes: si nadie genera la mensualidad, el cliente no tiene nada que pagar. Sólo con la señal explícita (false).
+    if ((Number(p.monthly_amount) || 0) > 0 && p.has_month_charge === false && (daysSince(p.closed_at, now) ?? 0) >= LIMITS.MONTHLY_AFTER_DAYS && data.month?.key) {
+      const label = `${MONTHS[Number(data.month.key.slice(5, 7)) - 1]} ${data.month.key.slice(0, 4)}`;
+      add(`monthly_missing:${p.group_id}:${data.month.key}`, 'escapando', 2, `${p.name}: falta generar la mensualidad de ${label}`, `Su mensualidad es ${mx(p.monthly_amount)} y aún no hay cobro de este mes: el cliente no tiene qué pagar. Créalo en Finanzas > Proyectos.`, { type: 'project', id: p.group_id, name: p.name });
     }
     if (!p.forge_project_id) add(`project_no_forge:${p.group_id}`, 'datos', 1, `${p.name}: sin proyecto de Wyrd ligado`, 'Sus créditos de Forge salen en 0 en Finanzas.', { type: 'project', id: p.group_id, name: p.name });
     const age = daysSince(p.closed_at, now);

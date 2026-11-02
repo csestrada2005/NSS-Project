@@ -1,24 +1,40 @@
-// Base falsa mínima, SÓLO para pruebas del Analista: imita lo poco del cliente de Supabase que usan analystData.js y analystRun.js
-// (select, insert, eq, in, neq, gte, lt, is, not, order, limit, single). Filtra de verdad, para que las pruebas midan las consultas.
-export function fakeDb(tables = {}, { failTables = [] } = {}) {
+// Base falsa mínima, SÓLO para pruebas del servidor: imita lo poco del cliente de Supabase que usan analystData.js, analystRun.js y
+// crmCharges.js (select, insert, update, delete, eq, in, neq, gte, lt, is, not, order, limit, single). Filtra de verdad, para que
+// las pruebas midan las consultas. `unique` = { tabla: (filaNueva, filasExistentes) => true si choca } y devuelve el error 23505.
+export function fakeDb(tables = {}, { failTables = [], unique = {} } = {}) {
   const store = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
   let nextId = 1;
   const from = (table) => {
-    const state = { filters: [], insert: null, single: false };
+    const state = { filters: [], insert: null, update: null, del: false, single: false };
     const run = () => {
       if (failTables.includes(table)) return { data: null, error: { message: `fallo simulado en ${table}` } };
+      const match = () => (store[table] ?? []).filter((r) => state.filters.every((f) => f(r)));
       if (state.insert) {
+        const clash = unique[table];
+        if (clash && clash(state.insert, store[table] ?? [])) return { data: null, error: { code: '23505', message: `duplicate key on ${table}` } };
         const row = { id: `new-${nextId++}`, created_at: new Date().toISOString(), ...state.insert };
         (store[table] ??= []).push(row);
         return { data: state.single ? row : [row], error: null };
       }
-      let rows = (store[table] ?? []).filter((r) => state.filters.every((f) => f(r)));
+      if (state.update) {
+        const hit = match();
+        hit.forEach((r) => Object.assign(r, state.update));
+        return { data: state.single ? hit[0] ?? null : hit, error: null };
+      }
+      if (state.del) {
+        const hit = match();
+        store[table] = (store[table] ?? []).filter((r) => !hit.includes(r));
+        return { data: state.single ? hit[0] ?? null : hit, error: null };
+      }
+      let rows = match();
       if (state.single) rows = rows.slice(0, 1);
       return { data: state.single ? rows[0] ?? null : rows, error: null };
     };
     const chain = {
       select: () => chain,
       insert: (row) => { state.insert = row; return chain; },
+      update: (patch) => { state.update = patch; return chain; },
+      delete: () => { state.del = true; return chain; },
       eq: (c, v) => { state.filters.push((r) => r[c] === v); return chain; },
       neq: (c, v) => { state.filters.push((r) => r[c] !== v); return chain; },
       in: (c, vs) => { state.filters.push((r) => vs.includes(r[c])); return chain; },

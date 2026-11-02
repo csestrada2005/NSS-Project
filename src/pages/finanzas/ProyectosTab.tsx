@@ -4,8 +4,8 @@ import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import {
   getFinanceProjects, getUnlinkedPayments, getForgeProjectsToLink, getFinanceSettings, saveFinanceSettings, linkForgeProject, assignPayment,
-  getProjectCosts, addProjectCost, deleteProjectCost,
-  type FinanceSettings, type ProjectCostRow, type UnlinkedPayment,
+  getProjectCosts, addProjectCost, deleteProjectCost, getCharges, createChargeRequest,
+  type FinanceSettings, type ProjectCostRow, type UnlinkedPayment, type ChargeRow,
 } from '@/services/data/supabaseData';
 import { projectFigures, COMMISSION_MONTHS, type ProjectRow } from '@/utils/finance';
 import { formatCredits } from '@/lib/creditDisplay';
@@ -45,6 +45,20 @@ const t = {
   pickProject: { en: 'Choose a project…', es: 'Elige un proyecto…' },
   assign: { en: 'Assign', es: 'Asignar' },
   noneUnlinked: { en: 'Every paid payment already has a project.', es: 'Todos los pagos cobrados ya tienen proyecto.' },
+  charges: { en: 'Charges', es: 'Cobros' },
+  noCharges: { en: 'No charges yet.', es: 'Aún no hay cobros.' },
+  chargeKind: { en: 'Charge type', es: 'Tipo de cobro' },
+  monthlyFee: { en: 'Monthly fee', es: 'Mensualidad' },
+  single: { en: 'One-time payment', es: 'Pago único' },
+  chargeMonth: { en: 'Month', es: 'Mes' },
+  chargeConcept: { en: 'What is it for', es: 'Concepto' },
+  chargeAmount: { en: 'Amount to charge (MXN)', es: 'Monto a cobrar (MXN)' },
+  chargeDue: { en: 'Due date (optional)', es: 'Fecha límite (opcional)' },
+  createCharge: { en: 'Create charge', es: 'Crear cobro' },
+  chargeCreated: { en: 'Charge created. The client will see it in their payments.', es: 'Cobro creado. El cliente lo verá en sus pagos.' },
+  pendingTag: { en: 'Pending', es: 'Pendiente' },
+  paidTag: { en: 'Paid', es: 'Pagado' },
+  due: { en: 'due', es: 'vence' },
   loadFail: { en: 'Could not load the projects.', es: 'No se pudieron cargar los proyectos.' },
   error: { en: 'Something went wrong. Your data is still here.', es: 'Algo salió mal. Tus datos siguen aquí.' },
 };
@@ -58,15 +72,16 @@ export const ProyectosTab = () => {
   const [settings, setSettings] = useState<FinanceSettings | null>(null);
   const [costs, setCosts] = useState<ProjectCostRow[]>([]);
   const [unlinked, setUnlinked] = useState<UnlinkedPayment[]>([]);
+  const [charges, setCharges] = useState<ChargeRow[]>([]);
   const [forge, setForge] = useState<{ id: string; name: string }[]>([]);
   const [failed, setFailed] = useState(false);
   const [fx, setFx] = useState('');
   const [pct, setPct] = useState('');
 
   const load = useCallback(async () => {
-    const [p, s, c, u, f] = await Promise.all([getFinanceProjects(), getFinanceSettings(), getProjectCosts(), getUnlinkedPayments(), getForgeProjectsToLink()]);
+    const [p, s, c, u, f, ch] = await Promise.all([getFinanceProjects(), getFinanceSettings(), getProjectCosts(), getUnlinkedPayments(), getForgeProjectsToLink(), getCharges()]);
     if (!p || !s) return void setFailed(true);
-    setProjects(p); setSettings(s); setCosts(c ?? []); setUnlinked(u ?? []); setForge(f);
+    setProjects(p); setSettings(s); setCosts(c ?? []); setUnlinked(u ?? []); setForge(f); setCharges(ch ?? []);
     setFx(String(s.usd_mxn)); setPct(String(s.alert_pct));
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -100,7 +115,7 @@ export const ProyectosTab = () => {
       </section>
 
       {projects.length === 0 && <p className="text-sm text-muted-foreground py-6 text-center">{t.empty[lang]}</p>}
-      {projects.map((p) => <ProjectCard key={p.group_id} p={p} settings={settings} costs={costs.filter((c) => c.group_id === p.group_id)} forge={forge} lang={lang} onChange={load} />)}
+      {projects.map((p) => <ProjectCard key={p.group_id} p={p} settings={settings} costs={costs.filter((c) => c.group_id === p.group_id)} charges={charges.filter((c) => c.group_id === p.group_id)} forge={forge} lang={lang} onChange={load} />)}
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-foreground">{t.unlinked[lang]}</h2>
@@ -112,12 +127,18 @@ export const ProyectosTab = () => {
   );
 };
 
-const ProjectCard = ({ p, settings, costs, forge, lang, onChange }: { p: ProjectRow; settings: FinanceSettings; costs: ProjectCostRow[]; forge: { id: string; name: string }[]; lang: Lang; onChange: () => void }) => {
+const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p: ProjectRow; settings: FinanceSettings; costs: ProjectCostRow[]; charges: ChargeRow[]; forge: { id: string; name: string }[]; lang: Lang; onChange: () => void }) => {
   const f = projectFigures(p, settings.usd_mxn, settings.alert_pct);
   const [wyrd, setWyrd] = useState('');
   const [concept, setConcept] = useState('');
   const [amount, setAmount] = useState('');
   const linkedName = forge.find((x) => x.id === p.forge_project_id)?.name;
+  const [kind, setKind] = useState<'mensualidad' | 'unico'>(p.monthly_amount > 0 ? 'mensualidad' : 'unico');
+  const [chargeMonth, setChargeMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [chargeConcept, setChargeConcept] = useState('');
+  const [chargeAmount, setChargeAmount] = useState(p.monthly_amount > 0 ? String(p.monthly_amount) : '');
+  const [chargeDue, setChargeDue] = useState('');
+  const [creating, setCreating] = useState(false);
 
   const link = async () => {
     if (!wyrd) return;
@@ -129,6 +150,18 @@ const ProjectCard = ({ p, settings, costs, forge, lang, onChange }: { p: Project
     if (!concept.trim() || !(value > 0)) return;
     if (!(await addProjectCost(p.group_id, concept.trim(), value))) return void toast.error(t.error[lang]);
     setConcept(''); setAmount(''); onChange();
+  };
+  const createCharge = async () => {
+    const amount = Number(chargeAmount);
+    if (!(amount > 0) || creating || (kind === 'unico' && !chargeConcept.trim())) return;
+    setCreating(true);
+    const res = await createChargeRequest({ groupId: p.group_id, kind, amount, ...(kind === 'mensualidad' ? { period: chargeMonth } : { concept: chargeConcept.trim() }), ...(chargeDue ? { dueDate: chargeDue } : {}) });
+    setCreating(false);
+    if (!res.ok) return void toast.error(res.message);
+    toast.success(t.chargeCreated[lang]);
+    if (kind === 'unico') { setChargeConcept(''); setChargeAmount(''); }
+    setChargeDue('');
+    onChange();
   };
   const remove = async (id: string) => {
     if (!(await deleteProjectCost(id))) return void toast.error(t.error[lang]);
@@ -178,6 +211,28 @@ const ProjectCard = ({ p, settings, costs, forge, lang, onChange }: { p: Project
           <input aria-label={`${t.concept[lang]} ${p.name}`} placeholder={t.concept[lang]} value={concept} onChange={(e) => setConcept(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />
           <input aria-label={`${t.amount[lang]} ${p.name}`} placeholder={t.amount[lang]} type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${field} w-32`} />
           <Button size="sm" variant="outline" onClick={add} disabled={!concept.trim() || !(Number(amount) > 0)}>{t.addExtra[lang]}</Button>
+        </div>
+      </div>
+
+      <div className="space-y-2 border-t border-border pt-3">
+        <p className="text-xs font-semibold text-foreground">{t.charges[lang]}</p>
+        {charges.length === 0 && <p className="text-xs text-muted-foreground">{t.noCharges[lang]}</p>}
+        {charges.map((c) => (
+          <div key={c.id} className="flex items-center justify-between gap-2 text-sm">
+            <span className="text-foreground">{c.concept}{c.status === 'pending' && c.due_date ? <span className="text-xs text-muted-foreground"> · {t.due[lang]} {c.due_date}</span> : null}</span>
+            <span className="flex items-center gap-2"><b>{money(c.amount, lang)}</b><span className={c.status === 'paid' ? 'text-xs text-emerald-500' : 'text-xs text-amber-500'}>{c.status === 'paid' ? t.paidTag[lang] : t.pendingTag[lang]}</span></span>
+          </div>
+        ))}
+        <div className="flex flex-wrap items-end gap-2 pt-1">
+          <select aria-label={`${t.chargeKind[lang]} ${p.name}`} value={kind} onChange={(e) => setKind(e.target.value as 'mensualidad' | 'unico')} className={field}>
+            <option value="mensualidad">{t.monthlyFee[lang]}</option><option value="unico">{t.single[lang]}</option>
+          </select>
+          {kind === 'mensualidad'
+            ? <input aria-label={`${t.chargeMonth[lang]} ${p.name}`} type="month" value={chargeMonth} onChange={(e) => setChargeMonth(e.target.value)} className={field} />
+            : <input aria-label={`${t.chargeConcept[lang]} ${p.name}`} placeholder={t.chargeConcept[lang]} value={chargeConcept} onChange={(e) => setChargeConcept(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />}
+          <input aria-label={`${t.chargeAmount[lang]} ${p.name}`} placeholder={t.chargeAmount[lang]} type="number" min="0" step="0.01" value={chargeAmount} onChange={(e) => setChargeAmount(e.target.value)} className={`${field} w-40`} />
+          <input aria-label={`${t.chargeDue[lang]} ${p.name}`} type="date" value={chargeDue} onChange={(e) => setChargeDue(e.target.value)} className={field} />
+          <Button size="sm" onClick={createCharge} disabled={creating || !(Number(chargeAmount) > 0) || (kind === 'unico' && !chargeConcept.trim()) || (kind === 'mensualidad' && !chargeMonth)}>{t.createCharge[lang]}</Button>
         </div>
       </div>
     </article>
