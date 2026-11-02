@@ -9,6 +9,7 @@ import {
   type CrmGroup, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
+import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
@@ -168,6 +169,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
           <Button size="sm" variant="outline" onClick={addLink} disabled={!linkName.trim() || !linkUrl.trim()}>{t.addLink[lang]}</Button>
         </div>
       </div>
+      {user && <TranscriptsPanel groupId={group.id} userId={user.id} isAdmin={false} isClient lang={lang} />}
     </section>
   );
 };

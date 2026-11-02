@@ -38,7 +38,7 @@ Regla de producto: la ÚNICA comunicación por WhatsApp es con clientes; el equi
 | **Grupos** con chat interno (red social del equipo); un proyecto cerrado se avisa solo a finanzas, admin y los que correspondan | ✅ | `/groups` (bloque 3): chat en tiempo real, texto y enlaces; al ganar un deal se crea el grupo (vendedor + admins + finanzas) y el admin agrega al desarrollador; grupo «General» del equipo; no leídos en el menú. Archivos: con el panel del cliente |
 | **Grupos por afinidad:** el cuestionario de personalidad empareja vendedor↔desarrollador y crea el grupo | ✅ | Bloque 4b: al ganar un deal, el admin ve en el grupo la sugerencia (afinidad por parecido, máx. 3 proyectos por dev) y lo agrega con un clic. El admin ve el perfil de cada persona en `/team` |
 | **Oficina virtual:** quién trabaja, en qué, horas medidas | ⬜ | |
-| **Transcripts de videollamadas:** cada panel puede subirlos (cliente, entre devs…) | ⬜ | |
+| **Transcripts de videollamadas:** cada panel puede subirlos (cliente, entre devs…) | ✅ | Texto y/o archivo por proyecto en Grupos, Mis proyectos y panel del cliente; el cliente ve los suyos y los que el equipo comparte |
 | **Lista de pendientes de todos** (se ve en Admin): admin manda tareas, los demás anotan las suyas | ✅ | `/tasks` (2c-3): título, detalle, fecha límite, estado; pestaña «Todos» y asignar a cualquiera sólo admin; salen en «Para hoy» del vendedor |
 | **Calificación:** admin califica a los roles | ❌ | Descartada por Samuel (2026-11-02) |
 | **Instrucciones MUY claras por rol** (las escribe el admin) | ⏸ | Se harán con VIDEOS por rol (Samuel, 2026-11-02); se quitó la pantalla de texto |

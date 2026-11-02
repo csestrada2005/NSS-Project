@@ -14,6 +14,7 @@ import { useGroupUnread, GROUPS_READ_EVENT } from '@/hooks/useGroupUnread';
 import { linkify } from '@/utils/linkify';
 import NebuLoader from '@/components/brand/NebuLoader';
 import DevSuggestion from '@/components/crm/DevSuggestion';
+import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 
 type Lang = 'en' | 'es';
 
@@ -34,6 +35,7 @@ const t = {
   you: { en: 'You', es: 'Tú' },
   team: { en: 'Team', es: 'Equipo' },
   project: { en: 'Project', es: 'Proyecto' },
+  transcripts: { en: 'Transcripts', es: 'Transcripts' },
 };
 
 const hour = (iso: string, lang: Lang) => new Date(iso).toLocaleString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -100,6 +102,7 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
   const [people, setPeople] = useState<GroupPerson[]>([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [showTranscripts, setShowTranscripts] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
 
   const reloadPeople = useCallback(() => { getGroupPeople(group.id).then(setPeople); }, [group.id]);
@@ -150,8 +153,17 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
             <p className="text-xs text-muted-foreground flex items-center gap-1 truncate"><Users size={11} />{people.map((p) => p.full_name || p.email).join(', ') || t.members[lang]}</p>
           </div>
         </div>
-        {isAdmin && <AddPerson groupId={group.id} adminId={userId} memberIds={people.map((p) => p.profile_id)} lang={lang} onAdded={reloadPeople} />}
+        <div className="flex items-center gap-2 shrink-0">
+          {group.kind === 'project' && <Button size="sm" variant="outline" aria-pressed={showTranscripts} onClick={() => setShowTranscripts((v) => !v)}>{t.transcripts[lang]}</Button>}
+          {isAdmin && <AddPerson groupId={group.id} adminId={userId} memberIds={people.map((p) => p.profile_id)} lang={lang} onAdded={reloadPeople} />}
+        </div>
       </div>
+
+      {showTranscripts && group.kind === 'project' && (
+        <div className="border-b border-border px-4 py-3 max-h-[50%] overflow-y-auto">
+          <TranscriptsPanel groupId={group.id} userId={userId} isAdmin={isAdmin} isClient={false} lang={lang} />
+        </div>
+      )}
 
       {/* Grupo de proyecto sin desarrollador todavía: el admin ve a quién sumar (el vendedor del deal es created_by). */}
       {isAdmin && group.kind === 'project' && people.length > 0 && !people.some((p) => p.role === 'dev') && (

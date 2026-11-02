@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const svc = vi.hoisted(() => ({
   getMyGroups: vi.fn(), getProjectUpdates: vi.fn(), getClientPreview: vi.fn(), getChangeRequests: vi.fn(), addChangeRequest: vi.fn(),
   addClientLink: vi.fn(), uploadClientFile: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(),
+  getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(), getGroupPeople: vi.fn(),
   CLIENT_FILE_MAX_BYTES: 10 * 1024 * 1024, CLIENT_FILE_TYPES: ['application/pdf', 'image/png'],
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -25,6 +26,7 @@ beforeEach(() => {
   svc.addClientLink.mockResolvedValue(true);
   svc.uploadClientFile.mockResolvedValue(true);
   svc.getClientFiles.mockResolvedValue([]);
+  svc.getTranscripts.mockResolvedValue([{ id: 't1', group_id: 'g1', title: 'Kickoff', call_date: '2026-11-01', body: 'hola', file_path: null, file_name: null, shared_with_client: true, uploaded_by: 'dev', created_at: '2026-11-01T10:00:00Z' }]);
 });
 
 describe('ClientPortalPage', () => {
@@ -41,6 +43,13 @@ describe('ClientPortalPage', () => {
     render(<ClientPortalPage />);
     expect(await screen.findByText(/Aún no hay versión para revisar/)).toBeTruthy();
     expect(screen.queryByTitle('Sitio Luna')).toBeNull();
+  });
+
+  it('muestra los transcripts del proyecto como cliente: el equipo aparece como «Equipo» y no se consulta a los miembros', async () => {
+    render(<ClientPortalPage />);
+    expect(await screen.findByText('Kickoff')).toBeTruthy();
+    expect(screen.getByText(/Equipo/)).toBeTruthy();
+    expect(svc.getGroupPeople).not.toHaveBeenCalled();
   });
 
   it('sin proyectos explica que aparecerá cuando arranque', async () => {

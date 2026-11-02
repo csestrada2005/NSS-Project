@@ -8,6 +8,7 @@ import {
   type CrmGroup, type GroupPerson, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
+import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 import NebuLoader from '@/components/brand/NebuLoader';
 
 type Lang = 'en' | 'es';
@@ -114,6 +115,7 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
         <p className="text-xs font-semibold text-foreground">{t.clientFiles[lang]}</p>
         <ClientFilesList groupId={group.id} empty={t.noClientFiles[lang]} />
       </div>
+      {user && <div className="border-t border-border pt-2"><TranscriptsPanel groupId={group.id} userId={user.id} isAdmin={false} isClient={false} lang={lang} /></div>}
     </div>
   );
 };

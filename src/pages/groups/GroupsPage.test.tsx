@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const svc = vi.hoisted(() => ({
   getMyGroups: vi.fn(), getGroupMessages: vi.fn(), sendGroupMessage: vi.fn(), getGroupPeople: vi.fn(), markGroupRead: vi.fn(),
   addGroupMember: vi.fn(), subscribeGroupMessages: vi.fn(), getUnreadCounts: vi.fn(), getAllMemberProfiles: vi.fn(), getProjectGroupLoad: vi.fn(),
+  getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(),
 }));
 const admin = vi.hoisted(() => ({ getTeam: vi.fn() }));
 const auth = vi.hoisted(() => ({ role: 'vendedor' }));
@@ -34,6 +35,7 @@ beforeEach(() => {
   svc.addGroupMember.mockResolvedValue(true);
   svc.getAllMemberProfiles.mockResolvedValue([]);
   svc.getProjectGroupLoad.mockResolvedValue({});
+  svc.getTranscripts.mockResolvedValue([{ id: 't1', group_id: 'g1', title: 'Kickoff', call_date: '2026-11-01', body: 'hola', file_path: null, file_name: null, shared_with_client: false, uploaded_by: 'fin', created_at: '2026-11-01T10:00:00Z' }]);
   svc.subscribeGroupMessages.mockImplementation((_id: string, cb: (m: unknown) => void) => { live.push = cb; return live.unsub; });
   admin.getTeam.mockResolvedValue([{ id: 'dev', full_name: 'Dani', email: 'd@nebustudio.com', role: 'dev' }, { id: 'fin', full_name: 'Fina', email: 'f@nebustudio.com', role: 'finanzas' }]);
 });
@@ -87,6 +89,24 @@ describe('GroupsPage', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(document.querySelector('b')).toBeNull();
+  });
+
+  it('el grupo de proyecto tiene botón de Transcripts que abre el panel; el grupo del equipo no lo tiene', async () => {
+    await openChat();
+    expect(screen.queryByText('Kickoff')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Transcripts' }));
+    expect(await screen.findByText('Kickoff')).toBeTruthy();
+    expect(svc.getTranscripts).toHaveBeenCalledWith('g1');
+    fireEvent.click(screen.getByRole('button', { name: 'Transcripts' }));
+    await waitFor(() => expect(screen.queryByText('Kickoff')).toBeNull());
+  });
+
+  it('un grupo del equipo (General) no muestra el botón de Transcripts', async () => {
+    svc.getMyGroups.mockResolvedValue([{ id: 'g0', name: 'General', kind: 'team', deal_id: null, created_by: 'me', created_at: '2026-11-02T09:00:00Z' }]);
+    render(<GroupsPage />);
+    fireEvent.click(await screen.findByText('General'));
+    await screen.findByText(/Deal ganado/);
+    expect(screen.queryByRole('button', { name: 'Transcripts' })).toBeNull();
   });
 
   it('sólo el admin ve «Agregar persona»; el vendedor no', async () => {

@@ -1231,6 +1231,53 @@ export const requestProjectCredits = async (projectId: string, note?: string): P
   return !error;
 };
 
+// ── Transcripts de videollamadas (CRM) ──────────────────────────────────────────────────────────────────────────
+// RLS: el equipo del proyecto ve todos; el cliente ve los que subió y los marcados «compartir con el cliente».
+export interface Transcript { id: string; group_id: string; title: string; call_date: string; body: string | null; file_path: string | null; file_name: string | null; shared_with_client: boolean; uploaded_by: string; created_at: string }
+export interface TranscriptFields { title: string; call_date: string; body: string | null; shared: boolean }
+
+export const getTranscripts = async (groupId: string): Promise<Transcript[] | null> => {
+  const { data, error } = await supabase.from('crm_transcripts').select('*').eq('group_id', groupId).order('call_date', { ascending: false }).order('created_at', { ascending: false }).limit(100);
+  if (error) { console.error('Error fetching transcripts:', error); return null; }
+  return (data ?? []) as Transcript[];
+};
+
+/** Sube el archivo (si hay) y crea el registro; si el registro falla, borra el archivo para no dejarlo huérfano. */
+export const createTranscript = async (groupId: string, userId: string, f: TranscriptFields, file: { file: File; mime: string } | null): Promise<boolean> => {
+  let path: string | null = null;
+  if (file) {
+    path = `${groupId}/${Date.now()}-${file.file.name.replace(/[^\w.\-]+/g, '_').slice(-100)}`;
+    const up = await supabase.storage.from('transcripts').upload(path, file.file, { contentType: file.mime });
+    if (up.error) { console.error('Error uploading transcript:', up.error); return false; }
+  }
+  const { error } = await supabase.from('crm_transcripts').insert({
+    group_id: groupId, uploaded_by: userId, title: f.title, call_date: f.call_date, body: f.body, shared_with_client: f.shared,
+    file_path: path, file_name: file ? file.file.name.slice(0, 200) : null,
+  });
+  if (error) { console.error('Error saving transcript:', error); if (path) await supabase.storage.from('transcripts').remove([path]); }
+  return !error;
+};
+
+export const updateTranscript = async (id: string, f: TranscriptFields): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_transcripts').update({ title: f.title, call_date: f.call_date, body: f.body, shared_with_client: f.shared }).eq('id', id).select('id');
+  if (error) console.error('Error updating transcript:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
+export const deleteTranscript = async (t: Transcript): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_transcripts').delete().eq('id', t.id).select('id');
+  if (error) { console.error('Error deleting transcript:', error); return false; }
+  if ((data?.length ?? 0) === 0) return false;
+  if (t.file_path) await supabase.storage.from('transcripts').remove([t.file_path]);
+  return true;
+};
+
+export const getTranscriptFileUrl = async (path: string): Promise<string | null> => {
+  const { data, error } = await supabase.storage.from('transcripts').createSignedUrl(path, 300);
+  if (error) console.error('Error signing transcript url:', error);
+  return data?.signedUrl ?? null;
+};
+
 /** Edita texto, enlace y métricas de una entrada (el tipo y las imágenes no cambian). */
 export const updateContentItem = async (id: string, patch: { title: string; body: string | null; link: string | null; metrics: string | null }): Promise<boolean> => {
   const { data, error } = await supabase.from('crm_content_items').update(patch).eq('id', id).select('id');
