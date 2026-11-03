@@ -962,6 +962,14 @@ export const getMyGroups = async (): Promise<CrmGroup[] | null> => {
   return (data ?? []) as CrmGroup[];
 };
 
+/** Brief del deal para el dev (sin dinero). forge_project_id null = «Por iniciar». null = sin acceso o falló. */
+export interface GroupBrief { company: string | null; scope: string | null; timeline: string | null; deadline: string | null; forge_project_id: string | null }
+export const getGroupBrief = async (groupId: string): Promise<GroupBrief | null> => {
+  const { data, error } = await supabase.rpc('crm_group_brief', { gid: groupId });
+  if (error) { console.error('Error fetching group brief:', error); return null; }
+  return (data as GroupBrief | null) ?? null;
+};
+
 export const getGroupMessages = async (groupId: string): Promise<GroupMessage[] | null> => {
   const { data, error } = await supabase.from('crm_group_messages').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(200);
   if (error) { console.error('Error fetching messages:', error); return null; }

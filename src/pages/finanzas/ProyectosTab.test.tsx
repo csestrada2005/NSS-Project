@@ -59,7 +59,7 @@ describe('ProyectosTab', () => {
   it('sin proyecto de Wyrd ligado lo dice; ligar manda el proyecto elegido', async () => {
     svc.getFinanceProjects.mockResolvedValue([project({ forge_project_id: null })]);
     render(<ProyectosTab />);
-    expect(await screen.findByText(/Sin ligar: los créditos salen en 0/)).toBeTruthy();
+    expect(await screen.findByText(/Por iniciar: aún no hay proyecto en Wyrd/)).toBeTruthy();
     const link = screen.getByText('Ligar') as HTMLButtonElement;
     expect(link.disabled).toBe(true);
     pick(screen.getByLabelText('Proyecto de Wyrd Sitio Luna'), 'f2');

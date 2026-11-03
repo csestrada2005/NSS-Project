@@ -1,13 +1,14 @@
 import { useCachedState } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  getMyGroups, getGroupPeople, getProjectUpdates, addProjectUpdate, getChangeRequests,
-  type CrmGroup, type GroupPerson, type ProjectUpdate, type ChangeRequest,
+  getMyGroups, getGroupBrief, getGroupPeople, getProjectUpdates, addProjectUpdate, getChangeRequests,
+  type CrmGroup, type GroupBrief, type GroupPerson, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
@@ -27,6 +28,14 @@ const t = {
   loadFail: { en: 'Could not load your projects.', es: 'No se pudieron cargar tus proyectos.' },
   requests: { en: 'Changes asked by the client', es: 'Cambios pedidos por el cliente' },
   noRequests: { en: 'No requests yet.', es: 'Sin peticiones.' },
+  toStart: { en: 'To start', es: 'Por iniciar' },
+  inForge: { en: 'In Forge', es: 'En Forge' },
+  create: { en: 'Create in Forge', es: 'Crear en Forge' },
+  open: { en: 'Open project', es: 'Abrir proyecto' },
+  company: { en: 'Company', es: 'Compañía' },
+  scope: { en: 'Scope', es: 'Alcance' },
+  timeline: { en: 'Timeline', es: 'Plazos' },
+  deadline: { en: 'Deadline', es: 'Fecha límite' },
   clientFiles: { en: 'Client files', es: 'Archivos del cliente' },
   noClientFiles: { en: 'No files yet.', es: 'Sin archivos.' },
 };
@@ -64,9 +73,11 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const navigate = useNavigate();
+  const [brief, setBrief] = useState<GroupBrief | null>(null);
   const [requests, setRequests] = useState<ChangeRequest[]>([]);
   const load = useCallback(() => { getProjectUpdates(group.id).then((u) => u && setUpdates(u)); }, [group.id]);
-  useEffect(() => { getGroupPeople(group.id).then(setPeople); load(); getChangeRequests(group.id).then((r) => r && setRequests(r)); }, [group.id, load]);
+  useEffect(() => { getGroupBrief(group.id).then(setBrief); getGroupPeople(group.id).then(setPeople); load(); getChangeRequests(group.id).then((r) => r && setRequests(r)); }, [group.id, load]);
 
   const sellers = people.filter((p) => p.profile_id === group.created_by && p.role === 'vendedor');
   const nameOf = (id: string) => people.find((p) => p.profile_id === id)?.full_name || people.find((p) => p.profile_id === id)?.email || '—';
@@ -88,6 +99,13 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
         <p className="font-semibold text-foreground">{group.name}</p>
         <p className="text-xs text-muted-foreground">{t.seller[lang]}: {sellers.length ? sellers.map((s) => s.full_name || s.email).join(', ') : t.noSeller[lang]}</p>
       </div>
+      {brief && (
+        <div className="rounded-md border border-border bg-background p-3 space-y-1 text-sm">
+          <p className="text-xs font-semibold text-foreground">{brief.forge_project_id ? t.inForge[lang] : t.toStart[lang]}</p>
+          {([['company', brief.company], ['scope', brief.scope], ['timeline', brief.timeline], ['deadline', brief.deadline]] as const).map(([k, v]) => v && <p key={k} className="text-foreground whitespace-pre-wrap"><span className="text-xs text-muted-foreground">{t[k][lang]}: </span>{v}</p>)}
+          <Button size="sm" onClick={() => navigate(brief.forge_project_id ? `/studio/${brief.forge_project_id}` : `/forge?crmGroup=${group.id}`)}>{brief.forge_project_id ? t.open[lang] : t.create[lang]}</Button>
+        </div>
+      )}
       <textarea
         aria-label={t.placeholder[lang]}
         value={text}

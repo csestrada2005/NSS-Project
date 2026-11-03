@@ -34,7 +34,7 @@ const t = {
   warnNone: { en: 'Costs but nothing collected yet', es: 'Hay costos y aún no se cobra nada' },
   commissionNote: { en: `10% of the monthly fee x ${COMMISSION_MONTHS} months`, es: `10% de la mensualidad x ${COMMISSION_MONTHS} meses` },
   wyrd: { en: 'Wyrd project', es: 'Proyecto de Wyrd' },
-  notLinked: { en: 'Not linked: credits show as 0', es: 'Sin ligar: los créditos salen en 0' },
+  notLinked: { en: 'Not linked: credits show as 0', es: 'Por iniciar: aún no hay proyecto en Wyrd, los créditos salen en 0' },
   pickWyrd: { en: 'Choose a Wyrd project…', es: 'Elige un proyecto de Wyrd…' },
   link: { en: 'Link', es: 'Ligar' },
   linked: { en: 'Linked.', es: 'Ligado.' },
