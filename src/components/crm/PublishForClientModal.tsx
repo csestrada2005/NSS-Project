@@ -19,8 +19,8 @@ const t = {
   fail: { en: 'Could not publish. The client keeps seeing the previous version.', es: 'No se pudo publicar. El cliente sigue viendo la versión anterior.' },
 };
 
-// «Publicar para el cliente»: guarda una foto del HTML ya compilado del studio. La primera vez el desarrollador elige a qué proyecto
-// de cliente pertenece (queda ligado); después sólo confirma.
+// «Publicar para el cliente»: guarda una foto del HTML ya compilado del studio. Un proyecto creado con «Crear en Forge» ya nació ligado
+// a su cliente: sólo se confirma. Sólo el proyecto suelto del admin pregunta a cuál cliente pertenece (queda ligado al publicar).
 export function PublishForClientModal({ projectId, html, canPublish, onClose }: { projectId: string; html: string; canPublish: boolean; onClose: () => void }) {
   const { lang } = useForgeLang();
   const [groups, setGroups] = useState<CrmGroup[] | null>(null);

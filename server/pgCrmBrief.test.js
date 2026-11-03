@@ -32,7 +32,7 @@ create table deals (id uuid primary key default gen_random_uuid(), user_id uuid 
 alter table deals enable row level security;
 create policy "Users manage own deals" on deals for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 `;
-const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel', '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240132000000_crm_group_brief', '20240127000000_crm_project_credits', '20240133000000_crm_create_forge_project', '20240134000000_crm_dev_no_loose_projects'];
+const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel', '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240132000000_crm_group_brief', '20240127000000_crm_project_credits', '20240133000000_crm_create_forge_project', '20240134000000_crm_dev_no_loose_projects', '20240135000000_crm_project_group'];
 
 async function world() {
   const db = await newDb();
@@ -147,4 +147,27 @@ test('D2 el dev crea desde el grupo (la función sigue pudiendo) y recibe 4500 u
   assert.equal((await w.db.query('select delta from crm_credit_grants where project_id = $1', [id])).rows[0].delta, 4500);
   const id2 = (await create(w, w.U.admin, g2)).rows[0].id;
   assert.equal((await w.db.query('select count(*)::int as n from crm_project_credits where project_id = $1', [id2])).rows[0].n, 0);
+});
+
+const groupOf = (w, who, pid) => w.q(who, 'select public.crm_project_group($1) as g', [pid]).then((r) => r.rows[0].g);
+
+test('E1 proyecto nacido de la tarjeta: el dev del grupo y el admin ven su grupo; dev ajeno, vendedor y cliente no; suelto = null', async () => {
+  const w = await world();
+  const gid = await w.mk(['Lucía', 'Luna SA']);
+  await w.db.query('insert into crm_group_members (group_id, profile_id, added_by) values ($1, $2, $3)', [gid, w.U.dev1.id, w.U.admin.id]);
+  const id = (await create(w, w.U.dev1, gid)).rows[0].id;
+  assert.equal(await groupOf(w, w.U.dev1, id), gid);
+  assert.equal(await groupOf(w, w.U.admin, id), gid);
+  for (const who of [w.U.dev2, w.U.c1]) assert.equal(await groupOf(w, who, id), null);
+  const loose = (await w.db.query(`insert into forge_projects (user_id, name) values ($1, 'Suelto') returning id`, [w.U.admin.id])).rows[0].id;
+  assert.equal(await groupOf(w, w.U.admin, loose), null);
+});
+
+test('E2 proyecto ligado sólo por publicación anterior (sin crm_project_links) también devuelve su grupo', async () => {
+  const w = await world();
+  const gid = await w.mk(['Lucía', 'Luna SA']);
+  await w.db.query('insert into crm_group_members (group_id, profile_id, added_by) values ($1, $2, $3)', [gid, w.U.dev1.id, w.U.admin.id]);
+  const pid = (await w.db.query(`insert into forge_projects (user_id, name) values ($1, 'Viejo') returning id`, [w.U.dev1.id])).rows[0].id;
+  await w.db.query('insert into crm_client_previews (group_id, forge_project_id, html, published_by) values ($1, $2, $3, $4)', [gid, pid, '<html/>', w.U.dev1.id]);
+  assert.equal(await groupOf(w, w.U.dev1, pid), gid);
 });

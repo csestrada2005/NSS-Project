@@ -41,6 +41,16 @@ describe('PublishForClientModal', () => {
     await waitFor(() => expect(svc.publishClientPreview).toHaveBeenCalledWith('g1', 'p1', 'dev1', '<html>y</html>'));
   });
 
+  it('nació de «Crear en Forge» (sin publicación previa) y el dev tiene varios clientes: no pregunta y publica en SU cliente', async () => {
+    svc.getMyGroups.mockResolvedValue([grp, { ...grp, id: 'g2', name: 'Panadería' }]);
+    svc.getPreviewGroupForProject.mockResolvedValue({ group_id: 'g2' });
+    render(<PublishForClientModal projectId="p9" html="<html>z</html>" canPublish onClose={vi.fn()} />);
+    expect(await screen.findByText('Panadería')).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    fireEvent.click(screen.getByText('Publicar'));
+    await waitFor(() => expect(svc.publishClientPreview).toHaveBeenCalledWith('g2', 'p9', 'dev1', '<html>z</html>'));
+  });
+
   it('sin vista válida no deja publicar; si falla avisa que el cliente sigue con la anterior', async () => {
     const { unmount } = render(<PublishForClientModal projectId="p1" html="" canPublish={false} onClose={vi.fn()} />);
     expect(await screen.findByText(/no hay una vista válida/)).toBeTruthy();

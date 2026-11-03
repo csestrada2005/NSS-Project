@@ -1044,11 +1044,11 @@ export const publishClientPreview = async (groupId: string, forgeProjectId: stri
   return !error;
 };
 
-/** ¿Este proyecto de Wyrd ya está ligado a un grupo? (null = no, o no se pudo leer) */
-export const getPreviewGroupForProject = async (forgeProjectId: string): Promise<{ group_id: string; published_at: string } | null> => {
-  const { data, error } = await supabase.from('crm_client_previews').select('group_id, published_at').eq('forge_project_id', forgeProjectId).maybeSingle();
-  if (error) console.error('Error reading preview link:', error);
-  return data ?? null;
+/** ¿A qué grupo del CRM pertenece este proyecto de Wyrd? Cuenta la liga de «Crear en Forge» y la de una publicación anterior. null = suelto, sin acceso o no se pudo leer. */
+export const getPreviewGroupForProject = async (forgeProjectId: string): Promise<{ group_id: string } | null> => {
+  const { data, error } = await supabase.rpc('crm_project_group', { p_project: forgeProjectId });
+  if (error) console.error('Error reading project group:', error);
+  return typeof data === 'string' ? { group_id: data } : null;
 };
 
 export const getClientPreview = async (groupId: string): Promise<{ html: string; published_at: string } | null> => {
