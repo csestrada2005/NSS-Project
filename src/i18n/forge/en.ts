@@ -59,6 +59,8 @@ export const en = {
 
   // Nuevo proyecto (NewProjectModal)
   'newProject.createFailed': 'Failed to create project',
+  'newProject.alreadyLinked': 'This client already has a project in Wyrd.',
+  'dashboard.crmNoAccess': 'You do not have access to that client project.',
   'newProject.step2.title': 'What are we building?',
   'newProject.stepOf': 'Step {step} of {total}',
   'newProject.nameLabel': 'Project name',

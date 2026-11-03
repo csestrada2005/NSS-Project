@@ -6,6 +6,7 @@ import { SupabaseService } from '@/services/SupabaseService';
 import { platformService, type ProjectAsset } from '@/services/PlatformService';
 import { readAsBase64, formatBytes } from '@/components/studio/AssetsPanel';
 import { MATERIAL_ACCEPT, MAX_MATERIAL_FILES, addMaterial, type MaterialRejection } from '@/utils/materialFiles.js';
+import { createForgeProjectFromGroup } from '@/services/data/supabaseData';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WyrdSelect } from '@/components/ui/WyrdSelect';
@@ -25,6 +26,8 @@ interface NewProjectModalProps {
   onClose: () => void;
   /** `material`: los archivos de la marca que el usuario adjuntó, ya subidos al proyecto (6D-1). */
   onCreated: (projectId: string, projectName: string, initialPrompt: string, designHints?: DesignHints, material?: ProjectAsset[]) => void;
+  /** Viene de la tarjeta de un cliente del CRM: nombre y archivos prellenados, y el proyecto nace ligado a ese grupo. */
+  crm?: { groupId: string; name: string; files: File[] };
 }
 
 /**
@@ -66,8 +69,8 @@ function FileThumb({ file }: { file: File }) {
   );
 }
 
-export default function NewProjectModal({ onClose, onCreated }: NewProjectModalProps) {
-  const [projectName, setProjectName] = useState('');
+export default function NewProjectModal({ onClose, onCreated, crm }: NewProjectModalProps) {
+  const [projectName, setProjectName] = useState(crm?.name ?? '');
   const [initialPrompt, setInitialPrompt] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,8 +79,10 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
   const { t } = useForgeLang();
 
   // Material de la marca (6D-1): PDF e imágenes. Se suben al crear el proyecto (los archivos viven en el proyecto).
-  const [material, setMaterial] = useState<File[]>([]);
-  const [rejected, setRejected] = useState<{ name: string; reason: MaterialRejection }[]>([]);
+  // Con `crm`, los archivos del cliente entran por el mismo filtro de siempre: los que no caben se avisan en «rejected».
+  const prefilled = crm ? addMaterial([], crm.files) : null;
+  const [material, setMaterial] = useState<File[]>(() => prefilled?.accepted ?? []);
+  const [rejected, setRejected] = useState<{ name: string; reason: MaterialRejection }[]>(() => prefilled?.rejected ?? []);
   const [uploading, setUploading] = useState(false);
   // Z2: el papel de cada archivo (clave nombre:tamaño) y si el PNG trae transparencia. Sin elegir = «Que Wyrd decida».
   const [choices, setChoices] = useState<Record<string, MaterialChoice>>({});
@@ -119,17 +124,25 @@ export default function NewProjectModal({ onClose, onCreated }: NewProjectModalP
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error(t('dashboard.notAuthenticated'));
 
-      const { data, error: insertError } = await supabase
-        .from('forge_projects')
-        .insert({
-          user_id: user.id,
-          name: projectName.trim(),
-          initial_prompt: initialPrompt.trim(),
-        })
-        .select('id')
-        .single();
-
-      if (insertError || !data) throw insertError ?? new Error(t('newProject.createFailed'));
+      let data: { id: string } | null = null;
+      if (crm) {
+        // Desde el CRM el proyecto lo crea la base y queda ligado al grupo en el mismo paso.
+        const made = await createForgeProjectFromGroup(crm.groupId, projectName.trim(), initialPrompt.trim());
+        if ('error' in made) throw new Error(made.error.includes('ALREADY_LINKED') ? t('newProject.alreadyLinked') : t('newProject.createFailed'));
+        data = made;
+      } else {
+        const { data: row, error: insertError } = await supabase
+          .from('forge_projects')
+          .insert({
+            user_id: user.id,
+            name: projectName.trim(),
+            initial_prompt: initialPrompt.trim(),
+          })
+          .select('id')
+          .single();
+        if (insertError || !row) throw insertError ?? new Error(t('newProject.createFailed'));
+        data = row;
+      }
 
       // Material de la marca: se sube ya con el proyecto creado (subir no gasta créditos; leerlo, sí, junto con la generación).
       // Un archivo que no sube no frena el proyecto: se avisa y sigue sin él.

@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { AnimatePresence } from "framer-motion";
 import LoadingSquares from "@/components/brand/LoadingSquares";
 import { Layers, Flame, Plus, Search, Trash2, LayoutDashboard, Share2, ChevronLeft } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { getGroupBrief, getClientFilesAsFiles } from "@/services/data/supabaseData";
 import { SupabaseService } from "@/services/SupabaseService";
 import { useAuth } from "@/contexts/AuthContext";
 import { ProjectMemoryService } from "@/services/ProjectMemoryService";
@@ -101,6 +102,7 @@ const ForgeDashboard = () => {
     techStack: string[];
   } | null>>(new Map());
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, loading: authLoading } = useAuth();
   const { lang, t, tn } = useForgeLang();
   // En teléfono no se crea proyecto: el pedido inicial viaja sólo en la
@@ -146,6 +148,27 @@ const ForgeDashboard = () => {
     loadProjects();
     // N6: depende del id, no del objeto `user`: Supabase lo renueva al volver a la pestaña y eso recargaba todo.
   }, [user?.id, authLoading]);
+
+  // «Crear en Forge» desde la tarjeta del cliente (CRM): /forge?crmGroup=<grupo>. Ya creado → abre el proyecto; si no, abre
+  // «Nuevo proyecto» con el nombre de la compañía y los archivos del cliente.
+  const crmGroup = searchParams.get('crmGroup');
+  const [crm, setCrm] = useState<{ groupId: string; name: string; files: File[] } | null>(null);
+  useEffect(() => {
+    if (!crmGroup || authLoading || !user) return;
+    let off = false;
+    void (async () => {
+      const brief = await getGroupBrief(crmGroup);
+      if (off) return;
+      if (!brief) { toast.error(tNow('dashboard.crmNoAccess')); setSearchParams({}, { replace: true }); return; }
+      if (brief.forge_project_id) { navigate(`/studio/${brief.forge_project_id}`, { replace: true }); return; }
+      const files = await getClientFilesAsFiles(crmGroup);
+      if (off) return;
+      setCrm({ groupId: crmGroup, name: brief.company ?? '', files });
+      setShowNewProjectModal(true);
+    })();
+    return () => { off = true; };
+  }, [crmGroup, authLoading, user?.id]);
+  const closeNewProject = () => { setShowNewProjectModal(false); if (crm) { setCrm(null); setSearchParams({}, { replace: true }); } };
 
   // N6: los resúmenes («8 componentes · 3 rutas») en UNA petición, después de pintar la lista.
   const idsKey = projects.map((p) => p.id).join(',');
@@ -234,7 +257,8 @@ const ForgeDashboard = () => {
       <AnimatePresence>
         {showNewProjectModal && (
           <NewProjectModal
-            onClose={() => setShowNewProjectModal(false)}
+            crm={crm ?? undefined}
+            onClose={closeNewProject}
             onCreated={(projectId, _, initialPrompt, designHints, material) => {
               setShowNewProjectModal(false);
               navigate(`/studio/${projectId}`, { state: { initialPrompt, designHints, ...(material && material.length > 0 ? { material } : {}) } });

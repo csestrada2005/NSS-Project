@@ -54,6 +54,8 @@ export const es: Record<ForgeKey, string> = {
 
   // Nuevo proyecto (NewProjectModal)
   'newProject.createFailed': 'No se pudo crear el proyecto',
+  'newProject.alreadyLinked': 'Este cliente ya tiene un proyecto en Wyrd.',
+  'dashboard.crmNoAccess': 'No tienes acceso a ese proyecto de cliente.',
   'newProject.step2.title': '¿Qué vamos a construir?',
   'newProject.stepOf': 'Paso {step} de {total}',
   'newProject.nameLabel': 'Nombre del proyecto',

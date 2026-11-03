@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { newDb, asUser } from './pgHarness.js';
 
-// «Crear en Forge» bloque 1 (2026-11-03): crm_group_brief contra un Postgres real. El brief lleva alcance y plazos, NUNCA dinero.
+// «Crear en Forge» bloques 1 y 2 (2026-11-03): crm_group_brief y crm_create_forge_project contra un Postgres real. El brief lleva alcance y plazos, NUNCA dinero.
 const mig = (n) => readFileSync(new URL(`../supabase/migrations/${n}.sql`, import.meta.url), 'utf8');
 
 const BEFORE = `
@@ -20,7 +20,7 @@ create table payments (id uuid primary key default gen_random_uuid(), user_id uu
   description text, invoice_number text, due_date date, created_at timestamptz not null default now());
 alter table payments enable row level security;
 create policy "payments: own" on payments for select using (auth.uid() = user_id);
-create table forge_projects (id uuid primary key default gen_random_uuid(), name text not null, created_at timestamptz not null default now());
+create table forge_projects (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id), initial_prompt text, name text not null, created_at timestamptz not null default now());
 create table forge_credit_transactions (id uuid primary key default gen_random_uuid(), user_id uuid, project_id uuid, type text not null, amount_credits integer not null default 0, cost_usd numeric, created_at timestamptz not null default now());
 alter table forge_credit_transactions enable row level security;
 create policy "tx: own" on forge_credit_transactions for select using (auth.uid() = user_id);
@@ -30,7 +30,7 @@ create table deals (id uuid primary key default gen_random_uuid(), user_id uuid 
 alter table deals enable row level security;
 create policy "Users manage own deals" on deals for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 `;
-const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel', '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240132000000_crm_group_brief'];
+const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel', '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240132000000_crm_group_brief', '20240133000000_crm_create_forge_project'];
 
 async function world() {
   const db = await newDb();
@@ -90,4 +90,37 @@ test('B4 forge_project_id: null = Por iniciar; con la liga de Finanzas = En Forg
   const fp = (await w.db.query(`insert into forge_projects (name) values ('Luna') returning id`)).rows[0].id;
   await w.db.query('insert into crm_project_links (group_id, forge_project_id) values ($1, $2)', [gid, fp]);
   assert.equal((await brief(w, w.U.dev1, gid)).forge_project_id, fp);
+});
+
+const create = (w, who, gid, name = 'Luna SA', prompt = 'Un sitio') => w.q(who, 'select public.crm_create_forge_project($1, $2, $3) as id', [gid, name, prompt]);
+
+test('C1 el dev del grupo crea el proyecto: nace suyo, ligado, y el brief pasa a En Forge', async () => {
+  const w = await world();
+  const gid = await w.mk(['Lucía', 'Luna SA']);
+  await w.db.query('insert into crm_group_members (group_id, profile_id, added_by) values ($1, $2, $3)', [gid, w.U.dev1.id, w.U.admin.id]);
+  const id = (await create(w, w.U.dev1, gid, '  Luna SA  ')).rows[0].id;
+  const p = (await w.db.query('select user_id, name, initial_prompt from forge_projects where id = $1', [id])).rows[0];
+  assert.deepEqual(p, { user_id: w.U.dev1.id, name: 'Luna SA', initial_prompt: 'Un sitio' });
+  assert.equal((await w.db.query('select forge_project_id from crm_project_links where group_id = $1', [gid])).rows[0].forge_project_id, id);
+  assert.equal((await brief(w, w.U.dev1, gid)).forge_project_id, id);
+});
+
+test('C2 segunda vez en el mismo grupo: ALREADY_LINKED y no queda un proyecto de más', async () => {
+  const w = await world();
+  const gid = await w.mk(['Lucía', 'Luna SA']);
+  await w.db.query('insert into crm_group_members (group_id, profile_id, added_by) values ($1, $2, $3)', [gid, w.U.dev1.id, w.U.admin.id]);
+  await create(w, w.U.dev1, gid);
+  await assert.rejects(create(w, w.U.dev1, gid), /ALREADY_LINKED/);
+  assert.equal((await w.db.query('select count(*)::int as n from forge_projects')).rows[0].n, 1);
+});
+
+test('C3 dev ajeno, vendedor y cliente: FORBIDDEN; nombre vacío o de 121 letras: BAD_NAME; admin sí puede', async () => {
+  const w = await world();
+  const gid = await w.mk(['Lucía', 'Luna SA']);
+  await w.db.query('insert into crm_group_members (group_id, profile_id, added_by) values ($1, $2, $3)', [gid, w.U.dev1.id, w.U.admin.id]);
+  for (const who of [w.U.dev2, w.U.v1, w.U.c1]) await assert.rejects(create(w, who, gid), /FORBIDDEN/);
+  await assert.rejects(create(w, w.U.dev1, gid, '   '), /BAD_NAME/);
+  await assert.rejects(create(w, w.U.dev1, gid, 'x'.repeat(121)), /BAD_NAME/);
+  assert.equal((await w.db.query('select count(*)::int as n from forge_projects')).rows[0].n, 0);
+  assert.ok((await create(w, w.U.admin, gid)).rows[0].id);
 });

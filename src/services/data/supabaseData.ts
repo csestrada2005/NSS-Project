@@ -970,6 +970,30 @@ export const getGroupBrief = async (groupId: string): Promise<GroupBrief | null>
   return (data as GroupBrief | null) ?? null;
 };
 
+/** Crea el proyecto de Wyrd desde la tarjeta del cliente (nace del dev, ya ligado al grupo). Devuelve el id o el código del error. */
+export const createForgeProjectFromGroup = async (groupId: string, name: string, prompt: string): Promise<{ id: string } | { error: string }> => {
+  const { data, error } = await supabase.rpc('crm_create_forge_project', { gid: groupId, p_name: name, p_prompt: prompt });
+  if (error || !data) { console.error('Error creating forge project from group:', error); return { error: error?.message ?? 'UNKNOWN' }; }
+  return { id: data as string };
+};
+
+/** Los archivos (no los enlaces) que subió el cliente, ya bajados como File para adjuntarlos como material. Los que no se pueden bajar se omiten. */
+export const getClientFilesAsFiles = async (groupId: string): Promise<File[]> => {
+  const rows = (await getClientFiles(groupId)) ?? [];
+  const out: File[] = [];
+  for (const f of rows) {
+    if (f.kind !== 'file' || !f.path) continue;
+    try {
+      const url = await getClientFileUrl(f.path);
+      const res = url ? await fetch(url) : null;
+      if (!res?.ok) continue;
+      const blob = await res.blob();
+      out.push(new File([blob], f.name, { type: blob.type }));
+    } catch (e) { console.error('Error downloading client file:', e); }
+  }
+  return out;
+};
+
 export const getGroupMessages = async (groupId: string): Promise<GroupMessage[] | null> => {
   const { data, error } = await supabase.from('crm_group_messages').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(200);
   if (error) { console.error('Error fetching messages:', error); return null; }
