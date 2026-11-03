@@ -30,6 +30,7 @@ import AnalystPage from './pages/analyst/AnalystPage';
 import { WorkPing } from './components/WorkPing';
 import RolesPage from './pages/team/RolesPage';
 import ClientsPage from './pages/clients/ClientsPage';
+import ProposalPage from './pages/deals/ProposalPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PhoneGate } from './components/studio/PhoneGate';
 
@@ -66,6 +67,7 @@ function App() {
           <Route path="ai-studio" element={<Navigate to="/forge" replace />} />
           <Route path="deals" element={<DealsPage />} />
           {/* Versión anterior: sólo para enviar al cliente y revisiones hasta que el bloque del cliente la reemplace. */}
+          <Route path="deals/:dealId/proposal" element={<ProposalPage />} />
           <Route path="deals/legacy" element={<LegacyDealsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="proposals" element={<ProposalsPage />} />

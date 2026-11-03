@@ -24,6 +24,7 @@ const PAGE_NAMES: Record<string, Record<"en" | "es", string>> = {
   "/team":          { en: "Team",          es: "Equipo" },
   "/roles":         { en: "Roles",         es: "Roles" },
   "/clients":       { en: "Clients",       es: "Clientes" },
+  "/proposal":      { en: "Proposal",      es: "Propuesta" },
   "/leads":         { en: "Leads",         es: "Leads" },
   "/deals":         { en: "Deals",         es: "Deals" },
   "/tasks":         { en: "Tasks",         es: "Tareas" },
@@ -41,7 +42,7 @@ export const Topbar = ({ onToggleSidebar, onRefresh }: TopbarProps) => {
   const { lang, setLang } = useLanguage();
 
   const pageName =
-    PAGE_NAMES[location.pathname]?.[lang] ??
+    PAGE_NAMES[/^\/deals\/[^/]+\/proposal$/.test(location.pathname) ? "/proposal" : location.pathname]?.[lang] ??
     (location.pathname.replace("/", "").replace(/-/g, " ") || "Resumen");
 
   return (

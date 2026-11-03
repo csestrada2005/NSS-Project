@@ -62,7 +62,7 @@ describe('LeadsPage: de lead a deal', () => {
     expect(await screen.findByText('Taller Z')).toBeTruthy();
     expect(screen.getAllByText('Crear deal')).toHaveLength(1);
     fireEvent.click(screen.getByText('Crear deal'));
-    await waitFor(() => expect(nav).toHaveBeenCalledWith('/deals?open=d1'));
+    await waitFor(() => expect(nav).toHaveBeenCalledWith('/deals/d1/proposal'));
     expect(svc.createDealFromLead).toHaveBeenCalledWith(expect.objectContaining({ id: 'l2' }));
   });
 

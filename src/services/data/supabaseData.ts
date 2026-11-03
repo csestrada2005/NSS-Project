@@ -853,6 +853,57 @@ export const createDealFromLead = async (lead: Contact): Promise<Deal | null> =>
   return data as Deal;
 };
 
+// ── Propuesta del Plan NEBU (bloque A) ───────────────────────────────────────────────────────────────────────────
+// RLS: la ve y edita el vendedor dueño del deal y el admin. sent_*/valid_until los escribe sólo el servidor.
+export interface ProposalFields {
+  transcript: string; client_contact: string; client_company: string; client_email: string;
+  promo_monthly: number; list_monthly: number; valid_days: number; components: Record<string, boolean>;
+  diagnosis_said: string; diagnosis_analysis: string; ads_plan: string; agency_note: string;
+}
+export interface ProposalRow extends ProposalFields {
+  deal_id: string; sent_at: string | null; sent_to: string | null; valid_until: string | null;
+  won_scheme: 'tres' | 'dos' | 'contado' | null; won_price: 'promo' | 'lista' | null; won_total: number | null;
+}
+export interface ProposalDeal { id: string; user_id: string; title: string; stage: string; contacts: { name: string | null; email: string | null; company: string | null; project_summary: string | null } | null }
+
+export const getDealForProposal = async (dealId: string): Promise<ProposalDeal | null> => {
+  const { data, error } = await supabase.from('deals').select('id, user_id, title, stage, contacts(name, email, company, project_summary)').eq('id', dealId).maybeSingle();
+  if (error) { console.error('Error fetching deal for proposal:', error); return null; }
+  return (data as unknown as ProposalDeal | null) ?? null;
+};
+
+export const getProposal = async (dealId: string): Promise<{ ok: true; row: ProposalRow | null } | { ok: false }> => {
+  const { data, error } = await supabase.from('crm_proposals').select('*').eq('deal_id', dealId).maybeSingle();
+  if (error) { console.error('Error fetching proposal:', error); return { ok: false }; }
+  const row = data as (ProposalRow & { promo_monthly: number | string; list_monthly: number | string; won_total: number | string | null }) | null;
+  return { ok: true, row: row ? { ...row, promo_monthly: Number(row.promo_monthly), list_monthly: Number(row.list_monthly), won_total: row.won_total == null ? null : Number(row.won_total) } : null };
+};
+
+export const saveProposal = async (dealId: string, f: ProposalFields): Promise<boolean> => {
+  const { error } = await supabase.from('crm_proposals').upsert({ deal_id: dealId, ...f }, { onConflict: 'deal_id' });
+  if (error) console.error('Error saving proposal:', error);
+  return !error;
+};
+
+/** Pide al servidor enviar la propuesta GUARDADA (el servidor lee la base, no lo que ve la pantalla). */
+export const sendProposalRequest = async (dealId: string): Promise<ApiResult<{ sent_to: string; sent_at: string; valid_until: string }>> => {
+  try {
+    const { status, json } = await postJson(`/api/crm/proposals/${dealId}/send`);
+    if (status === 200 && json.ok) return { ok: true, sent_to: String(json.sent_to), sent_at: String(json.sent_at), valid_until: String(json.valid_until) };
+    return { ok: false, error: String(json.error ?? 'ERROR'), message: String(json.message ?? 'No se pudo enviar la propuesta.') };
+  } catch (err) {
+    console.error('Error sending proposal:', err);
+    return { ok: false, error: 'NETWORK', message: 'No se pudo enviar la propuesta.' };
+  }
+};
+
+/** «Ganado» con la forma de pago acordada: guarda la forma de pago y fija el valor del deal (la mensualidad de después se renegocia). */
+export const markDealWon = async (dealId: string, won: { scheme: 'tres' | 'dos' | 'contado'; price: 'promo' | 'lista'; total: number }): Promise<boolean> => {
+  const { error } = await supabase.from('crm_proposals').update({ won_scheme: won.scheme, won_price: won.price, won_total: won.total }).eq('deal_id', dealId);
+  if (error) { console.error('Error saving won payment form:', error); return false; }
+  return (await patchDeal(dealId, { stage: 'closed_won', probability: 100, value: won.total, monthly_amount: null })) !== null;
+};
+
 export const patchDeal = async (id: string, patch: Partial<Deal>): Promise<Deal | null> => {
   const { data, error } = await supabase.from('deals').update(patch).eq('id', id).select().single();
   if (error) { console.error('Error updating deal:', error); return null; }

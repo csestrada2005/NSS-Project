@@ -26,6 +26,7 @@ import { planReassign } from './server/reassign.js';
 import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
 import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
 import { planClientInvite, planDealInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
+import { sendProposal } from './server/crmProposals.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
 import { describeLogFetch, fetchVercelTypeErrors } from './server/vercelBuildLog.js';
@@ -575,6 +576,31 @@ app.post('/api/admin/reassign', async (req, res) => {
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert(plan.notifications);
   if (notifyError) console.error('[admin] reassign notification error:', notifyError);
   res.json({ ok: true });
+});
+
+// Propuesta del Plan NEBU (CRM, bloque A): el vendedor dueño del deal (o el admin) la envía al cliente. Los datos salen de la base; si
+// el correo no sale, el deal NO cambia de etapa. Lógica y pruebas en server/crmProposals.js. Llave de Resend propia del CRM.
+app.post('/api/crm/proposals/:dealId/send', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ ok: false, error: 'NO_DB', message: 'Base de datos no configurada.' });
+  const resendKey = process.env.CRM_RESEND_API_KEY;
+  if (!resendKey) return res.status(503).json({ ok: false, error: 'MAIL_NOT_CONFIGURED', message: 'El correo del CRM no está configurado.' });
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.dealId)) return res.status(400).json({ ok: false, error: 'BAD_ID', message: 'Deal inválido.' });
+  const mail = async ({ to, subject, html, replyTo }) => {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: process.env.CRM_MAIL_FROM || 'Nebu Studio <noreply@nebustudio.com>', to: [to], subject, html, ...(replyTo ? { reply_to: [replyTo] } : {}) }),
+    }).catch(() => null);
+    if (!r?.ok) console.error('[proposals] email failed, status:', r?.status);
+    return !!r?.ok;
+  };
+  try {
+    const out = await sendProposal({ db: supabaseAdmin, mail, userId: req.userId, dealId: req.params.dealId });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[proposals] send failed:', err);
+    res.status(500).json({ ok: false, error: 'ERROR', message: 'No se pudo enviar la propuesta.' });
+  }
 });
 
 // Invitación de un cliente de Nebu a un proyecto (CRM). Sólo admin. El cliente no necesita correo Nebu: el servidor

@@ -7,7 +7,8 @@ import { X, CalendarClock, Repeat } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getMyDeals, patchDeal, getDealStageHistory, type DealRow } from '@/services/data/supabaseData';
+import { getMyDeals, patchDeal, getDealStageHistory, getProposal, markDealWon, type DealRow, type ProposalRow } from '@/services/data/supabaseData';
+import { proposalPricing, SCHEME_KEYS, type SchemeKey } from '@/utils/proposalPricing.js';
 import type { Deal, DealStageChange } from '@/types';
 import ReassignControl, { personName } from '@/components/crm/ReassignControl';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
@@ -29,14 +30,14 @@ const stageOf = (d: Deal): Stage => (STAGES as string[]).includes(d.stage) ? (d.
 
 const t = {
   title: { en: 'Deals', es: 'Deals' },
-  subtitle: { en: 'Every deal comes from a lead. Open one to set price, monthly fee and deadline.', es: 'Cada deal nace de un lead. Ábrelo para poner precio, mensualidad y deadline.' },
+  subtitle: { en: 'Every deal comes from a lead. Open one to build its proposal, send it, and mark it won or lost.', es: 'Cada deal nace de un lead. Ábrelo para armar su propuesta, enviarla y marcarlo ganado o perdido.' },
   open: { en: 'Open pipeline', es: 'Pipeline abierto' },
   monthly: { en: 'Monthly (won)', es: 'Mensual (ganados)' },
   won: { en: 'Won', es: 'Ganado' },
   empty: { en: 'No deals yet. Mark a lead as “Interested” to create one.', es: 'Aún no hay deals. Marca un lead como «Interesado» para crear uno.' },
   none: { en: 'Nothing here', es: 'Nada aquí' },
-  price: { en: 'Price (USD)', es: 'Precio (USD)' },
-  monthlyFee: { en: 'Monthly fee (USD, empty = none)', es: 'Mensualidad (USD, vacío = sin mensualidad)' },
+  price: { en: 'Price (MXN)', es: 'Precio (MXN)' },
+  monthlyFee: { en: 'Monthly fee (MXN, empty = none)', es: 'Mensualidad (MXN, vacío = sin mensualidad)' },
   deadline: { en: 'Delivery deadline', es: 'Deadline de entrega' },
   scope: { en: 'Scope', es: 'Alcance' },
   timeline: { en: 'Timeline notes', es: 'Notas de plazos' },
@@ -52,6 +53,27 @@ const t = {
   legacy: { en: 'Send to client / revisions (previous version)', es: 'Enviar al cliente / revisiones (versión anterior)' },
   loadFail: { en: 'Could not load deals.', es: 'No se pudieron cargar los deals.' },
   lead: { en: 'Lead', es: 'Lead' },
+  openProposal: { en: 'Open proposal', es: 'Abrir propuesta' },
+  markWon: { en: 'Mark as won', es: 'Marcar ganado' },
+  markLost: { en: 'Mark as lost', es: 'Marcar perdido' },
+  manual: { en: 'Manual edit (admin)', es: 'Edición manual (admin)' },
+  value: { en: 'Contract value', es: 'Valor del contrato' },
+  noProposal: { en: 'No proposal yet.', es: 'Aún no hay propuesta.' },
+  notSent: { en: 'Proposal not sent yet.', es: 'La propuesta aún no se ha enviado.' },
+  sentTo: { en: 'Proposal sent to', es: 'Propuesta enviada a' },
+  needProposal: { en: 'To mark it won, first build the proposal (it sets the price options).', es: 'Para marcarlo ganado, primero arma la propuesta (de ahí salen las opciones de precio).' },
+  wonTitle: { en: 'Which way to pay did the client agree to?', es: '¿Con qué forma de pago quedó el cliente?' },
+  priceKind: { en: 'Price', es: 'Precio' },
+  promo: { en: 'Promo', es: 'Promo' },
+  list: { en: 'List', es: 'Lista' },
+  tres: { en: '3 monthly payments', es: '3 pagos mensuales' },
+  dos: { en: '2 payments', es: '2 pagos' },
+  contado: { en: 'Upfront (20% off)', es: 'De contado (20% menos)' },
+  vat: { en: 'MXN + VAT', es: 'MXN + IVA' },
+  wonNote: { en: 'The monthly fee after the first 3 months is renegotiated.', es: 'La mensualidad después de los 3 primeros meses se renegocia.' },
+  confirmWon: { en: 'Confirm: won', es: 'Confirmar: ganado' },
+  confirmLost: { en: 'Confirm: lost', es: 'Confirmar: perdido' },
+  cancel: { en: 'Cancel', es: 'Cancelar' },
 };
 
 const money = (n: number | null | undefined) => (n ? `$${Number(n).toLocaleString('en-US')}` : '—');
@@ -153,6 +175,7 @@ const DealsPage = () => {
           key={current.id}
           deal={current}
           lang={lang}
+          isAdmin={isAdmin}
           reassign={isAdmin ? <ReassignControl kind="deal" id={current.id} currentOwnerId={current.user_id} team={team} lang={lang} onDone={load} /> : null}
           onClose={() => { setOpenId(null); if (location.search) navigate('/deals', { replace: true }); }}
           // Al guardar la propuesta la ventana lateral se cierra sola (Samuel, check 5).
@@ -163,7 +186,7 @@ const DealsPage = () => {
   );
 };
 
-const DealPanel = ({ deal, lang, onClose, onSaved, reassign }: { deal: DealRow; lang: Lang; onClose: () => void; onSaved: (d: Deal) => void; reassign?: React.ReactNode }) => {
+const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSaved: (d: Deal) => void }) => {
   const navigate = useNavigate();
   const [f, setF] = useState({
     title: deal.title,
@@ -212,18 +235,7 @@ const DealPanel = ({ deal, lang, onClose, onSaved, reassign }: { deal: DealRow; 
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-md" onClick={onClose}>
-      <div className="nebu-modal h-full w-full max-w-md overflow-y-auto bg-card border-l border-border shadow-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-lg font-bold text-foreground truncate">{deal.title}</h2>
-            {deal.contacts?.name && <p className="text-xs text-muted-foreground">{t.lead[lang]}: {deal.contacts.name}</p>}
-          </div>
-          <button onClick={onClose} aria-label="close" className="p-1 text-muted-foreground hover:text-foreground"><X size={18} /></button>
-        </div>
-
-        {reassign}
-
+    <div className="space-y-4">
         <div className="space-y-1">
           <p className="text-sm font-medium text-foreground">{t.stage[lang]}</p>
           <div className="flex flex-wrap gap-1">
@@ -269,6 +281,134 @@ const DealPanel = ({ deal, lang, onClose, onSaved, reassign }: { deal: DealRow; 
         )}
 
         <button onClick={() => navigate('/deals/legacy')} className="text-xs text-muted-foreground underline hover:text-foreground">{t.legacy[lang]}</button>
+    </div>
+  );
+};
+
+/** «Ganado»: la forma de pago que acordó el cliente. De ahí sale el valor del contrato (sin IVA). */
+const WonChooser = ({ proposal, lang, busy, onConfirm, onCancel }: { proposal: ProposalRow; lang: Lang; busy: boolean; onConfirm: (w: { scheme: SchemeKey; price: 'promo' | 'lista'; total: number }) => void; onCancel: () => void }) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const inTime = !proposal.sent_at || !proposal.valid_until || today <= proposal.valid_until;
+  const [price, setPrice] = useState<'promo' | 'lista'>(inTime ? 'promo' : 'lista');
+  const [scheme, setScheme] = useState<SchemeKey>('tres');
+  const p = proposalPricing({ promo: proposal.promo_monthly, list: proposal.list_monthly });
+  const schemes = price === 'promo' ? p.promo : p.list;
+  const pill = (on: boolean) => `px-2.5 py-1 rounded text-xs border transition-colors ${on ? 'bg-primary text-primary-foreground border-primary' : 'border-border text-muted-foreground hover:text-foreground'}`;
+  return (
+    <div className="rounded-lg border border-border bg-background p-3 space-y-3">
+      <p className="text-sm font-medium text-foreground">{t.wonTitle[lang]}</p>
+      <div className="flex items-center gap-1">
+        <span className="text-xs text-muted-foreground mr-1">{t.priceKind[lang]}:</span>
+        {(['promo', 'lista'] as const).map((k) => <button key={k} onClick={() => setPrice(k)} className={pill(price === k)}>{k === 'promo' ? t.promo[lang] : t.list[lang]}</button>)}
+      </div>
+      <div className="space-y-1">
+        {SCHEME_KEYS.map((k) => (
+          <label key={k} className="flex items-center justify-between gap-2 text-sm text-foreground cursor-pointer">
+            <span className="flex items-center gap-2"><input type="radio" name="scheme" checked={scheme === k} onChange={() => setScheme(k)} />{t[k][lang]}</span>
+            <span className="text-muted-foreground">{k === 'contado' ? money(schemes[k].each) : `${schemes[k].payments} × ${money(schemes[k].each)}`} {t.vat[lang]}</span>
+          </label>
+        ))}
+      </div>
+      <p className="text-sm text-foreground">{t.value[lang]}: <b>{money(schemes[scheme].total)}</b> {t.vat[lang]}</p>
+      <p className="text-xs text-muted-foreground">{t.wonNote[lang]}</p>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={busy} onClick={() => onConfirm({ scheme, price, total: schemes[scheme].total })}>{t.confirmWon[lang]}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>{t.cancel[lang]}</Button>
+      </div>
+    </div>
+  );
+};
+
+const DealPanel = ({ deal, lang, onClose, onSaved, reassign, isAdmin }: { deal: DealRow; lang: Lang; onClose: () => void; onSaved: (d: Deal) => void; reassign?: React.ReactNode; isAdmin: boolean }) => {
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<'view' | 'won' | 'lost' | 'manual'>('view');
+  const [proposal, setProposal] = useState<ProposalRow | null | undefined>(undefined);   // undefined = cargando
+  const [lost, setLost] = useState('');
+  const [busy, setBusy] = useState(false);
+  const stage = stageOf(deal);
+  const open = stage === 'proposal' || stage === 'negotiation';
+  useEffect(() => { getProposal(deal.id).then((r) => setProposal(r.ok ? r.row : null)); }, [deal.id]);
+
+  const confirmWon = async (w: { scheme: SchemeKey; price: 'promo' | 'lista'; total: number }) => {
+    setBusy(true);
+    const ok = await markDealWon(deal.id, w);
+    setBusy(false);
+    if (!ok) return void toast.error(t.error[lang]);
+    toast.success(t.saved[lang]);
+    onSaved({ ...deal, stage: 'closed_won', probability: 100, value: w.total, monthly_amount: null });
+  };
+
+  const confirmLost = async () => {
+    setBusy(true);
+    const saved = await patchDeal(deal.id, { stage: 'closed_lost', probability: 0, lost_reason: lost.trim() || null });
+    setBusy(false);
+    if (!saved) return void toast.error(t.error[lang]);
+    toast.success(t.saved[lang]);
+    onSaved(saved);
+  };
+
+  const row = (label: string, value: React.ReactNode) => (
+    <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">{label}</span><span className="text-foreground text-right">{value}</span></div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-md" onClick={onClose}>
+      <div className="nebu-modal h-full w-full max-w-md overflow-y-auto bg-card border-l border-border shadow-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-foreground truncate">{deal.title}</h2>
+            {deal.contacts?.name && <p className="text-xs text-muted-foreground">{t.lead[lang]}: {deal.contacts.name}</p>}
+          </div>
+          <button onClick={onClose} aria-label="close" className="p-1 text-muted-foreground hover:text-foreground"><X size={18} /></button>
+        </div>
+
+        {reassign}
+
+        <div className="space-y-2">
+          {row(t.stage[lang], stageLabel[stage][lang])}
+          {row(t.value[lang], money(deal.value))}
+          {row(t.deadline[lang], day(deal.deadline, lang))}
+          {deal.scope_description && <p className="text-xs text-muted-foreground whitespace-pre-wrap">{deal.scope_description}</p>}
+          <p className="text-xs text-muted-foreground">
+            {proposal === undefined ? '' : proposal === null ? t.noProposal[lang] : proposal.sent_at ? `${t.sentTo[lang]} ${proposal.sent_to} · ${day(proposal.sent_at, lang)}` : t.notSent[lang]}
+          </p>
+        </div>
+
+        <Button className="w-full" onClick={() => navigate(`/deals/${deal.id}/proposal`)}>{t.openProposal[lang]}</Button>
+
+        {open && mode === 'view' && (
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setMode('won')}>{t.markWon[lang]}</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setMode('lost')}>{t.markLost[lang]}</Button>
+          </div>
+        )}
+
+        {open && mode === 'won' && (proposal ? (
+          <WonChooser proposal={proposal} lang={lang} busy={busy} onConfirm={confirmWon} onCancel={() => setMode('view')} />
+        ) : (
+          <div className="space-y-2">
+            <p className="text-sm text-amber-500">{t.needProposal[lang]}</p>
+            <Button size="sm" variant="ghost" onClick={() => setMode('view')}>{t.cancel[lang]}</Button>
+          </div>
+        ))}
+
+        {open && mode === 'lost' && (
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-foreground">{t.lostReason[lang]}</label>
+            <textarea value={lost} onChange={(e) => setLost(e.target.value)} disabled={busy} rows={2} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+            <div className="flex gap-2">
+              <Button size="sm" disabled={busy} onClick={confirmLost}>{t.confirmLost[lang]}</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('view')}>{t.cancel[lang]}</Button>
+            </div>
+          </div>
+        )}
+
+        {isAdmin && (
+          <div className="pt-2 border-t border-border space-y-3">
+            <button onClick={() => setMode(mode === 'manual' ? 'view' : 'manual')} className="text-xs text-muted-foreground underline hover:text-foreground">{t.manual[lang]}</button>
+            {mode === 'manual' && <ManualForm deal={deal} lang={lang} onSaved={onSaved} />}
+          </div>
+        )}
       </div>
     </div>
   );

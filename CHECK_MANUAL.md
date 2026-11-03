@@ -11,6 +11,22 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 0.3 En Render existen `CRM_STRIPE_SECRET_KEY`, `CRM_STRIPE_WEBHOOK_SECRET` y `APP_URL` = `https://estrada-cuatre-project.onrender.com` (sin diagonal al final). Llaves de **prueba**.
 - [ ] 0.4 Cuentas a la mano: admin, dev, **un segundo dev** (para el paso 6b.12), vendedor, marketing, diseñadora, finanzas y un cliente invitado. Dos navegadores (o uno normal y uno incógnito).
 
+## 5b. Deals y Propuesta del Plan NEBU — flujo nuevo (25 min)
+**Antes:** corre la migración `20240136_crm_proposals` y confirma que en Render existe `CRM_RESEND_API_KEY`. Usa un correo tuyo como «cliente» para ver el correo.
+- [ ] 5b.1 Leads: marca un lead «Interesado» y aprieta «Crear deal»: abre la PÁGINA «Propuesta» (ya no el menú lateral). Dice «Propuesta · [deal]». En la barra de arriba dice «Propuesta».
+- [ ] 5b.2 La página trae prellenados empresa, contacto y correo del lead, y los precios 25,000 (promo) y 30,000 (lista). La tabla dice: promo 3 × $25,000, 2 × $37,500, de contado $60,000 (ahorro $15,000); lista 3 × $30,000, 2 × $45,000, de contado $72,000 (ahorro $18,000).
+- [ ] 5b.3 Cambia los precios a 37,000 y 45,500: la tabla se recalcula a las cifras de la cotización de Oribela ($88,800 / $109,200 de contado). Un precio de 0 o vacío avisa y no deja guardar ni enviar.
+- [ ] 5b.4 Desmarca «Anuncios» y «Capacitación en IA», escribe el diagnóstico (un punto por línea), «Guardar borrador», recarga la página: todo sigue ahí.
+- [ ] 5b.5 «Enviar propuesta» con TU correo como cliente: aviso «Propuesta enviada», el deal pasa solo a «Negociación» y la página dice «Enviada a [correo] … vigente hasta [fecha]» (5 días hábiles). En Deals el menú lateral muestra el alcance (solo las piezas incluidas) y el deadline (envío + 3 meses).
+- [ ] 5b.6 Llega el correo: «Plan NEBU para [empresa]», solo las piezas incluidas, la tabla de precios con tus cifras, la vigencia, y al darle «Responder» le contesta al VENDEDOR. (Todavía NO lleva PDF: eso es el siguiente bloque.)
+- [ ] 5b.7 Menú lateral del deal como vendedor: NO hay campos de nombre/precio ni «Guardar»; hay «Abrir propuesta», «Marcar ganado» y «Marcar perdido». Como admin, además, «Edición manual (admin)».
+- [ ] 5b.8 «Marcar ganado»: pregunta la forma de pago y el precio. Dentro de la vigencia ofrece Promo por defecto; con 3 pagos el valor dice $75,000 (con los precios por defecto), de contado $60,000. Confirmar → el deal queda «Ganado» con ese valor, SIN mensualidad (se renegocia después de los 3 meses) y se crea el grupo del proyecto como siempre.
+- [ ] 5b.9 Un deal sin propuesta: «Marcar ganado» pide armarla primero.
+- [ ] 5b.10 «Marcar perdido» pide el motivo y lo guarda.
+- [ ] 5b.11 Un deal ya ganado: la propuesta se ve en solo lectura (campos apagados, sin botones).
+- [ ] 5b.12 Otro vendedor NO ve tu deal ni tu propuesta; el dev NO ve precios en ningún lado.
+- [ ] 5b.13 Si quitas la llave de correo en Render (o con un correo que rebote): «Propuesta» avisa que no se pudo enviar y el deal SIGUE en «Propuesta».
+
 ## 6. Proyectos, Mis proyectos, Pagos (15 min)
 - [ ] 6.1 Proyectos: lista y detalle. Textos en español (el texto de «sin proyectos» y «Abrir Wyrd Forge» ya deben salir en español, y el botón con estilo).
 - [ ] 6.2 Pagos → «Agregar Pago»: abre la ventana; revisa sus listas desplegables (estilo) y el botón Guardar.

@@ -157,7 +157,7 @@ const LeadsPage = () => {
     setBusyId(null);
     if (!d) return void toast.error(t.error[lang]);
     toast.success(t.dealCreated[lang]);
-    navigate(`/deals?open=${d.id}`);
+    navigate(`/deals/${d.id}/proposal`);
   };
 
   const setStatus = async (id: string, status: string) => {

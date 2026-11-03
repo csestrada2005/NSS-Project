@@ -1,0 +1,124 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+
+const svc = vi.hoisted(() => ({ getDealForProposal: vi.fn(), getProposal: vi.fn(), saveProposal: vi.fn(), sendProposalRequest: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const nav = vi.hoisted(() => vi.fn());
+vi.mock('@/services/data/supabaseData', () => svc);
+vi.mock('sonner', () => ({ toast }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => nav, useParams: () => ({ dealId: 'd1' }) }));
+vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
+vi.mock('@/components/brand/NebuLoader', () => ({ default: () => null }));
+
+import ProposalPage from './ProposalPage';
+
+const deal = (o: object = {}) => ({ id: 'd1', user_id: 'v1', title: 'Lead Omar', stage: 'proposal', contacts: { name: 'Omar', email: 'omar@oribela.com', company: 'Oribela', project_summary: null }, ...o });
+const row = (o: object = {}) => ({
+  deal_id: 'd1', transcript: 'llamada', client_contact: 'Omar', client_company: 'Oribela', client_email: 'omar@oribela.com', promo_monthly: 37000, list_monthly: 45500, valid_days: 5,
+  components: { web: true, sistema: true, anuncios: true, mejoras: true, capacitacion: true }, diagnosis_said: '', diagnosis_analysis: '', ads_plan: '', agency_note: '',
+  sent_at: null, sent_to: null, valid_until: null, won_scheme: null, won_price: null, won_total: null, ...o,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  svc.getDealForProposal.mockResolvedValue(deal());
+  svc.getProposal.mockResolvedValue({ ok: true, row: null });
+  svc.saveProposal.mockResolvedValue(true);
+  svc.sendProposalRequest.mockResolvedValue({ ok: true, sent_to: 'omar@oribela.com', sent_at: '2026-11-03T10:00:00Z', valid_until: '2026-11-10' });
+});
+
+const ready = async () => { render(<ProposalPage />); await screen.findByText(/Propuesta · Lead Omar/); };
+
+describe('ProposalPage', () => {
+  it('propuesta nueva: se prellena con el lead (empresa, contacto, correo) y los precios del Plan NEBU con su tabla', async () => {
+    await ready();
+    expect((screen.getByLabelText('Empresa') as HTMLInputElement).value).toBe('Oribela');
+    expect((screen.getByLabelText('Correo del cliente') as HTMLInputElement).value).toBe('omar@oribela.com');
+    expect((screen.getByLabelText('Mensualidad promo (MXN + IVA)') as HTMLInputElement).value).toBe('25000');
+    for (const v of ['3 × $25,000', '2 × $37,500', '$60,000', '3 × $30,000', '2 × $45,000', '$72,000', '$15,000', '$18,000']) expect(screen.getByText(v)).toBeTruthy();
+  });
+
+  it('al cambiar las dos mensualidades la tabla se recalcula (las cifras de Oribela)', async () => {
+    svc.getProposal.mockResolvedValue({ ok: true, row: row() });
+    await ready();
+    for (const v of ['3 × $37,000', '2 × $55,500', '$88,800', '$22,200', '3 × $45,500', '2 × $68,250', '$109,200', '$27,300']) expect(screen.getByText(v)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Mensualidad promo (MXN + IVA)'), { target: { value: '40000' } });
+    expect(screen.getByText('$96,000')).toBeTruthy();
+  });
+
+  it('un precio inválido: avisa, no guarda y no deja enviar', async () => {
+    await ready();
+    fireEvent.change(screen.getByLabelText('Mensualidad promo (MXN + IVA)'), { target: { value: '0' } });
+    expect((screen.getByText('Enviar propuesta') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText('Guardar borrador'));
+    expect(toast.error).toHaveBeenCalledWith('Los precios deben ser números mayores que cero.');
+    expect(svc.saveProposal).not.toHaveBeenCalled();
+  });
+
+  it('guardar manda TODO como números y con las piezas que desmarcaste', async () => {
+    await ready();
+    fireEvent.click(screen.getByLabelText('Anuncios'));
+    fireEvent.change(screen.getByLabelText('Lo que nos platicaste (un punto por línea)'), { target: { value: 'Tu página no vende' } });
+    fireEvent.click(screen.getByText('Guardar borrador'));
+    await waitFor(() => expect(svc.saveProposal).toHaveBeenCalled());
+    const [id, f] = svc.saveProposal.mock.calls[0];
+    expect(id).toBe('d1');
+    expect(f).toMatchObject({ client_company: 'Oribela', promo_monthly: 25000, list_monthly: 30000, valid_days: 5, diagnosis_said: 'Tu página no vende' });
+    expect(f.components).toMatchObject({ anuncios: false, web: true });
+    expect(toast.success).toHaveBeenCalledWith('Propuesta guardada.');
+  });
+
+  it('enviar: primero guarda, luego pide el envío al servidor y avisa que pasó a Negociación', async () => {
+    await ready();
+    fireEvent.click(screen.getByText('Enviar propuesta'));
+    await waitFor(() => expect(svc.sendProposalRequest).toHaveBeenCalledWith('d1'));
+    expect(svc.saveProposal.mock.invocationCallOrder[0]).toBeLessThan(svc.sendProposalRequest.mock.invocationCallOrder[0]);
+    expect(toast.success).toHaveBeenCalledWith('Propuesta enviada. El deal pasó a Negociación.');
+  });
+
+  it('si el servidor no puede enviar, muestra SU mensaje y no dice que pasó a Negociación', async () => {
+    svc.sendProposalRequest.mockResolvedValue({ ok: false, error: 'MAIL_FAILED', message: 'No se pudo enviar el correo. La propuesta sigue guardada; intenta de nuevo.' });
+    await ready();
+    fireEvent.click(screen.getByText('Enviar propuesta'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudo enviar el correo. La propuesta sigue guardada; intenta de nuevo.'));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('si no se puede guardar, NO intenta enviar', async () => {
+    svc.saveProposal.mockResolvedValue(false);
+    await ready();
+    fireEvent.click(screen.getByText('Enviar propuesta'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudo guardar. Intenta de nuevo.'));
+    expect(svc.sendProposalRequest).not.toHaveBeenCalled();
+  });
+
+  it('ya enviada: dice a quién y hasta cuándo, y el botón pasa a «Enviar otra vez»', async () => {
+    svc.getProposal.mockResolvedValue({ ok: true, row: row({ sent_at: '2026-10-21T10:00:00Z', sent_to: 'omar@oribela.com', valid_until: '2026-10-28' }) });
+    svc.getDealForProposal.mockResolvedValue(deal({ stage: 'negotiation' }));
+    await ready();
+    expect(screen.getByText(/Enviada a/).textContent).toContain('omar@oribela.com');
+    expect(screen.getByText(/vigente hasta/).textContent).toContain('28 de octubre de 2026');
+    expect(screen.getByText('Enviar otra vez')).toBeTruthy();
+  });
+
+  it('deal cerrado: solo lectura, sin botones', async () => {
+    svc.getDealForProposal.mockResolvedValue(deal({ stage: 'closed_won' }));
+    svc.getProposal.mockResolvedValue({ ok: true, row: row() });
+    await ready();
+    expect(screen.getByText(/ya está cerrado/)).toBeTruthy();
+    expect(screen.queryByText('Enviar propuesta')).toBeNull();
+    expect(screen.queryByText('Guardar borrador')).toBeNull();
+    expect((screen.getByLabelText('Empresa') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('deal que no existe o que no se pudo leer lo dice', async () => {
+    svc.getDealForProposal.mockResolvedValue(null);
+    const { unmount } = render(<ProposalPage />);
+    expect(await screen.findByText('No se encontró ese deal.')).toBeTruthy();
+    unmount();
+    svc.getDealForProposal.mockResolvedValue(deal());
+    svc.getProposal.mockResolvedValue({ ok: false });
+    render(<ProposalPage />);
+    expect(await screen.findByText('No se pudo cargar la propuesta.')).toBeTruthy();
+  });
+});
