@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getDealForProposal: vi.fn(), getProposal: vi.fn(), saveProposal: vi.fn(), sendProposalRequest: vi.fn() }));
+const svc = vi.hoisted(() => ({ getDealForProposal: vi.fn(), getProposal: vi.fn(), saveProposal: vi.fn(), sendProposalRequest: vi.fn(), draftProposalRequest: vi.fn() }));
+const dialog = vi.hoisted(() => ({ wyrdConfirm: vi.fn(async () => true) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const nav = vi.hoisted(() => vi.fn());
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
+vi.mock('@/components/ui/wyrdDialog', () => dialog);
 vi.mock('react-router-dom', () => ({ useNavigate: () => nav, useParams: () => ({ dealId: 'd1' }) }));
 vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
 vi.mock('@/components/brand/NebuLoader', () => ({ default: () => null }));
@@ -24,6 +26,8 @@ beforeEach(() => {
   svc.getDealForProposal.mockResolvedValue(deal());
   svc.getProposal.mockResolvedValue({ ok: true, row: null });
   svc.saveProposal.mockResolvedValue(true);
+  svc.draftProposalRequest.mockResolvedValue({ ok: true, draft: { diagnosis_said: 'Tu página no vende', diagnosis_analysis: 'La página es el cuello de botella', ads_plan: '', agency_note: 'Puedes mantener a tu agencia.' } });
+  dialog.wyrdConfirm.mockResolvedValue(true);
   svc.sendProposalRequest.mockResolvedValue({ ok: true, sent_to: 'omar@oribela.com', sent_at: '2026-11-03T10:00:00Z', valid_until: '2026-11-10' });
 });
 
@@ -120,5 +124,58 @@ describe('ProposalPage', () => {
     svc.getProposal.mockResolvedValue({ ok: false });
     render(<ProposalPage />);
     expect(await screen.findByText('No se pudo cargar la propuesta.')).toBeTruthy();
+  });
+});
+
+describe('ProposalPage · redactar con IA', () => {
+  const said = () => screen.getByLabelText('Lo que nos platicaste (un punto por línea)') as HTMLTextAreaElement;
+
+  it('guarda primero (la IA lee el transcript GUARDADO), pide el borrador y llena las cuatro cajas SIN guardarlas ni enviarlas', async () => {
+    svc.getProposal.mockResolvedValue({ ok: true, row: row() });
+    await ready();
+    fireEvent.click(screen.getByText('Redactar con IA'));
+    await waitFor(() => expect(said().value).toBe('Tu página no vende'));
+    expect(svc.saveProposal.mock.invocationCallOrder[0]).toBeLessThan(svc.draftProposalRequest.mock.invocationCallOrder[0]);
+    expect((screen.getByLabelText('Lo que analizamos (un punto por línea)') as HTMLTextAreaElement).value).toBe('La página es el cuello de botella');
+    expect((screen.getByLabelText('Su agencia actual (opcional)') as HTMLTextAreaElement).value).toBe('Puedes mantener a tu agencia.');
+    expect(svc.saveProposal).toHaveBeenCalledTimes(1);          // el borrador NO se guardó solo
+    expect(svc.sendProposalRequest).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('Borrador listo. Léelo y corrígelo antes de enviar.');
+  });
+
+  it('sin transcript avisa y NO llama a la IA', async () => {
+    await ready();
+    fireEvent.click(screen.getByText('Redactar con IA'));
+    expect(toast.error).toHaveBeenCalledWith('Primero pega el transcript de la llamada o tus notas.');
+    expect(svc.draftProposalRequest).not.toHaveBeenCalled();
+  });
+
+  it('si ya hay texto escrito pide confirmar antes de reemplazarlo; si dices que no, no pasa nada', async () => {
+    svc.getProposal.mockResolvedValue({ ok: true, row: row({ diagnosis_said: 'Lo escribí yo' }) });
+    dialog.wyrdConfirm.mockResolvedValue(false);
+    await ready();
+    fireEvent.click(screen.getByText('Redactar con IA'));
+    await waitFor(() => expect(dialog.wyrdConfirm).toHaveBeenCalled());
+    expect(svc.draftProposalRequest).not.toHaveBeenCalled();
+    expect(said().value).toBe('Lo escribí yo');
+    dialog.wyrdConfirm.mockResolvedValue(true);
+    fireEvent.click(screen.getByText('Redactar con IA'));
+    await waitFor(() => expect(said().value).toBe('Tu página no vende'));
+  });
+
+  it('si la IA falla muestra su mensaje y NO toca lo escrito', async () => {
+    svc.getProposal.mockResolvedValue({ ok: true, row: row({ diagnosis_said: 'Lo escribí yo' }) });
+    svc.draftProposalRequest.mockResolvedValue({ ok: false, error: 'AI_FAILED', message: 'La IA no respondió. Intenta de nuevo en un momento.' });
+    await ready();
+    fireEvent.click(screen.getByText('Redactar con IA'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('La IA no respondió. Intenta de nuevo en un momento.'));
+    expect(said().value).toBe('Lo escribí yo');
+  });
+
+  it('un deal cerrado no ofrece la IA', async () => {
+    svc.getDealForProposal.mockResolvedValue(deal({ stage: 'closed_won' }));
+    svc.getProposal.mockResolvedValue({ ok: true, row: row() });
+    await ready();
+    expect(screen.queryByText('Redactar con IA')).toBeNull();
   });
 });

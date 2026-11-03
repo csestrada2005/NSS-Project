@@ -6,8 +6,9 @@ import { ChevronLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import {
-  getDealForProposal, getProposal, saveProposal, sendProposalRequest,
+  getDealForProposal, getProposal, saveProposal, sendProposalRequest, draftProposalRequest,
   type ProposalDeal, type ProposalFields, type ProposalRow,
 } from '@/services/data/supabaseData';
 import {
@@ -43,6 +44,13 @@ const t = {
   pieces: { en: '4. Pieces of the plan', es: '4. Piezas del plan' },
   piecesHint: { en: 'The client only sees what you leave included. Report, monthly meeting and hosting always go.', es: 'El cliente solo ve lo que dejes incluido. Reporte, junta mensual y hosting siempre van.' },
   texts: { en: '5. Texts of the proposal', es: '5. Textos de la propuesta' },
+  aiBtn: { en: 'Write with AI', es: 'Redactar con IA' },
+  aiBusy: { en: 'Writing…', es: 'Redactando…' },
+  aiHint: { en: 'The AI reads only the transcript above and writes a draft of these four texts. Always read it and fix it before sending.', es: 'La IA lee solo el transcript de arriba y escribe un borrador de estos cuatro textos. Léelo y corrígelo siempre antes de enviar.' },
+  aiNeedTranscript: { en: 'Paste the call transcript or your notes first.', es: 'Primero pega el transcript de la llamada o tus notas.' },
+  aiOverwrite: { en: 'These texts already have content. The AI draft will replace what is written in the four boxes. Continue?', es: 'Estos textos ya tienen contenido. El borrador de la IA reemplazará lo que está escrito en las cuatro cajas. ¿Continuar?' },
+  aiReplace: { en: 'Replace', es: 'Reemplazar' },
+  aiDone: { en: 'Draft ready. Read it and fix it before sending.', es: 'Borrador listo. Léelo y corrígelo antes de enviar.' },
   said: { en: 'What they told us (one point per line)', es: 'Lo que nos platicaste (un punto por línea)' },
   analysis: { en: 'What we analyzed (one point per line)', es: 'Lo que analizamos (un punto por línea)' },
   ads: { en: 'Ad plan (one point per line, optional)', es: 'Plan de pautas (un punto por línea, opcional)' },
@@ -81,7 +89,7 @@ const ProposalPage = () => {
   const [row, setRow] = useState<ProposalRow | null>(null);
   const [f, setF] = useState<Form | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
-  const [busy, setBusy] = useState<'save' | 'send' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'send' | 'ai' | null>(null);
 
   useEffect(() => {
     if (!dealId) return void setState('missing');
@@ -121,6 +129,18 @@ const ProposalPage = () => {
   };
 
   const onSave = async () => { setBusy('save'); if (await save()) toast.success(t.saved[lang]); setBusy(null); };
+
+  const onDraft = async () => {
+    if (f.transcript.trim().length === 0) return void toast.error(t.aiNeedTranscript[lang]);
+    if ([f.diagnosis_said, f.diagnosis_analysis, f.ads_plan, f.agency_note].some((x) => x.trim()) && !(await wyrdConfirm({ message: t.aiOverwrite[lang], confirmLabel: t.aiReplace[lang], danger: true }))) return;
+    setBusy('ai');
+    // El servidor lee el transcript GUARDADO: se guarda primero para que lea lo que ves.
+    if (await save()) {
+      const r = await draftProposalRequest(deal.id);
+      if (r.ok) { setF((p) => (p ? { ...p, ...r.draft } : p)); toast.success(t.aiDone[lang]); } else toast.error(r.message);
+    }
+    setBusy(null);
+  };
 
   const onSend = async () => {
     setBusy('send');
@@ -213,7 +233,11 @@ const ProposalPage = () => {
       </section>
 
       <section className={card}>
-        <h2 className="text-sm font-semibold text-foreground">{t.texts[lang]}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-foreground">{t.texts[lang]}</h2>
+          {!closed && <Button size="sm" variant="outline" onClick={onDraft} disabled={busy !== null}>{busy === 'ai' ? t.aiBusy[lang] : t.aiBtn[lang]}</Button>}
+        </div>
+        {!closed && <p className="text-xs text-muted-foreground">{t.aiHint[lang]}</p>}
         {area('diagnosis_said', t.said[lang])}
         {area('diagnosis_analysis', t.analysis[lang])}
         {area('ads_plan', t.ads[lang], 3)}

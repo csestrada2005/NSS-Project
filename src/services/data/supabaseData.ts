@@ -897,6 +897,20 @@ export const sendProposalRequest = async (dealId: string): Promise<ApiResult<{ s
   }
 };
 
+export interface ProposalDraft { diagnosis_said: string; diagnosis_analysis: string; ads_plan: string; agency_note: string }
+
+/** Pide a la IA un borrador del diagnóstico a partir del transcript GUARDADO. No guarda nada: la pantalla lo muestra para revisarlo. */
+export const draftProposalRequest = async (dealId: string): Promise<ApiResult<{ draft: ProposalDraft }>> => {
+  try {
+    const { status, json } = await postJson(`/api/crm/proposals/${dealId}/draft`);
+    if (status === 200 && json.ok && json.draft) return { ok: true, draft: json.draft as ProposalDraft };
+    return { ok: false, error: String(json.error ?? 'ERROR'), message: String(json.message ?? 'No se pudo redactar el borrador.') };
+  } catch (err) {
+    console.error('Error drafting proposal:', err);
+    return { ok: false, error: 'NETWORK', message: 'No se pudo redactar el borrador.' };
+  }
+};
+
 /** «Ganado» con la forma de pago acordada: guarda la forma de pago y fija el valor del deal (la mensualidad de después se renegocia). */
 export const markDealWon = async (dealId: string, won: { scheme: 'tres' | 'dos' | 'contado'; price: 'promo' | 'lista'; total: number }): Promise<boolean> => {
   const { error } = await supabase.from('crm_proposals').update({ won_scheme: won.scheme, won_price: won.price, won_total: won.total }).eq('deal_id', dealId);

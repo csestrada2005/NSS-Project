@@ -27,6 +27,7 @@ import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
 import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
 import { planClientInvite, planDealInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { sendProposal } from './server/crmProposals.js';
+import { draftProposal } from './server/crmProposalDraft.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
 import { describeLogFetch, fetchVercelTypeErrors } from './server/vercelBuildLog.js';
@@ -600,6 +601,21 @@ app.post('/api/crm/proposals/:dealId/send', async (req, res) => {
   } catch (err) {
     console.error('[proposals] send failed:', err);
     res.status(500).json({ ok: false, error: 'ERROR', message: 'No se pudo enviar la propuesta.' });
+  }
+});
+
+// Borrador del diagnóstico de la propuesta con IA (CRM, bloque B): lee el transcript GUARDADO y devuelve texto para que el vendedor lo revise.
+// No guarda nada ni toca precio/piezas. Lógica y pruebas en server/crmProposalDraft.js. Mismo modelo y llave que el Analista.
+app.post('/api/crm/proposals/:dealId/draft', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ ok: false, error: 'NO_DB', message: 'Base de datos no configurada.' });
+  if (!ANTHROPIC_API_KEY) return res.status(503).json({ ok: false, error: 'AI_NOT_CONFIGURED', message: 'La IA no está configurada.' });
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.dealId)) return res.status(400).json({ ok: false, error: 'BAD_ID', message: 'Deal inválido.' });
+  try {
+    const out = await draftProposal({ db: supabaseAdmin, ai: anthropicAnalystAI(ANTHROPIC_API_KEY, { maxTokens: 2500 }), userId: req.userId, dealId: req.params.dealId });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[proposal-draft] failed:', err);
+    res.status(500).json({ ok: false, error: 'ERROR', message: 'No se pudo redactar el borrador.' });
   }
 });
 

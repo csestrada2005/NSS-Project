@@ -51,7 +51,7 @@ export async function runAnalyst({ db, ai, userId, now = new Date() }) {
 }
 
 /** La llamada real a la IA (mismo modelo que los reportes de Novy). Lanza si no responde bien; runAnalyst lo tolera. */
-export function anthropicAnalystAI(apiKey, { fetchImpl = fetch, timeoutMs = 60_000, model = 'claude-sonnet-4-6' } = {}) {
+export function anthropicAnalystAI(apiKey, { fetchImpl = fetch, timeoutMs = 60_000, model = 'claude-sonnet-4-6', maxTokens = 1500 } = {}) {
   return async ({ system, user }) => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -59,7 +59,7 @@ export function anthropicAnalystAI(apiKey, { fetchImpl = fetch, timeoutMs = 60_0
       const response = await fetchImpl('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: 1500, system, messages: [{ role: 'user', content: user }] }),
+        body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
         signal: ctrl.signal,
       });
       if (!response.ok) throw new Error(`Anthropic HTTP ${response.status}`);
