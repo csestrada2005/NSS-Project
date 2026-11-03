@@ -10,7 +10,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
 import {
-  getMyGroups, getGroupMessages, sendGroupMessage, getGroupPeople, markGroupRead, addGroupMember, subscribeGroupMessages,
+  getMyGroups, getGroupMessages, sendGroupMessage, getGroupPeople, getOfficeNow, markGroupRead, addGroupMember, subscribeGroupMessages,
   type CrmGroup, type GroupMessage, type GroupPerson,
 } from '@/services/data/supabaseData';
 import { useGroupUnread, GROUPS_READ_EVENT } from '@/hooks/useGroupUnread';
@@ -27,6 +27,9 @@ const t = {
   placeholder: { en: 'Write a message…', es: 'Escribe un mensaje…' },
   send: { en: 'Send', es: 'Enviar' },
   members: { en: 'Members', es: 'Miembros' },
+  activePeople: { en: 'Active now', es: 'Gente activa' },
+  active: { en: 'active', es: 'activo' },
+  inactive: { en: 'away', es: 'ausente' },
   addPerson: { en: 'Add person', es: 'Agregar persona' },
   choose: { en: 'Choose a person…', es: 'Elige una persona…' },
   add: { en: 'Add', es: 'Agregar' },
@@ -52,6 +55,8 @@ const GroupsPage = () => {
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(new URLSearchParams(location.search).get('open'));
   const { counts, refresh } = useGroupUnread();
+  // Estable a propósito: si cambia en cada render, el chat vuelve a pedir todo cada vez (ciclo infinito de peticiones).
+  const onRead = useCallback(() => { window.dispatchEvent(new Event(GROUPS_READ_EVENT)); refresh(); }, [refresh]);
 
   const loadGroups = useCallback(async () => {
     const rows = await getMyGroups();
@@ -88,7 +93,7 @@ const GroupsPage = () => {
           </div>
           <div className={`${current ? '' : 'hidden md:flex'} md:flex flex-col rounded-lg border border-border bg-card min-h-[24rem] overflow-hidden`}>
             {current ? (
-              <Chat key={current.id} group={current} userId={user.id} isAdmin={isAdmin} lang={lang} onBack={() => open(null)} onRead={() => { window.dispatchEvent(new Event(GROUPS_READ_EVENT)); refresh(); }} />
+              <Chat key={current.id} group={current} userId={user.id} isAdmin={isAdmin} lang={lang} onBack={() => open(null)} onRead={onRead} />
             ) : (
               <p className="m-auto text-sm text-muted-foreground">{t.pick[lang]}</p>
             )}
@@ -105,6 +110,8 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [showTranscripts, setShowTranscripts] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
   const bottom = useRef<HTMLDivElement>(null);
 
   const reloadPeople = useCallback(() => { getGroupPeople(group.id).then(setPeople); }, [group.id]);
@@ -127,12 +134,23 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
     return () => { alive = false; clearInterval(timer); unsubscribe(); };
   }, [group.id, reloadPeople, markRead]);
 
+  // Quién está activo ahora (la misma regla de la Oficina virtual: un ping en los últimos 3 min). Se repite cada minuto.
+  useEffect(() => {
+    let alive = true;
+    const pullOnline = () => getOfficeNow().then((rows) => { if (alive) setOnlineIds(new Set((rows ?? []).map((r) => r.user_id))); });
+    pullOnline();
+    const timer = setInterval(pullOnline, 60000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [group.id]);
+
   useEffect(() => { bottom.current?.scrollIntoView?.({ block: 'end' }); }, [messages.length]);
 
   const nameOf = useMemo(() => {
     const byId = new Map(people.map((p) => [p.profile_id, p.full_name || p.email || '—']));
     return (id: string | null) => (id === userId ? t.you[lang] : id ? byId.get(id) ?? '—' : '');
   }, [people, userId, lang]);
+
+  const activeCount = people.filter((p) => onlineIds.has(p.profile_id)).length;
 
   const send = async () => {
     const body = text.trim();
@@ -152,14 +170,29 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
           <button onClick={onBack} aria-label={t.back[lang]} className="md:hidden p-1 text-muted-foreground"><ChevronLeft size={18} /></button>
           <div className="min-w-0">
             <p className="font-semibold text-foreground truncate">{group.name}</p>
-            <p className="text-xs text-muted-foreground flex items-center gap-1 truncate"><Users size={11} />{people.map((p) => p.full_name || p.email).join(', ') || t.members[lang]}</p>
+            <p className="text-xs text-muted-foreground flex items-center gap-1 truncate"><Users size={11} />{t.activePeople[lang]} {activeCount}</p>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {group.kind === 'project' && <Button size="sm" variant="outline" aria-pressed={showTranscripts} onClick={() => setShowTranscripts((v) => !v)}>{t.transcripts[lang]}</Button>}
-          {isAdmin && <AddPerson groupId={group.id} adminId={userId} memberIds={people.map((p) => p.profile_id)} lang={lang} onAdded={reloadPeople} />}
+          <Button size="sm" variant="outline" aria-pressed={showMembers} onClick={() => setShowMembers((v) => !v)}>{t.members[lang]} ({people.length})</Button>
         </div>
       </div>
+
+      {showMembers && (
+        <div className="border-b border-border px-4 py-3 max-h-[50%] overflow-y-auto space-y-2" data-testid="members-panel">
+          <ul className="space-y-1">
+            {people.map((p) => (
+              <li key={p.profile_id} className="flex items-center gap-2 text-sm text-foreground">
+                <span aria-label={onlineIds.has(p.profile_id) ? t.active[lang] : t.inactive[lang]} className={`h-2 w-2 shrink-0 rounded-full ${onlineIds.has(p.profile_id) ? 'bg-green-500' : 'bg-muted-foreground/40'}`} />
+                <span className="truncate">{p.profile_id === userId ? t.you[lang] : p.full_name || p.email || '—'}</span>
+                {p.role && <span className="text-xs text-muted-foreground shrink-0">{p.role}</span>}
+              </li>
+            ))}
+          </ul>
+          {isAdmin && <AddPerson groupId={group.id} adminId={userId} memberIds={people.map((p) => p.profile_id)} lang={lang} onAdded={reloadPeople} />}
+        </div>
+      )}
 
       {showTranscripts && group.kind === 'project' && (
         <div className="border-b border-border px-4 py-3 max-h-[50%] overflow-y-auto">

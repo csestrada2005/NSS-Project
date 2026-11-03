@@ -48,6 +48,7 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 
 ## 8. Equipo: Tareas, Grupos, Oficina virtual, Equipo, Roles (15 min)
 - [ ] 8.1 Tareas: crear, completar. Grupos: mandar un mensaje (llega a otro usuario).
+- [ ] 8.1b Grupos con muchos miembros: el encabezado dice «Gente activa N» y **no parpadea** (déjalo abierto 30 s). «Miembros (n)» abre la lista con un punto verde en los conectados; el admin ve ahí «Agregar persona» y su lista desplegable no vibra. En Network, abrir un chat NO dispara peticiones sin parar.
 - [ ] 8.2 Oficina virtual: aparecen quién está y dónde; tras unos minutos suben las horas.
 - [ ] 8.3 Equipo y Roles (admin): lista de personas y cambio de rol.
 - [ ] 8.4 Marketing/Diseñadora: solo ven «Contenido» (crear, EDITAR, borrar un contenido).

@@ -5,7 +5,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const svc = vi.hoisted(() => ({
   getMyGroups: vi.fn(), getGroupMessages: vi.fn(), sendGroupMessage: vi.fn(), getGroupPeople: vi.fn(), markGroupRead: vi.fn(),
   addGroupMember: vi.fn(), subscribeGroupMessages: vi.fn(), getUnreadCounts: vi.fn(), getAllMemberProfiles: vi.fn(), getProjectGroupLoad: vi.fn(),
-  getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(),
+  getOfficeNow: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(),
 }));
 const admin = vi.hoisted(() => ({ getTeam: vi.fn() }));
 const auth = vi.hoisted(() => ({ role: 'vendedor' }));
@@ -34,6 +34,7 @@ beforeEach(() => {
   svc.sendGroupMessage.mockResolvedValue(true);
   svc.getUnreadCounts.mockResolvedValue({ g1: 2 });
   svc.addGroupMember.mockResolvedValue(true);
+  svc.getOfficeNow.mockResolvedValue([]);
   svc.getAllMemberProfiles.mockResolvedValue([]);
   svc.getProjectGroupLoad.mockResolvedValue({});
   svc.getTranscripts.mockResolvedValue([{ id: 't1', group_id: 'g1', title: 'Kickoff', call_date: '2026-11-01', body: 'hola', file_path: null, file_name: null, shared_with_client: false, uploaded_by: 'fin', created_at: '2026-11-01T10:00:00Z' }]);
@@ -44,6 +45,15 @@ beforeEach(() => {
 const openChat = async () => { render(<GroupsPage />); fireEvent.click(await screen.findByText('Sitio Luna')); await screen.findByText(/Deal ganado/); };
 
 describe('GroupsPage', () => {
+  it('abrir un chat NO entra en ciclo: el servidor devuelve un objeto NUEVO de no leídos cada vez y aun así se pide una vez, no sin parar', async () => {
+    svc.getUnreadCounts.mockImplementation(async () => ({ g1: 2 }));
+    await openChat();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(svc.getGroupMessages.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(svc.getGroupPeople.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(svc.subscribeGroupMessages.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
   it('sin grupos explica cuándo se crea uno', async () => {
     svc.getMyGroups.mockResolvedValue([]);
     render(<GroupsPage />);
@@ -110,14 +120,35 @@ describe('GroupsPage', () => {
     expect(screen.queryByRole('button', { name: 'Transcripts' })).toBeNull();
   });
 
+  it('el encabezado dice «Gente activa N» (sólo los de ESTE grupo conectados) y «Miembros» abre la lista con sus puntos de color', async () => {
+    svc.getOfficeNow.mockResolvedValue([{ user_id: 'fin', name: 'Fina' }, { user_id: 'otro', name: 'Ajeno' }]);
+    await openChat();
+    expect(await screen.findByText('Gente activa 1')).toBeTruthy();
+    expect(screen.queryByTestId('members-panel')).toBeNull();
+    fireEvent.click(screen.getByText('Miembros (2)'));
+    const panel = screen.getByTestId('members-panel');
+    expect(panel.textContent).toContain('Fina');
+    expect(panel.textContent).toContain('Tú');
+    expect(panel.querySelector('[aria-label="activo"]')).not.toBeNull();
+    expect(panel.querySelectorAll('[aria-label="ausente"]').length).toBe(1);
+  });
+
+  it('si falla saber quién está activo, dice 0 y no rompe el chat', async () => {
+    svc.getOfficeNow.mockResolvedValue(null);
+    await openChat();
+    expect(await screen.findByText('Gente activa 0')).toBeTruthy();
+  });
+
   it('sólo el admin ve «Agregar persona»; el vendedor no', async () => {
     await openChat();
+    fireEvent.click(screen.getByText('Miembros (2)'));
     expect(screen.queryByText('Agregar persona')).toBeNull();
   });
 
   it('el admin agrega a alguien que aún no está: sólo ofrece a los que faltan y lo agrega con su id como autor del alta', async () => {
     auth.role = 'admin';
     await openChat();
+    fireEvent.click(screen.getByText('Miembros (2)'));
     fireEvent.click(screen.getByText('Agregar persona'));
     await screen.findByRole('combobox');
     await waitFor(() => expect(optionLabels(screen.getByRole('combobox'))).toEqual(['Elige una persona…', 'Dani']));   // Fina ya está
