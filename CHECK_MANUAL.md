@@ -1,67 +1,44 @@
 # Check manual conjunto — Nebu Studio (CRM) + Wyrd
 
 Cómo usarlo: ve en orden. En cada paso anota **OK / FALLÓ / RARO** y, si no es OK, una frase de lo que viste (sin pegar consolas completas). Si algo sale inesperado: PARAMOS y me lo traes, no se arregla en caliente.
-Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Tiempo estimado: 1 h 15 min a 2 h.
+Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Tiempo estimado: 1 h 30 min a 2 h.
+
+**Secciones 1 a 5 (entrada, estructura del admin, Roles, Resumen, memoria de pantallas, Ventas): ✓ YA CHECADAS y funcionaron (2026-11-03).** El flujo nuevo «Crear en Forge» no las toca, así que no se repiten. Si algo de ahí se ve raro durante este recorrido, anótalo igual.
 
 ## 0. Antes de empezar (10 min)
-- [ ] 0.1 Render muestra el deploy más reciente como «Live» y `/api/health` responde con el mismo commit que `git log -1`.
-- [ ] 0.2 Migraciones: confirma que corriste `20240131_crm_charges` en el Supabase principal (si no, el paso 9 fallará).
+- [ ] 0.1 Render muestra el deploy más reciente como «Live» (commit `186cd15` o posterior) y `/api/health` responde con el mismo commit que `git log -1`.
+- [ ] 0.2 Migraciones corridas en el Supabase principal, en este orden: `20240131_crm_charges` (si no, el paso 9 fallará), `20240132_crm_group_brief`, `20240133_crm_create_forge_project`, `20240134_crm_dev_no_loose_projects` y `20240135_crm_project_group`. Si falta la 34 o la 35, el paso 6b falla.
 - [ ] 0.3 En Render existen `CRM_STRIPE_SECRET_KEY`, `CRM_STRIPE_WEBHOOK_SECRET` y `APP_URL` = `https://estrada-cuatre-project.onrender.com` (sin diagonal al final). Llaves de **prueba**.
-- [ ] 0.4 Cuentas a la mano: admin, dev, vendedor, marketing, diseñadora, finanzas, un cliente invitado y un correo que NO sea @nebustudio.com. Dos navegadores (o uno normal y uno incógnito).
-
-## 1. Entrada: login, roles, aprobación (10 min) — navegador incógnito
-- [ ] 1.1 `/login` en claro: búho NEGRO grande, título «NEBU STUDIO» en letra gruesa, etiqueta roja «SYSTEM», botón rojo «Entrar con Google» con sombra dura.
-- [ ] 1.2 Interruptor arriba a la derecha → oscuro: búho ROJO, texto blanco. Recarga: se recuerda.
-- [ ] 1.3 Entra con una cuenta nueva @nebustudio.com sin rol: aparece el selector con 5 roles. «Continuar» apagado hasta elegir; al elegir, la opción se «hunde» con ✓.
-- [ ] 1.4 Elige un rol y Continuar → pantalla «Aprobación pendiente» con «Solicitado: …».
-- [ ] 1.5 Entra con un correo que no es @nebustudio.com: ves la explicación y NO ves roles.
-- [ ] 1.6 En el teléfono (o ventana angosta): nada se sale de la pantalla.
-- [ ] 1.7 «Cerrar sesión» funciona en roles y en pendiente.
-
-## 2. Admin: estructura general (10 min)
-- [ ] 2.1 Menú lateral: NO existe «View as», NO existe «Métricas». Aparece «Resumen», «Forge» (no «AI Studio»); ya NO hay «Aprobaciones».
-- [ ] 2.2 El rojo del menú (opción activa, números) es el mismo rojo de los botones, en claro y en oscuro.
-- [ ] 2.3 Barra de arriba: en español dice «NEBU Analista» en `/analyst`; en inglés (botón EN) «NEBU Analyst». Revisa 5 pantallas más en los dos idiomas.
-- [ ] 2.4 Cambiar de pestaña: carga con 3 puntitos grandes y centrados (no el búho de línea).
-- [ ] 2.5 Notificaciones también carga con 3 puntitos.
-- [ ] 2.6 Colapsa y expande el menú: se ve bien.
-
-## 3. Solicitudes de rol, en Roles (5 min)
-- [ ] 3.1 No existe «Aprobaciones» en el menú. En «Roles» arriba aparece «Solicitudes pendientes (n)» con la solicitud del paso 1.4, con el rol que pidió YA puesto en el selector y «Confirmar» al lado.
-- [ ] 3.2 Confirmar → la persona entra con ese rol al recargar. El número del menú en «Roles» baja.
-- [ ] 3.3 «Rechazar» en otra solicitud → desaparece y la persona ve el selector otra vez.
-- [ ] 3.4 Cambiar el selector a otro rol y confirmar da ESE rol.
-- [ ] 3.5 Eliminar a una persona de prueba: si entra con la sesión abierta, NO se queda en «Cuenta en configuración»: en unos segundos vuelve al login. Al entrar de nuevo ve el selector de roles.
-- [ ] 3.6 Con un rol que no es admin, `/roles` por URL directa NO abre.
-
-## 4. Resumen (antes Dashboard) (10 min)
-- [ ] 4.1 Menú y barra de arriba dicen «Resumen» (inglés: «Summary»). En la Oficina virtual, «Inicio» también aparece como «Resumen».
-- [ ] 4.2 Admin: tarjetas de Leads, Pipeline, Proyectos, Pagos, Finanzas, Créditos, Roles, Analista, Forge, Tareas, Oficina, Contenido y Notificaciones. Cada una carga con sus puntitos y muestra cifras.
-- [ ] 4.3 Cada botón «Ver todo» abre la pantalla completa correcta.
-- [ ] 4.4 Compara 3 cifras con la pantalla completa (por ejemplo Roles, Finanzas «Por cobrar» y Tareas pendientes). Anota cualquiera que no coincida.
-- [ ] 4.5 Dev ve solo: Forge, Mis proyectos, Tareas, Oficina, Notificaciones. Vendedor ve «Mi mes», Leads, Pipeline, Proyectos, Pagos, Tareas, Oficina, Notificaciones. Marketing, Diseñadora y Finanzas ven solo lo suyo.
-- [ ] 4.6 Cliente conserva su vista de proyecto y pagos.
-
-## 4b. Memoria de pantallas y botón «Actualizar» (10 min)
-- [ ] 4b.1 Abre Leads (la primera vez tarda, con puntitos). Ve a Resumen y regresa a Leads: aparece AL INSTANTE, sin puntitos.
-- [ ] 4b.2 Repite con Pipeline, Proyectos, Pagos, Tareas, Contactos y Notificaciones: al volver se ven al instante.
-- [ ] 4b.3 Arriba a la derecha hay un botón «Actualizar» (en inglés «Refresh»). Al apretarlo gira un momento y la pantalla se vuelve a pedir SIN recargar toda la página y sin puntitos.
-- [ ] 4b.4 En dos navegadores: toma un lead en uno y en el otro apreta «Actualizar»: el cambio aparece.
-- [ ] 4b.5 Cierra sesión y entra con OTRA cuenta: no se ve nada de lo de la anterior (ni un instante).
-- [ ] 4b.6 F5 (recargar la página) vuelve a empezar de cero: es lo esperado.
-- [ ] 4b.7 Anota cualquier pantalla donde seguiste viendo puntitos al volver.
-
-## 5. Ventas: Leads, Pipeline (Deals), Contactos, Propuestas (15 min)
-- [ ] 5.1 Leads: lista, crear, editar, filtrar. Botones y campos con el estilo nuevo.
-- [ ] 5.2 Pipeline: mover un deal de etapa; abrir uno.
-- [ ] 5.3 Propuestas: crear y ver una.
-- [ ] 5.4 Entra como vendedor: solo ve lo suyo (sin Equipo, Roles, Créditos, Analista, Finanzas).
+- [ ] 0.4 Cuentas a la mano: admin, dev, **un segundo dev** (para el paso 6b.12), vendedor, marketing, diseñadora, finanzas y un cliente invitado. Dos navegadores (o uno normal y uno incógnito).
 
 ## 6. Proyectos, Mis proyectos, Pagos (15 min)
 - [ ] 6.1 Proyectos: lista y detalle. Textos en español (el texto de «sin proyectos» y «Abrir Wyrd Forge» ya deben salir en español, y el botón con estilo).
 - [ ] 6.2 Pagos → «Agregar Pago»: abre la ventana; revisa sus listas desplegables (estilo) y el botón Guardar.
 - [ ] 6.3 Como dev: «Mis proyectos» muestra solo los suyos.
-- [ ] 6.4 «Publicar para el cliente» en el menú del estudio: muestra el aviso de versión de prueba.
+
+## 6b. «Crear en Forge» — el flujo nuevo, de punta a punta (30 min)
+**Preparación:** con la cuenta de vendedor, crea un deal de prueba con contacto (con compañía), alcance, plazos y fecha límite, y con valor y mensualidad (para comprobar que NO se filtran). Gánalo. Como admin, añade al dev al grupo del proyecto. Como cliente, sube a su panel un PNG y un enlace.
+
+- [ ] 6b.1 Dev → «Mis proyectos»: la tarjeta dice **«Por iniciar»** y muestra compañía, alcance, plazos y fecha límite. **NO** aparece el valor del deal ni la mensualidad. Hay un botón **«Crear en Forge»**.
+- [ ] 6b.2 Admin → Finanzas → Proyectos: ese proyecto dice **«Por iniciar: aún no hay proyecto en Wyrd, los créditos salen en 0»**.
+- [ ] 6b.3 Dev aprieta «Crear en Forge»: se abre Wyrd con «Nuevo proyecto» ya lleno: **nombre = compañía** (editable) y el **PNG del cliente adjunto** como material. El **enlace NO** se adjunta.
+- [ ] 6b.4 El dev solo escribe la idea y crea: entra al editor sin preguntas extra.
+- [ ] 6b.5 Dev vuelve a «Mis proyectos»: la tarjeta dice **«En Forge»** y el botón es **«Abrir proyecto»**, que abre el mismo proyecto. Copia la dirección `…/forge?crmGroup=…` de antes y pégala: abre el proyecto ya creado y **no crea otro**.
+- [ ] 6b.6 Admin → Créditos: el proyecto aparece con **15 USD otorgados al dev (45 créditos en pantalla)**, sin ninguna petición pendiente. El dev genera algo en el editor y el saldo baja.
+- [ ] 6b.7 Admin → Finanzas → Proyectos: el proyecto ya aparece **ligado sin que nadie lo ligara** y cuenta los créditos usados.
+- [ ] 6b.8 Dev en Wyrd (`/forge`): **no** hay «Nuevo proyecto» (ni arriba ni en la pantalla vacía) y **no** aparece «Te queda 1 construcción gratis». Con un dev nuevo sin proyectos sale: «Aún no tienes proyectos. El admin te agrega cuando se gana un deal.»
+- [ ] 6b.9 Dentro de ese proyecto, «Publicar para el cliente» **no pregunta a qué cliente**: dice «Este proyecto está ligado a: [compañía]». Publicar → mensaje de éxito.
+- [ ] 6b.10 Como cliente: el panel muestra lo publicado en 6b.9 (cruza con el paso 7.2).
+- [ ] 6b.11 Admin → Créditos: quita todos los créditos de ese proyecto al dev. El dev intenta generar: se bloquea con el mensaje «Este proyecto no tiene créditos para ti — pídeselos al admin» y puede «Pedir más». Devuelve los créditos al terminar.
+- [ ] 6b.12 **Dev ajeno:** el segundo dev (que NO está en ese grupo) pega la dirección `…/forge?crmGroup=…`: sale el aviso «No tienes acceso a ese proyecto de cliente» y no se abre nada.
+- [ ] 6b.13 **Admin:** en Wyrd sigue viendo «Nuevo proyecto» y su insignia de ilimitado. Crea un proyecto libre: funciona. En su «Publicar para el cliente» **sí** pregunta a qué cliente (es un proyecto suelto).
+- [ ] 6b.14 Un usuario de Wyrd sin rol del CRM (si tienes uno): ve «Nuevo proyecto» y su «1 construcción gratis» como siempre.
+
+**Mundos de fallo (si ves esto, PARAMOS):**
+- «Crear» responde «No se pudo crear el proyecto» → puede faltar una migración (33 o 34) o la tabla `forge_projects` exige una columna que la función no llena. Tráeme el texto exacto.
+- Sale «Este cliente ya tiene un proyecto en Wyrd» en un cliente nuevo → algo ya lo había ligado (Finanzas o una publicación vieja).
+- El dev ve montos en la tarjeta → falla grave de permisos.
+- «Publicar para el cliente» vuelve a preguntar el cliente en un proyecto nacido de la tarjeta → falta la migración 35.
 
 ## 7. Panel del cliente (10 min) — cuenta cliente
 - [ ] 7.1 «Mi proyecto» abre el portal; ve el desarrollo en modo solo-lectura (no edita).
@@ -76,7 +53,7 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 
 ## 9. Dinero: Finanzas, Créditos, Cobros con Stripe (25 min)
 - [ ] 9.1 Finanzas (admin y finanzas): costos mensuales fijos y variables, costos por proyecto, ganancias, rentabilidad por proyecto.
-- [ ] 9.2 Créditos (admin): pestaña por proyecto, asignar créditos. Un proyecto sin créditos NO genera (mensaje claro).
+- [ ] 9.2 Créditos (admin): pestaña por proyecto, asignar créditos a mano (un proyecto sin créditos NO genera, con mensaje claro). Los proyectos nacidos de «Crear en Forge» ya traen sus 15 USD (se vio en 6b.6).
 - [ ] 9.3 Cobro desde Finanzas: crea un cobro (mensualidad o pago único, en pesos).
 - [ ] 9.4 Como cliente: botón «Pagar» → Stripe de prueba con la tarjeta 4242 4242 4242 4242 → vuelve al sitio.
 - [ ] 9.5 El cobro queda «Pagado» y el pago correspondiente se actualiza. Pagar dos veces no duplica.
@@ -89,9 +66,9 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 ## 11. Transcripts y archivos (5 min)
 - [ ] 11.1 Subir una transcripción a un proyecto y verla; el cliente NO ve archivos privados.
 
-## 12. Forge / Wyrd (25 min)
+## 12. Forge / Wyrd (20 min)
 - [ ] 12.1 «Forge» en el menú abre directo el panel de Wyrd (ya no hay página intermedia ni Novy). `/ai-studio` redirige a `/forge`.
-- [ ] 12.2 Crear un proyecto con un prompt corto; el búho 3D en claro (negro) y en oscuro (armadura roja).
+- [ ] 12.2 Como **admin**, crear un proyecto libre con un prompt corto (el dev ya no puede, se vio en 6b.8); el búho 3D en claro (negro) y en oscuro (armadura roja).
 - [ ] 12.3 Botones, ventanas y chat de Wyrd con el estilo nuevo (borde grueso, sombra dura; oscuro: negro/rojo con texto blanco).
 - [ ] 12.4 Compara el archivo `index-*.js` de la generación contra el de Publicar (misma versión).
 - [ ] 12.5 Publicar y abrir el sitio resultante.
@@ -104,3 +81,4 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 
 ## Al terminar
 Pásame tu lista (OK/FALLÓ/RARO por número). Yo comparo contra los mundos pre-registrados, y si algo falla paramos y decides tú el arreglo.
+Después del check y antes del lanzamiento: CRM y Wyrd se ponen en estado 0 (todo lo de prueba se borra), decisión de Samuel del 2026-11-03.
