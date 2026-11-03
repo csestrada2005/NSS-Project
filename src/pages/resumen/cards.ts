@@ -42,7 +42,7 @@ export const RESUMEN_CARDS: ResumenCardDef[] = [
     },
   },
   {
-    id: 'pipeline', title: { es: 'Pipeline', en: 'Pipeline' }, route: '/deals', roles: ['admin', 'vendedor'],
+    id: 'pipeline', title: { es: 'Deals', en: 'Deals' }, route: '/deals', roles: ['admin', 'vendedor'],
     load: async () => {
       const deals = need(await getMyDeals());
       const open = deals.filter((d) => d.stage !== 'closed_won' && d.stage !== 'closed_lost');

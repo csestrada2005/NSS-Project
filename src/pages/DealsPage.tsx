@@ -409,7 +409,7 @@ const DealsPage = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">
-            {lang === 'es' ? 'Pipeline' : 'Deals Pipeline'}
+            {lang === 'es' ? 'Deals' : 'Deals'}
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             {lang === 'es' ? 'Gestiona tus negocios y oportunidades.' : 'Manage your deals and opportunities.'}

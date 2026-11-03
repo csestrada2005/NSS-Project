@@ -154,7 +154,7 @@ const navItems: NavItem[] = [
   },
   {
     id: "deals",
-    label: { es: "Pipeline", en: "Pipeline" },
+    label: { es: "Deals", en: "Deals" },
     icon: TrendingUp,
   },
   {

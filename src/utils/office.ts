@@ -27,7 +27,7 @@ export function formatDuration(seconds: number): string {
 }
 
 export const SECTION_LABELS: Record<string, { en: string; es: string }> = {
-  inicio: { en: 'Summary', es: 'Resumen' }, leads: { en: 'Leads', es: 'Leads' }, deals: { en: 'Pipeline', es: 'Pipeline' }, tasks: { en: 'Tasks', es: 'Pendientes' },
+  inicio: { en: 'Summary', es: 'Resumen' }, leads: { en: 'Leads', es: 'Leads' }, deals: { en: 'Deals', es: 'Deals' }, tasks: { en: 'Tasks', es: 'Pendientes' },
   groups: { en: 'Groups', es: 'Grupos' }, team: { en: 'Team', es: 'Equipo' }, roles: { en: 'Roles', es: 'Roles' }, projects: { en: 'Projects', es: 'Proyectos' },
   finance: { en: 'Payments', es: 'Pagos' }, finanzas: { en: 'Finance', es: 'Finanzas' }, credits: { en: 'Credits', es: 'Créditos' }, content: { en: 'Content', es: 'Contenido' },
   'my-projects': { en: 'My projects', es: 'Mis proyectos' }, portal: { en: 'My project', es: 'Mi proyecto' }, office: { en: 'Office', es: 'Oficina' },
