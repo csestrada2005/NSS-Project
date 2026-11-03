@@ -1473,11 +1473,28 @@ export const subscribeGroupMessages = (groupId: string, onInsert: (m: GroupMessa
   return () => { supabase.removeChannel(channel); };
 };
 
-/** Proyectos que aún no tienen cliente (para invitar a uno). RLS: el admin ve todos. */
-export const getInvitableProjects = async (): Promise<{ id: string; title: string }[]> => {
-  const { data, error } = await supabase.from('projects').select('id, title').is('client_profile_id', null).order('created_at', { ascending: false });
-  if (error) { console.error('Error fetching projects:', error); return []; }
-  return (data ?? []) as { id: string; title: string }[];
+/** Un deal ganado y su cliente (pestaña «Clientes», sólo admin). `client_*` null = aún sin cliente. `contact_*` = de dónde sugerir el correo. */
+export interface WonDealClient {
+  id: string; title: string; contact_name: string | null; contact_email: string | null; company: string | null;
+  client_profile_id: string | null; client_email: string | null; client_name: string | null;
+}
+
+export const getWonDealsForClients = async (): Promise<WonDealClient[] | null> => {
+  const { data, error } = await supabase.from('deals').select('id, title, client_profile_id, contacts(name, email, company)').eq('stage', 'closed_won').order('created_at', { ascending: false }).limit(500);
+  if (error) { console.error('Error fetching won deals:', error); return null; }
+  const rows = (data ?? []) as unknown as { id: string; title: string; client_profile_id: string | null; contacts: { name: string | null; email: string | null; company: string | null } | null }[];
+  const ids = [...new Set(rows.map((r) => r.client_profile_id).filter((v): v is string => !!v))];
+  const people = new Map<string, { email: string | null; full_name: string | null }>();
+  if (ids.length) {
+    const { data: ps, error: pErr } = await supabase.from('profiles').select('id, email, full_name').in('id', ids);
+    if (pErr) console.error('Error fetching client profiles:', pErr);
+    for (const p of (ps ?? []) as { id: string; email: string | null; full_name: string | null }[]) people.set(p.id, p);
+  }
+  return rows.map((r) => ({
+    id: r.id, title: r.title, contact_name: r.contacts?.name ?? null, contact_email: r.contacts?.email ?? null, company: r.contacts?.company ?? null,
+    client_profile_id: r.client_profile_id, client_email: r.client_profile_id ? people.get(r.client_profile_id)?.email ?? null : null,
+    client_name: r.client_profile_id ? people.get(r.client_profile_id)?.full_name ?? null : null,
+  }));
 };
 
 // ── Encuesta y perfiles del equipo (CRM bloque 4) ───────────────────────────────────────────────────────────────

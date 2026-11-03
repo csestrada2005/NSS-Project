@@ -1,0 +1,72 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+
+const svc = vi.hoisted(() => ({ getWonDealsForClients: vi.fn() }));
+const admin = vi.hoisted(() => ({ inviteClient: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock('@/services/data/supabaseData', () => svc);
+vi.mock('@/services/AdminService', () => ({ AdminService: admin }));
+vi.mock('sonner', () => ({ toast }));
+vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
+
+import ClientsPage from './ClientsPage';
+
+const deal = (o: object) => ({ id: 'd1', title: 'Sitio Luna', contact_name: 'Lucía', contact_email: 'lucia@luna.com', company: 'Luna SA', client_profile_id: null, client_email: null, client_name: null, ...o });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  svc.getWonDealsForClients.mockResolvedValue([deal({}), deal({ id: 'd2', title: 'Panadería', client_profile_id: 'c9', client_email: 'beto@pan.com', client_name: 'Beto' })]);
+  admin.inviteClient.mockResolvedValue(undefined);
+});
+
+describe('ClientsPage', () => {
+  it('lista los deals ganados: sin cliente avisa, con cliente muestra su correo', async () => {
+    render(<ClientsPage />);
+    expect(await screen.findByText('Sitio Luna')).toBeTruthy();
+    expect(screen.getByText('Sin cliente')).toBeTruthy();
+    expect(screen.getByText(/beto@pan\.com/)).toBeTruthy();
+  });
+
+  it('invitar: sugiere el correo del contacto y manda la invitación al DEAL, no a un proyecto', async () => {
+    render(<ClientsPage />);
+    fireEvent.click(await screen.findByText('Invitar cliente'));
+    const mail = screen.getByLabelText('Correo del cliente Sitio Luna') as HTMLInputElement;
+    expect(mail.value).toBe('lucia@luna.com');
+    fireEvent.change(mail, { target: { value: 'otra@luna.com' } });
+    fireEvent.click(screen.getByText('Enviar invitación'));
+    await waitFor(() => expect(admin.inviteClient).toHaveBeenCalledWith({ email: 'otra@luna.com', fullName: 'Lucía', dealId: 'd1' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Invitación enviada.'));
+    expect(svc.getWonDealsForClients).toHaveBeenCalledTimes(2);
+  });
+
+  it('un correo inválido no se manda', async () => {
+    render(<ClientsPage />);
+    fireEvent.click(await screen.findByText('Invitar cliente'));
+    fireEvent.change(screen.getByLabelText('Correo del cliente Sitio Luna'), { target: { value: 'nope' } });
+    fireEvent.click(screen.getByText('Enviar invitación'));
+    expect(toast.error).toHaveBeenCalledWith('Escribe un correo válido.');
+    expect(admin.inviteClient).not.toHaveBeenCalled();
+  });
+
+  it('con cliente ya ligado: «Reenviar acceso» va a SU correo y no deja cambiarlo; si el servidor rechaza, muestra su mensaje', async () => {
+    admin.inviteClient.mockRejectedValue(new Error('Project already has a different client'));
+    render(<ClientsPage />);
+    fireEvent.click(await screen.findByText('Reenviar acceso'));
+    const mail = screen.getByLabelText('Correo del cliente Panadería') as HTMLInputElement;
+    expect(mail.value).toBe('beto@pan.com');
+    expect(mail.disabled).toBe(true);
+    fireEvent.click(screen.getByText('Reenviar acceso'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Project already has a different client'));
+  });
+
+  it('sin deals ganados lo explica; si falla la carga lo dice', async () => {
+    svc.getWonDealsForClients.mockResolvedValue([]);
+    const { unmount } = render(<ClientsPage />);
+    expect(await screen.findByText(/Aún no hay deals ganados/)).toBeTruthy();
+    unmount();
+    (globalThis as { __clearDataCache?: () => void }).__clearDataCache?.();
+    svc.getWonDealsForClients.mockResolvedValue(null);
+    render(<ClientsPage />);
+    expect(await screen.findByText('No se pudieron cargar los clientes.')).toBeTruthy();
+  });
+});

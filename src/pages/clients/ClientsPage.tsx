@@ -1,0 +1,117 @@
+import { useCachedState } from '@/utils/dataCache';
+import PageLoading from '@/components/brand/PageLoading';
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { AdminService } from '@/services/AdminService';
+import { getWonDealsForClients, type WonDealClient } from '@/services/data/supabaseData';
+
+type Lang = 'en' | 'es';
+
+const t = {
+  title: { en: 'Clients', es: 'Clientes' },
+  subtitle: { en: 'Won deals and their client. Invite the client so they get their panel and only see their project.', es: 'Deals ganados y su cliente. Invita al cliente para que tenga su panel y solo vea su proyecto.' },
+  deal: { en: 'Deal', es: 'Deal' },
+  contact: { en: 'Contact', es: 'Contacto' },
+  client: { en: 'Client panel', es: 'Panel del cliente' },
+  none: { en: 'No client yet', es: 'Sin cliente' },
+  invite: { en: 'Invite client', es: 'Invitar cliente' },
+  resend: { en: 'Resend access', es: 'Reenviar acceso' },
+  email: { en: 'Client email', es: 'Correo del cliente' },
+  name: { en: 'Name (optional)', es: 'Nombre (opcional)' },
+  send: { en: 'Send invitation', es: 'Enviar invitación' },
+  cancel: { en: 'Cancel', es: 'Cancelar' },
+  sent: { en: 'Invitation sent.', es: 'Invitación enviada.' },
+  hint: { en: 'The client gets an email to set up access and will only see this project.', es: 'El cliente recibe un correo para entrar y solo verá este proyecto.' },
+  mailRequired: { en: 'Write a valid email.', es: 'Escribe un correo válido.' },
+  failed: { en: 'Could not send the invitation.', es: 'No se pudo enviar la invitación.' },
+  loadFail: { en: 'Could not load the clients.', es: 'No se pudieron cargar los clientes.' },
+  empty: { en: 'No won deals yet. When a seller marks a deal as won, it shows up here.', es: 'Aún no hay deals ganados. Cuando un vendedor marque uno como ganado, aparece aquí.' },
+};
+
+const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+
+const ClientsPage = () => {
+  const { lang } = useLanguage();
+  const [deals, setDeals] = useCachedState<WonDealClient[] | null>('clients:deals', null);
+  const [failed, setFailed] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const load = () => getWonDealsForClients().then((rows) => (rows === null ? setFailed(true) : (setFailed(false), setDeals(rows))));
+  useEffect(() => { load(); }, []);
+
+  if (failed && !deals) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
+  if (!deals) return <PageLoading />;
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+      </div>
+      {deals.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-10 text-center">{t.empty[lang]}</p>
+      ) : (
+        <div className="space-y-3">
+          {deals.map((d) => (
+            <DealRow key={d.id} deal={d} lang={lang} open={openId === d.id} onOpen={() => setOpenId(d.id)} onClose={() => setOpenId(null)} onDone={() => { setOpenId(null); load(); }} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const DealRow = ({ deal, lang, open, onOpen, onClose, onDone }: { deal: WonDealClient; lang: Lang; open: boolean; onOpen: () => void; onClose: () => void; onDone: () => void }) => {
+  const linked = !!deal.client_profile_id;
+  // Ya con cliente: se reenvía a SU correo (el servidor sólo acepta al mismo cliente). Sin cliente: se sugiere el del contacto.
+  const [email, setEmail] = useState(deal.client_email ?? deal.contact_email ?? '');
+  const [name, setName] = useState(deal.client_name ?? deal.contact_name ?? '');
+  const [busy, setBusy] = useState(false);
+
+  const send = async () => {
+    if (!EMAIL.test(email.trim())) return void toast.error(t.mailRequired[lang]);
+    setBusy(true);
+    try {
+      await AdminService.inviteClient({ email: email.trim(), fullName: name.trim(), dealId: deal.id });
+      toast.success(t.sent[lang]);
+      onDone();
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : t.failed[lang]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-semibold text-foreground truncate">{deal.title}</p>
+          <p className="text-xs text-muted-foreground truncate">{t.contact[lang]}: {deal.company || deal.contact_name || '—'}</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className={`text-xs ${linked ? 'text-foreground' : 'text-amber-500'}`}>
+            {linked ? `${t.client[lang]}: ${deal.client_email ?? '✓'}` : t.none[lang]}
+          </span>
+          {!open && <Button size="sm" variant={linked ? 'outline' : 'default'} onClick={onOpen}>{linked ? t.resend[lang] : t.invite[lang]}</Button>}
+        </div>
+      </div>
+      {open && (
+        <div className="space-y-3 max-w-md">
+          <p className="text-xs text-muted-foreground">{t.hint[lang]}</p>
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t.email[lang]} aria-label={`${t.email[lang]} ${deal.title}`} disabled={busy || linked} />
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.name[lang]} aria-label={`${t.name[lang]} ${deal.title}`} disabled={busy} />
+          <div className="flex gap-2">
+            <Button onClick={send} disabled={busy || !email.trim()}>{linked ? t.resend[lang] : t.send[lang]}</Button>
+            <Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel[lang]}</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ClientsPage;

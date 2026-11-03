@@ -29,6 +29,7 @@ import OfficePage from './pages/office/OfficePage';
 import AnalystPage from './pages/analyst/AnalystPage';
 import { WorkPing } from './components/WorkPing';
 import RolesPage from './pages/team/RolesPage';
+import ClientsPage from './pages/clients/ClientsPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PhoneGate } from './components/studio/PhoneGate';
 
@@ -57,6 +58,7 @@ function App() {
           <Route path="analyst" element={<AnalystPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="roles" element={<RolesPage />} />
+          <Route path="clients" element={<ClientsPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="finance" element={<FinancePage />} />
           <Route path="approvals" element={<Navigate to="/roles" replace />} />

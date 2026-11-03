@@ -21,6 +21,7 @@ import {
   Zap,
   Building2,
   Sparkles,
+  UserCheck,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -44,6 +45,7 @@ export type Page =
   | "analyst"
   | "team"
   | "roles"
+  | "clients"
   | "proyectos"
   | "pagos"
   | "deals"
@@ -131,6 +133,11 @@ const navItems: NavItem[] = [
     icon: UsersRound,
   },
   {
+    id: "clients",
+    label: { es: "Clientes", en: "Clients" },
+    icon: UserCheck,
+  },
+  {
     id: "roles",
     label: { es: "Roles", en: "Roles" },
     icon: ShieldCheck,
@@ -197,6 +204,7 @@ const routeMapping: Record<Page, string> = {
   analyst: "/analyst",
   team: "/team",
   roles: "/roles",
+  clients: "/clients",
   proyectos: "/projects",
   pagos: "/finance",
   deals: "/deals",
@@ -288,7 +296,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
         <nav className="flex-1 overflow-y-auto py-4 px-2.5 space-y-1">
           {navItems.map((item) => {
             if (item.id === "proposals" && !isCliente) return null;
-            if ((item.id === "team" || item.id === "roles") && !isAdmin) return null;
+            if ((item.id === "team" || item.id === "roles" || item.id === "clients") && !isAdmin) return null;
             if (item.id === "my-projects" && profile?.role !== "dev") return null;
             if (item.id === "portal" && !isCliente) return null;
             if (item.id === "credits" && !isAdmin) return null;

@@ -72,7 +72,8 @@ export const AdminService = {
     }
   },
 
-  async inviteClient(input: { email: string; fullName: string; projectId: string }): Promise<void> {
+  /** `dealId` = un deal ganado (pestaña «Clientes»); `projectId` = proyecto de la tabla vieja. */
+  async inviteClient(input: { email: string; fullName: string; dealId?: string; projectId?: string }): Promise<void> {
     const response = await fetch('/api/admin/clients/invite', { method: 'POST', headers: await authHeaders(), body: JSON.stringify(input) });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));

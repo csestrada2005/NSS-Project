@@ -33,6 +33,17 @@ export function planClientInvite({ email, projectId }, profile, project) {
   return { ok: true, email: e, linkType: profile ? 'magiclink' : 'invite' };
 }
 
+/**
+ * Invitación a un DEAL GANADO (pestaña «Clientes»): mismas reglas que a un proyecto, y el deal tiene que estar en closed_won.
+ * @param {{ email: string, dealId: string }} input
+ * @param {{ id: string, stage: string, client_profile_id: string|null }|null} deal
+ */
+export function planDealInvite({ email, dealId }, profile, deal) {
+  if (deal && deal.stage !== 'closed_won') return { ok: false, status: 409, error: 'Only a won deal can get a client' };
+  const plan = planClientInvite({ email, projectId: dealId }, profile, deal);
+  return plan.ok || plan.error !== 'projectId is required' ? plan : { ...plan, error: 'dealId is required' };
+}
+
 /** Correo de invitación con el estilo Nebu (banda oscura, acento rojo). */
 export function inviteEmail({ name, projectName, link }) {
   const who = name ? `Hola ${esc(name)},` : 'Hola,';

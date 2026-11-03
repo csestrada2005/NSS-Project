@@ -17,7 +17,8 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 6.3 Como dev: «Mis proyectos» muestra solo los suyos.
 
 ## 6b. «Crear en Forge» — el flujo nuevo, de punta a punta (30 min)
-**Preparación:** con la cuenta de vendedor, crea un deal de prueba con contacto (con compañía), alcance, plazos y fecha límite, y con valor y mensualidad (para comprobar que NO se filtran). Gánalo. Como admin, añade al dev al grupo del proyecto. Como cliente, sube a su panel un PNG y un enlace.
+**Preparación:** con la cuenta de vendedor, crea un deal de prueba con contacto (con compañía), alcance, plazos y fecha límite, y con valor y mensualidad (para comprobar que NO se filtran). Gánalo. Como admin, añade al dev al grupo del proyecto. Como admin entra a **«Clientes»** (menú nuevo): el deal ganado aparece «Sin cliente» con el correo del contacto sugerido → «Invitar cliente» → «Enviar invitación»; la fila pasa a «Panel del cliente: [correo]» y el cliente recibe su correo y entra. (Si el correo no llega, «Reenviar acceso».) Como cliente, sube a su panel un PNG y un enlace.
+- [ ] 6b.0 **«Clientes»** (solo admin; dev, vendedor y cliente no lo ven ni abren `/clients`): lista los deals ganados; invitar liga al cliente a ESE deal; ya no sale «No hay proyectos sin cliente»; en «Equipo» ya no está el botón «Invitar cliente». Un deal que NO está ganado no aparece.
 
 - [ ] 6b.1 Dev → «Mis proyectos»: la tarjeta dice **«Por iniciar»** y muestra compañía, alcance, plazos y fecha límite. **NO** aparece el valor del deal ni la mensualidad. Hay un botón **«Crear en Forge»**.
 - [ ] 6b.2 Admin → Finanzas → Proyectos: ese proyecto dice **«Por iniciar: aún no hay proyecto en Wyrd, los créditos salen en 0»**.

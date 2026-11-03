@@ -25,7 +25,7 @@ import { planUserDelete, isForeignKeyError } from './server/userDelete.js';
 import { planReassign } from './server/reassign.js';
 import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
 import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
-import { planClientInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
+import { planClientInvite, planDealInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
 import { describeLogFetch, fetchVercelTypeErrors } from './server/vercelBuildLog.js';
@@ -585,19 +585,22 @@ app.post('/api/admin/clients/invite', async (req, res) => {
   const resendKey = process.env.CRM_RESEND_API_KEY;
   if (!resendKey) return res.status(503).json({ error: 'Invite email is not configured' });
   const email = normalizeEmail(req.body?.email);
-  const projectId = req.body?.projectId;
+  // Dos destinos: un DEAL GANADO (pestaña «Clientes», el flujo nuevo) o un proyecto de la tabla vieja `projects`.
+  const dealId = req.body?.dealId;
+  const projectId = dealId ? dealId : req.body?.projectId;
+  const target = dealId ? 'deals' : 'projects';
   const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 120) : '';
-  if (!/^[0-9a-f-]{36}$/i.test(String(projectId ?? ''))) return res.status(400).json({ error: 'projectId is required' });
+  if (!/^[0-9a-f-]{36}$/i.test(String(projectId ?? ''))) return res.status(400).json({ error: dealId ? 'dealId is required' : 'projectId is required' });
 
   const [{ data: profile, error: profErr }, { data: project, error: projErr }] = await Promise.all([
     supabaseAdmin.from('profiles').select('id, role').eq('email', email).maybeSingle(),
-    supabaseAdmin.from('projects').select('id, title, client_profile_id').eq('id', projectId ?? '').maybeSingle(),
+    supabaseAdmin.from(target).select(dealId ? 'id, title, stage, client_profile_id' : 'id, title, client_profile_id').eq('id', projectId ?? '').maybeSingle(),
   ]);
   if (profErr || projErr) {
     console.error('[admin] client-invite read error:', profErr || projErr);
     return res.status(500).json({ error: 'Could not load invite data' });
   }
-  const plan = planClientInvite({ email, projectId }, profile, project);
+  const plan = dealId ? planDealInvite({ email, dealId }, profile, project) : planClientInvite({ email, projectId }, profile, project);
   if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
 
   const { data: link, error: linkErr } = await supabaseAdmin.auth.admin.generateLink({
@@ -618,7 +621,7 @@ app.post('/api/admin/clients/invite', async (req, res) => {
     console.error('[admin] client-invite role error:', roleErr);
     return res.status(500).json({ error: 'Could not set the client role' });
   }
-  const { error: linkProjErr } = await supabaseAdmin.from('projects').update({ client_profile_id: userId }).eq('id', projectId);
+  const { error: linkProjErr } = await supabaseAdmin.from(target).update({ client_profile_id: userId }).eq('id', projectId);
   if (linkProjErr) {
     console.error('[admin] client-invite project error:', linkProjErr);
     return res.status(500).json({ error: 'Could not link the project' });

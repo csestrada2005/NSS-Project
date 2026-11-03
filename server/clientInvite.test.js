@@ -32,3 +32,16 @@ test('el correo escapa nombre y proyecto', () => {
   assert.match(html, /&quot;2&quot;/);
   assert.match(subject, /A & B/);
 });
+
+test('deal ganado: invita (nuevo → invite, cliente existente → magiclink); sólo closed_won; un deal con otro cliente se rechaza', async () => {
+  const { planDealInvite } = await import('./clientInvite.js');
+  const won = { id: 'd1', stage: 'closed_won', client_profile_id: null };
+  assert.deepEqual(planDealInvite({ email: 'Ana@Gmail.com', dealId: 'd1' }, null, won), { ok: true, email: 'ana@gmail.com', linkType: 'invite' });
+  assert.equal(planDealInvite({ email: 'ana@gmail.com', dealId: 'd1' }, { id: 'u1', role: 'cliente' }, won).linkType, 'magiclink');
+  assert.equal(planDealInvite({ email: 'a@b.co', dealId: 'd1' }, null, { ...won, stage: 'negotiation' }).status, 409);
+  assert.equal(planDealInvite({ email: 'a@b.co', dealId: 'd1' }, null, { ...won, client_profile_id: 'other' }).status, 409);
+  assert.equal(planDealInvite({ email: 'a@b.co', dealId: 'd1' }, { id: 'other', role: 'cliente' }, { ...won, client_profile_id: 'other' }).ok, true);
+  assert.equal(planDealInvite({ email: 'a@b.co', dealId: 'd1' }, null, null).status, 404);
+  assert.equal(planDealInvite({ email: 'a@b.co', dealId: '' }, null, won).error, 'dealId is required');
+  assert.equal(planDealInvite({ email: 'a@nebustudio.com', dealId: 'd1' }, { id: 'u1', role: 'dev' }, won).status, 409);
+});

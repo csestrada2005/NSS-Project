@@ -23,6 +23,7 @@ const PAGE_NAMES: Record<string, Record<"en" | "es", string>> = {
   "/content":       { en: "Content",       es: "Contenido" },
   "/team":          { en: "Team",          es: "Equipo" },
   "/roles":         { en: "Roles",         es: "Roles" },
+  "/clients":       { en: "Clients",       es: "Clientes" },
   "/leads":         { en: "Leads",         es: "Leads" },
   "/deals":         { en: "Pipeline",      es: "Pipeline" },
   "/tasks":         { en: "Tasks",         es: "Tareas" },
