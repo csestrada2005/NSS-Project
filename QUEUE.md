@@ -823,3 +823,9 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 - 6D CERRADO y fixes post-6D subidos (ultimo commit de codigo 6e3be5f). Nada pendiente a medias en el repo.
 - SIGUIENTE: CRM de Nebu Studio, sesion nueva. Empezar leyendo la seccion 7 de este archivo y el CRM existente; diseño en frio primero. Wyrd y el CRM siguen separados.
 - Pendientes de 6D anotados arriba (no urgentes): errata "riegas", Proxima/Helvetica por lectura IA, "No sé aun" marcado archivo, lineX, via simple sin revisor, indices duplicados forge_files, Inter/Figtree, log positivo del revisor.
+
+## CRM 3-nov: permisos, pagos al equipo, estados de carga, transferencias (HECHO, SIN CHECK; migraciones 38 y 39)
+- Roles recortados (vendedor sin Pagos/Proyectos/Forge, dev sin Deals/Proyectos, cliente solo 5 pantallas); Forge protegido en el servidor de rutas; Finanzas+Pagos en una; sin panel de diseñadora.
+- Pagos al equipo (dev y vendedor; finanzas administra): migracion 38. Cobros del plan solos al ganar + transferencia con comprobante + datos bancarios: migracion 39 (se capturan en pantalla, no estan en el repo).
+- Estados de carga (Button loading, FilePicker, Skeleton) en todo el CRM; Resumen del cliente rehecho; bug de ceros en «Mis finanzas» = tarjetas sumaban por proyecto viejo.
+- PENDIENTE: check conjunto (CHECK_MANUAL seccion 14). Regla tres/dos/contado de los cobros es decision mia (ver 14.12): confirmar con Samuel.

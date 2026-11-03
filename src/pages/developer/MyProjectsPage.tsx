@@ -3,6 +3,7 @@ import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -69,14 +70,14 @@ const MyProjectsPage = () => {
 
 const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
   const { user } = useAuth();
-  const [people, setPeople] = useState<GroupPerson[]>([]);
-  const [updates, setUpdates] = useState<ProjectUpdate[]>([]);
+  const [people, setPeople] = useCachedState<GroupPerson[]>(`mp:people:${group.id}`, []);
+  const [updates, setUpdates] = useCachedState<ProjectUpdate[] | null>(`mp:upd:${group.id}`, null);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
 
   const navigate = useNavigate();
-  const [brief, setBrief] = useState<GroupBrief | null>(null);
-  const [requests, setRequests] = useState<ChangeRequest[]>([]);
+  const [brief, setBrief] = useCachedState<GroupBrief | null>(`mp:brief:${group.id}`, null);
+  const [requests, setRequests] = useCachedState<ChangeRequest[] | null>(`mp:req:${group.id}`, null);
   const load = useCallback(() => { getProjectUpdates(group.id).then((u) => u && setUpdates(u)); }, [group.id]);
   useEffect(() => { getGroupBrief(group.id).then(setBrief); getGroupPeople(group.id).then(setPeople); load(); getChangeRequests(group.id).then((r) => r && setRequests(r)); }, [group.id, load]);
 
@@ -119,8 +120,9 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
       />
       <Button size="sm" onClick={publish} disabled={saving || !text.trim()}>{t.publish[lang]}</Button>
       <div className="space-y-2 pt-1">
-        {updates.length === 0 && <p className="text-xs text-muted-foreground">{t.none[lang]}</p>}
-        {updates.map((u) => (
+        {updates === null && <Skeleton lines={2} />}
+        {updates && updates.length === 0 && <p className="text-xs text-muted-foreground">{t.none[lang]}</p>}
+        {updates?.map((u) => (
           <div key={u.id} className="border-t border-border pt-2">
             <p className="text-sm text-foreground whitespace-pre-wrap">{u.body}</p>
             <p className="text-xs text-muted-foreground">{nameOf(u.author_id)} · {when(u.created_at, lang)}</p>
@@ -129,8 +131,9 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
       </div>
       <div className="border-t border-border pt-2 space-y-1">
         <p className="text-xs font-semibold text-foreground">{t.requests[lang]}</p>
-        {requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noRequests[lang]}</p>}
-        {requests.map((r) => <p key={r.id} className="text-sm text-foreground whitespace-pre-wrap">{r.body} <span className="text-xs text-muted-foreground">· {when(r.created_at, lang)}</span></p>)}
+        {requests === null && <Skeleton lines={2} />}
+        {requests && requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noRequests[lang]}</p>}
+        {requests?.map((r) => <p key={r.id} className="text-sm text-foreground whitespace-pre-wrap">{r.body} <span className="text-xs text-muted-foreground">· {when(r.created_at, lang)}</span></p>)}
       </div>
       <div className="border-t border-border pt-2 space-y-1">
         <p className="text-xs font-semibold text-foreground">{t.clientFiles[lang]}</p>

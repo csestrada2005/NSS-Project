@@ -94,7 +94,7 @@ describe('ContentPage', () => {
 
   it('una imagen de tipo no permitido se rechaza', async () => {
     render(<ContentPage />);
-    const input = await screen.findByLabelText('Imágenes');
+    const input = await screen.findByLabelText('Elegir imágenes');
     fireEvent.change(input, { target: { files: [new File(['x'], 'a.exe', { type: 'application/x-msdownload' })] } });
     expect(toast.error).toHaveBeenCalled();
   });

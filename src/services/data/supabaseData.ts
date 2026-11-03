@@ -1375,7 +1375,7 @@ export const getCreditsOverview = async (): Promise<CreditsOverview | null> => {
 };
 
 export const grantProjectCredits = async (projectId: string, developerId: string, deltaUnits: number): Promise<boolean> => {
-  const { error } = await supabase.rpc('crm_grant_project_credits', { p_project: projectId, p_dev: developerId, p_delta: deltaUnits });
+  const { error } = await supabase.rpc('crm_grant_project_credits', { p_project: projectId, p_person: developerId, p_delta: deltaUnits });
   if (error) console.error('Error granting project credits:', error);
   return !error;
 };
@@ -1663,4 +1663,108 @@ export const getProjectGroupLoad = async (): Promise<Record<string, number>> => 
   const load: Record<string, number> = {};
   for (const m of (members ?? []) as { profile_id: string }[]) load[m.profile_id] = (load[m.profile_id] ?? 0) + 1;
   return load;
+};
+
+// ── Pagos al equipo (a devs y vendedores; cada quien ve sólo lo suyo) ──────────────────────────────────────────
+export type TeamPayoutStatus = 'solicitado' | 'por_pagar' | 'pagado';
+export interface TeamPayout { id: string; person_id: string; person_name: string; person_role: string; concept: string; amount: number; status: TeamPayoutStatus; paid_at: string | null; created_at: string }
+
+/** null = sin acceso o falló. */
+export const getTeamPayouts = async (): Promise<TeamPayout[] | null> => {
+  const { data, error } = await supabase.rpc('crm_team_payouts_list');
+  if (error || !Array.isArray(data)) { console.error('Error fetching team payouts:', error); return null; }
+  return data as TeamPayout[];
+};
+
+export const addTeamPayout = async (personId: string, amount: number, concept: string, paid: boolean): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_team_payout_add', { p_person: personId, p_amount: amount, p_concept: concept, p_paid: paid });
+  if (error) console.error('Error adding team payout:', error);
+  return !error;
+};
+
+export const requestTeamPayout = async (amount: number, concept: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_team_payout_request', { p_amount: amount, p_concept: concept });
+  if (error) console.error('Error requesting team payout:', error);
+  return !error;
+};
+
+export const setTeamPayoutStatus = async (id: string, status: 'por_pagar' | 'pagado'): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_team_payout_set_status', { p_id: id, p_status: status });
+  if (error) console.error('Error setting team payout status:', error);
+  return !error;
+};
+
+export const deleteTeamPayout = async (id: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_team_payout_delete', { p_id: id });
+  if (error) console.error('Error deleting team payout:', error);
+  return !error;
+};
+
+// ── Cobros del plan y transferencias ───────────────────────────────────────────────────────────────────────────────
+export interface BankInfo { bank: string; holder: string; account: string; card: string; clabe: string; concept_hint: string }
+export type ProofStatus = 'en_revision' | 'confirmado' | 'rechazado';
+export interface TransferProof { id: string; charge_id: string; status: ProofStatus; file_name: string; created_at: string; path: string | null }
+export const PROOF_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+export const PROOF_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Datos bancarios para recibir transferencias. null = falló o no tienes acceso. */
+export const getBankInfo = async (): Promise<BankInfo | null> => {
+  const { data, error } = await supabase.from('crm_bank_info').select('bank, holder, account, card, clabe, concept_hint').maybeSingle();
+  if (error) { console.error('Error fetching bank info:', error); return null; }
+  return (data as BankInfo | null) ?? null;
+};
+
+export const setBankInfo = async (b: BankInfo): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_bank_info_set', { p_bank: b.bank, p_holder: b.holder, p_account: b.account, p_card: b.card, p_clabe: b.clabe, p_hint: b.concept_hint });
+  if (error) console.error('Error saving bank info:', error);
+  return !error;
+};
+
+/** Crea (una sola vez) los cobros de la forma de pago ganada. Seguro de repetir. Devuelve cuántos creó, o null si falló. */
+export const ensurePlanCharges = async (groupId: string): Promise<number | null> => {
+  const { data, error } = await supabase.rpc('crm_charges_ensure', { gid: groupId });
+  if (error) { console.error('Error ensuring plan charges:', error); return null; }
+  return Number(data ?? 0);
+};
+
+export const getProofs = async (groupId: string): Promise<TransferProof[] | null> => {
+  const { data, error } = await supabase.rpc('crm_proofs_list', { gid: groupId });
+  if (error || !Array.isArray(data)) { console.error('Error fetching proofs:', error); return null; }
+  return data as TransferProof[];
+};
+
+/** El cliente sube su comprobante: archivo al bucket privado y luego se anota en el cobro. */
+export const uploadTransferProof = async (chargeId: string, groupId: string, file: File): Promise<boolean> => {
+  const safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-120);
+  const path = `${groupId}/${Date.now()}-${safe}`;
+  const up = await supabase.storage.from('payment-proofs').upload(path, file, { contentType: file.type });
+  if (up.error) { console.error('Error uploading proof:', up.error); return false; }
+  const { error } = await supabase.rpc('crm_proof_add', { p_charge: chargeId, p_path: path, p_name: file.name.slice(0, 200) });
+  if (error) { console.error('Error saving proof:', error); await supabase.storage.from('payment-proofs').remove([path]); }
+  return !error;
+};
+
+export const getProofUrl = async (path: string): Promise<string | null> => {
+  const { data, error } = await supabase.storage.from('payment-proofs').createSignedUrl(path, 300);
+  if (error) console.error('Error signing proof url:', error);
+  return data?.signedUrl ?? null;
+};
+
+export const confirmTransfer = async (chargeId: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_transfer_confirm', { p_charge: chargeId });
+  if (error) console.error('Error confirming transfer:', error);
+  return !error;
+};
+
+export const rejectProof = async (proofId: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_proof_reject', { p_proof: proofId });
+  if (error) console.error('Error rejecting proof:', error);
+  return !error;
+};
+
+/** Anota un pago recibido que no tenía cobro (ya pagado). */
+export const recordPaidCharge = async (groupId: string, amount: number, concept: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_charge_record_paid', { gid: groupId, p_amount: amount, p_concept: concept });
+  if (error) console.error('Error recording paid charge:', error);
+  return !error;
 };

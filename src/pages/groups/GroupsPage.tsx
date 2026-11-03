@@ -105,8 +105,10 @@ const GroupsPage = () => {
 };
 
 const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGroup; userId: string; isAdmin: boolean; lang: Lang; onBack: () => void; onRead: () => void }) => {
-  const [messages, setMessages] = useState<GroupMessage[]>([]);
-  const [people, setPeople] = useState<GroupPerson[]>([]);
+  // Guardados por grupo: al volver a un grupo se ven al instante sus mensajes y miembros (antes salía vacío / «0 miembros» hasta que llegaba la respuesta).
+  const [messages, setMessages] = useCachedState<GroupMessage[]>(`groups:msgs:${group.id}`, []);
+  const [peopleRaw, setPeople] = useCachedState<GroupPerson[] | null>(`groups:people:${group.id}`, null);
+  const people = useMemo(() => peopleRaw ?? [], [peopleRaw]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [showTranscripts, setShowTranscripts] = useState(false);
@@ -175,7 +177,7 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {group.kind === 'project' && <Button size="sm" variant="outline" aria-pressed={showTranscripts} onClick={() => setShowTranscripts((v) => !v)}>{t.transcripts[lang]}</Button>}
-          <Button size="sm" variant="outline" aria-pressed={showMembers} onClick={() => setShowMembers((v) => !v)}>{t.members[lang]} ({people.length})</Button>
+          <Button size="sm" variant="outline" aria-pressed={showMembers} onClick={() => setShowMembers((v) => !v)}>{t.members[lang]} ({peopleRaw ? people.length : '…'})</Button>
         </div>
       </div>
 

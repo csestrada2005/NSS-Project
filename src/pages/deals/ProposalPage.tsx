@@ -45,7 +45,7 @@ const t = {
   piecesHint: { en: 'The client only sees what you leave included. Report, monthly meeting and hosting always go.', es: 'El cliente solo ve lo que dejes incluido. Reporte, junta mensual y hosting siempre van.' },
   texts: { en: '5. Texts of the proposal', es: '5. Textos de la propuesta' },
   aiBtn: { en: 'Write with AI', es: 'Redactar con IA' },
-  aiBusy: { en: 'Writing…', es: 'Redactando…' },
+  aiBusy: { en: 'Writing', es: 'Redactando' },
   aiHint: { en: 'The AI reads only the transcript above and writes a draft of these four texts. Always read it and fix it before sending.', es: 'La IA lee solo el transcript de arriba y escribe un borrador de estos cuatro textos. Léelo y corrígelo siempre antes de enviar.' },
   aiNeedTranscript: { en: 'Paste the call transcript or your notes first.', es: 'Primero pega el transcript de la llamada o tus notas.' },
   aiOverwrite: { en: 'These texts already have content. The AI draft will replace what is written in the four boxes. Continue?', es: 'Estos textos ya tienen contenido. El borrador de la IA reemplazará lo que está escrito en las cuatro cajas. ¿Continuar?' },
@@ -240,7 +240,7 @@ const ProposalPage = () => {
         <p className="text-xs text-muted-foreground">{t.piecesHint[lang]}</p>
         <div className="grid gap-2 sm:grid-cols-2">
           {COMPONENTS.map((c) => (
-            <label key={c.key} className="flex items-center gap-2 text-sm text-foreground">
+            <label key={c.key} className="np-check text-sm" data-on={f.components[c.key] !== false} data-disabled={closed || busy !== null}>
               <input type="checkbox" checked={f.components[c.key] !== false} disabled={closed || busy !== null} onChange={(e) => setF((p) => (p ? { ...p, components: { ...p.components, [c.key]: e.target.checked } } : p))} />
               {c.es}
             </label>
@@ -251,7 +251,7 @@ const ProposalPage = () => {
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-foreground">{t.texts[lang]}</h2>
-          {!closed && <Button size="sm" variant="outline" onClick={onDraft} disabled={busy !== null}>{busy === 'ai' ? t.aiBusy[lang] : t.aiBtn[lang]}</Button>}
+          {!closed && <Button size="sm" variant="outline" onClick={onDraft} loading={busy === 'ai'} disabled={busy !== null}>{busy === 'ai' ? t.aiBusy[lang] : t.aiBtn[lang]}</Button>}
         </div>
         {!closed && <p className="text-xs text-muted-foreground">{t.aiHint[lang]}</p>}
         {area('diagnosis_said', t.said[lang])}

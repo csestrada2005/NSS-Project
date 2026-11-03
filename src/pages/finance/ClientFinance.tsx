@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/table';
 import EmptyState from '@/components/EmptyState';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getClientFinanceKPIs, getCharges } from '@/services/data/supabaseData';
+import { getCharges, getMyGroups, getProofs, ensurePlanCharges, type ChargeRow, type TransferProof } from '@/services/data/supabaseData';
 import { PayChargeButton } from '@/components/crm/PayChargeButton';
 import { SupabaseService } from '@/services/SupabaseService';
 import { toast } from 'sonner';
@@ -52,16 +52,20 @@ const statusBadgeClass: Record<Payment['status'], string> = {
   overdue: 'bg-red-500/10 text-red-500 border-red-500/20 hover:bg-red-500/20',
 };
 
+// Todo lo que se cobra desde el CRM es en pesos (MXN).
 const formatCurrency = (amount: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
+  new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(amount);
+
+const STATUS_ES: Record<string, string> = { paid: 'Pagado', pending: 'Pendiente', overdue: 'Vencido', review: 'En revisión' };
+const STATUS_EN: Record<string, string> = { paid: 'Paid', pending: 'Pending', overdue: 'Overdue', review: 'In review' };
 
 const ClientFinance = () => {
   const { lang } = useLanguage();
   const [payments, setPayments] = useCachedState<PaymentWithProject[]>('clientfinance:payments', []);
-  const [kpis, setKpis] = useCachedState('clientfinance:kpis', { totalBilled: 0, paid: 0, pending: 0 });
   const [isLoading, setIsLoading] = useState(() => !hasCached('clientfinance:payments'));
   // Cobros del CRM que se pagan con tarjeta (Stripe): para ésos va «Pagar» en vez de «Marcar como pagado».
-  const [payable, setPayable] = useState<Set<string>>(new Set());
+  const [crmCharges, setCrmCharges] = useCachedState<ChargeRow[]>('clientfinance:charges', []);
+  const [proofs, setProofs] = useCachedState<TransferProof[]>('clientfinance:proofs', []);
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Stripe regresa aquí con ?paid=1 (o ?canceled=1): se avisa y, si pagó, se vuelve a leer en unos segundos (el aviso del servidor tarda un poco).
@@ -81,6 +85,10 @@ const ClientFinance = () => {
     const load = async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { setIsLoading(false); return; }
+
+      // Los cobros del plan salen solos de la forma de pago ganada; se crean (una sola vez) al abrir esta pantalla.
+      const mine = ((await getMyGroups()) ?? []).filter((g) => g.kind === 'project');
+      await Promise.all(mine.map((g) => ensurePlanCharges(g.id)));
 
       const { data: projectData } = await supabase
         .from('projects')
@@ -103,14 +111,10 @@ const ClientFinance = () => {
 
       const fetchedPayments = (paymentData ?? []) as PaymentWithProject[];
       setPayments(fetchedPayments);
-      const charges = await getCharges();
-      setPayable(new Set((charges ?? []).filter((c) => c.status === 'pending').map((c) => c.payment_id)));
-
-      const projectIds = fetchedPayments
-        .map((p) => p.project_id)
-        .filter((id): id is string => !!id);
-      const kpiData = await getClientFinanceKPIs(projectIds);
-      setKpis(kpiData);
+      const charges = (await getCharges()) ?? [];
+      setCrmCharges(charges);
+      const lists = await Promise.all(mine.map((g) => getProofs(g.id)));
+      setProofs(lists.flatMap((l) => l ?? []));
       setIsLoading(false);
     };
     load();
@@ -177,6 +181,16 @@ const ClientFinance = () => {
 
     toast.success(tr(lang, 'Marked as paid'));
   };
+
+  // Las tarjetas suman EXACTAMENTE la lista de abajo (antes sumaban por «proyecto viejo» y los cobros del CRM salían en 0).
+  const kpis = {
+    totalBilled: payments.reduce((a, p) => a + Number(p.amount), 0),
+    paid: payments.filter((p) => p.status === 'paid').reduce((a, p) => a + Number(p.amount), 0),
+    pending: payments.filter((p) => p.status !== 'paid').reduce((a, p) => a + Number(p.amount), 0),
+  };
+  const chargeOf = (paymentId: string) => crmCharges.find((c) => c.payment_id === paymentId);
+  const inReview = (paymentId: string) => { const c = chargeOf(paymentId); return !!c && c.status === 'pending' && proofs.some((p) => p.charge_id === c.id && p.status === 'en_revision'); };
+  const rejected = (paymentId: string) => { const c = chargeOf(paymentId); if (!c) return false; const last = proofs.find((p) => p.charge_id === c.id); return c.status === 'pending' && last?.status === 'rechazado'; };
 
   return (
     <div className="space-y-6">
@@ -268,7 +282,7 @@ const ClientFinance = () => {
                   </TableCell>
                   <TableCell>
                     <Badge variant="default" className={statusBadgeClass[payment.status]}>
-                      {payment.status}
+                      {(lang === 'es' ? STATUS_ES : STATUS_EN)[inReview(payment.id) ? 'review' : payment.status] ?? payment.status}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
@@ -284,8 +298,13 @@ const ClientFinance = () => {
                       : '—'}
                   </TableCell>
                   <TableCell>
-                    {payable.has(payment.id) && payment.status !== 'paid' && <PayChargeButton paymentId={payment.id} lang={lang} />}
-                    {payment.status === 'pending' && !payable.has(payment.id) && (
+                    {chargeOf(payment.id) && payment.status !== 'paid' && !inReview(payment.id) && (
+                      <div className="space-y-1">
+                        <PayChargeButton paymentId={payment.id} lang={lang} charge={{ id: chargeOf(payment.id)!.id, group_id: chargeOf(payment.id)!.group_id, amount: chargeOf(payment.id)!.amount, concept: chargeOf(payment.id)!.concept }} onChanged={() => setRefreshKey((k) => k + 1)} />
+                        {rejected(payment.id) && <p className="text-xs text-red-500">{lang === 'es' ? 'No pudimos confirmar tu comprobante. Sube uno nuevo.' : 'We could not confirm your receipt. Upload a new one.'}</p>}
+                      </div>
+                    )}
+                    {payment.status === 'pending' && !chargeOf(payment.id) && (
                       <button
                         onClick={() => handleMarkAsPaid(payment)}
                         className="px-2 py-1 text-xs font-medium rounded-md bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 border border-emerald-500/20 transition-colors"

@@ -68,7 +68,7 @@ const ReassignControl = ({ kind, id, currentOwnerId, team, lang, onDone }: Props
             <option value="">{t.pick[lang]}</option>
             {team.filter((p) => canReceive(p) && p.id !== currentOwnerId).map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email}</option>)}
           </Select>
-          {pick && <Button size="sm" onClick={apply} disabled={busy}>{t.confirm[lang]}</Button>}
+          {pick && <Button size="sm" onClick={apply} loading={busy}>{t.confirm[lang]}</Button>}
           <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setPick(''); }} disabled={busy}>{t.cancel[lang]}</Button>
         </>
       )}

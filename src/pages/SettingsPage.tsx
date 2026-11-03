@@ -1,3 +1,4 @@
+import { FilePicker } from '@/components/ui/FilePicker';
 import { tr } from '@/utils/tr';
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
@@ -104,7 +105,7 @@ function AvatarUpload({ userId, avatarUrl, displayName, onUpload }: AvatarUpload
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploading}
-          className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity disabled:cursor-not-allowed"
+          className={`absolute inset-0 rounded-full bg-black/50 flex items-center justify-center transition-opacity disabled:cursor-not-allowed ${uploading ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
         >
           {uploading ? (
             <LoadingSquares size={20} />
@@ -126,7 +127,15 @@ function AvatarUpload({ userId, avatarUrl, displayName, onUpload }: AvatarUpload
       </div>
       <div className="text-sm text-muted-foreground">
         <p className="font-medium text-foreground">{displayName || '—'}</p>
-        <p className="text-xs mt-0.5">{lang === 'es' ? 'Haz clic en el avatar para subir una foto nueva' : 'Click the avatar to upload a new photo'}</p>
+        <div className="mt-1.5">
+          <FilePicker
+            label={lang === 'es' ? 'Cambiar foto' : 'Change photo'}
+            busyLabel={lang === 'es' ? 'Subiendo' : 'Uploading'}
+            accept="image/*"
+            busy={uploading}
+            onPick={(fs) => uploadAvatar(fs[0])}
+          />
+        </div>
         <p className="text-xs text-muted-foreground/60">{lang === 'es' ? 'Máx 2MB · JPG, PNG, WebP' : 'Max 2MB · JPG, PNG, WebP'}</p>
       </div>
     </div>

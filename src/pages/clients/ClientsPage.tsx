@@ -106,7 +106,7 @@ const DealRow = ({ deal, lang, open, onOpen, onClose, onDone }: { deal: WonDealC
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.name[lang]} aria-label={`${t.name[lang]} ${deal.title}`} disabled={busy} />
           <div className="flex gap-2">
             <Button onClick={send} disabled={busy || !email.trim()}>{linked ? t.resend[lang] : t.send[lang]}</Button>
-            <Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel[lang]}</Button>
+            <Button variant="ghost" onClick={onClose} loading={busy}>{t.cancel[lang]}</Button>
           </div>
         </div>
       )}

@@ -1,8 +1,10 @@
 import { useCachedState } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { FilePicker } from '@/components/ui/FilePicker';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -34,7 +36,9 @@ const t = {
   noChanges: { en: 'No requests yet.', es: 'Aún no has pedido cambios.' },
   files: { en: 'Files', es: 'Archivos' },
   noFiles: { en: 'No files yet.', es: 'Aún no hay archivos.' },
-  upload: { en: 'Upload file', es: 'Subir archivo' },
+  upload: { en: 'Choose file', es: 'Elegir archivo' },
+  uploading: { en: 'Uploading', es: 'Subiendo' },
+  uploaded: { en: 'File uploaded.', es: 'Archivo subido.' },
   uploadHint: { en: 'PDF, images or text, up to 10 MB.', es: 'PDF, imágenes o texto, hasta 10 MB.' },
   linkName: { en: 'Link name', es: 'Nombre del enlace' },
   linkUrl: { en: 'https://…', es: 'https://…' },
@@ -69,15 +73,15 @@ const ClientPortalPage = () => {
 
 const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
   const { user } = useAuth();
-  const [updates, setUpdates] = useState<ProjectUpdate[]>([]);
-  const [preview, setPreview] = useState<{ html: string; published_at: string } | null | undefined>(undefined);
-  const [requests, setRequests] = useState<ChangeRequest[]>([]);
+  const [updates, setUpdates] = useCachedState<ProjectUpdate[] | null>(`portal:upd:${group.id}`, null);
+  const [preview, setPreview] = useCachedState<{ html: string; published_at: string } | null | undefined>(`portal:prev:${group.id}`, undefined);
+  const [requests, setRequests] = useCachedState<ChangeRequest[] | null>(`portal:req:${group.id}`, null);
   const [request, setRequest] = useState('');
   const [sending, setSending] = useState(false);
   const [linkName, setLinkName] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [filesKey, setFilesKey] = useState(0);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
 
   const loadRequests = useCallback(() => { getChangeRequests(group.id).then((r) => r && setRequests(r)); }, [group.id]);
   useEffect(() => {
@@ -99,10 +103,13 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
   };
 
   const pickFile = async (file: File | undefined) => {
-    if (fileInput.current) fileInput.current.value = '';
-    if (!file || !user) return;
+    if (!file || !user || uploading) return;
     if (!CLIENT_FILE_TYPES.includes(file.type) || file.size > CLIENT_FILE_MAX_BYTES) return void toast.error(t.badFile[lang]);
-    if (!(await uploadClientFile(group.id, user.id, file))) return void toast.error(t.error[lang]);
+    setUploading(true);
+    const ok = await uploadClientFile(group.id, user.id, file);
+    setUploading(false);
+    if (!ok) return void toast.error(t.error[lang]);
+    toast.success(t.uploaded[lang]);
     setFilesKey((k) => k + 1);
   };
 
@@ -124,8 +131,9 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t.progress[lang]}</h3>
-        {updates.length === 0 && <p className="text-xs text-muted-foreground">{t.noUpdates[lang]}</p>}
-        {updates.map((u) => (
+        {updates === null && <Skeleton lines={2} />}
+        {updates && updates.length === 0 && <p className="text-xs text-muted-foreground">{t.noUpdates[lang]}</p>}
+        {updates?.map((u) => (
           <div key={u.id} className="border-t border-border pt-2">
             <p className="text-sm text-foreground whitespace-pre-wrap">{u.body}</p>
             <p className="text-xs text-muted-foreground">{when(u.created_at, lang)}</p>
@@ -135,7 +143,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t.version[lang]}</h3>
-        {preview === undefined ? null : preview === null ? (
+        {preview === undefined ? <Skeleton lines={2} /> : preview === null ? (
           <p className="text-xs text-muted-foreground">{t.noVersion[lang]}</p>
         ) : (
           <>
@@ -150,9 +158,10 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t.change[lang]}</h3>
         <textarea aria-label={t.changePh[lang]} value={request} onChange={(e) => setRequest(e.target.value)} maxLength={4000} rows={3} placeholder={t.changePh[lang]} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
-        <Button size="sm" onClick={sendRequest} disabled={sending || !request.trim()}>{t.send[lang]}</Button>
-        {requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noChanges[lang]}</p>}
-        {requests.map((r) => (
+        <Button size="sm" onClick={sendRequest} loading={sending} disabled={!request.trim()}>{t.send[lang]}</Button>
+        {requests === null && <Skeleton lines={2} />}
+        {requests && requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noChanges[lang]}</p>}
+        {requests?.map((r) => (
           <div key={r.id} className="border-t border-border pt-2">
             <p className="text-sm text-foreground whitespace-pre-wrap">{r.body}</p>
             <p className="text-xs text-muted-foreground">{when(r.created_at, lang)}</p>
@@ -164,8 +173,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
         <h3 className="text-sm font-semibold text-foreground">{t.files[lang]}</h3>
         <ClientFilesList groupId={group.id} reloadKey={filesKey} empty={t.noFiles[lang]} />
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <input ref={fileInput} type="file" accept={CLIENT_FILE_TYPES.join(',')} aria-label={t.upload[lang]} className="text-xs" onChange={(e) => pickFile(e.target.files?.[0])} />
-          <span className="text-xs text-muted-foreground">{t.uploadHint[lang]}</span>
+          <FilePicker label={t.upload[lang]} busyLabel={t.uploading[lang]} hint={t.uploadHint[lang]} accept={CLIENT_FILE_TYPES.join(',')} busy={uploading} onPick={(fs) => pickFile(fs[0])} />
         </div>
         <div className="flex flex-wrap gap-2">
           <input value={linkName} onChange={(e) => setLinkName(e.target.value)} placeholder={t.linkName[lang]} aria-label={t.linkName[lang]} className="rounded-md border border-border bg-background px-2 py-1 text-sm" />

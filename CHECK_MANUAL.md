@@ -7,7 +7,7 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 
 ## 0. Antes de empezar (10 min)
 - [ ] 0.1 Render muestra el deploy más reciente como «Live» (commit `186cd15` o posterior) y `/api/health` responde con el mismo commit que `git log -1`.
-- [ ] 0.2 Migraciones corridas en el Supabase principal, en este orden: `20240131_crm_charges` (si no, el paso 9 fallará), `20240132_crm_group_brief`, `20240133_crm_create_forge_project`, `20240134_crm_dev_no_loose_projects`, `20240135_crm_project_group`, `20240136_crm_proposals` y `20240137_crm_plan`. Si falta la 34 o la 35, el paso 6b falla; sin la 36 no carga la Propuesta (5b); sin la 37, el Plan del cliente (7b).
+- [ ] 0.2 Migraciones corridas en el Supabase principal, en este orden: `20240131_crm_charges` (si no, el paso 9 fallará), `20240132_crm_group_brief`, `20240133_crm_create_forge_project`, `20240134_crm_dev_no_loose_projects`, `20240135_crm_project_group`, `20240136_crm_proposals` `20240137_crm_plan`, `20240138_crm_team_payouts` y `20240139_crm_transfers`. Si falta la 34 o la 35, el paso 6b falla; sin la 36 no carga la Propuesta (5b); sin la 37, el Plan del cliente (7b).
 - [ ] 0.3 En Render existen `CRM_STRIPE_SECRET_KEY`, `CRM_STRIPE_WEBHOOK_SECRET` y `APP_URL` = `https://estrada-cuatre-project.onrender.com` (sin diagonal al final). Llaves de **prueba**.
 - [ ] 0.4 Cuentas a la mano: admin, dev, **un segundo dev** (para el paso 6b.12), vendedor, marketing, diseñadora, finanzas y un cliente invitado. Dos navegadores (o uno normal y uno incógnito).
 
@@ -112,6 +112,25 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 13.2 «Guardar» y «Borrar» se distinguen en oscuro (sabemos que se parecen; dime si molesta).
 - [ ] 13.3 Anota todo botón que se vea «viejo» (sin borde grueso/sombra) y en qué pantalla está.
 - [ ] 13.4 Anota todo texto en inglés estando en español.
+
+## 14. Cambios del 3-nov: permisos, pagos al equipo, carga, transferencias (40 min)
+Mundos pre-registrados (lo que DEBE pasar; si algo distinto, paramos):
+- [ ] 14.1 Vendedor: NO ve Pagos, Proyectos ni Forge en el menu; escribir /forge o /finance en la URL lo regresa al inicio (o a Pagos propios). Ve Deals, Leads, Plan de clientes.
+- [ ] 14.2 Dev: NO ve Deals ni Proyectos; ve Mis proyectos y Pagos (solo los suyos). En Pagos puede «Pedir pago» (queda Solicitado). No puede aprobar.
+- [ ] 14.3 Cliente: menu = Resumen, Mi proyecto, Pagos, Notificaciones, Propuesta. /deals, /projects, /forge lo regresan al inicio.
+- [ ] 14.4 Admin: Finanzas tiene pestañas El mes, Proyectos, Pagos y Pagos al equipo; /finance lo manda a Finanzas. En Pagos al equipo registra a un dev y a un vendedor (por pagar / ya pagado); finanzas tambien puede.
+- [ ] 14.5 Vendedor ve en Pagos solo lo suyo; no hay boton de pedir. Cliente y marketing no ven nada de esto.
+- [ ] 14.6 «Redactar con IA» dice «Redactando» con puntos que parpadean. Subir archivo (cliente, dev, Contenido, foto de perfil en Ajustes): boton con estilo, «Subiendo…» y aviso al terminar.
+- [ ] 14.7 «4. Piezas del plan» son fichas (se hunden con ✓). Avisos de abajo a la derecha con borde de tinta. «Esta bien» del refinador de Wyrd con el estilo del sitio.
+- [ ] 14.8 Aprobar / Marcar pagado / Borrar muestran puntos en el boton apretado y apagan los demas.
+- [ ] 14.9 Grupos: al cambiar de grupo ves mensajes y miembros al instante, sin «0 miembros». «Mi proyecto» del cliente: nunca dice «Aun no hay avances» mientras carga (franjas grises).
+- [ ] 14.10 Resumen del cliente: muestra su proyecto, solo las piezas compradas, lo que debe/pagado y el ultimo avance; sin proyectos dice «Aun no tienes proyectos…».
+- [ ] 14.11 Finanzas > Proyectos: captura los datos bancarios (se guardan); un proyecto ya ligado a Forge NO ofrece ligar otro.
+- [ ] 14.12 Deal ganado con cliente asignado (contado, $1,000): al abrir Pagos del cliente salen 2 cobros: Anticipo 50% ($500, hoy) y Liquidacion 50% ($500, +30 dias). Las 3 tarjetas de «Mis finanzas» cuadran con la lista (ya NO en ceros). Abrir dos veces no duplica.
+- [ ] 14.13 Cliente: Pagar -> «En linea / Transferencia». Transferencia muestra tus datos y el monto; adjuntar comprobante -> el cobro dice «En revision» y ya no ofrece Pagar.
+- [ ] 14.14 Admin/finanzas: en Finanzas > Proyectos ve el comprobante, «Confirmar pago» -> el cliente lo ve Pagado. «Rechazar» -> el cliente ve el aviso y puede subir otro.
+- [ ] 14.15 «Anotar un pago recibido» (sin comprobante) -> el cliente lo ve Pagado. Un cobro sin comprobante se marca con «Marcar pagado (transferencia)».
+- [ ] 14.16 Montos del cliente salen en pesos (MXN). Anota cualquier cifra en dolares que veas.
 
 ## Al terminar
 Pásame tu lista (OK/FALLÓ/RARO por número). Yo comparo contra los mundos pre-registrados, y si algo falla paramos y decides tú el arreglo.

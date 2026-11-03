@@ -124,7 +124,7 @@ const Row = ({ row, now, lang, onSaved, member }: { row: TeamRow; now: Date; lan
         {row.isSeller ? (
           <div className="flex items-center gap-2">
             <Input type="number" min={0} value={goal} onChange={(e) => setGoal(e.target.value)} disabled={saving} className="w-28 h-8" aria-label={`${t.goal[lang]} ${row.name}`} />
-            <Button size="sm" variant="outline" onClick={save} disabled={saving}>{t.save[lang]}</Button>
+            <Button size="sm" variant="outline" onClick={save} loading={saving}>{t.save[lang]}</Button>
           </div>
         ) : dash}
       </td>

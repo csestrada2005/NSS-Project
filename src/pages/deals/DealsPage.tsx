@@ -267,7 +267,7 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
           </div>
         )}
 
-        <Button onClick={save} disabled={saving} className="w-full">{t.save[lang]}</Button>
+        <Button onClick={save} loading={saving} className="w-full">{t.save[lang]}</Button>
 
         {history.length > 0 && (
           <div className="space-y-1 pt-2 border-t border-border">
@@ -312,8 +312,8 @@ const WonChooser = ({ proposal, lang, busy, onConfirm, onCancel }: { proposal: P
       <p className="text-sm text-foreground">{t.value[lang]}: <b>{money(schemes[scheme].total)}</b> {t.vat[lang]}</p>
       <p className="text-xs text-muted-foreground">{t.wonNote[lang]}</p>
       <div className="flex gap-2">
-        <Button size="sm" disabled={busy} onClick={() => onConfirm({ scheme, price, total: schemes[scheme].total })}>{t.confirmWon[lang]}</Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>{t.cancel[lang]}</Button>
+        <Button size="sm" loading={busy} onClick={() => onConfirm({ scheme, price, total: schemes[scheme].total })}>{t.confirmWon[lang]}</Button>
+        <Button size="sm" variant="ghost" loading={busy} onClick={onCancel}>{t.cancel[lang]}</Button>
       </div>
     </div>
   );
@@ -397,8 +397,8 @@ const DealPanel = ({ deal, lang, onClose, onSaved, reassign, isAdmin }: { deal: 
             <label className="text-sm font-medium text-foreground">{t.lostReason[lang]}</label>
             <textarea value={lost} onChange={(e) => setLost(e.target.value)} disabled={busy} rows={2} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
             <div className="flex gap-2">
-              <Button size="sm" disabled={busy} onClick={confirmLost}>{t.confirmLost[lang]}</Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('view')}>{t.cancel[lang]}</Button>
+              <Button size="sm" loading={busy} onClick={confirmLost}>{t.confirmLost[lang]}</Button>
+              <Button size="sm" variant="ghost" loading={busy} onClick={() => setMode('view')}>{t.cancel[lang]}</Button>
             </div>
           </div>
         )}

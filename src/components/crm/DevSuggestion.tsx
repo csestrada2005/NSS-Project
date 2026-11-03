@@ -53,7 +53,7 @@ const DevSuggestion = ({ groupId, sellerId, adminId, lang, onAdded }: { groupId:
       {ranking.status === 'ranked' && ranking.list.slice(0, 3).map((d, i) => (
         <div key={d.id} className="flex items-center justify-between gap-3 text-sm">
           <span className="min-w-0 truncate text-foreground">{d.name} <span className="text-xs text-muted-foreground">· {d.score}% {t.affinity[lang]} · {d.openProjects} {t.projects[lang]}</span></span>
-          <Button size="sm" variant={i === 0 ? 'default' : 'outline'} disabled={busy} onClick={() => add(d.id)}>{t.add[lang]}</Button>
+          <Button size="sm" variant={i === 0 ? 'default' : 'outline'} loading={busy} onClick={() => add(d.id)}>{t.add[lang]}</Button>
         </div>
       ))}
     </div>

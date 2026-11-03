@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ startChargeCheckout: vi.fn() }));
+const svc = vi.hoisted(() => ({ startChargeCheckout: vi.fn(), getBankInfo: vi.fn(), uploadTransferProof: vi.fn(), PROOF_TYPES: ['application/pdf', 'image/png'], PROOF_MAX_BYTES: 10 * 1024 * 1024 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
@@ -49,5 +49,47 @@ describe('PayChargeButton', () => {
     svc.startChargeCheckout.mockResolvedValueOnce({ ok: false, error: 'STRIPE_ERROR', message: 'detalle técnico' });
     fireEvent.click(screen.getByText('Pagar'));
     await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(expect.stringContaining('Intenta de nuevo')));
+  });
+});
+
+describe('PayChargeButton con transferencia', () => {
+  const charge = { id: 'ch1', group_id: 'g1', amount: 500, concept: 'Anticipo 50%' };
+  const bank = { bank: 'Banco X', holder: 'Titular Y', account: '123', card: '', clabe: '999888777', concept_hint: 'Sitio Luna' };
+
+  it('pregunta «¿En línea o transferencia?»; la transferencia muestra los datos bancarios y sube el comprobante', async () => {
+    svc.getBankInfo.mockResolvedValue(bank);
+    svc.uploadTransferProof.mockResolvedValue(true);
+    const onChanged = vi.fn();
+    render(<PayChargeButton paymentId="p1" lang="es" charge={charge} onChanged={onChanged} />);
+    fireEvent.click(screen.getByText('Pagar'));
+    expect(screen.getByText('¿Cómo quieres pagar?')).toBeTruthy();
+    expect(svc.startChargeCheckout).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Transferencia'));
+    expect(await screen.findByText('Titular Y')).toBeTruthy();
+    expect(screen.getByText('999888777')).toBeTruthy();
+    const file = new File(['x'], 'comprobante.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Adjuntar comprobante'), { target: { files: [file] } });
+    await waitFor(() => expect(svc.uploadTransferProof).toHaveBeenCalledWith('ch1', 'g1', file));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(toast.success).toHaveBeenCalled();
+  });
+
+  it('un archivo que no es PDF o imagen se rechaza sin subir', async () => {
+    svc.getBankInfo.mockResolvedValue(bank);
+    render(<PayChargeButton paymentId="p1" lang="es" charge={charge} />);
+    fireEvent.click(screen.getByText('Pagar'));
+    fireEvent.click(screen.getByText('Transferencia'));
+    await screen.findByText('Titular Y');
+    fireEvent.change(screen.getByLabelText('Adjuntar comprobante'), { target: { files: [new File(['x'], 'virus.exe', { type: 'application/x-msdownload' })] } });
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(svc.uploadTransferProof).not.toHaveBeenCalled();
+  });
+
+  it('«En línea» manda a la tarjeta', async () => {
+    svc.startChargeCheckout.mockResolvedValue({ ok: true, url: 'https://checkout.stripe.com/x' });
+    render(<PayChargeButton paymentId="p1" lang="es" charge={charge} />);
+    fireEvent.click(screen.getByText('Pagar'));
+    fireEvent.click(screen.getByText('En línea (tarjeta)'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/x'));
   });
 });

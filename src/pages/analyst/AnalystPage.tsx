@@ -42,6 +42,7 @@ const AnalystPage = () => {
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [doing, setDoing] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [limitAt, setLimitAt] = useState<string | null>(null);
 
@@ -88,7 +89,7 @@ const AnalystPage = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={run} disabled={running || runs.left === 0}>{running ? t.running[lang] : t.run[lang]}</Button>
+        <Button onClick={run} loading={running} disabled={runs.left === 0}>{running ? t.running[lang] : t.run[lang]}</Button>
         <span className="text-xs text-muted-foreground">{runs.left} / {MAX_RUNS_PER_DAY} {t.left[lang]}</span>
       </div>
       {(limitAt || runs.left === 0) && (
@@ -119,7 +120,7 @@ const AnalystPage = () => {
                       <p className="text-xs text-muted-foreground">{f.detail}</p>
                     </div>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => handle(f.key)}>{t.done[lang]}</Button>
+                  <Button size="sm" variant="outline" loading={doing === f.key} disabled={doing !== null} onClick={async () => { setDoing(f.key); await handle(f.key); setDoing(null); }}>{t.done[lang]}</Button>
                 </div>
               ))}
             </div>

@@ -80,7 +80,7 @@ describe('TranscriptsPanel', () => {
     team();
     await screen.findByText('Mía');
     fireEvent.click(screen.getByText('Agregar transcript'));
-    const input = screen.getByLabelText(/Archivo \(PDF/);
+    const input = screen.getByLabelText('Elegir archivo');
     fireEvent.change(input, { target: { files: [new File(['x'], 'foto.png', { type: 'image/png' })] } });
     expect(toast.error).toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Título de la llamada'), { target: { value: 'Con subtítulos' } });

@@ -53,6 +53,18 @@ describe('ClientPortalPage', () => {
     expect(svc.getGroupPeople).not.toHaveBeenCalled();
   });
 
+  it('mientras llegan los avances y los cambios pedidos NO dice «vacío» (antes mentía unos segundos); al llegar, muestra lo real', async () => {
+    let releaseUpdates: (v: unknown) => void = () => undefined;
+    svc.getProjectUpdates.mockReturnValue(new Promise((r) => { releaseUpdates = r; }));
+    svc.getChangeRequests.mockReturnValue(new Promise(() => undefined));
+    render(<ClientPortalPage />);
+    expect(await screen.findByText('Sitio Luna')).toBeTruthy();
+    expect(screen.queryByText(/Aún no hay avances/)).toBeNull();
+    expect(screen.queryByText(/Aún no has pedido cambios/)).toBeNull();
+    releaseUpdates([{ id: 'u1', group_id: 'g1', author_id: 'dev', body: 'Portada lista', created_at: '2026-11-02T10:00:00Z' }]);
+    expect(await screen.findByText('Portada lista')).toBeTruthy();
+  });
+
   it('sin proyectos explica que aparecerá cuando arranque', async () => {
     svc.getMyGroups.mockResolvedValue([]);
     render(<ClientPortalPage />);
@@ -86,7 +98,7 @@ describe('ClientPortalPage', () => {
 
   it('archivos: un tipo o tamaño no permitido se rechaza sin subir; uno válido se sube', async () => {
     render(<ClientPortalPage />);
-    const input = await screen.findByLabelText('Subir archivo');
+    const input = await screen.findByLabelText('Elegir archivo');
     fireEvent.change(input, { target: { files: [new File(['x'], 'virus.exe', { type: 'application/x-msdownload' })] } });
     expect(svc.uploadClientFile).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalled();

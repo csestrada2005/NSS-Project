@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useCachedState } from '@/utils/dataCache';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { toast } from 'sonner';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -44,7 +46,7 @@ const t = {
   clientHours: { en: 'Hours used this month', es: 'Horas usadas este mes' },
 };
 
-const NAME: Record<PlanComponent | 'reporte', Record<Lang, string>> = {
+export const PLAN_NAME: Record<PlanComponent | "reporte", Record<Lang, string>> = {
   web: { en: 'Website', es: 'Página web' },
   sistema: { en: 'NEBU system with AI', es: 'Sistema NEBU con IA' },
   anuncios: { en: 'Ads', es: 'Anuncios' },
@@ -77,11 +79,12 @@ const day = (iso: string, lang: Lang) => new Date(`${iso.slice(0, 10)}T12:00:00`
  * (en su portal). Qué ve y qué puede tocar cada quien lo decide la BASE (plan.access); aquí sólo se dibuja lo que llega.
  */
 export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject }: { groupId: string; lang: Lang; defaultOpen?: boolean; onOpenProject?: (projectId: string) => void }) => {
-  const [plan, setPlan] = useState<PlanView | null | undefined>(undefined);   // undefined = cargando
+  const [plan, setPlan] = useCachedState<PlanView | null | undefined>(`crm:plan:${groupId}`, undefined);   // undefined = cargando
   const [open, setOpen] = useState(defaultOpen);
-  const load = useCallback(() => getPlan(groupId).then(setPlan), [groupId]);
+  const load = useCallback(() => getPlan(groupId).then(setPlan), [groupId, setPlan]);
   useEffect(() => { load(); }, [load]);
 
+  if (plan === undefined) return <Skeleton lines={2} />;
   if (!plan) return null;
   const isAdmin = plan.access === 'admin';
   const isClient = plan.access === 'client';
@@ -113,7 +116,7 @@ export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject }: 
               onAdd={(d, n) => run(addPlanEntry(groupId, 'capacitacion', d, null, n))} onRemove={(id) => run(deletePlanEntry(id))} />
           )}
           <div className="rounded-md border border-border p-2.5">
-            <p className="text-sm font-medium text-foreground">{NAME.reporte[lang]}</p>
+            <p className="text-sm font-medium text-foreground">{PLAN_NAME.reporte[lang]}</p>
             <Log plan={plan} lang={lang} component="reporte" title={t.meetings[lang]} action={t.logMeeting[lang]} canLog={isAdmin} isAdmin={isAdmin}
               onAdd={(d, n) => run(addPlanEntry(groupId, 'reporte', d, null, n))} onRemove={(id) => run(deletePlanEntry(id))} />
           </div>
@@ -148,14 +151,14 @@ const ItemRow = ({ item, plan, lang, isAdmin, isClient, onOpenProject, onSave }:
   return (
     <div className={`rounded-md border border-border p-2.5 space-y-2 ${item.included ? '' : 'opacity-60'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium text-foreground">{NAME[item.component][lang]}</p>
+        <p className="text-sm font-medium text-foreground">{PLAN_NAME[item.component][lang]}</p>
         <div className="flex items-center gap-2">
           {item.included
             ? <span className={`rounded-full px-2 py-0.5 text-xs ${stateClass(item.state)}`}>{auto && item.state === 'listo' ? (lang === 'es' ? 'Entregado' : 'Delivered') : STATE_LABEL[item.state]?.[lang] ?? item.state}</span>
             : <span className="text-xs text-muted-foreground">{t.notIncluded[lang]}</span>}
           {isAdmin && (
             <label className="flex items-center gap-1 text-xs text-muted-foreground">
-              <input type="checkbox" aria-label={`${t.included[lang]} ${NAME[item.component][lang]}`} checked={item.included} onChange={(e) => onSave({ ...base, included: e.target.checked })} />{t.included[lang]}
+              <input type="checkbox" aria-label={`${t.included[lang]} ${PLAN_NAME[item.component][lang]}`} checked={item.included} onChange={(e) => onSave({ ...base, included: e.target.checked })} />{t.included[lang]}
             </label>
           )}
         </div>
@@ -228,7 +231,7 @@ const Log = ({ plan, lang, component, title, action, canLog, isAdmin, onAdd, onR
   const add = async () => { if (await onAdd(d, n)) setN(''); };
   return (
     <div className={`space-y-2 ${component === 'capacitacion' ? 'rounded-md border border-border p-2.5' : ''}`}>
-      {component === 'capacitacion' && <p className="text-sm font-medium text-foreground">{NAME.capacitacion[lang]}</p>}
+      {component === 'capacitacion' && <p className="text-sm font-medium text-foreground">{PLAN_NAME.capacitacion[lang]}</p>}
       <p className="text-xs text-muted-foreground">{title}: {entries.length === 0 ? t.none[lang] : entries.length}</p>
       {entries.length > 0 && (
         <ul className="space-y-1">

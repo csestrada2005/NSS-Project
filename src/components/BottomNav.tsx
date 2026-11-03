@@ -1,6 +1,8 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { LayoutDashboard, FolderOpen, CreditCard, Hammer, TrendingUp } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useAuth } from "@/contexts/AuthContext";
+import { canAccess, canUseForge } from "@/utils/roleAccess";
 
 const navItems = [
   {
@@ -39,10 +41,13 @@ export const BottomNav = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { lang } = useLanguage();
+  const { profile } = useAuth();
+  // Mismas reglas que el menú lateral: cada rol ve sólo lo que puede abrir.
+  const visible = navItems.filter((i) => (i.id === "forge" ? canUseForge(profile?.role) : canAccess(profile?.role, i.path)) && !(i.id === "pagos" && (profile?.role === "admin" || profile?.role === "finanzas")) && !(i.id === "proyectos" && profile?.role !== "admin"));
 
   return (
     <nav className="lg:hidden h-16 border-t border-border bg-background flex items-center justify-around px-2">
-      {navItems.map((item) => {
+      {visible.map((item) => {
         const isActive =
           item.path === "/"
             ? location.pathname === "/"

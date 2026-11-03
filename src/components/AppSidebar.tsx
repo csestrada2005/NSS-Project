@@ -61,7 +61,7 @@ interface AppSidebarProps {
   onClose: () => void;
 }
 
-import { canAccess } from "@/utils/roleAccess";
+import { canAccess, canUseForge } from "@/utils/roleAccess";
 
 interface NavItem {
   id: Page;
@@ -304,6 +304,9 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
         <nav className="flex-1 overflow-y-auto py-4 px-2.5 space-y-1">
           {navItems.map((item) => {
             if (item.id === "proposals" && !isCliente) return null;
+            if (item.id === "proyectos" && !isAdmin) return null; // los demás ven «Mis proyectos» / «Mi proyecto»
+            if (item.id === "pagos" && (isAdmin || profile?.role === "finanzas")) return null; // para ellos Pagos vive dentro de Finanzas
+            if (item.id === "forge" && !canUseForge(profile?.role)) return null;
             if ((item.id === "team" || item.id === "roles" || item.id === "clients") && !isAdmin) return null;
             if (item.id === "my-projects" && profile?.role !== "dev") return null;
             if (item.id === "plans" && !(isAdmin || profile?.role === "vendedor")) return null;

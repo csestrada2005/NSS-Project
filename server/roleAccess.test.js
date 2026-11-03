@@ -1,9 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canAccess } from '../src/utils/roleAccess.js';
+import { canAccess, canUseForge } from '../src/utils/roleAccess.js';
 
-test('admin, dev y cliente no se restringen aquí (la base los limita)', () => {
-  for (const r of ['admin', 'dev', 'cliente', null]) assert.equal(canAccess(r, '/deals'), true, String(r));
+test('Deals: admin y vendedor entran; dev y cliente no, ni por URL directa', () => {
+  for (const r of ['admin', 'vendedor', null]) assert.equal(canAccess(r, '/deals'), true, String(r));
+  for (const r of ['dev', 'cliente']) assert.equal(canAccess(r, '/deals'), false, r);
+});
+
+test('Cliente: sólo Resumen, Mi proyecto, Pagos, Notificaciones y Propuesta', () => {
+  for (const p of ['/', '/portal', '/finance', '/notifications', '/proposals']) assert.equal(canAccess('cliente', p), true, p);
+  for (const p of ['/projects', '/my-projects', '/deals', '/forge', '/finanzas']) assert.equal(canAccess('cliente', p), false, p);
+});
+
+test('Proyectos: sólo admin; Forge: sólo admin y dev', () => {
+  for (const r of ['vendedor', 'dev', 'cliente', 'finanzas']) assert.equal(canAccess(r, '/projects'), false, r);
+  assert.equal(canAccess('admin', '/projects'), true);
+  for (const x of ['admin', 'dev', null]) assert.equal(canUseForge(x), true, String(x));
+  for (const x of ['vendedor', 'cliente', 'marketing', 'finanzas', 'socio']) assert.equal(canUseForge(x), false, x);
 });
 
 test('vendedor: sin Forge ni aprobaciones, ni por URL directa; con deals, leads y proyectos', () => {
@@ -28,7 +41,7 @@ test('roles nuevos: sólo inicio, notificaciones, ajustes y pendientes', () => {
 test('leads: vendedor, marketing y admin entran; dev y cliente no, ni por URL directa', () => {
   for (const r of ['vendedor', 'marketing', 'admin']) assert.equal(canAccess(r, '/leads'), true, r);
   for (const r of ['dev', 'cliente']) assert.equal(canAccess(r, '/leads'), false, r);
-  assert.equal(canAccess('dev', '/deals'), true);
+  assert.equal(canAccess('dev', '/deals'), false);
   assert.equal(canAccess('finanzas', '/leads'), false);
 });
 
@@ -57,7 +70,7 @@ test('Contenido: sólo marketing, diseñadora y admin entran, ni por URL directa
 test('Finanzas: sólo admin y finanzas entran, ni por URL directa', () => {
   for (const r of ['admin', 'finanzas']) assert.equal(canAccess(r, '/finanzas'), true, r);
   for (const r of ['vendedor', 'marketing', 'disenadora', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/finanzas'), false, r);
-  assert.equal(canAccess('vendedor', '/finance'), true);   // el registro de pagos de siempre sigue igual
+  assert.equal(canAccess('vendedor', '/finance'), true);   // sólo sus propios pagos (la pantalla no muestra dinero de la empresa)
 });
 
 test('Créditos: sólo el admin entra, ni por URL directa', () => {

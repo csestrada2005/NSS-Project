@@ -49,8 +49,8 @@ describe('cardsFor (quién ve qué)', () => {
   it('dev: sus proyectos y Forge; nada de dinero ni leads', () => {
     expect(ids('dev')).toEqual(['forge', 'myprojects', 'tasks', 'office', 'notifications']);
   });
-  it('vendedor: Mi mes, leads, pipeline, proyectos y pagos; sin finanzas ni aprobaciones', () => {
-    expect(ids('vendedor')).toEqual(['mimes', 'leads', 'pipeline', 'projects', 'payments', 'tasks', 'office', 'notifications']);
+  it('vendedor: Mi mes, leads y pipeline; sin proyectos, pagos, finanzas ni aprobaciones', () => {
+    expect(ids('vendedor')).toEqual(['mimes', 'leads', 'pipeline', 'tasks', 'office', 'notifications']);
   });
   it('marketing, diseñadora y finanzas: sólo lo suyo', () => {
     expect(ids('marketing')).toEqual(['leads', 'content', 'tasks', 'office', 'notifications']);

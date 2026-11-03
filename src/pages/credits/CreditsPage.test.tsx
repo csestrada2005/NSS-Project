@@ -1,6 +1,6 @@
 import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({ getCreditsOverview: vi.fn(), grantProjectCredits: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -47,9 +47,11 @@ describe('CreditsPage', () => {
     fireEvent.click(screen.getByText('Agregar'));
     expect(svc.grantProjectCredits).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalled();
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); // el botón sigue «ocupado» hasta que termina la acción anterior
     fireEvent.change(box, { target: { value: '2.5' } });
     fireEvent.click(screen.getByText('Quitar'));
     await waitFor(() => expect(svc.grantProjectCredits).toHaveBeenCalledWith('pa', 'd1', -250));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); // el botón sigue «ocupado» hasta que termina la acción anterior
     fireEvent.change(box, { target: { value: '1' } });
     fireEvent.click(screen.getByText('Agregar'));
     await waitFor(() => expect(svc.grantProjectCredits).toHaveBeenLastCalledWith('pa', 'd1', 100));

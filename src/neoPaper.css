@@ -13,7 +13,7 @@
  */
 
 /* ── Colores ── */
-:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu) {
+:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu, .np-toaster) {
   --np-paper: oklch(95.8% .007 55);
   --np-ink: oklch(9% 0 0);
   --np-red: oklch(58% .23 25);
@@ -26,7 +26,7 @@
   --np-soft: oklch(42% 0 0);           /* texto de apoyo */
   --np-on-ink: var(--np-paper);        /* texto sobre una opción elegida (fondo de tinta) */
 }
-:root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu) {
+:root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu, .np-toaster) {
   --np-paper: #0D0D0D;                 /* el «blanco» pasa a negro (el mismo fondo del tema oscuro) */
   --np-ink: oklch(58% .23 25);         /* el «negro» pasa a rojo: bordes y sombras */
   --np-red: oklch(58% .23 25);
@@ -281,3 +281,33 @@
 :is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):disabled {
   opacity: .5; box-shadow: none;
 }
+
+/* ── Estados de carga: tres puntitos que parpadean en cadena (Button loading, «Redactando…», «Subiendo…») ── */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-dots span { animation: np-dot .6s infinite alternate both; }
+:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-dots span:nth-child(2) { animation-delay: .2s; }
+:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-dots span:nth-child(3) { animation-delay: .4s; }
+@keyframes np-dot { from { opacity: .15; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { :is(.nebu-crm, .wyrd-root, .nebu-modal) .np-dots span { animation: none; } }
+
+/* ── Casillas del Plan como «chips» (4. Piezas del plan): papel con borde; elegida = tinta con ✓ ── */
+:is(.nebu-crm, .wyrd-root) .np-check {
+  position: relative; display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .5rem 2rem .5rem .75rem; cursor: pointer;
+  background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 3px 3px 0 var(--np-ink);
+  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+}
+:is(.nebu-crm, .wyrd-root) .np-check input { position: absolute; opacity: 0; pointer-events: none; }
+:is(.nebu-crm, .wyrd-root) .np-check::after { content: ""; position: absolute; right: .75rem; top: 50%; transform: translateY(-50%); color: var(--np-red); font-weight: 700; }
+:is(.nebu-crm, .wyrd-root) .np-check:hover:not([data-disabled="true"]) { background: var(--np-muted); }
+:is(.nebu-crm, .wyrd-root) .np-check[data-on="true"] { background: var(--np-ink); color: var(--np-on-ink); box-shadow: 0 0 0 var(--np-ink); transform: translate(3px, 3px); }
+:is(.nebu-crm, .wyrd-root) .np-check[data-on="true"]::after { content: "✓"; color: var(--np-on-ink); }
+:is(.nebu-crm, .wyrd-root) .np-check:focus-within { outline: 3px solid color-mix(in oklch, var(--np-red) 40%, transparent); outline-offset: 2px; }
+:is(.nebu-crm, .wyrd-root) .np-check[data-disabled="true"] { opacity: .6; cursor: not-allowed; }
+
+/* ── Avisos emergentes (toasts) con el estilo del sitio; el color del tipo va en el borde izquierdo ── */
+.np-toaster [data-sonner-toast][data-styled="true"] {
+  background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: .28rem .28rem 0 var(--np-ink);
+  font-family: inherit; font-weight: 600;
+}
+.np-toaster [data-sonner-toast][data-styled="true"] [data-description] { color: var(--np-soft, var(--np-text)); font-weight: 400; }
+.np-toaster [data-sonner-toast][data-type="success"] { border-left-width: .5rem; }
+.np-toaster [data-sonner-toast][data-type="error"] { border-color: var(--np-red); box-shadow: .28rem .28rem 0 var(--np-red); border-left-width: .5rem; }

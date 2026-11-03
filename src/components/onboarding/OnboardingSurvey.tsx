@@ -83,7 +83,7 @@ const OnboardingSurvey = ({ userId, role, initialName, onDone }: { userId: strin
           </div>
         )}
 
-        <Button onClick={submit} disabled={busy} className="w-full">{t.save[lang]}</Button>
+        <Button onClick={submit} loading={busy} className="w-full">{t.save[lang]}</Button>
       </div>
     </div>
   );

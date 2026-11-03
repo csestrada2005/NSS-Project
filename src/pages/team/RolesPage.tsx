@@ -12,7 +12,7 @@ import { isTeamEmail } from '@/utils/roleAccess';
 type Lang = 'en' | 'es';
 
 // Mismos roles que acepta el servidor (server/roleGrant.js). Cliente no está: entra por invitación.
-const ROLES = ['admin', 'socio', 'dev', 'vendedor', 'marketing', 'disenadora', 'finanzas'] as const;
+const ROLES = ['admin', 'socio', 'dev', 'vendedor', 'marketing', 'finanzas'] as const;
 const label: Record<string, Record<Lang, string>> = {
   admin: { en: 'Admin', es: 'Admin' }, socio: { en: 'Partner', es: 'Socio' }, dev: { en: 'Dev', es: 'Dev' },
   vendedor: { en: 'Sales', es: 'Vendedor' }, marketing: { en: 'Marketing', es: 'Marketing' },
@@ -180,8 +180,8 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
           </Select>
           {pick && (
             <>
-              <Button size="sm" variant={WARN[pick] ? 'destructive' : 'default'} onClick={apply} disabled={busy}>{t.confirm[lang]}</Button>
-              {asking && <Button size="sm" variant="outline" onClick={rejectRequest} disabled={busy}>{t.reject[lang]}</Button>}
+              <Button size="sm" variant={WARN[pick] ? 'destructive' : 'default'} onClick={apply} loading={busy}>{t.confirm[lang]}</Button>
+              {asking && <Button size="sm" variant="outline" onClick={rejectRequest} loading={busy}>{t.reject[lang]}</Button>}
               {(!asking || pick !== u.pending_role) && <Button size="sm" variant="ghost" onClick={() => setPick(asking ? (u.pending_role as string) : '')} disabled={busy}>{t.cancel[lang]}</Button>}
             </>
           )}
@@ -190,7 +190,7 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
       {!isSelf && u.role && (
         revoking ? (
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="destructive" onClick={revoke} disabled={busy}>{t.confirm[lang]}</Button>
+            <Button size="sm" variant="destructive" onClick={revoke} loading={busy}>{t.confirm[lang]}</Button>
             <Button size="sm" variant="ghost" onClick={() => setRevoking(false)} disabled={busy}>{t.cancel[lang]}</Button>
           </div>
         ) : (
@@ -200,7 +200,7 @@ const RoleRow = ({ u, isSelf, lang, onChanged }: { u: TeamProfile; isSelf: boole
       {!isSelf && (
         deleting ? (
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="destructive" onClick={remove} disabled={busy}>{t.confirm[lang]}</Button>
+            <Button size="sm" variant="destructive" onClick={remove} loading={busy}>{t.confirm[lang]}</Button>
             <Button size="sm" variant="ghost" onClick={() => setDeleting(false)} disabled={busy}>{t.cancel[lang]}</Button>
           </div>
         ) : (

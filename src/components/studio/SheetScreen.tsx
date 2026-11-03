@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { WyrdOwl } from '../brand/WyrdOwlLazy';
 import { approveSheet, proposedCount, type ClientSheet, type SheetLine } from '@/utils/sheetRefiner.js';
 import { StudioProgressOverlay } from './StudioLoadOverlay';
@@ -60,7 +61,7 @@ export function SheetScreen({ sheet, fontNotes = [], onDone }: { sheet: ClientSh
         </span>
         <span className="flex items-center gap-2">
           {line.o === 'propuesta' && !line.r && (
-            <button type="button" onClick={onOk} className="text-xs text-primary hover:underline">{t('sheet.ok')}</button>
+            <Button type="button" size="sm" variant="outline" onClick={onOk}>{t('sheet.ok')}</Button>
           )}
           <button type="button" onClick={onRemove} aria-label={t('sheet.remove')} className="text-xs text-muted-foreground hover:text-foreground">✕</button>
         </span>

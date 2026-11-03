@@ -54,7 +54,7 @@ export const RESUMEN_CARDS: ResumenCardDef[] = [
     load: async () => [{ label: { es: 'Proyectos', en: 'Projects' }, value: String((await getProjects(1, 1)).count) }],
   },
   {
-    id: 'payments', title: { es: 'Pagos', en: 'Payments' }, route: '/finance', roles: ['admin', 'vendedor'],
+    id: 'payments', title: { es: 'Pagos', en: 'Payments' }, route: '/finance', roles: ['admin'],
     load: async () => {
       const { data } = await getPayments(1, 100);
       return [{ label: { es: 'Pendientes', en: 'Pending' }, value: String(data.filter((p) => p.status === 'pending').length) }, { label: { es: 'Vencidos', en: 'Overdue' }, value: String(data.filter((p) => p.status === 'overdue').length) }];

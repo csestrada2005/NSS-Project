@@ -5,6 +5,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const svc = vi.hoisted(() => ({
   getFinanceProjects: vi.fn(), getUnlinkedPayments: vi.fn(), getForgeProjectsToLink: vi.fn(), getFinanceSettings: vi.fn(), saveFinanceSettings: vi.fn(),
   linkForgeProject: vi.fn(), assignPayment: vi.fn(), getProjectCosts: vi.fn(), addProjectCost: vi.fn(), deleteProjectCost: vi.fn(), getCharges: vi.fn(), createChargeRequest: vi.fn(),
+  getBankInfo: vi.fn(), setBankInfo: vi.fn(), ensurePlanCharges: vi.fn(), getProofs: vi.fn(), getProofUrl: vi.fn(), confirmTransfer: vi.fn(), rejectProof: vi.fn(), recordPaidCharge: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
@@ -19,6 +20,9 @@ const project = (o: object = {}) => ({ group_id: 'g1', name: 'Sitio Luna', selle
 
 beforeEach(() => {
   vi.clearAllMocks();
+  svc.getBankInfo.mockResolvedValue({ bank: '', holder: '', account: '', card: '', clabe: '', concept_hint: '' });
+  svc.ensurePlanCharges.mockResolvedValue(0);
+  svc.getProofs.mockResolvedValue([]);
   svc.getFinanceProjects.mockResolvedValue([project()]);
   svc.getFinanceSettings.mockResolvedValue({ usd_mxn: 18, alert_pct: 30 });
   svc.getProjectCosts.mockResolvedValue([{ id: 'c1', group_id: 'g1', concept: 'Dominio', amount: 500 }]);
@@ -95,7 +99,7 @@ describe('ProyectosTab', () => {
   it('ajustes: guarda el tipo de cambio y el %; valores inválidos no se mandan', async () => {
     render(<ProyectosTab />);
     await screen.findByText(/Vendedor: Vera/);
-    const save = screen.getAllByText('Guardar')[0] as HTMLButtonElement;
+    const save = screen.getAllByText('Guardar')[1] as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Tipo de cambio (MXN por USD)'), { target: { value: '0' } });
     fireEvent.click(save);
@@ -165,5 +169,48 @@ describe('ProyectosTab', () => {
     await screen.findByLabelText('Concepto Sitio Luna');
     expect(screen.queryByLabelText('Mes Sitio Luna')).toBeNull();
     expect((screen.getByLabelText('Monto a cobrar (MXN) Sitio Luna') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('ProyectosTab: transferencias', () => {
+  const charge = { id: 'c1', payment_id: 'p1', group_id: 'g1', kind: 'unico', period: null, concept: 'Anticipo 50%', amount: 500, status: 'pending', due_date: '2026-11-10', paid_at: null };
+  const proof = { id: 'x1', charge_id: 'c1', status: 'en_revision', file_name: 'comprobante.png', created_at: '2026-11-03T10:00:00Z', path: 'g1/1-comprobante.png' };
+
+  it('con comprobante en revisión: se puede confirmar o rechazar', async () => {
+    svc.getCharges.mockResolvedValue([charge]);
+    svc.getProofs.mockResolvedValue([proof]);
+    svc.confirmTransfer.mockResolvedValue(true);
+    svc.rejectProof.mockResolvedValue(true);
+    render(<ProyectosTab />);
+    expect(await screen.findByText('Comprobante en revisión')).toBeTruthy();
+    fireEvent.click(screen.getByText('Rechazar'));
+    await waitFor(() => expect(svc.rejectProof).toHaveBeenCalledWith('x1'));
+    fireEvent.click(await screen.findByText('Confirmar pago'));
+    await waitFor(() => expect(svc.confirmTransfer).toHaveBeenCalledWith('c1'));
+  });
+
+  it('un cobro sin comprobante se marca pagado por transferencia; y se anota un pago recibido', async () => {
+    svc.getCharges.mockResolvedValue([charge]);
+    svc.confirmTransfer.mockResolvedValue(true);
+    svc.recordPaidCharge.mockResolvedValue(true);
+    render(<ProyectosTab />);
+    fireEvent.click(await screen.findByText('Marcar pagado (transferencia)'));
+    await waitFor(() => expect(svc.confirmTransfer).toHaveBeenCalledWith('c1'));
+    fireEvent.change(screen.getByLabelText(/Anticipo por transferencia/), { target: { value: 'Anticipo' } });
+    fireEvent.change(screen.getByLabelText(/Anotar pago/), { target: { value: '500' } });
+    fireEvent.click(screen.getByText('Anotar pago'));
+    await waitFor(() => expect(svc.recordPaidCharge).toHaveBeenCalledWith('g1', 500, 'Anticipo'));
+  });
+
+  it('los datos bancarios se guardan sólo cuando cambian', async () => {
+    svc.setBankInfo.mockResolvedValue(true);
+    render(<ProyectosTab />);
+    await screen.findByText(/Vendedor: Vera/);
+    const save = screen.getAllByText('Guardar')[0] as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(await screen.findByLabelText('CLABE interbancaria'), { target: { value: '0123' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(svc.setBankInfo).toHaveBeenCalledWith(expect.objectContaining({ clabe: '0123' })));
   });
 });

@@ -9,7 +9,7 @@ import { Toaster } from 'sonner'
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
-        <Toaster position="bottom-right" richColors />
+        <Toaster position="bottom-right" className="np-toaster" />
         <App />
     </AuthProvider>
   </StrictMode>,

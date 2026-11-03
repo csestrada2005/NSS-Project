@@ -7,7 +7,10 @@ import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getFinanceOverview, getCosts, addCost, endCost, deleteCost, type FinanceOverview } from '@/services/data/supabaseData';
 import { monthKey, addMonths, lastMonths, costAppliesTo, monthTotals, profit, coverage, type CostRow } from '@/utils/finance';
+import { useBusyKey } from '@/hooks/useBusyKey';
 import { ProyectosTab } from './ProyectosTab';
+import StaffFinance from '../finance/StaffFinance';
+import TeamPayouts from '../finance/TeamPayouts';
 
 type Lang = 'en' | 'es';
 
@@ -81,6 +84,7 @@ const MesTab = () => {
     reloadCosts();
   };
 
+  const { busy, run } = useBusyKey();
   const stop = async (c: CostRow) => {
     if (!(await endCost(c.id, addMonths(month, -1)))) return void toast.error(t.error[lang]);
     reloadCosts();
@@ -176,8 +180,8 @@ const MesTab = () => {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-foreground">{money(c.amount, lang)}</span>
-              {c.kind === 'fijo' && c.start_month < month && <Button size="sm" variant="outline" onClick={() => stop(c)}>{t.stop[lang]}</Button>}
-              <Button size="sm" variant="outline" onClick={() => remove(c)}>{t.del[lang]}</Button>
+              {c.kind === 'fijo' && c.start_month < month && <Button size="sm" variant="outline" loading={busy === 's' + c.id} disabled={busy !== null} onClick={() => run('s' + c.id, () => stop(c))}>{t.stop[lang]}</Button>}
+              <Button size="sm" variant="outline" loading={busy === 'd' + c.id} disabled={busy !== null} onClick={() => run('d' + c.id, () => remove(c))}>{t.del[lang]}</Button>
             </div>
           </div>
         ))}
@@ -200,10 +204,12 @@ const MesTab = () => {
 
 const FinanzasPage = () => {
   const { lang } = useLanguage();
-  const [tab, setTab] = useState<'mes' | 'proyectos'>('mes');
-  const tabs: { id: 'mes' | 'proyectos'; label: string }[] = [
+  const [tab, setTab] = useState<'mes' | 'proyectos' | 'pagos' | 'devs'>('mes');
+  const tabs: { id: 'mes' | 'proyectos' | 'pagos' | 'devs'; label: string }[] = [
     { id: 'mes', label: lang === 'es' ? 'El mes' : 'The month' },
     { id: 'proyectos', label: lang === 'es' ? 'Proyectos' : 'Projects' },
+    { id: 'pagos', label: lang === 'es' ? 'Pagos' : 'Payments' },
+    { id: 'devs', label: lang === 'es' ? 'Pagos al equipo' : 'Team payments' },
   ];
   return (
     <div className="space-y-6 max-w-4xl">
@@ -212,7 +218,7 @@ const FinanzasPage = () => {
           <button key={x.id} onClick={() => setTab(x.id)} className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${tab === x.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{x.label}</button>
         ))}
       </div>
-      {tab === 'mes' ? <MesTab /> : (
+      {tab === 'mes' ? <MesTab /> : tab === 'pagos' ? <StaffFinance /> : tab === 'devs' ? <TeamPayouts manage /> : (
         <>
           <div>
             <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>

@@ -1,9 +1,10 @@
 import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { FilePicker } from '@/components/ui/FilePicker';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -28,7 +29,7 @@ const t = {
   text: { en: 'Text', es: 'Texto' },
   link: { en: 'Link (https://…)', es: 'Enlace (https://…)' },
   metrics: { en: 'Metrics (free text)', es: 'Métricas (texto libre)' },
-  images: { en: 'Images', es: 'Imágenes' },
+  images: { en: 'Choose images', es: 'Elegir imágenes' },
   imagesHint: { en: 'Up to 10 images, 10 MB each.', es: 'Hasta 10 imágenes, 10 MB cada una.' },
   save: { en: 'Save', es: 'Guardar' },
   edit: { en: 'Edit', es: 'Editar' },
@@ -62,7 +63,6 @@ const ContentPage = () => {
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     const rows = await getContentItems();
@@ -70,9 +70,7 @@ const ContentPage = () => {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const pick = (list: FileList | null) => {
-    const chosen = Array.from(list ?? []);
-    if (fileInput.current) fileInput.current.value = '';
+  const pick = (chosen: File[]) => {
     if (chosen.length > CONTENT_MAX_IMAGES || chosen.some((f) => !CONTENT_IMAGE_TYPES.includes(f.type) || f.size > CLIENT_FILE_MAX_BYTES)) return void toast.error(t.badImage[lang]);
     setFiles(chosen);
   };
@@ -128,11 +126,10 @@ const ContentPage = () => {
         {kind === 'publicado' && <textarea aria-label={t.metrics[lang]} placeholder={t.metrics[lang]} value={metrics} onChange={(e) => setMetrics(e.target.value)} maxLength={2000} rows={2} className={field} />}
         {editingId && <p className="text-xs text-muted-foreground">{t.editing[lang]}</p>}
         {!editingId && <div className="flex flex-wrap items-center gap-2">
-          <input ref={fileInput} type="file" multiple accept={CONTENT_IMAGE_TYPES.join(',')} aria-label={t.images[lang]} className="text-xs" onChange={(e) => pick(e.target.files)} />
-          <span className="text-xs text-muted-foreground">{files.length ? `${files.length} ✓` : t.imagesHint[lang]}</span>
+          <FilePicker label={t.images[lang]} multiple accept={CONTENT_IMAGE_TYPES.join(',')} chosen={files.length ? `${files.length} ✓` : undefined} hint={t.imagesHint[lang]} disabled={saving} onPick={pick} />
         </div>}
         <div className="flex gap-2">
-          <Button size="sm" onClick={save} disabled={saving || !title.trim()}>{t.save[lang]}</Button>
+          <Button size="sm" onClick={save} loading={saving} disabled={!title.trim()}>{t.save[lang]}</Button>
           {editingId && <Button size="sm" variant="outline" onClick={reset}>{t.cancel[lang]}</Button>}
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Code2, Briefcase, Megaphone, Palette, Wallet, LogOut } from 'lucide-react';
+import { Code2, Briefcase, Megaphone, Wallet, LogOut } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { SupabaseService } from '@/services/SupabaseService';
@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 
 // Sólo roles de equipo que se piden aquí. `admin` y `socio` se asignan a mano en la base de datos, y los clientes de
 // Nebu no eligen rol: un admin los invita a su proyecto.
-type RoleOption = 'dev' | 'vendedor' | 'marketing' | 'disenadora' | 'finanzas';
+type RoleOption = 'dev' | 'vendedor' | 'marketing' | 'finanzas';
 
 const ROLES: {
   id: RoleOption;
@@ -20,7 +20,6 @@ const ROLES: {
   { id: 'vendedor', icon: Briefcase, title: 'Vendedor', description: 'Leads, deals y cobros' },
   { id: 'dev', icon: Code2, title: 'Desarrollador', description: 'Construye y administra proyectos' },
   { id: 'marketing', icon: Megaphone, title: 'Marketing', description: 'Contenido, campañas y métricas' },
-  { id: 'disenadora', icon: Palette, title: 'Diseñadora', description: 'Ideas y recursos de diseño' },
   { id: 'finanzas', icon: Wallet, title: 'Finanzas', description: 'Costos, ingresos y pagos' },
 ];
 

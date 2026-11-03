@@ -347,7 +347,7 @@ const AddLead = ({ lang, canKeep, onDone }: { lang: Lang; canKeep: boolean; onDo
           ))}
         </div>
       )}
-      <Button onClick={submit} disabled={saving} className="gap-1.5">
+      <Button onClick={submit} loading={saving} className="gap-1.5">
         <Plus size={14} />
         {t.save[lang]}
       </Button>

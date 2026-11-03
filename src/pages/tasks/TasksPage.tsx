@@ -190,7 +190,7 @@ const NewTask = ({ lang, userId, team, onCreated }: { lang: Lang; userId: string
             </Select>
           </div>
         )}
-        <Button onClick={submit} disabled={saving} className="gap-1.5"><Plus size={14} />{t.add[lang]}</Button>
+        <Button onClick={submit} loading={saving} className="gap-1.5"><Plus size={14} />{t.add[lang]}</Button>
       </div>
     </div>
   );

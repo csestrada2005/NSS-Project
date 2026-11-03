@@ -75,13 +75,13 @@ describe('Login', () => {
 });
 
 describe('RoleSelectionPage', () => {
-  it('ofrece los 5 roles como opciones; «Continuar» está apagado hasta elegir y pide el rol elegido', async () => {
+  it('ofrece los 4 roles como opciones; «Continuar» está apagado hasta elegir y pide el rol elegido', async () => {
     const reload = vi.fn();
     Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, reload } });
     render(<RoleSelectionPage />);
     const options = screen.getAllByRole('radio');
     expect(options.map((o) => o.textContent)).toEqual([
-      expect.stringContaining('Vendedor'), expect.stringContaining('Desarrollador'), expect.stringContaining('Marketing'), expect.stringContaining('Diseñadora'), expect.stringContaining('Finanzas'),
+      expect.stringContaining('Vendedor'), expect.stringContaining('Desarrollador'), expect.stringContaining('Marketing'), expect.stringContaining('Finanzas'),
     ]);
     const go = screen.getByText('Continuar') as HTMLButtonElement;
     expect(go.disabled).toBe(true);
@@ -100,7 +100,7 @@ describe('RoleSelectionPage', () => {
     auth.value.user = { id: 'u2', email: 'persona@gmail.com' };
     render(<RoleSelectionPage />);
     expect(screen.queryByText(/No puedes pedir un rol con este correo/)).toBeNull();
-    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    expect(screen.getAllByRole('radio')).toHaveLength(4);
     expect(screen.getByText('Continuar')).toBeTruthy();
   });
 

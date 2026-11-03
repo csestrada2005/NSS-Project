@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getClientFinanceKPIs: vi.fn(), getCharges: vi.fn(), startChargeCheckout: vi.fn() }));
+const svc = vi.hoisted(() => ({ getCharges: vi.fn(), startChargeCheckout: vi.fn(), getMyGroups: vi.fn(), getProofs: vi.fn(), ensurePlanCharges: vi.fn(), getBankInfo: vi.fn(), uploadTransferProof: vi.fn(), PROOF_TYPES: ['application/pdf'], PROOF_MAX_BYTES: 10485760 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), message: vi.fn() }));
 const rows = vi.hoisted(() => ({ payments: [] as object[] }));
 vi.mock('@/services/data/supabaseData', () => svc);
@@ -29,7 +29,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.history.pushState({}, '', '/finance');
   rows.payments = [pay('p1', 'pending', 'MEN-202611'), pay('p2', 'pending', 'VIEJO-1'), pay('p3', 'paid', 'MEN-202610'), pay('p4', 'overdue', 'MEN-202609')];
-  svc.getClientFinanceKPIs.mockResolvedValue({ totalBilled: 10000, paid: 2500, pending: 7500 });
+  svc.getMyGroups.mockResolvedValue([]);
+  svc.getProofs.mockResolvedValue([]);
+  svc.ensurePlanCharges.mockResolvedValue(0);
   svc.getCharges.mockResolvedValue([
     { id: 'c1', payment_id: 'p1', status: 'pending' }, { id: 'c3', payment_id: 'p3', status: 'paid' }, { id: 'c4', payment_id: 'p4', status: 'pending' },
   ]);
@@ -47,6 +49,22 @@ describe('ClientFinance con Stripe', () => {
     render(<ClientFinance />);
     await screen.findByText('VIEJO-1');
     expect(screen.getAllByText('Marcar como Pagado')).toHaveLength(1);
+  });
+
+  it('las tarjetas suman EXACTAMENTE la lista (los cobros del CRM no tienen proyecto y antes salían en 0)', async () => {
+    render(<ClientFinance />);
+    await screen.findByText('MEN-202611');
+    expect(screen.getAllByText('$10,000.00').length).toBeGreaterThan(0);   // facturado
+    expect(screen.getAllByText('$7,500.00').length).toBeGreaterThan(0);    // pendiente
+  });
+
+  it('con comprobante de transferencia en revisión el cobro dice «En revisión» y ya no ofrece Pagar', async () => {
+    svc.getMyGroups.mockResolvedValue([{ id: 'g1', kind: 'project' }]);
+    svc.getProofs.mockResolvedValue([{ id: 'x1', charge_id: 'c1', status: 'en_revision', file_name: 'a.png', created_at: '2026-11-03T10:00:00Z', path: null }]);
+    render(<ClientFinance />);
+    await screen.findByText('MEN-202611');
+    expect(await screen.findByText('En revisión')).toBeTruthy();
+    expect(screen.getAllByText('Pagar')).toHaveLength(1);                 // sólo p4 (vencido)
   });
 
   it('si no se pueden leer los cobros no truena: todo se ve como antes, sin botón de pagar', async () => {

@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { useCachedState } from '@/utils/dataCache';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { useBusyKey } from '@/hooks/useBusyKey';
+import { FilePicker } from '@/components/ui/FilePicker';
 import {
   getTranscripts, createTranscript, updateTranscript, deleteTranscript, getTranscriptFileUrl, getGroupPeople,
   type Transcript, type GroupPerson,
@@ -16,7 +20,8 @@ const t = {
   name: { en: 'Call title', es: 'Título de la llamada' },
   date: { en: 'Call date', es: 'Fecha de la llamada' },
   text: { en: 'Paste the transcript here (optional if you attach a file)', es: 'Pega aquí el transcript (opcional si adjuntas un archivo)' },
-  file: { en: 'File (PDF, TXT, MD or VTT, up to 10 MB)', es: 'Archivo (PDF, TXT, MD o VTT, hasta 10 MB)' },
+  file: { en: 'Choose file', es: 'Elegir archivo' },
+  noFile: { en: 'PDF, TXT, MD or VTT, up to 10 MB.', es: 'PDF, TXT, MD o VTT, hasta 10 MB.' },
   share: { en: 'Share with the client', es: 'Compartir con el cliente' },
   save: { en: 'Save', es: 'Guardar' },
   cancel: { en: 'Cancel', es: 'Cancelar' },
@@ -43,17 +48,18 @@ const field = 'rounded-md border border-border bg-background px-3 py-1.5 text-sm
  * El cliente no marca «compartir» (lo que sube ya lo ve él y el equipo); y no sabe quién del equipo subió cada uno.
  */
 export const TranscriptsPanel = ({ groupId, userId, isAdmin, isClient, lang }: { groupId: string; userId: string; isAdmin: boolean; isClient: boolean; lang: Lang }) => {
-  const [items, setItems] = useState<Transcript[] | null>(null);
+  const [items, setItems] = useCachedState<Transcript[] | null>(`crm:transcripts:${groupId}`, null);
   const [failed, setFailed] = useState(false);
-  const [people, setPeople] = useState<GroupPerson[]>([]);
+  const [people, setPeople] = useCachedState<GroupPerson[]>(`crm:tpeople:${groupId}`, []);
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<Transcript | 'new' | null>(null);
 
-  const load = useCallback(() => { getTranscripts(groupId).then((r) => (r === null ? setFailed(true) : setItems(r))); }, [groupId]);
-  useEffect(() => { load(); if (!isClient) getGroupPeople(groupId).then(setPeople); }, [groupId, isClient, load]);
+  const load = useCallback(() => { getTranscripts(groupId).then((r) => (r === null ? setFailed(true) : setItems(r))); }, [groupId, setItems]);
+  useEffect(() => { load(); if (!isClient) getGroupPeople(groupId).then(setPeople); }, [groupId, isClient, load, setPeople]);
 
   const who = (id: string) => (id === userId ? t.you[lang] : isClient ? t.team[lang] : people.find((p) => p.profile_id === id)?.full_name || people.find((p) => p.profile_id === id)?.email || '—');
 
+  const { busy, run } = useBusyKey();
   const remove = async (tr: Transcript) => {
     if (!(await deleteTranscript(tr))) return void toast.error(t.error[lang]);
     load();
@@ -77,6 +83,7 @@ export const TranscriptsPanel = ({ groupId, userId, isAdmin, isClient, lang }: {
           onDone={() => { setEditing(null); load(); }} onCancel={() => setEditing(null)} />
       )}
 
+      {items === null && <Skeleton lines={2} />}
       {items && items.length === 0 && editing === null && <p className="text-xs text-muted-foreground">{t.empty[lang]}</p>}
       {(items ?? []).map((tr) => {
         const mine = tr.uploaded_by === userId;
@@ -90,9 +97,9 @@ export const TranscriptsPanel = ({ groupId, userId, isAdmin, isClient, lang }: {
               </div>
               <div className="flex flex-wrap gap-2">
                 {tr.body && <Button size="sm" variant="outline" onClick={() => setOpen(expanded ? null : tr.id)}>{expanded ? t.hide[lang] : t.show[lang]}</Button>}
-                {tr.file_path && <Button size="sm" variant="outline" onClick={() => openFile(tr.file_path!)}>{t.openFile[lang]}{tr.file_name ? `: ${tr.file_name}` : ''}</Button>}
+                {tr.file_path && <Button size="sm" variant="outline" loading={busy === 'o' + tr.id} disabled={busy !== null} onClick={() => run('o' + tr.id, () => openFile(tr.file_path!))}>{t.openFile[lang]}{tr.file_name ? `: ${tr.file_name}` : ''}</Button>}
                 {(mine || isAdmin) && <Button size="sm" variant="outline" onClick={() => setEditing(tr)}>{t.edit[lang]}</Button>}
-                {(mine || isAdmin) && <Button size="sm" variant="outline" onClick={() => remove(tr)}>{t.del[lang]}</Button>}
+                {(mine || isAdmin) && <Button size="sm" variant="outline" loading={busy === 'd' + tr.id} disabled={busy !== null} onClick={() => run('d' + tr.id, () => remove(tr))}>{t.del[lang]}</Button>}
               </div>
             </div>
             {expanded && tr.body && <p className="text-sm text-foreground whitespace-pre-wrap max-h-72 overflow-y-auto border-t border-border pt-2">{tr.body}</p>}
@@ -110,10 +117,8 @@ const TranscriptForm = ({ groupId, userId, isClient, lang, existing, onDone, onC
   const [shared, setShared] = useState(existing?.shared_with_client ?? false);
   const [file, setFile] = useState<{ file: File; mime: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const pick = (f: File | undefined) => {
-    if (fileInput.current) fileInput.current.value = '';
     if (!f) return;
     const mime = transcriptMime(f);
     if (!mime) return void toast.error(t.badFile[lang]);
@@ -143,8 +148,7 @@ const TranscriptForm = ({ groupId, userId, isClient, lang, existing, onDone, onC
       <textarea aria-label={t.text[lang]} placeholder={t.text[lang]} value={body} onChange={(e) => setBody(e.target.value)} maxLength={200000} rows={6} className={`${field} w-full`} />
       {!existing && (
         <div className="flex flex-wrap items-center gap-2">
-          <input ref={fileInput} type="file" accept={TRANSCRIPT_ACCEPT} aria-label={t.file[lang]} className="text-xs" onChange={(e) => pick(e.target.files?.[0])} />
-          <span className="text-xs text-muted-foreground">{file ? `${file.file.name} ✓` : t.file[lang]}</span>
+          <FilePicker label={t.file[lang]} accept={TRANSCRIPT_ACCEPT} chosen={file ? `${file.file.name} ✓` : undefined} hint={t.noFile[lang]} disabled={saving} onPick={(fs) => pick(fs[0])} />
         </div>
       )}
       {!isClient && (
@@ -153,7 +157,7 @@ const TranscriptForm = ({ groupId, userId, isClient, lang, existing, onDone, onC
         </label>
       )}
       <div className="flex gap-2">
-        <Button size="sm" onClick={save} disabled={saving || !title.trim()}>{t.save[lang]}</Button>
+        <Button size="sm" onClick={save} loading={saving} disabled={!title.trim()}>{t.save[lang]}</Button>
         <Button size="sm" variant="outline" onClick={onCancel}>{t.cancel[lang]}</Button>
       </div>
     </div>

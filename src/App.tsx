@@ -78,9 +78,9 @@ function App() {
 
         {/* AI Web-Builder Studio — full-screen, no business chrome */}
         <Route element={<StudioLayout />}>
-          <Route path="forge" element={<ProtectedRoute><ForgeDashboard /></ProtectedRoute>} />
-          <Route path="studio/:projectId" element={<PhoneGate><StudioEngine /></PhoneGate>} />
-          <Route path="projects/:projectId/hub" element={<ProtectedRoute><ProjectHubPage /></ProtectedRoute>} />
+          <Route path="forge" element={<ProtectedRoute forge><ForgeDashboard /></ProtectedRoute>} />
+          <Route path="studio/:projectId" element={<ProtectedRoute forge><PhoneGate><StudioEngine /></PhoneGate></ProtectedRoute>} />
+          <Route path="projects/:projectId/hub" element={<ProtectedRoute forge><ProjectHubPage /></ProtectedRoute>} />
         </Route>
       </Routes>
     </BrowserRouter>

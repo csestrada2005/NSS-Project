@@ -1,4 +1,5 @@
 import { useCachedState } from '@/utils/dataCache';
+import { useBusyKey } from '@/hooks/useBusyKey';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
@@ -123,7 +124,8 @@ const RequestRow = ({ r, lang, onGive }: { r: CreditRequest; lang: Lang; onGive:
 
 const BalanceRow = ({ r, lang, onApply }: { r: CreditRow; lang: Lang; onApply: (text: string, sign: 1 | -1) => Promise<boolean> }) => {
   const [text, setText] = useState('');
-  const run = async (sign: 1 | -1) => { if (await onApply(text, sign)) setText(''); };
+  const { busy, run: runBusy } = useBusyKey();
+  const run = (sign: 1 | -1) => runBusy(sign > 0 ? '+' : '-', async () => { if (await onApply(text, sign)) setText(''); });
   const low = r.balance === 0;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
@@ -133,8 +135,8 @@ const BalanceRow = ({ r, lang, onApply }: { r: CreditRow; lang: Lang; onApply: (
       </div>
       <span className="flex gap-2">
         <input aria-label={`${t.amount[lang]} ${r.project_name} ${r.developer_name ?? ''}`.trim()} placeholder={t.amount[lang]} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} className={`${field} w-24`} />
-        <Button size="sm" variant="outline" onClick={() => run(1)} disabled={!text.trim()}>{t.add[lang]}</Button>
-        <Button size="sm" variant="outline" onClick={() => run(-1)} disabled={!text.trim() || r.balance === 0}>{t.remove[lang]}</Button>
+        <Button size="sm" variant="outline" onClick={() => run(1)} loading={busy === '+'} disabled={!text.trim() || busy !== null}>{t.add[lang]}</Button>
+        <Button size="sm" variant="outline" onClick={() => run(-1)} loading={busy === '-'} disabled={!text.trim() || r.balance === 0 || busy !== null}>{t.remove[lang]}</Button>
       </span>
     </div>
   );
