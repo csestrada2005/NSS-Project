@@ -4,7 +4,7 @@ Cómo usarlo: ve en orden. En cada paso anota **OK / FALLÓ / RARO** y, si no es
 Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Tiempo estimado: ~1 h 15 min.
 
 **Ya checado y OK (2026-11-03), no se repite:** secciones 1 a 5 (entrada, estructura del admin, Roles, Resumen, memoria de pantallas, Ventas), «Crear en Forge» de punta a punta (6b.0 a 6b.13), Proyectos/Mis proyectos/Pagos, panel del cliente, Equipo/Tareas/Grupos/Oficina, Dinero (Finanzas, Créditos, Stripe), Analista, Transcripts, Forge/Wyrd y tema/estilo. Si algo de eso se ve roto durante este recorrido, anótalo igual.
-**Pendiente de checar:** 5b (Propuesta) y 7b (Plan del cliente), que no marcaste; y la sección 14 (todo lo nuevo, incluidos los arreglos de lo que viste en el check anterior). Si 5b o 7b ya los viste, dime y los quito.
+**Pendiente de checar:** 5b (Propuesta) y 7b (Plan del cliente), que no marcaste; y la sección 14 (todo lo nuevo, incluidos los arreglos de lo que viste en el check anterior).
 
 ## 0. Antes de empezar (10 min)
 - [ ] 0.1 Render muestra el deploy más reciente como «Live» (commit `ef125d8` o posterior) y `/api/health` responde con el mismo commit que `git log -1`.
@@ -33,7 +33,7 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 ## 7b. Plan del cliente — un solo panel por proyecto (20 min)
 **Antes:** un proyecto con deal ganado, con propuesta (donde desmarcaste «Anuncios» y «Capacitación en IA»), un dev en su grupo y un cliente invitado a ese deal.
 - [ ] 7b.1 **Admin → «Plan de clientes»** (también el vendedor; dev, cliente y demás NO lo ven ni abren `/plans`): una fila por proyecto con «Mes N» y un punto por pieza. Lo que NO se vendió sale punteado.
-- [ ] 7b.2 Abre el proyecto: «Anuncios» y «Capacitación en IA» dicen «No incluido». **Web y sistema**: «Por iniciar» sin proyecto de Wyrd, «En Forge» al crearlo, «Publicado» tras «Publicar para el cliente». «Abrir proyecto» lleva al editor.
+- [ ] 7b.2 Abre el proyecto: «Anuncios» y «Capacitación en IA» dicen «No incluido». **Web y sistema** dicen «Por iniciar» (el proyecto aún no tiene nada en Wyrd). NO crees ni generes nada en Forge para esto: «En Forge» y «Publicado» ya se vieron en el check de «Crear en Forge». Si ya tienes un proyecto con Forge de ese check, solo confirma que dice «En Forge» o «Publicado» y que «Abrir proyecto» lo abre.
 - [ ] 7b.3 Admin: casilla «Incluido» en «Anuncios» → aparece su formulario: proveedor (interno), estado y la nota que ve el cliente. Guarda.
 - [ ] 7b.4 Admin: «Marcar entregado» en el sistema → «Entregado»; «Reabrir» lo regresa.
 - [ ] 7b.5 **Horas de mejoras** (admin y dev): 3 h y luego 6 h → «9 de 8» con aviso de hora extra ($800 + IVA por bloque de 4 h). El dev quita SOLO las suyas; el admin, todas. El cliente NO ve el aviso del dinero.
