@@ -31,7 +31,7 @@ test('F1 el PDF es un PDF válido de varias páginas con las cifras EXACTAS de l
   const all = pages.join(' ');
   for (const t of ['Plan NEBU', 'para Oribela', 'Omar · Oribela', '21 de octubre de 2026', 'miércoles 28 de octubre de 2026', 'Lo que nos platicaste', 'Semana por semana',
     '3 pagos de $37,000 + IVA', '2 pagos de $55,500 + IVA', '$88,800 + IVA', '$22,200 + IVA', '3 pagos de $45,500 + IVA', '2 pagos de $68,250 + IVA', '$109,200 + IVA', '$27,300 + IVA',
-    'SI PAGAS ANTES DEL 28 DE OCT.', '$8,500 + IVA', 'transferencia bancaria', 'Josep · NEBU Studio', 'Cotización para Oribela']) assert.ok(all.includes(t), t);
+    'SI PAGAS ANTES DEL 28 DE OCT.', '$8,500 + IVA', 'transferencia bancaria o tarjeta', 'Josep · NEBU Studio', 'Cotización para Oribela']) assert.ok(all.includes(t), t);
   assert.ok(!/garant|devoluci/i.test(all), 'la garantía NO va');
   assert.ok(!all.includes('15,000'));
 });

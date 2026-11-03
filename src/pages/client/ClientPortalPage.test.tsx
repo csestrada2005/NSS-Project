@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
-  getMyGroups: vi.fn(), getProjectUpdates: vi.fn(), getClientPreview: vi.fn(), getChangeRequests: vi.fn(), addChangeRequest: vi.fn(),
+  getPlan: vi.fn(), getMyGroups: vi.fn(), getProjectUpdates: vi.fn(), getClientPreview: vi.fn(), getChangeRequests: vi.fn(), addChangeRequest: vi.fn(),
   addClientLink: vi.fn(), uploadClientFile: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(),
   getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(), getGroupPeople: vi.fn(),
   CLIENT_FILE_MAX_BYTES: 10 * 1024 * 1024, CLIENT_FILE_TYPES: ['application/pdf', 'image/png'],
@@ -18,6 +18,7 @@ import ClientPortalPage from './ClientPortalPage';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  svc.getPlan.mockResolvedValue(null);
   svc.getMyGroups.mockResolvedValue([{ id: 'g1', name: 'Sitio Luna', kind: 'project', deal_id: 'd1', created_by: 'v1', created_at: '2026-11-02T09:00:00Z' }]);
   svc.getProjectUpdates.mockResolvedValue([{ id: 'u1', group_id: 'g1', author_id: 'dev', body: 'Portada lista', created_at: '2026-11-02T10:00:00Z' }]);
   svc.getClientPreview.mockResolvedValue({ html: '<html><body>hola</body></html>', published_at: '2026-11-02T10:30:00Z' });
@@ -91,5 +92,25 @@ describe('ClientPortalPage', () => {
     expect(toast.error).toHaveBeenCalled();
     fireEvent.change(input, { target: { files: [new File(['x'], 'brief.pdf', { type: 'application/pdf' })] } });
     await waitFor(() => expect(svc.uploadClientFile).toHaveBeenCalledWith('g1', 'cli', expect.any(File)));
+  });
+
+  it('muestra su plan: sólo lo que se le vendió (sin anuncios), con horas y sin datos internos', async () => {
+    svc.getPlan.mockResolvedValue({
+      access: 'client', start_date: '2026-11-03', month: 2, hours_month: 3, hours_bag: 8, forge_project_id: null,
+      items: [
+        { component: 'web', included: true, status: 'pendiente', detail: null, state: 'publicado' },
+        { component: 'sistema', included: true, status: 'pendiente', detail: null, state: 'en_forge' },
+        { component: 'mejoras', included: true, status: 'pendiente', detail: null, state: 'pendiente' },
+      ],
+      entries: [{ component: 'reporte', on_date: '2026-11-06' }],
+    });
+    render(<ClientPortalPage />);
+    expect(await screen.findByText('Página web')).toBeTruthy();
+    expect(screen.getByText('Publicado')).toBeTruthy();
+    expect(screen.getByText('En Forge')).toBeTruthy();
+    expect(screen.queryByText('Anuncios')).toBeNull();
+    expect(screen.getByText(/Horas usadas este mes/).textContent).toContain('3');
+    expect(screen.queryByText('Registrar horas')).toBeNull();
+    expect(screen.queryByText(/Proveedor/)).toBeNull();
   });
 });

@@ -30,6 +30,11 @@ test('C3 sin la web ni el sistema, ninguna fila queda vacía', () => {
   assert.ok(rows.every(([cuando, que]) => cuando && que.trim().length > 0));
 });
 
+test('C4b los métodos de pago son transferencia y tarjeta (sin efectivo)', () => {
+  assert.ok(/transferencia bancaria o tarjeta/.test(PAYMENT_NOTE));
+  assert.ok(!/efectivo/i.test(PAYMENT_NOTE));
+});
+
 test('C4 NADA de la garantía de devolución de Oribela, y la mensualidad de después se renegocia', () => {
   const all = [JSON.stringify(deliverables(ALL)), PAYMENT_NOTE, NEXT_STEPS('x').join(' '), JSON.stringify(COMPONENTS)].join(' ');
   assert.ok(!/garant|devoluci/i.test(all));

@@ -1073,6 +1073,55 @@ export const getClientFilesAsFiles = async (groupId: string): Promise<File[]> =>
   return out;
 };
 
+// ── Plan del cliente (un panel por proyecto: web, sistema, anuncios, mejoras, capacitación) ─────────────────────────────────────
+// Todo pasa por funciones de la base que deciden por rol; el CLIENTE sólo recibe lo que se le vendió y nada interno.
+export type PlanComponent = 'web' | 'sistema' | 'anuncios' | 'mejoras' | 'capacitacion';
+export type PlanStatus = 'pendiente' | 'en_curso' | 'listo';
+export interface PlanItem { component: PlanComponent; included: boolean; status: PlanStatus; detail: string | null; state: string; provider?: string | null }
+export interface PlanEntry { id?: string; component: 'mejoras' | 'capacitacion' | 'reporte'; on_date: string; hours?: number | null; note?: string | null; mine?: boolean }
+export interface PlanView {
+  access: 'admin' | 'dev' | 'vendedor' | 'client'; start_date: string; month: number; hours_month: number; hours_bag: number;
+  forge_project_id: string | null; items: PlanItem[]; entries: PlanEntry[];
+}
+export interface PlanSummary { group_id: string; name: string; month: number; items: { component: PlanComponent; included: boolean; state: string }[] }
+
+/** null = sin acceso, o falló. */
+export const getPlan = async (groupId: string): Promise<PlanView | null> => {
+  const { data, error } = await supabase.rpc('crm_plan_get', { gid: groupId });
+  if (error) { console.error('Error fetching plan:', error); return null; }
+  return (data as PlanView | null) ?? null;
+};
+
+export const getPlanSummaries = async (): Promise<PlanSummary[] | null> => {
+  const { data, error } = await supabase.rpc('crm_plan_summaries');
+  if (error || !Array.isArray(data)) { console.error('Error fetching plan summaries:', error); return null; }
+  return data as PlanSummary[];
+};
+
+export const setPlanItem = async (groupId: string, component: PlanComponent, v: { included: boolean; status: PlanStatus; provider: string; detail: string }): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_plan_set_item', { gid: groupId, p_component: component, p_included: v.included, p_status: v.status, p_provider: v.provider, p_detail: v.detail });
+  if (error) console.error('Error saving plan item:', error);
+  return !error;
+};
+
+export const setPlanStart = async (groupId: string, date: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_plan_set_start', { gid: groupId, p_start: date });
+  if (error) console.error('Error saving plan start:', error);
+  return !error;
+};
+
+export const addPlanEntry = async (groupId: string, component: PlanEntry['component'], onDate: string, hours: number | null, note: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_plan_add_entry', { gid: groupId, p_component: component, p_on_date: onDate, p_hours: hours, p_note: note });
+  if (error) console.error('Error adding plan entry:', error);
+  return !error;
+};
+
+export const deletePlanEntry = async (id: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_plan_delete_entry', { p_id: id });
+  if (error) console.error('Error deleting plan entry:', error);
+  return !error;
+};
+
 export const getGroupMessages = async (groupId: string): Promise<GroupMessage[] | null> => {
   const { data, error } = await supabase.from('crm_group_messages').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(200);
   if (error) { console.error('Error fetching messages:', error); return null; }

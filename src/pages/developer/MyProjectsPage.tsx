@@ -12,6 +12,7 @@ import {
 } from '@/services/data/supabaseData';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
+import { PlanPanel } from '@/components/crm/PlanPanel';
 
 type Lang = 'en' | 'es';
 
@@ -106,6 +107,7 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
           <Button size="sm" onClick={() => navigate(brief.forge_project_id ? `/studio/${brief.forge_project_id}` : `/forge?crmGroup=${group.id}`)}>{brief.forge_project_id ? t.open[lang] : t.create[lang]}</Button>
         </div>
       )}
+      <PlanPanel groupId={group.id} lang={lang} defaultOpen={false} onOpenProject={(id) => navigate(`/studio/${id}`)} />
       <textarea
         aria-label={t.placeholder[lang]}
         value={text}

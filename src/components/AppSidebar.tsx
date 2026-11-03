@@ -22,6 +22,7 @@ import {
   Building2,
   Sparkles,
   UserCheck,
+  ClipboardList,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -46,6 +47,7 @@ export type Page =
   | "team"
   | "roles"
   | "clients"
+  | "plans"
   | "proyectos"
   | "pagos"
   | "deals"
@@ -133,6 +135,11 @@ const navItems: NavItem[] = [
     icon: UsersRound,
   },
   {
+    id: "plans",
+    label: { es: "Plan de clientes", en: "Client plans" },
+    icon: ClipboardList,
+  },
+  {
     id: "clients",
     label: { es: "Clientes", en: "Clients" },
     icon: UserCheck,
@@ -205,6 +212,7 @@ const routeMapping: Record<Page, string> = {
   team: "/team",
   roles: "/roles",
   clients: "/clients",
+  plans: "/plans",
   proyectos: "/projects",
   pagos: "/finance",
   deals: "/deals",
@@ -298,6 +306,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "proposals" && !isCliente) return null;
             if ((item.id === "team" || item.id === "roles" || item.id === "clients") && !isAdmin) return null;
             if (item.id === "my-projects" && profile?.role !== "dev") return null;
+            if (item.id === "plans" && !(isAdmin || profile?.role === "vendedor")) return null;
             if (item.id === "portal" && !isCliente) return null;
             if (item.id === "credits" && !isAdmin) return null;
             if (item.id === "office" && isCliente) return null;

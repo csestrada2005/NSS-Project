@@ -68,7 +68,7 @@ test('S2 el correo lleva las cifras de Oribela exactas, sólo las piezas incluid
   assert.ok(!html.includes('<script>'));
   assert.ok(html.includes('&lt;script&gt;'));
   assert.ok(html.includes('05 / Tu agencia actual') && html.includes('01 / Diagnóstico') && html.includes('04 / Inversión') && html.includes('06 / Siguientes pasos'));
-  assert.ok(html.includes('transferencia bancaria') && !/garant|devoluci/i.test(html));
+  assert.ok(html.includes('transferencia bancaria o tarjeta') && !/efectivo|garant|devoluci/i.test(html));
   assert.ok(html.includes('Adjuntamos la propuesta en PDF'));
 });
 

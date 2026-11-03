@@ -6,7 +6,7 @@
 
 import { COMPONENTS } from '../src/utils/proposalPricing.js';
 
-export const PAYMENT_NOTE = 'Los pagos son por transferencia bancaria (recomendada) o en efectivo en las oficinas de NEBU en Puebla. Se emite factura por cada pago. La inversión en anuncios no está incluida: la pagas directo a cada plataforma.';
+export const PAYMENT_NOTE = 'Los pagos son por transferencia bancaria o tarjeta a cuentas de NEBU. Se emite factura por cada pago. La inversión en anuncios no está incluida: la pagas directo a cada plataforma.';
 export const HOSTING_NOTE = 'Incluye hosting y mantenimiento de uso normal. Tus datos, dominio, cuentas de anuncios y redes son tuyos siempre.';
 export const NEXT_STEPS = (validLong) => [
   `Confirmas la forma de pago antes del ${validLong}.`,

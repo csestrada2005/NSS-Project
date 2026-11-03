@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const nav = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', () => ({ useNavigate: () => nav }));
-const svc = vi.hoisted(() => ({ getGroupBrief: vi.fn(), getMyGroups: vi.fn(),getGroupPeople: vi.fn(), getProjectUpdates: vi.fn(), addProjectUpdate: vi.fn(), getChangeRequests: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn() }));
+const svc = vi.hoisted(() => ({ getPlan: vi.fn(), getGroupBrief: vi.fn(), getMyGroups: vi.fn(),getGroupPeople: vi.fn(), getProjectUpdates: vi.fn(), addProjectUpdate: vi.fn(), getChangeRequests: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
@@ -17,6 +17,7 @@ const grp = (o: object) => ({ id: 'g1', name: 'Sitio Luna', kind: 'project', dea
 
 beforeEach(() => {
   vi.clearAllMocks();
+  svc.getPlan.mockResolvedValue(null);
   svc.getGroupBrief.mockResolvedValue({ company: 'Luna SA', scope: 'Web con reservas', timeline: '6 semanas', deadline: '2026-12-15', forge_project_id: null });
   svc.getMyGroups.mockResolvedValue([grp({}), grp({ id: 'g2', name: 'General', kind: 'team' })]);
   svc.getGroupPeople.mockResolvedValue([{ profile_id: 'v1', full_name: 'Vera', email: null, role: 'vendedor' }, { profile_id: 'dev1', full_name: 'Dani', email: null, role: 'dev' }]);

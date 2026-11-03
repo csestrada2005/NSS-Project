@@ -12,6 +12,7 @@ import {
 } from '@/services/data/supabaseData';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
+import { PlanPanel } from '@/components/crm/PlanPanel';
 
 type Lang = 'en' | 'es';
 
@@ -118,6 +119,8 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
   return (
     <section className="rounded-lg border border-border bg-card p-4 space-y-6">
       <h2 className="text-lg font-semibold text-foreground">{group.name}</h2>
+
+      <PlanPanel groupId={group.id} lang={lang} />
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t.progress[lang]}</h3>

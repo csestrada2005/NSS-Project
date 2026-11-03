@@ -7,7 +7,7 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 
 ## 0. Antes de empezar (10 min)
 - [ ] 0.1 Render muestra el deploy más reciente como «Live» (commit `186cd15` o posterior) y `/api/health` responde con el mismo commit que `git log -1`.
-- [ ] 0.2 Migraciones corridas en el Supabase principal, en este orden: `20240131_crm_charges` (si no, el paso 9 fallará), `20240132_crm_group_brief`, `20240133_crm_create_forge_project`, `20240134_crm_dev_no_loose_projects` y `20240135_crm_project_group`. Si falta la 34 o la 35, el paso 6b falla.
+- [ ] 0.2 Migraciones corridas en el Supabase principal, en este orden: `20240131_crm_charges` (si no, el paso 9 fallará), `20240132_crm_group_brief`, `20240133_crm_create_forge_project`, `20240134_crm_dev_no_loose_projects`, `20240135_crm_project_group`, `20240136_crm_proposals` y `20240137_crm_plan`. Si falta la 34 o la 35, el paso 6b falla; sin la 36 no carga la Propuesta (5b); sin la 37, el Plan del cliente (7b).
 - [ ] 0.3 En Render existen `CRM_STRIPE_SECRET_KEY`, `CRM_STRIPE_WEBHOOK_SECRET` y `APP_URL` = `https://estrada-cuatre-project.onrender.com` (sin diagonal al final). Llaves de **prueba**.
 - [ ] 0.4 Cuentas a la mano: admin, dev, **un segundo dev** (para el paso 6b.12), vendedor, marketing, diseñadora, finanzas y un cliente invitado. Dos navegadores (o uno normal y uno incógnito).
 
@@ -63,6 +63,20 @@ Haz el check con la pestaña recargada (Ctrl+F5) después del último deploy. Ti
 - [ ] 7.1 «Mi proyecto» abre el portal; ve el desarrollo en modo solo-lectura (no edita).
 - [ ] 7.2 Solo ve lo que el dev publicó con «Publicar para el cliente».
 - [ ] 7.3 No ve Equipo, Roles, Leads, Tareas, Aprobaciones.
+
+## 7b. Plan del cliente — un solo panel por proyecto (20 min)
+**Antes:** un proyecto con deal ganado, con propuesta (donde desmarcaste «Anuncios» y «Capacitación en IA»), un dev en su grupo y un cliente invitado a ese deal.
+- [ ] 7b.1 **Admin → menú «Plan de clientes»** (también lo ve el vendedor; dev, cliente y demás roles NO lo ven ni abren `/plans`): una fila por proyecto con «Mes N» y un punto por pieza (Web, Sistema, Anuncios, Mejoras, Capac.). Lo que NO se vendió sale punteado.
+- [ ] 7b.2 Abre el proyecto: «Anuncios» y «Capacitación en IA» dicen «No incluido» (atenuados); las demás, su estado. **Web y sistema** dicen «Por iniciar» sin proyecto de Wyrd, «En Forge» al crearlo (flujo 6b), «Publicado» tras «Publicar para el cliente». «Abrir proyecto» lleva al editor.
+- [ ] 7b.3 Admin: casilla «Incluido» en «Anuncios» → pasa a incluido y aparece su formulario: proveedor (interno), estado y la nota que ve el cliente. Guarda («Inversión acordada: $500 USD al mes, la paga el cliente»).
+- [ ] 7b.4 Admin: «Marcar entregado» en el sistema → «Entregado»; «Reabrir» lo regresa.
+- [ ] 7b.5 **Horas de mejoras** (admin y dev): registra 3 h y luego 6 h con nota: dice «9 de 8», con el aviso de hora extra ($800 + IVA por bloque de 4 h). El dev puede quitar SOLO las suyas; el admin, todas. El cliente NO ve ese aviso del dinero.
+- [ ] 7b.6 Admin: registra una sesión de capacitación y una junta con fecha; cambia «Arrancó el» (el «Mes N» cambia).
+- [ ] 7b.7 **Dev:** en «Mis proyectos» hay un bloque «Plan del cliente» (cerrado por defecto). Puede abrir el proyecto y registrar horas de mejoras, pero NO ve casillas de «Incluido», proveedor ni formularios de sesión/junta.
+- [ ] 7b.8 **Vendedor:** ve el plan completo de sus proyectos pero solo mirando (sin botones de registrar, sin «Abrir proyecto»).
+- [ ] 7b.9 **Cliente** (el paso más importante): su panel muestra «Plan del cliente» con SOLO lo que se le vendió (sin Anuncios ni Capacitación si no los compró), cada pieza con su estado, «Horas usadas este mes: X de 8», y las fechas de sesiones y juntas realizadas. **NO** ve: proveedor, notas internas, la tarifa de hora extra, ni botones de editar.
+- [ ] 7b.10 Si en el paso 7b.3 le pones una nota a Anuncios y lo incluyes, el cliente la ve; si lo desmarcas otra vez, desaparece de su panel.
+- [ ] 7b.11 Otro vendedor, otro dev y otro cliente NO ven el plan de este proyecto.
 
 ## 8. Equipo: Tareas, Grupos, Oficina virtual, Equipo, Roles (15 min)
 - [ ] 8.1 Tareas: crear, completar. Grupos: mandar un mensaje (llega a otro usuario).
