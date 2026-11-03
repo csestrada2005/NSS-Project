@@ -103,7 +103,9 @@ const ForgeDashboard = () => {
   } | null>>(new Map());
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
+  // Un dev no crea proyectos sueltos: nacen de la tarjeta del cliente en «Mis proyectos» (la base también lo impide).
+  const isDev = profile?.role === 'dev';
   const { lang, t, tn } = useForgeLang();
   // En teléfono no se crea proyecto: el pedido inicial viaja sólo en la
   // navegación al editor, y el editor muestra el aviso de computadora (5.4).
@@ -312,16 +314,18 @@ const ForgeDashboard = () => {
                 className="pl-9 w-full sm:w-56"
               />
             </div>
-            <Button
-              onClick={() => setShowNewProjectModal(true)}
-              size="sm"
-              className="nebu-cta shrink-0"
-              disabled={isPhone}
-              title={isPhone ? t('phone.createDisabled') : undefined}
-            >
-              <Plus size={16} />
-              {t('dashboard.newProject')}
-            </Button>
+            {!isDev && (
+              <Button
+                onClick={() => setShowNewProjectModal(true)}
+                size="sm"
+                className="nebu-cta shrink-0"
+                disabled={isPhone}
+                title={isPhone ? t('phone.createDisabled') : undefined}
+              >
+                <Plus size={16} />
+                {t('dashboard.newProject')}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -342,9 +346,9 @@ const ForgeDashboard = () => {
           <EmptyState
             icon={Layers}
             title={t('dashboard.empty.title')}
-            subtitle={isPhone ? t('phone.createDisabled') : t('dashboard.empty.subtitle')}
-            ctaLabel={isPhone ? undefined : t('dashboard.newProject')}
-            onCta={isPhone ? undefined : () => setShowNewProjectModal(true)}
+            subtitle={isDev ? t('dashboard.empty.dev') : isPhone ? t('phone.createDisabled') : t('dashboard.empty.subtitle')}
+            ctaLabel={isPhone || isDev ? undefined : t('dashboard.newProject')}
+            onCta={isPhone || isDev ? undefined : () => setShowNewProjectModal(true)}
           />
         ) : filteredProjects.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-center text-muted-foreground gap-3">

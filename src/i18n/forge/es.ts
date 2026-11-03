@@ -40,6 +40,7 @@ export const es: Record<ForgeKey, string> = {
   'dashboard.newProject': 'Nuevo proyecto',
   'dashboard.loading': 'Cargando proyectos...',
   'dashboard.empty.title': 'Aún no tienes proyectos',
+  'dashboard.empty.dev': 'Aún no tienes proyectos. El admin te agrega cuando se gana un deal.',
   'dashboard.empty.subtitle': 'Crea tu primer proyecto para empezar a construir con IA.',
   'dashboard.noMatches': 'Ningún proyecto coincide con tu búsqueda.',
   'dashboard.deleteProject': 'Eliminar proyecto',

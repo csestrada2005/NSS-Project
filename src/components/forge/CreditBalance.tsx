@@ -6,7 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
 export default function CreditBalance() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const { t } = useForgeLang();
   const [balance, setBalance] = useState<number>(0);
   const [freePromptUsed, setFreePromptUsed] = useState<boolean>(false);
@@ -37,7 +37,9 @@ export default function CreditBalance() {
     return () => window.removeEventListener('forge:credits-updated', handler);
   }, [fetchBalance]);
 
-  if (isLoading || !user) return null;
+  // Un dev gasta el saldo de CADA proyecto (se ve dentro del proyecto), no una cartera ni «1 construcción gratis».
+  // Unlimited gana: un admin con rol dev sigue viendo su insignia.
+  if (isLoading || !user || (profile?.role === 'dev' && !unlimited)) return null;
 
   // Admin unlimited badge
   if (unlimited) {

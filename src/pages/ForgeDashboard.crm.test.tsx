@@ -4,7 +4,8 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { setForgeLang } from '@/i18n/forge/lang';
 
 // «Crear en Forge» bloque 2 (2026-11-03): /forge?crmGroup=<grupo> abre «Nuevo proyecto» prellenado, o el proyecto si ya existe.
-const { svc, toast } = vi.hoisted(() => ({
+const { svc, toast, auth } = vi.hoisted(() => ({
+  auth: { role: 'dev' as string | null },
   svc: { getGroupBrief: vi.fn(), getClientFilesAsFiles: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -13,7 +14,7 @@ vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('@/services/SupabaseService', () => ({
   SupabaseService: { getInstance: () => ({ client: { from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: [], error: null }) }), in: async () => ({ data: [], error: null }) }) }) } }) },
 }));
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'dev1' }, loading: false }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'dev1' }, profile: auth.role ? { role: auth.role } : null, loading: false }) }));
 vi.mock('@/hooks/useIsPhone', () => ({ useIsPhone: () => false }));
 vi.mock('@/utils/wyrdToast', () => ({ wyrdToast: toast }));
 vi.mock('@/components/forge/CreditBalance', () => ({ default: () => null }));
@@ -39,6 +40,7 @@ describe('ForgeDashboard · desde el CRM', () => {
   beforeEach(() => {
     setForgeLang('es');
     vi.clearAllMocks();
+    auth.role = 'dev';
     svc.getClientFilesAsFiles.mockResolvedValue([new File(['x'], 'logo.png', { type: 'image/png' })]);
   });
 
@@ -67,5 +69,17 @@ describe('ForgeDashboard · desde el CRM', () => {
     mount('/forge');
     await new Promise((r) => setTimeout(r, 50));
     expect(svc.getGroupBrief).not.toHaveBeenCalled();
+  });
+
+  it('bloque 3: un dev no ve «Nuevo proyecto» y sí su mensaje; admin y usuarios sin rol del CRM siguen viéndolo', async () => {
+    mount('/forge');
+    expect(await screen.findByText('Aún no tienes proyectos. El admin te agrega cuando se gana un deal.')).toBeTruthy();
+    expect(screen.queryByText('Nuevo proyecto')).toBeNull();
+    for (const role of ['admin', null]) {
+      auth.role = role;
+      const view = mount('/forge');
+      await waitFor(() => expect(screen.getAllByText('Nuevo proyecto').length).toBeGreaterThan(0));
+      view.unmount();
+    }
   });
 });

@@ -21,6 +21,8 @@ create table payments (id uuid primary key default gen_random_uuid(), user_id uu
 alter table payments enable row level security;
 create policy "payments: own" on payments for select using (auth.uid() = user_id);
 create table forge_projects (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id), initial_prompt text, name text not null, created_at timestamptz not null default now());
+alter table forge_projects enable row level security;
+create policy "owner" on forge_projects for all using (auth.uid() = user_id);
 create table forge_credit_transactions (id uuid primary key default gen_random_uuid(), user_id uuid, project_id uuid, type text not null, amount_credits integer not null default 0, cost_usd numeric, created_at timestamptz not null default now());
 alter table forge_credit_transactions enable row level security;
 create policy "tx: own" on forge_credit_transactions for select using (auth.uid() = user_id);
@@ -30,7 +32,7 @@ create table deals (id uuid primary key default gen_random_uuid(), user_id uuid 
 alter table deals enable row level security;
 create policy "Users manage own deals" on deals for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 `;
-const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel', '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240132000000_crm_group_brief', '20240133000000_crm_create_forge_project'];
+const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel', '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240132000000_crm_group_brief', '20240127000000_crm_project_credits', '20240133000000_crm_create_forge_project', '20240134000000_crm_dev_no_loose_projects'];
 
 async function world() {
   const db = await newDb();
@@ -123,4 +125,26 @@ test('C3 dev ajeno, vendedor y cliente: FORBIDDEN; nombre vacío o de 121 letras
   await assert.rejects(create(w, w.U.dev1, gid, 'x'.repeat(121)), /BAD_NAME/);
   assert.equal((await w.db.query('select count(*)::int as n from forge_projects')).rows[0].n, 0);
   assert.ok((await create(w, w.U.admin, gid)).rows[0].id);
+});
+
+test('D1 candado: el dev NO inserta un proyecto suelto; admin y vendedor sí (la regla "owner" sigue igual)', async () => {
+  const w = await world();
+  const ins = (who) => w.q(who, `insert into forge_projects (user_id, name) values (${'$'}1, 'Suelto')`, [who.id]);
+  await assert.rejects(ins(w.U.dev1), /row-level security/);
+  await ins(w.U.admin);
+  await ins(w.U.v1);
+  assert.equal((await w.db.query('select count(*)::int as n from forge_projects')).rows[0].n, 2);
+});
+
+test('D2 el dev crea desde el grupo (la función sigue pudiendo) y recibe 4500 unidades = 15 USD; el admin no recibe cuota', async () => {
+  const w = await world();
+  const g1 = await w.mk(['Lucía', 'Luna SA']);
+  const g2 = await w.mk(['Beto', 'Beto SA']);
+  await w.db.query('insert into crm_group_members (group_id, profile_id, added_by) values ($1, $2, $3)', [g1, w.U.dev1.id, w.U.admin.id]);
+  const id = (await create(w, w.U.dev1, g1)).rows[0].id;
+  const c = (await w.db.query('select developer_id, granted, balance from crm_project_credits where project_id = $1', [id])).rows;
+  assert.deepEqual(c, [{ developer_id: w.U.dev1.id, granted: 4500, balance: 4500 }]);
+  assert.equal((await w.db.query('select delta from crm_credit_grants where project_id = $1', [id])).rows[0].delta, 4500);
+  const id2 = (await create(w, w.U.admin, g2)).rows[0].id;
+  assert.equal((await w.db.query('select count(*)::int as n from crm_project_credits where project_id = $1', [id2])).rows[0].n, 0);
 });

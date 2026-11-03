@@ -45,6 +45,7 @@ export const en = {
   'dashboard.newProject': 'New Project',
   'dashboard.loading': 'Loading projects...',
   'dashboard.empty.title': 'No projects yet',
+  'dashboard.empty.dev': 'You have no projects yet. The admin adds you when a deal is won.',
   'dashboard.empty.subtitle': 'Create your first project to start building with AI.',
   'dashboard.noMatches': 'No projects match your search.',
   'dashboard.deleteProject': 'Delete project',
