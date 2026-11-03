@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getDealForProposal: vi.fn(), getProposal: vi.fn(), saveProposal: vi.fn(), sendProposalRequest: vi.fn(), draftProposalRequest: vi.fn() }));
+const svc = vi.hoisted(() => ({ getDealForProposal: vi.fn(), getProposal: vi.fn(), saveProposal: vi.fn(), sendProposalRequest: vi.fn(), draftProposalRequest: vi.fn(), fetchProposalPdf: vi.fn() }));
 const dialog = vi.hoisted(() => ({ wyrdConfirm: vi.fn(async () => true) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const nav = vi.hoisted(() => vi.fn());
@@ -28,6 +28,7 @@ beforeEach(() => {
   svc.saveProposal.mockResolvedValue(true);
   svc.draftProposalRequest.mockResolvedValue({ ok: true, draft: { diagnosis_said: 'Tu página no vende', diagnosis_analysis: 'La página es el cuello de botella', ads_plan: '', agency_note: 'Puedes mantener a tu agencia.' } });
   dialog.wyrdConfirm.mockResolvedValue(true);
+  svc.fetchProposalPdf.mockResolvedValue({ ok: true, blob: new Blob(['%PDF'], { type: 'application/pdf' }) });
   svc.sendProposalRequest.mockResolvedValue({ ok: true, sent_to: 'omar@oribela.com', sent_at: '2026-11-03T10:00:00Z', valid_until: '2026-11-10' });
 });
 
@@ -177,5 +178,56 @@ describe('ProposalPage · redactar con IA', () => {
     svc.getProposal.mockResolvedValue({ ok: true, row: row() });
     await ready();
     expect(screen.queryByText('Redactar con IA')).toBeNull();
+  });
+});
+
+describe('ProposalPage · ver PDF', () => {
+  const tab = { location: { href: '' }, close: vi.fn() };
+  beforeEach(() => {
+    tab.location.href = ''; tab.close.mockClear();
+    window.open = vi.fn(() => tab as unknown as Window);
+    URL.createObjectURL = vi.fn(() => 'blob:pdf-1');
+  });
+
+  it('abre la pestaña en el clic, guarda primero (el servidor lee lo GUARDADO), pide el PDF y se lo pone a la pestaña', async () => {
+    await ready();
+    fireEvent.click(screen.getByText('Ver PDF'));
+    await waitFor(() => expect(tab.location.href).toBe('blob:pdf-1'));
+    expect(window.open).toHaveBeenCalledTimes(1);
+    expect(svc.saveProposal.mock.invocationCallOrder[0]).toBeLessThan(svc.fetchProposalPdf.mock.invocationCallOrder[0]);
+    expect(svc.fetchProposalPdf).toHaveBeenCalledWith('d1');
+    expect(svc.sendProposalRequest).not.toHaveBeenCalled();
+  });
+
+  it('si el servidor no puede armarlo, cierra la pestaña vacía y muestra su mensaje', async () => {
+    svc.fetchProposalPdf.mockResolvedValue({ ok: false, message: 'No se pudo armar el PDF.' });
+    await ready();
+    fireEvent.click(screen.getByText('Ver PDF'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudo armar el PDF.'));
+    expect(tab.close).toHaveBeenCalled();
+  });
+
+  it('si el navegador bloquea la ventana, lo dice con claridad', async () => {
+    window.open = vi.fn(() => null);
+    await ready();
+    fireEvent.click(screen.getByText('Ver PDF'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('bloqueó la ventana del PDF')));
+  });
+
+  it('si no se puede guardar no pide el PDF y cierra la pestaña', async () => {
+    svc.saveProposal.mockResolvedValue(false);
+    await ready();
+    fireEvent.click(screen.getByText('Ver PDF'));
+    await waitFor(() => expect(tab.close).toHaveBeenCalled());
+    expect(svc.fetchProposalPdf).not.toHaveBeenCalled();
+  });
+
+  it('un deal cerrado también puede ver el PDF, sin guardar nada', async () => {
+    svc.getDealForProposal.mockResolvedValue(deal({ stage: 'closed_won' }));
+    svc.getProposal.mockResolvedValue({ ok: true, row: row() });
+    await ready();
+    fireEvent.click(screen.getByText('Ver PDF'));
+    await waitFor(() => expect(tab.location.href).toBe('blob:pdf-1'));
+    expect(svc.saveProposal).not.toHaveBeenCalled();
   });
 });

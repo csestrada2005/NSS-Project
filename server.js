@@ -26,7 +26,7 @@ import { planReassign } from './server/reassign.js';
 import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
 import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
 import { planClientInvite, planDealInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
-import { sendProposal } from './server/crmProposals.js';
+import { sendProposal, previewProposalPdf } from './server/crmProposals.js';
 import { draftProposal } from './server/crmProposalDraft.js';
 import { runTypecheck } from './server/typecheckPool.js';
 import { compileCacheKey, createCompileCache } from './server/compileCache.js';
@@ -586,11 +586,11 @@ app.post('/api/crm/proposals/:dealId/send', async (req, res) => {
   const resendKey = process.env.CRM_RESEND_API_KEY;
   if (!resendKey) return res.status(503).json({ ok: false, error: 'MAIL_NOT_CONFIGURED', message: 'El correo del CRM no está configurado.' });
   if (!/^[0-9a-f-]{36}$/i.test(req.params.dealId)) return res.status(400).json({ ok: false, error: 'BAD_ID', message: 'Deal inválido.' });
-  const mail = async ({ to, subject, html, replyTo }) => {
+  const mail = async ({ to, subject, html, replyTo, attachments }) => {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: process.env.CRM_MAIL_FROM || 'Nebu Studio <noreply@nebustudio.com>', to: [to], subject, html, ...(replyTo ? { reply_to: [replyTo] } : {}) }),
+      body: JSON.stringify({ from: process.env.CRM_MAIL_FROM || 'Nebu Studio <noreply@nebustudio.com>', to: [to], subject, html, ...(replyTo ? { reply_to: [replyTo] } : {}), ...(attachments?.length ? { attachments } : {}) }),
     }).catch(() => null);
     if (!r?.ok) console.error('[proposals] email failed, status:', r?.status);
     return !!r?.ok;
@@ -601,6 +601,20 @@ app.post('/api/crm/proposals/:dealId/send', async (req, res) => {
   } catch (err) {
     console.error('[proposals] send failed:', err);
     res.status(500).json({ ok: false, error: 'ERROR', message: 'No se pudo enviar la propuesta.' });
+  }
+});
+
+// PDF de la propuesta tal como saldría hoy, para verlo antes de enviar (CRM, bloque C). Mismo permiso que enviar; no cambia nada.
+app.post('/api/crm/proposals/:dealId/pdf', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ ok: false, error: 'NO_DB', message: 'Base de datos no configurada.' });
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.dealId)) return res.status(400).json({ ok: false, error: 'BAD_ID', message: 'Deal inválido.' });
+  try {
+    const out = await previewProposalPdf({ db: supabaseAdmin, userId: req.userId, dealId: req.params.dealId });
+    if (!out.pdf) return res.status(out.status).json(out.body);
+    res.status(200).set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${out.filename}"`, 'Cache-Control': 'no-store' }).send(out.pdf);
+  } catch (err) {
+    console.error('[proposals] pdf preview failed:', err);
+    res.status(500).json({ ok: false, error: 'ERROR', message: 'No se pudo armar el PDF.' });
   }
 });
 

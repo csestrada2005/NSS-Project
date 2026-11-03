@@ -55,11 +55,11 @@ export function addMonths(from, n) {
 
 /** Las cinco piezas del Plan NEBU (manual de ventas, sección 02). Reporte, junta y hosting van siempre. */
 export const COMPONENTS = [
-  { key: 'web', es: 'Página web', detail: 'Web nueva o rediseño; queda terminada al cierre del mes 1.' },
-  { key: 'sistema', es: 'Sistema NEBU con IA', detail: 'Plataforma configurada a tu negocio; las funciones exactas se validan con el equipo técnico en el diagnóstico.' },
-  { key: 'anuncios', es: 'Anuncios', detail: 'Estrategia, creación, lanzamiento, gestión y optimización en Google, Meta y ChatGPT Ads (si tu giro es elegible). Incluye pixel, analítica y conversiones.' },
-  { key: 'mejoras', es: 'Mejoras tecnológicas', detail: 'Bolsa de 8 horas al mes para integraciones, automatizaciones y cambios. No acumulables.' },
-  { key: 'capacitacion', es: 'Capacitación en IA', detail: '1 sesión de 2 horas al mes para tu equipo.' },
+  { key: 'web', es: 'Página web', detail: 'Web nueva o rediseño; queda terminada al cierre del mes 1.', benefit: 'Quien llega entiende en segundos qué ofreces y qué hacer.' },
+  { key: 'sistema', es: 'Sistema NEBU con IA', detail: 'Plataforma configurada a tu negocio; las funciones exactas se validan con el equipo técnico en el diagnóstico.', benefit: 'Tu equipo trabaja en un solo sistema y deja de depender de herramientas separadas.' },
+  { key: 'anuncios', es: 'Anuncios', detail: 'Estrategia, creación, lanzamiento, gestión y optimización en Google, Meta y ChatGPT Ads (si tu giro es elegible). Incluye pixel, analítica y conversiones.', benefit: 'Sabes de dónde viene cada cliente y cuánto cuesta.' },
+  { key: 'mejoras', es: 'Mejoras tecnológicas', detail: 'Bolsa de 8 horas al mes para integraciones, automatizaciones y cambios. No acumulables.', benefit: 'El sistema crece con tu operación.' },
+  { key: 'capacitacion', es: 'Capacitación en IA', detail: '1 sesión de 2 horas al mes para tu equipo, presencial en Puebla o en línea.', benefit: 'Tu equipo usa IA en el día a día.' },
 ];
 
 export const DEFAULT_COMPONENTS = Object.fromEntries(COMPONENTS.map((c) => [c.key, true]));

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import {
-  getDealForProposal, getProposal, saveProposal, sendProposalRequest, draftProposalRequest,
+  getDealForProposal, getProposal, saveProposal, sendProposalRequest, draftProposalRequest, fetchProposalPdf,
   type ProposalDeal, type ProposalFields, type ProposalRow,
 } from '@/services/data/supabaseData';
 import {
@@ -57,12 +57,16 @@ const t = {
   agency: { en: 'Their current agency (optional)', es: 'Su agencia actual (opcional)' },
   save: { en: 'Save draft', es: 'Guardar borrador' },
   send: { en: 'Send proposal', es: 'Enviar propuesta' },
+  pdf: { en: 'View PDF', es: 'Ver PDF' },
+  pdfBusy: { en: 'Building PDF…', es: 'Armando PDF…' },
+  pdfHint: { en: 'The PDF goes attached to the email, with these same numbers.', es: 'El PDF va adjunto en el correo, con estos mismos números.' },
   resend: { en: 'Send again', es: 'Enviar otra vez' },
   saved: { en: 'Proposal saved.', es: 'Propuesta guardada.' },
   sent: { en: 'Proposal sent. The deal is now in Negotiation.', es: 'Propuesta enviada. El deal pasó a Negociación.' },
   sentInfo: { en: 'Sent to', es: 'Enviada a' },
   validUntil: { en: 'valid until', es: 'vigente hasta' },
   closedDeal: { en: 'This deal is already closed: the proposal is read-only.', es: 'Este deal ya está cerrado: la propuesta solo se puede ver.' },
+  pdfBlocked: { en: 'Your browser blocked the PDF window. Allow pop-ups for this site and try again.', es: 'Tu navegador bloqueó la ventana del PDF. Permite las ventanas emergentes de este sitio e intenta de nuevo.' },
   failSave: { en: 'Could not save. Try again.', es: 'No se pudo guardar. Intenta de nuevo.' },
   failLoad: { en: 'Could not load the proposal.', es: 'No se pudo cargar la propuesta.' },
   notFound: { en: 'We could not find that deal.', es: 'No se encontró ese deal.' },
@@ -89,7 +93,7 @@ const ProposalPage = () => {
   const [row, setRow] = useState<ProposalRow | null>(null);
   const [f, setF] = useState<Form | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
-  const [busy, setBusy] = useState<'save' | 'send' | 'ai' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'send' | 'ai' | 'pdf' | null>(null);
 
   useEffect(() => {
     if (!dealId) return void setState('missing');
@@ -129,6 +133,18 @@ const ProposalPage = () => {
   };
 
   const onSave = async () => { setBusy('save'); if (await save()) toast.success(t.saved[lang]); setBusy(null); };
+
+  const onPdf = async () => {
+    // La pestaña se abre YA (dentro del clic) para que el navegador no bloquee la ventana; el PDF se le pone cuando llega.
+    const tab = window.open('', '_blank');
+    setBusy('pdf');
+    if (closed || (await save())) {
+      const r = await fetchProposalPdf(deal.id);
+      if (r.ok && tab) tab.location.href = URL.createObjectURL(r.blob);
+      else { tab?.close(); toast.error(r.ok ? t.pdfBlocked[lang] : r.message); }
+    } else tab?.close();
+    setBusy(null);
+  };
 
   const onDraft = async () => {
     if (f.transcript.trim().length === 0) return void toast.error(t.aiNeedTranscript[lang]);
@@ -244,12 +260,12 @@ const ProposalPage = () => {
         {area('agency_note', t.agency[lang], 3)}
       </section>
 
-      {!closed && (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={onSave} disabled={busy !== null}>{t.save[lang]}</Button>
-          <Button onClick={onSend} disabled={busy !== null || !pricesOk}>{row?.sent_at ? t.resend[lang] : t.send[lang]}</Button>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {!closed && <Button variant="outline" onClick={onSave} disabled={busy !== null}>{t.save[lang]}</Button>}
+        <Button variant="outline" onClick={onPdf} disabled={busy !== null || (!closed && !pricesOk)}>{busy === 'pdf' ? t.pdfBusy[lang] : t.pdf[lang]}</Button>
+        {!closed && <Button onClick={onSend} disabled={busy !== null || !pricesOk}>{row?.sent_at ? t.resend[lang] : t.send[lang]}</Button>}
+      </div>
+      {!closed && <p className="text-xs text-muted-foreground">{t.pdfHint[lang]}</p>}
     </div>
   );
 };

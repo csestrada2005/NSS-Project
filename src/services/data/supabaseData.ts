@@ -897,6 +897,20 @@ export const sendProposalRequest = async (dealId: string): Promise<ApiResult<{ s
   }
 };
 
+/** El PDF de la propuesta GUARDADA tal como saldría hoy (para verlo antes de enviar). */
+export const fetchProposalPdf = async (dealId: string): Promise<{ ok: true; blob: Blob } | { ok: false; message: string }> => {
+  try {
+    const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
+    const response = await fetch(`/api/crm/proposals/${dealId}/pdf`, { method: 'POST', headers: { Authorization } });
+    if (response.ok) return { ok: true, blob: await response.blob() };
+    const json = (await response.json().catch(() => ({}))) as { message?: string };
+    return { ok: false, message: json.message ?? 'No se pudo armar el PDF.' };
+  } catch (err) {
+    console.error('Error fetching proposal pdf:', err);
+    return { ok: false, message: 'No se pudo armar el PDF.' };
+  }
+};
+
 export interface ProposalDraft { diagnosis_said: string; diagnosis_analysis: string; ads_plan: string; agency_note: string }
 
 /** Pide a la IA un borrador del diagnóstico a partir del transcript GUARDADO. No guarda nada: la pantalla lo muestra para revisarlo. */

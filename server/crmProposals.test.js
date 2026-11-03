@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sendProposal, proposalEmail } from './crmProposals.js';
+import { sendProposal, proposalEmail, previewProposalPdf, pdfFileName } from './crmProposals.js';
 
 // Base simulada mínima: from(t).select().eq().maybeSingle() y from(t).update(p).eq(). Registra cada escritura.
 function fakeDb(tables) {
@@ -39,7 +39,8 @@ const world = (o = {}) => {
   const mail = async (m) => { sent.push(m); return o.mailOk !== false; };
   return { tables, db, sent, mail };
 };
-const send = (w, userId = 'v1') => sendProposal({ db: w.db, mail: w.mail, userId, dealId: 'd1', now: NOW });
+const FAKE_PDF = Buffer.from('%PDF-1.3 fake');
+const send = (w, userId = 'v1', extra = {}) => sendProposal({ db: w.db, mail: w.mail, userId, dealId: 'd1', now: NOW, buildPdf: async () => FAKE_PDF, ...extra });
 
 test('S1 enviar: manda el correo al cliente (responde al vendedor), pasa el deal a Negociación y lo llena solo', async () => {
   const w = world();
@@ -48,6 +49,7 @@ test('S1 enviar: manda el correo al cliente (responde al vendedor), pasa el deal
   assert.deepEqual([r.body.sent_to, r.body.valid_until], ['omar@oribela.com', '2026-10-28']);
   assert.equal(w.sent.length, 1);
   assert.deepEqual([w.sent[0].to, w.sent[0].replyTo, w.sent[0].subject], ['omar@oribela.com', 'josep@nebustudio.com', 'Plan NEBU para Oribela']);
+  assert.deepEqual(w.sent[0].attachments, [{ filename: 'Plan-NEBU-Oribela.pdf', content: FAKE_PDF.toString('base64') }]);
   const deal = w.tables.deals[0];
   assert.deepEqual([deal.stage, deal.probability, deal.title, deal.deadline], ['negotiation', 70, 'Oribela', '2027-01-21']);
   assert.match(deal.scope_description, /Página web, Sistema NEBU con IA, Anuncios\./);
@@ -65,7 +67,9 @@ test('S2 el correo lleva las cifras de Oribela exactas, sólo las piezas incluid
   assert.ok(!html.includes('Mejoras tecnológicas') && !html.includes('Capacitación en IA'));
   assert.ok(!html.includes('<script>'));
   assert.ok(html.includes('&lt;script&gt;'));
-  assert.ok(html.includes('06 / Tu agencia actual'));
+  assert.ok(html.includes('05 / Tu agencia actual') && html.includes('01 / Diagnóstico') && html.includes('04 / Inversión') && html.includes('06 / Siguientes pasos'));
+  assert.ok(html.includes('transferencia bancaria') && !/garant|devoluci/i.test(html));
+  assert.ok(html.includes('Adjuntamos la propuesta en PDF'));
 });
 
 test('S3 si el correo falla NO cambia nada: ni la etapa ni la propuesta; se puede reintentar', async () => {
@@ -105,6 +109,39 @@ test('S6 reenvío desde Negociación: manda otra vez y NO mueve el deadline que 
 
 test('S7 proposalEmail: sin diagnóstico ni pautas no deja secciones vacías', () => {
   const { html } = proposalEmail({ proposal: { client_company: 'X', client_contact: '', promo_monthly: 25000, list_monthly: 30000, valid_days: 5, components: {}, diagnosis_said: '', diagnosis_analysis: '', ads_plan: '', agency_note: '' }, preparedBy: 'Josep', sentOn: '2026-11-03', validUntil: '2026-11-10' });
-  assert.ok(!html.includes('01 / Diagnóstico') && !html.includes('03 / Plan de pautas') && !html.includes('06 / Tu agencia'));
+  assert.ok(!html.includes('Diagnóstico') && !html.includes('Tu agencia actual'));
+  assert.ok(html.includes('01 / Qué vamos a hacer') && html.includes('02 / Plan de pautas'));   // con anuncios incluidos siempre se avisa que la inversión es aparte
+  const noAds = proposalEmail({ proposal: { client_company: 'X', client_contact: '', promo_monthly: 25000, list_monthly: 30000, valid_days: 5, components: { anuncios: false }, diagnosis_said: '', diagnosis_analysis: '', ads_plan: '', agency_note: '' }, preparedBy: 'Josep', sentOn: '2026-11-03', validUntil: '2026-11-10' });
+  assert.ok(!noAds.html.includes('Plan de pautas'));
   assert.ok(html.includes('3 pagos de $25,000 + IVA') && html.includes('$60,000 + IVA') && html.includes('$5,000 + IVA'));
+});
+
+test('S8 si el PDF no se puede armar NO se manda un correo a medias ni cambia nada', async () => {
+  const w = world();
+  const r = await send(w, 'v1', { buildPdf: async () => { throw new Error('boom'); } });
+  assert.equal(r.status, 502);
+  assert.equal(r.body.error, 'PDF_FAILED');
+  assert.equal(w.sent.length, 0);
+  assert.equal(w.db.writes.length, 0);
+  assert.equal(w.tables.deals[0].stage, 'proposal');
+});
+
+test('S9 pdfFileName: sin acentos ni símbolos, con tope y respaldo', () => {
+  assert.equal(pdfFileName('Oribela'), 'Plan-NEBU-Oribela.pdf');
+  assert.equal(pdfFileName('Panadería «La Esperanza» & Hijos, S.A.'), 'Plan-NEBU-Panaderia-La-Esperanza-Hijos-S-A.pdf');
+  assert.equal(pdfFileName('   '), 'Plan-NEBU-cliente.pdf');
+  assert.ok(pdfFileName('x'.repeat(200)).length <= 'Plan-NEBU-.pdf'.length + 40);
+});
+
+test('S10 vista previa del PDF: el dueño y el admin sí (incluso con el deal cerrado); otro vendedor no; sin propuesta no; no cambia nada', async () => {
+  const w = world({ deal: { stage: 'closed_won' } });
+  const seen = [];
+  const buildPdf = async (a) => { seen.push(a); return FAKE_PDF; };
+  const ok = await previewProposalPdf({ db: w.db, userId: 'v1', dealId: 'd1', now: NOW, buildPdf });
+  assert.deepEqual([ok.status, ok.filename, ok.pdf], [200, 'Plan-NEBU-Oribela.pdf', FAKE_PDF]);
+  assert.deepEqual([seen[0].sentOn, seen[0].validUntil, seen[0].preparedBy], ['2026-10-21', '2026-10-28', 'Josep']);
+  assert.equal((await previewProposalPdf({ db: w.db, userId: 'adm', dealId: 'd1', now: NOW, buildPdf })).status, 200);
+  assert.equal((await previewProposalPdf({ db: w.db, userId: 'v2', dealId: 'd1', now: NOW, buildPdf })).status, 403);
+  assert.equal((await previewProposalPdf({ db: world({ noProposal: true }).db, userId: 'v1', dealId: 'd1', now: NOW, buildPdf })).body.error, 'NO_PROPOSAL');
+  assert.equal(w.db.writes.length, 0);
 });
