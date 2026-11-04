@@ -3,6 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { motion } from 'framer-motion';
 import NebuLoader, { NEBU_LOADER_FULL } from '../brand/NebuLoader';
 import { AuthFrame, AuthSplash } from './AuthFrame';
+import { GoogleButton } from './GoogleButton';
 
 // Animación de texto y trazo de pincel (estilo «papel y tinta»: neoPaper.css, sección de las páginas de entrada).
 const SumiHeroReveal = () => {
@@ -76,9 +77,7 @@ export const Login = () => {
         </motion.p>
 
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.8, duration: 0.6 }}>
-          <button type="button" className="np-btn np-btn-primary" onClick={() => signInWithGoogle()}>
-            Entrar con Google
-          </button>
+          <GoogleButton fallback={() => signInWithGoogle()} />
         </motion.div>
         <p className="mt-6 text-xs opacity-70">
           <a href="/privacidad" className="underline">Privacidad</a> · <a href="/terminos" className="underline">Términos</a>
