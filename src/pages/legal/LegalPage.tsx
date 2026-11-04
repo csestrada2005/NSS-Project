@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 // Páginas públicas que Google pide para verificar la app (privacidad y términos). Sin sesión, sin datos.
-const CONTACT_EMAIL = 'j.cuatrecasas@nebustudio.com';
+const CONTACT_EMAIL = 's.estrada@nebustudio.com';
 const UPDATED = '4 de noviembre de 2026';
 
 const Shell = ({ title, children }: { title: string; children: ReactNode }) => (
