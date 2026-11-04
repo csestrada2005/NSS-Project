@@ -1703,7 +1703,8 @@ export const deleteTeamPayout = async (id: string): Promise<boolean> => {
 // ── Cobros del plan y transferencias ───────────────────────────────────────────────────────────────────────────────
 export interface BankInfo { bank: string; holder: string; account: string; card: string; clabe: string; concept_hint: string }
 export type ProofStatus = 'en_revision' | 'confirmado' | 'rechazado';
-export interface TransferProof { id: string; charge_id: string; status: ProofStatus; file_name: string; created_at: string; path: string | null }
+export interface InvoiceData { rfc: string; razon_social: string; cp: string; regimen: string; uso_cfdi: string; email: string }
+export interface TransferProof { id: string; charge_id: string; status: ProofStatus; file_name: string; created_at: string; path: string | null; needs_invoice?: boolean; invoice?: InvoiceData | null }
 export const PROOF_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
 export const PROOF_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -1734,12 +1735,12 @@ export const getProofs = async (groupId: string): Promise<TransferProof[] | null
 };
 
 /** El cliente sube su comprobante: archivo al bucket privado y luego se anota en el cobro. */
-export const uploadTransferProof = async (chargeId: string, groupId: string, file: File): Promise<boolean> => {
+export const uploadTransferProof = async (chargeId: string, groupId: string, file: File, invoice?: InvoiceData): Promise<boolean> => {
   const safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-120);
   const path = `${groupId}/${Date.now()}-${safe}`;
   const up = await supabase.storage.from('payment-proofs').upload(path, file, { contentType: file.type });
   if (up.error) { console.error('Error uploading proof:', up.error); return false; }
-  const { error } = await supabase.rpc('crm_proof_add', { p_charge: chargeId, p_path: path, p_name: file.name.slice(0, 200) });
+  const { error } = await supabase.rpc('crm_proof_add', { p_charge: chargeId, p_path: path, p_name: file.name.slice(0, 200), p_invoice: invoice ?? null });
   if (error) { console.error('Error saving proof:', error); await supabase.storage.from('payment-proofs').remove([path]); }
   return !error;
 };

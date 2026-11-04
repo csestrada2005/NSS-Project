@@ -62,6 +62,8 @@ const t = {
   createCharge: { en: 'Create charge', es: 'Crear cobro' },
   chargeCreated: { en: 'Charge created. The client will see it in their payments.', es: 'Cobro creado. El cliente lo verá en sus pagos.' },
   pendingTag: { en: 'Pending', es: 'Pendiente' },
+  invoiceTag: { en: 'Requires invoice', es: 'Requiere factura' },
+  bankEdit: { en: 'click to view or edit', es: 'clic para ver o editar' },
   reviewTag: { en: 'Receipt in review', es: 'Comprobante en revisión' },
   viewProof: { en: 'View receipt', es: 'Ver comprobante' },
   confirm: { en: 'Confirm payment', es: 'Confirmar pago' },
@@ -271,6 +273,12 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
             <span className="flex flex-wrap items-center justify-end gap-2">
               <b>{money(c.amount, lang)}</b>
               <span className={c.status === 'paid' ? 'text-xs text-emerald-500' : 'text-xs text-amber-500'}>{c.status === 'paid' ? t.paidTag[lang] : proofOf(c.id) ? t.reviewTag[lang] : t.pendingTag[lang]}</span>
+              {c.status === 'pending' && proofOf(c.id)?.needs_invoice && (
+                <details className="w-full text-xs text-foreground">
+                  <summary className="cursor-pointer font-semibold text-amber-500">{t.invoiceTag[lang]}</summary>
+                  {(() => { const i = proofOf(c.id)!.invoice; return i ? <p className="select-all">{i.rfc} · {i.razon_social} · CP {i.cp} · {i.regimen} · {i.uso_cfdi} · {i.email}</p> : null; })()}
+                </details>
+              )}
               {c.status === 'pending' && proofOf(c.id) && (
                 <>
                   <Button size="sm" variant="outline" loading={busy === 'v' + c.id} disabled={busy !== null} onClick={() => run('v' + c.id, () => viewProof(proofOf(c.id)!))}>{t.viewProof[lang]}</Button>
@@ -342,8 +350,9 @@ const BankInfoForm = ({ lang }: { lang: Lang }) => {
     setSaved(form); toast.success(t.saved[lang]);
   };
   return (
-    <section className="space-y-2 rounded-lg border border-border bg-card p-4">
-      <h2 className="text-sm font-semibold text-foreground">{t.bankTitle[lang]}</h2>
+    <details className="rounded-lg border border-border bg-card p-4">
+    <summary className="cursor-pointer text-sm font-semibold text-foreground">{t.bankTitle[lang]} <span className="text-xs font-normal text-muted-foreground">· {t.bankEdit[lang]}</span></summary>
+    <section className="space-y-2 pt-2">
       <p className="text-xs text-muted-foreground">{t.bankNote[lang]}</p>
       {saved && !saved.clabe && !saved.account && !saved.card && <p className="text-xs font-medium text-amber-500">{t.bankEmpty[lang]}</p>}
       {saved === null ? <Skeleton lines={2} /> : (
@@ -357,5 +366,6 @@ const BankInfoForm = ({ lang }: { lang: Lang }) => {
       )}
       <Button size="sm" loading={busy === 'bank'} disabled={!changed || busy !== null || saved === null} onClick={() => run('bank', save)}>{t.save[lang]}</Button>
     </section>
+    </details>
   );
 };

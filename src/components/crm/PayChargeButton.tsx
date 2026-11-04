@@ -5,9 +5,11 @@ import { Button } from '@/components/ui/button';
 import { FilePicker } from '@/components/ui/FilePicker';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useCachedState } from '@/utils/dataCache';
-import { getBankInfo, startChargeCheckout, uploadTransferProof, PROOF_MAX_BYTES, PROOF_TYPES, type BankInfo } from '@/services/data/supabaseData';
+import { getBankInfo, startChargeCheckout, uploadTransferProof, PROOF_MAX_BYTES, PROOF_TYPES, type BankInfo, type InvoiceData } from '@/services/data/supabaseData';
 
 type Lang = 'en' | 'es';
+
+const RFC_RE = /^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/;
 
 const t = {
   pay: { en: 'Pay', es: 'Pagar' },
@@ -33,6 +35,11 @@ const t = {
   attachHint: { en: 'PDF or image, up to 10 MB.', es: 'PDF o imagen, hasta 10 MB.' },
   badFile: { en: 'That file type or size is not allowed.', es: 'Ese tipo o tamaño de archivo no está permitido.' },
   sent: { en: 'Receipt sent. We will confirm your payment soon.', es: 'Comprobante enviado. Confirmaremos tu pago pronto.' },
+  needInvoice: { en: 'I need an invoice', es: 'Requiero factura' },
+  invoiceNote: { en: 'Fill in your tax details before attaching the receipt.', es: 'Llena tus datos fiscales antes de adjuntar el comprobante.' },
+  invoiceBad: { en: 'Check your tax details: RFC, 5-digit postal code, email and all fields.', es: 'Revisa tus datos fiscales: RFC, código postal de 5 dígitos, correo y todos los campos.' },
+  fRfc: { en: 'RFC', es: 'RFC' }, fRazon: { en: 'Legal name', es: 'Razón social' }, fCp: { en: 'Tax postal code', es: 'Código postal fiscal' },
+  fReg: { en: 'Tax regime (e.g. 601)', es: 'Régimen fiscal (ej. 601)' }, fUso: { en: 'CFDI use (e.g. G03)', es: 'Uso de CFDI (ej. G03)' }, fMail: { en: 'Email for the invoice', es: 'Correo para la factura' },
   uploadFail: { en: 'Could not send the receipt. Try again.', es: 'No se pudo enviar el comprobante. Intenta de nuevo.' },
 };
 
@@ -51,6 +58,8 @@ export function PayChargeButton({ paymentId, lang, charge, onChanged }: { paymen
   const [view, setView] = useState<'choose' | 'transfer'>('choose');
   const [bank, setBank] = useCachedState<BankInfo | null | undefined>('pay:bank', undefined);
   const [uploading, setUploading] = useState(false);
+  const [wantInvoice, setWantInvoice] = useState(false);
+  const [inv, setInv] = useState<InvoiceData>({ rfc: '', razon_social: '', cp: '', regimen: '', uso_cfdi: '', email: '' });
 
   const card = async () => {
     if (busy) return;
@@ -61,14 +70,17 @@ export function PayChargeButton({ paymentId, lang, charge, onChanged }: { paymen
     toast.error(r.error === 'NOT_CONFIGURED' ? t.notConfigured[lang] : r.error === 'NETWORK' || r.error === 'STRIPE_ERROR' ? t.error[lang] : r.message);
   };
 
-  const openDialog = () => { setView('choose'); setOpen(true); };
+  const openDialog = () => { setView('choose'); setWantInvoice(false); setOpen(true); };
   const goTransfer = () => { setView('transfer'); getBankInfo().then(setBank); };
 
   const attach = async (file: File | undefined) => {
     if (!file || !charge || uploading) return;
     if (!PROOF_TYPES.includes(file.type) || file.size > PROOF_MAX_BYTES) return void toast.error(t.badFile[lang]);
+    const rfc = inv.rfc.trim().toUpperCase();
+    const okInv = RFC_RE.test(rfc) && /^[0-9]{5}$/.test(inv.cp.trim()) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(inv.email.trim()) && [inv.razon_social, inv.regimen, inv.uso_cfdi].every((x) => x.trim());
+    if (wantInvoice && !okInv) return void toast.error(t.invoiceBad[lang]);
     setUploading(true);
-    const ok = await uploadTransferProof(charge.id, charge.group_id, file);
+    const ok = wantInvoice ? await uploadTransferProof(charge.id, charge.group_id, file, { ...inv, rfc }) : await uploadTransferProof(charge.id, charge.group_id, file);
     setUploading(false);
     if (!ok) return void toast.error(t.uploadFail[lang]);
     toast.success(t.sent[lang]);
@@ -107,6 +119,15 @@ export function PayChargeButton({ paymentId, lang, charge, onChanged }: { paymen
                       {rows.map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{k}</dt><dd className="text-foreground break-all text-right select-all">{v}</dd></div>)}
                       <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t.concept[lang]}</dt><dd className="text-foreground text-right">{bank?.concept_hint || charge.concept}</dd></div>
                     </dl>
+                  )}
+                  <label className="flex items-center gap-2 text-sm text-foreground"><input type="checkbox" checked={wantInvoice} onChange={(e) => setWantInvoice(e.target.checked)} />{t.needInvoice[lang]}</label>
+                  {wantInvoice && (
+                    <div className="grid gap-2">
+                      <p className="text-xs text-muted-foreground">{t.invoiceNote[lang]}</p>
+                      {([['rfc', t.fRfc[lang], 13], ['razon_social', t.fRazon[lang], 200], ['cp', t.fCp[lang], 5], ['regimen', t.fReg[lang], 200], ['uso_cfdi', t.fUso[lang], 200], ['email', t.fMail[lang], 200]] as const).map(([k, label, max]) => (
+                        <input key={k} aria-label={label} placeholder={label} maxLength={max} value={inv[k]} onChange={(e) => setInv((f) => ({ ...f, [k]: e.target.value }))} className="rounded-md border border-border bg-background px-3 py-1.5 text-sm" />
+                      ))}
+                    </div>
                   )}
                   <FilePicker label={t.attach[lang]} busyLabel={t.attaching[lang]} hint={t.attachHint[lang]} accept={PROOF_TYPES.join(',')} busy={uploading} onPick={(fs) => attach(fs[0])} />
                   <Button variant="outline" size="sm" onClick={() => setView('choose')} disabled={uploading}>{t.back[lang]}</Button>

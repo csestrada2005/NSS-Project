@@ -74,6 +74,23 @@ describe('PayChargeButton con transferencia', () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it('«Requiero factura»: sin datos fiscales válidos no sube; con ellos manda el RFC en mayúsculas', async () => {
+    svc.getBankInfo.mockResolvedValue(bank);
+    svc.uploadTransferProof.mockResolvedValue(true);
+    render(<PayChargeButton paymentId="p1" lang="es" charge={charge} />);
+    fireEvent.click(screen.getByText('Pagar'));
+    fireEvent.click(screen.getByText('Transferencia'));
+    await screen.findByText('Titular Y');
+    fireEvent.click(screen.getByLabelText('Requiero factura'));
+    const file = new File(['x'], 'c.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Adjuntar comprobante'), { target: { files: [file] } });
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(svc.uploadTransferProof).not.toHaveBeenCalled();
+    for (const [l, v] of [['RFC', 'xaxx010101000'], ['Razón social', 'Luna SA'], ['Código postal fiscal', '06600'], ['Régimen fiscal (ej. 601)', '601'], ['Uso de CFDI (ej. G03)', 'G03'], ['Correo para la factura', 'f@luna.com']]) fireEvent.change(screen.getByLabelText(l), { target: { value: v } });
+    fireEvent.change(screen.getByLabelText('Adjuntar comprobante'), { target: { files: [file] } });
+    await waitFor(() => expect(svc.uploadTransferProof).toHaveBeenCalledWith('ch1', 'g1', file, expect.objectContaining({ rfc: 'XAXX010101000', cp: '06600' })));
+  });
+
   it('un archivo que no es PDF o imagen se rechaza sin subir', async () => {
     svc.getBankInfo.mockResolvedValue(bank);
     render(<PayChargeButton paymentId="p1" lang="es" charge={charge} />);

@@ -31,7 +31,7 @@ create policy "Users manage own deals" on deals for all using (auth.uid() = user
 `;
 const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel',
   '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240131000000_crm_charges', '20240136000000_crm_proposals',
-  '20240139000000_crm_transfers'];
+  '20240139000000_crm_transfers', '20240140000000_crm_invoice'];
 
 async function world({ scheme = 'contado', total = 1000, client = true } = {}) {
   const db = await newDb();
@@ -147,4 +147,33 @@ test('datos bancarios: los ve el cliente y el staff, no el vendedor; sólo admin
   assert.equal((await q(U.admin, 'select clabe from crm_bank_info')).rows[0].clabe, '789');
   assert.equal((await q(U.v1, 'select * from crm_bank_info')).rows.length, 0);
   await forbidden(q(U.c1, 'select public.crm_bank_info_set($1, $2, $3, $4, $5, $6)', ['a', 'b', 'c', 'd', 'e', 'f']));
+});
+
+test('requiero factura: los datos fiscales viajan con el comprobante, avisan a admin y finanzas y sólo el staff los ve', async () => {
+  const { U, q, gid, charges, db } = await world();
+  await q(U.c1, 'select public.crm_charges_ensure($1)', [gid]);
+  const [first, second] = await charges();
+  const inv = { rfc: ' xaxx010101000 ', razon_social: 'Luna SA', cp: '06600', regimen: '601', uso_cfdi: 'G03', email: 'Fact@Luna.com' };
+  const add = (who, ch, extra) => q(who, 'select public.crm_proof_add($1, $2, $3, $4::jsonb) as id', [ch, `${gid}/${Math.random()}.png`, 'x.png', extra]);
+  await assert.rejects(add(U.c1, first.id, JSON.stringify({ ...inv, rfc: 'mal' })), /BAD_INVOICE/);
+  await assert.rejects(add(U.c1, first.id, JSON.stringify({ ...inv, cp: '123' })), /BAD_INVOICE/);
+  await assert.rejects(add(U.c1, first.id, JSON.stringify({ ...inv, email: 'x' })), /BAD_INVOICE/);
+  await forbidden(add(U.c2, first.id, JSON.stringify(inv)));
+  assert.equal((await db.query('select count(*)::int as n from crm_transfer_proofs')).rows[0].n, 0);
+  await add(U.c1, first.id, JSON.stringify(inv));
+  await add(U.c1, second.id, null);
+  const adminList = (await q(U.admin, 'select public.crm_proofs_list($1) as l', [gid])).rows[0].l;
+  const con = adminList.find((p) => p.charge_id === first.id);
+  assert.equal(con.needs_invoice, true);
+  assert.deepEqual(con.invoice, { rfc: 'XAXX010101000', razon_social: 'Luna SA', cp: '06600', regimen: '601', uso_cfdi: 'G03', email: 'fact@luna.com' });
+  const sin = adminList.find((p) => p.charge_id === second.id);
+  assert.equal(sin.needs_invoice, false);
+  assert.equal(sin.invoice, null);
+  const clientList = (await q(U.c1, 'select public.crm_proofs_list($1) as l', [gid])).rows[0].l;
+  assert.equal(clientList.find((p) => p.charge_id === first.id).invoice, null);
+  const n = await db.query(`select user_id, body from notifications where type = 'proof_uploaded' and payload->>'charge_id' = $1`, [first.id]);
+  assert.deepEqual(n.rows.map((r) => r.user_id).sort(), [U.admin.id, U.fin.id].sort());
+  assert.ok(n.rows.every((r) => r.body.endsWith('Requiere factura')));
+  const m = await db.query(`select body from notifications where type = 'proof_uploaded' and payload->>'charge_id' = $1`, [second.id]);
+  assert.ok(m.rows.every((r) => !r.body.includes('factura')));
 });
