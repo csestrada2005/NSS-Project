@@ -80,6 +80,9 @@ export const Login = () => {
             Entrar con Google
           </button>
         </motion.div>
+        <p className="mt-6 text-xs opacity-70">
+          <a href="/privacidad" className="underline">Privacidad</a> · <a href="/terminos" className="underline">Términos</a>
+        </p>
       </div>
     </AuthFrame>
   );

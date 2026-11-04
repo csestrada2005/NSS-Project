@@ -34,6 +34,7 @@ import ProposalPage from './pages/deals/ProposalPage';
 import PlansPage from './pages/plans/PlansPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PhoneGate } from './components/studio/PhoneGate';
+import { PrivacyPage, TermsPage } from './pages/legal/LegalPage';
 
 function App() {
   return (
@@ -42,6 +43,8 @@ function App() {
       <Routes>
         {/* Public routes */}
         <Route path="login" element={<Login />} />
+        <Route path="privacidad" element={<PrivacyPage />} />
+        <Route path="terminos" element={<TermsPage />} />
         <Route path="preview/:projectId" element={<PublicPreviewPage />} />
 
         {/* Business OS — wrapped in the sidebar + top-nav shell */}
