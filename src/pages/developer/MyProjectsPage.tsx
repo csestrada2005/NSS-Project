@@ -68,7 +68,7 @@ const MyProjectsPage = () => {
   );
 };
 
-const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
+export const ProjectCard = ({ group, lang, isAdmin = false }: { group: CrmGroup; lang: Lang; isAdmin?: boolean }) => {
   const { user } = useAuth();
   const [people, setPeople] = useCachedState<GroupPerson[]>(`mp:people:${group.id}`, []);
   const [updates, setUpdates] = useCachedState<ProjectUpdate[] | null>(`mp:upd:${group.id}`, null);
@@ -139,7 +139,7 @@ const ProjectCard = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
         <p className="text-xs font-semibold text-foreground">{t.clientFiles[lang]}</p>
         <ClientFilesList groupId={group.id} empty={t.noClientFiles[lang]} />
       </div>
-      {user && <div className="border-t border-border pt-2"><TranscriptsPanel groupId={group.id} userId={user.id} isAdmin={false} isClient={false} lang={lang} /></div>}
+      {user && <div className="border-t border-border pt-2"><TranscriptsPanel groupId={group.id} userId={user.id} isAdmin={isAdmin} isClient={false} lang={lang} /></div>}
     </div>
   );
 };

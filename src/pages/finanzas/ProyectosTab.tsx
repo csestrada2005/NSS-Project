@@ -72,7 +72,9 @@ const t = {
   recordConcept: { en: 'What was it (e.g. Advance by transfer)', es: 'Qué fue (ej. Anticipo por transferencia)' },
   record: { en: 'Record payment', es: 'Anotar pago' },
   recorded: { en: 'Payment recorded. The client sees it as paid.', es: 'Pago anotado. El cliente lo ve como pagado.' },
-  bankTitle: { en: 'Bank details for transfers', es: 'Datos bancarios para transferencias' },
+  bankTitle: { en: 'Your bank details for receiving transfers', es: 'Tus datos para recibir transferencias' },
+  bankEmpty: { en: 'No details yet: clients cannot see where to transfer. Fill in the boxes and press Save.', es: 'Aún no hay datos: los clientes no ven a dónde transferir. Llena las cajas y pulsa Guardar.' },
+  bankPh: { en: 'e.g. 18-digit CLABE', es: 'Escribe aquí' },
   bankNote: { en: 'Clients see this when they choose to pay by transfer.', es: 'Los clientes ven esto cuando eligen pagar por transferencia.' },
   bBank: { en: 'Bank', es: 'Banco' }, bHolder: { en: 'Account holder', es: 'Titular' }, bAccount: { en: 'Account number', es: 'Número de cuenta' },
   bCard: { en: 'Card number', es: 'Número de tarjeta' }, bClabe: { en: 'CLABE', es: 'CLABE interbancaria' }, bHint: { en: 'Concept the client should write', es: 'Concepto que debe escribir el cliente' },
@@ -340,14 +342,15 @@ const BankInfoForm = ({ lang }: { lang: Lang }) => {
     setSaved(form); toast.success(t.saved[lang]);
   };
   return (
-    <section className="space-y-2">
+    <section className="space-y-2 rounded-lg border border-border bg-card p-4">
       <h2 className="text-sm font-semibold text-foreground">{t.bankTitle[lang]}</h2>
       <p className="text-xs text-muted-foreground">{t.bankNote[lang]}</p>
+      {saved && !saved.clabe && !saved.account && !saved.card && <p className="text-xs font-medium text-amber-500">{t.bankEmpty[lang]}</p>}
       {saved === null ? <Skeleton lines={2} /> : (
         <div className="grid gap-2 sm:grid-cols-2">
           {fields.map(([k, label]) => (
             <label key={k} className="text-xs text-muted-foreground space-y-1 block">{label}
-              <input aria-label={label} value={form[k]} onChange={set(k)} maxLength={k === 'holder' || k === 'concept_hint' ? 200 : 40} className={`${field} w-full block`} />
+              <input aria-label={label} placeholder={t.bankPh[lang]} value={form[k]} onChange={set(k)} maxLength={k === 'holder' || k === 'concept_hint' ? 200 : 40} className={`${field} w-full block border-neutral-400 dark:border-neutral-500`} />
             </label>
           ))}
         </div>

@@ -1,10 +1,11 @@
 import { useAuth } from '@/contexts/AuthContext';
 import StaffProjects from './projects/StaffProjects';
 import ClientProjects from './projects/ClientProjects';
+import AdminProjects from './projects/AdminProjects';
 import LoadingSquares from '../components/brand/LoadingSquares';
 
 const ProjectsPage = () => {
-  const { loading, isCliente } = useAuth();
+  const { loading, isCliente, isAdmin } = useAuth();
 
   if (loading) {
     return (
@@ -16,6 +17,10 @@ const ProjectsPage = () => {
 
   if (isCliente) {
     return <ClientProjects />;
+  }
+
+  if (isAdmin) {
+    return <AdminProjects />;
   }
 
   return <StaffProjects />;
