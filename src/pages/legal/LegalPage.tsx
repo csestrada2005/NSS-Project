@@ -20,7 +20,7 @@ const H = ({ children }: { children: ReactNode }) => <h2 className="pt-2 text-ba
 
 export const PrivacyPage = () => (
   <Shell title="Aviso de privacidad">
-    <p>Nebu Studio (nebustudio.com) es una plataforma para crear y administrar sitios y sistemas para negocios. Este aviso explica qué datos usamos y para qué.</p>
+    <p>Nebu Studio (nebustudio.app) es una plataforma para crear y administrar sitios y sistemas para negocios. Este aviso explica qué datos usamos y para qué.</p>
     <H>Qué datos recibimos</H>
     <ul className="list-disc pl-5 space-y-1">
       <li>Al entrar con Google: tu nombre, correo y foto de perfil. No pedimos acceso a tu correo, contactos, archivos ni calendario.</li>
