@@ -179,7 +179,8 @@ app.use((req, res, next) => {
 // 2026-10-05 con permiso de Samuel: era para WebContainers (ya no existen) y
 // bloqueaba las fotos del almacén del proyecto en el preview y en Archivos.
 app.use((req, res, next) => {
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  // same-origin-allow-popups (2026-11-04): con same-origin el popup de Google pierde la ventana madre y se queda en blanco en accounts.google.com/gsi/transform.
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   next();
 });
 
