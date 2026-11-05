@@ -1,4 +1,5 @@
 import { Select } from '@/components/ui/Select';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -167,12 +168,7 @@ const PaymentForm = ({
 
       <div className="space-y-1">
         <label className="text-sm font-medium text-foreground">{labels.dueDate[lang]}</label>
-        <Input
-          type="date"
-          value={dueDate}
-          onChange={(e) => setDueDate(e.target.value)}
-          disabled={isLoading}
-        />
+        <DatePicker lang={lang} clearable value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={isLoading} className="w-full" />
       </div>
 
       <div className="space-y-1">

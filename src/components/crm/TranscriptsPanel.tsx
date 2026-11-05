@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useCachedState } from '@/utils/dataCache';
@@ -143,7 +144,7 @@ const TranscriptForm = ({ groupId, userId, isClient, lang, existing, onDone, onC
     <div className="rounded-lg border border-border bg-card p-3 space-y-2">
       <div className="flex flex-wrap gap-2">
         <input aria-label={t.name[lang]} placeholder={t.name[lang]} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />
-        <input aria-label={t.date[lang]} type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+        <DatePicker aria-label={t.date[lang]} lang={lang} value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
       <textarea aria-label={t.text[lang]} placeholder={t.text[lang]} value={body} onChange={(e) => setBody(e.target.value)} maxLength={200000} rows={6} className={`${field} w-full`} />
       {!existing && (

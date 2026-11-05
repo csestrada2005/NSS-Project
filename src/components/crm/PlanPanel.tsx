@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { useCachedState } from '@/utils/dataCache';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { toast } from 'sonner';
@@ -139,7 +140,7 @@ const StartDate = ({ plan, lang, onSave }: { plan: PlanView; lang: Lang; onSave:
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <label htmlFor="plan-start">{t.startsOn[lang]}</label>
-      <Input id="plan-start" type="date" value={d} onChange={(e) => setD(e.target.value)} className="h-8 w-40" />
+      <DatePicker id="plan-start" lang={lang} value={d} onChange={(e) => setD(e.target.value)} className="w-44" />
       {d !== plan.start_date && d && <Button size="sm" variant="outline" onClick={() => onSave(d)}>{t.save[lang]}</Button>}
     </div>
   );
@@ -251,7 +252,7 @@ const Log = ({ plan, lang, component, title, action, canLog, isAdmin, onAdd, onR
       )}
       {canLog && (
         <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1"><label className="text-xs text-muted-foreground" htmlFor={`plan-${component}-date`}>{t.date[lang]}</label><Input id={`plan-${component}-date`} type="date" value={d} onChange={(e) => setD(e.target.value)} className="h-9 w-40" /></div>
+          <div className="space-y-1"><label className="text-xs text-muted-foreground" htmlFor={`plan-${component}-date`}>{t.date[lang]}</label><DatePicker id={`plan-${component}-date`} lang={lang} value={d} onChange={(e) => setD(e.target.value)} className="w-44" /></div>
           <div className="min-w-[10rem] flex-1 space-y-1"><label className="text-xs text-muted-foreground" htmlFor={`plan-${component}-note`}>{t.note[lang]}</label><Input id={`plan-${component}-note`} value={n} onChange={(e) => setN(e.target.value)} maxLength={500} /></div>
           <Button size="sm" variant="outline" disabled={!d} onClick={add}>{action}</Button>
         </div>

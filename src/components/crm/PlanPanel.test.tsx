@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { pickDate } from '@/test/pickDate';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({ getPlan: vi.fn(), setPlanItem: vi.fn(), setPlanStart: vi.fn(), addPlanEntry: vi.fn(), deletePlanEntry: vi.fn() }));
@@ -106,7 +107,7 @@ describe('PlanPanel', () => {
     await waitFor(() => expect(svc.addPlanEntry).toHaveBeenCalledWith('g1', 'capacitacion', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), null, ''));
     fireEvent.click(screen.getByText('Registrar junta'));
     await waitFor(() => expect(svc.addPlanEntry).toHaveBeenCalledWith('g1', 'reporte', expect.any(String), null, ''));
-    fireEvent.change(screen.getByLabelText('Arrancó el'), { target: { value: '2026-10-01' } });
+    pickDate(screen.getByLabelText('Arrancó el'), '2026-10-01');
     fireEvent.click(screen.getAllByText('Guardar').find((b) => b.tagName === 'BUTTON' && b.closest('div')?.textContent?.includes('Arrancó'))!);
     await waitFor(() => expect(svc.setPlanStart).toHaveBeenCalledWith('g1', '2026-10-01'));
   });

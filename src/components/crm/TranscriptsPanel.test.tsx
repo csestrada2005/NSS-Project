@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { pickDate } from '@/test/pickDate';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({ getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(), getGroupPeople: vi.fn() }));
@@ -70,7 +71,7 @@ describe('TranscriptsPanel', () => {
     expect(toast.error).toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/Pega aquí el transcript/), { target: { value: '  Se acordó X  ' } });
     fireEvent.click(screen.getByLabelText('Compartir con el cliente'));
-    fireEvent.change(screen.getByLabelText('Fecha de la llamada'), { target: { value: '2026-11-02' } });
+    pickDate(screen.getByLabelText('Fecha de la llamada'), '2026-11-02');
     fireEvent.click(save);
     await waitFor(() => expect(svc.createTranscript).toHaveBeenCalledWith('g1', 'me', { title: 'Revisión', call_date: '2026-11-02', body: 'Se acordó X', shared: true }, null));
     await waitFor(() => expect(svc.getTranscripts).toHaveBeenCalledTimes(2));

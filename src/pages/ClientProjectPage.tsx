@@ -1,4 +1,5 @@
 import { useLanguage } from '@/contexts/LanguageContext';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { tr } from '@/utils/tr';
 import { Select } from '@/components/ui/Select';
 import { useState, useEffect } from 'react';
@@ -467,12 +468,7 @@ const ClientProjectPage = () => {
               </div>
               <div className="flex-1">
                 <label className="text-xs text-muted-foreground mb-1 block">{tr(lang, 'Due Date')}</label>
-                <input
-                  type="date"
-                  value={newMilestone.due_date}
-                  onChange={(e) => setNewMilestone((p) => ({ ...p, due_date: e.target.value }))}
-                  className="w-full text-sm bg-muted border border-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                />
+                <DatePicker lang={lang} clearable value={newMilestone.due_date} onChange={(e) => setNewMilestone((p) => ({ ...p, due_date: e.target.value }))} className="w-full" />
               </div>
             </div>
             <div className="flex gap-2 justify-end">

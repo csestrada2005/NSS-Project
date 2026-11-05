@@ -1,4 +1,5 @@
 import { useCachedState } from '@/utils/dataCache';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -179,7 +180,7 @@ const NewTask = ({ lang, userId, team, onCreated }: { lang: Lang; userId: string
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <label className="text-xs text-muted-foreground">{t.due[lang]}</label>
-          <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} disabled={saving} className="w-44" />
+          <DatePicker lang={lang} clearable value={due} onChange={(e) => setDue(e.target.value)} disabled={saving} className="w-44" />
         </div>
         {team && (
           <div className="space-y-1">

@@ -1,4 +1,5 @@
 import { tr } from '@/utils/tr';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { Select } from '@/components/ui/Select';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { toast } from 'sonner';
@@ -698,7 +699,7 @@ const DealsPage = () => {
 
             <div className="space-y-1">
               <label className="text-sm font-medium text-foreground">{lang === 'es' ? 'Cierre esperado' : 'Expected Close'}</label>
-              <Input type="date" value={formClose} onChange={e => setFormClose(e.target.value)} disabled={isSubmitting} />
+              <DatePicker lang={lang} clearable value={formClose} onChange={e => setFormClose(e.target.value)} disabled={isSubmitting} className="w-full" />
             </div>
 
             <div className="space-y-1">
