@@ -104,6 +104,66 @@ export async function revokeToken(token, fetchFn = fetch) {
   }
 }
 
+/** Permiso de corta vida a partir del guardado. `revoked` = la persona lo quitó en Google (hay que reconectar). */
+export async function accessTokenFor({ fetchFn = fetch, clientId, clientSecret, refreshToken }) {
+  try {
+    const { ok, body } = await postToken(fetchFn, { refresh_token: refreshToken, client_id: clientId, client_secret: clientSecret, grant_type: 'refresh_token' });
+    if (ok && body.access_token) return { ok: true, accessToken: body.access_token };
+    return { ok: false, revoked: body.error === 'invalid_grant' };
+  } catch {
+    return { ok: false, revoked: false };
+  }
+}
+
+const authJson = (accessToken) => ({ Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' });
+
+/** Evento con enlace de Meet en el calendario principal de quien confirma. `id` hace seguro reintentar: Google no crea dos Meet con el mismo requestId. */
+export async function createMeetEvent({ fetchFn = fetch, accessToken, id, summary, description, startIso, durationMin, attendeeEmail }) {
+  const start = new Date(startIso);
+  const end = new Date(start.getTime() + durationMin * 60000);
+  try {
+    const r = await fetchFn('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=none', {
+      method: 'POST',
+      headers: authJson(accessToken),
+      body: JSON.stringify({
+        summary, description,
+        start: { dateTime: start.toISOString() }, end: { dateTime: end.toISOString() },
+        attendees: attendeeEmail ? [{ email: attendeeEmail }] : [],
+        conferenceData: { createRequest: { requestId: id, conferenceSolutionKey: { type: 'hangoutsMeet' } } },
+      }),
+    });
+    const body = await r.json().catch(() => ({}));
+    const meetUrl = body.hangoutLink || body.conferenceData?.entryPoints?.find((e) => e.entryPointType === 'video')?.uri;
+    if (!r.ok || !meetUrl || !body.id) return { ok: false };
+    return { ok: true, meetUrl, eventId: body.id };
+  } catch {
+    return { ok: false };
+  }
+}
+
+const encodedWord = (s) => `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`;
+const noBreaks = (s) => String(s).replace(/[\r\n]+/g, ' ');
+
+/** Mensaje HTML listo para la API de Gmail (base64url). Los encabezados salen sin saltos de línea: nada del exterior puede inyectar otro destinatario. */
+export function gmailRaw({ to, subject, html }) {
+  const lines = [`To: ${noBreaks(to)}`, `Subject: ${encodedWord(noBreaks(subject))}`, 'MIME-Version: 1.0', 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(html, 'utf8').toString('base64')];
+  return Buffer.from(lines.join('\r\n')).toString('base64url');
+}
+
+/** Sólo enviar (gmail.send), desde la cuenta de quien conectó. */
+export async function sendGmail({ fetchFn = fetch, accessToken, to, subject, html }) {
+  try {
+    const r = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: authJson(accessToken),
+      body: JSON.stringify({ raw: gmailRaw({ to, subject, html }) }),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** A dónde vuelve el navegador al terminar: la misma pantalla con ?google=ok o ?google=<motivo>. */
 export function returnUrl(appUrl, returnTo, result) {
   const u = new URL(safeReturnTo(returnTo), appUrl);

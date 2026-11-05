@@ -50,7 +50,8 @@ import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js
 import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './server/domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
 import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './server/domainEmail.js';
-import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl } from './server/googleConnector.js';
+import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl, accessTokenFor, createMeetEvent, sendGmail } from './server/googleConnector.js';
+import { validateMeetingRequest, planConfirm, confirmationEmail } from './server/crmMeetings.js';
 import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail } from './server/formInbox.js';
 import { withFormEnv } from './src/utils/formDestination.js';
 import { emailLogoUrl } from './server/emailLogo.js';
@@ -426,6 +427,125 @@ app.post('/api/google/connect', async (req, res) => {
   if (!(await requirePlatformAdmin(req, res))) return;
   const state = signState(ENCRYPTION_SECRET, { uid: req.userId, returnTo: req.body?.returnTo });
   res.json({ url: buildAuthUrl({ clientId: googleClientId(), redirectUri: googleRedirectUri(), state }) });
+});
+// Solicitar junta (Conectores, bloque 2). Todo pasa por aquí: la tabla no tiene políticas para el navegador. Reglas en server/crmMeetings.js.
+const MEETING_ID = /^[0-9a-f-]{36}$/i;
+const meetingView = (m, who) => ({ id: m.id, topic: m.topic, proposed_at: m.proposed_at, duration_min: m.duration_min, status: m.status === 'confirming' ? 'pending' : m.status, meet_url: m.meet_url, mail_sent: m.mail_sent, created_at: m.created_at, requester: who ?? null });
+app.get('/api/crm/meetings', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Auth unavailable' });
+  try {
+    const admin = await callerIsAdmin(req.userId);
+    let q = supabaseAdmin.from('crm_meetings').select('*').order('proposed_at', { ascending: true }).limit(200);
+    if (!admin) q = q.eq('requested_by', req.userId);
+    const { data: rows, error } = await q;
+    if (error) throw error;
+    const ids = [...new Set(rows.map((m) => m.requested_by))];
+    const { data: people } = ids.length ? await supabaseAdmin.from('profiles').select('id, full_name, email').in('id', ids) : { data: [] };
+    const byId = new Map((people ?? []).map((p) => [p.id, { name: p.full_name || p.email, email: p.email }]));
+    res.json({ admin, meetings: rows.map((m) => meetingView(m, admin ? byId.get(m.requested_by) : null)) });
+  } catch (err) {
+    console.error('[meetings] list error:', err?.message);
+    res.status(500).json({ error: 'No se pudieron cargar las juntas' });
+  }
+});
+app.post('/api/crm/meetings', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Auth unavailable' });
+  const plan = validateMeetingRequest(req.body);
+  if (!plan.ok) return res.status(400).json({ error: plan.error });
+  try {
+    const { data: me } = await supabaseAdmin.from('profiles').select('role, full_name, email').eq('id', req.userId).maybeSingle();
+    if (!me?.role) return res.status(403).json({ error: 'Forbidden' });
+    // Tope: nadie acumula más de 10 peticiones abiertas (evita llenar la bandeja de los admins).
+    const { count } = await supabaseAdmin.from('crm_meetings').select('id', { count: 'exact', head: true }).eq('requested_by', req.userId).in('status', ['pending', 'confirming']);
+    if ((count ?? 0) >= 10) return res.status(429).json({ error: 'Ya tienes 10 juntas pendientes. Espera a que las confirmen.' });
+    const { data: row, error } = await supabaseAdmin.from('crm_meetings').insert({ requested_by: req.userId, topic: plan.topic, proposed_at: plan.proposedAt, duration_min: plan.durationMin }).select('*').single();
+    if (error) throw error;
+    // Aviso a los admins (campana) y, si hay llave de correo del CRM, por correo. Si el aviso falla, la petición queda guardada igual.
+    const { data: admins } = await supabaseAdmin.from('profiles').select('id, email').eq('role', 'admin');
+    const name = me.full_name || me.email;
+    if (admins?.length) {
+      const { error: nErr } = await supabaseAdmin.from('notifications').insert(admins.map((a) => ({ user_id: a.id, type: 'meeting_request', title: 'Nueva petición de junta', body: `${name}: ${plan.topic}`, payload: { meeting_id: row.id }, read: false })));
+      if (nErr) console.error('[meetings] notify error:', nErr.message);
+      const resendKey = process.env.CRM_RESEND_API_KEY;
+      if (resendKey) {
+        await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from: process.env.CRM_MAIL_FROM || 'Nebu Studio <noreply@nebustudio.com>', to: admins.map((a) => a.email).filter(Boolean), subject: `Petición de junta: ${plan.topic}`, text: `${name} pidió una junta (${plan.topic}) para ${plan.proposedAt}. Confírmala en ${APP_URL.replace(/\/+$/, '')}/meetings` }),
+        }).catch(() => null);
+      }
+    }
+    res.json({ ok: true, meeting: meetingView(row) });
+  } catch (err) {
+    console.error('[meetings] create error:', err?.message);
+    res.status(500).json({ error: 'No se pudo guardar la petición' });
+  }
+});
+app.post('/api/crm/meetings/:id/cancel', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Auth unavailable' });
+  if (!MEETING_ID.test(req.params.id)) return res.status(400).json({ error: 'Junta inválida' });
+  try {
+    const admin = await callerIsAdmin(req.userId);
+    let q = supabaseAdmin.from('crm_meetings').update({ status: 'cancelled' }).eq('id', req.params.id).eq('status', 'pending');
+    if (!admin) q = q.eq('requested_by', req.userId);
+    const { data, error } = await q.select('id');
+    if (error) throw error;
+    if (!data?.length) return res.status(409).json({ error: 'Esa junta ya no se puede cancelar' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[meetings] cancel error:', err?.message);
+    res.status(500).json({ error: 'No se pudo cancelar' });
+  }
+});
+app.post('/api/crm/meetings/:id/confirm', async (req, res) => {
+  if (!googleConfigured()) return res.status(503).json({ error: 'Google no está configurado', code: 'GOOGLE_NOT_CONFIGURED' });
+  if (!MEETING_ID.test(req.params.id)) return res.status(400).json({ error: 'Junta inválida' });
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const id = req.params.id;
+  try {
+    const { data: meeting } = await supabaseAdmin.from('crm_meetings').select('*').eq('id', id).maybeSingle();
+    const plan = planConfirm(meeting);
+    if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+    const { data: conn } = await supabaseAdmin.from('google_connections').select('refresh_token_enc, status').eq('user_id', req.userId).maybeSingle();
+    if (!conn || conn.status !== 'connected') return res.status(409).json({ error: 'Conecta tu Google primero (Ajustes > Conectores en el studio).', code: 'GOOGLE_NOT_CONNECTED' });
+    // Se reserva la junta ANTES de hablar con Google: un segundo clic (u otro admin) no puede crear un segundo evento.
+    const { data: claimed, error: claimErr } = await supabaseAdmin.from('crm_meetings').update({ status: 'confirming', confirmed_by: req.userId }).eq('id', id).eq('status', 'pending').select('id');
+    if (claimErr) throw claimErr;
+    if (!claimed?.length) return res.status(409).json({ error: 'Esa junta ya no está pendiente' });
+    const release = (extra = {}) => supabaseAdmin.from('crm_meetings').update({ status: 'pending', confirmed_by: null, ...extra }).eq('id', id);
+    const tok = await accessTokenFor({ clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, refreshToken: decryptAES256(conn.refresh_token_enc) });
+    if (!tok.ok) {
+      await release();
+      if (tok.revoked) await supabaseAdmin.from('google_connections').update({ status: 'revoked' }).eq('user_id', req.userId);
+      return res.status(409).json({ error: tok.revoked ? 'Google ya no te da acceso. Conéctalo de nuevo en Ajustes > Conectores.' : 'No se pudo hablar con Google. Intenta de nuevo.', code: tok.revoked ? 'GOOGLE_REVOKED' : 'GOOGLE_UNAVAILABLE' });
+    }
+    const [{ data: requester }, { data: confirmer }] = await Promise.all([
+      supabaseAdmin.from('profiles').select('full_name, email').eq('id', meeting.requested_by).maybeSingle(),
+      supabaseAdmin.from('profiles').select('full_name, email').eq('id', req.userId).maybeSingle(),
+    ]);
+    const event = await createMeetEvent({ accessToken: tok.accessToken, id, summary: `Junta: ${meeting.topic}`, description: `Pedida por ${requester?.full_name || requester?.email || 'un usuario'} en Nebu Studio.`, startIso: meeting.proposed_at, durationMin: meeting.duration_min, attendeeEmail: requester?.email });
+    if (!event.ok) {
+      await release();
+      return res.status(502).json({ error: 'Google no pudo crear la junta. Sigue pendiente; intenta de nuevo.', code: 'GOOGLE_EVENT_FAILED' });
+    }
+    // El evento ya existe: se anota YA (así el «liberar» de más abajo jamás suelta una junta con evento) y nada vuelve a «pendiente».
+    await supabaseAdmin.from('crm_meetings').update({ meet_url: event.meetUrl, calendar_event_id: event.eventId }).eq('id', id);
+    let mailSent = false;
+    if (requester?.email) {
+      const mail = confirmationEmail({ name: requester.full_name, topic: meeting.topic, proposedAt: meeting.proposed_at, durationMin: meeting.duration_min, meetUrl: event.meetUrl, confirmerName: confirmer?.full_name });
+      mailSent = await sendGmail({ accessToken: tok.accessToken, to: requester.email, subject: mail.subject, html: mail.html });
+      if (!mailSent) console.error('[meetings] Gmail no envió la confirmación');
+    }
+    const { error: saveErr } = await supabaseAdmin.from('crm_meetings').update({ status: 'confirmed', meet_url: event.meetUrl, calendar_event_id: event.eventId, mail_sent: mailSent, confirmed_at: new Date().toISOString() }).eq('id', id);
+    if (saveErr) console.error('[meetings] el evento existe pero no se pudo guardar:', saveErr.message, event.eventId);
+    await supabaseAdmin.from('notifications').insert({ user_id: meeting.requested_by, type: 'meeting_confirmed', title: 'Tu junta fue confirmada', body: meeting.topic, payload: { meeting_id: id }, read: false });
+    res.json({ ok: true, meetUrl: event.meetUrl, mailSent });
+  } catch (err) {
+    console.error('[meetings] confirm error:', err?.message);
+    // Si algo inesperado dejó la junta en «confirming» sin evento, se libera para poder reintentar.
+    await supabaseAdmin.from('crm_meetings').update({ status: 'pending', confirmed_by: null }).eq('id', id).eq('status', 'confirming').is('calendar_event_id', null);
+    res.status(500).json({ error: 'No se pudo confirmar la junta' });
+  }
 });
 app.delete('/api/google/connection', async (req, res) => {
   if (!supabaseAdmin) return res.status(503).json({ error: 'Auth unavailable' });

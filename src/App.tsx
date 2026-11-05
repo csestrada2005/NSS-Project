@@ -19,6 +19,7 @@ import { PublicPreviewPage } from './pages/PublicPreviewPage';
 import LeadsPage from './pages/leads/LeadsPage';
 import TeamPage from './pages/team/TeamPage';
 import TasksPage from './pages/tasks/TasksPage';
+import MeetingsPage from './pages/meetings/MeetingsPage';
 import GroupsPage from './pages/groups/GroupsPage';
 import MyProjectsPage from './pages/developer/MyProjectsPage';
 import ClientPortalPage from './pages/client/ClientPortalPage';
@@ -53,6 +54,7 @@ function App() {
           <Route path="contacts" element={<ContactsPage />} />
           <Route path="leads" element={<LeadsPage />} />
           <Route path="tasks" element={<TasksPage />} />
+          <Route path="meetings" element={<MeetingsPage />} />
           <Route path="groups" element={<GroupsPage />} />
           <Route path="my-projects" element={<MyProjectsPage />} />
           <Route path="portal" element={<ClientPortalPage />} />

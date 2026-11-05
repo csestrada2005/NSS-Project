@@ -1,6 +1,6 @@
 // Qué rutas del CRM (Nebu Studio) abre cada rol. Admin, dev y cliente no se restringen aquí: lo suyo lo limita la base
 // (RLS). Los roles de equipo nuevos sólo ven lo que ya tiene panel; cada bloque del CRM agrega el suyo.
-const OPEN = ['/', '/notifications', '/settings', '/tasks', '/groups', '/office'];
+const OPEN = ['/', '/notifications', '/settings', '/tasks', '/groups', '/office', '/meetings'];
 
 const BY_ROLE = {
   vendedor: [...OPEN, '/leads', '/deals', '/project', '/plans', '/finance'], // /finance = sólo lo que se le paga a él
@@ -9,7 +9,7 @@ const BY_ROLE = {
   finanzas: [...OPEN, '/finanzas'],
   socio: OPEN,
   // El cliente sólo ve: Resumen, Mi proyecto, Pagos, Notificaciones y Propuesta (+ Ajustes y el estado de su proyecto).
-  cliente: ['/', '/portal', '/finance', '/notifications', '/proposals', '/settings', '/project'],
+  cliente: ['/', '/portal', '/finance', '/notifications', '/proposals', '/settings', '/project', '/meetings'],
 };
 
 // Rutas que ni siquiera los roles sin lista pueden abrir: los leads son del equipo comercial (el dev y el cliente no venden).

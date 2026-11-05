@@ -15,6 +15,7 @@ import {
   UsersRound,
   ShieldCheck,
   ListChecks,
+  CalendarClock,
   MessagesSquare,
   Megaphone,
   Wallet,
@@ -36,6 +37,7 @@ export type Page =
   | "dashboard"
   | "leads"
   | "tasks"
+  | "meetings"
   | "groups"
   | "my-projects"
   | "portal"
@@ -130,6 +132,11 @@ const navItems: NavItem[] = [
     icon: ListChecks,
   },
   {
+    id: "meetings",
+    label: { es: "Juntas", en: "Meetings" },
+    icon: CalendarClock,
+  },
+  {
     id: "team",
     label: { es: "Equipo", en: "Team" },
     icon: UsersRound,
@@ -201,6 +208,7 @@ const routeMapping: Record<Page, string> = {
   dashboard: "/",
   leads: "/leads",
   tasks: "/tasks",
+  meetings: "/meetings",
   groups: "/groups",
   "my-projects": "/my-projects",
   portal: "/portal",
