@@ -1050,7 +1050,7 @@ export const deleteTask = async (id: string): Promise<boolean> => {
 // ── Grupos y chat (CRM bloque 3b) ───────────────────────────────────────────────────────────────────────────────
 // RLS: cada quien ve sólo sus grupos (el admin, todos). Los nombres vienen de crm_group_people (un vendedor no lee perfiles).
 export interface CrmGroup { id: string; name: string; kind: 'project' | 'team'; deal_id: string | null; created_by: string; created_at: string }
-export interface GroupMessage { id: string; group_id: string; author_id: string | null; kind: 'user' | 'system'; body: string; created_at: string }
+export interface GroupMessage { id: string; group_id: string; author_id: string | null; kind: 'user' | 'system'; body: string; created_at: string; deleted_at?: string | null }
 export interface GroupPerson { profile_id: string; full_name: string | null; email: string | null; role: string | null }
 
 export const getMyGroups = async (): Promise<CrmGroup[] | null> => {
@@ -1146,6 +1146,13 @@ export const getGroupMessages = async (groupId: string): Promise<GroupMessage[] 
   return ((data ?? []) as GroupMessage[]).reverse();
 };
 
+/** Borra un mensaje propio (el admin, cualquiera): queda «eliminado», sin su texto. */
+export const deleteGroupMessage = async (id: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_message_delete', { p_id: id });
+  if (error) console.error('Error deleting message:', error);
+  return !error;
+};
+
 export const sendGroupMessage = async (groupId: string, authorId: string, body: string): Promise<boolean> => {
   const { error } = await supabase.from('crm_group_messages').insert({ group_id: groupId, author_id: authorId, body });
   if (error) console.error('Error sending message:', error);
@@ -1160,7 +1167,7 @@ export const getGroupPeople = async (groupId: string): Promise<GroupPerson[]> =>
 
 // ── Updates de proyecto (CRM bloque 5) ──────────────────────────────────────────────────────────────────────────
 // RLS: los lee quien está en el grupo (o el admin); los escribe sólo un dev del grupo o el admin.
-export interface ProjectUpdate { id: string; group_id: string; author_id: string; body: string; created_at: string }
+export interface ProjectUpdate { id: string; group_id: string; author_id: string; body: string; created_at: string; edited_at?: string | null }
 
 export const getProjectUpdates = async (groupId: string): Promise<ProjectUpdate[] | null> => {
   const { data, error } = await supabase.from('crm_project_updates').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(50);
@@ -1201,6 +1208,19 @@ export const getClientPreview = async (groupId: string): Promise<{ html: string;
   const { data, error } = await supabase.from('crm_client_previews').select('html, published_at').eq('group_id', groupId).maybeSingle();
   if (error) console.error('Error reading client preview:', error);
   return data ?? null;
+};
+
+/** Corrige o borra un avance (el autor o el admin; la base decide). 0 filas = no se pudo. */
+export const updateProjectUpdate = async (id: string, body: string): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_project_updates').update({ body }).eq('id', id).select('id');
+  if (error) console.error('Error updating project update:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
+export const deleteProjectUpdate = async (id: string): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_project_updates').delete().eq('id', id).select('id');
+  if (error) console.error('Error deleting project update:', error);
+  return !error && (data?.length ?? 0) > 0;
 };
 
 export const getChangeRequests = async (groupId: string): Promise<ChangeRequest[] | null> => {
@@ -1639,6 +1659,7 @@ export const subscribeGroupMessages = (groupId: string, onInsert: (m: GroupMessa
   const channel = supabase
     .channel(`crm-group-${groupId}`)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'crm_group_messages', filter: `group_id=eq.${groupId}` }, (payload: { new: unknown }) => onInsert(payload.new as GroupMessage))
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'crm_group_messages', filter: `group_id=eq.${groupId}` }, (payload: { new: unknown }) => onInsert(payload.new as GroupMessage))   // un mensaje borrado llega como UPDATE
     .subscribe();
   return () => { supabase.removeChannel(channel); };
 };

@@ -3,13 +3,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
-  getMyGroups: vi.fn(), getGroupMessages: vi.fn(), sendGroupMessage: vi.fn(), getGroupPeople: vi.fn(), markGroupRead: vi.fn(),
+  getMyGroups: vi.fn(), getGroupMessages: vi.fn(), sendGroupMessage: vi.fn(), deleteGroupMessage: vi.fn(), getGroupPeople: vi.fn(), markGroupRead: vi.fn(),
   addGroupMember: vi.fn(), subscribeGroupMessages: vi.fn(), getUnreadCounts: vi.fn(), getAllMemberProfiles: vi.fn(), getProjectGroupLoad: vi.fn(),
   getOfficeNow: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(),
 }));
 const admin = vi.hoisted(() => ({ getTeam: vi.fn() }));
 const auth = vi.hoisted(() => ({ role: 'vendedor' }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 const live = vi.hoisted(() => ({ push: null as null | ((m: unknown) => void), unsub: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('@/services/AdminService', () => ({ AdminService: admin }));
@@ -156,5 +158,40 @@ describe('GroupsPage', () => {
     fireEvent.click(screen.getByText('Agregar'));
     await waitFor(() => expect(svc.addGroupMember).toHaveBeenCalledWith('g1', 'dev', 'me'));
     expect(toast.success).toHaveBeenCalled();
+  });
+});
+
+describe('GroupsPage: borrar mensajes', () => {
+  it('borro un mensaje mío con confirmación y queda como «Mensaje eliminado»; el ajeno no tiene botón', async () => {
+    svc.getGroupMessages.mockResolvedValue([msg({ id: 'a', author_id: 'fin', body: 'del otro' }), msg({ id: 'b', author_id: 'me', body: 'mío' })]);
+    svc.deleteGroupMessage.mockResolvedValue(true);
+    render(<GroupsPage />);
+    fireEvent.click(await screen.findByText('Sitio Luna'));
+    await screen.findByText('mío');
+    expect(screen.queryByLabelText(/Eliminar: del otro/)).toBeNull();
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByLabelText(/Eliminar: mío/));
+    await waitFor(() => expect(svc.deleteGroupMessage).toHaveBeenCalledWith('b'));
+    expect(await screen.findByText('Mensaje eliminado')).toBeTruthy();
+    expect(screen.queryByText('mío')).toBeNull();
+  });
+
+  it('el admin puede borrar el mensaje de cualquiera', async () => {
+    auth.role = 'admin';
+    svc.getGroupMessages.mockResolvedValue([msg({ id: 'a', author_id: 'fin', body: 'del otro' })]);
+    svc.deleteGroupMessage.mockResolvedValue(true);
+    render(<GroupsPage />);
+    fireEvent.click(await screen.findByText('Sitio Luna'));
+    await screen.findByText('del otro');
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByLabelText(/Eliminar: del otro/));
+    await waitFor(() => expect(svc.deleteGroupMessage).toHaveBeenCalledWith('a'));
+  });
+
+  it('un mensaje que llega ya eliminado (otro lo borró) se ve como eliminado', async () => {
+    svc.getGroupMessages.mockResolvedValue([msg({ id: 'a', author_id: 'fin', body: '—', deleted_at: '2026-11-05T10:00:00Z' })]);
+    render(<GroupsPage />);
+    fireEvent.click(await screen.findByText('Sitio Luna'));
+    expect(await screen.findByText('Mensaje eliminado')).toBeTruthy();
   });
 });

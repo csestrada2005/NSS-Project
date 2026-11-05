@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const nav = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', () => ({ useNavigate: () => nav }));
-const svc = vi.hoisted(() => ({ getPlan: vi.fn(), getGroupBrief: vi.fn(), getMyGroups: vi.fn(),getGroupPeople: vi.fn(), getProjectUpdates: vi.fn(), addProjectUpdate: vi.fn(), getChangeRequests: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn() }));
+const svc = vi.hoisted(() => ({ getPlan: vi.fn(), getGroupBrief: vi.fn(), getMyGroups: vi.fn(),getGroupPeople: vi.fn(), getProjectUpdates: vi.fn(), addProjectUpdate: vi.fn(), updateProjectUpdate: vi.fn(), deleteProjectUpdate: vi.fn(), getChangeRequests: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
@@ -82,8 +84,8 @@ describe('MyProjectsPage', () => {
 
   it('publicar manda el texto con su id como autor y limpia la caja; vacío no manda', async () => {
     render(<MyProjectsPage />);
-    const box = await screen.findByLabelText('Escribe un update…');
-    const btn = screen.getByText('Publicar update');
+    const box = await screen.findByLabelText('Escribe un avance…');
+    const btn = screen.getByText('Publicar avance');
     expect((btn as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(box, { target: { value: '  Ya quedó el login  ' } });
     fireEvent.click(btn);
@@ -94,10 +96,50 @@ describe('MyProjectsPage', () => {
   it('si falla el guardado avisa y NO borra el texto', async () => {
     svc.addProjectUpdate.mockResolvedValue(false);
     render(<MyProjectsPage />);
-    const box = await screen.findByLabelText('Escribe un update…');
+    const box = await screen.findByLabelText('Escribe un avance…');
     fireEvent.change(box, { target: { value: 'No pierdas esto' } });
-    fireEvent.click(screen.getByText('Publicar update'));
+    fireEvent.click(screen.getByText('Publicar avance'));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect((box as HTMLTextAreaElement).value).toBe('No pierdas esto');
+  });
+});
+
+describe('MyProjectsPage: corregir un avance', () => {
+  it('la caja se llama «Avances para el cliente» (no «update»)', async () => {
+    render(<MyProjectsPage />);
+    expect(await screen.findByText('Avances para el cliente')).toBeTruthy();
+    expect(screen.queryByText(/update/i)).toBeNull();
+  });
+
+  it('el autor edita su avance; queda guardado con el texto nuevo', async () => {
+    svc.updateProjectUpdate.mockResolvedValue(true);
+    render(<MyProjectsPage />);
+    const row = (await screen.findByText('Portada lista')).parentElement as HTMLElement;
+    fireEvent.click(within(row).getByText('Editar'));
+    const box = (await screen.findByDisplayValue('Portada lista')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'Portada y menú listos' } });
+    fireEvent.click(screen.getByText('Guardar'));
+    await waitFor(() => expect(svc.updateProjectUpdate).toHaveBeenCalledWith('u1', 'Portada y menú listos'));
+  });
+
+  it('borrar pide confirmación; con «no» no borra; con «sí» borra', async () => {
+    svc.deleteProjectUpdate.mockResolvedValue(true);
+    render(<MyProjectsPage />);
+    confirm.mockResolvedValueOnce(false);
+    const row = (await screen.findByText('Portada lista')).parentElement as HTMLElement;
+    fireEvent.click(within(row).getByText('Borrar'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(svc.deleteProjectUpdate).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(within(row).getByText('Borrar'));
+    await waitFor(() => expect(svc.deleteProjectUpdate).toHaveBeenCalledWith('u1'));
+  });
+
+  it('el avance de otra persona no tiene Editar ni Borrar (el dev sólo toca los suyos)', async () => {
+    svc.getProjectUpdates.mockResolvedValue([{ id: 'u2', group_id: 'g1', author_id: 'otro', body: 'Del admin', created_at: '2026-11-02T10:00:00Z' }]);
+    render(<MyProjectsPage />);
+    const row = (await screen.findByText('Del admin')).parentElement as HTMLElement;
+    expect(within(row).queryByText('Editar')).toBeNull();
+    expect(within(row).queryByText('Borrar')).toBeNull();
   });
 });

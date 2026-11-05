@@ -6,11 +6,12 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ChevronLeft, Send, UserPlus, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
 import {
-  getMyGroups, getGroupMessages, sendGroupMessage, getGroupPeople, getOfficeNow, markGroupRead, addGroupMember, subscribeGroupMessages,
+  getMyGroups, getGroupMessages, sendGroupMessage, deleteGroupMessage, getGroupPeople, getOfficeNow, markGroupRead, addGroupMember, subscribeGroupMessages,
   type CrmGroup, type GroupMessage, type GroupPerson,
 } from '@/services/data/supabaseData';
 import { useGroupUnread, GROUPS_READ_EVENT } from '@/hooks/useGroupUnread';
@@ -35,6 +36,10 @@ const t = {
   add: { en: 'Add', es: 'Agregar' },
   added: { en: 'Person added. They were notified.', es: 'Persona agregada. Se le avisó.' },
   error: { en: 'Something went wrong. Try again.', es: 'Algo salió mal. Intenta de nuevo.' },
+  msgDeleted: { en: 'Message deleted', es: 'Mensaje eliminado' },
+  deleteMsg: { en: 'Delete', es: 'Eliminar' },
+  deleteMsgConfirm: { en: 'Delete this message for everyone?', es: '¿Eliminar este mensaje para todos?' },
+  cancel: { en: 'Cancel', es: 'Cancelar' },
   loadFail: { en: 'Could not load your groups.', es: 'No se pudieron cargar tus grupos.' },
   back: { en: 'Back', es: 'Volver' },
   you: { en: 'You', es: 'Tú' },
@@ -154,6 +159,12 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
 
   const activeCount = people.filter((p) => onlineIds.has(p.profile_id)).length;
 
+  const removeMessage = async (m: GroupMessage) => {
+    if (!(await wyrdConfirm({ message: t.deleteMsgConfirm[lang], confirmLabel: t.deleteMsg[lang], cancelLabel: t.cancel[lang], danger: true }))) return;
+    if (!(await deleteGroupMessage(m.id))) return void toast.error(t.error[lang]);
+    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, body: '—', deleted_at: new Date().toISOString() } : x)));
+  };
+
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
@@ -211,13 +222,16 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
         {messages.map((m) => m.kind === 'system' ? (
           <p key={m.id} className="text-center text-xs text-muted-foreground">{m.body}</p>
         ) : (
-          <div key={m.id} className={`flex flex-col ${m.author_id === userId ? 'items-end' : 'items-start'}`}>
+          <div key={m.id} className={`group/msg flex flex-col ${m.author_id === userId ? 'items-end' : 'items-start'}`}>
             <span className="text-[11px] text-muted-foreground mb-0.5">{nameOf(m.author_id)} · {hour(m.created_at, lang)}</span>
-            <p className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words ${m.author_id === userId ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
+            {m.deleted_at ? <p className="text-xs italic text-muted-foreground">{t.msgDeleted[lang]}</p> : <p className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words ${m.author_id === userId ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
               {linkify(m.body).map((piece, i) => piece.type === 'link'
                 ? <a key={i} href={piece.href} target="_blank" rel="noopener noreferrer" className="underline">{piece.text}</a>
                 : <span key={i}>{piece.text}</span>)}
-            </p>
+            </p>}
+            {!m.deleted_at && (isAdmin || m.author_id === userId) && (
+              <button type="button" aria-label={`${t.deleteMsg[lang]}: ${m.body.slice(0, 30)}`} onClick={() => removeMessage(m)} className="mt-0.5 text-[11px] text-muted-foreground underline opacity-0 focus:opacity-100 group-hover/msg:opacity-100">{t.deleteMsg[lang]}</button>
+            )}
           </div>
         ))}
         <div ref={bottom} />

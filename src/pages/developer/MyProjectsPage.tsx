@@ -8,9 +8,10 @@ import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  getMyGroups, getGroupBrief, getGroupPeople, getProjectUpdates, addProjectUpdate, getChangeRequests,
+  getMyGroups, getGroupBrief, getGroupPeople, getProjectUpdates, addProjectUpdate, updateProjectUpdate, deleteProjectUpdate, getChangeRequests,
   type CrmGroup, type GroupBrief, type GroupPerson, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 import { PlanPanel } from '@/components/crm/PlanPanel';
@@ -23,10 +24,22 @@ const t = {
   empty: { en: 'You are not in any project yet. The admin adds you when a deal is won.', es: 'Aún no estás en ningún proyecto. El admin te agrega cuando se gana un deal.' },
   seller: { en: 'Salesperson', es: 'Vendedor' },
   noSeller: { en: 'not assigned', es: 'sin asignar' },
-  placeholder: { en: 'Write an update…', es: 'Escribe un update…' },
-  publish: { en: 'Post update', es: 'Publicar update' },
-  none: { en: 'No updates yet.', es: 'Aún no hay updates.' },
-  error: { en: 'Could not save the update. Your text is still here.', es: 'No se pudo guardar el update. Tu texto sigue aquí.' },
+  progressTitle: { en: 'Progress for the client', es: 'Avances para el cliente' },
+  progressHint: { en: 'What you post here appears in the client panel (Progress) and in the group.', es: 'Lo que publiques aquí lo ve el cliente en su panel (Avances) y el grupo.' },
+  placeholder: { en: 'Write a progress note…', es: 'Escribe un avance…' },
+  publish: { en: 'Post progress', es: 'Publicar avance' },
+  none: { en: 'No progress posted yet.', es: 'Aún no hay avances.' },
+  error: { en: 'Could not save the progress note. Your text is still here.', es: 'No se pudo guardar el avance. Tu texto sigue aquí.' },
+  edit: { en: 'Edit', es: 'Editar' },
+  del: { en: 'Delete', es: 'Borrar' },
+  save: { en: 'Save', es: 'Guardar' },
+  discard: { en: 'Discard', es: 'Descartar' },
+  edited: { en: 'edited', es: 'editado' },
+  saved: { en: 'Progress updated.', es: 'Avance actualizado.' },
+  deleted: { en: 'Progress deleted.', es: 'Avance borrado.' },
+  delConfirm: { en: 'Delete this progress note? The client will no longer see it.', es: '¿Borrar este avance? El cliente ya no lo verá.' },
+  cancel: { en: 'Cancel', es: 'Cancelar' },
+  fail: { en: 'Could not do it. Try again.', es: 'No se pudo. Intenta de nuevo.' },
   loadFail: { en: 'Could not load your projects.', es: 'No se pudieron cargar tus proyectos.' },
   requests: { en: 'Changes asked by the client', es: 'Cambios pedidos por el cliente' },
   noRequests: { en: 'No requests yet.', es: 'Sin peticiones.' },
@@ -64,6 +77,53 @@ const MyProjectsPage = () => {
       </div>
       {projects.length === 0 && <p className="text-sm text-muted-foreground py-8 text-center">{t.empty[lang]}</p>}
       {projects.map((g) => <ProjectCard key={g.id} group={g} lang={lang} />)}
+    </div>
+  );
+};
+
+/** Un avance publicado: quien lo escribió (o el admin) lo corrige o lo borra. */
+const UpdateRow = ({ u, lang, byLine, canEdit, onChanged }: { u: ProjectUpdate; lang: Lang; byLine: string; canEdit: boolean; onChanged: () => void }) => {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(u.body);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const ok = await updateProjectUpdate(u.id, text.trim());
+    setBusy(false);
+    if (!ok) return void toast.error(t.fail[lang]);
+    toast.success(t.saved[lang]);
+    setEditing(false);
+    onChanged();
+  };
+  const remove = async () => {
+    if (!(await wyrdConfirm({ message: t.delConfirm[lang], confirmLabel: t.del[lang], cancelLabel: t.cancel[lang], danger: true }))) return;
+    if (!(await deleteProjectUpdate(u.id))) return void toast.error(t.fail[lang]);
+    toast.success(t.deleted[lang]);
+    onChanged();
+  };
+  return (
+    <div className="border-t border-border pt-2 space-y-1">
+      {editing ? (
+        <>
+          <textarea aria-label={t.placeholder[lang]} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} rows={3} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
+          <div className="flex gap-2">
+            <Button size="sm" loading={busy} disabled={!text.trim()} onClick={save}>{t.save[lang]}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setEditing(false); setText(u.body); }}>{t.discard[lang]}</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-foreground whitespace-pre-wrap">{u.body}</p>
+          <p className="text-xs text-muted-foreground">{byLine}{u.edited_at ? ` · ${t.edited[lang]}` : ''}</p>
+          {canEdit && (
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{t.edit[lang]}</Button>
+              <Button size="sm" variant="outline" onClick={remove}>{t.del[lang]}</Button>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 };
@@ -109,6 +169,10 @@ export const ProjectCard = ({ group, lang, isAdmin = false }: { group: CrmGroup;
         </div>
       )}
       <PlanPanel groupId={group.id} lang={lang} defaultOpen={false} onOpenProject={(id) => navigate(`/studio/${id}`)} />
+      <div>
+        <p className="text-sm font-semibold text-foreground">{t.progressTitle[lang]}</p>
+        <p className="text-xs text-muted-foreground">{t.progressHint[lang]}</p>
+      </div>
       <textarea
         aria-label={t.placeholder[lang]}
         value={text}
@@ -123,10 +187,7 @@ export const ProjectCard = ({ group, lang, isAdmin = false }: { group: CrmGroup;
         {updates === null && <Skeleton lines={2} />}
         {updates && updates.length === 0 && <p className="text-xs text-muted-foreground">{t.none[lang]}</p>}
         {updates?.map((u) => (
-          <div key={u.id} className="border-t border-border pt-2">
-            <p className="text-sm text-foreground whitespace-pre-wrap">{u.body}</p>
-            <p className="text-xs text-muted-foreground">{nameOf(u.author_id)} · {when(u.created_at, lang)}</p>
-          </div>
+          <UpdateRow key={u.id} u={u} lang={lang} byLine={`${nameOf(u.author_id)} · ${when(u.created_at, lang)}`} canEdit={isAdmin || u.author_id === user?.id} onChanged={load} />
         ))}
       </div>
       <div className="border-t border-border pt-2 space-y-1">
