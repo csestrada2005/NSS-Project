@@ -14,10 +14,12 @@ import {
 } from '@/components/ui/table';
 import EmptyState from '@/components/EmptyState';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getCharges, getMyGroups, getProofs, ensurePlanCharges, type ChargeRow, type TransferProof } from '@/services/data/supabaseData';
+import { getCharges, getMyGroups, getProofs, ensurePlanCharges, deleteTransferProof, type ChargeRow, type TransferProof } from '@/services/data/supabaseData';
 import { PayChargeButton } from '@/components/crm/PayChargeButton';
 import { SupabaseService } from '@/services/SupabaseService';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import type { Payment } from '@/types';
 import LoadingSquares from '../../components/brand/LoadingSquares';
 
@@ -190,6 +192,15 @@ const ClientFinance = () => {
   };
   const chargeOf = (paymentId: string) => crmCharges.find((c) => c.payment_id === paymentId);
   const inReview = (paymentId: string) => { const c = chargeOf(paymentId); return !!c && c.status === 'pending' && proofs.some((p) => p.charge_id === c.id && p.status === 'en_revision'); };
+  const removeProof = async (paymentId: string) => {
+    const c = chargeOf(paymentId);
+    const proof = c && proofs.find((p) => p.charge_id === c.id && p.status === 'en_revision');
+    if (!proof) return;
+    const msg = lang === 'es' ? '¿Quitar tu comprobante? Podrás subir otro.' : 'Remove your receipt? You can upload another one.';
+    if (!(await wyrdConfirm({ message: msg, confirmLabel: lang === 'es' ? 'Quitar' : 'Remove', cancelLabel: lang === 'es' ? 'Cancelar' : 'Cancel', danger: true }))) return;
+    if (!(await deleteTransferProof(proof.id))) return void toast.error(lang === 'es' ? 'No se pudo quitar. Quizá ya lo revisaron.' : 'Could not remove it. It may already be reviewed.');
+    setRefreshKey((k) => k + 1);
+  };
   const rejected = (paymentId: string) => { const c = chargeOf(paymentId); if (!c) return false; const last = proofs.find((p) => p.charge_id === c.id); return c.status === 'pending' && last?.status === 'rechazado'; };
 
   return (
@@ -303,6 +314,9 @@ const ClientFinance = () => {
                         <PayChargeButton paymentId={payment.id} lang={lang} charge={{ id: chargeOf(payment.id)!.id, group_id: chargeOf(payment.id)!.group_id, amount: chargeOf(payment.id)!.amount, concept: chargeOf(payment.id)!.concept }} onChanged={() => setRefreshKey((k) => k + 1)} />
                         {rejected(payment.id) && <p className="text-xs text-red-500">{lang === 'es' ? 'No pudimos confirmar tu comprobante. Sube uno nuevo.' : 'We could not confirm your receipt. Upload a new one.'}</p>}
                       </div>
+                    )}
+                    {inReview(payment.id) && (
+                      <Button size="sm" variant="outline" onClick={() => removeProof(payment.id)}>{lang === 'es' ? 'Quitar comprobante' : 'Remove receipt'}</Button>
                     )}
                     {payment.status === 'pending' && !chargeOf(payment.id) && (
                       <button

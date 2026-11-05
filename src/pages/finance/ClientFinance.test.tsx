@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getCharges: vi.fn(), startChargeCheckout: vi.fn(), getMyGroups: vi.fn(), getProofs: vi.fn(), ensurePlanCharges: vi.fn(), getBankInfo: vi.fn(), uploadTransferProof: vi.fn(), PROOF_TYPES: ['application/pdf'], PROOF_MAX_BYTES: 10485760 }));
+const svc = vi.hoisted(() => ({ getCharges: vi.fn(), startChargeCheckout: vi.fn(), getMyGroups: vi.fn(), getProofs: vi.fn(), ensurePlanCharges: vi.fn(), getBankInfo: vi.fn(), uploadTransferProof: vi.fn(), deleteTransferProof: vi.fn(), PROOF_TYPES: ['application/pdf'], PROOF_MAX_BYTES: 10485760 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), message: vi.fn() }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 const rows = vi.hoisted(() => ({ payments: [] as object[] }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
@@ -65,6 +67,21 @@ describe('ClientFinance con Stripe', () => {
     await screen.findByText('MEN-202611');
     expect(await screen.findByText('En revisión')).toBeTruthy();
     expect(screen.getAllByText('Pagar')).toHaveLength(1);                 // sólo p4 (vencido)
+  });
+
+  it('con el comprobante en revisión el cliente puede quitarlo (con confirmación) y vuelve a poder pagar', async () => {
+    svc.getMyGroups.mockResolvedValue([{ id: 'g1', kind: 'project' }]);
+    svc.getProofs.mockResolvedValue([{ id: 'x1', charge_id: 'c1', status: 'en_revision', file_name: 'a.png', created_at: '2026-11-03T10:00:00Z', path: null }]);
+    svc.deleteTransferProof.mockResolvedValue(true);
+    render(<ClientFinance />);
+    await screen.findByText('MEN-202611');
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(await screen.findByText('Quitar comprobante'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(svc.deleteTransferProof).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByText('Quitar comprobante'));
+    await waitFor(() => expect(svc.deleteTransferProof).toHaveBeenCalledWith('x1'));
   });
 
   it('si no se pueden leer los cobros no truena: todo se ve como antes, sin botón de pagar', async () => {

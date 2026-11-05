@@ -1176,7 +1176,7 @@ export const addProjectUpdate = async (groupId: string, authorId: string, body: 
 
 // ── Panel del cliente (CRM bloque 6a) ───────────────────────────────────────────────────────────────────────────
 // RLS: el cliente lee sólo lo de los deals donde él es client_profile_id; nunca el chat ni los miembros.
-export interface ChangeRequest { id: string; group_id: string; author_id: string; body: string; created_at: string }
+export interface ChangeRequest { id: string; group_id: string; author_id: string; body: string; created_at: string; edited_at?: string | null }
 export interface ClientFile { id: string; group_id: string; uploader_id: string; kind: 'file' | 'link'; name: string; path: string | null; url: string | null; created_at: string }
 
 export const CLIENT_FILE_MAX_BYTES = 10 * 1024 * 1024;
@@ -1213,6 +1213,30 @@ export const addChangeRequest = async (groupId: string, authorId: string, body: 
   const { error } = await supabase.from('crm_change_requests').insert({ group_id: groupId, author_id: authorId, body });
   if (error) console.error('Error adding change request:', error);
   return !error;
+};
+
+/** El autor corrige el texto de su petición (la base sólo lo deja si nadie publicó un avance después). 0 filas = ya la atendieron. */
+export const updateChangeRequest = async (id: string, body: string): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_change_requests').update({ body }).eq('id', id).select('id');
+  if (error) console.error('Error updating change request:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
+export const deleteChangeRequest = async (id: string): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_change_requests').delete().eq('id', id).select('id');
+  if (error) console.error('Error deleting change request:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
+/** Quita un archivo o enlace del cliente: primero el registro (la base decide quién), luego el archivo del bucket. */
+export const deleteClientFile = async (f: ClientFile): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_client_files').delete().eq('id', f.id).select('id');
+  if (error || (data?.length ?? 0) === 0) { console.error('Error deleting client file:', error); return false; }
+  if (f.kind === 'file' && f.path) {
+    const r = await supabase.storage.from('client-files').remove([f.path]);
+    if (r.error) console.error('Error removing file from bucket:', r.error);
+  }
+  return true;
 };
 
 export const getClientFiles = async (groupId: string): Promise<ClientFile[] | null> => {
@@ -1761,6 +1785,17 @@ export const uploadTransferProof = async (chargeId: string, groupId: string, fil
   const { error } = await supabase.rpc('crm_proof_add', { p_charge: chargeId, p_path: path, p_name: file.name.slice(0, 200), p_invoice: invoice ?? null });
   if (error) { console.error('Error saving proof:', error); await supabase.storage.from('payment-proofs').remove([path]); }
   return !error;
+};
+
+/** El cliente quita su comprobante mientras está en revisión; la base devuelve la ruta y aquí se borra el archivo. */
+export const deleteTransferProof = async (proofId: string): Promise<boolean> => {
+  const { data, error } = await supabase.rpc('crm_proof_delete', { p_proof: proofId });
+  if (error) { console.error('Error deleting proof:', error); return false; }
+  if (typeof data === 'string' && data) {
+    const r = await supabase.storage.from('payment-proofs').remove([data]);
+    if (r.error) console.error('Error removing proof file:', r.error);
+  }
+  return true;
 };
 
 export const getProofUrl = async (path: string): Promise<string | null> => {

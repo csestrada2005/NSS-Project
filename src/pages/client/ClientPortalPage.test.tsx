@@ -2,12 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
-  getPlan: vi.fn(), getMyGroups: vi.fn(), getProjectUpdates: vi.fn(), getClientPreview: vi.fn(), getChangeRequests: vi.fn(), addChangeRequest: vi.fn(),
+  getPlan: vi.fn(), getMyGroups: vi.fn(), getProjectUpdates: vi.fn(), getClientPreview: vi.fn(), getChangeRequests: vi.fn(), addChangeRequest: vi.fn(), updateChangeRequest: vi.fn(), deleteChangeRequest: vi.fn(), deleteClientFile: vi.fn(),
   addClientLink: vi.fn(), uploadClientFile: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(),
   getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(), getGroupPeople: vi.fn(),
   CLIENT_FILE_MAX_BYTES: 10 * 1024 * 1024, CLIENT_FILE_TYPES: ['application/pdf', 'image/png'],
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
@@ -124,5 +126,66 @@ describe('ClientPortalPage', () => {
     expect(screen.getByText(/Horas usadas este mes/).textContent).toContain('3');
     expect(screen.queryByText('Registrar horas')).toBeNull();
     expect(screen.queryByText(/Proveedor/)).toBeNull();
+  });
+});
+
+describe('ClientPortalPage: corregir lo que el cliente mandó', () => {
+  const mine = { id: 'r1', group_id: 'g1', author_id: 'cli', body: 'Cambia el logo', created_at: '2026-11-03T09:00:00Z', edited_at: null };
+
+  it('el cliente edita su petición mientras no haya un avance posterior; queda «editada»', async () => {
+    svc.getChangeRequests.mockResolvedValue([mine]);
+    svc.updateChangeRequest.mockResolvedValue(true);
+    render(<ClientPortalPage />);
+    fireEvent.click(await screen.findByText('Editar'));
+    const box = (await screen.findByDisplayValue('Cambia el logo')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'Cambia el logo a rojo' } });
+    fireEvent.click(screen.getByText('Guardar'));
+    await waitFor(() => expect(svc.updateChangeRequest).toHaveBeenCalledWith('r1', 'Cambia el logo a rojo'));
+    expect(toast.success).toHaveBeenCalledWith('Petición actualizada.');
+  });
+
+  it('con un avance publicado DESPUÉS de la petición ya no aparecen Editar ni Cancelar', async () => {
+    svc.getChangeRequests.mockResolvedValue([{ ...mine, created_at: '2026-11-01T09:00:00Z' }]);   // el avance u1 es del 2-nov: es posterior
+    render(<ClientPortalPage />);
+    await screen.findByText('Cambia el logo');
+    expect(screen.queryByText('Editar')).toBeNull();
+    expect(screen.queryByText('Cancelar petición')).toBeNull();
+  });
+
+  it('cancelar pide confirmación; si dices que no, no pasa nada; si sí, se cancela', async () => {
+    svc.getChangeRequests.mockResolvedValue([mine]);
+    svc.deleteChangeRequest.mockResolvedValue(true);
+    render(<ClientPortalPage />);
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(await screen.findByText('Cancelar petición'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(svc.deleteChangeRequest).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByText('Cancelar petición'));
+    await waitFor(() => expect(svc.deleteChangeRequest).toHaveBeenCalledWith('r1'));
+  });
+
+  it('si la base ya no deja (la atendieron justo antes), avisa y no finge que se guardó', async () => {
+    svc.getChangeRequests.mockResolvedValue([mine]);
+    svc.updateChangeRequest.mockResolvedValue(false);
+    render(<ClientPortalPage />);
+    fireEvent.click(await screen.findByText('Editar'));
+    fireEvent.click(await screen.findByText('Guardar'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ya trabajó en esta petición')));
+  });
+
+  it('el cliente quita su archivo con confirmación; el de otra persona no tiene botón', async () => {
+    svc.getClientFiles.mockResolvedValue([
+      { id: 'f1', group_id: 'g1', uploader_id: 'cli', kind: 'file', name: 'logo.png', path: 'g1/1-logo.png', url: null, created_at: '2026-11-03T09:00:00Z' },
+      { id: 'f2', group_id: 'g1', uploader_id: 'otro', kind: 'link', name: 'Drive', path: null, url: 'https://x.co', created_at: '2026-11-03T09:00:00Z' },
+    ]);
+    svc.deleteClientFile.mockResolvedValue(true);
+    confirm.mockResolvedValue(true);
+    render(<ClientPortalPage />);
+    await screen.findByText(/logo.png/);
+    expect(screen.queryByLabelText('Quitar Drive')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Quitar logo.png'));
+    await waitFor(() => expect(svc.deleteClientFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'f1', path: 'g1/1-logo.png' })));
+    await waitFor(() => expect(screen.queryByText(/logo.png/)).toBeNull());
   });
 });

@@ -7,8 +7,9 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { FilePicker } from '@/components/ui/FilePicker';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import {
-  getMyGroups, getProjectUpdates, getClientPreview, getChangeRequests, addChangeRequest, addClientLink, uploadClientFile,
+  getMyGroups, getProjectUpdates, getClientPreview, getChangeRequests, addChangeRequest, updateChangeRequest, deleteChangeRequest, addClientLink, uploadClientFile,
   CLIENT_FILE_MAX_BYTES, CLIENT_FILE_TYPES,
   type CrmGroup, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
@@ -33,6 +34,16 @@ const t = {
   changePh: { en: 'Describe what you would like to change…', es: 'Describe qué te gustaría cambiar…' },
   send: { en: 'Send request', es: 'Enviar petición' },
   sent: { en: 'Request sent. The team was notified.', es: 'Petición enviada. Se avisó al equipo.' },
+  edit: { en: 'Edit', es: 'Editar' },
+  cancelRequest: { en: 'Cancel request', es: 'Cancelar petición' },
+  saveEdit: { en: 'Save', es: 'Guardar' },
+  discard: { en: 'Discard', es: 'Descartar' },
+  edited: { en: 'edited', es: 'editada' },
+  reqSaved: { en: 'Request updated.', es: 'Petición actualizada.' },
+  reqGone: { en: 'Request canceled.', es: 'Petición cancelada.' },
+  reqLocked: { en: 'The team already worked on this request, so it can no longer be changed.', es: 'El equipo ya trabajó en esta petición, así que ya no se puede cambiar.' },
+  reqConfirm: { en: 'Cancel this request? The team will no longer see it.', es: '¿Cancelar esta petición? El equipo ya no la verá.' },
+  keep: { en: 'Keep it', es: 'Conservarla' },
   noChanges: { en: 'No requests yet.', es: 'Aún no has pedido cambios.' },
   files: { en: 'Files', es: 'Archivos' },
   noFiles: { en: 'No files yet.', es: 'Aún no hay archivos.' },
@@ -89,6 +100,21 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
     getClientPreview(group.id).then(setPreview);
     loadRequests();
   }, [group.id, loadRequests]);
+
+  const saveRequest = async (id: string, body: string) => {
+    const ok = await updateChangeRequest(id, body.trim());
+    if (!ok) { toast.error(t.reqLocked[lang]); loadRequests(); return false; }
+    toast.success(t.reqSaved[lang]);
+    loadRequests();
+    return true;
+  };
+
+  const cancelRequest = async (r: ChangeRequest) => {
+    if (!(await wyrdConfirm({ message: t.reqConfirm[lang], confirmLabel: t.cancelRequest[lang], cancelLabel: t.keep[lang], danger: true }))) return;
+    if (!(await deleteChangeRequest(r.id))) { toast.error(t.reqLocked[lang]); loadRequests(); return; }
+    toast.success(t.reqGone[lang]);
+    loadRequests();
+  };
 
   const sendRequest = async () => {
     const body = request.trim();
@@ -162,10 +188,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
         {requests === null && <Skeleton lines={2} />}
         {requests && requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noChanges[lang]}</p>}
         {requests?.map((r) => (
-          <div key={r.id} className="border-t border-border pt-2">
-            <p className="text-sm text-foreground whitespace-pre-wrap">{r.body}</p>
-            <p className="text-xs text-muted-foreground">{when(r.created_at, lang)}</p>
-          </div>
+          <RequestRow key={r.id} r={r} lang={lang} mine={r.author_id === user?.id} open={!(updates ?? []).some((u) => u.created_at > r.created_at)} onSave={saveRequest} onCancel={() => cancelRequest(r)} />
         ))}
       </div>
 
@@ -183,6 +206,44 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
       </div>
       {user && <TranscriptsPanel groupId={group.id} userId={user.id} isAdmin={false} isClient lang={lang} />}
     </section>
+  );
+};
+
+/** Una petición de cambio: el cliente la corrige o la cancela mientras el equipo no haya publicado un avance después. */
+const RequestRow = ({ r, lang, mine, open, onSave, onCancel }: { r: ChangeRequest; lang: Lang; mine: boolean; open: boolean; onSave: (id: string, body: string) => Promise<boolean>; onCancel: () => void }) => {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(r.body);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!text.trim() || saving) return;
+    setSaving(true);
+    const ok = await onSave(r.id, text);
+    setSaving(false);
+    if (ok) setEditing(false);
+  };
+  return (
+    <div className="border-t border-border pt-2 space-y-1">
+      {editing ? (
+        <>
+          <textarea aria-label={t.changePh[lang]} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} rows={3} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
+          <div className="flex gap-2">
+            <Button size="sm" loading={saving} disabled={!text.trim()} onClick={save}>{t.saveEdit[lang]}</Button>
+            <Button size="sm" variant="ghost" disabled={saving} onClick={() => { setEditing(false); setText(r.body); }}>{t.discard[lang]}</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-foreground whitespace-pre-wrap">{r.body}</p>
+          <p className="text-xs text-muted-foreground">{when(r.created_at, lang)}{r.edited_at ? ` · ${t.edited[lang]}` : ''}</p>
+          {mine && open && (
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{t.edit[lang]}</Button>
+              <Button size="sm" variant="outline" onClick={onCancel}>{t.cancelRequest[lang]}</Button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 };
 
