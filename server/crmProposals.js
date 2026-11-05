@@ -49,7 +49,7 @@ ${h(`${n.plan} / Qué vamos a hacer`)}
 <p style="margin:0 0 8px;font-size:14px">Un contrato de ${MONTHS} meses de implementación. Construimos, lanzamos y medimos.</p>
 <table width="100%" cellpadding="0" cellspacing="0" style="border-top:2px solid #111">${on.map((c) => `<tr><td style="${cell};font-weight:bold;width:150px">${esc(c.es)}</td><td style="${cell}">${esc(c.detail)}</td></tr>`).join('')}<tr><td style="${cell};font-weight:bold">Reporte y junta mensual</td><td style="${cell}">Reporte ejecutivo de una página y junta de estrategia cada mes.</td></tr></table>
 <p style="margin:6px 0 0;font-size:12px;color:#777">${esc(HOSTING_NOTE)}</p>
-${n.pautas ? `${h(`${n.pautas} / Plan de pautas`)}${ul([...ads, ...(hasAds && !ads.some((l) => /no (est[áa] )?incluid/i.test(l)) ? ['La inversión en anuncios no está incluida en la mensualidad: la pagas directo a cada plataforma.'] : [])])}` : ''}
+${n.pautas ? `${h(`${n.pautas} / Plan de Ads`)}${ul([...ads, ...(hasAds && !ads.some((l) => /no (est[áa] )?incluid/i.test(l)) ? ['La inversión en anuncios no está incluida en la mensualidad: la pagas directo a cada plataforma.'] : [])])}` : ''}
 ${h(`${n.inversion} / Inversión`)}
 <p style="margin:0 0 8px;font-size:14px">Elige cómo pagar</p>
 <table width="100%" cellpadding="0" cellspacing="0"><tr style="background:#0d0d0d;color:#fff"><td style="padding:8px 10px;font-size:12px;font-weight:bold">FORMA DE PAGO</td><td style="padding:8px 10px;font-size:12px;font-weight:bold">SI PAGAS ANTES DEL ${esc(longDate(validUntil).toUpperCase())}</td><td style="padding:8px 10px;font-size:12px;font-weight:bold">DESPUÉS</td></tr>${rows}

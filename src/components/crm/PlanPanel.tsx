@@ -126,6 +126,12 @@ export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject }: 
   );
 };
 
+/** Si la nota es sólo una cantidad («5000», «$5,000»), el cliente lee «$5,000 de inversión». */
+const investText = (detail: string, lang: Lang) => {
+  const m = detail.trim().match(/^\$?\s*(\d[\d,]*(?:\.\d+)?)$/);
+  return m ? `$${m[1]} ${lang === 'es' ? 'de inversión' : 'invested'}` : detail;
+};
+
 const item2 = (plan: PlanView, c: PlanComponent): PlanItem | undefined => plan.items.find((i) => i.component === c && i.included);
 
 const StartDate = ({ plan, lang, onSave }: { plan: PlanView; lang: Lang; onSave: (d: string) => Promise<boolean> }) => {
@@ -157,18 +163,18 @@ const ItemRow = ({ item, plan, lang, isAdmin, isClient, onOpenProject, onSave }:
             ? <span className={`rounded-full px-2 py-0.5 text-xs ${stateClass(item.state)}`}>{auto && item.state === 'listo' ? (lang === 'es' ? 'Entregado' : 'Delivered') : STATE_LABEL[item.state]?.[lang] ?? item.state}</span>
             : <span className="text-xs text-muted-foreground">{t.notIncluded[lang]}</span>}
           {isAdmin && (
-            <label className="flex items-center gap-1 text-xs text-muted-foreground">
+            <label className={`flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium ${item.included ? 'bg-foreground text-background' : 'text-foreground'}`}>
               <input type="checkbox" aria-label={`${t.included[lang]} ${PLAN_NAME[item.component][lang]}`} checked={item.included} onChange={(e) => onSave({ ...base, included: e.target.checked })} />{t.included[lang]}
             </label>
           )}
         </div>
       </div>
-      {item.included && item.detail && !isAdmin && <p className="text-xs text-muted-foreground">{item.detail}</p>}
+      {item.included && item.detail && !isAdmin && <p className="text-xs text-muted-foreground">{investText(item.detail, lang)}</p>}
       {item.included && auto && plan.forge_project_id && onOpenProject && !isClient && (
         <Button size="sm" variant="outline" onClick={() => onOpenProject(plan.forge_project_id as string)}>{t.openProject[lang]}</Button>
       )}
       {item.included && auto && isAdmin && (
-        <Button size="sm" variant="ghost" onClick={() => onSave({ ...base, status: item.status === 'listo' ? 'pendiente' : 'listo' })}>{item.status === 'listo' ? t.reopen[lang] : t.delivered[lang]}</Button>
+        <Button size="sm" variant={item.status === 'listo' ? 'outline' : 'default'} onClick={() => onSave({ ...base, status: item.status === 'listo' ? 'pendiente' : 'listo' })}>{item.status === 'listo' ? t.reopen[lang] : t.delivered[lang]}</Button>
       )}
       {item.included && item.component === 'anuncios' && isAdmin && (
         <div className="grid gap-2 sm:grid-cols-2">
@@ -212,7 +218,7 @@ const Hours = ({ plan, lang, canLog, isAdmin, isClient, onAdd, onRemove }: {
           {entries.slice(0, 10).map((e) => (
             <li key={e.id} className="flex items-center justify-between gap-2 text-xs text-foreground">
               <span>{day(e.on_date, lang)} · {e.hours} h{e.note ? ` · ${e.note}` : ''}</span>
-              {e.id && (isAdmin || e.mine) && <button type="button" className="text-muted-foreground underline hover:text-foreground" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</button>}
+              {e.id && (isAdmin || e.mine) && <Button size="sm" variant="outline" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</Button>}
             </li>
           ))}
         </ul>
@@ -238,7 +244,7 @@ const Log = ({ plan, lang, component, title, action, canLog, isAdmin, onAdd, onR
           {entries.slice(0, 8).map((e, i) => (
             <li key={e.id ?? `${e.on_date}-${i}`} className="flex items-center justify-between gap-2 text-xs text-foreground">
               <span>{day(e.on_date, lang)}{e.note ? ` · ${e.note}` : ''}</span>
-              {e.id && isAdmin && <button type="button" className="text-muted-foreground underline hover:text-foreground" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</button>}
+              {e.id && isAdmin && <Button size="sm" variant="outline" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</Button>}
             </li>
           ))}
         </ul>

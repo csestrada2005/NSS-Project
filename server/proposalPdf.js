@@ -172,7 +172,7 @@ export function buildProposalPdf({ proposal, preparedBy, sentOn, validUntil, log
     // ── Pautas ──────────────────────────────────────────────────────────────────────────────────
     if (n.pautas) {
       ensure(110);
-      label(n.pautas, 'Plan de pautas');
+      label(n.pautas, 'Plan de Ads');
       title('Tu plan de anuncios');
       bullets([...adsLines, ...(hasAds && !adsLines.some((l) => /no (est[áa] )?incluid/i.test(l)) ? ['La inversión en anuncios no está incluida en la mensualidad: la pagas directo a cada plataforma con tu tarjeta.'] : [])]);
       y += 10;

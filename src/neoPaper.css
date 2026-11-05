@@ -311,3 +311,7 @@
 .np-toaster [data-sonner-toast][data-styled="true"] [data-description] { color: var(--np-soft, var(--np-text)); font-weight: 400; }
 .np-toaster [data-sonner-toast][data-type="success"] { border-left-width: .5rem; }
 .np-toaster [data-sonner-toast][data-type="error"] { border-color: var(--np-red); box-shadow: .28rem .28rem 0 var(--np-red); border-left-width: .5rem; }
+
+/* ── Calendario de los campos de fecha: el menú nativo toma el color de la marca (claro = papel/tinta, oscuro = negro/rojo) ── */
+:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal) input[type="date"] { color-scheme: light; accent-color: var(--np-red); }
+:root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal) input[type="date"] { color-scheme: dark; accent-color: var(--np-red); }

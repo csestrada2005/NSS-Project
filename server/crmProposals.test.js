@@ -110,9 +110,9 @@ test('S6 reenvío desde Negociación: manda otra vez y NO mueve el deadline que 
 test('S7 proposalEmail: sin diagnóstico ni pautas no deja secciones vacías', () => {
   const { html } = proposalEmail({ proposal: { client_company: 'X', client_contact: '', promo_monthly: 25000, list_monthly: 30000, valid_days: 5, components: {}, diagnosis_said: '', diagnosis_analysis: '', ads_plan: '', agency_note: '' }, preparedBy: 'Josep', sentOn: '2026-11-03', validUntil: '2026-11-10' });
   assert.ok(!html.includes('Diagnóstico') && !html.includes('Tu agencia actual'));
-  assert.ok(html.includes('01 / Qué vamos a hacer') && html.includes('02 / Plan de pautas'));   // con anuncios incluidos siempre se avisa que la inversión es aparte
+  assert.ok(html.includes('01 / Qué vamos a hacer') && html.includes('02 / Plan de Ads'));   // con anuncios incluidos siempre se avisa que la inversión es aparte
   const noAds = proposalEmail({ proposal: { client_company: 'X', client_contact: '', promo_monthly: 25000, list_monthly: 30000, valid_days: 5, components: { anuncios: false }, diagnosis_said: '', diagnosis_analysis: '', ads_plan: '', agency_note: '' }, preparedBy: 'Josep', sentOn: '2026-11-03', validUntil: '2026-11-10' });
-  assert.ok(!noAds.html.includes('Plan de pautas'));
+  assert.ok(!noAds.html.includes('Plan de Ads'));
   assert.ok(html.includes('3 pagos de $25,000 + IVA') && html.includes('$60,000 + IVA') && html.includes('$5,000 + IVA'));
 });
 

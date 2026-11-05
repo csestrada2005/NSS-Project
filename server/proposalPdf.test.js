@@ -38,7 +38,7 @@ test('F1 el PDF es un PDF válido de varias páginas con las cifras EXACTAS de l
 
 test('F2 sólo lo vendido: sin anuncios, mejoras ni capacitación no aparecen en ninguna parte; sin diagnóstico ni agencia no hay esas secciones', async () => {
   const all = (await textOf(await build({ ...base, components: { web: true, sistema: true, anuncios: false, mejoras: false, capacitacion: false }, diagnosis_said: '', diagnosis_analysis: '', ads_plan: '', agency_note: '' }))).join(' ');
-  assert.ok(!/Anuncios:|Estrategia, creación|Mejoras tecnol|Mejoras, pruebas|Capacitación en IA|Plan de pautas|Entrenamiento de Meta|Anuncios lanzados/i.test(all));
+  assert.ok(!/Anuncios:|Estrategia, creación|Mejoras tecnol|Mejoras, pruebas|Capacitación en IA|Plan de Ads|Entrenamiento de Meta|Anuncios lanzados/i.test(all));
   assert.ok(!/DIAGNÓSTICO|TU AGENCIA ACTUAL/.test(all));
   assert.ok(all.includes('01 / QUÉ VAMOS A HACER'));
   assert.ok(all.includes('Página web') && all.includes('Sistema NEBU'));

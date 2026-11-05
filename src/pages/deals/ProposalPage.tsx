@@ -53,7 +53,7 @@ const t = {
   aiDone: { en: 'Draft ready. Read it and fix it before sending.', es: 'Borrador listo. Léelo y corrígelo antes de enviar.' },
   said: { en: 'What they told us (one point per line)', es: 'Lo que nos platicaste (un punto por línea)' },
   analysis: { en: 'What we analyzed (one point per line)', es: 'Lo que analizamos (un punto por línea)' },
-  ads: { en: 'Ad plan (one point per line, optional)', es: 'Plan de pautas (un punto por línea, opcional)' },
+  ads: { en: 'Ad plan (one point per line, optional)', es: 'Plan de Ads (un punto por línea, opcional)' },
   agency: { en: 'Their current agency (optional)', es: 'Su agencia actual (opcional)' },
   save: { en: 'Save draft', es: 'Guardar borrador' },
   send: { en: 'Send proposal', es: 'Enviar propuesta' },
