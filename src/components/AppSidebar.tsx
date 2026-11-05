@@ -302,7 +302,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
 
         {/* Nav */}
         <nav className="flex-1 overflow-y-auto py-4 px-2.5 space-y-1">
-          {navItems.map((item) => {
+          {[...navItems].sort((x, y) => x.label[lang].localeCompare(y.label[lang], lang)).map((item) => {   // alfabético en el idioma de la persona
             if (item.id === "proposals" && !isCliente) return null;
             if (item.id === "proyectos" && !isAdmin) return null; // los demás ven «Mis proyectos» / «Mi proyecto»
             if (item.id === "pagos" && (isAdmin || profile?.role === "finanzas")) return null; // para ellos Pagos vive dentro de Finanzas
