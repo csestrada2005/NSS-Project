@@ -98,7 +98,7 @@ const TeamPayouts = ({ manage, canRequest = false }: { manage: boolean; canReque
       </div>
 
       <div className="grid gap-3 grid-cols-2 md:grid-cols-3">
-        {(['pagado', 'por_pagar', 'solicitado'] as const).map((s) => (
+        {(manage || canRequest ? ['pagado', 'por_pagar', 'solicitado'] as const : ['pagado', 'por_pagar'] as const).map((s) => (
           <div key={s} className="rounded-lg border border-border bg-card p-4">
             <p className="text-xs text-muted-foreground">{t[STATUS_LABEL[s]][lang]}</p>
             <p className="text-xl font-bold text-foreground">{money(sum(s), lang)}</p>

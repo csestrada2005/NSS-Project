@@ -1,4 +1,5 @@
 import { pick, optionLabels } from '@/test/pickOption';
+import { pickDate } from '@/test/pickDate';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -147,7 +148,7 @@ describe('ProyectosTab', () => {
     expect(create.disabled).toBe(true);                                              // sin concepto
     fireEvent.change(screen.getByLabelText('Concepto Sitio Luna'), { target: { value: '  Anticipo  ' } });
     fireEvent.change(screen.getByLabelText('Monto a cobrar (MXN) Sitio Luna'), { target: { value: '12500.50' } });
-    fireEvent.change(screen.getByLabelText('Fecha límite (opcional) Sitio Luna'), { target: { value: '2026-12-01' } });
+    pickDate(screen.getByLabelText('Fecha límite (opcional) Sitio Luna'), '2026-12-01');
     fireEvent.click(create);
     await waitFor(() => expect(svc.createChargeRequest).toHaveBeenCalledWith({ groupId: 'g1', kind: 'unico', amount: 12500.5, concept: 'Anticipo', dueDate: '2026-12-01' }));
     await waitFor(() => expect((screen.getByLabelText('Concepto Sitio Luna') as HTMLInputElement).value).toBe(''));

@@ -1,4 +1,5 @@
 import { useCachedState } from '@/utils/dataCache';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { useBusyKey } from '@/hooks/useBusyKey';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
@@ -304,7 +305,7 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
             ? <input aria-label={`${t.chargeMonth[lang]} ${p.name}`} type="month" value={chargeMonth} onChange={(e) => setChargeMonth(e.target.value)} className={field} />
             : <input aria-label={`${t.chargeConcept[lang]} ${p.name}`} placeholder={t.chargeConcept[lang]} value={chargeConcept} onChange={(e) => setChargeConcept(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />}
           <input aria-label={`${t.chargeAmount[lang]} ${p.name}`} placeholder={t.chargeAmount[lang]} type="number" min="0" step="0.01" value={chargeAmount} onChange={(e) => setChargeAmount(e.target.value)} className={`${field} w-40`} />
-          <input aria-label={`${t.chargeDue[lang]} ${p.name}`} type="date" value={chargeDue} onChange={(e) => setChargeDue(e.target.value)} className={field} />
+          <DatePicker aria-label={`${t.chargeDue[lang]} ${p.name}`} lang={lang} clearable value={chargeDue} onChange={(e) => setChargeDue(e.target.value)} />
           <Button size="sm" onClick={createCharge} disabled={creating || !(Number(chargeAmount) > 0) || (kind === 'unico' && !chargeConcept.trim()) || (kind === 'mensualidad' && !chargeMonth)}>{t.createCharge[lang]}</Button>
         </div>
       </div>

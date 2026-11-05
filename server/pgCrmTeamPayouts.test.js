@@ -17,7 +17,7 @@ create policy "profiles: own read" on profiles for select using (auth.uid() = id
 create table contacts (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id), name text not null, email text, phone text, type text, status text, created_at timestamptz not null default now());
 create table notifications (id uuid primary key default gen_random_uuid(), user_id uuid not null, type text not null, title text not null, body text, payload jsonb, read boolean not null default false, created_at timestamptz not null default now());
 create table payments (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id), project_id uuid, amount numeric not null, status text not null,
-  description text, invoice_number text, due_date date, created_at timestamptz not null default now());
+  description text, invoice_number text, due_date date, deal_id uuid, created_at timestamptz not null default now());
 alter table payments enable row level security;
 create policy "payments: own" on payments for select using (auth.uid() = user_id);
 create table forge_projects (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id), initial_prompt text, name text not null, created_at timestamptz not null default now());
@@ -31,7 +31,7 @@ alter table deals enable row level security;
 create policy "Users manage own deals" on deals for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 `;
 const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel',
-  '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240138000000_crm_team_payouts'];
+  '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240138000000_crm_team_payouts', '20240141000000_crm_seller_commission'];
 
 
 async function world() {
@@ -49,7 +49,7 @@ async function world() {
     await db.exec(`select set_config('request.jwt.claims', '${JSON.stringify({ role: 'authenticated', email: who.email })}', false)`);
     try { return await db.query(sql, params); } finally { await db.exec(`select set_config('request.jwt.claims', '', false)`); }
   });
-  return { U, q };
+  return { U, q, db };
 }
 const forbidden = (p) => assert.rejects(p, /FORBIDDEN/);
 
@@ -94,4 +94,22 @@ test('vendedor: finanzas le registra su comisión; él ve sólo la suya y no pue
   await forbidden(q(U.v1, 'select public.crm_team_payout_add($1, 5, $2, true)', [U.v1.id, 'x']));
   await forbidden(q(U.v1, `select public.crm_team_payout_set_status($1, 'pagado')`, [mine[0].id]));
   await assert.rejects(q(U.admin, 'select public.crm_team_payout_add($1, 5, $2, true)', [U.c1.id, 'x']), /NOT_PAYABLE/);
+});
+
+test('comisión: al pasar un pago a pagado, el vendedor dueño del deal recibe el 10% por pagar, una sola vez', async () => {
+  const { U, q, db } = await world();
+  const deal = async (who) => (await db.query('insert into deals (user_id, title, value) values ($1, $2, 1) returning id', [who.id, 'D'])).rows[0].id;
+  const pay = async (dealId, amt) => (await db.query("insert into payments (user_id, amount, status, description, deal_id) values ($1, $2, 'pending', $3, $4) returning id", [U.c1.id, amt, 'Pago 1 de 3 — Luna', dealId])).rows[0].id;
+  const d1 = await deal(U.v1); const dAdmin = await deal(U.admin);
+  const p1 = await pay(d1, 25000); const pa = await pay(dAdmin, 25000);
+  await db.query("update payments set status = 'paid' where id = $1", [p1]);
+  await db.query("update payments set status = 'paid' where id = $1", [pa]);
+  await db.query("update payments set status = 'pending' where id = $1", [p1]);
+  await db.query("update payments set status = 'paid' where id = $1", [p1]);       // segunda vez: no duplica
+  const mine = (await q(U.v1, 'select public.crm_team_payouts_list() as l')).rows[0].l;
+  assert.equal(mine.length, 1);
+  assert.deepEqual([mine[0].amount, mine[0].status], [2500, 'por_pagar']);
+  assert.match(mine[0].concept, /^Comisión 10% — Pago 1 de 3/);
+  assert.equal((await q(U.v2, 'select public.crm_team_payouts_list() as l')).rows[0].l.length, 0);
+  assert.equal((await q(U.admin, 'select public.crm_team_payouts_list() as l')).rows[0].l.length, 1);   // el deal del admin no generó comisión
 });

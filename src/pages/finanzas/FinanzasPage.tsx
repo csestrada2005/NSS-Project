@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getFinanceOverview, getCosts, addCost, endCost, deleteCost, type FinanceOverview } from '@/services/data/supabaseData';
+import { getFinanceOverview, getCosts, addCost, endCost, deleteCost, getTeamPayouts, type FinanceOverview, type TeamPayout } from '@/services/data/supabaseData';
 import { monthKey, addMonths, lastMonths, costAppliesTo, monthTotals, profit, coverage, type CostRow } from '@/utils/finance';
 import { useBusyKey } from '@/hooks/useBusyKey';
 import { ProyectosTab } from './ProyectosTab';
@@ -22,6 +22,7 @@ const t = {
   collected: { en: 'Collected', es: 'Cobrado' },
   fixed: { en: 'Fixed costs', es: 'Costos fijos' },
   variable: { en: 'Variable costs', es: 'Costos variables' },
+  team: { en: 'Team payments', es: 'Pagos al equipo' },
   profit: { en: 'Profit', es: 'Ganancia' },
   recurring: { en: 'Monthly fees (recurring income)', es: 'Mensualidades (ingreso recurrente)' },
   coverage: { en: 'cover of the fixed costs', es: 'de los costos fijos cubiertas' },
@@ -57,6 +58,7 @@ const MesTab = () => {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [overview, setOverview] = useCachedState<FinanceOverview | null>(`finanzas:overview:${month}`, null);
   const [costs, setCosts] = useCachedState<CostRow[] | null>('finanzas:costs', null);
+  const [payouts, setPayouts] = useCachedState<TeamPayout[] | null>('finanzas:payouts', null);
   const [failed, setFailed] = useState(false);
   const [kind, setKind] = useState<'fijo' | 'variable'>('fijo');
   const [name, setName] = useState('');
@@ -66,6 +68,7 @@ const MesTab = () => {
   const months = useMemo(() => lastMonths(month, 6), [month]);
 
   useEffect(() => { getCosts().then((c) => (c === null ? setFailed(true) : setCosts(c))); }, []);
+  useEffect(() => { getTeamPayouts().then((r) => r && setPayouts(r)); }, []);   // si falla, el mes se ve sin esa línea
   useEffect(() => {
     getFinanceOverview(months[0], month).then((o) => (o === null ? setFailed(true) : setOverview(o)));
   }, [months, month]);
@@ -98,9 +101,11 @@ const MesTab = () => {
   if (!overview || !costs) return <PageLoading />;
 
   const paidOf = (m: string) => overview.income_by_month.find((r) => r.month === m)?.paid ?? 0;
+  // Lo ya pagado al equipo cuenta en el mes en que se pagó (los «por pagar» y «solicitado» todavía no salieron de la caja).
+  const teamOf = (m: string) => (payouts ?? []).filter((p) => p.status === 'pagado' && p.paid_at && monthKey(new Date(p.paid_at)) === m).reduce((a, p) => a + p.amount, 0);
   const totals = monthTotals(costs, month);
   const income = paidOf(month);
-  const gain = profit(income, totals);
+  const gain = profit(income, totals) - teamOf(month);
   const cover = coverage(overview.mrr, totals.fijos);
   const monthCosts = costs.filter((c) => costAppliesTo(c, month));
   const field = 'rounded-md border border-border bg-background px-3 py-1.5 text-sm';
@@ -125,10 +130,11 @@ const MesTab = () => {
         <Button size="sm" variant="outline" aria-label={t.next[lang]} onClick={() => setMonth(addMonths(month, 1))}>›</Button>
       </div>
 
-      <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
+      <div className="grid gap-3 grid-cols-2 md:grid-cols-5">
         <Card label={t.collected[lang]} value={income} />
         <Card label={t.fixed[lang]} value={totals.fijos} />
         <Card label={t.variable[lang]} value={totals.variables} />
+        <Card label={t.team[lang]} value={teamOf(month)} />
         <Card label={t.profit[lang]} value={gain} tone={gain < 0 ? 'text-red-500' : 'text-emerald-500'} />
       </div>
 
@@ -142,16 +148,16 @@ const MesTab = () => {
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground"><tr className="text-left">
-              <th className="p-2">{t.month[lang]}</th><th className="p-2">{t.collected[lang]}</th><th className="p-2">{t.fixed[lang]}</th><th className="p-2">{t.variable[lang]}</th><th className="p-2">{t.profit[lang]}</th>
+              <th className="p-2">{t.month[lang]}</th><th className="p-2">{t.collected[lang]}</th><th className="p-2">{t.fixed[lang]}</th><th className="p-2">{t.variable[lang]}</th><th className="p-2">{t.team[lang]}</th><th className="p-2">{t.profit[lang]}</th>
             </tr></thead>
             <tbody>
               {months.map((m) => {
                 const mt = monthTotals(costs, m);
-                const g = profit(paidOf(m), mt);
+                const g = profit(paidOf(m), mt) - teamOf(m);
                 return (
                   <tr key={m} className="border-t border-border">
                     <td className="p-2 capitalize">{monthLabel(m, lang)}</td><td className="p-2">{money(paidOf(m), lang)}</td>
-                    <td className="p-2">{money(mt.fijos, lang)}</td><td className="p-2">{money(mt.variables, lang)}</td>
+                    <td className="p-2">{money(mt.fijos, lang)}</td><td className="p-2">{money(mt.variables, lang)}</td><td className="p-2">{money(teamOf(m), lang)}</td>
                     <td className={`p-2 font-medium ${g < 0 ? 'text-red-500' : ''}`}>{money(g, lang)}</td>
                   </tr>
                 );

@@ -2,7 +2,7 @@ import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getFinanceOverview: vi.fn(), getCosts: vi.fn(), addCost: vi.fn(), endCost: vi.fn(), deleteCost: vi.fn() }));
+const svc = vi.hoisted(() => ({ getFinanceOverview: vi.fn(), getCosts: vi.fn(), addCost: vi.fn(), endCost: vi.fn(), deleteCost: vi.fn(), getTeamPayouts: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
@@ -25,6 +25,7 @@ beforeEach(() => {
   svc.addCost.mockResolvedValue(true);
   svc.endCost.mockResolvedValue(true);
   svc.deleteCost.mockResolvedValue(true);
+  svc.getTeamPayouts.mockResolvedValue([]);
 });
 
 describe('FinanzasPage', () => {
@@ -36,6 +37,16 @@ describe('FinanzasPage', () => {
     // 10,000 - 4,000 - 500 = 5,500
     expect((await screen.findAllByText(/5,500/)).length).toBeGreaterThan(0);
     expect(screen.getByText(/63%/)).toBeTruthy();                 // 2,500 / 4,000 de los fijos
+  });
+
+  it('un pago al equipo ya pagado este mes baja la ganancia; el que sigue por pagar no', async () => {
+    svc.getTeamPayouts.mockResolvedValue([
+      { id: 'x1', person_id: 'u', person_name: 'Ana', person_role: 'dev', concept: 'Oribela', amount: 2000, status: 'pagado', paid_at: new Date().toISOString(), created_at: new Date().toISOString() },
+      { id: 'x2', person_id: 'u', person_name: 'Ana', person_role: 'dev', concept: 'Luna', amount: 900, status: 'por_pagar', paid_at: null, created_at: new Date().toISOString() },
+    ]);
+    render(<FinanzasPage />);
+    // 10,000 - 4,000 - 500 - 2,000 = 3,500
+    expect((await screen.findAllByText(/3,500/)).length).toBeGreaterThan(0);
   });
 
   it('muestra lo por cobrar con el vencido', async () => {
