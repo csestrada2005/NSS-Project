@@ -25,6 +25,15 @@ export function WorkspaceLayout() {
     document.title = 'Nebu Studio';
   }, []);
 
+  // Sesión sin perfil todavía (base lenta o sin copia guardada): AuthContext reintenta ~15 s. Mientras, búho de carga; sólo después «Cuenta en configuración».
+  const waitingProfile = !!user && !profile;
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    if (!waitingProfile) { setGaveUp(false); return; }
+    const id = setTimeout(() => setGaveUp(true), 16000);
+    return () => clearTimeout(id);
+  }, [waitingProfile]);
+
   if (loading) {
     return (
       <ThemeProvider>
@@ -55,6 +64,16 @@ export function WorkspaceLayout() {
         <LanguageProvider>
           <RoleSelectionPage />
         </LanguageProvider>
+      );
+    }
+
+    if (!gaveUp) {
+      return (
+        <ThemeProvider>
+          <div className="nebu-crm h-screen flex items-center justify-center bg-background">
+            <NebuLoader size={NEBU_LOADER_FULL} />
+          </div>
+        </ThemeProvider>
       );
     }
 
