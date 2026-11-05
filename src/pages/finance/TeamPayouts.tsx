@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/Select';
@@ -118,9 +119,7 @@ const TeamPayouts = ({ manage, canRequest = false }: { manage: boolean; canReque
           <input aria-label={t.concept[lang]} placeholder={t.concept[lang]} value={concept} onChange={(e) => setConcept(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />
           <input aria-label={t.amount[lang]} placeholder={t.amount[lang]} type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${field} w-32`} />
           {manage && (
-            <label className="flex items-center gap-1.5 text-sm text-foreground">
-              <input type="checkbox" checked={asPaid} onChange={(e) => setAsPaid(e.target.checked)} /> {t.alreadyPaid[lang]}
-            </label>
+            <Checkbox checked={asPaid} onChange={(e) => setAsPaid(e.target.checked)} className="text-foreground">{t.alreadyPaid[lang]}</Checkbox>
           )}
           <Button size="sm" onClick={submit} disabled={!valid || busy}>
             {busy ? (manage ? t.adding : t.asking)[lang] : (manage ? t.add : t.ask)[lang]}

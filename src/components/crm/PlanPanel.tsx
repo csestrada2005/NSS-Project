@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { useCachedState } from '@/utils/dataCache';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -164,9 +165,7 @@ const ItemRow = ({ item, plan, lang, isAdmin, isClient, onOpenProject, onSave }:
             ? <span className={`rounded-full px-2 py-0.5 text-xs ${stateClass(item.state)}`}>{auto && item.state === 'listo' ? (lang === 'es' ? 'Entregado' : 'Delivered') : STATE_LABEL[item.state]?.[lang] ?? item.state}</span>
             : <span className="text-xs text-muted-foreground">{t.notIncluded[lang]}</span>}
           {isAdmin && (
-            <label className={`flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium ${item.included ? 'bg-foreground text-background' : 'text-foreground'}`}>
-              <input type="checkbox" aria-label={`${t.included[lang]} ${PLAN_NAME[item.component][lang]}`} checked={item.included} onChange={(e) => onSave({ ...base, included: e.target.checked })} />{t.included[lang]}
-            </label>
+            <Checkbox aria-label={`${t.included[lang]} ${PLAN_NAME[item.component][lang]}`} checked={item.included} onChange={(e) => onSave({ ...base, included: e.target.checked })} className="text-foreground">{t.included[lang]}</Checkbox>
           )}
         </div>
       </div>

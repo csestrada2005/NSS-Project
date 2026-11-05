@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -153,9 +154,7 @@ const TranscriptForm = ({ groupId, userId, isClient, lang, existing, onDone, onC
         </div>
       )}
       {!isClient && (
-        <label className="flex items-center gap-2 text-sm text-foreground">
-          <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />{t.share[lang]}
-        </label>
+        <Checkbox checked={shared} onChange={(e) => setShared(e.target.checked)} className="text-foreground">{t.share[lang]}</Checkbox>
       )}
       <div className="flex gap-2">
         <Button size="sm" onClick={save} loading={saving} disabled={!title.trim()}>{t.save[lang]}</Button>

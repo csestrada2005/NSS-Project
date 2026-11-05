@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { toast } from 'sonner';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -120,7 +121,7 @@ export function PayChargeButton({ paymentId, lang, charge, onChanged }: { paymen
                       <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t.concept[lang]}</dt><dd className="text-foreground text-right">{bank?.concept_hint || charge.concept}</dd></div>
                     </dl>
                   )}
-                  <label className="flex items-center gap-2 text-sm text-foreground"><input type="checkbox" checked={wantInvoice} onChange={(e) => setWantInvoice(e.target.checked)} />{t.needInvoice[lang]}</label>
+                  <Checkbox checked={wantInvoice} onChange={(e) => setWantInvoice(e.target.checked)} className="text-foreground">{t.needInvoice[lang]}</Checkbox>
                   {wantInvoice && (
                     <div className="grid gap-2">
                       <p className="text-xs text-muted-foreground">{t.invoiceNote[lang]}</p>
