@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseSubmission, buildMail, fromHeader, createLimiter, sendFormMail, cleanName, FORM_LIMITS } from './formInbox.js';
+
+test('envío normal: campos limpios y reply_to = correo del visitante', () => {
+  const r = parseSubmission({ fields: { nombre: ' Ana ', correo: 'ana@x.com', mensaje: 'Hola', vacio: '  ' } });
+  assert.equal(r.ok, true);
+  assert.equal(r.trap, false);
+  assert.equal(r.replyTo, 'ana@x.com');
+  assert.deepEqual(r.fields.map((f) => f.label), ['nombre', 'correo', 'mensaje']);
+});
+
+test('sin correo válido no hay reply_to; un correo inválido no cuenta', () => {
+  assert.equal(parseSubmission({ fields: { email: 'no-es-correo', msg: 'x' } }).replyTo, null);
+});
+
+test('campo trampa lleno: se acepta en silencio y no se envía nada', () => {
+  const r = parseSubmission({ fields: { msg: 'spam' }, website: 'http://bots.example' });
+  assert.deepEqual([r.ok, r.trap], [true, true]);
+});
+
+test('entradas inválidas', () => {
+  for (const body of [null, {}, { fields: [] }, { fields: {} }, { fields: { a: '   ' } }, { fields: { a: { x: 1 } } }, { fields: { a: 'x'.repeat(FORM_LIMITS.maxValue + 1) } }]) {
+    assert.equal(parseSubmission(body).ok, false);
+  }
+  const many = Object.fromEntries(Array.from({ length: FORM_LIMITS.maxFields + 1 }, (_, i) => [`k${i}`, 'v']));
+  assert.equal(parseSubmission({ fields: many }).ok, false);
+});
+
+test('el HTML del correo escapa lo que escribe el visitante', () => {
+  const { html } = buildMail({ siteName: 'Luna <b>', fields: [{ label: 'msg', value: '<script>alert(1)</script>' }] });
+  assert.ok(!html.includes('<script>'));
+  assert.ok(html.includes('&lt;script&gt;'));
+});
+
+test('remitente: contacto@ con el nombre del negocio, sin inyección de encabezados', () => {
+  assert.equal(fromHeader('Panadería Luna'), '"Formulario de Panadería Luna" <contacto@nebustudio.com>');
+  assert.equal(cleanName('Mal"\r\nBcc: x<y>'), 'Mal Bcc: xy');
+  assert.ok(!fromHeader('a\r\nBcc: x@y.com').includes('\n'));
+});
+
+test('tope por ventana: el 6.º envío en una hora se frena y luego se libera', () => {
+  let t = 0;
+  const ok = createLimiter(5, 3600_000, () => t);
+  for (let i = 0; i < 5; i++) assert.equal(ok('ip'), true);
+  assert.equal(ok('ip'), false);
+  assert.equal(ok('otra'), true);
+  t = 3600_001;
+  assert.equal(ok('ip'), true);
+});
+
+test('Resend: true sólo si aceptó; reply_to viaja; fallo de red = false', async () => {
+  let sent;
+  const good = async (url, init) => { sent = { url, body: JSON.parse(init.body), auth: init.headers.Authorization }; return { ok: true }; };
+  assert.equal(await sendFormMail({ resendKey: 'k', to: 'dueno@x.com', siteName: 'Luna', fields: [{ label: 'a', value: 'b' }], replyTo: 'v@x.com', fetchImpl: good }), true);
+  assert.equal(sent.body.reply_to, 'v@x.com');
+  assert.deepEqual(sent.body.to, ['dueno@x.com']);
+  assert.equal(await sendFormMail({ resendKey: 'k', to: 'd@x.com', siteName: 'L', fields: [], fetchImpl: async () => ({ ok: false, status: 422 }) }), false);
+  assert.equal(await sendFormMail({ resendKey: 'k', to: 'd@x.com', siteName: 'L', fields: [], fetchImpl: async () => { throw new Error('red'); } }), false);
+});

@@ -50,6 +50,7 @@ import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js
 import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './server/domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
 import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './server/domainEmail.js';
+import { createLimiter, FORM_LIMITS, parseSubmission, sendFormMail } from './server/formInbox.js';
 import { emailLogoUrl } from './server/emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
@@ -328,6 +329,37 @@ app.post('/api/admin/bootstrap-db/:projectRef', async (req, res) => {
     console.error(`[Admin Bootstrap] [BOOTSTRAP_FAILED:${projectRef}]`, bootErr.message);
     return res.status(502).json({ error: 'Bootstrap failed', ref: projectRef });
   }
+});
+
+// Buzón de formularios de los sitios publicados (Bloque 3, destino «correo»). PÚBLICO a propósito: lo llama el navegador
+// de un visitante desde otro dominio (Vercel), sin sesión; por eso va ANTES de requireAuth y con CORS abierto sin cookies.
+// Defensas: campo trampa, tope por sitio y por IP, el destino sólo sale de la base (nunca del cuerpo) y el sitio nunca
+// recibe ok si el correo no salió. Llave de Wyrd (RESEND_API_KEY), separada de la del CRM.
+const formSiteLimit = createLimiter(FORM_LIMITS.perSiteHour);
+const formIpLimit = createLimiter(FORM_LIMITS.perIpHour);
+app.options('/api/public/form/:projectId', (req, res) => {
+  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }).sendStatus(204);
+});
+app.post('/api/public/form/:projectId', async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  const { projectId } = req.params;
+  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).json({ error: 'Invalid site' });
+  const parsed = parseSubmission(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  if (parsed.trap) return res.json({ ok: true }); // bot: parece éxito, no se envía nada
+  if (!RESEND_API_KEY || !supabaseAdmin) return res.status(503).json({ error: 'Form email is not configured' });
+  // shortcut: la IP es la última de X-Forwarded-For (la que agrega Render); subir si se pone otro proxy delante.
+  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',').pop().trim();
+  if (!formSiteLimit(projectId) || !formIpLimit(`${projectId}|${ip}`)) return res.status(429).json({ error: 'Too many submissions. Try again later.' });
+  const [{ data: dest, error: destErr }, { data: project }] = await Promise.all([
+    supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle(),
+    supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
+  ]);
+  if (destErr) { console.error('[form] destination read error:', destErr.message); return res.status(500).json({ error: 'Could not send' }); }
+  if (!dest?.email) return res.status(404).json({ error: 'This form has no destination yet' });
+  const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to: dest.email, siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo });
+  if (!sent) { console.error(`[form] ${projectId} · Resend no aceptó el correo`); return res.status(502).json({ error: 'Could not send' }); }
+  res.json({ ok: true });
 });
 
 // Apply auth middleware to all /api/* routes
