@@ -450,6 +450,38 @@ export const PATTERN_DATA: InjectionPattern[] = [
     "incompatibleWith": []
   },
   {
+    "id": "nebu-form-to-email",
+    "triggerDescription": "Inject this pattern ONLY when DESIGN.md says \"Form destination: email\": a simple contact or quote form whose messages are emailed to the owner. It saves nothing in a database.",
+    "dependencies": [],
+    "codeContext": "// src/components/sections/ContactForm.tsx — the form posts to Wyrd, which emails the owner. NO table, NO migration, NO Edge Function, NO supabase call.\nconst FORM_URL = import.meta.env.VITE_WYRD_FORM_URL as string | undefined;\n\nasync function sendForm(fields: Record<string, string>, trap: string) {\n  if (!FORM_URL) throw new Error('not-configured');\n  const res = await fetch(FORM_URL, {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({ fields, website: trap }),\n  });\n  if (!res.ok) throw new Error('send-failed');\n}\n// On submit: await sendForm({ nombre, correo, mensaje }, honeypotValue) inside try/catch.\n// Show the thank-you message ONLY after sendForm resolves. On error show an honest message (\"No pudimos enviar tu mensaje, inténtalo de nuevo\") and keep what the visitor typed.\n// Honeypot: <input name=\"website\" tabIndex={-1} autoComplete=\"off\" aria-hidden=\"true\" className=\"hidden\" /> — its value goes in `website`.",
+    "rules": [
+      "The form sends with fetch to import.meta.env.VITE_WYRD_FORM_URL, body {fields: {<readable name>: <text>}, website: <honeypot>}. Field keys are the labels the owner should read in the email (nombre, correo, teléfono, mensaje); the visitor's email field MUST have 'correo' or 'email' in its key so replies reach them.",
+      "Never write a migration, a table, an Edge Function or a supabase call for this form, and never fake the send with setTimeout. Success is shown only when the response is ok; when VITE_WYRD_FORM_URL is undefined (editor preview) show the form normally and, on submit, say the send works once the site is published.",
+      "Include the hidden honeypot input named website. Validate required fields in the browser before sending; never ask for more fields than the owner needs."
+    ],
+    "maxTokenEstimate": 330,
+    "incompatibleWith": [
+      "nebu-public-form-safe",
+      "nebu-public-form-function"
+    ]
+  },
+  {
+    "id": "nebu-form-to-whatsapp",
+    "triggerDescription": "Inject this pattern ONLY when DESIGN.md says \"Form destination: whatsapp\": a simple form whose text opens the owner's WhatsApp with the message already written. It saves nothing and sends nothing by itself.",
+    "dependencies": [],
+    "codeContext": "// src/components/sections/ContactForm.tsx — on submit, open WhatsApp with the message ready. NO table, NO migration, NO Edge Function.\nconst WHATSAPP_NUMBER = '<digits only, with country code, from the business data>';\n\nfunction openWhatsApp(fields: Record<string, string>) {\n  const text = Object.entries(fields).filter(([, v]) => v.trim()).map(([k, v]) => `${k}: ${v.trim()}`).join('\n');\n  window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');\n}",
+    "rules": [
+      "The number comes ONLY from the real business WhatsApp in the brief or business data (digits with country code). If there is none, never invent one: show the form's button disabled with a short note that the number is pending.",
+      "Be honest: the button says it opens WhatsApp (\"Enviar por WhatsApp\"), because the visitor still has to press send there. Never claim the message was sent.",
+      "Never write a migration, a table, an Edge Function or a supabase call for this form."
+    ],
+    "maxTokenEstimate": 260,
+    "incompatibleWith": [
+      "nebu-public-form-safe",
+      "nebu-public-form-function"
+    ]
+  },
+  {
     "id": "nebu-admin-user-management",
     "triggerDescription": "Inject this pattern when the admin creates accounts for staff or clients, or assigns roles, from the admin panel.",
     "dependencies": [],

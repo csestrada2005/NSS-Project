@@ -50,6 +50,9 @@ const SCOPES = {
   'nebu-roles-has-role': (p) => MIGRATION.test(p),
   'nebu-public-form-safe': (p, t) => MIGRATION.test(p) || isEdgeForm(p) || (p.startsWith('src/') && FORM_UI.test(t)),
   'nebu-public-form-function': (p, t) => MIGRATION.test(p) || isEdgeForm(p) || (p.startsWith('src/') && FORM_UI.test(t)),
+  // Bloque 3: formulario por correo o WhatsApp — sólo la interfaz del formulario, nunca migraciones.
+  'nebu-form-to-email': (p, t) => p.startsWith('src/') && FORM_UI.test(t),
+  'nebu-form-to-whatsapp': (p, t) => p.startsWith('src/') && FORM_UI.test(t),
   // Pantalla: sólo archivos del panel de cliente (por ruta), no cualquier texto
   // que diga "pacientes", ni la pantalla del admin que gestiona pacientes.
   'nebu-client-owned-rows': (p) => MIGRATION.test(p) || isEdgeClientAction(p) || (p.startsWith('src/') && CLIENT_UI.test(p.toLowerCase()) && !ADMIN_UI.test(p.toLowerCase())),

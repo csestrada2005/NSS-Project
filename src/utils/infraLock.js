@@ -12,6 +12,7 @@
 import { MODULES, MODULE_MANIFEST_PATH } from '../services/modules/catalog.js';
 import { readModuleManifest, installedKinds, ADMIN_ONLY } from './moduleMaterialize.js';
 import { sheetHasDataForm } from './clientSheet.js';
+import { formWithoutDatabase } from './formDestination.js';
 
 export { ADMIN_ONLY };
 
@@ -221,6 +222,11 @@ export function allowedInfra({ claims, request, files }) {
       allowed.add(c.kind);
       quoted.push({ kind: c.kind, quote: joined });
     }
+  }
+  // Bloque 3: el dueño eligió que el formulario llegue por correo o WhatsApp: ese formulario no pide base. Lo que el proyecto ya tiene no se toca.
+  if (formWithoutDatabase(files?.get?.('DESIGN.md')) && !existing.has('data')) {
+    allowed.delete('data');
+    for (let i = quoted.length - 1; i >= 0; i--) if (quoted[i].kind === 'data') quoted.splice(i, 1);
   }
   // Modalidad del módulo de cuentas. Sin bajar nunca de «clientes» a «solo-admin», y NUNCA se sube a «clientes»
   // sin su propia señal verificada (área de clientes, "tenga su cuenta"…): un panel o un login no la dan.

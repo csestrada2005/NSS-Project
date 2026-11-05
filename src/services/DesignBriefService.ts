@@ -19,6 +19,7 @@ import { productFactsLine, PRODUCT_FEATURES, featuresStatedIn } from '../utils/p
 import { fitsPhotoMood, withoutPeople, NO_PEOPLE_TEXT, NO_STOCK_PEOPLE_DIRECTIONS } from '../utils/objectPlan.js';
 import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
 import { HERO_FORMS, allowedHeroForms, chooseHeroForms, resolveHeroForm, heroFormLine, type HeroPhoto } from '../utils/heroForms.js';
+import { needsFormDestQuestion, formDestQuestion } from '../utils/formDestination.js';
 import { questionsSystem, questionsUser, parseQuestions, answeredByMaterial, answersLines, MATERIAL_CHARS, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { sheetSystem, sheetUser, parseSheet, enforceSheet, sheetMarkdown, sheetSections, type ClientSheet, type SheetReport } from '../utils/sheetRefiner.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
@@ -1154,6 +1155,8 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       // Z6/E1: una pregunta cuyos términos ya están juntos en el material no se hace.
       const questions = asked.filter((q) => !answeredByMaterial(q.q, hints?.materialNote));
       if (questions.length < asked.length) console.log(`[Preguntas] ${asked.length - questions.length} ya respondida(s) por el material: fuera`);
+      // Bloque 3: formulario simple → la pregunta fija «¿A dónde llega?» va primero (no cuenta contra el tope de 5 de la IA).
+      if (needsFormDestQuestion(prompt)) questions.unshift(formDestQuestion(prompt));
       console.log(`[Preguntas] ${questions.length} pregunta(s) antes de generar`);
       return questions;
     } catch (e) {

@@ -2,6 +2,8 @@
 // la recomendada) y el usuario puede escribir otra. Este archivo es la parte sin IA: qué se le pide, cómo se valida lo que contesta y cómo
 // quedan las respuestas en DESIGN.md. Una pregunta que no cumple la forma se descarta; si no queda ninguna, la pantalla no las muestra.
 
+import { FORM_DEST_LINE, classifyFormAnswer } from './formDestination.js';
+
 export const MAX_QUESTIONS = 5;
 export const OPTIONS_PER_QUESTION = 3;
 const MIN_TEXT = 8;
@@ -17,7 +19,7 @@ const OUT_OF_SCOPE = /\b(fonts?|typograph\w*|typeface|colou?rs?|palette|style|st
 // Fotos e imágenes tampoco se preguntan (panel de fotos)... salvo las que son prueba social: «¿tienes fotos de gente usando tu producto?».
 const MEDIA = /\b(photos?|images?|fotos?|imagen(?:es)?)\b/i;
 const SOCIAL_PROOF = /\b(people|persons?|customers?|clients?|users?|testimonials?|reviews?|gente|personas?|clientes?|usuarios?|testimonios?|reseñas?)\b/i;
-// Lo que Wyrd no hace: los formularios se guardan en su propia base, sin plataformas de correo ni automatización de terceros.
+// Lo que Wyrd no hace: plataformas de correo ni automatización de terceros (los formularios llegan por correo, WhatsApp o un panel propio).
 const NOT_BUILT = /\b(klaviyo|mailchimp|sendgrid|hubspot|zapier|activecampaign|brevo)\b/i;
 // A8: lo que la experiencia necesita (confirmación del formulario, texto de un botón o CTA, un título) no se pregunta como dato con salida «No tengo / no mostrar»: Wyrd pone un valor genérico bueno.
 const EXPERIENCE_NEEDS = /\b(confirmaci[oó]n|mensaje\s+de\s+(?:gracias|[eé]xito)|bot[oó]n|llamada\s+a\s+la\s+acci[oó]n|cta|t[ií]tulo|titular|confirmation|thank[- ]you\s+message|button|call[- ]to[- ]action|headline|title)\b/i;
@@ -30,7 +32,7 @@ export function questionsSystem() {
     `Ask at most ${MAX_QUESTIONS} questions, and ONLY those whose answer would visibly change the site and that REQUEST and MATERIAL do not already answer ` +
     '(name, logo, audience, offer, price positioning, how formal or playful it should sound, sections, call to action, languages, locations, booking or payment needs). The answers also steer which art directions get proposed. ' +
     'Never ask about fonts, colors, photos of the product or place, or visual style: those are decided elsewhere (photos of people using the product are social proof and may be asked). Before writing each question, look for its topic in MATERIAL (a form, its fields, a segmentation, a contact, a claim): if the MATERIAL or REQUEST already says it, DO NOT ask it, not even to confirm. Never ask what the material already states. ' +
-    'Never ask about things Wyrd cannot build: email platforms (Klaviyo, Mailchimp...), automations or third-party integrations; Wyrd stores form submissions in its own database. ' +
+    'Never ask about things Wyrd cannot build: email platforms (Klaviyo, Mailchimp...), automations or third-party integrations; form messages reach the owner by email, WhatsApp or a panel of the site itself. ' +
     `There are two kinds of question. "choose" (the default) is a decision (stage, tone, call to action): EXACTLY ${OPTIONS_PER_QUESTION} short answers the owner could pick, the first one being your recommendation for THIS business. ` +
     '"data" is a fact only the owner knows (price, dates, incentive, contact, proof): "kind":"data" and NO options; never invent candidate values for it. Never ask a "data" question about something the site NEEDS (the form confirmation message, the text of a button or call to action, a title): the owner could answer "none" and the site would break; use a "choose" question whose first option is a good generic value, or do not ask. ' +
     'Every question has a "why": one short sentence (max 14 words) telling the owner what that answer defines in the site. ' +
@@ -115,12 +117,13 @@ export function answersFor(questions, answers) {
     .map((q, i) => {
       const a = String(answers?.[i] ?? '').trim().slice(0, 300);
       // «No tengo / no mostrar» entra como regla: el sitio no muestra ni inventa eso.
-      return { question: q.q, answer: a === NO_DATA ? 'NOT PROVIDED — the owner has none: do not show it and do not invent it' : a };
+      return { question: q.q, answer: a === NO_DATA ? 'NOT PROVIDED — the owner has none: do not show it and do not invent it' : a, ...(q.formDest ? { formDest: true } : {}) };
     })
     .filter((a) => a.answer);
 }
 
 /** Las líneas para «User overrides» de DESIGN.md. */
 export function answersLines(owner) {
-  return (owner ?? []).map((a) => `- Owner answer — ${a.question} → ${a.answer}`);
+  // La respuesta a «¿A dónde llega el formulario?» deja además una línea que el código lee (formDestination.js).
+  return (owner ?? []).flatMap((a) => [`- Owner answer — ${a.question} → ${a.answer}`, ...(a.formDest ? [`- ${FORM_DEST_LINE} ${classifyFormAnswer(a.answer)}`] : [])]);
 }

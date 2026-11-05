@@ -51,6 +51,7 @@ import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
 import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './server/domainEmail.js';
 import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail } from './server/formInbox.js';
+import { withFormEnv } from './src/utils/formDestination.js';
 import { emailLogoUrl } from './server/emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
@@ -1830,7 +1831,8 @@ app.post('/api/deploy/:projectId', async (req, res) => {
     // estilos que el preview (Tailwind 4, sin tailwind.config) — ver
     // src/utils/deployTailwind.js.
     const deployFiles = withPreviewTailwindBuild(
-      withProductionSupabaseEnv(applyProductionSupabaseClient(withCurrentSiteFact(files)), dbCredentials)
+      // Bloque 3: el formulario por correo necesita la dirección de su buzón en Wyrd (se agrega a .env.production).
+      withFormEnv(withProductionSupabaseEnv(applyProductionSupabaseClient(withCurrentSiteFact(files)), dbCredentials), { origin: APP_URL, projectId })
     );
     console.log(`[deploy] credenciales de Supabase en el sitio: ${deployFiles['.env.production'] ? 'incluidas' : 'no (proyecto sin base)'}`);
 

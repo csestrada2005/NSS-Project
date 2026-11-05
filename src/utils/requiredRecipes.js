@@ -11,6 +11,7 @@
  * mismas recetas obligatorias.
  */
 import { parseArtDirection } from './directionTheme.js';
+import { formDestinationOf } from './formDestination.js';
 
 /** Tipos de sección que el pedido puede nombrar, con sus recetas. */
 export const SECTION_RECIPES = [
@@ -34,6 +35,12 @@ export function requiredRecipes({ request, designMd }) {
   const add = (id, why) => { if (!ids.includes(id)) { ids.push(id); reasons[id] = why; } };
   const d = parseArtDirection(designMd ?? '');
   for (const id of d?.spec.recipes ?? []) add(id, `dirección ${d.id}`);
+  // Bloque 3: formulario por correo o WhatsApp = sin recetas de base; con su propia receta de envío.
+  const dest = formDestinationOf(designMd);
+  if (dest === 'email' || dest === 'whatsapp') {
+    if (SECTION_RECIPES[0].match.test(request ?? '')) add(dest === 'email' ? 'nebu-form-to-email' : 'nebu-form-to-whatsapp', `destino del formulario: ${dest}`);
+    return { ids, reasons };
+  }
   for (const s of SECTION_RECIPES) {
     if (s.match.test(request ?? '')) s.recipes.forEach((id) => add(id, `sección ${s.id}`));
   }
