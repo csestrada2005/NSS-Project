@@ -50,7 +50,7 @@ import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js
 import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './server/domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
 import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './server/domainEmail.js';
-import { createLimiter, FORM_LIMITS, parseSubmission, sendFormMail } from './server/formInbox.js';
+import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail } from './server/formInbox.js';
 import { emailLogoUrl } from './server/emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
@@ -364,6 +364,26 @@ app.post('/api/public/form/:projectId', async (req, res) => {
 
 // Apply auth middleware to all /api/* routes
 app.use("/api/", requireAuth);
+
+// A dónde llega el formulario del sitio (Bloque 3): lo lee y lo cambia el dueño del proyecto; el cambio vale al instante, sin republicar.
+app.get('/api/projects/:projectId/form-destination', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
+  const { data, error } = await supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle();
+  if (error) return res.status(500).json({ error: 'Could not read' });
+  res.json({ email: data?.email ?? '' });
+});
+app.put('/api/projects/:projectId/form-destination', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+  if (!isEmail(email)) return res.status(400).json({ error: 'Invalid email' });
+  const { error } = await supabaseAdmin.from('forge_form_destinations').upsert({ project_id: projectId, email, updated_at: new Date().toISOString() });
+  if (error) { console.error('[form] destination save error:', error.message); return res.status(500).json({ error: 'Could not save' }); }
+  res.json({ ok: true });
+});
 
 // ¿Responde la IA? (2026-10-16) — lo consulta el cortacircuito de los reintentos
 // (src/services/forgeRetry.ts) durante una pausa. Con sesión (va después de

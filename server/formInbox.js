@@ -8,7 +8,8 @@ export const FORM_LIMITS = { perSiteHour: 20, perIpHour: 5, maxFields: 12, maxVa
 export const TRAP_FIELD = 'website';
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
-const KEY_EMAIL = /(email|correo|mail)/i;
+export const isEmail = (s) => typeof s === 'string' && s.length <= 254 && EMAIL.test(s);
+const KEY_EMAIL =/(email|correo|mail)/i;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const oneLine = (s) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim();
 
