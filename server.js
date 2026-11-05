@@ -25,6 +25,7 @@ import { planUserDelete, isForeignKeyError } from './server/userDelete.js';
 import { planReassign } from './server/reassign.js';
 import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
 import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
+import { fileProxy } from './server/fileProxy.js';
 import { planClientInvite, planDealInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
 import { sendProposal, previewProposalPdf } from './server/crmProposals.js';
 import { draftProposal } from './server/crmProposalDraft.js';
@@ -4312,6 +4313,9 @@ app.post('/api/embed-and-search', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'Internal error', patterns: [] });
   }
 });
+
+// Archivos del CRM (comprobantes, transcripts, archivos del cliente, imágenes de contenido) desde nuestro dominio. Ver server/fileProxy.js.
+app.get('/api/file/:bucket/*', fileProxy({ supabaseUrl: SUPABASE_URL }));
 
 // ---------------------------------------------------------------------------
 // Static files + SPA fallback

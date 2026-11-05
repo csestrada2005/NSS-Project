@@ -3,6 +3,7 @@ import type { CostRow, ProjectRow } from '@/utils/finance';
 import type { HourRow } from '@/utils/office';
 import type { AnalystFinding } from '@/utils/analyst';
 import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
+import { ownFileUrl } from '../../utils/fileUrl.js';   // enlaces de archivos con nuestro dominio, no supabase.co
 import type { SellerRaw } from '../../utils/sellerDashboard';
 import type { TeamBusiness } from '../../utils/teamStats';
 import type { CrmTask } from '../../utils/tasks';
@@ -1222,7 +1223,7 @@ export const uploadClientFile = async (groupId: string, uploaderId: string, file
 export const getClientFileUrl = async (path: string): Promise<string | null> => {
   const { data, error } = await supabase.storage.from('client-files').createSignedUrl(path, 300);
   if (error) console.error('Error signing file url:', error);
-  return data?.signedUrl ?? null;
+  return data?.signedUrl ? ownFileUrl(data.signedUrl, window.location.origin) : null;
 };
 
 // ── Contenido de Marketing + Diseñadora (CRM bloque 7a) ─────────────────────────────────────────────────────────
@@ -1437,7 +1438,7 @@ export const deleteTranscript = async (t: Transcript): Promise<boolean> => {
 export const getTranscriptFileUrl = async (path: string): Promise<string | null> => {
   const { data, error } = await supabase.storage.from('transcripts').createSignedUrl(path, 300);
   if (error) console.error('Error signing transcript url:', error);
-  return data?.signedUrl ?? null;
+  return data?.signedUrl ? ownFileUrl(data.signedUrl, window.location.origin) : null;
 };
 
 // ── Oficina virtual (CRM) ───────────────────────────────────────────────────────────────────────────────────────
@@ -1571,7 +1572,7 @@ export const deleteContentItem = async (item: ContentItem): Promise<boolean> => 
 export const getContentImageUrl = async (path: string): Promise<string | null> => {
   const { data, error } = await supabase.storage.from('content-files').createSignedUrl(path, 600);
   if (error) console.error('Error signing content image:', error);
-  return data?.signedUrl ?? null;
+  return data?.signedUrl ? ownFileUrl(data.signedUrl, window.location.origin) : null;
 };
 
 export const markGroupRead = async (groupId: string): Promise<void> => {
@@ -1748,7 +1749,7 @@ export const uploadTransferProof = async (chargeId: string, groupId: string, fil
 export const getProofUrl = async (path: string): Promise<string | null> => {
   const { data, error } = await supabase.storage.from('payment-proofs').createSignedUrl(path, 300);
   if (error) console.error('Error signing proof url:', error);
-  return data?.signedUrl ?? null;
+  return data?.signedUrl ? ownFileUrl(data.signedUrl, window.location.origin) : null;
 };
 
 export const confirmTransfer = async (chargeId: string): Promise<boolean> => {
