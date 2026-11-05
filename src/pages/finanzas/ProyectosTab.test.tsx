@@ -203,6 +203,17 @@ describe('ProyectosTab: transferencias', () => {
     await waitFor(() => expect(svc.recordPaidCharge).toHaveBeenCalledWith('g1', 500, 'Anticipo'));
   });
 
+  it('anotar un pago en un proyecto sin cliente avisa que primero hay que invitarlo', async () => {
+    svc.getCharges.mockResolvedValue([charge]);
+    svc.recordPaidCharge.mockResolvedValue('NO_CLIENT');
+    render(<ProyectosTab />);
+    await screen.findByText('Marcar pagado (transferencia)');
+    fireEvent.change(screen.getByLabelText(/Anticipo por transferencia/), { target: { value: 'Anticipo' } });
+    fireEvent.change(screen.getByLabelText(/Anotar pago/), { target: { value: '500' } });
+    fireEvent.click(screen.getByText('Anotar pago'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('invítalo primero desde Clientes')));
+  });
+
   it('los datos bancarios se guardan sólo cuando cambian', async () => {
     svc.setBankInfo.mockResolvedValue(true);
     render(<ProyectosTab />);

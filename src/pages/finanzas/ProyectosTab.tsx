@@ -85,6 +85,7 @@ const t = {
   due: { en: 'due', es: 'vence' },
   loadFail: { en: 'Could not load the projects.', es: 'No se pudieron cargar los proyectos.' },
   error: { en: 'Something went wrong. Your data is still here.', es: 'Algo salió mal. Tus datos siguen aquí.' },
+  noClient: { en: 'This project has no client yet: invite them first from Clients.', es: 'Este proyecto aún no tiene cliente: invítalo primero desde Clientes.' },
 };
 
 const money = (n: number, lang: Lang) => new Intl.NumberFormat(lang === 'es' ? 'es-MX' : 'en-US', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(n);
@@ -187,7 +188,9 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
     getProofs(p.group_id).then((r) => r && setProofs(r));
   };
   const recordOne = async () => {
-    if (!(await recordPaidCharge(p.group_id, Number(recAmount), recConcept.trim()))) return void toast.error(t.error[lang]);
+    const r = await recordPaidCharge(p.group_id, Number(recAmount), recConcept.trim());
+    if (r === 'NO_CLIENT') return void toast.error(t.noClient[lang]);
+    if (!r) return void toast.error(t.error[lang]);
     toast.success(t.recorded[lang]); setRecConcept(''); setRecAmount(''); onChange();
   };
 

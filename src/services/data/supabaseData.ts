@@ -1764,8 +1764,9 @@ export const rejectProof = async (proofId: string): Promise<boolean> => {
 };
 
 /** Anota un pago recibido que no tenía cobro (ya pagado). */
-export const recordPaidCharge = async (groupId: string, amount: number, concept: string): Promise<boolean> => {
+export const recordPaidCharge = async (groupId: string, amount: number, concept: string): Promise<boolean | 'NO_CLIENT'> => {
   const { error } = await supabase.rpc('crm_charge_record_paid', { gid: groupId, p_amount: amount, p_concept: concept });
   if (error) console.error('Error recording paid charge:', error);
+  if (error?.message === 'NO_CLIENT') return 'NO_CLIENT';      // el deal aún no tiene cliente invitado
   return !error;
 };

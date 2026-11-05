@@ -9,6 +9,12 @@
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/** Banda negra de los correos con el búho blanco (`public/logo.png`, servido por el propio sitio: Gmail sólo muestra imágenes con URL pública). */
+export function emailBand(text) {
+  const base = (process.env.APP_URL || 'https://nebustudio.app').replace(/\/+$/, '');
+  return `<tr><td style="background:#0d0d0d;padding:16px 28px"><img src="${base}/logo.png" alt="NEBU" width="56" style="display:inline-block;vertical-align:middle;border:0;height:auto"><span style="vertical-align:middle;margin-left:12px;color:#fff;font-size:18px;font-weight:bold">${text}</span></td></tr>`;
+}
+
 export const normalizeEmail = (e) => (typeof e === 'string' ? e.trim().toLowerCase() : '');
 
 /**
@@ -50,7 +56,7 @@ export function inviteEmail({ name, projectName, link }) {
   const html = `<!doctype html><html><body style="margin:0;background:#f4f4f4;font-family:Arial,sans-serif;color:#111">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
 <table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:6px;overflow:hidden">
-<tr><td style="background:#0d0d0d;color:#fff;padding:20px 28px;font-size:18px;font-weight:bold">Nebu Studio</td></tr>
+${emailBand('Nebu Studio')}
 <tr><td style="padding:28px">
 <p style="margin:0 0 12px;font-size:16px">${who}</p>
 <p style="margin:0 0 20px;font-size:15px;line-height:1.5">Te invitamos a seguir el desarrollo de <b>${esc(projectName || 'tu proyecto')}</b>: avances, pagos y mensajes en un solo lugar.</p>

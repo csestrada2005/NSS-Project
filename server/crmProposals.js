@@ -9,6 +9,7 @@
 import { proposalPricing, SCHEME_KEYS, addBusinessDays, addMonths, scopeText, MONTHS } from '../src/utils/proposalPricing.js';
 import { PAYMENT_NOTE, HOSTING_NOTE, NEXT_STEPS, longDate, includedComponents, sectionNumbers } from './proposalContent.js';
 import { buildProposalPdf } from './proposalPdf.js';
+import { emailBand } from './clientInvite.js';
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -36,7 +37,7 @@ export function proposalEmail({ proposal, preparedBy, sentOn, validUntil }) {
   const html = `<!doctype html><html><body style="margin:0;background:#f4f4f4;font-family:Arial,sans-serif;color:#111">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
 <table width="620" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:6px;overflow:hidden">
-<tr><td style="background:#0d0d0d;color:#fff;padding:20px 28px;font-size:18px;font-weight:bold">NEBU <span style="color:#e0404f">·</span> Plan NEBU</td></tr>
+${emailBand('NEBU <span style="color:#e0404f">·</span> Plan NEBU')}
 <tr><td style="padding:28px">
 <p style="margin:0;font-size:11px;font-weight:bold;letter-spacing:1px;color:#e0404f">PROPUESTA</p>
 <p style="margin:4px 0 4px;font-size:26px;font-weight:bold">Plan NEBU para <span style="color:#e0404f">${esc(proposal.client_company)}</span></p>
