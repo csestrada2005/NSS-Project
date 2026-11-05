@@ -1,0 +1,112 @@
+// Conector de Google de Wyrd (Conectores, bloque 1). Funciones puras o con `fetchFn` inyectado, para probarlas sin Google.
+// Un solo permiso pedido al conectar (no en el login): Calendar+Meet, Sheets, Drive sólo archivos propios, Gmail sólo enviar.
+import crypto from 'crypto';
+
+const G = 'https://www.googleapis.com/auth/';
+export const GOOGLE_SCOPES = [`${G}calendar.events`, `${G}spreadsheets`, `${G}drive.file`, `${G}gmail.send`];
+const BASE_SCOPES = ['openid', 'email'];
+export const STATE_TTL_MS = 10 * 60 * 1000;
+
+const b64 = (b) => Buffer.from(b).toString('base64url');
+
+/** Firma {uid, returnTo, exp}: el regreso de Google no trae sesión, así que el `state` es lo único que dice de quién es. */
+export function signState(secret, { uid, returnTo }, now = Date.now()) {
+  const body = b64(JSON.stringify({ uid, returnTo, exp: now + STATE_TTL_MS, n: crypto.randomBytes(8).toString('hex') }));
+  const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyState(secret, token, now = Date.now()) {
+  if (typeof token !== 'string') return null;
+  const [body, sig, extra] = token.split('.');
+  if (!body || !sig || extra !== undefined) return null;
+  const want = crypto.createHmac('sha256', secret).update(body).digest();
+  const got = Buffer.from(sig, 'base64url');
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    return p && typeof p.uid === 'string' && p.exp > now ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sólo rutas internas (evita que el regreso mande a otro sitio). */
+export function safeReturnTo(p) {
+  return typeof p === 'string' && /^\/(?!\/)[^\s\\]*$/.test(p) && p.length <= 300 ? p : '/forge';
+}
+
+export function buildAuthUrl({ clientId, redirectUri, state }) {
+  const q = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: [...BASE_SCOPES, ...GOOGLE_SCOPES].join(' '),
+    access_type: 'offline', // sin esto Google no entrega refresh_token
+    prompt: 'consent', // y con esto lo entrega siempre, también al reconectar
+    state,
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
+}
+
+/** Google deja desmarcar permisos al conectar: si falta alguno de los 4, no se acepta la conexión. */
+export function missingScopes(granted) {
+  const have = new Set(String(granted || '').split(/\s+/));
+  return GOOGLE_SCOPES.filter((s) => !have.has(s));
+}
+
+async function postToken(fetchFn, params) {
+  const r = await fetchFn('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(params),
+  });
+  let body = {};
+  try { body = await r.json(); } catch { /* respuesta sin JSON */ }
+  return { ok: r.ok, body };
+}
+
+/** Cambia el código por el permiso. Devuelve {ok:false, reason} sin guardar nada si algo no cuadra. */
+export async function exchangeCode({ fetchFn = fetch, clientId, clientSecret, redirectUri, code }) {
+  const { ok, body } = await postToken(fetchFn, { code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' });
+  if (!ok || !body.access_token) return { ok: false, reason: 'exchange' };
+  const missing = missingScopes(body.scope);
+  if (missing.length) return { ok: false, reason: 'scopes', accessToken: body.access_token, refreshToken: body.refresh_token };
+  if (!body.refresh_token) return { ok: false, reason: 'no_refresh', accessToken: body.access_token };
+  let email = null;
+  try { email = JSON.parse(Buffer.from(String(body.id_token).split('.')[1], 'base64url').toString('utf8')).email ?? null; } catch { /* sin id_token */ }
+  if (!email) return { ok: false, reason: 'no_email', accessToken: body.access_token, refreshToken: body.refresh_token };
+  return { ok: true, refreshToken: body.refresh_token, scope: body.scope, email };
+}
+
+/** 'ok' | 'revoked' (el dueño lo quitó en Google) | 'error' (no se pudo saber; no se toca la conexión). */
+export async function checkRefreshToken({ fetchFn = fetch, clientId, clientSecret, refreshToken }) {
+  try {
+    const { ok, body } = await postToken(fetchFn, { refresh_token: refreshToken, client_id: clientId, client_secret: clientSecret, grant_type: 'refresh_token' });
+    if (ok && body.access_token) return 'ok';
+    return body.error === 'invalid_grant' ? 'revoked' : 'error';
+  } catch {
+    return 'error';
+  }
+}
+
+/** Mejor esfuerzo: si Google no contesta, igual se borra la conexión de Wyrd. */
+export async function revokeToken(token, fetchFn = fetch) {
+  try {
+    const r = await fetchFn('https://oauth2.googleapis.com/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token }),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** A dónde vuelve el navegador al terminar: la misma pantalla con ?google=ok o ?google=<motivo>. */
+export function returnUrl(appUrl, returnTo, result) {
+  const u = new URL(safeReturnTo(returnTo), appUrl);
+  u.searchParams.set('google', result);
+  return u.toString();
+}

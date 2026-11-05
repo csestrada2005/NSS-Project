@@ -18,6 +18,7 @@ import { DomainsPanel } from './DomainsPanel';
 import { EmailPanel } from './EmailPanel';
 import { SecurityPanel } from './SecurityPanel';
 import { BusinessDataPanel } from './BusinessDataPanel';
+import { GoogleConnectorPanel } from './GoogleConnectorPanel';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow } from '@/i18n/forge/lang';
@@ -143,7 +144,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
         {/* Main tabs */}
         <div className="flex gap-1 mb-6 border-b border-border pb-1 overflow-x-auto">
           {TAB_BUTTON('secrets', t('settings.tab.secrets'), Lock)}
-          {TAB_BUTTON('github', 'GitHub', Github)}
+          {TAB_BUTTON('github', t('settings.tab.connectors'), Github)}
           {TAB_BUTTON('business', t('settings.tab.business'), Store)}
           {TAB_BUTTON('deploy', t('settings.tab.deploy'), Rocket)}
           {TAB_BUTTON('security', t('settings.tab.security'), ShieldCheck)}
@@ -162,6 +163,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {/* GitHub tab */}
           {activeTab === 'github' && (
             <div className="space-y-6">
+              <GoogleConnectorPanel />
               <div className="bg-background/50 rounded-lg p-4 border border-border">
                 <h3 className="text-lg font-semibold text-foreground mb-2 flex items-center gap-2">
                   <Github className="text-foreground" size={20} />

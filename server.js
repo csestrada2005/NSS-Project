@@ -50,6 +50,7 @@ import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js
 import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './server/domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
 import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './server/domainEmail.js';
+import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl } from './server/googleConnector.js';
 import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail } from './server/formInbox.js';
 import { withFormEnv } from './src/utils/formDestination.js';
 import { emailLogoUrl } from './server/emailLogo.js';
@@ -363,8 +364,84 @@ app.post('/api/public/form/:projectId', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Conectores de Google (bloque 1). El regreso de Google NO trae sesión: va antes de requireAuth y la identidad sale del `state` firmado.
+// Misma llave del login (VITE_GOOGLE_CLIENT_ID) + GOOGLE_CLIENT_SECRET. Hoy sólo admins conectan; el permiso se guarda cifrado.
+const googleClientId = () => process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID;
+const googleConfigured = () => !!(googleClientId() && process.env.GOOGLE_CLIENT_SECRET && supabaseAdmin);
+const googleRedirectUri = () => `${APP_URL.replace(/\/+$/, '')}/api/google/callback`;
+async function callerIsAdmin(userId) {
+  const { data } = await supabaseAdmin.from('profiles').select('role').eq('id', userId).maybeSingle();
+  return isPlatformAdmin(data);
+}
+app.get('/api/google/callback', async (req, res) => {
+  const state = verifyState(ENCRYPTION_SECRET, req.query.state);
+  const back = (result) => res.redirect(returnUrl(APP_URL, state?.returnTo, result));
+  if (!state || !googleConfigured()) return back('state');
+  if (req.query.error || typeof req.query.code !== 'string') return back('denied');
+  try {
+    if (!(await callerIsAdmin(state.uid))) return back('forbidden');
+    const got = await exchangeCode({ clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, redirectUri: googleRedirectUri(), code: req.query.code });
+    if (!got.ok) {
+      // Si Google ya entregó un permiso incompleto, se devuelve a Google: no queda nada vivo sin conexión guardada.
+      if (got.refreshToken || got.accessToken) await revokeToken(got.refreshToken || got.accessToken);
+      return back(got.reason === 'scopes' ? 'scopes' : 'failed');
+    }
+    const { error } = await supabaseAdmin.from('google_connections').upsert({
+      user_id: state.uid, email: got.email, refresh_token_enc: encryptAES256(got.refreshToken), scopes: got.scope, status: 'connected', connected_at: new Date().toISOString(),
+    }, { onConflict: 'user_id' });
+    if (error) { console.error('[google] save error:', error.message); await revokeToken(got.refreshToken); return back('failed'); }
+    return back('ok');
+  } catch (err) {
+    console.error('[google] callback error:', err?.message);
+    return back('failed');
+  }
+});
+
 // Apply auth middleware to all /api/* routes
 app.use("/api/", requireAuth);
+
+// Estado de MI conexión (nunca devuelve el permiso). Si Google dice que ya no vale, la marca «revoked».
+app.get('/api/google/status', async (req, res) => {
+  if (!googleConfigured()) return res.json({ configured: false, canConnect: false, connected: false });
+  try {
+    const canConnect = await callerIsAdmin(req.userId);
+    const { data: row } = await supabaseAdmin.from('google_connections').select('email, refresh_token_enc, status').eq('user_id', req.userId).maybeSingle();
+    if (!row) return res.json({ configured: true, canConnect, connected: false });
+    let status = row.status;
+    if (status === 'connected') {
+      const check = await checkRefreshToken({ clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, refreshToken: decryptAES256(row.refresh_token_enc) });
+      if (check === 'revoked') {
+        status = 'revoked';
+        await supabaseAdmin.from('google_connections').update({ status }).eq('user_id', req.userId);
+      }
+    }
+    return res.json({ configured: true, canConnect, connected: status === 'connected', revoked: status === 'revoked', email: row.email });
+  } catch (err) {
+    console.error('[google] status error:', err?.message);
+    return res.status(500).json({ error: 'Could not read status' });
+  }
+});
+app.post('/api/google/connect', async (req, res) => {
+  if (!googleConfigured()) return res.status(503).json({ error: 'Google no está configurado' });
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const state = signState(ENCRYPTION_SECRET, { uid: req.userId, returnTo: req.body?.returnTo });
+  res.json({ url: buildAuthUrl({ clientId: googleClientId(), redirectUri: googleRedirectUri(), state }) });
+});
+app.delete('/api/google/connection', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Auth unavailable' });
+  try {
+    const { data: row } = await supabaseAdmin.from('google_connections').select('refresh_token_enc').eq('user_id', req.userId).maybeSingle();
+    if (row) {
+      await revokeToken(decryptAES256(row.refresh_token_enc));
+      const { error } = await supabaseAdmin.from('google_connections').delete().eq('user_id', req.userId);
+      if (error) throw error;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[google] disconnect error:', err?.message);
+    res.status(500).json({ error: 'Could not disconnect' });
+  }
+});
 
 // A dónde llega el formulario del sitio (Bloque 3): lo lee y lo cambia el dueño del proyecto; el cambio vale al instante, sin republicar.
 app.get('/api/projects/:projectId/form-destination', async (req, res) => {

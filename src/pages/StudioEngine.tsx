@@ -14,6 +14,7 @@ import { AnimatePresence } from 'framer-motion';
 import { Panel, Group } from 'react-resizable-panels';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
+import type { ForgeKey } from '@/i18n/forge/en';
 import { firstBusy, useBusy } from '@/utils/busyRegistry';
 import { generationBand } from '@/utils/generationBand.js';
 import { useProjectFiles } from '../hooks/useProjectFiles';
@@ -281,6 +282,18 @@ export function StudioEngine() {
   // Con qué pestaña abre Settings cuando panelMode pasa a 'settings' — normal
   // ('secrets', default) o vía el botón Publicar del navbar ('deploy').
   const [settingsInitialTab, setSettingsInitialTab] = useState<MainTab>('secrets');
+  // Regreso de Google (Conectores): el servidor vuelve aquí con ?google=ok|denied|scopes|…; se abre Conectores, se avisa y se limpia la URL.
+  useEffect(() => {
+    const result = new URLSearchParams(location.search).get('google');
+    if (!result) return;
+    setSettingsInitialTab('github');
+    setPanelMode('settings');
+    const known = ['ok', 'denied', 'scopes'];
+    const msg = t(`settings.google.${known.includes(result) ? result : 'failed'}` as ForgeKey);
+    if (result === 'ok') toast.success(msg); else toast.error(msg);
+    navigate(location.pathname, { replace: true, state: location.state });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [isMenuPanelOpen, setIsMenuPanelOpen] = useState(false);
   const [selectedElement, setSelectedElement] = useState<TargetElement | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);

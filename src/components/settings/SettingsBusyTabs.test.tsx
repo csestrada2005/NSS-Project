@@ -19,11 +19,11 @@ describe('Pestañas de Ajustes con algo a medias', () => {
     setForgeLang('es');
     const toast = vi.spyOn(wyrdToast, 'message').mockImplementation(() => 0 as never);
     render(<SettingsModal onClose={() => {}} fileTree={[]} files={new Map()} projectId={null} initialTab="github" />);
-    expect(isActive(tab('GitHub'))).toBe(true);
+    expect(isActive(tab('Conectores'))).toBe(true);
 
     const release = markBusy('publish');
     await userEvent.click(tab('Seguridad'));
-    expect(isActive(tab('GitHub'))).toBe(true);
+    expect(isActive(tab('Conectores'))).toBe(true);
     expect(toast).toHaveBeenCalledWith('Espera a que termine la publicación');
 
     release();
