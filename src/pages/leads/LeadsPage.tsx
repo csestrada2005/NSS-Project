@@ -3,7 +3,8 @@ import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
-import { Building2, Plus, RotateCcw, Hand, Handshake } from 'lucide-react';
+import { Building2, Plus, RotateCcw, Hand, Handshake, Pencil, Trash2, X } from 'lucide-react';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -15,6 +16,9 @@ import {
   releaseLead,
   createLead,
   updateLeadStatus,
+  updateLead,
+  deleteLead,
+  type LeadFieldsInput,
   getDealIdsByContact,
   createDealFromLead,
   type LeadResult,
@@ -65,6 +69,14 @@ const t = {
   createDeal: { en: 'Create deal', es: 'Crear deal' },
   viewDeal: { en: 'View deal', es: 'Ver deal' },
   dealCreated: { en: 'Deal created. Fill in price and deadlines.', es: 'Deal creado. Completa precio y plazos.' },
+  edit: { en: 'Edit', es: 'Editar' },
+  del: { en: 'Delete', es: 'Borrar' },
+  editTitle: { en: 'Edit lead', es: 'Editar lead' },
+  cancel: { en: 'Cancel', es: 'Cancelar' },
+  edited: { en: 'Lead updated.', es: 'Lead actualizado.' },
+  deleted: { en: 'Lead deleted.', es: 'Lead borrado.' },
+  hasDeal: { en: 'This lead already has a deal, so it cannot be deleted.', es: 'Este lead ya tiene un deal, así que no se puede borrar.' },
+  confirmDel: { en: 'Delete this lead? This cannot be undone.', es: '¿Borrar este lead? No se puede deshacer.' },
   noSummary: { en: 'No project description yet.', es: 'Sin descripción del proyecto todavía.' },
 };
 
@@ -95,6 +107,7 @@ const LeadsPage = () => {
   const [loading, setLoading] = useState(() => !hasCached('leads:mine') && !hasCached('leads:pool'));
   const [blocked, setBlocked] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Contact | null>(null);
   const [dealOf, setDealOf] = useCachedState<Record<string, string>>('leads:dealOf', {});
   const navigate = useNavigate();
 
@@ -160,6 +173,17 @@ const LeadsPage = () => {
     navigate(`/deals/${d.id}/proposal`);
   };
 
+  const removeLead = async (c: Contact) => {
+    if (Object.keys(await getDealIdsByContact([c.id])).length > 0) return void toast.error(t.hasDeal[lang]);
+    if (!(await wyrdConfirm({ title: c.name, message: t.confirmDel[lang], confirmLabel: t.del[lang], cancelLabel: t.cancel[lang], danger: true }))) return;
+    setBusyId(c.id);
+    const r = await deleteLead(c.id);
+    setBusyId(null);
+    if (r === 'ok') toast.success(t.deleted[lang]);
+    else toast.error(r === 'forbidden' ? t.forbidden[lang] : t.error[lang]);
+    await load();
+  };
+
   const setStatus = async (id: string, status: string) => {
     setMine((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
     const r = await updateLeadStatus(id, status);
@@ -207,6 +231,7 @@ const LeadsPage = () => {
                 <Hand size={14} />
                 {t.take[lang]}
               </Button>
+              {isAdmin && <EditDelete lang={lang} busy={busyId === c.id} onEdit={() => setEditing(c)} onDelete={() => removeLead(c)} />}
             </LeadCard>
           ))}
         </Grid>
@@ -238,9 +263,19 @@ const LeadsPage = () => {
                 <RotateCcw size={14} />
                 {t.release[lang]}
               </Button>
+              <EditDelete lang={lang} busy={busyId === c.id} onEdit={() => setEditing(c)} onDelete={() => removeLead(c)} />
             </LeadCard>
           ))}
         </Grid>
+      )}
+
+      {editing && (
+        <EditLead
+          lead={editing}
+          lang={lang}
+          onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); await load(); }}
+        />
       )}
 
       {tab === 'add' && (
@@ -284,39 +319,30 @@ const LeadCard = ({ lead, lang, children }: { lead: Contact; lang: Lang; childre
   </div>
 );
 
-const AddLead = ({ lang, canKeep, onDone }: { lang: Lang; canKeep: boolean; onDone: (toPool: boolean) => Promise<void> }) => {
-  const empty = { name: '', company: '', email: '', phone: '', project_summary: '', source: '' };
-  const [f, setF] = useState(empty);
-  const [toPool, setToPool] = useState(true);
-  const [nameError, setNameError] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+const EditDelete = ({ lang, busy, onEdit, onDelete }: { lang: Lang; busy: boolean; onEdit: () => void; onDelete: () => void }) => (
+  <div className="flex gap-1 shrink-0">
+    <Button size="sm" variant="outline" disabled={busy} onClick={onEdit} className="gap-1.5"><Pencil size={14} />{t.edit[lang]}</Button>
+    <Button size="sm" variant="outline" disabled={busy} onClick={onDelete} className="gap-1.5"><Trash2 size={14} />{t.del[lang]}</Button>
+  </div>
+);
+
+type LeadForm = { name: string; company: string; email: string; phone: string; project_summary: string; source: string };
+
+/** Los campos del lead: los comparten «Agregar» y «Editar». */
+const LeadFields = ({ f, setF, saving, nameError, setNameError, lang }: { f: LeadForm; setF: React.Dispatch<React.SetStateAction<LeadForm>>; saving: boolean; nameError: boolean; setNameError: (v: boolean) => void; lang: Lang }) => {
+  const set = (k: keyof LeadForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setF((p) => ({ ...p, [k]: e.target.value }));
     if (k === 'name') setNameError(false);
   };
-
-  const submit = async () => {
-    if (!f.name.trim()) return setNameError(true);
-    setSaving(true);
-    const pool = canKeep ? toPool : true;
-    const r = await createLead(f, pool);
-    setSaving(false);
-    if (!r.ok) return void toast.error(failMessage(r, lang));
-    toast.success(t.added[lang]);
-    setF(empty);
-    await onDone(pool);
-  };
-
-  const field = (k: keyof typeof empty, label: string) => (
+  const field = (k: keyof LeadForm, label: string) => (
     <div className="space-y-1">
       <label className="text-sm font-medium text-foreground">{label}</label>
       <Input value={f[k]} onChange={set(k)} disabled={saving} className={k === 'name' && nameError ? 'border-red-500' : ''} />
       {k === 'name' && nameError && <p className="text-xs text-red-500">{t.nameRequired[lang]}</p>}
     </div>
   );
-
   return (
-    <div className="rounded-lg border border-border bg-card p-4 space-y-4 max-w-xl">
+    <>
       {field('name', t.name[lang])}
       {field('company', t.company[lang])}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -334,6 +360,61 @@ const AddLead = ({ lang, canKeep, onDone }: { lang: Lang; canKeep: boolean; onDo
         />
       </div>
       {field('source', t.source[lang])}
+    </>
+  );
+};
+
+const EditLead = ({ lead, lang, onClose, onSaved }: { lead: Contact; lang: Lang; onClose: () => void; onSaved: () => Promise<void> }) => {
+  const [f, setF] = useState<LeadForm>({ name: lead.name ?? '', company: lead.company ?? '', email: lead.email ?? '', phone: lead.phone ?? '', project_summary: lead.project_summary ?? '', source: lead.source ?? '' });
+  const [nameError, setNameError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const submit = async () => {
+    if (!f.name.trim()) return setNameError(true);
+    setSaving(true);
+    const r = await updateLead(lead.id, f as LeadFieldsInput);
+    setSaving(false);
+    if (!r.ok) return void toast.error(failMessage(r, lang));
+    toast.success(t.edited[lang]);
+    await onSaved();
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4" onClick={onClose}>
+      <div className="nebu-modal w-full max-w-xl max-h-full overflow-y-auto rounded-lg border border-border bg-card p-5 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="text-lg font-bold text-foreground">{t.editTitle[lang]}</h2>
+          <button onClick={onClose} aria-label="close" className="p-1 text-muted-foreground hover:text-foreground"><X size={18} /></button>
+        </div>
+        <LeadFields f={f} setF={setF} saving={saving} nameError={nameError} setNameError={setNameError} lang={lang} />
+        <div className="flex gap-2">
+          <Button onClick={submit} loading={saving}>{t.save[lang]}</Button>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>{t.cancel[lang]}</Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const AddLead = ({ lang, canKeep, onDone }: { lang: Lang; canKeep: boolean; onDone: (toPool: boolean) => Promise<void> }) => {
+  const empty = { name: '', company: '', email: '', phone: '', project_summary: '', source: '' };
+  const [f, setF] = useState(empty);
+  const [toPool, setToPool] = useState(true);
+  const [nameError, setNameError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const submit = async () => {
+    if (!f.name.trim()) return setNameError(true);
+    setSaving(true);
+    const pool = canKeep ? toPool : true;
+    const r = await createLead(f, pool);
+    setSaving(false);
+    if (!r.ok) return void toast.error(failMessage(r, lang));
+    toast.success(t.added[lang]);
+    setF(empty);
+    await onDone(pool);
+  };
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 space-y-4 max-w-xl">
+      <LeadFields f={f} setF={setF} saving={saving} nameError={nameError} setNameError={setNameError} lang={lang} />
       {canKeep && (
         <div className="flex gap-1">
           {[true, false].map((v) => (

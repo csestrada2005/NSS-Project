@@ -737,9 +737,9 @@ export const updateDeal = async (
 };
 
 export const deleteDeal = async (id: string): Promise<boolean> => {
-  const { error } = await supabase.from('deals').delete().eq('id', id);
+  const { data, error } = await supabase.from('deals').delete().eq('id', id).select('id');
   if (error) { console.error('Error deleting deal:', error); return false; }
-  return true;
+  return (data?.length ?? 0) > 0;     // 0 filas = la base no lo permitió
 };
 
 export const getDealRevisions = async (dealId: string) => {
@@ -814,6 +814,23 @@ export const createLead = async (
     .single();
   if (error) return leadFail(error);
   return { ok: true, data: data as Contact };
+};
+
+export type LeadFieldsInput = { name: string; company?: string; email?: string; phone?: string; project_summary?: string; source?: string };
+
+/** Corrige los datos de un lead (el dueño o el admin; la base lo decide). Un campo vacío se borra. */
+export const updateLead = async (id: string, lead: LeadFieldsInput): Promise<LeadResult<Contact>> => {
+  const clean = Object.fromEntries(Object.entries(lead).map(([k, v]) => [k, typeof v === 'string' && v.trim() ? v.trim() : null]));
+  const { data, error } = await supabase.from('contacts').update(clean).eq('id', id).select().single();
+  if (error) return leadFail(error);
+  return { ok: true, data: data as Contact };
+};
+
+/** Borra un lead. Sin filas borradas = la base no te dejó (no es tuyo). */
+export const deleteLead = async (id: string): Promise<'ok' | 'forbidden' | 'error'> => {
+  const { data, error } = await supabase.from('contacts').delete().eq('id', id).select('id');
+  if (error) { console.error('Error deleting lead:', error); return 'error'; }
+  return (data?.length ?? 0) > 0 ? 'ok' : 'forbidden';
 };
 
 export const updateLeadStatus = async (id: string, status: string): Promise<LeadResult<Contact>> => {

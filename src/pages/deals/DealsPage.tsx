@@ -6,8 +6,10 @@ import { toast } from 'sonner';
 import { X, CalendarClock, Repeat } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getMyDeals, patchDeal, getDealStageHistory, getProposal, markDealWon, type DealRow, type ProposalRow } from '@/services/data/supabaseData';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
+import { getMyDeals, patchDeal, deleteDeal, getDealStageHistory, getProposal, markDealWon, type DealRow, type ProposalRow } from '@/services/data/supabaseData';
 import { proposalPricing, SCHEME_KEYS, type SchemeKey } from '@/utils/proposalPricing.js';
 import type { Deal, DealStageChange } from '@/types';
 import ReassignControl, { personName } from '@/components/crm/ReassignControl';
@@ -74,6 +76,11 @@ const t = {
   confirmWon: { en: 'Confirm: won', es: 'Confirmar: ganado' },
   confirmLost: { en: 'Confirm: lost', es: 'Confirmar: perdido' },
   cancel: { en: 'Cancel', es: 'Cancelar' },
+  editData: { en: 'Edit details', es: 'Editar datos' },
+  del: { en: 'Delete deal', es: 'Borrar deal' },
+  delConfirm: { en: 'Delete this deal and its proposal draft? This cannot be undone.', es: '¿Borrar este deal y el borrador de su propuesta? No se puede deshacer.' },
+  deleted: { en: 'Deal deleted.', es: 'Deal borrado.' },
+  delOnlyProposal: { en: 'Only a deal still in “Proposal” can be deleted.', es: 'Sólo se puede borrar un deal que sigue en «Propuesta».' },
 };
 
 const money = (n: number | null | undefined) => (n ? `$${Number(n).toLocaleString('en-US')}` : '—');
@@ -179,6 +186,7 @@ const DealsPage = () => {
           reassign={isAdmin ? <ReassignControl kind="deal" id={current.id} currentOwnerId={current.user_id} team={team} lang={lang} onDone={load} /> : null}
           onClose={() => { setOpenId(null); if (location.search) navigate('/deals', { replace: true }); }}
           // Al guardar la propuesta la ventana lateral se cierra sola (Samuel, check 5).
+          onDeleted={(id) => { setDeals((prev) => prev.filter((x) => x.id !== id)); setOpenId(null); if (location.search) navigate('/deals', { replace: true }); }}
           onSaved={(d) => { setDeals((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...d } : x))); setOpenId(null); if (location.search) navigate('/deals', { replace: true }); }}
         />
       )}
@@ -285,6 +293,41 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
   );
 };
 
+/** Corregir lo básico de un deal abierto (nombre, deadline, alcance). El precio sale de la propuesta; el admin tiene la edición manual completa. */
+const BasicForm = ({ deal, lang, onSaved, onCancel }: { deal: DealRow; lang: Lang; onSaved: (d: Deal) => void; onCancel: () => void }) => {
+  const [f, setF] = useState({ title: deal.title, deadline: deal.deadline ?? '', scope: deal.scope_description ?? '' });
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!f.title.trim()) return void toast.error(t.error[lang]);
+    setSaving(true);
+    const saved = await patchDeal(deal.id, { title: f.title.trim(), deadline: f.deadline || null, scope_description: f.scope.trim() || null });
+    setSaving(false);
+    if (!saved) return void toast.error(t.error[lang]);
+    toast.success(t.saved[lang]);
+    onSaved(saved);
+  };
+  return (
+    <div className="space-y-3 rounded-md border border-border p-3">
+      <div className="space-y-1">
+        <label className="text-sm font-medium text-foreground">{t.titleField[lang]}</label>
+        <Input value={f.title} onChange={(e) => setF((p) => ({ ...p, title: e.target.value }))} disabled={saving} />
+      </div>
+      <div className="space-y-1">
+        <label className="text-sm font-medium text-foreground">{t.deadline[lang]}</label>
+        <DatePicker lang={lang} clearable value={f.deadline} onChange={(e) => setF((p) => ({ ...p, deadline: e.target.value }))} disabled={saving} className="w-full" />
+      </div>
+      <div className="space-y-1">
+        <label className="text-sm font-medium text-foreground">{t.scope[lang]}</label>
+        <textarea value={f.scope} onChange={(e) => setF((p) => ({ ...p, scope: e.target.value }))} disabled={saving} rows={3} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" loading={saving} onClick={save}>{t.save[lang]}</Button>
+        <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>{t.cancel[lang]}</Button>
+      </div>
+    </div>
+  );
+};
+
 /** «Ganado»: la forma de pago que acordó el cliente. De ahí sale el valor del contrato (sin IVA). */
 const WonChooser = ({ proposal, lang, busy, onConfirm, onCancel }: { proposal: ProposalRow; lang: Lang; busy: boolean; onConfirm: (w: { scheme: SchemeKey; price: 'promo' | 'lista'; total: number }) => void; onCancel: () => void }) => {
   const today = new Date().toISOString().slice(0, 10);
@@ -319,9 +362,9 @@ const WonChooser = ({ proposal, lang, busy, onConfirm, onCancel }: { proposal: P
   );
 };
 
-const DealPanel = ({ deal, lang, onClose, onSaved, reassign, isAdmin }: { deal: DealRow; lang: Lang; onClose: () => void; onSaved: (d: Deal) => void; reassign?: React.ReactNode; isAdmin: boolean }) => {
+const DealPanel = ({ deal, lang, onClose, onSaved, onDeleted, reassign, isAdmin }: { deal: DealRow; lang: Lang; onClose: () => void; onSaved: (d: Deal) => void; onDeleted: (id: string) => void; reassign?: React.ReactNode; isAdmin: boolean }) => {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'view' | 'won' | 'lost' | 'manual'>('view');
+  const [mode, setMode] = useState<'view' | 'won' | 'lost' | 'manual' | 'edit'>('view');
   const [proposal, setProposal] = useState<ProposalRow | null | undefined>(undefined);   // undefined = cargando
   const [lost, setLost] = useState('');
   const [busy, setBusy] = useState(false);
@@ -345,6 +388,16 @@ const DealPanel = ({ deal, lang, onClose, onSaved, reassign, isAdmin }: { deal: 
     if (!saved) return void toast.error(t.error[lang]);
     toast.success(t.saved[lang]);
     onSaved(saved);
+  };
+
+  const removeDeal = async () => {
+    if (!(await wyrdConfirm({ title: deal.title, message: t.delConfirm[lang], confirmLabel: t.del[lang], cancelLabel: t.cancel[lang], danger: true }))) return;
+    setBusy(true);
+    const ok = await deleteDeal(deal.id);
+    setBusy(false);
+    if (!ok) return void toast.error(t.error[lang]);
+    toast.success(t.deleted[lang]);
+    onDeleted(deal.id);
   };
 
   const row = (label: string, value: React.ReactNode) => (
@@ -378,6 +431,14 @@ const DealPanel = ({ deal, lang, onClose, onSaved, reassign, isAdmin }: { deal: 
 
         {open && mode === 'view' && (
           <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setMode('edit')}>{t.editData[lang]}</Button>
+          </div>
+        )}
+
+        {open && mode === 'edit' && <BasicForm deal={deal} lang={lang} onSaved={onSaved} onCancel={() => setMode('view')} />}
+
+        {open && mode === 'view' && (
+          <div className="flex gap-2">
             <Button variant="outline" className="flex-1" onClick={() => setMode('won')}>{t.markWon[lang]}</Button>
             <Button variant="outline" className="flex-1" onClick={() => setMode('lost')}>{t.markLost[lang]}</Button>
           </div>
@@ -401,6 +462,10 @@ const DealPanel = ({ deal, lang, onClose, onSaved, reassign, isAdmin }: { deal: 
               <Button size="sm" variant="ghost" loading={busy} onClick={() => setMode('view')}>{t.cancel[lang]}</Button>
             </div>
           </div>
+        )}
+
+        {stage === 'proposal' && (
+          <Button variant="outline" className="w-full" loading={busy} onClick={removeDeal}>{t.del[lang]}</Button>
         )}
 
         {isAdmin && (

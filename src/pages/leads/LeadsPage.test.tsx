@@ -3,8 +3,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
   getPoolLeads: vi.fn(), getOwnedLeads: vi.fn(), claimLead: vi.fn(), releaseLead: vi.fn(), createLead: vi.fn(), updateLeadStatus: vi.fn(),
-  getDealIdsByContact: vi.fn(), createDealFromLead: vi.fn(),
+  getDealIdsByContact: vi.fn(), createDealFromLead: vi.fn(), updateLead: vi.fn(), deleteLead: vi.fn(),
 }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 const nav = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', () => ({ useNavigate: () => nav }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -74,5 +76,65 @@ describe('LeadsPage: de lead a deal', () => {
     fireEvent.click(await screen.findByText('Ver deal'));
     expect(nav).toHaveBeenCalledWith('/deals?open=d9');
     expect(svc.createDealFromLead).not.toHaveBeenCalled();
+  });
+});
+
+describe('LeadsPage: corregir un lead', () => {
+  const mine = { ...lead, in_pool: false, owner_id: 'v1', status: 'new', email: 'mal@x.com' };
+
+  it('Editar abre el formulario con los datos, guarda lo corregido y recarga', async () => {
+    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mine] });
+    svc.updateLead.mockResolvedValue({ ok: true, data: mine });
+    render(<LeadsPage />);
+    fireEvent.click(await screen.findByText(/Mis leads/));
+    fireEvent.click(await screen.findByText('Editar'));
+    const email = (await screen.findByDisplayValue('mal@x.com')) as HTMLInputElement;
+    fireEvent.change(email, { target: { value: 'bien@x.com' } });
+    fireEvent.click(screen.getByText('Guardar'));
+    await waitFor(() => expect(svc.updateLead).toHaveBeenCalledWith('l1', expect.objectContaining({ name: 'Cafe Luna', email: 'bien@x.com' })));
+    expect(toast.success).toHaveBeenCalledWith('Lead actualizado.');
+  });
+
+  it('el nombre sigue siendo obligatorio al editar', async () => {
+    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mine] });
+    render(<LeadsPage />);
+    fireEvent.click(await screen.findByText(/Mis leads/));
+    fireEvent.click(await screen.findByText('Editar'));
+    fireEvent.change(await screen.findByDisplayValue('Cafe Luna'), { target: { value: '  ' } });
+    fireEvent.click(screen.getByText('Guardar'));
+    expect(await screen.findByText('El nombre es obligatorio')).toBeTruthy();
+    expect(svc.updateLead).not.toHaveBeenCalled();
+  });
+
+  it('Borrar pide confirmación; si dices que no, no borra; si dices que sí, borra', async () => {
+    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mine] });
+    svc.deleteLead.mockResolvedValue('ok');
+    render(<LeadsPage />);
+    fireEvent.click(await screen.findByText(/Mis leads/));
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(await screen.findByText('Borrar'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(svc.deleteLead).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByText('Borrar'));
+    await waitFor(() => expect(svc.deleteLead).toHaveBeenCalledWith('l1'));
+    expect(toast.success).toHaveBeenCalledWith('Lead borrado.');
+  });
+
+  it('un lead que ya tiene deal NO se borra: avisa y ni siquiera pregunta', async () => {
+    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mine] });
+    svc.getDealIdsByContact.mockResolvedValue({ l1: 'd9' });
+    render(<LeadsPage />);
+    fireEvent.click(await screen.findByText(/Mis leads/));
+    fireEvent.click(await screen.findByText('Borrar'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Este lead ya tiene un deal, así que no se puede borrar.'));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(svc.deleteLead).not.toHaveBeenCalled();
+  });
+
+  it('el vendedor no ve Editar/Borrar en los leads libres del Pool (sólo el admin)', async () => {
+    render(<LeadsPage />);
+    await screen.findByText('Cafe Luna');
+    expect(screen.queryByText('Editar')).toBeNull();
   });
 });

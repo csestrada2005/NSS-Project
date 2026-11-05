@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getMyDeals: vi.fn(), patchDeal: vi.fn(), getDealStageHistory: vi.fn(), getProposal: vi.fn(), markDealWon: vi.fn() }));
+const svc = vi.hoisted(() => ({ getMyDeals: vi.fn(), patchDeal: vi.fn(), getDealStageHistory: vi.fn(), getProposal: vi.fn(), markDealWon: vi.fn(), deleteDeal: vi.fn() }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const nav = vi.hoisted(() => vi.fn());
 const auth = vi.hoisted(() => ({ role: 'vendedor' as string }));
@@ -144,5 +146,37 @@ describe('DealsPage', () => {
     fireEvent.click(screen.getByText('Guardar'));
     expect(svc.patchDeal).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalled();
+  });
+});
+
+describe('DealsPage: corregir un deal', () => {
+  it('el vendedor edita nombre y deadline de su deal abierto; el precio no se toca', async () => {
+    svc.getMyDeals.mockResolvedValue([deal({})]);
+    svc.patchDeal.mockResolvedValue(deal({ title: 'Sitio Luna 2' }));
+    render(<DealsPage />);
+    fireEvent.click(await screen.findByText('Sitio Luna'));
+    fireEvent.click(await screen.findByText('Editar datos'));
+    fireEvent.change(screen.getByDisplayValue('Sitio Luna'), { target: { value: 'Sitio Luna 2' } });
+    fireEvent.click(screen.getByText('Guardar'));
+    await waitFor(() => expect(svc.patchDeal).toHaveBeenCalledWith('d1', { title: 'Sitio Luna 2', deadline: null, scope_description: null }));
+  });
+
+  it('«Borrar deal» sólo en Propuesta, con confirmación; en Negociación no aparece', async () => {
+    svc.getMyDeals.mockResolvedValue([deal({}), deal({ id: 'd2', title: 'Taller', stage: 'negotiation' })]);
+    svc.deleteDeal.mockResolvedValue(true);
+    render(<DealsPage />);
+    fireEvent.click(await screen.findByText('Taller'));
+    await screen.findByText('Abrir propuesta');
+    expect(screen.queryByText('Borrar deal')).toBeNull();
+    fireEvent.click(screen.getByLabelText('close'));
+    fireEvent.click(await screen.findByText('Sitio Luna'));
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(await screen.findByText('Borrar deal'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(svc.deleteDeal).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByText('Borrar deal'));
+    await waitFor(() => expect(svc.deleteDeal).toHaveBeenCalledWith('d1'));
+    await waitFor(() => expect(screen.queryByText('Abrir propuesta')).toBeNull());   // la ventana se cierra
   });
 });
