@@ -1791,6 +1791,47 @@ export const ensurePlanCharges = async (groupId: string): Promise<number | null>
   return Number(data ?? 0);
 };
 
+/** Resultado de corregir dinero: 'paid' = ya estaba pagado, 'proof' = tiene un comprobante en revisión. */
+export type MoneyEdit = 'ok' | 'paid' | 'proof' | 'error';
+const moneyResult = (error: { message?: string } | null): MoneyEdit => (!error ? 'ok' : error.message === 'ALREADY_PAID' ? 'paid' : error.message === 'HAS_PROOF' ? 'proof' : 'error');
+
+export const updateCharge = async (chargeId: string, amount: number, concept: string, dueDate: string | null): Promise<MoneyEdit> => {
+  const { error } = await supabase.rpc('crm_charge_update', { p_charge: chargeId, p_amount: amount, p_concept: concept, p_due: dueDate });
+  if (error) console.error('Error updating charge:', error);
+  return moneyResult(error);
+};
+
+export const cancelCharge = async (chargeId: string): Promise<MoneyEdit> => {
+  const { error } = await supabase.rpc('crm_charge_cancel', { p_charge: chargeId });
+  if (error) console.error('Error canceling charge:', error);
+  return moneyResult(error);
+};
+
+export const updateTeamPayout = async (id: string, amount: number, concept: string): Promise<MoneyEdit> => {
+  const { error } = await supabase.rpc('crm_team_payout_update', { p_id: id, p_amount: amount, p_concept: concept });
+  if (error) console.error('Error updating team payout:', error);
+  return moneyResult(error);
+};
+
+export const updatePlanEntry = async (id: string, onDate: string, hours: number | null, note: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_plan_update_entry', { p_id: id, p_on_date: onDate, p_hours: hours, p_note: note });
+  if (error) console.error('Error updating plan entry:', error);
+  return !error;
+};
+
+/** Corrige un costo de Finanzas (nombre y monto). Un costo fijo cambia en todos los meses en que aplica. */
+export const updateCost = async (id: string, name: string, amount: number): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_costs').update({ name, amount }).eq('id', id).select('id');
+  if (error) console.error('Error updating cost:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
+export const updateProjectCost = async (id: string, concept: string, amount: number): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_project_costs').update({ concept, amount }).eq('id', id).select('id');
+  if (error) console.error('Error updating project cost:', error);
+  return !error && (data?.length ?? 0) > 0;
+};
+
 export const getProofs = async (groupId: string): Promise<TransferProof[] | null> => {
   const { data, error } = await supabase.rpc('crm_proofs_list', { gid: groupId });
   if (error || !Array.isArray(data)) { console.error('Error fetching proofs:', error); return null; }

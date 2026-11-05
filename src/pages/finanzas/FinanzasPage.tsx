@@ -1,11 +1,12 @@
 import { useCachedState } from '@/utils/dataCache';
+import { InlineEdit } from '@/components/crm/InlineEdit';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { getFinanceOverview, getCosts, addCost, endCost, deleteCost, getTeamPayouts, type FinanceOverview, type TeamPayout } from '@/services/data/supabaseData';
+import { getFinanceOverview, getCosts, addCost, endCost, deleteCost, getTeamPayouts, updateCost, type FinanceOverview, type TeamPayout } from '@/services/data/supabaseData';
 import { monthKey, addMonths, lastMonths, costAppliesTo, monthTotals, profit, coverage, type CostRow } from '@/utils/finance';
 import { useBusyKey } from '@/hooks/useBusyKey';
 import { ProyectosTab } from './ProyectosTab';
@@ -23,6 +24,8 @@ const t = {
   fixed: { en: 'Fixed costs', es: 'Costos fijos' },
   variable: { en: 'Variable costs', es: 'Costos variables' },
   team: { en: 'Team payments', es: 'Pagos al equipo' },
+  edit: { en: 'Edit', es: 'Editar' },
+  editHint: { en: 'A fixed cost changes in every month it applies to.', es: 'Un costo fijo cambia en todos los meses en que aplica.' },
   profit: { en: 'Profit', es: 'Ganancia' },
   recurring: { en: 'Monthly fees (recurring income)', es: 'Mensualidades (ingreso recurrente)' },
   coverage: { en: 'cover of the fixed costs', es: 'de los costos fijos cubiertas' },
@@ -91,6 +94,13 @@ const MesTab = () => {
   const stop = async (c: CostRow) => {
     if (!(await endCost(c.id, addMonths(month, -1)))) return void toast.error(t.error[lang]);
     reloadCosts();
+  };
+  const [editing, setEditing] = useState<string | null>(null);
+  const saveCost = async (c: CostRow, v: Record<string, string>) => {
+    const value = Number(v.amount);
+    if (!(value > 0) || !(await updateCost(c.id, v.name.trim(), value))) { toast.error(t.error[lang]); return false; }
+    reloadCosts();
+    return true;
   };
   const remove = async (c: CostRow) => {
     if (!(await deleteCost(c.id))) return void toast.error(t.error[lang]);
@@ -178,7 +188,9 @@ const MesTab = () => {
           <Button size="sm" onClick={save} disabled={saving || !name.trim() || !(Number(amount) > 0)}>{t.add[lang]}</Button>
         </div>
         {monthCosts.length === 0 && <p className="text-xs text-muted-foreground">{t.noCosts[lang]}</p>}
-        {monthCosts.map((c) => (
+        {monthCosts.map((c) => editing === c.id ? (
+          <InlineEdit key={c.id} lang={lang} fields={[{ key: 'name', label: t.name[lang], max: 120 }, { key: 'amount', label: t.amount[lang], type: 'number' }]} values={{ name: c.name, amount: String(c.amount) }} hint={c.kind === 'fijo' ? t.editHint[lang] : undefined} onSave={(v) => saveCost(c, v)} onCancel={() => setEditing(null)} />
+        ) : (
           <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">{c.name}</p>
@@ -186,6 +198,7 @@ const MesTab = () => {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-foreground">{money(c.amount, lang)}</span>
+              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setEditing(c.id)}>{t.edit[lang]}</Button>
               {c.kind === 'fijo' && c.start_month < month && <Button size="sm" variant="outline" loading={busy === 's' + c.id} disabled={busy !== null} onClick={() => run('s' + c.id, () => stop(c))}>{t.stop[lang]}</Button>}
               <Button size="sm" variant="outline" loading={busy === 'd' + c.id} disabled={busy !== null} onClick={() => run('d' + c.id, () => remove(c))}>{t.del[lang]}</Button>
             </div>

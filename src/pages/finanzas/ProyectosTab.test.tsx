@@ -1,13 +1,15 @@
 import { pick, optionLabels } from '@/test/pickOption';
 import { pickDate } from '@/test/pickDate';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
   getFinanceProjects: vi.fn(), getUnlinkedPayments: vi.fn(), getForgeProjectsToLink: vi.fn(), getFinanceSettings: vi.fn(), saveFinanceSettings: vi.fn(),
   linkForgeProject: vi.fn(), assignPayment: vi.fn(), getProjectCosts: vi.fn(), addProjectCost: vi.fn(), deleteProjectCost: vi.fn(), getCharges: vi.fn(), createChargeRequest: vi.fn(),
-  getBankInfo: vi.fn(), setBankInfo: vi.fn(), ensurePlanCharges: vi.fn(), getProofs: vi.fn(), getProofUrl: vi.fn(), confirmTransfer: vi.fn(), rejectProof: vi.fn(), recordPaidCharge: vi.fn(),
+  getBankInfo: vi.fn(), setBankInfo: vi.fn(), ensurePlanCharges: vi.fn(), getProofs: vi.fn(), getProofUrl: vi.fn(), confirmTransfer: vi.fn(), rejectProof: vi.fn(), recordPaidCharge: vi.fn(), updateCharge: vi.fn(), cancelCharge: vi.fn(), updateProjectCost: vi.fn(),
 }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
@@ -224,5 +226,52 @@ describe('ProyectosTab: transferencias', () => {
     expect(save.disabled).toBe(false);
     fireEvent.click(save);
     await waitFor(() => expect(svc.setBankInfo).toHaveBeenCalledWith(expect.objectContaining({ clabe: '0123' })));
+  });
+});
+
+describe('ProyectosTab: corregir un cobro', () => {
+  const charge = { id: 'c1', payment_id: 'p1', group_id: 'g1', kind: 'unico', period: null, concept: 'Anticipo 50%', amount: 500, status: 'pending', due_date: '2026-11-10', paid_at: null };
+
+  it('un cobro pendiente sin comprobante se edita (monto, concepto, fecha)', async () => {
+    svc.getCharges.mockResolvedValue([charge]);
+    svc.updateCharge.mockResolvedValue('ok');
+    render(<ProyectosTab />);
+    fireEvent.click(within((await screen.findByText(/Anticipo 50%/)).parentElement as HTMLElement).getByText('Editar'));
+    fireEvent.change(await screen.findByDisplayValue('500'), { target: { value: '750' } });
+    fireEvent.click(within(document.getElementById('ie-amount')!.closest('div.space-y-2') as HTMLElement).getByText('Guardar'));
+    await waitFor(() => expect(svc.updateCharge).toHaveBeenCalledWith('c1', 750, 'Anticipo 50%', '2026-11-10'));
+  });
+
+  it('si la base dice que ya está pagado, lo avisa y no cierra el formulario', async () => {
+    svc.getCharges.mockResolvedValue([charge]);
+    svc.updateCharge.mockResolvedValue('paid');
+    render(<ProyectosTab />);
+    fireEvent.click(within((await screen.findByText(/Anticipo 50%/)).parentElement as HTMLElement).getByText('Editar'));
+    await screen.findByDisplayValue('500');
+    fireEvent.click(within(document.getElementById('ie-amount')!.closest('div.space-y-2') as HTMLElement).getByText('Guardar'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Ese cobro ya está pagado, así que no se puede cambiar.'));
+    expect(document.getElementById('ie-amount')).toBeTruthy();       // el formulario sigue abierto
+  });
+
+  it('cancelar pide confirmación: con «no» no pasa nada; con «sí» se cancela', async () => {
+    svc.getCharges.mockResolvedValue([charge]);
+    svc.cancelCharge.mockResolvedValue('ok');
+    render(<ProyectosTab />);
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(await screen.findByText('Cancelar cobro'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(svc.cancelCharge).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByText('Cancelar cobro'));
+    await waitFor(() => expect(svc.cancelCharge).toHaveBeenCalledWith('c1'));
+  });
+
+  it('con comprobante en revisión (o ya pagado) no hay Editar ni Cancelar cobro', async () => {
+    svc.getCharges.mockResolvedValue([charge, { ...charge, id: 'c2', status: 'paid', paid_at: '2026-11-04T10:00:00Z' }]);
+    svc.getProofs.mockResolvedValue([{ id: 'x1', charge_id: 'c1', status: 'en_revision', file_name: 'a.png', created_at: '2026-11-03T10:00:00Z', path: 'g1/a.png' }]);
+    render(<ProyectosTab />);
+    await screen.findByText('Comprobante en revisión');
+    expect(screen.queryByText('Cancelar cobro')).toBeNull();
+    for (const span of screen.getAllByText(/Anticipo 50%/)) expect(within(span.parentElement as HTMLElement).queryByText('Editar')).toBeNull();
   });
 });

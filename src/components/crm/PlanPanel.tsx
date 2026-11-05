@@ -8,8 +8,9 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/Select';
+import { InlineEdit } from '@/components/crm/InlineEdit';
 import {
-  getPlan, setPlanItem, setPlanStart, addPlanEntry, deletePlanEntry,
+  getPlan, setPlanItem, setPlanStart, addPlanEntry, deletePlanEntry, updatePlanEntry,
   type PlanComponent, type PlanItem, type PlanStatus, type PlanView,
 } from '@/services/data/supabaseData';
 
@@ -45,6 +46,7 @@ const t = {
   sessions: { en: 'Sessions held', es: 'Sesiones realizadas' },
   meetings: { en: 'Meetings held', es: 'Juntas realizadas' },
   remove: { en: 'Remove', es: 'Quitar' },
+  editEntry: { en: 'Edit', es: 'Editar' },
   clientHours: { en: 'Hours used this month', es: 'Horas usadas este mes' },
 };
 
@@ -111,16 +113,16 @@ export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject }: 
             ) : null;
           })}
           {item2(plan, 'mejoras') && (
-            <Hours plan={plan} lang={lang} canLog={canLogHours} isAdmin={isAdmin} isClient={isClient} onAdd={(d, h, n) => run(addPlanEntry(groupId, 'mejoras', d, h, n))} onRemove={(id) => run(deletePlanEntry(id))} />
+            <Hours plan={plan} lang={lang} canLog={canLogHours} isAdmin={isAdmin} isClient={isClient} onAdd={(d, h, n) => run(addPlanEntry(groupId, 'mejoras', d, h, n))} onRemove={(id) => run(deletePlanEntry(id))} onEdit={(id, d, h, n) => run(updatePlanEntry(id, d, h, n))} />
           )}
           {item2(plan, 'capacitacion') && (
             <Log plan={plan} lang={lang} component="capacitacion" title={t.sessions[lang]} action={t.logSession[lang]} canLog={isAdmin} isAdmin={isAdmin}
-              onAdd={(d, n) => run(addPlanEntry(groupId, 'capacitacion', d, null, n))} onRemove={(id) => run(deletePlanEntry(id))} />
+              onAdd={(d, n) => run(addPlanEntry(groupId, 'capacitacion', d, null, n))} onRemove={(id) => run(deletePlanEntry(id))} onEdit={(id, d, h, n) => run(updatePlanEntry(id, d, h, n))} />
           )}
           <div className="rounded-md border border-border p-2.5">
             <p className="text-sm font-medium text-foreground">{PLAN_NAME.reporte[lang]}</p>
             <Log plan={plan} lang={lang} component="reporte" title={t.meetings[lang]} action={t.logMeeting[lang]} canLog={isAdmin} isAdmin={isAdmin}
-              onAdd={(d, n) => run(addPlanEntry(groupId, 'reporte', d, null, n))} onRemove={(id) => run(deletePlanEntry(id))} />
+              onAdd={(d, n) => run(addPlanEntry(groupId, 'reporte', d, null, n))} onRemove={(id) => run(deletePlanEntry(id))} onEdit={(id, d, h, n) => run(updatePlanEntry(id, d, h, n))} />
           </div>
         </div>
       )}
@@ -192,10 +194,12 @@ const ItemRow = ({ item, plan, lang, isAdmin, isClient, onOpenProject, onSave }:
   );
 };
 
-const Hours = ({ plan, lang, canLog, isAdmin, isClient, onAdd, onRemove }: {
+const Hours = ({ plan, lang, canLog, isAdmin, isClient, onAdd, onRemove, onEdit }: {
   plan: PlanView; lang: Lang; canLog: boolean; isAdmin: boolean; isClient: boolean;
   onAdd: (date: string, hours: number, note: string) => Promise<boolean>; onRemove: (id: string) => Promise<boolean>;
+  onEdit: (id: string, date: string, hours: number | null, note: string) => Promise<boolean>;
 }) => {
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [h, setH] = useState('');
   const [n, setN] = useState('');
   const used = Number(plan.hours_month);
@@ -215,10 +219,12 @@ const Hours = ({ plan, lang, canLog, isAdmin, isClient, onAdd, onRemove }: {
       )}
       {!isClient && (entries.length === 0 ? <p className="text-xs text-muted-foreground">{t.none[lang]}</p> : (
         <ul className="space-y-1">
-          {entries.slice(0, 10).map((e) => (
+          {entries.slice(0, 10).map((e) => editingId === e.id ? (
+            <li key={e.id}><InlineEdit lang={lang} fields={[{ key: 'date', label: t.date[lang], type: 'date' }, { key: 'hours', label: t.hours[lang], type: 'number' }, { key: 'note', label: t.what[lang], optional: true, max: 500 }]} values={{ date: e.on_date.slice(0, 10), hours: String(e.hours ?? ''), note: e.note ?? '' }} onSave={(v) => onEdit(e.id as string, v.date, Number(v.hours) > 0 ? Number(v.hours) : null, v.note)} onCancel={() => setEditingId(null)} /></li>
+          ) : (
             <li key={e.id} className="flex items-center justify-between gap-2 text-xs text-foreground">
               <span>{day(e.on_date, lang)} · {e.hours} h{e.note ? ` · ${e.note}` : ''}</span>
-              {e.id && (isAdmin || e.mine) && <Button size="sm" variant="outline" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</Button>}
+              {e.id && (isAdmin || e.mine) && <span className="flex gap-1"><Button size="sm" variant="outline" onClick={() => setEditingId(e.id as string)}>{t.editEntry[lang]}</Button><Button size="sm" variant="outline" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</Button></span>}
             </li>
           ))}
         </ul>
@@ -227,10 +233,12 @@ const Hours = ({ plan, lang, canLog, isAdmin, isClient, onAdd, onRemove }: {
   );
 };
 
-const Log = ({ plan, lang, component, title, action, canLog, isAdmin, onAdd, onRemove }: {
+const Log = ({ plan, lang, component, title, action, canLog, isAdmin, onAdd, onRemove, onEdit }: {
   plan: PlanView; lang: Lang; component: 'capacitacion' | 'reporte'; title: string; action: string; canLog: boolean; isAdmin: boolean;
   onAdd: (date: string, note: string) => Promise<boolean>; onRemove: (id: string) => Promise<boolean>;
+  onEdit: (id: string, date: string, hours: number | null, note: string) => Promise<boolean>;
 }) => {
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [d, setD] = useState(today());
   const [n, setN] = useState('');
   const entries = plan.entries.filter((e) => e.component === component);
@@ -241,10 +249,12 @@ const Log = ({ plan, lang, component, title, action, canLog, isAdmin, onAdd, onR
       <p className="text-xs text-muted-foreground">{title}: {entries.length === 0 ? t.none[lang] : entries.length}</p>
       {entries.length > 0 && (
         <ul className="space-y-1">
-          {entries.slice(0, 8).map((e, i) => (
+          {entries.slice(0, 8).map((e, i) => e.id && editingId === e.id ? (
+            <li key={e.id}><InlineEdit lang={lang} fields={[{ key: 'date', label: t.date[lang], type: 'date' }, { key: 'note', label: t.note[lang], optional: true, max: 500 }]} values={{ date: e.on_date.slice(0, 10), note: e.note ?? '' }} onSave={(v) => onEdit(e.id as string, v.date, null, v.note)} onCancel={() => setEditingId(null)} /></li>
+          ) : (
             <li key={e.id ?? `${e.on_date}-${i}`} className="flex items-center justify-between gap-2 text-xs text-foreground">
               <span>{day(e.on_date, lang)}{e.note ? ` · ${e.note}` : ''}</span>
-              {e.id && isAdmin && <Button size="sm" variant="outline" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</Button>}
+              {e.id && isAdmin && <span className="flex gap-1"><Button size="sm" variant="outline" onClick={() => setEditingId(e.id as string)}>{t.editEntry[lang]}</Button><Button size="sm" variant="outline" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</Button></span>}
             </li>
           ))}
         </ul>

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { pickDate } from '@/test/pickDate';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getPlan: vi.fn(), setPlanItem: vi.fn(), setPlanStart: vi.fn(), addPlanEntry: vi.fn(), deletePlanEntry: vi.fn() }));
+const svc = vi.hoisted(() => ({ getPlan: vi.fn(), setPlanItem: vi.fn(), setPlanStart: vi.fn(), addPlanEntry: vi.fn(), deletePlanEntry: vi.fn(), updatePlanEntry: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
@@ -145,5 +145,24 @@ describe('PlanPanel', () => {
     expect(screen.queryByText('Página web')).toBeNull();
     fireEvent.click(screen.getByText('Plan del cliente'));
     expect(await screen.findByText('Página web')).toBeTruthy();
+  });
+});
+
+describe('PlanPanel: corregir un registro', () => {
+  it('el admin edita las horas de un registro de mejoras', async () => {
+    svc.getPlan.mockResolvedValue(plan({ entries: [{ id: 'e1', component: 'mejoras', on_date: '2026-11-03', hours: 2, note: 'login', mine: false }] }));
+    svc.updatePlanEntry.mockResolvedValue(true);
+    render(<PlanPanel groupId="g1" lang="es" />);
+    fireEvent.click(await screen.findByText('Editar'));
+    fireEvent.change(await screen.findByDisplayValue('2'), { target: { value: '3.5' } });
+    fireEvent.click(screen.getAllByText('Guardar').at(-1) as HTMLElement);
+    await waitFor(() => expect(svc.updatePlanEntry).toHaveBeenCalledWith('e1', '2026-11-03', 3.5, 'login'));
+  });
+
+  it('el dev no ve Editar en un registro ajeno', async () => {
+    svc.getPlan.mockResolvedValue(plan({ access: 'dev', entries: [{ id: 'e2', component: 'mejoras', on_date: '2026-11-02', hours: 1, note: 'del admin', mine: false }] }));
+    render(<PlanPanel groupId="g1" lang="es" />);
+    await screen.findByText(/del admin/);
+    expect(screen.queryByText('Editar')).toBeNull();
   });
 });

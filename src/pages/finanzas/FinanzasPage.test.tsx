@@ -2,7 +2,7 @@ import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getFinanceOverview: vi.fn(), getCosts: vi.fn(), addCost: vi.fn(), endCost: vi.fn(), deleteCost: vi.fn(), getTeamPayouts: vi.fn() }));
+const svc = vi.hoisted(() => ({ getFinanceOverview: vi.fn(), getCosts: vi.fn(), addCost: vi.fn(), endCost: vi.fn(), deleteCost: vi.fn(), getTeamPayouts: vi.fn(), updateCost: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
@@ -98,5 +98,18 @@ describe('FinanzasPage', () => {
     svc.getFinanceOverview.mockResolvedValue(null);
     render(<FinanzasPage />);
     expect(await screen.findByText('No se pudo cargar Finanzas.')).toBeTruthy();
+  });
+});
+
+describe('FinanzasPage: corregir un costo', () => {
+  it('edita el nombre y el monto de un costo; avisa que un fijo cambia en todos los meses', async () => {
+    svc.updateCost.mockResolvedValue(true);
+    render(<FinanzasPage />);
+    await screen.findByText('Hosting');
+    fireEvent.click(screen.getAllByText('Editar')[0]);
+    expect(await screen.findByText('Un costo fijo cambia en todos los meses en que aplica.')).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue('4000'), { target: { value: '4500' } });
+    fireEvent.click(screen.getByText('Guardar'));
+    await waitFor(() => expect(svc.updateCost).toHaveBeenCalledWith('c1', 'Hosting', 4500));
   });
 });

@@ -1,4 +1,6 @@
 import { useCachedState } from '@/utils/dataCache';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
+import { InlineEdit } from '@/components/crm/InlineEdit';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { useBusyKey } from '@/hooks/useBusyKey';
 import { Select } from '@/components/ui/Select';
@@ -10,7 +12,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import {
   getFinanceProjects, getUnlinkedPayments, getForgeProjectsToLink, getFinanceSettings, saveFinanceSettings, linkForgeProject, assignPayment,
-  getProjectCosts, addProjectCost, deleteProjectCost, getCharges, createChargeRequest,
+  getProjectCosts, addProjectCost, deleteProjectCost, updateProjectCost, updateCharge, cancelCharge, getCharges, createChargeRequest,
   getBankInfo, setBankInfo, ensurePlanCharges, getProofs, getProofUrl, confirmTransfer, rejectProof, recordPaidCharge,
   type BankInfo, type TransferProof, type FinanceSettings, type ProjectCostRow, type UnlinkedPayment, type ChargeRow,
 } from '@/services/data/supabaseData';
@@ -82,6 +84,14 @@ const t = {
   bBank: { en: 'Bank', es: 'Banco' }, bHolder: { en: 'Account holder', es: 'Titular' }, bAccount: { en: 'Account number', es: 'Número de cuenta' },
   bCard: { en: 'Card number', es: 'Número de tarjeta' }, bClabe: { en: 'CLABE', es: 'CLABE interbancaria' }, bHint: { en: 'Concept the client should write', es: 'Concepto que debe escribir el cliente' },
   paidTag: { en: 'Paid', es: 'Pagado' },
+  edit: { en: 'Edit', es: 'Editar' },
+  cancelCharge: { en: 'Cancel charge', es: 'Cancelar cobro' },
+  cancelConfirm: { en: 'Cancel this charge? The client will no longer see it.', es: '¿Cancelar este cobro? El cliente ya no lo verá.' },
+  keep: { en: 'Keep it', es: 'Conservarlo' },
+  chargeSaved: { en: 'Charge updated.', es: 'Cobro actualizado.' },
+  chargeCanceled: { en: 'Charge canceled.', es: 'Cobro cancelado.' },
+  alreadyPaid: { en: 'That charge is already paid, so it cannot be changed.', es: 'Ese cobro ya está pagado, así que no se puede cambiar.' },
+  hasProof: { en: 'The client already sent a receipt: confirm or reject it first.', es: 'El cliente ya mandó un comprobante: primero confírmalo o recházalo.' },
   due: { en: 'due', es: 'vence' },
   loadFail: { en: 'Could not load the projects.', es: 'No se pudieron cargar los proyectos.' },
   error: { en: 'Something went wrong. Your data is still here.', es: 'Algo salió mal. Tus datos siguen aquí.' },
@@ -217,6 +227,28 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
     setChargeDue('');
     onChange();
   };
+  const [editing, setEditing] = useState<string | null>(null);
+  const moneyMsg = (r: 'ok' | 'paid' | 'proof' | 'error') => (r === 'paid' ? t.alreadyPaid[lang] : r === 'proof' ? t.hasProof[lang] : t.error[lang]);
+  const saveCharge = async (c: ChargeRow, v: Record<string, string>) => {
+    const amount = Number(v.amount);
+    if (!(amount > 0)) { toast.error(t.error[lang]); return false; }
+    const r = await updateCharge(c.id, amount, v.concept.trim(), v.due || null);
+    if (r !== 'ok') { toast.error(moneyMsg(r)); return false; }
+    toast.success(t.chargeSaved[lang]); onChange();
+    return true;
+  };
+  const cancelOne = async (c: ChargeRow) => {
+    if (!(await wyrdConfirm({ title: c.concept, message: t.cancelConfirm[lang], confirmLabel: t.cancelCharge[lang], cancelLabel: t.keep[lang], danger: true }))) return;
+    const r = await cancelCharge(c.id);
+    if (r !== 'ok') return void toast.error(moneyMsg(r));
+    toast.success(t.chargeCanceled[lang]); onChange();
+  };
+  const saveCost = async (id: string, v: Record<string, string>) => {
+    const amount = Number(v.amount);
+    if (!(amount > 0) || !(await updateProjectCost(id, v.concept.trim(), amount))) { toast.error(t.error[lang]); return false; }
+    onChange();
+    return true;
+  };
   const remove = async (id: string) => {
     if (!(await deleteProjectCost(id))) return void toast.error(t.error[lang]);
     onChange();
@@ -255,10 +287,12 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
       </div>
 
       <div className="space-y-1">
-        {costs.map((c) => (
+        {costs.map((c) => editing === 'k' + c.id ? (
+          <InlineEdit key={c.id} lang={lang} fields={[{ key: 'concept', label: t.concept[lang], max: 200 }, { key: 'amount', label: t.amount[lang], type: 'number' }]} values={{ concept: c.concept, amount: String(c.amount) }} onSave={(v) => saveCost(c.id, v)} onCancel={() => setEditing(null)} />
+        ) : (
           <div key={c.id} className="flex items-center justify-between gap-2 text-sm">
             <span className="text-foreground">{c.concept}</span>
-            <span className="flex items-center gap-2"><b>{money(c.amount, lang)}</b><Button size="sm" variant="outline" loading={busy === 'd' + c.id} disabled={busy !== null} onClick={() => run('d' + c.id, () => remove(c.id))}>{t.del[lang]}</Button></span>
+            <span className="flex items-center gap-2"><b>{money(c.amount, lang)}</b><Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setEditing('k' + c.id)}>{t.edit[lang]}</Button><Button size="sm" variant="outline" loading={busy === 'd' + c.id} disabled={busy !== null} onClick={() => run('d' + c.id, () => remove(c.id))}>{t.del[lang]}</Button></span>
           </div>
         ))}
         <div className="flex flex-wrap gap-2 pt-1">
@@ -271,7 +305,9 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
       <div className="space-y-2 border-t border-border pt-3">
         <p className="text-xs font-semibold text-foreground">{t.charges[lang]}</p>
         {charges.length === 0 && <p className="text-xs text-muted-foreground">{t.noCharges[lang]}</p>}
-        {charges.map((c) => (
+        {charges.map((c) => editing === 'c' + c.id ? (
+          <InlineEdit key={c.id} lang={lang} fields={[{ key: 'concept', label: t.recordConcept[lang], max: 200 }, { key: 'amount', label: t.chargeAmount[lang], type: 'number' }, { key: 'due', label: t.chargeDue[lang], type: 'date', optional: true }]} values={{ concept: c.concept, amount: String(c.amount), due: c.due_date ?? '' }} onSave={(v) => saveCharge(c, v)} onCancel={() => setEditing(null)} />
+        ) : (
           <div key={c.id} className="flex items-center justify-between gap-2 text-sm">
             <span className="text-foreground">{c.concept}{c.status === 'pending' && c.due_date ? <span className="text-xs text-muted-foreground"> · {t.due[lang]} {c.due_date}</span> : null}</span>
             <span className="flex flex-wrap items-center justify-end gap-2">
@@ -290,6 +326,7 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
                   <Button size="sm" variant="outline" loading={busy === 'r' + c.id} disabled={busy !== null} onClick={() => run('r' + c.id, () => rejectOne(proofOf(c.id)!.id))}>{t.reject[lang]}</Button>
                 </>
               )}
+              {c.status === 'pending' && !proofOf(c.id) && <><Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setEditing('c' + c.id)}>{t.edit[lang]}</Button><Button size="sm" variant="outline" loading={busy === 'x' + c.id} disabled={busy !== null} onClick={() => run('x' + c.id, () => cancelOne(c))}>{t.cancelCharge[lang]}</Button></>}
               {c.status === 'pending' && !proofOf(c.id) && <Button size="sm" variant="outline" loading={busy === 'c' + c.id} disabled={busy !== null} onClick={() => run('c' + c.id, () => confirmCharge(c.id))}>{t.markTransfer[lang]}</Button>}
             </span>
           </div>

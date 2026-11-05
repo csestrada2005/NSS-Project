@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { InlineEdit } from '@/components/crm/InlineEdit';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -8,7 +9,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useBusyKey } from '@/hooks/useBusyKey';
 import { useCachedState } from '@/utils/dataCache';
 import { AdminService } from '@/services/AdminService';
-import { addTeamPayout, deleteTeamPayout, getTeamPayouts, requestTeamPayout, setTeamPayoutStatus, type TeamPayout, type TeamPayoutStatus } from '@/services/data/supabaseData';
+import { addTeamPayout, deleteTeamPayout, getTeamPayouts, requestTeamPayout, setTeamPayoutStatus, updateTeamPayout, type TeamPayout, type TeamPayoutStatus } from '@/services/data/supabaseData';
 
 type Lang = 'en' | 'es';
 
@@ -37,6 +38,8 @@ const t = {
   approve: { en: 'Approve', es: 'Aprobar' },
   markPaid: { en: 'Mark paid', es: 'Marcar pagado' },
   del: { en: 'Delete', es: 'Borrar' },
+  edit: { en: 'Edit', es: 'Editar' },
+  paidLocked: { en: 'That payment is already paid, so it cannot be changed.', es: 'Ese pago ya está pagado, así que no se puede cambiar.' },
   saved: { en: 'Saved.', es: 'Guardado.' },
   error: { en: 'Something went wrong. Your data is still here.', es: 'Algo salió mal. Tus datos siguen aquí.' },
   loadFail: { en: 'Could not load the payments.', es: 'No se pudieron cargar los pagos.' },
@@ -77,6 +80,16 @@ const TeamPayouts = ({ manage, canRequest = false }: { manage: boolean; canReque
     toast.success(manage ? t.saved[lang] : t.askDone[lang]);
     setConcept(''); setAmount(DEFAULT_AMOUNT);
     load();
+  };
+
+  const [editing, setEditing] = useState<string | null>(null);
+  const saveEdit = async (r: TeamPayout, v: Record<string, string>) => {
+    const amount = Number(v.amount);
+    if (!(amount > 0)) { toast.error(t.error[lang]); return false; }
+    const res = await updateTeamPayout(r.id, amount, v.concept.trim());
+    if (res !== 'ok') { toast.error(res === 'paid' ? t.paidLocked[lang] : t.error[lang]); return false; }
+    toast.success(t.saved[lang]); load();
+    return true;
   };
 
   const { busy: working, run } = useBusyKey();
@@ -129,7 +142,9 @@ const TeamPayouts = ({ manage, canRequest = false }: { manage: boolean; canReque
 
       <section className="space-y-2">
         {rows.length === 0 && <p className="text-xs text-muted-foreground">{t.empty[lang]}</p>}
-        {rows.map((r) => (
+        {rows.map((r) => editing === r.id ? (
+          <InlineEdit key={r.id} lang={lang} fields={[{ key: 'concept', label: t.concept[lang], max: 200 }, { key: 'amount', label: t.amount[lang], type: 'number' }]} values={{ concept: r.concept, amount: String(r.amount) }} onSave={(v) => saveEdit(r, v)} onCancel={() => setEditing(null)} />
+        ) : (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground truncate">{r.concept}</p>
@@ -141,7 +156,8 @@ const TeamPayouts = ({ manage, canRequest = false }: { manage: boolean; canReque
               <span className="text-sm font-semibold text-foreground">{money(r.amount, lang)}</span>
               {manage && r.status === 'solicitado' && <Button size="sm" variant="outline" {...bp('ap' + r.id)} onClick={() => act('ap' + r.id, () => setTeamPayoutStatus(r.id, 'por_pagar'))}>{t.approve[lang]}</Button>}
               {manage && r.status !== 'pagado' && <Button size="sm" variant="outline" {...bp('pd' + r.id)} onClick={() => act('pd' + r.id, () => setTeamPayoutStatus(r.id, 'pagado'))}>{t.markPaid[lang]}</Button>}
-              {manage && <Button size="sm" variant="outline" {...bp('dl' + r.id)} onClick={() => act('dl' + r.id, () => deleteTeamPayout(r.id))}>{t.del[lang]}</Button>}
+              {manage && r.status !== 'pagado' && <Button size="sm" variant="outline" disabled={working !== null} onClick={() => setEditing(r.id)}>{t.edit[lang]}</Button>}
+              {manage && r.status !== 'pagado' && <Button size="sm" variant="outline" {...bp('dl' + r.id)} onClick={() => act('dl' + r.id, () => deleteTeamPayout(r.id))}>{t.del[lang]}</Button>}
             </div>
           </div>
         ))}

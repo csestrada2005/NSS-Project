@@ -232,7 +232,10 @@ const PaymentDetailPanel = ({
             </div>
 
             {/* Footer actions (view mode only) */}
-            {mode === 'view' && (
+            {mode === 'view' && payment.status === 'paid' && (
+              <p className="px-5 py-4 border-t border-border text-xs text-muted-foreground">{lang === 'es' ? 'Este pago ya está cobrado: no se edita ni se borra.' : 'This payment is already collected: it cannot be edited or deleted.'}</p>
+            )}
+            {mode === 'view' && payment.status !== 'paid' && (
               <div className="px-5 py-4 border-t border-border flex gap-2">
                 <Button variant="outline" onClick={() => setMode('edit')} className="flex-1">
                   {labels.edit[lang]}
