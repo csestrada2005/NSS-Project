@@ -9,12 +9,14 @@ vi.mock('@/hooks/useNotifications', () => ({ useNotifications: () => ({ unreadCo
 import AppSidebar from './AppSidebar';
 
 describe('AppSidebar', () => {
-  it('los paneles salen en orden alfabético', () => {
+  it('los paneles salen en orden alfabético y Ajustes queda hasta abajo', () => {
     render(<AppSidebar open onClose={() => {}} />);
     const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim() ?? '').filter(Boolean);
     const known = ['Ajustes', 'Analista', 'Clientes', 'Contenido', 'Créditos', 'Deals', 'Equipo', 'Finanzas', 'Forge', 'Grupos', 'Leads', 'Notificaciones', 'Oficina', 'Pendientes', 'Resumen', 'Roles'];
     const seen = labels.filter((l) => known.includes(l));
     expect(seen.length).toBeGreaterThan(8);
-    expect(seen).toEqual([...seen].sort((a, b) => a.localeCompare(b, 'es')));
+    expect(seen[seen.length - 1]).toBe('Ajustes');
+    const rest = seen.slice(0, -1);
+    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b, 'es')));
   });
 });
