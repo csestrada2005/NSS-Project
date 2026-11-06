@@ -5,7 +5,7 @@ import { cleanName } from './formInbox.js';
 const authJson = (t) => ({ Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' });
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export const SITE_LIMITS = { bookingSiteHour: 20, bookingIpHour: 4, mailPerRecipientHour: 2, uploadSiteHour: 20, uploadIpHour: 3, maxUploadBytes: 3 * 1024 * 1024 };
+export const SITE_LIMITS = { bookingSiteHour: 20, bookingIpHour: 4, mailPerRecipientHour: 2, uploadSiteHour: 20, uploadIpHour: 3, availSiteHour: 300, availIpHour: 60, maxUploadBytes: 3 * 1024 * 1024 };
 export const UPLOAD_TYPES = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'text/plain': 'txt' };
 const DURATIONS = [15, 30, 45, 60];
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
@@ -35,6 +35,41 @@ export function visitorBookingMail({ siteName, ownerName, name, startIso, durati
     subject: `Tu llamada con ${site} está agendada`,
     html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#111"><p>Hola ${esc(name)},</p><p>Tu llamada con <b>${esc(ownerName || site)}</b> quedó agendada para <b>${esc(when)}</b> (${durationMin} min).</p><p><a href="${esc(meetUrl)}">Entrar a Google Meet</a></p></div>`,
   };
+}
+
+/**
+ * Ratos ocupados del calendario principal en [fromIso, toIso]. Lee con el mismo permiso calendar.events (no hay permiso nuevo).
+ * Ignora eventos cancelados y los marcados «disponible». null = no se pudo leer (quien llama NO debe agendar a ciegas).
+ * @returns {Promise<{ start: string, end: string }[] | null>}
+ */
+export async function busyBlocks({ fetchFn = fetch, accessToken, fromIso, toIso }) {
+  try {
+    const q = new URLSearchParams({ timeMin: new Date(fromIso).toISOString(), timeMax: new Date(toIso).toISOString(), singleEvents: 'true', maxResults: '250', fields: 'items(status,transparency,start,end)' });
+    const r = await fetchFn(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!r.ok) return null;
+    const body = await r.json().catch(() => null);
+    if (!Array.isArray(body?.items)) return null;
+    return body.items
+      .filter((e) => e.status !== 'cancelled' && e.transparency !== 'transparent')
+      .map((e) => ({ start: e.start?.dateTime ?? e.start?.date, end: e.end?.dateTime ?? e.end?.date }))
+      .filter((b) => b.start && b.end && !Number.isNaN(Date.parse(b.start)) && !Number.isNaN(Date.parse(b.end)));
+  } catch { return null; }
+}
+
+/** ¿El rato pedido choca con algún bloque ocupado? */
+export function slotConflicts(blocks, startIso, durationMin) {
+  const s = Date.parse(startIso);
+  const e = s + durationMin * 60000;
+  return blocks.some((b) => Date.parse(b.start) < e && Date.parse(b.end) > s);
+}
+
+/** @returns {{ ok: true, fromIso: string, toIso: string } | { ok: false, error: string }} Ventana de consulta: hasta 2 días, desde hoy hasta 180 días. */
+export function parseAvailability(body, now = Date.now()) {
+  const from = Date.parse(body?.fromIso);
+  const to = Date.parse(body?.toIso);
+  if (Number.isNaN(from) || Number.isNaN(to) || to <= from) return { ok: false, error: 'invalid range' };
+  if (to - from > 48 * 3600_000 || to < now || from > now + 180 * 86400000) return { ok: false, error: 'range out of bounds' };
+  return { ok: true, fromIso: new Date(from).toISOString(), toIso: new Date(to).toISOString() };
 }
 
 export const bookingRow = ({ name, email, topic, startIso, durationMin, meetUrl }) => [new Date().toISOString(), name, email, topic, startIso, durationMin, meetUrl ?? ''];

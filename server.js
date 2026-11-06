@@ -54,7 +54,7 @@ import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, 
 import { validateMeetingRequest, planConfirm, confirmationEmail } from './server/crmMeetings.js';
 import { canConnectGoogle, canToggleGoogle } from './server/googleAccess.js';
 import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail, buildMail, cleanName } from './server/formInbox.js';
-import { SITE_LIMITS, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from './server/googleSite.js';
+import { SITE_LIMITS, busyBlocks, slotConflicts, parseAvailability, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from './server/googleSite.js';
 import { withFormEnv } from './src/utils/formDestination.js';
 import { emailLogoUrl } from './server/emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
@@ -435,11 +435,27 @@ const siteMailRecipient = createLimiter(SITE_LIMITS.mailPerRecipientHour);
 const siteUploadSite = createLimiter(SITE_LIMITS.uploadSiteHour);
 const siteUploadIp = createLimiter(SITE_LIMITS.uploadIpHour);
 const clientIp = (req) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',').pop().trim();
-for (const kind of ['booking', 'upload']) {
+const siteAvailSite = createLimiter(SITE_LIMITS.availSiteHour);
+const siteAvailIp = createLimiter(SITE_LIMITS.availIpHour);
+for (const kind of ['booking', 'upload', 'availability']) {
   app.options(`/api/public/site/:projectId/${kind}`, (req, res) => {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }).sendStatus(204);
   });
 }
+// Sólo devuelve ratos ocupados (sin títulos ni asistentes): el sitio los usa para apagar esas horas.
+app.post('/api/public/site/:projectId/availability', async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  const { projectId } = req.params;
+  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).json({ error: 'Invalid site' });
+  const parsed = parseAvailability(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  if (!siteAvailSite(projectId) || !siteAvailIp(`${projectId}|${clientIp(req)}`)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
+  const g = await siteGoogleFor(projectId);
+  if (!g.ok) return res.status(503).json({ error: 'Scheduling is not set up yet', code: 'NOT_CONFIGURED' });
+  const busy = await busyBlocks({ accessToken: g.accessToken, fromIso: parsed.fromIso, toIso: parsed.toIso });
+  if (!busy) return res.status(502).json({ error: 'Could not read the calendar' });
+  res.json({ busy });
+});
 app.post('/api/public/site/:projectId/booking', async (req, res) => {
   res.set('Access-Control-Allow-Origin', '*');
   const { projectId } = req.params;
@@ -451,6 +467,10 @@ app.post('/api/public/site/:projectId/booking', async (req, res) => {
   const g = await siteGoogleFor(projectId);
   if (!g.ok) return res.status(503).json({ error: 'Scheduling is not set up yet', code: 'NOT_CONFIGURED' });
   const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
+  // shortcut: revisar y crear no son atómicos; dos visitantes en el mismo segundo podrían chocar. Subir a un candado si pasa.
+  const busy = await busyBlocks({ accessToken: g.accessToken, fromIso: parsed.startIso, toIso: new Date(Date.parse(parsed.startIso) + parsed.durationMin * 60000).toISOString() });
+  if (!busy) return res.status(502).json({ error: 'Could not check the calendar' });
+  if (slotConflicts(busy, parsed.startIso, parsed.durationMin)) return res.status(409).json({ error: 'That time is no longer available', code: 'SLOT_BUSY' });
   const event = await createMeetEvent({ accessToken: g.accessToken, id: crypto.randomUUID().replace(/-/g, ''), summary: `Llamada: ${parsed.name}`, description: parsed.topic || 'Agendada desde tu sitio.', startIso: parsed.startIso, durationMin: parsed.durationMin, attendeeEmail: parsed.email });
   if (!event.ok) return res.status(502).json({ error: 'Could not schedule' });
   const mail = visitorBookingMail({ siteName: project?.name, ownerName: g.ownerName, name: parsed.name, startIso: parsed.startIso, durationMin: parsed.durationMin, meetUrl: event.meetUrl });
@@ -644,6 +664,14 @@ app.post('/api/crm/meetings/:id/confirm', async (req, res) => {
       supabaseAdmin.from('profiles').select('full_name, email').eq('id', meeting.requested_by).maybeSingle(),
       supabaseAdmin.from('profiles').select('full_name, email').eq('id', req.userId).maybeSingle(),
     ]);
+    // El admin no puede confirmar encima de algo que ya tiene en su calendario; si no se pudo leer, tampoco se confirma a ciegas.
+    const busy = await busyBlocks({ accessToken: tok.accessToken, fromIso: meeting.proposed_at, toIso: new Date(Date.parse(meeting.proposed_at) + meeting.duration_min * 60000).toISOString() });
+    if (!busy || slotConflicts(busy, meeting.proposed_at, meeting.duration_min)) {
+      await release();
+      return res.status(409).json(busy
+        ? { error: 'Ya tienes algo en tu calendario a esa hora. Cancela esta petición y pide otro horario.', code: 'CALENDAR_BUSY' }
+        : { error: 'No se pudo revisar tu calendario. Intenta de nuevo.', code: 'GOOGLE_UNAVAILABLE' });
+    }
     const event = await createMeetEvent({ accessToken: tok.accessToken, id, summary: `Junta: ${meeting.topic}`, description: `Pedida por ${requester?.full_name || requester?.email || 'un usuario'} en Nebu Studio.`, startIso: meeting.proposed_at, durationMin: meeting.duration_min, attendeeEmail: requester?.email });
     if (!event.ok) {
       await release();

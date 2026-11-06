@@ -71,3 +71,40 @@ test('formRow: primera columna es la hora y el resto «etiqueta: valor»', () =>
   const r = formRow([{ label: 'nombre', value: 'Ana' }]);
   assert.equal(r[1], 'nombre: Ana');
 });
+
+import { busyBlocks, slotConflicts, parseAvailability } from './googleSite.js';
+
+test('calendario: ignora cancelados y «disponible», cuenta los de todo el día', async () => {
+  const items = [
+    { status: 'confirmed', start: { dateTime: '2026-11-12T16:00:00Z' }, end: { dateTime: '2026-11-12T17:00:00Z' } },
+    { status: 'cancelled', start: { dateTime: '2026-11-12T18:00:00Z' }, end: { dateTime: '2026-11-12T19:00:00Z' } },
+    { status: 'confirmed', transparency: 'transparent', start: { dateTime: '2026-11-12T20:00:00Z' }, end: { dateTime: '2026-11-12T21:00:00Z' } },
+    { status: 'confirmed', start: { date: '2026-11-13' }, end: { date: '2026-11-14' } },
+  ];
+  const blocks = await busyBlocks({ fetchFn: async () => ({ ok: true, json: async () => ({ items }) }), accessToken: 't', fromIso: '2026-11-12T00:00:00Z', toIso: '2026-11-14T00:00:00Z' });
+  assert.equal(blocks.length, 2);
+});
+
+test('calendario: si Google falla devuelve null (no se agenda a ciegas)', async () => {
+  const args = { accessToken: 't', fromIso: '2026-11-12T00:00:00Z', toIso: '2026-11-13T00:00:00Z' };
+  assert.equal(await busyBlocks({ ...args, fetchFn: async () => ({ ok: false }) }), null);
+  assert.equal(await busyBlocks({ ...args, fetchFn: async () => { throw new Error('red'); } }), null);
+  assert.equal(await busyBlocks({ ...args, fetchFn: async () => ({ ok: true, json: async () => ({}) }) }), null);
+});
+
+test('choque: se traslapa si empieza antes de que acabe el otro; pegados no chocan', () => {
+  const blocks = [{ start: '2026-11-12T16:00:00Z', end: '2026-11-12T17:00:00Z' }];
+  assert.equal(slotConflicts(blocks, '2026-11-12T16:30:00Z', 30), true);
+  assert.equal(slotConflicts(blocks, '2026-11-12T15:30:00Z', 45), true);
+  assert.equal(slotConflicts(blocks, '2026-11-12T17:00:00Z', 30), false);
+  assert.equal(slotConflicts(blocks, '2026-11-12T15:30:00Z', 30), false);
+});
+
+test('disponibilidad: ventana de hasta 2 días, no en el pasado ni muy lejos', () => {
+  const now = Date.parse('2026-11-10T12:00:00Z');
+  assert.equal(parseAvailability({ fromIso: '2026-11-12T00:00:00Z', toIso: '2026-11-13T00:00:00Z' }, now).ok, true);
+  assert.equal(parseAvailability({ fromIso: '2026-11-12T00:00:00Z', toIso: '2026-11-15T00:00:00Z' }, now).ok, false);
+  assert.equal(parseAvailability({ fromIso: '2026-11-01T00:00:00Z', toIso: '2026-11-02T00:00:00Z' }, now).ok, false);
+  assert.equal(parseAvailability({ fromIso: '2027-11-01T00:00:00Z', toIso: '2027-11-02T00:00:00Z' }, now).ok, false);
+  assert.equal(parseAvailability({ fromIso: 'x', toIso: 'y' }, now).ok, false);
+});
