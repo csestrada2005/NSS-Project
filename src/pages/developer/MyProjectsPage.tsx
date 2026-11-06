@@ -15,6 +15,7 @@ import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 import { PlanPanel } from '@/components/crm/PlanPanel';
+import { GoogleProjectToggle } from '@/components/crm/GoogleProject';
 
 type Lang = 'en' | 'es';
 
@@ -168,6 +169,7 @@ export const ProjectCard = ({ group, lang, isAdmin = false }: { group: CrmGroup;
           <Button size="sm" onClick={() => navigate(brief.forge_project_id ? `/studio/${brief.forge_project_id}` : `/forge?crmGroup=${group.id}`)}>{brief.forge_project_id ? t.open[lang] : t.create[lang]}</Button>
         </div>
       )}
+      <GoogleProjectToggle groupId={group.id} lang={lang} />
       <PlanPanel groupId={group.id} lang={lang} defaultOpen={false} onOpenProject={(id) => navigate(`/studio/${id}`)} />
       <div>
         <p className="text-sm font-semibold text-foreground">{t.progressTitle[lang]}</p>

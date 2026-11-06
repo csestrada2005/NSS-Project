@@ -141,7 +141,23 @@ export async function createMeetEvent({ fetchFn = fetch, accessToken, id, summar
   }
 }
 
-const encodedWord = (s) => `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`;
+/** Evento simple (sin crear Meet) en el calendario de otra persona, con el enlace de la junta ya existente. */
+export async function createPlainEvent({ fetchFn = fetch, accessToken, summary, description, location, startIso, durationMin }) {
+  const start = new Date(startIso);
+  const end = new Date(start.getTime() + durationMin * 60000);
+  try {
+    const r = await fetchFn('https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=none', {
+      method: 'POST',
+      headers: authJson(accessToken),
+      body: JSON.stringify({ summary, description, location, start: { dateTime: start.toISOString() }, end: { dateTime: end.toISOString() } }),
+    });
+    return { ok: r.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
+const encodedWord =(s) => `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`;
 const noBreaks = (s) => String(s).replace(/[\r\n]+/g, ' ');
 
 /** Mensaje HTML listo para la API de Gmail (base64url). Los encabezados salen sin saltos de línea: nada del exterior puede inyectar otro destinatario. */

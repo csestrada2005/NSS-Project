@@ -16,6 +16,7 @@ import {
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 import { PlanPanel } from '@/components/crm/PlanPanel';
+import { GoogleProjectCard, reportGoogleReturn } from '@/components/crm/GoogleProject';
 
 type Lang = 'en' | 'es';
 
@@ -67,6 +68,7 @@ const ClientPortalPage = () => {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    reportGoogleReturn(lang);
     getMyGroups().then((rows) => (rows === null ? setFailed(true) : setProjects(rows.filter((g) => g.kind === 'project'))));
   }, []);
 
@@ -153,6 +155,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
     <section className="rounded-lg border border-border bg-card p-4 space-y-6">
       <h2 className="text-lg font-semibold text-foreground">{group.name}</h2>
 
+      <GoogleProjectCard groupId={group.id} lang={lang} />
       <PlanPanel groupId={group.id} lang={lang} />
 
       <div className="space-y-2">

@@ -50,8 +50,9 @@ import { connectDomain, zoneInfo, grantCovering } from './server/domainGrants.js
 import { connectSite, disconnectSite, verifyVercelDomain, siteTargets } from './server/domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from './server/domainPurchase.js';
 import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './server/domainEmail.js';
-import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl, accessTokenFor, createMeetEvent, sendGmail } from './server/googleConnector.js';
+import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl, accessTokenFor, createMeetEvent, createPlainEvent, sendGmail } from './server/googleConnector.js';
 import { validateMeetingRequest, planConfirm, confirmationEmail } from './server/crmMeetings.js';
+import { canConnectGoogle, canToggleGoogle } from './server/googleAccess.js';
 import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail } from './server/formInbox.js';
 import { withFormEnv } from './src/utils/formDestination.js';
 import { emailLogoUrl } from './server/emailLogo.js';
@@ -374,13 +375,23 @@ async function callerIsAdmin(userId) {
   const { data } = await supabaseAdmin.from('profiles').select('role').eq('id', userId).maybeSingle();
   return isPlatformAdmin(data);
 }
+// ¿Puede esta persona conectar su Google? Admin siempre; el cliente sólo si el dev prendió el interruptor en alguno de sus proyectos (server/googleAccess.js).
+async function canConnectGoogleNow(userId) {
+  const { data: p } = await supabaseAdmin.from('profiles').select('role').eq('id', userId).maybeSingle();
+  if (p?.role !== 'cliente') return canConnectGoogle({ role: p?.role, enabledGroupCount: 0 });
+  const { data: mem } = await supabaseAdmin.from('crm_group_members').select('group_id').eq('profile_id', userId);
+  const ids = (mem ?? []).map((m) => m.group_id);
+  if (!ids.length) return false;
+  const { count } = await supabaseAdmin.from('crm_group_connectors').select('group_id', { count: 'exact', head: true }).in('group_id', ids).eq('google_enabled', true);
+  return canConnectGoogle({ role: 'cliente', enabledGroupCount: count ?? 0 });
+}
 app.get('/api/google/callback', async (req, res) => {
   const state = verifyState(ENCRYPTION_SECRET, req.query.state);
   const back = (result) => res.redirect(returnUrl(APP_URL, state?.returnTo, result));
   if (!state || !googleConfigured()) return back('state');
   if (req.query.error || typeof req.query.code !== 'string') return back('denied');
   try {
-    if (!(await callerIsAdmin(state.uid))) return back('forbidden');
+    if (!(await canConnectGoogleNow(state.uid))) return back('forbidden');
     const got = await exchangeCode({ clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, redirectUri: googleRedirectUri(), code: req.query.code });
     if (!got.ok) {
       // Si Google ya entregó un permiso incompleto, se devuelve a Google: no queda nada vivo sin conexión guardada.
@@ -405,7 +416,7 @@ app.use("/api/", requireAuth);
 app.get('/api/google/status', async (req, res) => {
   if (!googleConfigured()) return res.json({ configured: false, canConnect: false, connected: false });
   try {
-    const canConnect = await callerIsAdmin(req.userId);
+    const canConnect = await canConnectGoogleNow(req.userId);
     const { data: row } = await supabaseAdmin.from('google_connections').select('email, refresh_token_enc, status').eq('user_id', req.userId).maybeSingle();
     if (!row) return res.json({ configured: true, canConnect, connected: false });
     let status = row.status;
@@ -424,7 +435,7 @@ app.get('/api/google/status', async (req, res) => {
 });
 app.post('/api/google/connect', async (req, res) => {
   if (!googleConfigured()) return res.status(503).json({ error: 'Google no está configurado' });
-  if (!(await requirePlatformAdmin(req, res))) return;
+  if (!(await canConnectGoogleNow(req.userId))) return res.status(403).json({ error: 'Forbidden' });
   const state = signState(ENCRYPTION_SECRET, { uid: req.userId, returnTo: req.body?.returnTo });
   res.json({ url: buildAuthUrl({ clientId: googleClientId(), redirectUri: googleRedirectUri(), state }) });
 });
@@ -536,15 +547,68 @@ app.post('/api/crm/meetings/:id/confirm', async (req, res) => {
       mailSent = await sendGmail({ accessToken: tok.accessToken, to: requester.email, subject: mail.subject, html: mail.html });
       if (!mailSent) console.error('[meetings] Gmail no envió la confirmación');
     }
+    // Si quien la pidió conectó SU Google, la junta también aparece en su calendario (con el mismo enlace de Meet). Si falla, la junta sigue confirmada.
+    let clientCalendar = false;
+    if (meeting.requested_by !== req.userId) {
+      const { data: rc } = await supabaseAdmin.from('google_connections').select('refresh_token_enc, status').eq('user_id', meeting.requested_by).maybeSingle();
+      if (rc?.status === 'connected') {
+        const ct = await accessTokenFor({ clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, refreshToken: decryptAES256(rc.refresh_token_enc) });
+        if (ct.ok) clientCalendar = (await createPlainEvent({ accessToken: ct.accessToken, summary: `Junta: ${meeting.topic}`, description: `Videollamada: ${event.meetUrl}`, location: event.meetUrl, startIso: meeting.proposed_at, durationMin: meeting.duration_min })).ok;
+        else if (ct.revoked) await supabaseAdmin.from('google_connections').update({ status: 'revoked' }).eq('user_id', meeting.requested_by);
+      }
+    }
     const { error: saveErr } = await supabaseAdmin.from('crm_meetings').update({ status: 'confirmed', meet_url: event.meetUrl, calendar_event_id: event.eventId, mail_sent: mailSent, confirmed_at: new Date().toISOString() }).eq('id', id);
     if (saveErr) console.error('[meetings] el evento existe pero no se pudo guardar:', saveErr.message, event.eventId);
     await supabaseAdmin.from('notifications').insert({ user_id: meeting.requested_by, type: 'meeting_confirmed', title: 'Tu junta fue confirmada', body: meeting.topic, payload: { meeting_id: id }, read: false });
-    res.json({ ok: true, meetUrl: event.meetUrl, mailSent });
+    res.json({ ok: true, meetUrl: event.meetUrl, mailSent, clientCalendar });
   } catch (err) {
     console.error('[meetings] confirm error:', err?.message);
     // Si algo inesperado dejó la junta en «confirming» sin evento, se libera para poder reintentar.
     await supabaseAdmin.from('crm_meetings').update({ status: 'pending', confirmed_by: null }).eq('id', id).eq('status', 'confirming').is('calendar_event_id', null);
     res.status(500).json({ error: 'No se pudo confirmar la junta' });
+  }
+});
+// Interruptor «el cliente puede conectar su Google» por proyecto (Conectores, bloque 3). Lo lee quien está en el grupo (o el admin); lo mueve el admin o un dev del grupo.
+async function groupAccess(userId, groupId) {
+  const [{ data: p }, { data: m }] = await Promise.all([
+    supabaseAdmin.from('profiles').select('role').eq('id', userId).maybeSingle(),
+    supabaseAdmin.from('crm_group_members').select('group_id').eq('group_id', groupId).eq('profile_id', userId).maybeSingle(),
+  ]);
+  return { role: p?.role ?? null, isMember: !!m };
+}
+app.get('/api/crm/connectors/:groupId', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Auth unavailable' });
+  if (!MEETING_ID.test(req.params.groupId)) return res.status(400).json({ error: 'Proyecto inválido' });
+  try {
+    const { role, isMember } = await groupAccess(req.userId, req.params.groupId);
+    if (role !== 'admin' && !isMember) return res.status(403).json({ error: 'Forbidden' });
+    const { data } = await supabaseAdmin.from('crm_group_connectors').select('google_enabled').eq('group_id', req.params.groupId).maybeSingle();
+    res.json({ googleEnabled: !!data?.google_enabled, canToggle: canToggleGoogle({ role, isMember }) });
+  } catch (err) {
+    console.error('[connectors] read error:', err?.message);
+    res.status(500).json({ error: 'No se pudo leer' });
+  }
+});
+app.post('/api/crm/connectors/:groupId', async (req, res) => {
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Auth unavailable' });
+  if (!MEETING_ID.test(req.params.groupId) || typeof req.body?.googleEnabled !== 'boolean') return res.status(400).json({ error: 'Datos inválidos' });
+  try {
+    const { role, isMember } = await groupAccess(req.userId, req.params.groupId);
+    if (!canToggleGoogle({ role, isMember })) return res.status(403).json({ error: 'Forbidden' });
+    const { data: before } = await supabaseAdmin.from('crm_group_connectors').select('google_enabled').eq('group_id', req.params.groupId).maybeSingle();
+    const { error } = await supabaseAdmin.from('crm_group_connectors').upsert({ group_id: req.params.groupId, google_enabled: req.body.googleEnabled, updated_by: req.userId, updated_at: new Date().toISOString() }, { onConflict: 'group_id' });
+    if (error) throw error;
+    // Al prenderlo por primera vez, el cliente del proyecto recibe el aviso. Si el aviso falla, el interruptor ya quedó.
+    if (req.body.googleEnabled && !before?.google_enabled) {
+      const { data: mem } = await supabaseAdmin.from('crm_group_members').select('profile_id').eq('group_id', req.params.groupId);
+      const ids = (mem ?? []).map((x) => x.profile_id);
+      const { data: clients } = ids.length ? await supabaseAdmin.from('profiles').select('id').in('id', ids).eq('role', 'cliente') : { data: [] };
+      if (clients?.length) await supabaseAdmin.from('notifications').insert(clients.map((c) => ({ user_id: c.id, type: 'google_enabled', title: 'Ya puedes conectar tu Google', body: 'Entra a Mi proyecto y conéctalo para ver tus juntas en tu calendario.', payload: { open: '/portal' }, read: false })));
+    }
+    res.json({ ok: true, googleEnabled: req.body.googleEnabled });
+  } catch (err) {
+    console.error('[connectors] toggle error:', err?.message);
+    res.status(500).json({ error: 'No se pudo guardar' });
   }
 });
 app.delete('/api/google/connection', async (req, res) => {

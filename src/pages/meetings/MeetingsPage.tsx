@@ -37,6 +37,7 @@ const t = {
   pickDate: { en: 'Pick a day.', es: 'Elige un día.' },
   sent: { en: 'Request sent. We will confirm it soon.', es: 'Petición enviada. La confirmamos pronto.' },
   confirmed: { en: 'Meeting confirmed.', es: 'Junta confirmada.' },
+  confirmedCal: { en: 'Meeting confirmed and added to the requester\'s calendar.', es: 'Junta confirmada y agregada al calendario de quien la pidió.' },
   confirmedNoMail: { en: 'Meeting confirmed, but the email could not be sent. Share the Meet link yourself.', es: 'Junta confirmada, pero el correo no salió. Comparte tú el enlace de Meet.' },
   cancelled: { en: 'Meeting cancelled.', es: 'Junta cancelada.' },
   error: { en: 'Something went wrong. Try again.', es: 'Algo salió mal. Intenta de nuevo.' },
@@ -146,7 +147,7 @@ const Row = ({ m, admin, lang, onChanged }: { m: Meeting; admin: boolean; lang: 
       return onChanged();
     }
     if (kind === 'cancel') toast.success(t.cancelled[lang]);
-    else if (r.body.mailSent) toast.success(t.confirmed[lang]);
+    else if (r.body.mailSent) toast.success(r.body.clientCalendar ? t.confirmedCal[lang] : t.confirmed[lang]);
     else toast.warning(t.confirmedNoMail[lang]);
     onChanged();
   };
