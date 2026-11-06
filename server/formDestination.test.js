@@ -66,7 +66,7 @@ test('candado: un proyecto que YA tiene base no la pierde por elegir correo', ()
 
 test('publicar: la dirección del buzón se agrega a .env.production sin pisar lo que había', () => {
   const ctx = { origin: 'https://wyrd.example.com', projectId: '087ddaf3-6236-47ae-ba72-bc96887a9691' };
-  const url = 'VITE_WYRD_FORM_URL=https://wyrd.example.com/api/public/form/087ddaf3-6236-47ae-ba72-bc96887a9691\n';
+  const url = 'VITE_WYRD_FORM_URL=https://wyrd.example.com/api/public/form/087ddaf3-6236-47ae-ba72-bc96887a9691\nVITE_WYRD_SITE_URL=https://wyrd.example.com/api/public/site/087ddaf3-6236-47ae-ba72-bc96887a9691\n';
   assert.equal(withFormEnv({ a: '1' }, ctx)['.env.production'], url);
   assert.equal(withFormEnv({ '.env.production': 'VITE_SUPABASE_URL=https://x.co\n' }, ctx)['.env.production'], `VITE_SUPABASE_URL=https://x.co\n${url}`);
   assert.equal(withFormEnv({ '.env.production': 'VITE_WYRD_FORM_URL=viejo\n' }, ctx)['.env.production'], url);

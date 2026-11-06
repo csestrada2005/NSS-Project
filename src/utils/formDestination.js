@@ -48,7 +48,8 @@ const ENV_PATH = '.env.production';
 export function withFormEnv(files, { origin, projectId }) {
   if (!files || typeof files !== 'object') return files;
   if (!/^https:\/\/[\w.-]+(:\d+)?$/.test(String(origin ?? '')) || !/^[0-9a-f-]{36}$/i.test(String(projectId ?? ''))) return files;
-  const line = `VITE_WYRD_FORM_URL=${origin}/api/public/form/${projectId}\n`;
+  // Bloque 4: la misma dirección base sirve para agenda y archivos de Google (/booking, /upload).
+  const line = `VITE_WYRD_FORM_URL=${origin}/api/public/form/${projectId}\nVITE_WYRD_SITE_URL=${origin}/api/public/site/${projectId}\n`;
   const current = typeof files[ENV_PATH] === 'string' ? files[ENV_PATH] : '';
-  return { ...files, [ENV_PATH]: current.replace(/^VITE_WYRD_FORM_URL=.*\r?\n?/m, '') + (current && !current.endsWith('\n') ? '\n' : '') + line };
+  return { ...files, [ENV_PATH]: current.replace(/^VITE_WYRD_(FORM|SITE)_URL=.*\r?\n?/gm, '') + (current && !current.endsWith('\n') ? '\n' : '') + line };
 }

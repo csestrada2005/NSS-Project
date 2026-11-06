@@ -161,18 +161,18 @@ const encodedWord =(s) => `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')
 const noBreaks = (s) => String(s).replace(/[\r\n]+/g, ' ');
 
 /** Mensaje HTML listo para la API de Gmail (base64url). Los encabezados salen sin saltos de línea: nada del exterior puede inyectar otro destinatario. */
-export function gmailRaw({ to, subject, html }) {
-  const lines = [`To: ${noBreaks(to)}`, `Subject: ${encodedWord(noBreaks(subject))}`, 'MIME-Version: 1.0', 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(html, 'utf8').toString('base64')];
+export function gmailRaw({ to, subject, html, replyTo }) {
+  const lines = [`To: ${noBreaks(to)}`, ...(replyTo ? [`Reply-To: ${noBreaks(replyTo)}`] : []), `Subject: ${encodedWord(noBreaks(subject))}`, 'MIME-Version: 1.0', 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', Buffer.from(html, 'utf8').toString('base64')];
   return Buffer.from(lines.join('\r\n')).toString('base64url');
 }
 
 /** Sólo enviar (gmail.send), desde la cuenta de quien conectó. */
-export async function sendGmail({ fetchFn = fetch, accessToken, to, subject, html }) {
+export async function sendGmail({ fetchFn = fetch, accessToken, to, subject, html, replyTo }) {
   try {
     const r = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
       method: 'POST',
       headers: authJson(accessToken),
-      body: JSON.stringify({ raw: gmailRaw({ to, subject, html }) }),
+      body: JSON.stringify({ raw: gmailRaw({ to, subject, html, replyTo }) }),
     });
     return r.ok;
   } catch {

@@ -466,6 +466,22 @@ export const PATTERN_DATA: InjectionPattern[] = [
     ]
   },
   {
+    "id": "nebu-google-booking",
+    "triggerDescription": "Inject this pattern when the request asks to book or schedule calls/appointments with the business owner (agenda de llamadas, book a call) or to let visitors upload a file. The owner's connected Google does the work through Wyrd; the site saves nothing itself.",
+    "dependencies": [],
+    "codeContext": "// src/components/sections/BookCall.tsx — the site talks ONLY to Wyrd (the owner's Google Calendar, Gmail and Drive are used server-side). NO table, NO migration, NO Edge Function, NO supabase call.\nconst SITE_URL = import.meta.env.VITE_WYRD_SITE_URL as string | undefined;\n\nasync function bookCall(v: { name: string; email: string; topic: string; startIso: string; durationMin: number }, trap: string) {\n  if (!SITE_URL) throw new Error('not-configured');\n  const res = await fetch(`${SITE_URL}/booking`, {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({ ...v, website: trap }),\n  });\n  if (res.status === 503) throw new Error('not-configured'); // the owner has not connected Google yet\n  if (!res.ok) throw new Error('send-failed');\n  return (await res.json()) as { meetUrl: string; mailSent: boolean };\n}\n// File upload (optional): POST `${SITE_URL}/upload` with {mimeType, data: <base64 without the data: prefix>, website: trap}. Allowed: pdf, png, jpeg, txt, max 3 MB.\n// startIso is a full ISO date (new Date(`${day}T${hour}:00`).toISOString()), at least 30 minutes ahead; durationMin is 15, 30, 45 or 60.\n// Honeypot: <input name=\"website\" tabIndex={-1} autoComplete=\"off\" aria-hidden=\"true\" className=\"hidden\" />.",
+    "rules": [
+      "Booking and uploads go with fetch to import.meta.env.VITE_WYRD_SITE_URL + '/booking' or '/upload'. Never write a migration, a table, an Edge Function, a supabase call or a Google script for them, and never fake success with setTimeout.",
+      "Show the confirmation (and the returned meetUrl) ONLY when the response is ok. On 503 / not-configured / undefined VITE_WYRD_SITE_URL (editor preview) say honestly that scheduling is not set up yet; never say a call was booked or an email was sent when it was not. On other errors keep what the visitor typed and offer to retry.",
+      "Collect only name, email, an optional topic, the day, the hour (30-minute slots) and the length. The confirmation email is sent by Wyrd with a fixed text: the site never sends its own email text."
+    ],
+    "maxTokenEstimate": 380,
+    "incompatibleWith": [
+      "nebu-public-form-safe",
+      "nebu-public-form-function"
+    ]
+  },
+  {
     "id": "nebu-form-to-whatsapp",
     "triggerDescription": "Inject this pattern ONLY when DESIGN.md says \"Form destination: whatsapp\": a simple form whose text opens the owner's WhatsApp with the message already written. It saves nothing and sends nothing by itself.",
     "dependencies": [],

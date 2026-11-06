@@ -53,7 +53,8 @@ import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './serve
 import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl, accessTokenFor, createMeetEvent, createPlainEvent, sendGmail } from './server/googleConnector.js';
 import { validateMeetingRequest, planConfirm, confirmationEmail } from './server/crmMeetings.js';
 import { canConnectGoogle, canToggleGoogle } from './server/googleAccess.js';
-import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail } from './server/formInbox.js';
+import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail, buildMail, cleanName } from './server/formInbox.js';
+import { SITE_LIMITS, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from './server/googleSite.js';
 import { withFormEnv } from './src/utils/formDestination.js';
 import { emailLogoUrl } from './server/emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
@@ -351,7 +352,7 @@ app.post('/api/public/form/:projectId', async (req, res) => {
   const parsed = parseSubmission(req.body);
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
   if (parsed.trap) return res.json({ ok: true }); // bot: parece éxito, no se envía nada
-  if (!RESEND_API_KEY || !supabaseAdmin) return res.status(503).json({ error: 'Form email is not configured' });
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Form email is not configured' });
   // shortcut: la IP es la última de X-Forwarded-For (la que agrega Render); subir si se pone otro proxy delante.
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',').pop().trim();
   if (!formSiteLimit(projectId) || !formIpLimit(`${projectId}|${ip}`)) return res.status(429).json({ error: 'Too many submissions. Try again later.' });
@@ -360,9 +361,118 @@ app.post('/api/public/form/:projectId', async (req, res) => {
     supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
   ]);
   if (destErr) { console.error('[form] destination read error:', destErr.message); return res.status(500).json({ error: 'Could not send' }); }
+  // Bloque 4: si el dueño del sitio conectó su Google (y su equipo lo prendió), el correo sale de SU Gmail y la respuesta queda en su hoja.
+  const g = await siteGoogleFor(projectId);
+  if (g.ok) {
+    const mail = buildMail({ siteName: project?.name, fields: parsed.fields });
+    const gSent = await sendGmail({ accessToken: g.accessToken, to: dest?.email || g.ownerEmail, subject: mail.subject, html: mail.html, replyTo: parsed.replyTo });
+    if (gSent) {
+      saveRow(g, projectId, 'forms_sheet_id', `Formulario · ${cleanName(project?.name)}`, FORM_HEADERS, formRow(parsed.fields));
+      return res.json({ ok: true });
+    }
+    console.error(`[form] ${projectId} · Gmail no aceptó el correo, se usa Resend`);
+  }
+  if (!RESEND_API_KEY) return res.status(503).json({ error: 'Form email is not configured' });
   if (!dest?.email) return res.status(404).json({ error: 'This form has no destination yet' });
   const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to: dest.email, siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo });
   if (!sent) { console.error(`[form] ${projectId} · Resend no aceptó el correo`); return res.status(502).json({ error: 'Could not send' }); }
+  res.json({ ok: true });
+});
+
+// Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
+// El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
+async function siteGoogleFor(projectId) {
+  try {
+    if (!googleConfigured()) return { ok: false };
+    const { data: link } = await supabaseAdmin.from('crm_project_links').select('group_id').eq('forge_project_id', projectId).maybeSingle();
+    let groupId = link?.group_id;
+    if (!groupId) groupId = (await supabaseAdmin.from('crm_client_previews').select('group_id').eq('forge_project_id', projectId).maybeSingle()).data?.group_id;
+    if (!groupId) return { ok: false };
+    const [{ data: flag }, { data: members }] = await Promise.all([
+      supabaseAdmin.from('crm_group_connectors').select('google_enabled').eq('group_id', groupId).maybeSingle(),
+      supabaseAdmin.from('crm_group_members').select('profile_id').eq('group_id', groupId),
+    ]);
+    if (!flag?.google_enabled || !members?.length) return { ok: false };
+    const ids = members.map((m) => m.profile_id);
+    const { data: owners } = await supabaseAdmin.from('profiles').select('id, full_name').in('id', ids).eq('role', 'cliente');
+    for (const owner of owners ?? []) {
+      const { data: conn } = await supabaseAdmin.from('google_connections').select('email, refresh_token_enc, status').eq('user_id', owner.id).maybeSingle();
+      if (conn?.status !== 'connected') continue;
+      const tok = await accessTokenFor({ clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, refreshToken: decryptAES256(conn.refresh_token_enc) });
+      if (tok.ok) return { ok: true, accessToken: tok.accessToken, ownerEmail: conn.email, ownerName: owner.full_name };
+      if (tok.revoked) await supabaseAdmin.from('google_connections').update({ status: 'revoked' }).eq('user_id', owner.id);
+    }
+    return { ok: false };
+  } catch (err) {
+    console.error('[site-google] resolve error:', err?.message);
+    return { ok: false };
+  }
+}
+// La hoja/carpeta se crea la primera vez; dos envíos a la vez comparten la misma creación (shortcut: un solo servidor; con varios, subir a un candado en la tabla).
+const siteGoogleCreating = new Map();
+async function siteGoogleId(g, projectId, column, make) {
+  const { data: row } = await supabaseAdmin.from('forge_site_google').select(column).eq('project_id', projectId).maybeSingle();
+  if (row?.[column]) return row[column];
+  const key = `${projectId}|${column}`;
+  if (!siteGoogleCreating.has(key)) {
+    siteGoogleCreating.set(key, (async () => {
+      const id = await make();
+      if (id) await supabaseAdmin.from('forge_site_google').upsert({ project_id: projectId, [column]: id }, { onConflict: 'project_id' });
+      return id;
+    })().finally(() => siteGoogleCreating.delete(key)));
+  }
+  return siteGoogleCreating.get(key);
+}
+/** Mejor esfuerzo: si la hoja falla, el correo ya salió y el visitante no se entera. */
+function saveRow(g, projectId, column, title, headers, row) {
+  siteGoogleId(g, projectId, column, () => createSheet({ accessToken: g.accessToken, title, headers }))
+    .then((sheetId) => sheetId && appendRow({ accessToken: g.accessToken, spreadsheetId: sheetId, row }))
+    .catch((err) => console.error('[site-google] sheet error:', err?.message));
+}
+const siteBookingSite = createLimiter(SITE_LIMITS.bookingSiteHour);
+const siteBookingIp = createLimiter(SITE_LIMITS.bookingIpHour);
+const siteMailRecipient = createLimiter(SITE_LIMITS.mailPerRecipientHour);
+const siteUploadSite = createLimiter(SITE_LIMITS.uploadSiteHour);
+const siteUploadIp = createLimiter(SITE_LIMITS.uploadIpHour);
+const clientIp = (req) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',').pop().trim();
+for (const kind of ['booking', 'upload']) {
+  app.options(`/api/public/site/:projectId/${kind}`, (req, res) => {
+    res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }).sendStatus(204);
+  });
+}
+app.post('/api/public/site/:projectId/booking', async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  const { projectId } = req.params;
+  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).json({ error: 'Invalid site' });
+  const parsed = parseBooking(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  if (parsed.trap) return res.json({ ok: true });
+  if (!siteBookingSite(projectId) || !siteBookingIp(`${projectId}|${clientIp(req)}`) || !siteMailRecipient(`${projectId}|${parsed.email.toLowerCase()}`)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
+  const g = await siteGoogleFor(projectId);
+  if (!g.ok) return res.status(503).json({ error: 'Scheduling is not set up yet', code: 'NOT_CONFIGURED' });
+  const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
+  const event = await createMeetEvent({ accessToken: g.accessToken, id: crypto.randomUUID().replace(/-/g, ''), summary: `Llamada: ${parsed.name}`, description: parsed.topic || 'Agendada desde tu sitio.', startIso: parsed.startIso, durationMin: parsed.durationMin, attendeeEmail: parsed.email });
+  if (!event.ok) return res.status(502).json({ error: 'Could not schedule' });
+  const mail = visitorBookingMail({ siteName: project?.name, ownerName: g.ownerName, name: parsed.name, startIso: parsed.startIso, durationMin: parsed.durationMin, meetUrl: event.meetUrl });
+  const mailSent = await sendGmail({ accessToken: g.accessToken, to: parsed.email, subject: mail.subject, html: mail.html });
+  saveRow(g, projectId, 'bookings_sheet_id', `Llamadas · ${cleanName(project?.name)}`, BOOKING_HEADERS, bookingRow({ ...parsed, meetUrl: event.meetUrl }));
+  res.json({ ok: true, meetUrl: event.meetUrl, mailSent });
+});
+app.post('/api/public/site/:projectId/upload', async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  const { projectId } = req.params;
+  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).json({ error: 'Invalid site' });
+  if (typeof req.body?.website === 'string' && req.body.website.trim()) return res.json({ ok: true });
+  const parsed = parseUpload(req.body);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  if (!siteUploadSite(projectId) || !siteUploadIp(`${projectId}|${clientIp(req)}`)) return res.status(429).json({ error: 'Too many uploads. Try again later.' });
+  const g = await siteGoogleFor(projectId);
+  if (!g.ok) return res.status(503).json({ error: 'Uploads are not set up yet', code: 'NOT_CONFIGURED' });
+  const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
+  const folderId = await siteGoogleId(g, projectId, 'folder_id', () => createFolder({ accessToken: g.accessToken, name: `Archivos · ${cleanName(project?.name)}` }));
+  if (!folderId) return res.status(502).json({ error: 'Could not save' });
+  const ok = await uploadFile({ accessToken: g.accessToken, folderId, name: `archivo-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}.${parsed.ext}`, mime: parsed.mime, bytes: parsed.bytes });
+  if (!ok) return res.status(502).json({ error: 'Could not save' });
   res.json({ ok: true });
 });
 

@@ -25,6 +25,8 @@ export const SECTION_RECIPES = [
   },
 ];
 
+const BOOKING_REQUEST = /\b(agenda(r)? (de )?(una |las )?llamadas?|agendar (una )?(cita|llamada)|book (a |an )?(call|appointment)|schedule (a |an )?(call|appointment)|call booking)\b/i;
+
 /**
  * @param {{ request: string, designMd?: string }} input
  * @returns {{ ids: string[], reasons: Record<string, string> }}
@@ -35,6 +37,8 @@ export function requiredRecipes({ request, designMd }) {
   const add = (id, why) => { if (!ids.includes(id)) { ids.push(id); reasons[id] = why; } };
   const d = parseArtDirection(designMd ?? '');
   for (const id of d?.spec.recipes ?? []) add(id, `dirección ${d.id}`);
+  // Conectores bloque 4: agendar llamadas (o subir archivos) lo hace el Google del dueño por Wyrd: sin base ni recetas de formulario con base.
+  if (BOOKING_REQUEST.test(request ?? '')) { add('nebu-google-booking', 'agenda de llamadas con Google'); return { ids, reasons }; }
   // Bloque 3: formulario por correo o WhatsApp = sin recetas de base; con su propia receta de envío.
   const dest = formDestinationOf(designMd);
   if (dest === 'email' || dest === 'whatsapp') {
