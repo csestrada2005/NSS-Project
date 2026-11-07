@@ -862,3 +862,6 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 
 - **Pregunta «¿fotos de Unsplash?» (2026-11-07, HECHO, ESPERA CHECK; sin migración):** sin fotos del cliente, la última pregunta antes de generar es fija (`src/utils/stockPhotos.js`, mismo camino que «¿A dónde llega el formulario?»). «No» deja `Stock photos: no` en DESIGN.md y no busca en Unsplash ni al proponer ni en las fotos de objetos; «Sí» o proyecto viejo = como siempre. Mundos: sin fotos aparece (al final) · con fotos no · «No» = consola `[Fotos] el dueño dijo no a Unsplash` y sitio sin fotos de banco · «Sí» con fotos de banco · F: con «No» el sitio no se rompe (SIN medir). El refinador la ve como cualquier respuesta del dueño (sin regla propia).
 
+- **Vista previa: direcciones de Wyrd (2026-11-07, HECHO, ESPERA CHECK):** `VITE_WYRD_SITE_URL` y `VITE_WYRD_FORM_URL` ahora valen `undefined` en la vista previa (`server/compiler.js`); antes `import.meta.env` quedaba vacío y la agenda/formulario por correo reventaban al cargar. Prueba nueva en `compiler.test.js` (falla sin el cambio). Mundos: la vista previa de la agenda abre y dice «aún no configurado» · publicado, la reserva real funciona (SIN medir). Aparte, sin tocar: la palabra «formulario» dispara el reintento de plan que pide tabla (en la agenda no guardó nada, sólo costó una llamada).
+
+

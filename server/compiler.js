@@ -1121,6 +1121,9 @@ export async function compileFiles(filesObj, dbCredentials = null) {
           ? JSON.stringify(dbCredentials.url) : 'undefined',
         'import.meta.env.VITE_SUPABASE_ANON_KEY': dbCredentials?.anonKey
           ? JSON.stringify(dbCredentials.anonKey) : 'undefined',
+        // Direcciones que Wyrd agrega sólo al publicar (withFormEnv): en la vista previa valen undefined; sin esto `import.meta.env` queda vacío y leerlas revienta.
+        'import.meta.env.VITE_WYRD_FORM_URL': 'undefined',
+        'import.meta.env.VITE_WYRD_SITE_URL': 'undefined',
       },
       alias: ALIAS,
       banner: {

@@ -253,6 +253,18 @@ createRoot(document.getElementById('root')).render(<App />);
   assert.ok(result.html.includes('src/main:1'), 'second native oid in bundle');
 });
 
+test('la vista previa define las direcciones de Wyrd que sólo existen al publicar (leerlas no revienta)', async () => {
+  const files = {
+    'src/main.tsx': `const SITE = import.meta.env.VITE_WYRD_SITE_URL as string | undefined;
+const FORM = import.meta.env.VITE_WYRD_FORM_URL as string | undefined;
+document.title = String(SITE) + String(FORM);
+`,
+  };
+  const result = await compileFiles(files);
+  assert.ok(!result.error, 'compila: ' + (result.error || ''));
+  assert.ok(!/import_meta\.env\.VITE_WYRD/.test(result.html), 'ninguna lectura de import.meta.env.VITE_WYRD_* queda en el bundle');
+});
+
 // ---------------------------------------------------------------------------
 // CAMBIO 2 — instrumentación de latencia de esbuild / CDN
 // ---------------------------------------------------------------------------
