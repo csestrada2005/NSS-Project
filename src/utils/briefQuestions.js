@@ -3,6 +3,7 @@
 // quedan las respuestas en DESIGN.md. Una pregunta que no cumple la forma se descarta; si no queda ninguna, la pantalla no las muestra.
 
 import { FORM_DEST_LINE, classifyFormAnswer } from './formDestination.js';
+import { STOCK_LINE, classifyStockAnswer } from './stockPhotos.js';
 
 export const MAX_QUESTIONS = 5;
 export const OPTIONS_PER_QUESTION = 3;
@@ -117,7 +118,7 @@ export function answersFor(questions, answers) {
     .map((q, i) => {
       const a = String(answers?.[i] ?? '').trim().slice(0, 300);
       // «No tengo / no mostrar» entra como regla: el sitio no muestra ni inventa eso.
-      return { question: q.q, answer: a === NO_DATA ? 'NOT PROVIDED — the owner has none: do not show it and do not invent it' : a, ...(q.formDest ? { formDest: true } : {}) };
+      return { question: q.q, answer: a === NO_DATA ? 'NOT PROVIDED — the owner has none: do not show it and do not invent it' : a, ...(q.formDest ? { formDest: true } : {}), ...(q.stock ? { stock: true } : {}) };
     })
     .filter((a) => a.answer);
 }
@@ -125,5 +126,6 @@ export function answersFor(questions, answers) {
 /** Las líneas para «User overrides» de DESIGN.md. */
 export function answersLines(owner) {
   // La respuesta a «¿A dónde llega el formulario?» deja además una línea que el código lee (formDestination.js).
-  return (owner ?? []).flatMap((a) => [`- Owner answer — ${a.question} → ${a.answer}`, ...(a.formDest ? [`- ${FORM_DEST_LINE} ${classifyFormAnswer(a.answer)}`] : [])]);
+  // La de Unsplash deja «Stock photos: yes|no» (stockPhotos.js): con «no» el sitio se arma sin fotos de banco.
+  return (owner ?? []).flatMap((a) => [`- Owner answer — ${a.question} → ${a.answer}`, ...(a.formDest ? [`- ${FORM_DEST_LINE} ${classifyFormAnswer(a.answer)}`] : []), ...(a.stock ? [`- ${STOCK_LINE} ${classifyStockAnswer(a.answer)}`] : [])]);
 }

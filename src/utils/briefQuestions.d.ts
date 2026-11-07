@@ -12,8 +12,10 @@ export interface BriefQuestion {
   key?: true;
   /** Pregunta fija «¿A dónde llega el formulario?» (Bloque 3). */
   formDest?: true;
+  /** Pregunta fija «¿fotos de Unsplash?» (sin fotos del cliente). */
+  stock?: true;
 }
-export interface OwnerAnswer { question: string; answer: string; formDest?: true }
+export interface OwnerAnswer { question: string; answer: string; formDest?: true; stock?: true }
 export const MAX_QUESTIONS: number;
 export const OPTIONS_PER_QUESTION: number;
 export const MATERIAL_CHARS: number;

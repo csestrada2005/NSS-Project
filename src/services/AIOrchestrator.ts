@@ -32,6 +32,7 @@ import { VisualReview, codeHash, MAX_PENDING_ATTEMPTS, MAX_PENDING_AGE_MS } from
 import type { VisualReviewReport } from './Verifier';
 import { parseObjects, resolveObjects, matchPhotos, nextMedium, objectPhotosBlock, objectsNote } from '../utils/objectPlan.js';
 import { clientPhotosWithRole, GALLERY_MIN } from '../utils/clientPhotos.js';
+import { stockPhotosOf } from '../utils/stockPhotos.js';
 import { CATALOG_TS, assignIllustrations, currencyStated } from '../utils/catalog.js';
 import { verifyProductOps, applyProductOps, productsOnlyMessage } from '../utils/catalogChat.js';
 import { cartRequested, cartOfferApplies } from '../utils/cart.js';
@@ -1219,10 +1220,11 @@ export class AIOrchestrator {
     const ctx = { direction: direction.id, screenshots: clientPhotosWithRole(designMd, 'screenshot').length, digital: facts.digital, features: facts.features };
     const { resolved, searches } = resolveObjects(objects, ctx);
     const photosByName = new Map<string, PoolImage[]>();
+    const noStock = stockPhotosOf(designMd) === 'no'; // el dueño dijo no a Unsplash
     let matched = 0;
     await Promise.all(searches.map(async (o) => {
       if (signal?.aborted) return;
-      const found = await platformService.searchImages([o.photoQuery]).catch(() => []);
+      const found = noStock ? [] : await platformService.searchImages([o.photoQuery]).catch(() => []);
       const ok = matchPhotos(found, o.matchWords, direction.id);
       if (ok.length > 0) { photosByName.set(o.name, ok); matched++; return; }
       const to = nextMedium('photo', ctx, o);

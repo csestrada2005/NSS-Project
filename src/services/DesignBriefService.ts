@@ -20,6 +20,7 @@ import { fitsPhotoMood, withoutPeople, NO_PEOPLE_TEXT, NO_STOCK_PEOPLE_DIRECTION
 import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, type Composition } from '../utils/briefComposition.js';
 import { HERO_FORMS, allowedHeroForms, chooseHeroForms, resolveHeroForm, heroFormLine, type HeroPhoto } from '../utils/heroForms.js';
 import { needsFormDestQuestion, formDestQuestion } from '../utils/formDestination.js';
+import { needsStockQuestion, stockQuestion, stockAllowed } from '../utils/stockPhotos.js';
 import { questionsSystem, questionsUser, parseQuestions, answeredByMaterial, answersLines, MATERIAL_CHARS, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { sheetSystem, sheetUser, parseSheet, enforceSheet, sheetMarkdown, sheetSections, type ClientSheet, type SheetReport } from '../utils/sheetRefiner.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
@@ -1100,7 +1101,9 @@ export class DesignBriefService {
     let pool: PoolImage[] = [];
     try {
       // La foto 1 es el hero exclusivo: va al frente la que tiene que ver con lo buscado.
-      pool = orderPoolForHero(await platformService.searchImages(brief.imagery_keywords), brief.imagery_keywords);
+      // «No» a las fotos de Unsplash: no se busca nada en el banco (el pool queda vacío, como si la búsqueda hubiera fallado).
+      if (stockAllowed(hints?.ownerAnswers)) pool = orderPoolForHero(await platformService.searchImages(brief.imagery_keywords), brief.imagery_keywords);
+      else console.log('[Fotos] el dueño dijo no a Unsplash: sin búsqueda en el banco');
       // 6D-L/3: si el pedido o el material dicen «sin gente», el banco no trae fotos de personas.
       if (NO_PEOPLE_TEXT.test(`${prompt}
 ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
@@ -1157,6 +1160,8 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       if (questions.length < asked.length) console.log(`[Preguntas] ${asked.length - questions.length} ya respondida(s) por el material: fuera`);
       // Bloque 3: formulario simple → la pregunta fija «¿A dónde llega?» va primero (no cuenta contra el tope de 5 de la IA).
       if (needsFormDestQuestion(prompt)) questions.unshift(formDestQuestion(prompt));
+      // Sin fotos del cliente: pregunta fija «¿fotos de Unsplash?» al final (no cuenta contra el tope de 5 de la IA).
+      if (needsStockQuestion(hints?.photos)) questions.push(stockQuestion(prompt));
       console.log(`[Preguntas] ${questions.length} pregunta(s) antes de generar`);
       return questions;
     } catch (e) {

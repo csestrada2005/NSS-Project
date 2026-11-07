@@ -32,6 +32,8 @@ const isQuestionCall = (b: unknown) => String((b as { system?: string } | undefi
 const mockBoth = (questions: () => Response | Promise<Response>) =>
   vi.mocked(platformService.callForgeChat).mockImplementation(async (b) => (isQuestionCall(b) ? questions() : text(BRIEF)));
 const calls = () => vi.mocked(platformService.callForgeChat).mock.calls.map((c) => c[0] as { system: string; messages: { content: string }[] });
+// Con fotos del cliente no sale la pregunta fija de Unsplash (sin ellas sí, ver el último caso de askQuestions).
+const WITH_PHOTOS = [{ url: 'https://x/y.jpg' }] as never;
 const OWNER = [{ question: QUESTIONS.questions[0].q, answer: 'Solo por encargo' }];
 
 beforeEach(() => vi.mocked(platformService.callForgeChat).mockReset());
@@ -39,16 +41,36 @@ beforeEach(() => vi.mocked(platformService.callForgeChat).mockReset());
 describe('askQuestions', () => {
   it('devuelve las preguntas válidas y manda el material leído', async () => {
     mockBoth(() => text(QUESTIONS));
-    const out = await DesignBriefService.askQuestions('Panadería en Puebla', { materialNote: 'Claim: Bienestar para tu futuro' });
+    const out = await DesignBriefService.askQuestions('Panadería en Puebla', { materialNote: 'Claim: Bienestar para tu futuro', photos: WITH_PHOTOS });
     expect(out).toEqual([{ id: 'q1', q: QUESTIONS.questions[0].q, options: QUESTIONS.questions[0].options }]);
     expect(calls().find((b) => isQuestionCall(b))!.messages[0].content).toContain('Claim: Bienestar para tu futuro');
   });
 
   it('si la llamada falla o contesta basura, da [] sin lanzar', async () => {
     mockBoth(() => { throw new Error('red caída'); });
-    expect(await DesignBriefService.askQuestions('Panadería en Puebla')).toEqual([]);
+    expect(await DesignBriefService.askQuestions('Panadería en Puebla', { photos: WITH_PHOTOS })).toEqual([]);
     mockBoth(() => text('no es una lista'));
-    expect(await DesignBriefService.askQuestions('Panadería en Puebla')).toEqual([]);
+    expect(await DesignBriefService.askQuestions('Panadería en Puebla', { photos: WITH_PHOTOS })).toEqual([]);
+  });
+});
+
+describe('pregunta fija de Unsplash', () => {
+  it('sin fotos del cliente va al final; con fotos no sale', async () => {
+    mockBoth(() => text(QUESTIONS));
+    const sin = await DesignBriefService.askQuestions('Panadería en Puebla');
+    expect(sin.map((q) => q.id)).toEqual(['q1', 'stock']);
+    expect(await DesignBriefService.askQuestions('Panadería en Puebla', { photos: WITH_PHOTOS })).toHaveLength(1);
+  });
+
+  it('«No» no busca nada en el banco; «Sí» sí', async () => {
+    mockBoth(() => text(QUESTIONS));
+    vi.mocked(platformService.searchImages).mockClear();
+    const no = [{ question: 'Para el desarrollo, ¿quieres usar fotos de Unsplash?', answer: 'No, sin fotos de banco', stock: true as const }];
+    const proposal = await DesignBriefService.propose('Panadería en Puebla', { ownerAnswers: no });
+    expect(platformService.searchImages).not.toHaveBeenCalled();
+    expect(proposal.pool).toEqual([]);
+    await DesignBriefService.propose('Panadería en Puebla', { ownerAnswers: [{ ...no[0], answer: 'Sí, usar fotos de Unsplash' }] });
+    expect(platformService.searchImages).toHaveBeenCalledTimes(1);
   });
 });
 
