@@ -14,8 +14,10 @@ export interface BriefQuestion {
   formDest?: true;
   /** Pregunta fija «¿fotos de Unsplash?» (sin fotos del cliente). */
   stock?: true;
+  /** Pregunta fija «¿Dónde se guardan las citas?» (agenda dudosa). */
+  agendaStore?: true;
 }
-export interface OwnerAnswer { question: string; answer: string; formDest?: true; stock?: true }
+export interface OwnerAnswer { question: string; answer: string; formDest?: true; stock?: true; agendaStore?: true }
 export const MAX_QUESTIONS: number;
 export const OPTIONS_PER_QUESTION: number;
 export const MATERIAL_CHARS: number;

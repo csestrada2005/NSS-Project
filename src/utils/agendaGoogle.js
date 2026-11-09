@@ -22,13 +22,44 @@ function mentioned(frag, w) {
   return false;
 }
 
+export const AGENDA_LINE = 'Agenda storage:';
+// Pista débil: quiere VER o gestionar lo agendado, o habla de mesas/turnos/reservas. No decide sola: se le pregunta.
+const WEAK = /\b(ver|consultar|revisar|gestionar|controlar|manage|view)\b(\W+\w+){0,3}\W+(citas|llamadas|agenda|juntas|reservas|turnos|appointments|bookings)|\b(mesas?|reserv\w*|turnos?|habitaci\w*)\b/;
+
+/** 'google' (agenda clara, sin base) | 'base' (pidió algo que guarda) | 'unsure' (pista débil) | null (no es agenda). */
+export function agendaVerdict(request, designMd) {
+  const text = `${request ?? ''}
+${clientSheetText(designMd)}`;
+  if (!AGENDA.test(norm(text))) return null;
+  const w = words(text);
+  if (NEEDS_BASE.some((f) => mentioned(f, w))) return 'base';
+  return WEAK.test(norm(text)) ? 'unsure' : 'google';
+}
+
+/** La respuesta del dueño a la pregunta fija, guardada en DESIGN.md («- Agenda storage: google|panel»). */
+export const agendaAnswerOf = (designMd) => /^\s*-\s*Agenda storage:\s*(google|panel)\b/im.exec(String(designMd ?? ''))?.[1]?.toLowerCase() ?? null;
+
+export const classifyAgendaAnswer = (answer) => (/panel|historial|history|dashboard/i.test(String(answer ?? '')) ? 'panel' : 'google');
+
+/** ¿Hay que preguntar «¿dónde se guardan las citas?»? Sólo con pista débil. */
+export const needsAgendaQuestion = (prompt) => agendaVerdict(prompt, '') === 'unsure';
+
+export function agendaQuestion(prompt) {
+  const es = /[áéíóúñ¿¡]|\b(quiero|para|una?|con|el|la|los|las|de|mi|que)\b/i.test(String(prompt ?? ''));
+  return es
+    ? { id: 'agendaStore', agendaStore: true, q: '¿Dónde se guardan las citas?', why: 'Define si las citas viven en tu Google o en un panel de tu página.',
+        options: ['En mi Google: calendario, correo y hoja', 'En un panel dentro de la misma página web, con historial'] }
+    : { id: 'agendaStore', agendaStore: true, q: 'Where should the bookings be kept?', why: 'Decides whether bookings live in your Google or in a panel on your site.',
+        options: ['In my Google: calendar, email and sheet', 'In a panel inside the same website, with history'] };
+}
+
 /**
  * ¿El pedido es una agenda con Google (agendar llamadas/juntas) y NO pide nada que guarde en la base?
- * Mira el pedido y la ficha aprobada; «sin login ni panel» no cuenta como pedirlos.
+ * Mira el pedido y la ficha aprobada; «sin login ni panel» no cuenta como pedirlos. Con duda, manda lo que contestó el dueño;
+ * sin respuesta, se queda con la base (lado seguro).
  */
 export function agendaWithGoogle(request, designMd) {
-  const text = `${request ?? ''}\n${clientSheetText(designMd)}`;
-  if (!AGENDA.test(norm(text))) return false;
-  const w = words(text);
-  return !NEEDS_BASE.some((f) => mentioned(f, w));
+  const answer = agendaAnswerOf(designMd);
+  if (answer) return answer === 'google' && agendaVerdict(request, designMd) !== null;
+  return agendaVerdict(request, designMd) === 'google';
 }

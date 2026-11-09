@@ -21,6 +21,7 @@ import { parseComposition, resolveComposition, materialRoles, compositionMarkdow
 import { HERO_FORMS, allowedHeroForms, chooseHeroForms, resolveHeroForm, heroFormLine, type HeroPhoto } from '../utils/heroForms.js';
 import { needsFormDestQuestion, formDestQuestion } from '../utils/formDestination.js';
 import { needsStockQuestion, stockQuestion, stockAllowed } from '../utils/stockPhotos.js';
+import { needsAgendaQuestion, agendaQuestion } from '../utils/agendaGoogle.js';
 import { questionsSystem, questionsUser, parseQuestions, answeredByMaterial, answersLines, MATERIAL_CHARS, type BriefQuestion, type OwnerAnswer } from '../utils/briefQuestions.js';
 import { sheetSystem, sheetUser, parseSheet, enforceSheet, sheetMarkdown, sheetSections, type ClientSheet, type SheetReport } from '../utils/sheetRefiner.js';
 import { orderPoolForHero } from '../utils/heroPhoto.js';
@@ -1159,7 +1160,9 @@ ${JSON.stringify(brief.brand_sheet ?? {})}`)) {
       const questions = asked.filter((q) => !answeredByMaterial(q.q, hints?.materialNote));
       if (questions.length < asked.length) console.log(`[Preguntas] ${asked.length - questions.length} ya respondida(s) por el material: fuera`);
       // Bloque 3: formulario simple → la pregunta fija «¿A dónde llega?» va primero (no cuenta contra el tope de 5 de la IA).
-      if (needsFormDestQuestion(prompt)) questions.unshift(formDestQuestion(prompt));
+      // Agenda dudosa: pregunta fija «¿dónde se guardan las citas?»; gana sobre la del formulario.
+      if (needsAgendaQuestion(prompt)) questions.unshift(agendaQuestion(prompt));
+      else if (needsFormDestQuestion(prompt)) questions.unshift(formDestQuestion(prompt));
       // Sin fotos del cliente: pregunta fija «¿fotos de Unsplash?» al final (no cuenta contra el tope de 5 de la IA).
       if (needsStockQuestion(hints?.photos)) questions.push(stockQuestion(prompt));
       console.log(`[Preguntas] ${questions.length} pregunta(s) antes de generar`);

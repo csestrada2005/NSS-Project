@@ -4,6 +4,7 @@
 
 import { FORM_DEST_LINE, classifyFormAnswer } from './formDestination.js';
 import { STOCK_LINE, classifyStockAnswer } from './stockPhotos.js';
+import { AGENDA_LINE, classifyAgendaAnswer } from './agendaGoogle.js';
 
 export const MAX_QUESTIONS = 5;
 export const OPTIONS_PER_QUESTION = 3;
@@ -24,7 +25,11 @@ const SOCIAL_PROOF = /\b(people|persons?|customers?|clients?|users?|testimonials
 const NOT_BUILT = /\b(klaviyo|mailchimp|sendgrid|hubspot|zapier|activecampaign|brevo)\b/i;
 // A8: lo que la experiencia necesita (confirmación del formulario, texto de un botón o CTA, un título) no se pregunta como dato con salida «No tengo / no mostrar»: Wyrd pone un valor genérico bueno.
 const EXPERIENCE_NEEDS = /\b(confirmaci[oó]n|mensaje\s+de\s+(?:gracias|[eé]xito)|bot[oó]n|llamada\s+a\s+la\s+acci[oó]n|cta|t[ií]tulo|titular|confirmation|thank[- ]you\s+message|button|call[- ]to[- ]action|headline|title)\b/i;
-const outOfScope = (q) => OUT_OF_SCOPE.test(q) || NOT_BUILT.test(q) || (MEDIA.test(q) && !SOCIAL_PROOF.test(q));
+// Un panel, CRM o dashboard es parte del sitio: nadie pregunta dónde vive (2026-11-09).
+const PANEL_WORD = /\b(panel(es)?|crm|admin\w*|dashboard|back ?office)\b/i;
+const WHERE_LIVES = /\b(d[oó]nde|donde|where)\b.{0,60}\b(viv\w*|aloj\w*|host\w*|live|lives|ubic\w*|estar[aá]|alojad\w*)/i;
+const PANEL_PLACE = (q) => PANEL_WORD.test(q) && WHERE_LIVES.test(q);
+const outOfScope = (q) => PANEL_PLACE(q) || OUT_OF_SCOPE.test(q) || NOT_BUILT.test(q) || (MEDIA.test(q) && !SOCIAL_PROOF.test(q));
 
 /** Lo que se le pide a la IA. `lang` es el idioma de la interfaz; las preguntas van en el idioma del pedido. */
 export function questionsSystem() {
@@ -34,6 +39,7 @@ export function questionsSystem() {
     '(name, logo, audience, offer, price positioning, how formal or playful it should sound, sections, call to action, languages, locations, booking or payment needs). The answers also steer which art directions get proposed. ' +
     'Never ask about fonts, colors, photos of the product or place, or visual style: those are decided elsewhere (photos of people using the product are social proof and may be asked). Before writing each question, look for its topic in MATERIAL (a form, its fields, a segmentation, a contact, a claim): if the MATERIAL or REQUEST already says it, DO NOT ask it, not even to confirm. Never ask what the material already states. ' +
     'Never ask about things Wyrd cannot build: email platforms (Klaviyo, Mailchimp...), automations or third-party integrations; form messages reach the owner by email, WhatsApp or a panel of the site itself. ' +
+    'A panel, CRM, admin area or dashboard is ALWAYS part of the site itself: never ask where it lives or is hosted, unless the REQUEST says it goes elsewhere. ' +
     `There are two kinds of question. "choose" (the default) is a decision (stage, tone, call to action): EXACTLY ${OPTIONS_PER_QUESTION} short answers the owner could pick, the first one being your recommendation for THIS business. ` +
     '"data" is a fact only the owner knows (price, dates, incentive, contact, proof): "kind":"data" and NO options; never invent candidate values for it. Never ask a "data" question about something the site NEEDS (the form confirmation message, the text of a button or call to action, a title): the owner could answer "none" and the site would break; use a "choose" question whose first option is a good generic value, or do not ask. ' +
     'Every question has a "why": one short sentence (max 14 words) telling the owner what that answer defines in the site. ' +
@@ -118,7 +124,7 @@ export function answersFor(questions, answers) {
     .map((q, i) => {
       const a = String(answers?.[i] ?? '').trim().slice(0, 300);
       // «No tengo / no mostrar» entra como regla: el sitio no muestra ni inventa eso.
-      return { question: q.q, answer: a === NO_DATA ? 'NOT PROVIDED — the owner has none: do not show it and do not invent it' : a, ...(q.formDest ? { formDest: true } : {}), ...(q.stock ? { stock: true } : {}) };
+      return { question: q.q, answer: a === NO_DATA ? 'NOT PROVIDED — the owner has none: do not show it and do not invent it' : a, ...(q.formDest ? { formDest: true } : {}), ...(q.stock ? { stock: true } : {}), ...(q.agendaStore ? { agendaStore: true } : {}) };
     })
     .filter((a) => a.answer);
 }
@@ -127,5 +133,5 @@ export function answersFor(questions, answers) {
 export function answersLines(owner) {
   // La respuesta a «¿A dónde llega el formulario?» deja además una línea que el código lee (formDestination.js).
   // La de Unsplash deja «Stock photos: yes|no» (stockPhotos.js): con «no» el sitio se arma sin fotos de banco.
-  return (owner ?? []).flatMap((a) => [`- Owner answer — ${a.question} → ${a.answer}`, ...(a.formDest ? [`- ${FORM_DEST_LINE} ${classifyFormAnswer(a.answer)}`] : []), ...(a.stock ? [`- ${STOCK_LINE} ${classifyStockAnswer(a.answer)}`] : [])]);
+  return (owner ?? []).flatMap((a) => [`- Owner answer — ${a.question} → ${a.answer}`, ...(a.formDest ? [`- ${FORM_DEST_LINE} ${classifyFormAnswer(a.answer)}`] : []), ...(a.stock ? [`- ${STOCK_LINE} ${classifyStockAnswer(a.answer)}`] : []), ...(a.agendaStore ? [`- ${AGENDA_LINE} ${classifyAgendaAnswer(a.answer)}`] : [])]);
 }
