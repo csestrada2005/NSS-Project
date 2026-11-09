@@ -13,6 +13,7 @@ import { MODULES, MODULE_MANIFEST_PATH } from '../services/modules/catalog.js';
 import { readModuleManifest, installedKinds, ADMIN_ONLY } from './moduleMaterialize.js';
 import { sheetHasDataForm } from './clientSheet.js';
 import { formWithoutDatabase } from './formDestination.js';
+import { agendaWithGoogle } from './agendaGoogle.js';
 
 export { ADMIN_ONLY };
 
@@ -225,6 +226,11 @@ export function allowedInfra({ claims, request, files }) {
   }
   // Bloque 3: el dueño eligió que el formulario llegue por correo o WhatsApp: ese formulario no pide base. Lo que el proyecto ya tiene no se toca.
   if (formWithoutDatabase(files?.get?.('DESIGN.md')) && !existing.has('data')) {
+    allowed.delete('data');
+    for (let i = quoted.length - 1; i >= 0; i--) if (quoted[i].kind === 'data') quoted.splice(i, 1);
+  }
+  // Agenda con Google (2026-11-09): agendar llamadas guarda en el Google del dueño, no en la base. Mismo freno que arriba.
+  if (!existing.has('data') && agendaWithGoogle(request, files?.get?.('DESIGN.md'))) {
     allowed.delete('data');
     for (let i = quoted.length - 1; i >= 0; i--) if (quoted[i].kind === 'data') quoted.splice(i, 1);
   }
