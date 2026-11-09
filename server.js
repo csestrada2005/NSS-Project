@@ -56,6 +56,7 @@ import { canConnectGoogle, canToggleGoogle } from './server/googleAccess.js';
 import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail, buildMail, cleanName } from './server/formInbox.js';
 import { SITE_LIMITS, busyBlocks, slotConflicts, parseAvailability, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from './server/googleSite.js';
 import { withFormEnv } from './src/utils/formDestination.js';
+import { withPrivacyFixes } from './src/utils/privacyNotice.js';
 import { emailLogoUrl } from './server/emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from './server/accountEmail.js';
 import { readProjectOverview } from './server/dbOverview.js';
@@ -2231,7 +2232,7 @@ app.post('/api/deploy/:projectId', async (req, res) => {
     // src/utils/deployTailwind.js.
     const deployFiles = withPreviewTailwindBuild(
       // Bloque 3: el formulario por correo necesita la dirección de su buzón en Wyrd (se agrega a .env.production).
-      withFormEnv(withProductionSupabaseEnv(applyProductionSupabaseClient(withCurrentSiteFact(files)), dbCredentials), { origin: APP_URL, projectId })
+      withFormEnv(withProductionSupabaseEnv(applyProductionSupabaseClient(withPrivacyFixes(withCurrentSiteFact(files))), dbCredentials), { origin: APP_URL, projectId })
     );
     console.log(`[deploy] credenciales de Supabase en el sitio: ${deployFiles['.env.production'] ? 'incluidas' : 'no (proyecto sin base)'}`);
 

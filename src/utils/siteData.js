@@ -15,6 +15,7 @@
 
 import { unstatedClaims, visibleTexts } from './siteContent.js';
 import { functionKindOf } from './briefComposition.js';
+import { effectivePrivacyUrl } from './privacyNotice.js';
 import { CATALOG_TS, CATALOG_EXAMPLES, EMPTY_EXAMPLES_TS, renderCatalogTs, cleanProducts, cleanShipping, parsePrice, currencyFor, currencyOf, productsWithoutPhoto } from './catalog.js';
 import { CART_TSX_PATH, CHECKOUT_PATH, CART_TSX, CHECKOUT_TS } from './cart.js';
 
@@ -953,7 +954,8 @@ export function exampleValuesIn(files) {
   return [...found.values()];
 }
 
-const CLAIM_SCAN_SKIP_RE = /^src\/(kits\/|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|components\/Cart\.tsx$|data\/checkout\.ts$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
+// El aviso de privacidad y los términos hablan de datos («envío del enlace»), no de promesas del negocio: no se revisan como afirmaciones.
+const CLAIM_SCAN_SKIP_RE = /(?:^|\/)(?:Privacy|Privacidad|Legal|Terms|Terminos|Aviso)\w*\.(?:tsx|jsx)$|^src\/(kits\/|components\/ui\/|main\.tsx$|components\/SiteFact\.tsx$|components\/Cart\.tsx$|data\/checkout\.ts$|data\/site\.ts$)|\.test\.|\.d\.ts$/;
 
 /** Afirmaciones de nivel 1 sin evidencia que siguen en el sitio (frases, sin repetir). */
 export function publishedClaims(files, data) {
@@ -996,7 +998,7 @@ export function prePublishCheck(files) {
     // K4: productos reales con foto ilustrativa (no la suya).
     const productPhotos = productsWithoutPhoto(data);
     // E-A: un sitio que recoge datos de personas NO se publica sin el aviso de privacidad del cliente (la vista previa funciona igual).
-    const privacyMissing = !data.privacyUrl && collectsPersonalData(files);
+    const privacyMissing = !effectivePrivacyUrl(data.privacyUrl, files) && collectsPersonalData(files);
     return fields.length > 0 || noContact || claims.length > 0 || productPhotos > 0 || privacyMissing
       ? { kind: 'pending', fields, noContact, claims, productPhotos, ...(privacyMissing ? { privacyMissing: true } : {}) }
       : null;
