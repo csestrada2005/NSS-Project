@@ -63,6 +63,7 @@ import { readProjectOverview } from './server/dbOverview.js';
 import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
+import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
 import { withCustomFavicon } from './src/utils/deployFavicon.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from './server/projectSecrets.js';
@@ -79,6 +80,17 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// Vistas previas de sitios importados (A2a, 2026-11-10): <token>.<PREVIEW_HOST>. DEBE ser lo PRIMERO que se registra en `app`: una petición
+// con Host de vista previa termina aquí y nunca llega a /vendor, /api ni a la app. Sin PREVIEW_HOST no hace nada. Todo se lee al atender
+// la petición (closures), porque Supabase y sus llaves se definen más abajo.
+const sitePreviewStore = supabasePreviewStore({
+  getDb: () => supabaseAdmin,
+  getSupabaseUrl: () => SUPABASE_URL,
+  getServiceKey: () => SUPABASE_SERVICE_ROLE_KEY,
+});
+const sitePreview = createSitePreview({ resolveTarget: sitePreviewStore.resolveTarget, makeSource: sitePreviewStore.makeSource });
+app.use(sitePreview.middleware);
 
 // ---------------------------------------------------------------------------
 // Environment variables (read once at startup)
@@ -3598,6 +3610,8 @@ registerStaticImport(app, {
   requireOwner: requireProjectOwnership,
   enabled: () => process.env.STATIC_IMPORT_ENABLED === '1',
 });
+// La dirección de vista previa que el estudio pone en su marco (A2a): crea el token la primera vez.
+sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost: sitePreviewStore.ensureHost });
 
 // ---------------------------------------------------------------------------
 // Archivos del proyecto (bloque 1, 2026-10-05): fotos y documentos en el

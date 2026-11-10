@@ -32,6 +32,7 @@ El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`)
 - NO escribir el literal `exec_sql` en ningún `.ts/.tsx` de `src/`, ni en comentarios (`mainProjectExecSql.test.js` rompe `npm test`).
 - No unificar los dos `fetch` a `/api/chat-forge` (PlatformService.ts y Implementer.ts): la bifurcación es intencional.
 - Nunca pegar secretos ni prefijos de tokens en archivos, commits ni chat.
+- **Cookies:** Wyrd nunca pone cookies con `Domain=` (ni de la app ni de `PREVIEW_HOST`). La sesión vive en localStorage y las vistas previas jamás reciben `Set-Cookie`.
 
 ## Fixtures
 - `087ddaf3-6236-47ae-ba72-bc96887a9691` = Vertigo Expedition ↔ Supabase ref `ksjpiuajgjujsijbspig`. ("nebu-087ddaf3" es el display name, NO el ref.)
