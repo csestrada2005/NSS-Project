@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Menu, MessageSquare, RefreshCw } from 'lucide-react';
+import { ExternalLink, Menu, MessageSquare, RefreshCw } from 'lucide-react';
 import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { ViewportToggle } from './ViewportToggle';
@@ -27,9 +27,11 @@ interface Props {
   onViewportChange: (mode: ViewportMode) => void;
   onOpenMenu: () => void;
   onOpenChat: () => void;
+  /** Abre Ajustes en la pestaña Publicar (A3). */
+  onPublish: () => void;
 }
 
-export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat }: Props) {
+export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onPublish }: Props) {
   const { t } = useForgeLang();
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);   // «Reintentar»: vuelve a pedir la dirección
@@ -88,6 +90,11 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         <div className="wf-zone wf-center" />
         <div className="wf-zone wf-right">
           {state.phase === 'ready' && (
+            <a href={state.url} target="_blank" rel="noopener noreferrer" className="wf-btn wf-icon-only" title={t('studio.static.openTab')} aria-label={t('studio.static.openTab')} data-testid="static-open-tab">
+              <ExternalLink size={14} />
+            </a>
+          )}
+          {state.phase === 'ready' && (
             <button type="button" className="wf-btn wf-icon-only" title={t('studio.static.reload')} aria-label={t('studio.static.reload')} onClick={reload}>
               <RefreshCw size={14} />
             </button>
@@ -100,12 +107,11 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
             <MessageSquare size={15} />
             <span>{t('studio.nav.chat')}</span>
           </button>
+          <button type="button" className="wf-publish" onClick={onPublish}>
+            {t('studio.nav.publish')}
+          </button>
         </div>
       </div>
-
-      {state.phase === 'ready' && state.isolated && (
-        <p className="border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground" data-testid="static-storage-note">{t('studio.static.storageNote')}</p>
-      )}
 
       <div className="relative flex min-h-0 flex-1 justify-center overflow-auto bg-muted/20">
         {state.phase === 'loading' && (

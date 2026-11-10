@@ -228,6 +228,13 @@ export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fet
     return { projectId: h.data.project_id, versionId: h.data.version_id ?? null, kind: h.data.kind };
   }
 
+  /** El índice completo del sitio (lo usa Publicar, A3): ruta, tamaño, tipo y dónde vive cada archivo. */
+  async function listSiteFiles(projectId) {
+    const r = await db().from('forge_site_files').select('path, size_bytes, content_type, stored_in').eq('project_id', projectId);
+    must(r);
+    return r.data ?? [];
+  }
+
   // Hoy sólo existe el sitio vivo (versionId vacío). Una versión congelada llegaría como otra fuente aquí.
   function makeSource(t) {
     const pid = t.projectId;
@@ -275,5 +282,5 @@ export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fet
     return { projectKind: 'static', token };
   }
 
-  return { resolveTarget, makeSource, ensureHost };
+  return { resolveTarget, makeSource, ensureHost, listSiteFiles };
 }

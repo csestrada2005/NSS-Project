@@ -2712,6 +2712,7 @@ export function StudioEngine() {
                   onViewportChange={handleViewportChange}
                   onOpenMenu={() => setIsMenuPanelOpen(true)}
                   onOpenChat={handleOpenChat}
+                  onPublish={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('deploy'); setPanelMode('settings'); })}
                 />
               ) : hasPreview ? (
                 <div className="relative w-full h-full flex flex-col">
@@ -3023,7 +3024,12 @@ export function StudioEngine() {
           <CommandModal>
             {isStaticSite ? (
               // Sitio importado: la edición por chat llega después (A4); aquí no se genera nada.
-              <p className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="static-chat-disabled">{t('studio.static.chatDisabled')}</p>
+              // Va en la capa del chat (abajo, con el puntero activo) y como tarjeta: antes iba suelto, transparente sobre el marco, y no se veía.
+              <div className="fc-modal-layer">
+                <div className="w-full max-w-md rounded-xl border border-border bg-card px-5 py-4 text-center text-sm text-foreground shadow-lg" role="status" data-testid="static-chat-disabled">
+                  {t('studio.static.chatDisabled')}
+                </div>
+              </div>
             ) : (
             <ChatInterface
               sitePending={pendingFields(parseSiteData(files.get(SITE_JSON)))}

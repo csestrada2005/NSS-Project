@@ -7,13 +7,13 @@ import { setForgeLang } from '@/i18n/forge/lang';
 
 // Vista previa de un sitio importado (A2b, 2026-11-10): el estudio sólo pone la dirección del servidor en un marco.
 const URL_OK = 'https://abcdefghijklmnopqrstuvwxyz.preview.test/';
-const props = () => ({ projectId: 'p1', viewportMode: 'desktop' as const, onViewportChange: vi.fn(), onOpenMenu: vi.fn(), onOpenChat: vi.fn() });
+const props = () => ({ projectId: 'p1', viewportMode: 'desktop' as const, onViewportChange: vi.fn(), onOpenMenu: vi.fn(), onOpenChat: vi.fn(), onPublish: vi.fn() });
 
 describe('StaticSitePreview', () => {
   beforeEach(() => setForgeLang('es'));
   afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
-  it('pide la dirección y muestra el sitio en un marco SIN allow-same-origin cuando el servidor aísla; avisa del carrito', async () => {
+  it('pide la dirección y muestra el sitio en un marco SIN allow-same-origin cuando el servidor aísla; ya no hay aviso del carrito', async () => {
     const spy = vi.spyOn(platformService, 'staticPreview').mockResolvedValue({ available: true, url: URL_OK, isolated: true });
     render(<StaticSitePreview {...props()} />);
     expect(screen.getByText('Preparando vista previa…')).toBeInTheDocument();
@@ -24,15 +24,14 @@ describe('StaticSitePreview', () => {
     expect(sandbox).toContain('allow-scripts');
     expect(sandbox).not.toContain('allow-same-origin');
     expect(sandbox).not.toContain('allow-top-navigation');
-    expect(screen.getByTestId('static-storage-note')).toHaveTextContent('En la vista previa el carrito y los datos guardados no se conservan al recargar; en el sitio publicado sí.');
+    expect(screen.queryByText(/carrito/i)).toBeNull();                 // el aviso se quitó (pedido de Samuel, 2026-11-10)
   });
 
-  it('con el aislamiento apagado el marco recupera allow-same-origin y NO sale el aviso del carrito', async () => {
+  it('con el aislamiento apagado el marco recupera allow-same-origin', async () => {
     vi.spyOn(platformService, 'staticPreview').mockResolvedValue({ available: true, url: URL_OK, isolated: false });
     render(<StaticSitePreview {...props()} />);
     const frame = await screen.findByTestId('static-frame');
     expect(frame.getAttribute('sandbox')).toContain('allow-same-origin');
-    expect(screen.queryByTestId('static-storage-note')).toBeNull();
   });
 
   it('sin PREVIEW_HOST en el servidor: aviso claro, sin marco y sin romperse', async () => {
@@ -86,7 +85,7 @@ describe('StaticSitePreview', () => {
     expect(info).toHaveBeenCalledTimes(1);                           // sólo la primera carga
   });
 
-  it('los botones de menú y chat llaman a sus manejadores; no hay botón de publicar ni de código (llega en A3)', async () => {
+  it('abrir en pestaña nueva apunta a la misma dirección, sin opener; menú, chat y Publicar llaman a sus manejadores; no hay botón de código', async () => {
     vi.spyOn(platformService, 'staticPreview').mockResolvedValue({ available: true, url: URL_OK, isolated: true });
     const p = props();
     render(<StaticSitePreview {...p} />);
@@ -95,6 +94,12 @@ describe('StaticSitePreview', () => {
     await userEvent.click(screen.getByRole('button', { name: /chat/i }));
     expect(p.onOpenMenu).toHaveBeenCalledTimes(1);
     expect(p.onOpenChat).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: /publicar/i })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /publicar/i }));
+    expect(p.onPublish).toHaveBeenCalledTimes(1);
+    const tab = screen.getByTestId('static-open-tab');
+    expect(tab).toHaveAttribute('href', URL_OK);
+    expect(tab).toHaveAttribute('target', '_blank');
+    expect(tab.getAttribute('rel')).toContain('noopener');
+    expect(screen.queryByRole('button', { name: /código|code/i })).toBeNull();
   });
 });

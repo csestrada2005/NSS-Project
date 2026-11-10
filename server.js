@@ -64,6 +64,7 @@ import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
+import { createStaticDeploy } from './server/staticPublish.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
 import { withCustomFavicon } from './src/utils/deployFavicon.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from './server/projectSecrets.js';
@@ -2217,6 +2218,32 @@ app.post('/api/compile', async (req, res) => {
 // ---------------------------------------------------------------------------
 // Phase 3: Managed deployment via Vercel
 // ---------------------------------------------------------------------------
+
+// A3 (2026-11-10): publicar un sitio importado ('static') SIN compilar. Va ANTES del endpoint de abajo, que no se tocó: para cualquier
+// proyecto que no sea 'static' este middleware llama a next() y todo sigue exactamente igual (server/staticPublish.js).
+app.post('/api/deploy/:projectId', createStaticDeploy({
+  getKind: async (id) => {
+    if (!supabaseAdmin) return null;
+    const r = await supabaseAdmin.from('forge_projects').select('kind').eq('id', id).maybeSingle();
+    return r.error ? null : (r.data?.kind ?? null);   // sin la columna (migración 20240150 sin aplicar): se trata como generado
+  },
+  requireOwner: requireProjectOwnership,
+  vercel: () => (VERCEL_TOKEN ? { token: VERCEL_TOKEN, apiUrl: vercelApiUrl } : null),
+  listSiteFiles: sitePreviewStore.listSiteFiles,
+  readBytes: async (projectId, row) => {
+    const src = sitePreviewStore.makeSource({ projectId, versionId: null });
+    if (row.stored_in === 'files') return src.openText(row.path);
+    const obj = await src.openObject(row.path);
+    if (!obj) return null;
+    const chunks = [];
+    for await (const c of obj.stream) chunks.push(c);   // un archivo a la vez (≤ 10 MB); el sitio completo ≤ 25 MB
+    return Buffer.concat(chunks);
+  },
+  saveDeployment: async (id, url) => {
+    if (supabaseAdmin) await supabaseAdmin.from('forge_projects').update({ deployment_url: url, last_deployed_at: new Date().toISOString() }).eq('id', id);
+  },
+  siteUrlFor: (id, url) => siteUrlFor(id, url),
+}));
 
 app.post('/api/deploy/:projectId', async (req, res) => {
   if (!VERCEL_TOKEN) {
