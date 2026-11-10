@@ -49,6 +49,7 @@ import { TEMPLATES } from '../templates';
 import { ProtectedRoute } from '../components/auth/ProtectedRoute';
 import { SettingsModal, type MainTab } from '../components/settings/SettingsModal';
 import { CommandModal } from '../components/CommandModal';
+import { StaticSitePreview } from '../components/studio/StaticSitePreview';
 import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
 import { ChatPersistenceService } from '../services/ChatPersistenceService';
@@ -2705,9 +2706,13 @@ export function StudioEngine() {
               ) : isStaticSite ? (
                 /* Sitio importado (A1): nunca compila, así que ni hasPreview ni compiledHtml llegan; sin este caso caía en el
                    overlay «compilando» y se quedaba ahí para siempre. */
-                <div className="flex h-full w-full items-center justify-center bg-background px-6 text-center text-sm text-muted-foreground" data-testid="static-site-notice">
-                  {t('studio.staticNotice')}
-                </div>
+                <StaticSitePreview
+                  projectId={projectId!}
+                  viewportMode={viewportMode}
+                  onViewportChange={handleViewportChange}
+                  onOpenMenu={() => setIsMenuPanelOpen(true)}
+                  onOpenChat={handleOpenChat}
+                />
               ) : hasPreview ? (
                 <div className="relative w-full h-full flex flex-col">
                   <PreviewNavbar
@@ -3016,6 +3021,10 @@ export function StudioEngine() {
         <AnimatePresence>
         {isCommandModalOpen && (
           <CommandModal>
+            {isStaticSite ? (
+              // Sitio importado: la edición por chat llega después (A4); aquí no se genera nada.
+              <p className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="static-chat-disabled">{t('studio.static.chatDisabled')}</p>
+            ) : (
             <ChatInterface
               sitePending={pendingFields(parseSiteData(files.get(SITE_JSON)))}
               isLoading={isGenerating}
@@ -3042,6 +3051,7 @@ export function StudioEngine() {
               liveProgress={chatLive}
               onLiveProgressChange={setChatLive}
             />
+            )}
           </CommandModal>
         )}
         </AnimatePresence>

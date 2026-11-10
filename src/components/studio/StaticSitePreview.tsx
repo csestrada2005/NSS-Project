@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import { Menu, MessageSquare, RefreshCw } from 'lucide-react';
+import { platformService } from '@/services/PlatformService';
+import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { ViewportToggle } from './ViewportToggle';
+import { LangToggle } from '../forge/LangToggle';
+import { ThemeToggle } from '../ThemeToggle';
+import LoadingSquares from '../brand/LoadingSquares';
+import type { ViewportMode } from './types';
+import './previewNavbar.css';
+
+// Vista previa de un sitio importado (kind 'static', A2b). El sitio vive en su propia dirección (<token>.<PREVIEW_HOST>, la sirve el
+// servidor de Wyrd con sandbox) y aquí sólo se muestra en un marco. Nada se compila.
+// Con el aislamiento encendido el marco NO lleva allow-same-origin (como la cabecera del servidor); si el servidor lo apaga, sí.
+const FRAME_SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
+const WIDTH: Record<ViewportMode, string> = { desktop: '100%', tablet: '768px', mobile: '390px' };
+
+type State =
+  | { phase: 'loading' }
+  | { phase: 'ready'; url: string; isolated: boolean }
+  | { phase: 'unavailable' }
+  | { phase: 'error'; message: string };
+
+interface Props {
+  projectId: string;
+  viewportMode: ViewportMode;
+  onViewportChange: (mode: ViewportMode) => void;
+  onOpenMenu: () => void;
+  onOpenChat: () => void;
+}
+
+export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat }: Props) {
+  const { t } = useForgeLang();
+  const [state, setState] = useState<State>({ phase: 'loading' });
+  const [attempt, setAttempt] = useState(0);   // «Reintentar»: vuelve a pedir la dirección
+  const [nonce, setNonce] = useState(0);       // «Recargar»: vuelve a montar el marco
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const opened = useRef(0);                    // instante en que se abrió el proyecto (mundo 10: segundos de «abrí» a «lo veo»)
+  const addressAt = useRef(0);
+
+  useEffect(() => {
+    let alive = true;
+    opened.current = performance.now();
+    setState({ phase: 'loading' });
+    setFrameLoaded(false);
+    platformService.staticPreview(projectId)
+      .then((r) => {
+        if (!alive) return;
+        addressAt.current = performance.now();
+        if (r.available && r.url) setState({ phase: 'ready', url: r.url, isolated: r.isolated !== false });
+        else setState({ phase: 'unavailable' });
+      })
+      .catch((e) => { if (alive) setState({ phase: 'error', message: e?.message ?? '' }); });
+    return () => { alive = false; };
+  }, [projectId, attempt]);
+
+  // Cuando un archivo del proyecto se guarda, el marco se recarga (con un respiro por si llegan varios seguidos).
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onSaved = (e: Event) => {
+      if ((e as CustomEvent).detail?.projectId !== projectId) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { setFrameLoaded(false); setNonce((n) => n + 1); }, 600);
+    };
+    window.addEventListener('forge:file-saved', onSaved);
+    return () => { window.removeEventListener('forge:file-saved', onSaved); clearTimeout(timer); };
+  }, [projectId]);
+
+  const onFrameLoad = () => {
+    if (!frameLoaded) {
+      const now = performance.now();
+      // Evidencia cruda para el check: total y la parte que tardó el servidor en dar la dirección.
+      console.info(`[static-preview] abrir→cargado ${Math.round(now - opened.current)} ms (dirección lista a los ${Math.round(addressAt.current - opened.current)} ms)`);
+    }
+    setFrameLoaded(true);
+  };
+
+  const reload = () => { setFrameLoaded(false); setNonce((n) => n + 1); };
+
+  return (
+    <div className="relative flex h-full w-full flex-col" data-testid="static-site-preview">
+      <div className="wf-navbar">
+        <div className="wf-zone wf-left">
+          <button type="button" className="wf-btn wf-icon-only" aria-label={t('studio.nav.menu')} onClick={onOpenMenu}>
+            <Menu size={16} />
+          </button>
+        </div>
+        <div className="wf-zone wf-center" />
+        <div className="wf-zone wf-right">
+          {state.phase === 'ready' && (
+            <button type="button" className="wf-btn wf-icon-only" title={t('studio.static.reload')} aria-label={t('studio.static.reload')} onClick={reload}>
+              <RefreshCw size={14} />
+            </button>
+          )}
+          <ViewportToggle mode={viewportMode} onChange={onViewportChange} />
+          <div className="wf-divider" />
+          <ThemeToggle iconOnly className="wf-btn" />
+          <LangToggle className="wf-btn" />
+          <button type="button" className="wf-btn" onClick={onOpenChat}>
+            <MessageSquare size={15} />
+            <span>{t('studio.nav.chat')}</span>
+          </button>
+        </div>
+      </div>
+
+      {state.phase === 'ready' && state.isolated && (
+        <p className="border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground" data-testid="static-storage-note">{t('studio.static.storageNote')}</p>
+      )}
+
+      <div className="relative flex min-h-0 flex-1 justify-center overflow-auto bg-muted/20">
+        {state.phase === 'loading' && (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground" role="status">
+            <LoadingSquares size={16} />
+            {t('studio.static.preparing')}
+          </div>
+        )}
+        {state.phase === 'unavailable' && (
+          <p className="m-auto max-w-md px-6 text-center text-sm text-muted-foreground" role="status" data-testid="static-unavailable">{t('studio.static.noHost')}</p>
+        )}
+        {state.phase === 'error' && (
+          <div className="m-auto flex max-w-md flex-col items-center gap-3 px-6 text-center text-sm" role="alert" data-testid="static-error">
+            <p className="text-destructive">{t('studio.static.failed')}</p>
+            <button type="button" className="wf-btn" onClick={() => setAttempt((n) => n + 1)}>{t('studio.static.retry')}</button>
+          </div>
+        )}
+        {state.phase === 'ready' && (
+          <div className="relative h-full" style={{ width: WIDTH[viewportMode], maxWidth: '100%' }}>
+            {!frameLoaded && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/70" role="status">
+                <LoadingSquares size={16} />
+              </div>
+            )}
+            <iframe
+              key={`${state.url}#${nonce}`}
+              src={state.url}
+              title={t('studio.static.frameTitle')}
+              sandbox={state.isolated ? FRAME_SANDBOX : `${FRAME_SANDBOX} allow-same-origin`}
+              className="h-full w-full border-none bg-white"
+              onLoad={onFrameLoad}
+              data-testid="static-frame"
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

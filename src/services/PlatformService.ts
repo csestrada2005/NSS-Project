@@ -538,6 +538,15 @@ class PlatformService {
     return body as ProjectAsset;
   }
 
+  /** Dirección de la vista previa de un sitio importado (A2b). `available:false` = el servidor aún no tiene PREVIEW_HOST; lanza si la consulta falla. */
+  async staticPreview(projectId: string): Promise<{ available: boolean; url?: string; isolated?: boolean; reason?: string }> {
+    const response = await fetch(`/api/projects/${projectId}/static-preview`, { headers: await this.getHeaders() });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
+    return body;
+  }
+
   /** Importar un sitio estático (zip). Si la función está apagada o la consulta falla, es «no» (el modal se ve como siempre). */
   async staticImportEnabled(): Promise<boolean> {
     try {
