@@ -2702,6 +2702,12 @@ export function StudioEngine() {
                 <div className="relative h-full w-full">
                   <StudioLoadOverlay stage="download" progressRef={loadProgressRef} />
                 </div>
+              ) : isStaticSite ? (
+                /* Sitio importado (A1): nunca compila, así que ni hasPreview ni compiledHtml llegan; sin este caso caía en el
+                   overlay «compilando» y se quedaba ahí para siempre. */
+                <div className="flex h-full w-full items-center justify-center bg-background px-6 text-center text-sm text-muted-foreground" data-testid="static-site-notice">
+                  {t('studio.staticNotice')}
+                </div>
               ) : hasPreview ? (
                 <div className="relative w-full h-full flex flex-col">
                   <PreviewNavbar
@@ -2760,11 +2766,6 @@ export function StudioEngine() {
                     />
                   ) : (
                   <>
-                  {isStaticSite && (
-                    <div className="absolute inset-0 z-40 flex items-center justify-center bg-background px-6 text-center text-sm text-muted-foreground" data-testid="static-site-notice">
-                      {t('studio.staticNotice')}
-                    </div>
-                  )}
                   {/* Compiling indicator — antes un pill chico abajo a la derecha;
                       desde 2026-09-27 (pedido de Samuel) tarjeta grande con el búho.
                       Sólo aparece si la compilación pasa de 300 ms, para que las
