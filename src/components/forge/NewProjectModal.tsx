@@ -7,6 +7,7 @@ import { platformService, type ProjectAsset } from '@/services/PlatformService';
 import { readAsBase64, formatBytes } from '@/components/studio/AssetsPanel';
 import { MATERIAL_ACCEPT, MAX_MATERIAL_FILES, addMaterial, type MaterialRejection } from '@/utils/materialFiles.js';
 import { createForgeProjectFromGroup } from '@/services/data/supabaseData';
+import { readStaticZip, uploadStaticSite, abortStaticImport, type StaticZipPlan } from '@/services/StaticImportService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WyrdSelect } from '@/components/ui/WyrdSelect';
@@ -28,6 +29,8 @@ interface NewProjectModalProps {
   onCreated: (projectId: string, projectName: string, initialPrompt: string, designHints?: DesignHints, material?: ProjectAsset[]) => void;
   /** Viene de la tarjeta de un cliente del CRM: nombre y archivos prellenados, y el proyecto nace ligado a ese grupo. */
   crm?: { groupId: string; name: string; files: File[] };
+  /** Un sitio importado desde un zip quedó listo (A1: sólo guardado; sin generación). Sin esto, la opción «Subir zip» no aparece. */
+  onImported?: (projectId: string) => void;
 }
 
 /**
@@ -69,8 +72,14 @@ function FileThumb({ file }: { file: File }) {
   );
 }
 
-export default function NewProjectModal({ onClose, onCreated, crm }: NewProjectModalProps) {
+export default function NewProjectModal({ onClose, onCreated, onImported, crm }: NewProjectModalProps) {
   const [projectName, setProjectName] = useState(crm?.name ?? '');
+  // Carril estático (A1): «Subir zip» sólo aparece si el servidor tiene el interruptor encendido. Apagado = el modal de siempre.
+  const [zipEnabled, setZipEnabled] = useState(false);
+  const [mode, setMode] = useState<'ai' | 'zip'>('ai');
+  const [zip, setZip] = useState<{ name: string; plan: StaticZipPlan } | null>(null);
+  const [zipError, setZipError] = useState<string | null>(null);
+  const [zipProgress, setZipProgress] = useState<{ done: number; total: number } | null>(null);
   const [initialPrompt, setInitialPrompt] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +124,71 @@ export default function NewProjectModal({ onClose, onCreated, crm }: NewProjectM
   useEffect(() => {
     nameInputRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (!onImported) return;
+    let alive = true;
+    void platformService.staticImportEnabled().then((on) => { if (alive) setZipEnabled(on); });
+    return () => { alive = false; };
+  }, [onImported]);
+
+  const pickZip = async (file: File | undefined) => {
+    setZip(null);
+    setZipError(null);
+    if (!file) return;
+    const r = await readStaticZip(file);
+    if (r.ok) setZip({ name: file.name, plan: r.plan });
+    else setZipError(r.error === 'readFailed' ? t('newProject.zip.readFailed') : r.error);
+  };
+
+  // Importar: el zip ya se validó al elegirlo. Orden: crear la fila (con la sesión del usuario) → subir → terminar.
+  // Si algo falla después de crear la fila: se limpia lo subido y se borra el proyecto.
+  const handleImport = async () => {
+    if (!zip) return;
+    setIsCreating(true);
+    setError(null);
+    let created: string | null = null;
+    const supabase = SupabaseService.getInstance().client;
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error(t('dashboard.notAuthenticated'));
+      if (crm) {
+        const made = await createForgeProjectFromGroup(crm.groupId, projectName.trim(), '');
+        if ('error' in made) throw new Error(made.error.includes('ALREADY_LINKED') ? t('newProject.alreadyLinked') : t('newProject.createFailed'));
+        created = made.id;
+      } else {
+        const { data: row, error: insertError } = await supabase
+          .from('forge_projects')
+          .insert({ user_id: user.id, name: projectName.trim(), initial_prompt: '' })
+          .select('id')
+          .single();
+        if (insertError || !row) throw insertError ?? new Error(t('newProject.createFailed'));
+        created = row.id;
+      }
+    } catch (e: any) {
+      setError(e?.message ?? t('newProject.createFailed'));
+      setIsCreating(false);
+      return;
+    }
+    if (!created) return;
+    const projectId = created;
+    try {
+      await uploadStaticSite(projectId, zip.plan, (done, total) => setZipProgress({ done, total }));
+      onImported?.(projectId);
+    } catch (e: any) {
+      await abortStaticImport(projectId);
+      // El vínculo con el cliente (CRM) no cae solo al borrar el proyecto: se quita primero; si no se pudo, el proyecto vacío se queda.
+      let gone = true;
+      if (crm) {
+        const { data: link } = await supabase.from('crm_project_links').delete().eq('forge_project_id', projectId).select('forge_project_id');
+        gone = (link ?? []).length > 0;
+      }
+      if (gone) await supabase.from('forge_projects').delete().eq('id', projectId);
+      setError(t('newProject.zip.failed', { reason: e?.message ?? '' }));
+      setZipProgress(null);
+      setIsCreating(false);
+    }
+  };
 
   const handleSubmit = async () => {
     setIsCreating(true);
@@ -223,6 +297,52 @@ export default function NewProjectModal({ onClose, onCreated, crm }: NewProjectM
             />
           </div>
 
+          {zipEnabled && (
+            <div className="flex gap-2" role="tablist" data-testid="new-project-mode">
+              {(['ai', 'zip'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === m}
+                  disabled={isCreating}
+                  onClick={() => { setMode(m); setError(null); }}
+                  className={`rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${mode === m ? 'border-foreground bg-accent text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                >
+                  {t(m === 'ai' ? 'newProject.mode.ai' : 'newProject.mode.zip')}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {mode === 'zip' && zipEnabled && (
+            <div className="flex flex-col gap-2" data-testid="zip-section">
+              <p className="text-sm text-muted-foreground">{t('newProject.zip.hint')}</p>
+              <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent">
+                <Paperclip size={14} aria-hidden="true" />
+                {t('newProject.zip.pick')}
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  className="sr-only"
+                  data-testid="zip-input"
+                  disabled={isCreating}
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pickZip(f); }}
+                />
+              </label>
+              {zip && (
+                <div className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid="zip-summary">
+                  <span className="font-medium text-foreground">{t('newProject.zip.summary', { name: zip.name, count: zip.plan.files.length, size: formatBytes(zip.plan.totalBytes) })}</span>
+                  {zip.plan.discarded.length > 0 && (
+                    <span>{t('newProject.zip.skipped', { names: zip.plan.discarded.slice(0, 5).map((d) => d.path).join(', ') + (zip.plan.discarded.length > 5 ? ` +${zip.plan.discarded.length - 5}` : '') })}</span>
+                  )}
+                </div>
+              )}
+              {zipError && <p className="text-xs text-destructive" role="alert" data-testid="zip-error">{zipError}</p>}
+            </div>
+          )}
+
+          {mode === 'ai' && (<>
           <div className="flex flex-col gap-2">
             <p className="text-sm text-muted-foreground">{t('newProject.promptHint')}</p>
             <div className="rounded-xl border border-border bg-background focus-within:ring-2 focus-within:ring-ring">
@@ -299,6 +419,7 @@ export default function NewProjectModal({ onClose, onCreated, crm }: NewProjectM
               </ul>
             )}
           </div>
+          </>)}
           {error && <p className="text-destructive text-sm">{error}</p>}
         </div>
 
@@ -306,10 +427,17 @@ export default function NewProjectModal({ onClose, onCreated, crm }: NewProjectM
           <Button variant="ghost" onClick={onClose} disabled={isCreating}>
             {t('common.cancel')}
           </Button>
-          <Button onClick={handleSubmit} disabled={!projectName.trim() || !initialPrompt.trim() || isCreating} className="nebu-cta">
-            {isCreating && <LoadingSquares size={14} className="mr-1" />}
-            {uploading ? t('newProject.files.uploading') : <>{t('newProject.start')} →</>}
-          </Button>
+          {mode === 'zip' && zipEnabled ? (
+            <Button onClick={handleImport} disabled={!projectName.trim() || !zip || isCreating} className="nebu-cta" data-testid="zip-import">
+              {isCreating && <LoadingSquares size={14} className="mr-1" />}
+              {zipProgress ? t('newProject.zip.uploading', { done: zipProgress.done, total: zipProgress.total }) : <>{t('newProject.zip.start')} →</>}
+            </Button>
+          ) : (
+            <Button onClick={handleSubmit} disabled={!projectName.trim() || !initialPrompt.trim() || isCreating} className="nebu-cta">
+              {isCreating && <LoadingSquares size={14} className="mr-1" />}
+              {uploading ? t('newProject.files.uploading') : <>{t('newProject.start')} →</>}
+            </Button>
+          )}
         </div>
       </motion.div>
     </motion.div>

@@ -538,6 +538,30 @@ class PlatformService {
     return body as ProjectAsset;
   }
 
+  /** Importar un sitio estático (zip). Si la función está apagada o la consulta falla, es «no» (el modal se ve como siempre). */
+  async staticImportEnabled(): Promise<boolean> {
+    try {
+      const response = await fetch('/api/static-import/config', { headers: await this.getHeaders() });
+      if (!response.ok) return false;
+      return (await response.json())?.enabled === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** `step`: 'files' (un archivo: `path` + base64), 'finish' (marca el proyecto como sitio importado) o 'abort' (limpia lo subido). */
+  async staticImportStep(projectId: string, step: 'files' | 'finish' | 'abort', payload?: { path: string; data: string }): Promise<void> {
+    const response = await fetch(`/api/projects/${projectId}/static-import/${step}`, {
+      method: 'POST',
+      headers: await this.getHeaders(),
+      body: payload ? JSON.stringify(payload) : undefined,
+    });
+    this.handleAuthError(response);
+    if (response.ok) return;
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body?.error || `HTTP ${response.status}`);
+  }
+
   /** Dirección para abrir un archivo; la de un documento privado caduca en minutos. */
   async getAssetUrl(projectId: string, assetId: string): Promise<string> {
     const headers = await this.getHeaders();

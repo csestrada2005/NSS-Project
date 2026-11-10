@@ -116,6 +116,8 @@ Checados por Samuel el 2026-10-25: base de datos, Publicar = vista previa, galer
 
 ## 1. AHORA
 
+- **Carril estático, A1 (2026-11-10, HECHO EN CÓDIGO, falta CHECK; A2 vista previa, A3 publicar, A4 apagar generación van aparte):** «Subir zip» en Nuevo proyecto (también con `crmGroup`) guarda un sitio de Claude (HTML/CSS/JS) tal cual, sin compilar ni IA; proyecto `kind='static'`. Para probar: aplicar `supabase/migrations/20240150000000_forge_static_sites.sql` (DB principal) y poner `STATIC_IMPORT_ENABLED=1` en Render (apagado = modal idéntico a hoy). Mundos: `tienda-juul.zip` → 11 archivos a `forge_files` + 9 al almacén `site-files` (privado), `.command`/`.bat` descartados con aviso; `velvet…zip` rechazado («código por compilar»), sin fila; sin index.html/ruta con `..`/tipo raro rechazados; falla a media subida borra el proyecto; import 11 del día = 429; abrir un `static` no compila ni genera, sólo avisa. Límites conocidos: borrar un proyecto `static` deja sus archivos en el almacén (limpiar en A3/A4); el chat de un `static` aún puede generar (A4); si falla una importación CRM y no se puede quitar el vínculo, el proyecto vacío se queda.
+
 - **Check C ✓ (2026-10-23, `index-BQf3I3vc.js`):** Galería en `admin` → «que cada cliente pueda tener su cuenta» → manifiesto `"mode": "clientes"`, `sql: applied`,
   ruta `/cliente`, Render `registro público permitido (confirmado)`, sin pregunta. Samuel vio que en el publicado ya se navega escribiendo rutas en la barra (posible
   confirmación del plan B del 404; falta probar `/login` directo).

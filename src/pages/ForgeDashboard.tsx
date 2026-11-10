@@ -261,6 +261,7 @@ const ForgeDashboard = () => {
           <NewProjectModal
             crm={crm ?? undefined}
             onClose={closeNewProject}
+            onImported={(projectId) => { setShowNewProjectModal(false); navigate(`/studio/${projectId}`); }}
             onCreated={(projectId, _, initialPrompt, designHints, material) => {
               setShowNewProjectModal(false);
               navigate(`/studio/${projectId}`, { state: { initialPrompt, designHints, ...(material && material.length > 0 ? { material } : {}) } });

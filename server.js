@@ -62,6 +62,7 @@ import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccou
 import { readProjectOverview } from './server/dbOverview.js';
 import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
+import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
 import { withCustomFavicon } from './src/utils/deployFavicon.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from './server/projectSecrets.js';
@@ -3588,6 +3589,14 @@ app.get('/api/projects/:projectId/own-row-tables', async (req, res) => {
     console.warn(`[security] ${projectId} · own-row-tables: no se pudo leer la base:`, err?.message ?? err);
     res.json({ tables: null });
   }
+});
+
+// Importar un sitio estático (zip de Claude) como proyecto 'static' — A1, 2026-11-10: sólo guarda. APAGADO por defecto:
+// se enciende con STATIC_IMPORT_ENABLED=1 en Render (requiere aplicar la migración 20240150).
+registerStaticImport(app, {
+  repo: () => supabaseSiteRepo(supabaseAdmin),
+  requireOwner: requireProjectOwnership,
+  enabled: () => process.env.STATIC_IMPORT_ENABLED === '1',
 });
 
 // ---------------------------------------------------------------------------

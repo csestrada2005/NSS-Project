@@ -399,6 +399,8 @@ export function StudioEngine() {
   const [chatPeeking, setChatPeeking] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isReadOnly, setIsReadOnly] = useState(false);
+  // Sitio importado desde un zip (kind 'static', A1): se guarda tal cual; no se compila, no se indexa y no se genera. Vista previa: bloque A2.
+  const [isStaticSite, setIsStaticSite] = useState(false);
   const [viewportMode, setViewportMode] = useState<ViewportMode>(() => {
     return (localStorage.getItem('forge_viewport_mode') as ViewportMode) || 'desktop';
   });
@@ -503,6 +505,11 @@ export function StudioEngine() {
           setIsReadOnly(true);
         }
       }
+
+      // Se lee ANTES de cargar los archivos para que ni el primer compile los toque. Aparte del query de arriba a propósito: sin la
+      // migración de `kind` este query falla y el proyecto se abre como siempre (generated) en vez de sacar al usuario del estudio.
+      const { data: kindRow } = await supabase.from('forge_projects').select('kind').eq('id', projectId).maybeSingle();
+      setIsStaticSite(kindRow?.kind === 'static');
 
       await loadFromSupabase(projectId);
       setIsProjectReady(true);
@@ -709,6 +716,7 @@ export function StudioEngine() {
   // -------------------------------------------------------------------------
   useEffect(() => {
     if (files.size === 0) return;
+    if (isStaticSite) return; // nada que compilar: el sitio se sirve tal cual (A2)
 
     // Los edits visuales gobiernan su propio compile (debounce + verify con
     // veredicto en applyVisualEdit); aquí no recompilamos por ellos.
@@ -754,13 +762,13 @@ export function StudioEngine() {
     }, COMPILE_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [files, isGenerating, runExclusive, projectId]);
+  }, [files, isGenerating, runExclusive, projectId, isStaticSite]);
 
   // -------------------------------------------------------------------------
   // Memory initialization overlay
   // -------------------------------------------------------------------------
   useEffect(() => {
-    if (!isLoading && files.size > 0 && projectId && !memoryInitialized.current) {
+    if (!isLoading && files.size > 0 && projectId && !memoryInitialized.current && !isStaticSite) {
       memoryInitialized.current = true;
       ProjectMemoryService.get(projectId).then(memory => {
         if (!memory) {
@@ -771,7 +779,7 @@ export function StudioEngine() {
         }
       });
     }
-  }, [isLoading, files.size, projectId]);
+  }, [isLoading, files.size, projectId, isStaticSite]);
 
   // -------------------------------------------------------------------------
   // Memory refresh listener
@@ -2752,6 +2760,11 @@ export function StudioEngine() {
                     />
                   ) : (
                   <>
+                  {isStaticSite && (
+                    <div className="absolute inset-0 z-40 flex items-center justify-center bg-background px-6 text-center text-sm text-muted-foreground" data-testid="static-site-notice">
+                      {t('studio.staticNotice')}
+                    </div>
+                  )}
                   {/* Compiling indicator — antes un pill chico abajo a la derecha;
                       desde 2026-09-27 (pedido de Samuel) tarjeta grande con el búho.
                       Sólo aparece si la compilación pasa de 300 ms, para que las
