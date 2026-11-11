@@ -1,6 +1,7 @@
 // Editar por chat un sitio importado (kind 'static') — B1 (2026-11-12). Carril corto PROPIO: no usa el pipeline de generación
 // ni /api/chat-forge. El navegador sólo manda el pedido; aquí se leen los archivos de la base, se llama al modelo, se aplican los
 // bloques SEARCH/REPLACE, se revisa que el sitio no quede roto y recién entonces se guarda. Nada del sitio se ejecuta (sólo se analiza).
+import { randomUUID } from 'node:crypto';
 import { parseSearchReplaceBlocks, applySearchReplace } from '../src/utils/applyEdits.js';
 
 export const EDIT_LIMITS = { editableBytes: 300 * 1024, messageChars: 2000, history: 6, maxShrink: 0.4 };
@@ -119,7 +120,7 @@ const fail = (res, status, code, error) => res.status(status).json({ error, code
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now, log = console.log }) {
   const busy = new Set();   // un solo retoque a la vez por proyecto (en memoria: un solo servidor)
 
   app.get('/api/static-edit/config', (_req, res) => res.json({ enabled: Boolean(enabled()) }));
@@ -135,6 +136,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
     if (busy.has(projectId)) return fail(res, 409, 'BUSY', MSG.busy);
     busy.add(projectId);
     let originals = null;
+    const t0 = now();
+    const st = { started: false, calls: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
     try {
       const project = await r.getProject(projectId);
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
@@ -162,22 +165,29 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         { type: 'text', text: SYSTEM_PROMPT },
         { type: 'text', text: `SITE FILES:\n\n${fileBlock}`, cache_control: { type: 'ephemeral' } },
       ];
-      const intentId = req.headers['x-forge-intent-id'];
+      // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
+      const intentId = req.headers['x-forge-intent-id'] || randomUUID();
       const ask = async (messages) => {
         const out = await callModel({ system, messages });
-        if (intentId) {
-          accumulate(intentId, { userId: req.userId, projectId, intentType: 'static_edit',
-            tokensInput: out.usage?.input_tokens ?? 0, tokensOutput: out.usage?.output_tokens ?? 0 }, now());
-        }
+        const u = out.usage ?? {};
+        // Aquí SÍ se cuenta la caché (escritura y lectura); /api/chat-forge queda como está.
+        const tokensInput = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+        accumulate(intentId, { userId: req.userId, projectId, intentType: 'static_edit', tokensInput, tokensOutput: u.output_tokens ?? 0 }, now());
+        st.calls++; st.input += u.input_tokens ?? 0; st.output += u.output_tokens ?? 0;
+        st.cacheWrite += u.cache_creation_input_tokens ?? 0; st.cacheRead += u.cache_read_input_tokens ?? 0;
         return out;
       };
 
       let messages = [...turns, { role: 'user', content: message }];
       let result = null;
+      st.started = true;
       for (let attempt = 0; attempt < 2; attempt++) {
         const out = await ask(messages);
         const text = (out.text ?? '').trim();
-        if (text.startsWith('NO_PUEDO:')) return res.json({ summary: text.replace(/^NO_PUEDO:\s*/, ''), changed: [] });
+        if (text.startsWith('NO_PUEDO:')) {
+          st.outcome = 'no_puedo';
+          return res.json({ summary: text.replace(/^NO_PUEDO:\s*/, ''), changed: [] });
+        }
         const applied = out.stopReason === 'max_tokens'
           ? { ok: false, errors: ['The answer was cut off (too long). Make fewer or smaller edits.'] }
           : await applyEditResponse(originals, text, transform);
@@ -196,14 +206,19 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         const back = new Map([...changed.keys()].map((p) => [p, originals.get(p)]));
         await r.writeTexts(projectId, back).catch((e) => console.error('[staticEdit] RESTORE FAILED:', e?.message ?? e));
         await r.setSizes(projectId, [...back].map(([path, c]) => ({ path, size: bytes(c) }))).catch(() => {});
+        st.outcome = 'save_failed';
         return fail(res, 500, 'SAVE_FAILED', 'No se pudo guardar el cambio. El sitio quedó como estaba.');
       }
+      st.outcome = 'ok';
       res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()] });
     } catch (err) {
       console.error('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
     } finally {
       busy.delete(projectId);
+      if (st.started) {
+        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome}`);
+      }
     }
   });
 

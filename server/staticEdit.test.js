@@ -68,15 +68,15 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = 'u1'; next(); });
-  let release;
+  s.logs = [];
   registerStaticEdit(app, {
-    repo: () => repo, enabled: () => enabled, transform,
+    repo: () => repo, enabled: () => enabled, transform, log: (l) => s.logs.push(l),
     requireOwner: async (req, res, id) => { if (id !== 'p1') { res.status(404).json({}); return false; } return true; },
     callModel: async (req) => {
       s.calls.push(req);
       if (s.hold) await s.hold;
       const text = s.replies.shift() ?? '';
-      return { text, usage: { input_tokens: 100, output_tokens: 10 } };
+      return { text, usage: s.usage ?? { input_tokens: 100, output_tokens: 10 } };
     },
     accumulate: (id, rec) => s.acc.push({ id, ...rec }),
   });
@@ -188,6 +188,39 @@ test('candado: el segundo retoque simultáneo recibe 409 y el primero termina bi
     assert.equal((await first).status, 200);
     w.setHold(null);
   } finally { w.close(); }
+});
+
+test('sin cabecera de intent el servidor pone su id y acumula igual', async () => {
+  const w = await start({ replies: [good] });
+  try {
+    assert.equal((await w.send('el juul cuesta 700', {})).status, 200);
+    assert.equal(w.s.acc.length, 1);
+    assert.match(w.s.acc[0].id, /^[0-9a-f-]{36}$/);
+  } finally { w.close(); }
+});
+
+test('los tokens de caché se suman a la entrada que se cobra', async () => {
+  const w = await start({ replies: [good] });
+  w.s.usage = { input_tokens: 100, output_tokens: 10, cache_creation_input_tokens: 5000, cache_read_input_tokens: 300 };
+  try {
+    await w.send();
+    assert.deepEqual([w.s.acc[0].tokensInput, w.s.acc[0].tokensOutput], [5400, 10]);
+  } finally { w.close(); }
+});
+
+test('una línea de registro por retoque: éxito y fallo', async () => {
+  const w = await start({ replies: [good] });
+  const bad = edit('index.html', 'no existe', 'x');
+  const f = await start({ replies: [bad, bad] });
+  w.s.usage = { input_tokens: 100, output_tokens: 10, cache_creation_input_tokens: 7, cache_read_input_tokens: 3 };
+  try {
+    await w.send(); await f.send();
+    assert.equal(w.s.logs.length, 1);
+    assert.match(w.s.logs[0], /^\[static-edit\] project=p1 ms=\d+ calls=1 input=100 output=10 cache_write=7 cache_read=3 result=ok$/);
+    assert.equal(f.s.logs.length, 1);
+    assert.match(f.s.logs[0], /calls=2 input=200 output=20 cache_write=0 cache_read=0 result=rejected$/);
+    assert.doesNotMatch(w.s.logs[0], /juul/);
+  } finally { w.close(); f.close(); }
 });
 
 test('resync recalcula size_bytes desde forge_files', async () => {
