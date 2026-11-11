@@ -65,6 +65,7 @@ import { syncPatternsOnBoot } from './server/patternSync.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { createStaticDeploy } from './server/staticPublish.js';
+import { retireVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
 import { withCustomFavicon } from './src/utils/deployFavicon.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from './server/projectSecrets.js';
@@ -2544,6 +2545,7 @@ app.post('/api/domains/:projectId', async (req, res) => {
       if (status === 'active') {
         await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', row.id);
         void syncAuthSiteUrl(projectId, `https://${siteTargets(r.domain, r.zone.name).primary}`);
+        retireVercelAddressSoon(projectId);
       }
     }
     console.log(`[Domains] ${projectId} · ${r.domain} conectado (${r.external ? 'de afuera, zona nueva' : 'asignado'}, ${status}${v ? '' : ', sin Vercel configurado'})`);
@@ -2568,6 +2570,15 @@ app.post('/api/domains/:projectId', async (req, res) => {
 /** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */
 function vercelFor(projectId) {
   return VERCEL_TOKEN ? { token: VERCEL_TOKEN, teamId: VERCEL_TEAM_ID, projectName: `nebu-${projectId}` } : null;
+}
+
+/** V2 (2026-11-11): un dominio quedó ACTIVO (Vercel lo verificó) → se quita la dirección *.vercel.app y el dominio pasa a ser deployment_url. Mejor esfuerzo, no lanza (server/vercelAddress.js). */
+function retireVercelAddressSoon(projectId) {
+  void retireVercelAddressFor({
+    vercel: vercelFor(projectId),
+    siteUrlFor: () => siteUrlFor(projectId, null),
+    saveUrl: async (url) => { await supabaseAdmin.from('forge_projects').update({ deployment_url: url }).eq('id', projectId); },
+  });
 }
 
 /** Supabase Auth del proyecto conoce el dominio propio (los enlaces de los correos de cuenta llevan al dominio). No lanza. */
@@ -2662,6 +2673,7 @@ async function refreshPendingDomains(projectId, domains) {
           if (st?.verified) {
             await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', d.id);
             void syncAuthSiteUrl(projectId, `https://${siteTargets(d.domain, g.domain).primary}`);
+            retireVercelAddressSoon(projectId);
             return { ...d, status: 'active' };
           }
         }

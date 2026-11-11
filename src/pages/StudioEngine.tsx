@@ -2605,6 +2605,8 @@ export function StudioEngine() {
                 />
               )}
               <div
+                // Cerrado: sin sombra. El estilo «papel y tinta» (neoPaper.css) da sombra dura de 4 px a todo .bg-card y, aun fuera de pantalla, asomaba por el borde izquierdo como una línea negra.
+                style={isMenuPanelOpen ? undefined : { boxShadow: 'none' }}
                 className={`fixed left-0 top-0 h-full w-72 z-[60] bg-card border-r border-border flex flex-col transition-transform duration-300 ${isMenuPanelOpen ? 'translate-x-0' : '-translate-x-full'}`}
               >
                 {/* Panel header */}
