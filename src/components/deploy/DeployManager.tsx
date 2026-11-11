@@ -36,6 +36,8 @@ interface DeployManagerProps {
   onOpenSecurity?: () => void;
   /** K3: "Llenarlos" del aviso de datos pendientes. */
   onOpenBusinessData?: () => void;
+  /** B1: sitio importado. Su aviso de seguridad no manda a «Seguridad» (allí no hay arreglo automático). */
+  isStatic?: boolean;
 }
 
 // Lo último que se supo de la publicación de cada proyecto, por sesión del
@@ -69,7 +71,7 @@ const STAGE_MESSAGES: Partial<Record<DeployStage, ForgeKey>> = {
   live: 'deploy.stage.live',
 };
 
-export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors, onOpenSecurity, onOpenBusinessData }: DeployManagerProps) {
+export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors, onOpenSecurity, onOpenBusinessData, isStatic }: DeployManagerProps) {
   const [stage, setStage] = useState<DeployStage>('idle');
   useBusy('publish', ['fixing', 'packaging', 'uploading', 'building'].includes(stage));
   const { t, tn, lang } = useForgeLang();
@@ -169,7 +171,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
           // para que la pestaña Seguridad lo muestre al abrirla.
           const graves = result.findings.filter((f) => f.severity === 'grave');
           setSecurityBlock(graves);
-          setErrorMessage(t('deploy.securityBlocked', { count: graves.length }));
+          setErrorMessage(t(isStatic ? 'deploy.securityBlockedStatic' : 'deploy.securityBlocked', { count: graves.length }));
           saveSecurityResult(projectId, {
             database: result.database ?? 'checked',
             findings: result.findings,

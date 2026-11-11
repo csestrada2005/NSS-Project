@@ -28,6 +28,8 @@ import { wyrdToast } from '@/utils/wyrdToast';
 
 interface SettingsModalProps {
   onClose: () => void;
+  /** B1: sitio importado (cambia el texto del aviso de seguridad al publicar). */
+  isStatic?: boolean;
   fileTree: FileSystemTree;
   files?: Map<string, string>;
   projectId?: string | null;
@@ -62,7 +64,7 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'usage', label: 'settings.db.usage' },
 ];
 
-export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', onFixTypeErrors, onFixSecurity, securityDdl, onSaveSiteData }: SettingsModalProps) {
+export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', onFixTypeErrors, onFixSecurity, securityDdl, onSaveSiteData, isStatic }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
   // Ya abierto, "Llenar datos" del chat lo vuelve a pedir con otra pestaña.
   useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
@@ -216,6 +218,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
               onFixTypeErrors={onFixTypeErrors}
               onOpenSecurity={() => setActiveTab('security')}
               onOpenBusinessData={() => setActiveTab('business')}
+              isStatic={isStatic}
             />
           )}
 

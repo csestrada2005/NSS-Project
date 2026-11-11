@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Menu, MessageSquare, RefreshCw } from 'lucide-react';
+import { ExternalLink, History, Menu, MessageSquare, RefreshCw } from 'lucide-react';
 import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { ViewportToggle } from './ViewportToggle';
@@ -27,11 +27,13 @@ interface Props {
   onViewportChange: (mode: ViewportMode) => void;
   onOpenMenu: () => void;
   onOpenChat: () => void;
+  /** Abre el historial (B1, sólo con la edición por chat encendida). */
+  onOpenHistory?: () => void;
   /** Abre Ajustes en la pestaña Publicar (A3). */
   onPublish: () => void;
 }
 
-export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onPublish }: Props) {
+export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish }: Props) {
   const { t } = useForgeLang();
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);   // «Reintentar»: vuelve a pedir la dirección
@@ -97,6 +99,11 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
           {state.phase === 'ready' && (
             <button type="button" className="wf-btn wf-icon-only" title={t('studio.static.reload')} aria-label={t('studio.static.reload')} onClick={reload}>
               <RefreshCw size={14} />
+            </button>
+          )}
+          {onOpenHistory && (
+            <button type="button" className="wf-btn wf-icon-only" title={t('studio.static.history')} aria-label={t('studio.static.history')} onClick={onOpenHistory} data-testid="static-history">
+              <History size={14} />
             </button>
           )}
           <ViewportToggle mode={viewportMode} onChange={onViewportChange} />

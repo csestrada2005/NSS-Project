@@ -24,6 +24,7 @@ import { PropertyPanel } from '../components/studio/PropertyPanel';
 import { AIOrchestrator, type PhaseCallback, type PlanDecision } from '../services/AIOrchestrator';
 import { VisualReview } from '../services/VisualReview';
 import { platformService } from '../services/PlatformService';
+import { CreditService } from '../services/CreditService';
 import type { TypeIssue, ProjectAsset } from '../services/PlatformService';
 import { SupabaseService } from '../services/SupabaseService';
 import { compileWithMeta, classifyCompileResult, isPreviewError, type OidMap } from '../services/BrowserCompiler';
@@ -403,6 +404,9 @@ export function StudioEngine() {
   const [isReadOnly, setIsReadOnly] = useState(false);
   // Sitio importado desde un zip (kind 'static', A1): se guarda tal cual; no se compila, no se indexa y no se genera. Vista previa: bloque A2.
   const [isStaticSite, setIsStaticSite] = useState(false);
+  // B1: editar por chat un sitio importado. staticEditOn = interruptor del servidor; staticEditing = un retoque en curso.
+  const [staticEditOn, setStaticEditOn] = useState(false);
+  const [staticEditing, setStaticEditing] = useState(false);
   const [viewportMode, setViewportMode] = useState<ViewportMode>(() => {
     return (localStorage.getItem('forge_viewport_mode') as ViewportMode) || 'desktop';
   });
@@ -1448,6 +1452,59 @@ export function StudioEngine() {
   );
 
   // -------------------------------------------------------------------------
+  // B1 — sitio importado: el interruptor del servidor, la versión base para «Deshacer» y el retoque por chat.
+  // Nada de esto toca el orquestador, el Architect, el Implementer ni el Verifier.
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    if (!isStaticSite || isReadOnly) { setStaticEditOn(false); return; }
+    let alive = true;
+    void platformService.staticEditEnabled().then((on) => { if (alive) setStaticEditOn(on); });
+    return () => { alive = false; };
+  }, [isStaticSite, isReadOnly]);
+
+  const baseSnapshotChecked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!staticEditOn || !projectId || isLoading || files.size === 0 || baseSnapshotChecked.current === projectId) return;
+    baseSnapshotChecked.current = projectId;
+    void (async () => {
+      const { count, error } = await SupabaseService.getInstance().client
+        .from('forge_snapshots').select('id', { count: 'exact', head: true }).eq('project_id', projectId);
+      if (!error && count === 0) await saveSnapshot('ai_action', t('studio.static.baseSnapshot'));
+    })();
+  }, [staticEditOn, projectId, isLoading, files.size, saveSnapshot, t]);
+
+  const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string) => void): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string }> => {
+    if (isReadOnly || !projectId) return { success: false, modifiedFiles: [] };
+    persistChatMessage('user', message);
+    setStaticEditing(true);
+    try {
+      const credit = await CreditService.canMakeCall(projectId);
+      if (!credit.allowed) return { success: false, modifiedFiles: [], error: 'INSUFFICIENT_CREDITS', errorReason: credit.reason };
+      platformService.beginIntent({ projectId });
+      onProgress?.(1, 1, 'index.html', t('studio.static.applying'));
+      try {
+        const r = await platformService.staticEdit(projectId, message);
+        if (r.changed.length > 0) {
+          // Se vuelven a leer SOLO los archivos cambiados; el instantáneo se arma con ellos ya puestos (filesRef se pone al renderizar).
+          const { data } = await SupabaseService.getInstance().client
+            .from('forge_files').select('path, content').eq('project_id', projectId).in('path', r.changed);
+          const next = new Map(filesRef.current);
+          for (const row of data ?? []) { next.set(row.path, row.content ?? ''); updateLocalFile(row.path, row.content ?? ''); }
+          await saveSnapshot('ai_action', truncateLabel(r.summary, 80), next);
+          window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));
+        }
+        return { success: true, modifiedFiles: r.changed, chatResponse: r.summary };
+      } catch (e) {
+        return { success: true, modifiedFiles: [], chatResponse: e instanceof Error && e.message ? e.message : t('studio.static.editFailed') };
+      } finally {
+        void platformService.closeIntent();
+      }
+    } finally {
+      setStaticEditing(false);
+    }
+  };
+
+  // -------------------------------------------------------------------------
   // CAMBIO 1 — Restore por el embudo normal de escritura.
   //  b. Auto-snapshot del estado ACTUAL (pre_restore) → todo restore es reversible.
   //  c. file_tree del snapshot → mapa plano; escribir CADA archivo por el camino
@@ -1481,6 +1538,15 @@ export function StudioEngine() {
       await flushPendingWrites();
 
       setIsHistoryOpen(false);
+
+      // B1: un sitio importado no se compila. El marco se recarga solo con cada archivo guardado; aquí sólo se corrigen los tamaños.
+      if (isStaticSite) {
+        await platformService.staticEditResync(projectId);
+        const ok = t('studio.restore.ok', { date: formatSnapshotDate(meta.created_at), label: meta.label ? ` (${meta.label})` : '' });
+        setChatHistory((prev) => [...prev, { role: 'assistant', content: ok } as Message].slice(-30));
+        persistChatMessage('assistant', ok);
+        return;
+      }
 
       // d. Recompilar y esperar el veredicto REAL. `runExclusive` ya es awaitable,
       //    así que este await NO resuelve hasta que el job termina — el mensaje de
@@ -1557,6 +1623,7 @@ export function StudioEngine() {
     },
     [
       isReadOnly,
+      isStaticSite,
       projectId,
       saveSnapshot,
       deleteFile,
@@ -2719,6 +2786,7 @@ export function StudioEngine() {
                       onViewportChange={handleViewportChange}
                       onOpenMenu={() => setIsMenuPanelOpen(true)}
                       onOpenChat={handleOpenChat}
+                      onOpenHistory={staticEditOn ? () => setIsHistoryOpen(true) : undefined}
                       onPublish={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('deploy'); setPanelMode('settings'); })}
                     />
                   }
@@ -2729,6 +2797,7 @@ export function StudioEngine() {
                       files={files}
                       projectId={projectId ?? null}
                       initialTab={settingsInitialTab}
+                      isStatic
                       onFixTypeErrors={runSettingsFix}
                       onFixSecurity={runSettingsFix}
                       onSaveSiteData={saveSiteDataFromForm}
@@ -3051,8 +3120,8 @@ export function StudioEngine() {
         <AnimatePresence>
         {isCommandModalOpen && (
           <CommandModal>
-            {isStaticSite ? (
-              // Sitio importado: la edición por chat llega después (A4); aquí no se genera nada.
+            {isStaticSite && !staticEditOn ? (
+              // Sitio importado con STATIC_EDIT_ENABLED apagado: la edición por chat sigue deshabilitada.
               // Va en la capa del chat (abajo, con el puntero activo) y como tarjeta: antes iba suelto, transparente sobre el marco, y no se veía.
               <div className="fc-modal-layer">
                 <div className="w-full max-w-md rounded-xl border border-border bg-card px-5 py-4 text-center text-sm text-foreground shadow-lg" role="status" data-testid="static-chat-disabled">
@@ -3061,10 +3130,12 @@ export function StudioEngine() {
               </div>
             ) : (
             <ChatInterface
-              sitePending={pendingFields(parseSiteData(files.get(SITE_JSON)))}
-              isLoading={isGenerating}
-              onSendMessage={(message, onProgress, onRetry, onPlanReady, attachments, onPhase) =>
-                handleSendMessage(message, onProgress, onRetry, onPlanReady, undefined, true, attachments, onPhase)}
+              sitePending={isStaticSite ? [] : pendingFields(parseSiteData(files.get(SITE_JSON)))}
+              isLoading={isGenerating || staticEditing}
+              onSendMessage={isStaticSite
+                ? (message, onProgress) => handleStaticSend(message, onProgress)
+                : (message, onProgress, onRetry, onPlanReady, attachments, onPhase) =>
+                  handleSendMessage(message, onProgress, onRetry, onPlanReady, undefined, true, attachments, onPhase)}
               selectedElement={selectedElement}
               chatHistory={chatHistory}
               onHistoryUpdate={(history) => setChatHistory(history.slice(-30))}

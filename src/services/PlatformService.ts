@@ -579,6 +579,34 @@ class PlatformService {
     throw new Error(body?.error || `HTTP ${response.status}`);
   }
 
+  /** Editar por chat un sitio importado (B1). Apagado o con error de consulta = «no» (el chat sigue deshabilitado como antes). */
+  async staticEditEnabled(): Promise<boolean> {
+    try {
+      const response = await fetch('/api/static-edit/config', { headers: await this.getHeaders() });
+      return response.ok && (await response.json())?.enabled === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
+  async staticEdit(projectId: string, message: string): Promise<{ summary: string; changed: string[] }> {
+    const response = await fetch(`/api/projects/${projectId}/static-edit`, {
+      method: 'POST',
+      headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
+      body: JSON.stringify({ message }),
+    });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
+    return body;
+  }
+
+  /** Tras restaurar una versión: el servidor recalcula los tamaños del índice de archivos. */
+  async staticEditResync(projectId: string): Promise<void> {
+    await fetch(`/api/projects/${projectId}/static-edit/resync`, { method: 'POST', headers: await this.getHeaders() }).catch(() => undefined);
+  }
+
   /** Dirección para abrir un archivo; la de un documento privado caduca en minutos. */
   async getAssetUrl(projectId: string, assetId: string): Promise<string> {
     const headers = await this.getHeaders();

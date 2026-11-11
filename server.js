@@ -63,6 +63,8 @@ import { readProjectOverview } from './server/dbOverview.js';
 import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
+import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
+import { transform as esbuildTransform } from 'esbuild';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { createStaticDeploy } from './server/staticPublish.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
@@ -3648,6 +3650,16 @@ registerStaticImport(app, {
   repo: () => supabaseSiteRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
   enabled: () => process.env.STATIC_IMPORT_ENABLED === '1',
+});
+// Editar por chat un sitio importado (B1, 2026-11-12): carril propio del servidor, APAGADO por defecto (STATIC_EDIT_ENABLED=1).
+// Cobra con el mismo acumulador de intents que /api/chat-forge.
+registerStaticEdit(app, {
+  repo: () => supabaseEditRepo(supabaseAdmin),
+  requireOwner: requireProjectOwnership,
+  enabled: () => process.env.STATIC_EDIT_ENABLED === '1',
+  callModel: (req) => anthropicModel(ANTHROPIC_API_KEY)(req),
+  accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
+  transform: esbuildTransform,
 });
 // La dirección de vista previa que el estudio pone en su marco (A2a): crea el token la primera vez.
 sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost: sitePreviewStore.ensureHost });

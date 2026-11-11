@@ -7,10 +7,11 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - Dominio propio sobre un `static`: sin probar (mismo camino que los generados) — §1 L121.
 - Limpieza de Vercel: correr `scripts/vercelCleanup.mjs` en Render → Shell (lista; borrar exige la frase) y limpiar filas/archivos de prueba en base y `site-files` — §1 L122.
 - Borrar un proyecto `static` deja sus archivos en el almacén `site-files`; si falla una importación del CRM puede quedar un proyecto vacío — §1 L127.
-- Textos que no aplican a un sitio importado: «Arréglalos en Seguridad» y «Cámbialos desde el chat» — §1 L122.
+- Textos que no aplican a un sitio importado: «Cámbialos desde el chat» ya es cierto con B1; «Arréglalos en Seguridad» cambiado para static — §1 L122.
 - Aceptar un `.html` suelto (hoy solo zip): decisión de Samuel — §1 L119.
 - Panel de Ajustes para `static`: solo sirven Publicar y Dominios; Secretos, GitHub, Datos del negocio, Seguridad y Base de datos no; Analítica y Correo a medias — §1 L119.
-- Bloque B (Samuel): editar por chat el HTML importado, fotos nuevas, imagen para compartir, extraer el base64 del `index.html` suelto; sin esto no se mide «contenido actualizado» al republicar — §1 L121-123.
+- B1 (2026-11-12) hecho, SIN CHECAR: editar por chat texto/código de un static (`server/staticEdit.js`, bandera `STATIC_EDIT_ENABLED=1` en Render, apagada por defecto). Checks 1-11 del brief B1 pendientes de Samuel; medir segundos/tokens/créditos en el log de Render.
+- Bloque B resto (Samuel): fotos nuevas, imagen para compartir, extraer el base64 del `index.html` suelto; sin esto no se mide «contenido actualizado» al republicar — §1 L121-123.
 - Google y formularios en sitios estáticos (el servidor ya sirve, falta la pieza del sitio) y base de datos para `static` cuando haya un caso real — §1 L123.
 - Copia congelada «para el cliente» (`kind='client'`) y vista previa del panel del cliente con el mismo mecanismo de subdominio — §1 L123, L125.
 - A4 (zip obligatorio con la bandera encendida) sin check en vivo, por decisión de Samuel — §1 L119.
