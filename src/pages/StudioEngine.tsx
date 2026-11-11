@@ -50,6 +50,7 @@ import { ProtectedRoute } from '../components/auth/ProtectedRoute';
 import { SettingsModal, type MainTab } from '../components/settings/SettingsModal';
 import { CommandModal } from '../components/CommandModal';
 import { StaticSitePreview } from '../components/studio/StaticSitePreview';
+import { StaticSiteStage } from '../components/studio/StaticSiteStage';
 import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
 import { ChatPersistenceService } from '../services/ChatPersistenceService';
@@ -2706,13 +2707,39 @@ export function StudioEngine() {
               ) : isStaticSite ? (
                 /* Sitio importado (A1): nunca compila, así que ni hasPreview ni compiledHtml llegan; sin este caso caía en el
                    overlay «compilando» y se quedaba ahí para siempre. */
-                <StaticSitePreview
-                  projectId={projectId!}
-                  viewportMode={viewportMode}
-                  onViewportChange={handleViewportChange}
-                  onOpenMenu={() => setIsMenuPanelOpen(true)}
-                  onOpenChat={handleOpenChat}
-                  onPublish={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('deploy'); setPanelMode('settings'); })}
+                // Ajustes (Publicar, Dominios…) también se dibuja aquí: la rama de abajo (hasPreview) nunca se alcanza en un sitio importado.
+                <StaticSiteStage
+                  panelMode={panelMode}
+                  preview={
+                    <StaticSitePreview
+                      projectId={projectId!}
+                      viewportMode={viewportMode}
+                      onViewportChange={handleViewportChange}
+                      onOpenMenu={() => setIsMenuPanelOpen(true)}
+                      onOpenChat={handleOpenChat}
+                      onPublish={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('deploy'); setPanelMode('settings'); })}
+                    />
+                  }
+                  settings={
+                    <SettingsModal
+                      onClose={() => guardBusy(() => setPanelMode('preview'))}
+                      fileTree={fileTree}
+                      files={files}
+                      projectId={projectId ?? null}
+                      initialTab={settingsInitialTab}
+                      onFixTypeErrors={runSettingsFix}
+                      onFixSecurity={runSettingsFix}
+                      onSaveSiteData={saveSiteDataFromForm}
+                      securityDdl={{
+                        proposal: findExecutableProposal(chatHistory),
+                        getMessages: () => chatHistoryRef.current,
+                        onOutcome: (content: string) => {
+                          setChatHistory(prev => [...prev, { role: 'assistant', content } as Message].slice(-30));
+                          persistChatMessage('assistant', content);
+                        },
+                      }}
+                    />
+                  }
                 />
               ) : hasPreview ? (
                 <div className="relative w-full h-full flex flex-col">
