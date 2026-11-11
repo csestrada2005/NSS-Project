@@ -287,7 +287,7 @@ export function anthropicModel(apiKey, fetchImpl = fetch) {
     const response = await fetchImpl('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: EDIT_MODEL, max_tokens: 8192, system, messages }),
+      body: JSON.stringify({ model: EDIT_MODEL, max_tokens: 24000, system, messages }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(`Anthropic ${response.status}: ${data?.error?.message ?? ''}`);
