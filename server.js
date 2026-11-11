@@ -3658,6 +3658,13 @@ registerStaticEdit(app, {
   requireOwner: requireProjectOwnership,
   enabled: () => process.env.STATIC_EDIT_ENABLED === '1',
   callModel: (req) => anthropicModel(ANTHROPIC_API_KEY)(req),
+  // Dirección publicada (dominio propio o deployment_url) para og:image absoluto; null = aún sin publicar.
+  publishedUrl: async (projectId) => {
+    const { data } = await supabaseAdmin.from('forge_projects').select('deployment_url').eq('id', projectId).maybeSingle();
+    if (!data?.deployment_url) return null;
+    const url = await siteUrlFor(projectId, data.deployment_url);
+    return /^https?:\/\//.test(url) ? url : `https://${url}`;
+  },
   accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
   transform: esbuildTransform,
 });

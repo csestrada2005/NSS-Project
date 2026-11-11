@@ -12,7 +12,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - Panel de Ajustes para `static`: solo sirven Publicar y Dominios; Secretos, GitHub, Datos del negocio, Seguridad y Base de datos no; Analítica y Correo a medias — §1 L119.
 - B1 (2026-11-12) hecho, SIN CHECAR: editar por chat texto/código de un static (`server/staticEdit.js`, bandera `STATIC_EDIT_ENABLED=1` en Render, apagada por defecto). Checks 1-11 del brief B1 pendientes de Samuel; medir segundos/tokens/créditos en el log de Render.
 - Por decidir (sin tocar): `/api/chat-forge` tiene el mismo patrón que B1.1 corrigió en el retoque estático: cobro atado a la cabecera `x-forge-intent-id` y tokens de caché sin contar.
-- Bloque B resto (Samuel): fotos nuevas, imagen para compartir, extraer el base64 del `index.html` suelto; sin esto no se mide «contenido actualizado» al republicar — §1 L121-123.
+- B2 (2026-11-12) hecho, SIN CHECAR: fotos adjuntas, favicon e imagen de compartir en un static (misma bandera). Checks 1-9 del brief B2 pendientes. Restaurar una versión deja las fotos nuevas sin uso en `site-files` (aceptado).
+- Bloque B resto (Samuel): imagen para compartir, extraer el base64 del `index.html` suelto; sin esto no se mide «contenido actualizado» al republicar — §1 L121-123.
 - Google y formularios en sitios estáticos (el servidor ya sirve, falta la pieza del sitio) y base de datos para `static` cuando haya un caso real — §1 L123.
 - Copia congelada «para el cliente» (`kind='client'`) y vista previa del panel del cliente con el mismo mecanismo de subdominio — §1 L123, L125.
 - A4 (zip obligatorio con la bandera encendida) sin check en vivo, por decisión de Samuel — §1 L119.

@@ -4,7 +4,7 @@ import http from 'node:http';
 import express from 'express';
 import { transform } from 'esbuild';
 import {
-  registerStaticEdit, pickEditable, parseEditResponse, applyEditResponse, inlineScripts, MSG, EDIT_LIMITS,
+  registerStaticEdit, pickEditable, parseEditResponse, applyEditResponse, inlineScripts, MSG, EDIT_LIMITS, cleanAssetName, planAssets,
 } from './staticEdit.js';
 
 const HTML = '<html><body><p>Juul 600</p><script>const price = 600;</script></body></html>';
@@ -51,11 +51,18 @@ test('SEARCH ausente o repetido, archivo nuevo, script roto y truncado se rechaz
 });
 
 // --- Endpoint con repo y modelo falsos ---
-async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 'index.html': HTML }, replies = [], failWrite = 0, chat = [] } = {}) {
-  const s = { files: new Map(Object.entries(files)), sizes: new Map(), writes: 0, calls: [], acc: [], replies: [...replies] };
+async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 'index.html': HTML }, replies = [], failWrite = 0, chat = [], assets = [], site = [], published = null } = {}) {
+  const s = { files: new Map(Object.entries(files)), sizes: new Map(), writes: 0, calls: [], acc: [], replies: [...replies], bin: new Map(), extra: [...site] };
   const repo = {
     async getProject(id) { return id === 'p1' ? { id, user_id: owner, kind } : null; },
-    async listSiteFiles() { return [...s.files.keys()].map((path) => ({ path, size_bytes: s.sizes.get(path) ?? 1, stored_in: 'files' })); },
+    async listSiteFiles() { return [...[...s.files.keys()].map((path) => ({ path, size_bytes: s.sizes.get(path) ?? 1, stored_in: 'files' })), ...s.extra]; },
+    // Almacén de assets del proyecto (sólo ESTE proyecto: la base real filtra por project_id) y almacén del sitio.
+    async getAssets(_p, ids) { return assets.filter((a) => ids.includes(a.id) && (a.project_id ?? 'p1') === 'p1'); },
+    async downloadAsset(row) { return Buffer.from(`bytes-de-${row.id}`); },
+    async putBinary(_p, path, buf) { s.bin.set(path, buf); },
+    async removeBinary(_p, paths) { paths.forEach((p) => s.bin.delete(p)); },
+    async addSiteFile(row) { s.extra.push({ path: row.path, size_bytes: row.size_bytes, stored_in: row.stored_in }); },
+    async removeSiteFilesByPath(_p, paths) { s.extra = s.extra.filter((x) => !paths.includes(x.path)); },
     async readTexts(_p, paths) { return new Map(paths.filter((p) => s.files.has(p)).map((p) => [p, s.files.get(p)])); },
     async writeTexts(_p, map) {
       s.writes++;
@@ -70,7 +77,7 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
   app.use((req, _res, next) => { req.userId = 'u1'; next(); });
   s.logs = [];
   registerStaticEdit(app, {
-    repo: () => repo, enabled: () => enabled, transform, log: (l) => s.logs.push(l),
+    repo: () => repo, enabled: () => enabled, transform, log: (l) => s.logs.push(l), publishedUrl: async () => published,
     requireOwner: async (req, res, id) => { if (id !== 'p1') { res.status(404).json({}); return false; } return true; },
     callModel: async (req) => {
       s.calls.push(req);
@@ -88,7 +95,7 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
     });
     rq.on('error', reject); rq.end(JSON.stringify(body ?? {}));
   });
-  const send = (message = 'el juul cuesta 700', h = { 'x-forge-intent-id': 'i1' }) => post('/api/projects/p1/static-edit', { message }, h);
+  const send = (message = 'el juul cuesta 700', h = { 'x-forge-intent-id': 'i1' }, assetIds) => post('/api/projects/p1/static-edit', { message, assetIds }, h);
   return { s, send, post, close: () => server.close(), setHold: (p) => { s.hold = p; }, release: () => release?.() };
 }
 
@@ -221,6 +228,84 @@ test('una línea de registro por retoque: éxito y fallo', async () => {
     assert.match(f.s.logs[0], /calls=2 input=200 output=20 cache_write=0 cache_read=0 result=rejected$/);
     assert.doesNotMatch(w.s.logs[0], /juul/);
   } finally { w.close(); f.close(); }
+});
+
+// --- B2: fotos nuevas ---
+const img = (id, name, extra = {}) => ({ id, kind: 'image', mime_type: 'image/webp', size_bytes: 1000, original_name: name, ...extra });
+const useImg = (path) => edit('index.html', 'Juul 600', `Juul 700<img src="${path}">`) + 'SUMMARY: Puse la foto.';
+
+test('nombre limpio: minúsculas, guiones, sin acentos, sufijos si ya existe', () => {
+  const taken = new Set();
+  assert.equal(cleanAssetName('Turquesa Ñandú (1).JPG', 'image/webp', taken), 'assets/turquesa-nandu-1.webp');
+  assert.equal(cleanAssetName('???.png', 'image/png', taken), 'assets/imagen.png');
+  taken.add('assets/negro.webp'); taken.add('assets/negro-2.webp');
+  assert.equal(cleanAssetName('Negro.jpg', 'image/webp', taken), 'assets/negro-3.webp');
+  assert.equal(cleanAssetName('a.pdf', 'application/pdf', taken), null);
+});
+
+test('planAssets: más de 6, documento, de otro proyecto, tamaño y total', () => {
+  const rows = (n) => Array.from({ length: n }, (_, i) => img(`a${i}`, `f${i}.jpg`));
+  const ids = (n) => rows(n).map((r) => r.id);
+  assert.equal(planAssets(ids(7), rows(7), []).error.code, 'TOO_MANY_IMAGES');
+  assert.equal(planAssets(ids(6), rows(6), []).items.length, 6);
+  assert.equal(planAssets(['d'], [img('d', 'x.pdf', { kind: 'document', mime_type: 'application/pdf' })], []).error.code, 'NOT_IMAGE');
+  assert.equal(planAssets(['x'], [], []).error.code, 'FOREIGN_ASSET');
+  assert.equal(planAssets(['b'], [img('b', 'b.jpg', { size_bytes: 11 * 1024 * 1024 })], []).error.code, 'TOO_LARGE');
+  assert.equal(planAssets(['c'], [img('c', 'c.jpg', { size_bytes: 5 * 1024 * 1024 })], [{ path: 'v.mp4', size_bytes: 22 * 1024 * 1024 }]).error.code, 'TOO_LARGE');
+  const full = Array.from({ length: 300 }, (_, i) => ({ path: `f${i}.css`, size_bytes: 1 }));
+  assert.equal(planAssets(['c'], [img('c', 'c.jpg')], full).error.code, 'TOO_MANY');
+});
+
+test('éxito con fotos: archivo + fila + HTML que la referencia, el modelo la ve y el prompt ya no veta fotos', async () => {
+  const w = await start({ assets: [img('a1', 'Negro.jpg'), img('a2', 'Plata.jpg')], replies: [useImg('assets/negro.webp')], published: 'https://tienda.example' });
+  try {
+    const r = await w.send('úsalas', undefined, ['a1', 'a2']);
+    assert.equal(r.status, 200);
+    assert.match(w.s.files.get('index.html'), /assets\/negro\.webp/);
+    assert.deepEqual([...w.s.bin.keys()], ['assets/negro.webp']);                       // la de plata no se usó: se borró, nada huérfano
+    assert.deepEqual(w.s.extra.map((x) => [x.path, x.stored_in]), [['assets/negro.webp', 'bucket']]);
+    const content = w.s.calls[0].messages.at(-1).content;
+    assert.deepEqual(content.map((b) => b.type), ['image', 'image', 'text']);
+    assert.match(content[2].text, /assets\/negro\.webp[\s\S]*assets\/plata\.webp[\s\S]*https:\/\/tienda\.example/);
+    assert.doesNotMatch(w.s.calls[0].system[0].text, /did not attach/);
+  } finally { w.close(); }
+});
+
+test('sin adjuntos el prompt pide adjuntar la foto', async () => {
+  const w = await start({ replies: ['NO_PUEDO: Adjunta la foto en el chat y dime dónde ponerla.'] });
+  try {
+    const r = await w.send('pon una foto del producto');
+    assert.match(r.body.summary, /Adjunta la foto/);
+    assert.match(w.s.calls[0].system[0].text, /did not attach/);
+    assert.equal(w.s.writes, 0);
+  } finally { w.close(); }
+});
+
+test('si el retoque falla, no se guarda o es NO_PUEDO: se borra lo copiado', async () => {
+  const bad = edit('index.html', 'no existe', 'x');
+  const cases = [
+    await start({ assets: [img('a1', 'a.jpg')], replies: [bad, bad] }),                              // doble fallo
+    await start({ assets: [img('a1', 'a.jpg')], replies: [useImg('assets/a.webp')], failWrite: 1 }), // no se guarda
+    await start({ assets: [img('a1', 'a.jpg')], replies: ['NO_PUEDO: no'] }),
+  ];
+  try {
+    for (const w of cases) {
+      const r = await w.send('x', undefined, ['a1']);
+      assert.notEqual(r.status === 200 && r.body.changed.length, 1);
+      assert.equal(w.s.bin.size, 0);
+      assert.deepEqual(w.s.extra, []);
+    }
+  } finally { cases.forEach((w) => w.close()); }
+});
+
+test('adjuntos inválidos se rechazan sin copiar ni llamar al modelo', async () => {
+  const w = await start({ assets: [img('d', 'x.pdf', { kind: 'document', mime_type: 'application/pdf' }), ...Array.from({ length: 7 }, (_, i) => img(`m${i}`, `m${i}.jpg`)), img('o', 'o.jpg', { project_id: 'otro' })] });
+  try {
+    assert.equal((await w.send('x', undefined, ['d'])).body.code, 'NOT_IMAGE');
+    assert.equal((await w.send('x', undefined, ['o'])).body.code, 'FOREIGN_ASSET');
+    assert.equal((await w.send('x', undefined, Array.from({ length: 7 }, (_, i) => `m${i}`))).body.code, 'TOO_MANY_IMAGES');
+    assert.equal(w.s.calls.length + w.s.bin.size, 0);
+  } finally { w.close(); }
 });
 
 test('resync recalcula size_bytes desde forge_files', async () => {

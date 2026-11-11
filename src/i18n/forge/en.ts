@@ -77,6 +77,7 @@ export const en = {
   'studio.static.failed': 'The preview could not be prepared.',
   'studio.static.noHost': 'Previews are not configured on this server yet (PREVIEW_HOST).',
   'studio.static.chatDisabled': 'Chat editing for imported sites is coming soon',
+  'studio.static.onlyImages': 'For now I can only use images on an imported site.',
   'studio.static.applying': 'Applying the change…',
   'studio.static.editFailed': 'The change could not be applied. Try again.',
   'studio.static.history': 'History',

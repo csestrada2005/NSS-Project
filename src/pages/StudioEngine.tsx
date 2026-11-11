@@ -1473,9 +1473,11 @@ export function StudioEngine() {
     })();
   }, [staticEditOn, projectId, isLoading, files.size, saveSnapshot, t]);
 
-  const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string) => void): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string }> => {
+  const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string) => void, attachments: ProjectAsset[] = []): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string }> => {
     if (isReadOnly || !projectId) return { success: false, modifiedFiles: [] };
     persistChatMessage('user', message);
+    // B2: en un sitio importado solo sirven imágenes; un documento adjunto se contesta aquí, sin llamar al servidor ni cobrar.
+    if (attachments.some((a) => a.kind !== 'image')) return { success: true, modifiedFiles: [], chatResponse: t('studio.static.onlyImages') };
     setStaticEditing(true);
     try {
       const credit = await CreditService.canMakeCall(projectId);
@@ -1483,7 +1485,7 @@ export function StudioEngine() {
       platformService.beginIntent({ projectId });
       onProgress?.(1, 1, 'index.html', t('studio.static.applying'));
       try {
-        const r = await platformService.staticEdit(projectId, message);
+        const r = await platformService.staticEdit(projectId, message, attachments.map((a) => a.id));
         if (r.changed.length > 0) {
           // Se vuelven a leer SOLO los archivos cambiados; el instantáneo se arma con ellos ya puestos (filesRef se pone al renderizar).
           const { data } = await SupabaseService.getInstance().client
@@ -3133,7 +3135,7 @@ export function StudioEngine() {
               sitePending={isStaticSite ? [] : pendingFields(parseSiteData(files.get(SITE_JSON)))}
               isLoading={isGenerating || staticEditing}
               onSendMessage={isStaticSite
-                ? (message, onProgress) => handleStaticSend(message, onProgress)
+                ? (message, onProgress, _onRetry, _onPlanReady, attachments) => handleStaticSend(message, onProgress, attachments)
                 : (message, onProgress, onRetry, onPlanReady, attachments, onPhase) =>
                   handleSendMessage(message, onProgress, onRetry, onPlanReady, undefined, true, attachments, onPhase)}
               selectedElement={selectedElement}

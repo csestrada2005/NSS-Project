@@ -12,13 +12,80 @@ export const MSG = {
   busy: 'Ya hay un cambio en curso',
 };
 
-export const SYSTEM_PROMPT = `You edit an EXISTING static website (plain HTML, CSS and JS files). The user asks for a change in plain words.
+import { STATIC_LIMITS, classifyPath, contentTypeFor } from '../src/utils/staticSite.js';
+import { supabaseSiteRepo } from './staticImport.js';
+
+export const MAX_IMAGES = 6;
+const ONLY_IMAGES = 'Por ahora solo puedo usar imágenes en un sitio importado.';
+
+/** Prompt de sistema. Con fotos adjuntas desaparece la regla «NO_PUEDO si pide una foto» (B2). */
+export function systemPrompt(hasImages) {
+  const photoRule = hasImages
+    ? `- The user attached new images. They are ALREADY saved in the site at the paths listed in the message: use those exact relative paths (for example src="assets/photo.webp"); never invent other image files. Favicon: add or replace <link rel="icon" href="assets/…"> in <head>. Share image: set og:image, twitter:image and twitter:card (summary_large_image) in <head>; og:image must be an absolute URL when the message gives the published address.
+- If the request needs a database, Google forms/sheets or payments, reply with ONLY: NO_PUEDO: <one short sentence for the user, in the user's language>`
+    : `- If the request needs a photo or file the user did not attach, reply with ONLY: NO_PUEDO: <say, in the user's language: attach the photo in the chat and tell me where to put it>. If it needs a database, Google forms/sheets or payments, reply with ONLY: NO_PUEDO: <one short sentence for the user, in the user's language>`;
+  return `You edit an EXISTING static website (plain HTML, CSS and JS files). The user asks for a change in plain words.
 Rules:
 - Make the smallest change that does what was asked. Keep the design, structure and behavior of everything else.
 - Never rewrite a whole file. Never create new files. Never touch files you were not given.
 - Do not add libraries, CDNs or external services unless the user asked for them. Do not touch vendor or library code.
-- If the request needs a new photo or file, a database, Google forms/sheets or payments, reply with ONLY: NO_PUEDO: <one short sentence for the user, in the user's language>
-Output format (nothing else):
+${photoRule}
+${OUTPUT_FORMAT}`;
+}
+const EXT_BY_MIME = { 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg' };
+const VISIBLE_MIME = new Set(['image/webp', 'image/png', 'image/jpeg', 'image/gif']);   // los que el modelo puede ver
+
+/** assets/<nombre-limpio>.<ext>: minúsculas, guiones, sin acentos; si ya existe en `taken`, sufijo -2, -3… (null = tipo no admitido). */
+export function cleanAssetName(originalName, mime, taken) {
+  const ext = EXT_BY_MIME[mime];
+  if (!ext) return null;
+  const stem = String(originalName ?? '').replace(/\.[^.]*$/, '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'imagen';
+  let path = `assets/${stem}.${ext}`;
+  for (let n = 2; taken.has(path); n++) path = `assets/${stem}-${n}.${ext}`;
+  return path;
+}
+
+/**
+ * Revisa los adjuntos ANTES de copiar nada. `rows`: filas de forge_assets ya filtradas por proyecto; `siteRows`: índice actual del sitio.
+ * → { items: [{ row, path }] } | { error: { status, code, message } }
+ */
+export function planAssets(ids, rows, siteRows) {
+  const bad = (status, code, message) => ({ error: { status, code, message } });
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return { items: [] };
+  if (unique.length > MAX_IMAGES) return bad(400, 'TOO_MANY_IMAGES', `Puedes adjuntar hasta ${MAX_IMAGES} imágenes por mensaje.`);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  if (unique.some((id) => typeof id !== 'string' || !byId.has(id))) return bad(400, 'FOREIGN_ASSET', 'Uno de los adjuntos no es de este proyecto.');
+  const taken = new Set(siteRows.map((s) => s.path));
+  let total = siteRows.reduce((s, f) => s + Number(f.size_bytes), 0);
+  const items = [];
+  for (const id of unique) {
+    const row = byId.get(id);
+    if (row.kind !== 'image') return bad(400, 'NOT_IMAGE', ONLY_IMAGES);
+    const path = cleanAssetName(row.original_name, row.mime_type, taken);
+    if (!path || classifyPath(path).action !== 'ok') return bad(400, 'NOT_IMAGE', ONLY_IMAGES);
+    if (row.size_bytes > STATIC_LIMITS.fileBytes) return bad(413, 'TOO_LARGE', 'Una de las imágenes pesa más de 10 MB.');
+    total += Number(row.size_bytes);
+    taken.add(path);
+    items.push({ row, path });
+  }
+  if (total > STATIC_LIMITS.totalBytes) return bad(413, 'TOO_LARGE', 'El sitio pasaría de 25 MB con esas imágenes.');
+  if (siteRows.length + items.length > STATIC_LIMITS.files) return bad(413, 'TOO_MANY', `El sitio pasaría de ${STATIC_LIMITS.files} archivos.`);
+  return { items };
+}
+
+/** Texto que acompaña al pedido: qué archivo nuevo es cuál y a qué dirección apuntar para compartir. */
+export function attachmentsNote(attachments, publishedUrl) {
+  const list = attachments.map((a, i) => `${i + 1}. ${a.path} (original name: ${a.name})`).join('\n');
+  const addr = publishedUrl
+    ? `Published site address: ${publishedUrl} (use it to build absolute og:image / twitter:image URLs).`
+    : 'The site is not published yet: use a relative path for og:image / twitter:image and say in the summary that it will show when sharing after publishing (in the user\'s language).';
+  return `New image files available (already saved in the site; the attached images appear in this same order):\n${list}\n${addr}`;
+}
+
+const OUTPUT_FORMAT = `Output format (nothing else):
+
 FILE: <exact path as given>
 <<<<<<< SEARCH
 <exact lines currently in the file, enough to be unique>
@@ -120,7 +187,7 @@ const fail = (res, status, code, error) => res.status(status).json({ error, code
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now, log = console.log }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now, log = console.log, publishedUrl = async () => null }) {
   const busy = new Set();   // un solo retoque a la vez por proyecto (en memoria: un solo servidor)
 
   app.get('/api/static-edit/config', (_req, res) => res.json({ enabled: Boolean(enabled()) }));
@@ -136,6 +203,12 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
     if (busy.has(projectId)) return fail(res, 409, 'BUSY', MSG.busy);
     busy.add(projectId);
     let originals = null;
+    const removeCopied = async (list) => {
+      await r.removeBinary(projectId, list).catch((e) => console.error('[staticEdit] no se pudo borrar lo copiado:', e?.message ?? e));
+      await r.removeSiteFilesByPath(projectId, list).catch((e) => console.error('[staticEdit] no se pudo borrar el índice:', e?.message ?? e));
+    };
+    let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
+    let keep = false;
     const t0 = now();
     const st = { started: false, calls: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
     try {
@@ -143,7 +216,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
       if (project.kind !== 'static') return fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.');
 
-      const paths = pickEditable(await r.listSiteFiles(projectId));
+      const siteRows = await r.listSiteFiles(projectId);
+      const paths = pickEditable(siteRows);
       if (paths.length === 0) return fail(res, 422, 'NO_FILES', 'Este sitio no tiene archivos que se puedan editar por chat.');
       originals = await r.readTexts(projectId, paths);
       let total = 0;
@@ -160,9 +234,28 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         else turns.push({ role: m.role, content: m.content });
       }
       if (turns.length && turns[turns.length - 1].role === 'user') turns.pop();
+      // B2: fotos adjuntas → se validan, se copian al almacén del sitio y el modelo las ve.
+      const assetIds = Array.isArray(req.body?.assetIds) ? req.body.assetIds : [];
+      const attachments = [];
+      if (assetIds.length > 0) {
+        if (new Set(assetIds).size > MAX_IMAGES) return fail(res, 400, 'TOO_MANY_IMAGES', `Puedes adjuntar hasta ${MAX_IMAGES} imágenes por mensaje.`);
+        const plan = planAssets(assetIds, await r.getAssets(projectId, assetIds.filter((x) => typeof x === 'string')), siteRows);
+        if (plan.error) return fail(res, plan.error.status, plan.error.code, plan.error.message);
+        for (const { row, path } of plan.items) {
+          const buf = await r.downloadAsset(row);
+          const contentType = contentTypeFor(path);
+          await r.putBinary(projectId, path, buf, contentType);
+          try {
+            await r.addSiteFile({ project_id: projectId, path, size_bytes: buf.length, content_type: contentType, stored_in: 'bucket' });
+          } catch (err) { await r.removeBinary(projectId, [path]).catch(() => {}); throw err; }
+          copied.push(path);
+          attachments.push({ path, name: row.original_name, mime: row.mime_type, buf });
+        }
+      }
+      const withImages = attachments.length > 0;
       const fileBlock = [...originals].map(([p, c]) => `=== ${p} ===\n${c}`).join('\n\n');
       const system = [
-        { type: 'text', text: SYSTEM_PROMPT },
+        { type: 'text', text: systemPrompt(withImages) },
         { type: 'text', text: `SITE FILES:\n\n${fileBlock}`, cache_control: { type: 'ephemeral' } },
       ];
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
@@ -178,7 +271,16 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         return out;
       };
 
-      let messages = [...turns, { role: 'user', content: message }];
+      let userContent = message;
+      if (withImages) {
+        const note = attachmentsNote(attachments, await Promise.resolve(publishedUrl(projectId)).catch(() => null));
+        userContent = [
+          ...attachments.filter((a) => VISIBLE_MIME.has(a.mime))
+            .map((a) => ({ type: 'image', source: { type: 'base64', media_type: a.mime, data: a.buf.toString('base64') } })),
+          { type: 'text', text: `${message}\n\n${note}` },
+        ];
+      }
+      let messages = [...turns, { role: 'user', content: userContent }];
       let result = null;
       st.started = true;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -198,6 +300,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       if (!result) return fail(res, 422, 'CANNOT_APPLY', MSG.failed);
 
       const { changed } = result.applied;
+      // Una foto que ningún archivo cambiado usa se borra: no se deja nada sin referencia.
+      const unused = copied.filter((p) => ![...changed.values()].some((c) => c.includes(p)));
+      if (unused.length > 0) { await removeCopied(unused); copied = copied.filter((p) => !unused.includes(p)); }
       try {
         await r.writeTexts(projectId, changed);
         await r.setSizes(projectId, [...changed].map(([path, c]) => ({ path, size: bytes(c) })));
@@ -210,11 +315,13 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         return fail(res, 500, 'SAVE_FAILED', 'No se pudo guardar el cambio. El sitio quedó como estaba.');
       }
       st.outcome = 'ok';
+      keep = true;
       res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()] });
     } catch (err) {
       console.error('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
     } finally {
+      if (!keep && copied.length > 0) await removeCopied(copied);
       busy.delete(projectId);
       if (st.started) {
         log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome}`);
@@ -250,6 +357,22 @@ export function supabaseEditRepo(db) {
   if (!db) return null;
   const ok = ({ error }) => { if (error) throw new Error(error.message); };
   return {
+    ...supabaseSiteRepo(db),   // putBinary / addSiteFile / removeBinary: los mismos de la importación
+    // Sólo filas de ESTE proyecto: un id de otro proyecto simplemente no aparece y el servidor lo rechaza.
+    async getAssets(projectId, ids) {
+      const r = await db.from('forge_assets').select('id, kind, storage_path, mime_type, size_bytes, original_name').eq('project_id', projectId).in('id', ids);
+      ok(r);
+      return r.data ?? [];
+    },
+    async downloadAsset(row) {
+      const { data, error } = await db.storage.from('project-assets').download(row.storage_path);
+      if (error || !data) throw new Error(error?.message ?? 'sin datos');
+      return Buffer.from(await data.arrayBuffer());
+    },
+    async removeSiteFilesByPath(projectId, paths) {
+      if (paths.length === 0) return;
+      ok(await db.from('forge_site_files').delete().eq('project_id', projectId).in('path', paths));
+    },
     async getProject(id) {
       const r = await db.from('forge_projects').select('id, user_id, kind').eq('id', id).maybeSingle();
       ok(r);

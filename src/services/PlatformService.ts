@@ -590,11 +590,11 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string): Promise<{ summary: string; changed: string[] }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = []): Promise<{ summary: string; changed: string[] }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, assetIds }),
     });
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));
