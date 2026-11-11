@@ -41,6 +41,7 @@ export const es: Record<ForgeKey, string> = {
   'dashboard.loading': 'Cargando proyectos...',
   'dashboard.empty.title': 'Aún no tienes proyectos',
   'dashboard.empty.dev': 'Aún no tienes proyectos. El admin te agrega cuando se gana un deal.',
+  'dashboard.empty.subtitleZip': 'Sube tu primer sitio (un .zip) para empezar.',
   'dashboard.empty.subtitle': 'Crea tu primer proyecto para empezar a construir con IA.',
   'dashboard.noMatches': 'Ningún proyecto coincide con tu búsqueda.',
   'dashboard.deleteProject': 'Eliminar proyecto',
@@ -56,8 +57,6 @@ export const es: Record<ForgeKey, string> = {
   // Nuevo proyecto (NewProjectModal)
   'newProject.createFailed': 'No se pudo crear el proyecto',
   'newProject.alreadyLinked': 'Este cliente ya tiene un proyecto en Wyrd.',
-  'newProject.mode.ai': 'Generar con IA',
-  'newProject.mode.zip': 'Subir zip',
   'newProject.zip.hint': 'Sube el sitio terminado en un .zip: HTML, CSS y JS listos para publicar, con index.html en la raíz.',
   'newProject.zip.pick': 'Elegir .zip',
   'newProject.zip.summary': '{name} · {count} archivos · {size}',

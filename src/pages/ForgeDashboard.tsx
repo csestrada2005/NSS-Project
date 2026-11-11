@@ -5,6 +5,7 @@ import { Layers, Flame, Plus, Search, Trash2, LayoutDashboard, Share2, ChevronLe
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getGroupBrief, getClientFilesAsFiles } from "@/services/data/supabaseData";
 import { SupabaseService } from "@/services/SupabaseService";
+import { platformService } from "@/services/PlatformService";
 import { useAuth } from "@/contexts/AuthContext";
 import { ProjectMemoryService } from "@/services/ProjectMemoryService";
 import { ShareProjectModal } from "@/components/forge/ShareProjectModal";
@@ -96,6 +97,13 @@ const ForgeDashboard = () => {
   const [error, setError] = useState<string | null>(null);
   const [shareProject, setShareProject] = useState<ForgeProject | null>(null);
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
+  // A4: con la bandera de importación encendida todo proyecto nuevo nace de un zip. Se pregunta al abrir el dashboard para que el modal ya lo sepa.
+  const [staticOnly, setStaticOnly] = useState(() => platformService.staticImportEnabledCached() === true);
+  useEffect(() => {
+    let alive = true;
+    void platformService.staticImportEnabled().then((on) => { if (alive) setStaticOnly(on); });
+    return () => { alive = false; };
+  }, []);
   const [projectSummaries, setProjectSummaries] = useState<Map<string, {
     componentCount: number;
     routeCount: number;
@@ -347,7 +355,7 @@ const ForgeDashboard = () => {
           <EmptyState
             icon={Layers}
             title={t('dashboard.empty.title')}
-            subtitle={isDev ? t('dashboard.empty.dev') : isPhone ? t('phone.createDisabled') : t('dashboard.empty.subtitle')}
+            subtitle={isDev ? t('dashboard.empty.dev') : isPhone ? t('phone.createDisabled') : staticOnly ? t('dashboard.empty.subtitleZip') : t('dashboard.empty.subtitle')}
             ctaLabel={isPhone || isDev ? undefined : t('dashboard.newProject')}
             onCta={isPhone || isDev ? undefined : () => setShowNewProjectModal(true)}
           />

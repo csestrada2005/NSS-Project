@@ -75,8 +75,10 @@ function FileThumb({ file }: { file: File }) {
 export default function NewProjectModal({ onClose, onCreated, onImported, crm }: NewProjectModalProps) {
   const [projectName, setProjectName] = useState(crm?.name ?? '');
   // Carril estático (A1): «Subir zip» sólo aparece si el servidor tiene el interruptor encendido. Apagado = el modal de siempre.
-  const [zipEnabled, setZipEnabled] = useState(false);
-  const [mode, setMode] = useState<'ai' | 'zip'>('ai');
+  // A4: con la bandera encendida TODO proyecto nuevo nace de un zip: sin pestañas, sin campo de pedido y sin material de marca. Apagada = el modal de siempre.
+  // Arranca con el último valor conocido (el dashboard lo pregunta al abrirse) para que no parpadee entre «generar» y «subir zip».
+  const [zipEnabled, setZipEnabled] = useState(() => (onImported ? platformService.staticImportEnabledCached() === true : false));
+  const mode: 'ai' | 'zip' = zipEnabled ? 'zip' : 'ai';
   const [zip, setZip] = useState<{ name: string; plan: StaticZipPlan } | null>(null);
   const [zipError, setZipError] = useState<string | null>(null);
   const [zipProgress, setZipProgress] = useState<{ done: number; total: number } | null>(null);
@@ -296,24 +298,6 @@ export default function NewProjectModal({ onClose, onCreated, onImported, crm }:
               onKeyDown={(e) => { if (e.key === 'Enter') promptRef.current?.focus(); }}
             />
           </div>
-
-          {zipEnabled && (
-            <div className="flex gap-2" role="tablist" data-testid="new-project-mode">
-              {(['ai', 'zip'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === m}
-                  disabled={isCreating}
-                  onClick={() => { setMode(m); setError(null); }}
-                  className={`rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${mode === m ? 'border-foreground bg-accent text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
-                >
-                  {t(m === 'ai' ? 'newProject.mode.ai' : 'newProject.mode.zip')}
-                </button>
-              ))}
-            </div>
-          )}
 
           {mode === 'zip' && zipEnabled && (
             <div className="flex flex-col gap-2" data-testid="zip-section">

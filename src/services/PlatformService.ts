@@ -548,11 +548,19 @@ class PlatformService {
   }
 
   /** Importar un sitio estático (zip). Si la función está apagada o la consulta falla, es «no» (el modal se ve como siempre). */
+  private staticImportFlag: boolean | null = null;
+
+  /** Último valor conocido de la bandera (null = aún no se ha preguntado). Con ella el modal y el dashboard no parpadean entre «generar» y «subir zip». */
+  staticImportEnabledCached(): boolean | null {
+    return this.staticImportFlag;
+  }
+
   async staticImportEnabled(): Promise<boolean> {
     try {
       const response = await fetch('/api/static-import/config', { headers: await this.getHeaders() });
       if (!response.ok) return false;
-      return (await response.json())?.enabled === true;
+      this.staticImportFlag = (await response.json())?.enabled === true;
+      return this.staticImportFlag;
     } catch {
       return false;
     }

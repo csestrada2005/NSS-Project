@@ -46,6 +46,7 @@ export const en = {
   'dashboard.loading': 'Loading projects...',
   'dashboard.empty.title': 'No projects yet',
   'dashboard.empty.dev': 'You have no projects yet. The admin adds you when a deal is won.',
+  'dashboard.empty.subtitleZip': 'Upload your first site (a .zip) to get started.',
   'dashboard.empty.subtitle': 'Create your first project to start building with AI.',
   'dashboard.noMatches': 'No projects match your search.',
   'dashboard.deleteProject': 'Delete project',
@@ -61,8 +62,6 @@ export const en = {
   // Nuevo proyecto (NewProjectModal)
   'newProject.createFailed': 'Failed to create project',
   'newProject.alreadyLinked': 'This client already has a project in Wyrd.',
-  'newProject.mode.ai': 'Generate with AI',
-  'newProject.mode.zip': 'Upload a zip',
   'newProject.zip.hint': 'Upload the finished site as a .zip: ready-to-publish HTML, CSS and JS, with index.html at the root.',
   'newProject.zip.pick': 'Choose .zip',
   'newProject.zip.summary': '{name} · {count} files · {size}',
