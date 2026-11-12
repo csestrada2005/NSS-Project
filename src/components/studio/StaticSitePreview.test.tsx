@@ -94,7 +94,7 @@ describe('StaticSitePreview', () => {
     await userEvent.click(screen.getByRole('button', { name: /chat/i }));
     expect(p.onOpenMenu).toHaveBeenCalledTimes(1);
     expect(p.onOpenChat).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: /publicar/i }));
+    await userEvent.click(screen.getByRole('button', { name: /ajustes|settings/i }));
     expect(p.onPublish).toHaveBeenCalledTimes(1);
     const tab = screen.getByTestId('static-open-tab');
     expect(tab).toHaveAttribute('href', URL_OK);

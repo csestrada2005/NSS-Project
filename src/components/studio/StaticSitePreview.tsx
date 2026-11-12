@@ -29,7 +29,7 @@ interface Props {
   onOpenChat: () => void;
   /** Abre el historial (B1, sólo con la edición por chat encendida). */
   onOpenHistory?: () => void;
-  /** Abre Ajustes en la pestaña Publicar (A3). */
+  /** Abre Ajustes en la pestaña Publicar (A3); el botón se llama «Ajustes». */
   onPublish: () => void;
 }
 
@@ -115,7 +115,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
             <span>{t('studio.nav.chat')}</span>
           </button>
           <button type="button" className="wf-publish" onClick={onPublish}>
-            {t('studio.nav.publish')}
+            {t('studio.nav.settings')}
           </button>
         </div>
       </div>
