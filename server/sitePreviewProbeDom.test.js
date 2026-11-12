@@ -14,8 +14,8 @@ function boot(body) {
   w.Element.prototype.getBoundingClientRect = function () {
     if (this.hasAttribute('data-hidden')) return { width: 0, height: 0, left: 0, top: 0 };
     const box = this.getAttribute('data-box');   // «izquierda,arriba,ancho,alto»
-    if (box) { const [left, top, width, height] = box.split(',').map(Number); return { left, top, width, height }; }
-    return { width: 100, height: 20, left: 10, top: 10 };
+    if (box) { const [left, top, width, height] = box.split(',').map(Number); return { left, top, width, height, right: left + width, bottom: top + height }; }
+    return { width: 100, height: 20, left: 10, top: 10, right: 110, bottom: 30 };
   };
   Object.defineProperty(w.HTMLElement.prototype, 'innerText', { get() { return this.textContent; }, configurable: true });
   w.document.elementFromPoint = () => w.__top ?? null;
@@ -143,4 +143,96 @@ test('measure: una página limpia no reporta nada, y con más de 400 elementos d
   assert.deepEqual([L.pageOverflowX, L.clipped, L.overlaps, L.tiny, L.truncated], [false, [], [], [], false]);
   const many = boot(Array.from({ length: 450 }, (_, i) => `<p data-box="10,${i * 30},100,20">T${i}</p>`).join(''));
   assert.equal((await many.act({ kind: 'measure' })).layout.truncated, true);
+});
+
+// ---- B4.2: cursor visible durante la prueba -------------------------------------------------------------------------------------------
+const cursors = (t) => [...t.w.document.querySelectorAll('[data-wyrd-cursor]')];
+const actTimed = async (t, action, id = 'c') => {
+  const t0 = Date.now();
+  t.send({ wyrd: 'act', id, action });
+  while (!t.out.some((m) => m.wyrd === 'act-result' && m.id === id)) await sleep(20);
+  return { r: t.out.find((m) => m.wyrd === 'act-result' && m.id === id), ms: Date.now() - t0 };
+};
+
+test('el cursor nace con test-start (centro de la ventana, fijo, sin puntero) y desaparece del todo con test-end', () => {
+  const t = boot('<button id="b" data-box="100,200,60,40">Comprar</button>');
+  assert.equal(cursors(t).length, 0);   // fuera de una prueba no hay rastro
+  t.send({ wyrd: 'test-start' });
+  const c = cursors(t);
+  assert.equal(c.length, 1);
+  assert.deepEqual([c[0].style.position, c[0].style.pointerEvents, c[0].style.zIndex], ['fixed', 'none', '2147483647']);
+  assert.match(c[0].style.transform, /translate\(509px,\s?382px\)/);   // el centro de 1024x768, con la punta de la flecha en el centro
+  assert.ok(c[0].querySelector('svg path'));
+  t.send({ wyrd: 'test-start' });   // un segundo test-start no duplica
+  assert.equal(cursors(t).length, 1);
+  t.send({ wyrd: 'test-end' });
+  assert.equal(cursors(t).length, 0);
+});
+
+test('clic con cursor: se desliza al centro del elemento, hay pulso, el resultado llega después y todo se limpia', async () => {
+  const t = boot('<button id="b" data-box="100,200,60,40">Comprar</button>');
+  let clicks = 0; t.w.document.getElementById('b').addEventListener('click', () => { clicks++; });
+  const ref = t.snapshot().elements[0].ref;
+  t.send({ wyrd: 'test-start' });
+  t.w.__top = t.w.document.getElementById('b');
+  t.send({ wyrd: 'act', id: 'k', action: { kind: 'click', ref } });
+  await sleep(60);
+  assert.match(cursors(t)[0].style.transform, /translate\(127px,\s?218px\)/);   // centro (130,220)
+  assert.equal(clicks, 0);   // todavía se está deslizando
+  await sleep(420);          // ~480 ms: terminó de llegar y empieza el pulso
+  assert.ok(cursors(t).length >= 2, 'hay un pulso');
+  assert.equal(clicks, 0);
+  while (!t.out.some((m) => m.id === 'k' && m.wyrd === 'act-result')) await sleep(20);
+  assert.equal(clicks, 1); assert.equal(t.out.find((m) => m.id === 'k').ok, true);
+  await sleep(350);
+  assert.equal(cursors(t).length, 1);   // el pulso se retiró solo
+  t.send({ wyrd: 'test-end' });
+  assert.equal(cursors(t).length, 0);
+});
+
+test('el cursor no entra al snapshot ni a measure, y un elemento bajo él sigue saliendo clickable', async () => {
+  const t = boot('<button id="b" data-box="100,200,60,40">Comprar</button><p data-box="10,10,100,20">Texto</p>');
+  const D = t.w.document;
+  // elementFromPoint de verdad ignora lo que tiene pointer-events:none; aquí se simula igual
+  D.elementFromPoint = () => [...D.querySelectorAll('[data-wyrd-cursor], #b')].find((e) => e.style.pointerEvents !== 'none') ?? null;
+  t.send({ wyrd: 'test-start' });
+  const ref = t.snapshot().elements.find((e) => e.tag === 'button').ref;
+  await actTimed(t, { kind: 'scroll', ref }, 's');   // el cursor queda justo encima del botón
+  assert.match(cursors(t)[0].style.transform, /translate\(127px,\s?218px\)/);
+  const s = t.snapshot('s2');
+  assert.deepEqual([...s.elements.map((e) => e.tag)], ['button']);
+  assert.equal(s.elements[0].clickable, true);
+  assert.ok(!JSON.stringify(s).includes('svg') && !JSON.stringify(s).includes('wyrd-cursor'));
+  const m = JSON.parse(JSON.stringify((await actTimed(t, { type: 'measure' }, 'm')).r.layout));
+  assert.deepEqual([m.overlaps, m.clipped, m.tiny, m.pageOverflowX], [[], [], [], false]);
+  const ok = await actTimed(t, { kind: 'click', ref }, 'k');   // con el cursor encima, el clic no se considera tapado
+  assert.equal(ok.r.ok, true);
+});
+
+test('reduced-motion: el cursor salta sin animación y no se espera (ni transición ni pulso)', async () => {
+  const mk = () => boot('<button id="b" data-box="100,200,60,40">Comprar</button>');
+  const slow = mk(); const fast = mk();
+  fast.w.matchMedia = () => ({ matches: true });
+  for (const t of [slow, fast]) { t.send({ wyrd: 'test-start' }); t.w.__top = t.w.document.getElementById('b'); }
+  const refS = slow.snapshot().elements[0].ref, refF = fast.snapshot().elements[0].ref;
+  const a = await actTimed(slow, { kind: 'click', ref: refS });
+  const b = await actTimed(fast, { kind: 'click', ref: refF });
+  assert.ok(a.ms >= 650, 'con animación: 350 + 250 + 150 → ' + a.ms);
+  assert.ok(b.ms < 400, 'sin animación solo el respiro de 150 ms → ' + b.ms);
+  assert.equal(cursors(fast)[0].style.transition, 'none');
+  assert.match(cursors(fast)[0].style.transform, /translate\(127px,\s?218px\)/);
+});
+
+test('si el elemento no está a la vista, primero se desplaza hasta él (centrado); si ya está a la vista, no', async () => {
+  const t = boot('<button id="far" data-box="100,2000,60,40">Lejos</button><button id="near" data-box="100,200,60,40">Cerca</button>');
+  const D = t.w.document; const calls = [];
+  for (const id of ['far', 'near']) D.getElementById(id).scrollIntoView = (o) => { calls.push([id, o && o.block]); };
+  const refs = Object.fromEntries(t.snapshot().elements.map((e) => [e.text, e.ref]));
+  t.send({ wyrd: 'test-start' });
+  t.w.__top = null;
+  D.elementFromPoint = (x, y) => D.getElementById(y > 1000 ? 'far' : 'near');
+  await actTimed(t, { kind: 'click', ref: refs.Cerca }, 'n');
+  assert.deepEqual(calls, []);
+  await actTimed(t, { kind: 'click', ref: refs.Lejos }, 'f');
+  assert.deepEqual(calls[0], ['far', 'center']);
 });

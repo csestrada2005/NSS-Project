@@ -5,6 +5,8 @@
 // anotan y cancelan las salidas del sitio (ventanas, enlaces externos, avisos); fuera de él la vista previa se comporta exactamente como siempre
 // (los envíos se instalan al empezar la prueba y se quitan al terminar). Todo mensaje se acepta solo si viene de parent. No usa cookies ni
 // almacenamiento y traga sus propios errores.
+// B4.2: en modo prueba la sonda dibuja un cursor (flecha SVG en línea, data-wyrd-cursor) que se desliza al elemento antes de actuar; nace con
+// test-start y se elimina del todo con test-end. Es position:fixed y pointer-events:none, y queda fuera del snapshot y de measure.
 export const PROBE_MARK = 'data-wyrd-probe';
 
 export const PROBE_SCRIPT = String.raw`(function () { try {
@@ -101,12 +103,57 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     window.prompt = function (m) { note('prompt: ' + m + ' (answered empty)'); return ''; };
     document.addEventListener('click', onLink, true);
     document.addEventListener('submit', onSubmit, true);
+    try { cursor = mkCursor(); } catch (e) { cursor = null; }
     undo = function () {
       window.open = wo; window.alert = al; window.confirm = co; window.prompt = pr;
       document.removeEventListener('click', onLink, true); document.removeEventListener('submit', onSubmit, true);
     };
   }
-  function endTest() { if (!testing) return; testing = false; try { undo(); } catch (e) {} undo = null; }
+  // ---- B4.2: cursor visible --------------------------------------------------------------------------------------------------------
+  var cursor = null, rings = [], cx = 0, cy = 0;
+  function reduced() { try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+  function mkCursor() {
+    cx = innerWidth / 2; cy = innerHeight / 2;
+    var c = document.createElement('div');
+    c.setAttribute('data-wyrd-cursor', '');
+    c.setAttribute('aria-hidden', 'true');
+    c.style.cssText = 'position:fixed;left:0;top:0;width:24px;height:24px;margin:0;padding:0;pointer-events:none;z-index:2147483647;will-change:transform;transform:translate(' + (cx - 3) + 'px,' + (cy - 2) + 'px)';
+    c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" style="display:block;overflow:visible"><path d="M3 2 L3 19 L7.5 14.8 L10.8 22 L14 20.6 L10.7 13.6 L17 13.6 Z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    (document.documentElement || document.body).appendChild(c);
+    return c;
+  }
+  function place(x, y) {
+    if (!cursor) return;
+    cx = x; cy = y;
+    cursor.style.transition = reduced() ? 'none' : 'transform 350ms ease-out';
+    cursor.style.transform = 'translate(' + (x - 3) + 'px,' + (y - 2) + 'px)';
+  }
+  function pulse() {   // un círculo que crece y se desvanece (~250 ms)
+    if (!cursor || reduced()) return;
+    var r = document.createElement('div');
+    r.setAttribute('data-wyrd-cursor', '');
+    r.style.cssText = 'position:fixed;left:' + (cx - 14) + 'px;top:' + (cy - 14) + 'px;width:28px;height:28px;box-sizing:border-box;border:2px solid #D62828;border-radius:50%;margin:0;padding:0;pointer-events:none;z-index:2147483647;opacity:.9;transform:scale(.3);transition:transform 250ms ease-out,opacity 250ms ease-out';
+    (document.documentElement || document.body).appendChild(r);
+    rings.push(r);
+    setTimeout(function () { r.style.transform = 'scale(1.6)'; r.style.opacity = '0'; }, 20);
+    setTimeout(function () { if (r.parentNode) r.parentNode.removeChild(r); }, 300);
+  }
+  // Lleva el cursor al centro del elemento (primero se desplaza hasta él si no está a la vista) y llama a cb cuando llegó.
+  function glide(el, force, cb) {
+    var r = el.getBoundingClientRect();
+    var inView = r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
+    if (force || !inView) { try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { try { el.scrollIntoView(); } catch (x) {} } }
+    if (!cursor) return cb();
+    r = el.getBoundingClientRect();
+    place(r.left + r.width / 2, r.top + r.height / 2);
+    setTimeout(cb, reduced() ? 0 : 350);
+  }
+  function dropCursor() {
+    var all = [cursor].concat(rings);
+    for (var i = 0; i < all.length; i++) if (all[i] && all[i].parentNode) all[i].parentNode.removeChild(all[i]);
+    cursor = null; rings = [];
+  }
+  function endTest() { if (!testing) return; testing = false; try { undo(); } catch (e) {} undo = null; dropCursor(); }
 
   var SEL = 'a,button,input,select,textarea,summary,[role=button],[onclick],[tabindex]';
   function squash(s, n) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n); }
@@ -125,7 +172,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     var els = [], all = document.querySelectorAll(SEL);
     for (var i = 0; i < all.length && els.length < 80; i++) {
       var el = all[i], type = (el.getAttribute('type') || '').toLowerCase();
-      if (type === 'hidden' || !visible(el)) continue;
+      if (type === 'hidden' || !visible(el) || (el.closest && el.closest('[data-wyrd-cursor]'))) continue;
       var pwd = type === 'password';
       els.push({
         ref: refOf(el), tag: el.tagName.toLowerCase(), text: labelText(el, type), label: labelOf(el), type: type,
@@ -149,7 +196,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     for (var i = 0; i < n; i++) {
       if (Date.now() - t0 > 300) { truncated = true; break; }
       var el = all[i];
-      if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR|HR|HEAD|META|LINK)$/i.test(el.tagName) || !visible(el)) continue;
+      if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR|HR|HEAD|META|LINK)$/i.test(el.tagName) || !visible(el) || (el.closest && el.closest('[data-wyrd-cursor]'))) continue;
       var own = ownText(el), cs = getComputedStyle(el);
       if (own) {
         if (parseFloat(cs.fontSize) < 11 && tiny.length < 15) tiny.push(squash(own, 60) + ' (' + cs.fontSize + ')');
@@ -184,35 +231,46 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     if (k === 'wait') { var ms = Math.max(0, Math.min(2000, Number(a.ms) || 0)); return setTimeout(function () { done(true, 'waited ' + ms + ' ms'); }, ms); }
     var el = pick('[data-wyrd-ref="' + Number(a && a.ref) + '"]');
     if (!el) return done(false, 'element ' + (a && a.ref) + ' not found on this page');
-    if (k === 'scroll') { try { el.scrollIntoView({ block: 'center' }); } catch (e) {} return ok('scrolled'); }
+    if (k === 'scroll') return glide(el, true, function () { ok('scrolled'); });
     if (!visible(el)) return done(false, 'element is not visible');
     if (el.disabled === true) return done(false, 'element is disabled');
-    if (k === 'click') { if (!clickable(el)) return done(false, 'something covers the element'); el.click(); return ok('clicked'); }
+    if (k === 'click') {
+      var inV = (function () { var r = el.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; })();
+      if (!inV) { try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { try { el.scrollIntoView(); } catch (x) {} } }
+      if (covered(el)) return done(false, 'something covers the element');
+      return glide(el, false, function () { pulse(); setTimeout(function () { el.click(); ok('clicked'); }, cursor && !reduced() ? 250 : 0); });
+    }
     if (k === 'type') {
       if (!/^(INPUT|TEXTAREA)$/.test(el.tagName) || /^(checkbox|radio|button|submit|file)$/i.test(el.type)) return done(false, 'element is not a text field');
-      el.focus(); el.value = String(a.text == null ? '' : a.text).slice(0, 200);
-      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
-      return ok('typed');
+      return glide(el, false, function () {   // el cursor se queda sobre el campo mientras se pone el texto
+        el.focus(); el.value = String(a.text == null ? '' : a.text).slice(0, 200);
+        el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+        ok('typed');
+      });
     }
     if (k === 'select') {
       if (el.tagName !== 'SELECT') return done(false, 'element is not a select');
       var v = String(a.value == null ? '' : a.value), found = null;
       for (var j = 0; j < el.options.length; j++) if (el.options[j].value === v || squash(el.options[j].text, 80) === v) { found = el.options[j]; break; }
       if (!found) return done(false, 'option not found');
-      el.value = found.value;
-      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
-      return ok('selected');
+      return glide(el, false, function () {
+        el.value = found.value;
+        el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+        ok('selected');
+      });
     }
     if (k === 'press') {
       var key = a.key;
       if (key !== 'Enter' && key !== 'Escape' && key !== 'Tab') return done(false, 'unsupported key');
-      try { el.focus(); } catch (e) {}
-      el.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true })); el.dispatchEvent(new KeyboardEvent('keyup', { key: key, bubbles: true }));
-      if (key === 'Enter') {
-        if (el.tagName === 'INPUT' && el.form) { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
-        else if (/^(BUTTON|A|SUMMARY)$/.test(el.tagName)) el.click();
-      }
-      return ok('pressed ' + key);
+      return glide(el, false, function () {
+        try { el.focus(); } catch (e) {}
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true })); el.dispatchEvent(new KeyboardEvent('keyup', { key: key, bubbles: true }));
+        if (key === 'Enter') {
+          if (el.tagName === 'INPUT' && el.form) { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
+          else if (/^(BUTTON|A|SUMMARY)$/.test(el.tagName)) el.click();
+        }
+        ok('pressed ' + key);
+      });
     }
     return done(false, 'unknown action');
   }
