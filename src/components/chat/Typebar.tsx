@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Upload, FolderOpen } from 'lucide-react';
+import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Upload, FolderOpen, FlaskConical } from 'lucide-react';
 import type { ProjectAsset } from '@/services/PlatformService';
 import LoadingSquares from '../brand/LoadingSquares';
 import { ModeSelector } from './ModeSelector';
@@ -48,6 +48,7 @@ export function Typebar({
   onAttach,
   onRemoveAttachment,
   onPickExisting,
+  onProbe,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -66,6 +67,8 @@ export function Typebar({
   onRemoveAttachment?: (key: string) => void;
   /** Abre "Elegir de Archivos" (reusar lo ya subido). */
   onPickExisting?: () => void;
+  /** B4: «Probar» (sitio importado con la prueba encendida): usa el texto escrito como objetivo. */
+  onProbe?: () => void;
 }) {
   const { t } = useForgeLang();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -201,6 +204,11 @@ export function Typebar({
         <button type="button" className="fc-icon-btn" aria-label={t('chat.input.dictate')} disabled title={t('common.comingSoon')}>
           <Mic size={14} />
         </button>
+        {onProbe && (
+          <button type="button" className="fc-icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4 }} aria-label={t('chat.input.probe')} title={t('chat.input.probe')} disabled={isBusy} onClick={onProbe}>
+            <FlaskConical size={14} /><span style={{ fontSize: 12 }}>{t('chat.input.probe')}</span>
+          </button>
+        )}
         <button
           type="button"
           className={`fc-icon-btn fc-enviar ${isBusy ? 'fc-cancelar' : ''}`}

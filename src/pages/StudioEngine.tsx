@@ -52,7 +52,8 @@ import { SettingsModal, type MainTab } from '../components/settings/SettingsModa
 import { CommandModal } from '../components/CommandModal';
 import { StaticSitePreview } from '../components/studio/StaticSitePreview';
 import { editWithChecks } from '../utils/staticChecksFlow';
-import type { PreviewBridge } from '../utils/previewBridge';
+import { runTest, reportText, TEST_PROBE_PREFIX, TEST_MAX_STEPS } from '../utils/staticTestFlow';
+import type { TestBridge } from '../utils/previewBridge';
 import { StaticSiteStage } from '../components/studio/StaticSiteStage';
 import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
@@ -411,7 +412,12 @@ export function StudioEngine() {
   const [staticEditing, setStaticEditing] = useState(false);
   // B3: pruebas con la vista previa (interruptor del servidor) y el puente al marco.
   const [staticChecksOn, setStaticChecksOn] = useState(false);
-  const previewBridge = useRef<PreviewBridge | null>(null);
+  const previewBridge = useRef<TestBridge | null>(null);
+  // B4: «Prueba el flujo» (interruptor del servidor), «Detener» y los errores que viajan con el botón «Arreglar».
+  const [staticTestOn, setStaticTestOn] = useState(false);
+  const staticTestStop = useRef(false);
+  const staticTestRunning = useRef(false);
+  const pendingFix = useRef<{ message: string; errors: string[] } | null>(null);
   const [viewportMode, setViewportMode] = useState<ViewportMode>(() => {
     return (localStorage.getItem('forge_viewport_mode') as ViewportMode) || 'desktop';
   });
@@ -1461,9 +1467,10 @@ export function StudioEngine() {
   // Nada de esto toca el orquestador, el Architect, el Implementer ni el Verifier.
   // -------------------------------------------------------------------------
   useEffect(() => {
-    if (!isStaticSite || isReadOnly) { setStaticEditOn(false); setStaticChecksOn(false); return; }
+    if (!isStaticSite || isReadOnly) { setStaticEditOn(false); setStaticChecksOn(false); setStaticTestOn(false); return; }
     let alive = true;
     void platformService.staticEditConfig().then((c) => { if (alive) { setStaticEditOn(c.enabled); setStaticChecksOn(c.checks); } });
+    void platformService.staticTestEnabled().then((on) => { if (alive) setStaticTestOn(on); });
     return () => { alive = false; };
   }, [isStaticSite, isReadOnly]);
 
@@ -1478,6 +1485,34 @@ export function StudioEngine() {
     })();
   }, [staticEditOn, projectId, isLoading, files.size, saveSnapshot, t]);
 
+  // B4: la prueba completa. Cada paso es una llamada al servidor; el sitio se usa en la vista previa. Un solo intent para toda la prueba
+  // (lo abre handleStaticSend). Al terminar la vista previa se recarga para dejarla limpia.
+  const runStaticTest = async (goal: string, onProgress?: (step: number, total: number, file: string, description?: string) => void) => {
+    const bridge = previewBridge.current;
+    if (!bridge || !projectId) return { success: true, modifiedFiles: [] as string[], chatResponse: t('studio.test.noBridge') };
+    staticTestStop.current = false;
+    staticTestRunning.current = true;
+    try {
+      const run = await runTest({
+        bridge, goal, viewport: viewportMode,
+        isStopped: () => staticTestStop.current,
+        step: (body) => platformService.staticTestStep(projectId, body) as Promise<never>,
+        onStep: (n, say) => onProgress?.(n, TEST_MAX_STEPS, 'index.html', say || t('studio.static.applying')),
+      });
+      if (run.result === 'error') return { success: true, modifiedFiles: [] as string[], chatResponse: t('studio.test.error', { message: run.error ?? '' }) };
+      if (run.report.failed.length > 0) {
+        // «Arreglar» NO es automático: manda al carril de edición los fallos y los errores de la página.
+        const message = [t('studio.test.fixMessage'), ...run.report.failed.map((f) => `- ${f}`)].join('\n').slice(0, 1900);
+        toast.message(t('studio.test.fixToast'), { duration: 60000, action: { label: t('studio.test.fix'), onClick: () => { pendingFix.current = { message, errors: run.pageErrors }; setPendingChatSend(message); } } });
+      }
+      const labels = { title: t('studio.test.title'), notes: t('studio.test.notes'), stopped: t('studio.test.stopped'), limit: t('studio.test.limit') };
+      return { success: true, modifiedFiles: [] as string[], chatResponse: reportText(goal, run, labels) };
+    } finally {
+      staticTestRunning.current = false;
+      void bridge.reload();
+    }
+  };
+
   const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string) => void, attachments: ProjectAsset[] = []): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string }> => {
     if (isReadOnly || !projectId) return { success: false, modifiedFiles: [] };
     persistChatMessage('user', message);
@@ -1490,6 +1525,10 @@ export function StudioEngine() {
       platformService.beginIntent({ projectId });
       onProgress?.(1, 1, 'index.html', t('studio.static.applying'));
       try {
+        // B4: «Probar: …» (botón Probar o escrito a mano) arranca la prueba sin pasar por el carril de edición.
+        if (staticTestOn && message.startsWith(TEST_PROBE_PREFIX)) return await runStaticTest(message.slice(TEST_PROBE_PREFIX.length).trim() || t('chat.probe.default'), onProgress);
+        const fix = pendingFix.current && pendingFix.current.message === message ? pendingFix.current : null;
+        pendingFix.current = null;
         // Una llamada al servidor + sus efectos locales (archivos, instantánea). Con las pruebas encendidas puede haber una segunda: el arreglo.
         const applyOne = async (msg: string, diagnostics: string[], repair: boolean) => {
           const r = await platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics);
@@ -1510,7 +1549,10 @@ export function StudioEngine() {
           bridge: previewBridge.current,
           edit: applyOne,
           canRepair: async () => (await CreditService.canMakeCall(projectId)).allowed,
+          extraDiagnostics: fix?.errors,
         });
+        // B4: el carril de edición entendió «solo probar»: arranca la prueba (sin tocar archivos).
+        if (staticTestOn && flow.result.test) return await runStaticTest(flow.result.test, onProgress);
         // Lo que falló, en palabras simples (las pruebas y los errores vienen del navegador: se muestran como texto).
         const what = flow.problems.failed.map((c) => t(`studio.checks.${c.type}` as ForgeKey, { selector: c.selector }))
           .concat(flow.problems.newErrors.slice(0, 2).map((e) => t('studio.checks.error', { error: e.slice(0, 120) }))).join('; ');
@@ -2476,6 +2518,12 @@ export function StudioEngine() {
     controller.abort();
   }, []);
 
+  // «Detener» una prueba en marcha: el siguiente paso pide el reporte con lo que haya. Fuera de una prueba cancela la generación.
+  const handleCancelAny = useCallback(() => {
+    if (staticTestRunning.current) { staticTestStop.current = true; return; }
+    handleCancelGeneration();
+  }, [handleCancelGeneration]);
+
   // -------------------------------------------------------------------------
   // Download project as ZIP
   // -------------------------------------------------------------------------
@@ -3170,7 +3218,8 @@ export function StudioEngine() {
               chatHistory={chatHistory}
               onHistoryUpdate={(history) => setChatHistory(history.slice(-30))}
               onPersistMessage={persistChatMessage}
-              onCancel={handleCancelGeneration}
+              onCancel={handleCancelAny}
+              canProbe={isStaticSite && staticTestOn}
               isCancelling={isCancelling}
               injectedMessage={pendingChatSend}
               onInjectedConsumed={() => setPendingChatSend(null)}

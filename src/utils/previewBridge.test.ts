@@ -22,4 +22,13 @@ describe('acceptPreviewMessage', () => {
     expect(m && m.kind === 'results' && m.results.length).toBe(5);
     expect(m && m.kind === 'results' && m.results[0].selector.length).toBe(200);
   });
+  it('B4: probe-ready, snapshot y acción; ignora formas raras o un snapshot de más de 20 KB', () => {
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'probe-ready' } }, frame)).toEqual({ kind: 'ready' });
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'snapshot-result', id: 's', snapshot: { path: '/' } } }, frame)).toEqual({ kind: 'snapshot', id: 's', snapshot: { path: '/' } });
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'snapshot-result', id: 's', snapshot: { text: 'x'.repeat(21 * 1024) } } }, frame)).toBeNull();
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'snapshot-result', id: 's', snapshot: [] } }, frame)).toBeNull();
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'act-result', id: 'a', ok: true, note: 'n'.repeat(500) } }, frame)).toEqual({ kind: 'act', id: 'a', ok: true, note: 'n'.repeat(200) });
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'act-result', id: 'a', ok: 'si' } }, frame)).toBeNull();
+    expect(acceptPreviewMessage({ source: {}, data: { wyrd: 'probe-ready' } }, frame)).toBeNull();
+  });
 });

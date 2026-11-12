@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { transform } from 'esbuild';
-import { registerStaticEdit, parseChecks, diagnosticsNote, anthropicModel, EDIT_MODEL, CHECKS_PROMPT } from './staticEdit.js';
+import { registerStaticEdit, parseChecks, diagnosticsNote, anthropicModel, EDIT_MODEL, CHECKS_PROMPT, TEST_PROMPT } from './staticEdit.js';
 
 const HTML = '<html><body><p>Juul 600</p></body></html>';
 const edit = (r) => `FILE: index.html\n<<<<<<< SEARCH\nJuul 600\n=======\n${r}\n>>>>>>> REPLACE\n`;
@@ -37,7 +37,7 @@ test('STATIC_EDIT_MODEL: sin variable queda el modelo de siempre', async () => {
   assert.deepEqual(sent, [EDIT_MODEL, 'claude-sonnet-5-5']);
 });
 
-async function start({ checks = true, replies = [] } = {}) {
+async function start({ checks = true, testing = false, replies = [] } = {}) {
   const s = { files: new Map([['index.html', HTML]]), calls: [], logs: [], replies: [...replies] };
   const repo = {
     async getProject() { return { id: 'p1', user_id: 'u1', kind: 'static' }; },
@@ -50,7 +50,7 @@ async function start({ checks = true, replies = [] } = {}) {
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = 'u1'; next(); });
   registerStaticEdit(app, {
-    repo: () => repo, enabled: () => true, transform, log: (l) => s.logs.push(l), requireOwner: async () => true, checks: () => checks,
+    repo: () => repo, enabled: () => true, transform, log: (l) => s.logs.push(l), requireOwner: async () => true, checks: () => checks, testing: () => testing,
     callModel: async (req) => { s.calls.push(req); return { text: s.replies.shift() ?? '', usage: { input_tokens: 1, output_tokens: 1 } }; },
     accumulate: () => {},
   });
@@ -107,4 +107,26 @@ test('apagada: sin reglas, sin reporte, sin checks en la respuesta', async () =>
     assert.doesNotMatch(JSON.stringify(w.s.calls[0].messages), /Preview runtime report/);
     assert.deepEqual((await w.config()).body, { enabled: true, checks: false });
   } finally { w.close(); }
+});
+
+test('B4: pedir probar → la respuesta trae test y no toca archivos; pedir un cambio sigue siendo un retoque', async () => {
+  const w = await start({ testing: true, replies: ['TEST: Probar el flujo de compra de punta a punta.', edit('Juul 700') + SUM] });
+  try {
+    const a = await w.send('prueba el flujo de compra');
+    assert.deepEqual(a.body, { summary: '', changed: [], test: 'Probar el flujo de compra de punta a punta.' });
+    assert.equal(w.s.files.get('index.html'), HTML);
+    assert.ok(w.s.calls[0].system.some((b) => b.text === TEST_PROMPT));
+    const b = await w.send('cambia el precio a 700');
+    assert.equal(b.status, 200); assert.equal('test' in b.body, false);
+    assert.match(w.s.files.get('index.html'), /700/);
+  } finally { w.close(); }
+});
+
+test('B4: sin la bandera de prueba (o sin la de pruebas B3) el modelo no recibe la regla TEST', async () => {
+  const off = await start({ testing: false, replies: [edit('X') + SUM] });
+  const noChecks = await start({ checks: false, testing: true, replies: [edit('X') + SUM] });
+  try {
+    await off.send('prueba el flujo'); await noChecks.send('prueba el flujo');
+    for (const w of [off, noChecks]) assert.ok(!w.s.calls[0].system.some((b) => b.text === TEST_PROMPT));
+  } finally { off.close(); noChecks.close(); }
 });

@@ -13,13 +13,32 @@ export interface PreviewBridge {
   runChecks(checks: PreviewCheck[]): Promise<CheckResult[] | null>;
 }
 
+/** B4: lo que la sonda describe de la página (texto NO confiable: solo se reenvía al servidor como datos). */
+export type PageSnapshot = Record<string, unknown>;
+export interface TestAction { kind: string; ref?: number; text?: string; value?: string; key?: string; ms?: number; say?: string }
+/** B4: el puente completo, con el modo prueba (el estudio usa el sitio paso a paso). */
+export interface TestBridge extends PreviewBridge {
+  testStart(): void;
+  testEnd(): void;
+  /** Descripción de la pantalla; null si el marco no contestó. */
+  snapshot(): Promise<PageSnapshot | null>;
+  act(action: TestAction): Promise<{ ok: boolean; note: string } | null>;
+  /** Espera el aviso «probe-ready» de una página nueva (true) o se rinde a los ms dados (false). */
+  waitReady(ms: number): Promise<boolean>;
+  /** ¿Llegó un probe-ready desde la última vez que se preguntó? (la prueba navegó a otra página). */
+  consumeReady(): boolean;
+}
+
 const MAX_ERRORS = 10;
 const MAX_TEXT = 300;
 const MAX_RESULTS = 5;
 
 export type PreviewMessage =
   | { kind: 'report'; errors: string[] }
-  | { kind: 'results'; id: string; results: CheckResult[] };
+  | { kind: 'results'; id: string; results: CheckResult[] }
+  | { kind: 'ready' }
+  | { kind: 'snapshot'; id: string; snapshot: PageSnapshot }
+  | { kind: 'act'; id: string; ok: boolean; note: string };
 
 export function acceptPreviewMessage(event: { source: unknown; data: unknown }, frameWindow: unknown): PreviewMessage | null {
   if (!frameWindow || event.source !== frameWindow) return null;
@@ -38,6 +57,16 @@ export function acceptPreviewMessage(event: { source: unknown; data: unknown }, 
       results.push({ type: x.type.slice(0, 40), selector: x.selector.slice(0, 200), ok: x.ok });
     }
     return { kind: 'results', id: d.id.slice(0, 64), results };
+  }
+  if (d.wyrd === 'probe-ready') return { kind: 'ready' };
+  if (d.wyrd === 'snapshot-result') {
+    if (typeof d.id !== 'string' || !d.snapshot || typeof d.snapshot !== 'object' || Array.isArray(d.snapshot)) return null;
+    if (JSON.stringify(d.snapshot).length > 20 * 1024) return null;
+    return { kind: 'snapshot', id: d.id.slice(0, 64), snapshot: d.snapshot as PageSnapshot };
+  }
+  if (d.wyrd === 'act-result') {
+    if (typeof d.id !== 'string' || typeof d.ok !== 'boolean') return null;
+    return { kind: 'act', id: d.id.slice(0, 64), ok: d.ok, note: typeof d.note === 'string' ? d.note.slice(0, 200) : '' };
   }
   return null;
 }

@@ -5,7 +5,7 @@ import type { PreviewBridge, PreviewCheck } from './previewBridge';
 export const REPAIR_HEADER = 'Arreglo automático: lo que acabas de cambiar no pasa estas pruebas';
 const REPAIR_MAX = 1900;   // el servidor acepta mensajes de hasta 2000 caracteres
 
-export interface EditResult { summary: string; changed: string[]; aiChanged?: unknown[]; checks?: PreviewCheck[] }
+export interface EditResult { summary: string; changed: string[]; aiChanged?: unknown[]; checks?: PreviewCheck[]; test?: string }
 export type Outcome = 'plain' | 'passed' | 'repaired' | 'failing';
 export interface FlowResult {
   result: EditResult;
@@ -24,6 +24,8 @@ interface Deps {
   /** Una llamada al servidor (con sus efectos: instantánea, archivos locales). `repair` = es el arreglo automático. */
   edit: (message: string, diagnostics: string[], repair: boolean) => Promise<EditResult>;
   canRepair: () => Promise<boolean>;
+  /** B4: errores de una prueba que viajan con el primer retoque (botón «Arreglar»). */
+  extraDiagnostics?: string[];
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -46,7 +48,7 @@ export async function editWithChecks(message: string, deps: Deps): Promise<FlowR
   const live = deps.enabled && deps.bridge ? deps.bridge : null;
   const baseline = live ? live.report() : [];
   const none = { failed: [], newErrors: [] };
-  const first = await deps.edit(message, baseline, false);
+  const first = await deps.edit(message, [...(deps.extraDiagnostics ?? []), ...baseline].slice(0, 10), false);
   if (!live || !first.checks?.length) return { firstSummary: first.summary, result: first, outcome: 'plain', problems: none, changed: first.changed };
 
   const a = await verify(live, first.checks, baseline, sleep);

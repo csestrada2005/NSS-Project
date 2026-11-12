@@ -1,0 +1,85 @@
+import { describe, it, expect, vi } from 'vitest';
+import { runTest, reportText, type StepResponse, type TestReport } from './staticTestFlow';
+import type { TestBridge, PageSnapshot } from './previewBridge';
+
+const SNAP: PageSnapshot = { path: '/', elements: [], text: '', recorded: [], errors: [] };
+const FINISH = (r: Partial<TestReport> = {}): StepResponse => ({ done: true, report: { passed: ['Elegí color'], failed: [], notes: [], ...r } });
+const CLICK: StepResponse = { action: { kind: 'click', ref: 1, say: 'Elegí Plata' } };
+
+function bridge(over: Partial<TestBridge> = {}): TestBridge {
+  return {
+    report: () => [], reload: async () => {}, runChecks: async () => [],
+    testStart: vi.fn(), testEnd: vi.fn(),
+    snapshot: vi.fn(async () => SNAP), act: vi.fn(async () => ({ ok: true, note: 'clicked' })),
+    waitReady: vi.fn(async () => true), consumeReady: vi.fn(() => false), ...over,
+  };
+}
+const run = (b: TestBridge, replies: StepResponse[], extra: Partial<Parameters<typeof runTest>[0]> = {}) => {
+  const step = vi.fn(async () => replies.shift()!);
+  const onStep = vi.fn();
+  return { step, onStep, p: runTest({ bridge: b, goal: 'compra', viewport: 'desktop', step, onStep, isStopped: () => false, ...extra }) };
+};
+
+describe('runTest', () => {
+  it('dos pasos y reporte: una línea por paso, el modo prueba se abre y se cierra', async () => {
+    const b = bridge(); const r = run(b, [CLICK, CLICK, FINISH()]);
+    const out = await r.p;
+    expect(out.result).toBe('passed'); expect(out.steps).toBe(2);
+    expect(r.onStep.mock.calls).toEqual([[1, 'Elegí Plata'], [2, 'Elegí Plata']]);
+    expect(b.testStart).toHaveBeenCalledTimes(1); expect(b.testEnd).toHaveBeenCalledTimes(1);
+    const lastBody = r.step.mock.calls[2][0] as any;
+    expect(lastBody.steps).toEqual([{ action: { kind: 'click', ref: 1 }, ok: true, note: 'clicked' }, { action: { kind: 'click', ref: 1 }, ok: true, note: 'clicked' }]);
+    expect(lastBody.steps[0].action.say).toBeUndefined();   // «say» es para el usuario, no viaja de vuelta
+  });
+  it('fallos en el reporte → failed; Detener → stopped (el servidor recibe stop:true)', async () => {
+    const f = run(bridge(), [FINISH({ failed: ['No abre el carrito'] })]);
+    expect((await f.p).result).toBe('failed');
+    const s = run(bridge(), [FINISH()], { isStopped: () => true });
+    expect((await s.p).result).toBe('stopped');
+    expect((s.step.mock.calls[0][0] as any).stop).toBe(true);
+  });
+  it('si el servidor ya cerró por tope (15 pasos), el resultado es limit', async () => {
+    const replies: StepResponse[] = [...Array(15).fill(CLICK), FINISH()];
+    expect((await run(bridge(), replies).p).result).toBe('limit');
+  });
+  it('el tiempo corre: elapsedMs viaja y 90 s cuentan como limit', async () => {
+    let t = 0; const r = run(bridge(), [CLICK, FINISH()], { now: () => (t += 50_000) });
+    const out = await r.p;
+    expect((r.step.mock.calls[1][0] as any).elapsedMs).toBeGreaterThan(90_000 - 1);
+    expect(out.result).toBe('limit');
+  });
+  it('la acción navegó a otra página: se espera probe-ready y se vuelve a entrar en modo prueba', async () => {
+    const b = bridge({ act: vi.fn(async () => null) });
+    const out = await run(b, [CLICK, FINISH()]).p;
+    expect(out.result).toBe('passed'); expect(b.waitReady).toHaveBeenCalledWith(10_000); expect(b.testStart).toHaveBeenCalledTimes(2);
+  });
+  it('si la página nueva no carga en 10 s: termina con «La página no cargó.»', async () => {
+    const b = bridge({ act: vi.fn(async () => null), waitReady: vi.fn(async () => false) });
+    const out = await run(b, [CLICK, FINISH()]).p;
+    expect(out).toMatchObject({ result: 'failed', report: { failed: ['La página no cargó.'] } }); expect(b.testEnd).toHaveBeenCalledTimes(1);
+  });
+  it('sin descripción al empezar: espera el aviso de la página y reintenta una vez', async () => {
+    const snapshot = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(SNAP);
+    const out = await run(bridge({ snapshot }), [FINISH()]).p;
+    expect(out.result).toBe('passed');
+    const never = vi.fn(async () => null);
+    expect((await run(bridge({ snapshot: never }), [FINISH()]).p).report.failed).toEqual(['La página no cargó.']);
+  });
+  it('error del servidor: result error y el modo prueba se cierra', async () => {
+    const b = bridge(); const step = vi.fn(async () => { throw new Error('Ya hay una prueba en curso.'); });
+    const out = await runTest({ bridge: b, goal: 'x', viewport: 'mobile', step, onStep: vi.fn(), isStopped: () => false });
+    expect(out).toMatchObject({ result: 'error', error: 'Ya hay una prueba en curso.' }); expect(b.testEnd).toHaveBeenCalled();
+  });
+  it('los errores de la página quedan para «Arreglar»', async () => {
+    const b = bridge({ snapshot: vi.fn(async () => ({ ...SNAP, errors: ['TypeError: x', 5] })) });
+    expect((await run(b, [FINISH({ failed: ['f'] })]).p).pageErrors).toEqual(['TypeError: x']);
+  });
+});
+
+describe('reportText', () => {
+  it('✓ y ✗, notas y aviso de parcial', () => {
+    const labels = { title: 'Prueba:', notes: 'Notas:', stopped: '(Detenida)', limit: '(Tope)' };
+    const txt = reportText('compra', { result: 'stopped', steps: 2, pageErrors: [], report: { passed: ['Elegí color'], failed: ['No abre el carrito'], notes: ['No puedo juzgar colores.'] } }, labels);
+    expect(txt).toBe('Prueba: compra\n✓ Elegí color\n✗ No abre el carrito\nNotas: No puedo juzgar colores.\n(Detenida)');
+  });
+});

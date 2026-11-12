@@ -221,6 +221,8 @@ export function diagnosticsNote(list) {
 }
 
 /** Reglas para componentes interactivos y formato CHECKS (sin caché, después de los archivos). */
+export const TEST_PROMPT = 'TESTING. If the user ONLY asks to test, try out or verify how the site works (for example "prueba el flujo de compra") and does NOT ask to change anything, reply with ONLY: TEST: <the goal in one sentence, in the user language>. If the message asks for any change, make the change as usual.';
+
 export const CHECKS_PROMPT = String.raw`CHECKS. When your change adds or modifies something interactive (open/close, tabs, forms, cart, AI widgets) you MUST add, BEFORE the SUMMARY line, one line:
 CHECKS: <JSON array of up to 5 checks>
 Each check is {"type": T, "selector": CSS selector (max 200 chars)} with T one of: click, expectExists, expectVisible, expectHidden, expectClickable (visible AND not covered by anything else). Checks run in order in the preview, so write a story: expectClickable the opener, click it, expectVisible the panel, click the close button, expectHidden the panel. Text-only or style-only changes need no CHECKS.
@@ -324,7 +326,7 @@ const fail = (res, status, code, error) => res.status(status).json({ error, code
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now, log = console.log, publishedUrl = async () => null, checks = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' } }) {
   const busy = new Set();   // un solo retoque a la vez por proyecto (en memoria: un solo servidor)
 
   app.get('/api/static-edit/config', (_req, res) => res.json({ enabled: Boolean(enabled()), checks: Boolean(enabled() && checks()) }));
@@ -397,12 +399,14 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       if (aiRepo) await aiRepo.listFns(projectId).then((l) => { aiExisting = l; }).catch((e) => console.error('[staticEdit] funciones de IA no legibles:', e?.message ?? e));
       const aiOn = Boolean(aiRepo);
       const checksOn = Boolean(checks());
+      const testOn = checksOn && Boolean(testing());   // B4: «prueba el flujo» pedido por chat
       const system = [
         { type: 'text', text: systemPrompt(withImages) },
         { type: 'text', text: `SITE FILES:\n\n${fileBlock}`, cache_control: { type: 'ephemeral' } },
         { type: 'text', text: aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting }) },
       ];
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
+      if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
       const ask = async (messages) => {
@@ -440,6 +444,10 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         if (text.startsWith('NO_PUEDO:')) {
           st.outcome = 'no_puedo';
           return res.json({ summary: text.replace(/^NO_PUEDO:\s*/, ''), changed: [] });
+        }
+        if (testOn && text.startsWith('TEST:')) {   // el estudio arranca la prueba; aquí no se toca ningún archivo
+          st.outcome = 'test';
+          return res.json({ summary: '', changed: [], test: text.replace(/^TEST:\s*/, '').slice(0, 500) });
         }
         if (!aiOn && /^AI_FUNCTION(_DELETE)?:/m.test(text)) {   // pasarela apagada: no se toca nada
           st.outcome = 'no_puedo';

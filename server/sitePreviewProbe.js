@@ -1,12 +1,16 @@
-// Sonda de la vista previa (B3). SOLO la inserta server/sitePreview.js en las respuestas HTML del host de vista previa, y solo con
+// Sonda de la vista previa (B3 + B4). SOLO la inserta server/sitePreview.js en las respuestas HTML del host de vista previa, y solo con
 // STATIC_EDIT_CHECKS=1. Publicar lee de la base y del almacén (server/staticPublish.js), nunca pasa por aquí: la sonda jamás llega al sitio publicado.
-// Qué hace: junta errores del sitio (máx. 10, 300 caracteres cada uno) y se los manda al estudio con postMessage; y corre pruebas simples
-// que el estudio le pide (sin eval: solo querySelector). No usa cookies ni almacenamiento y traga sus propios errores.
+// B3: junta errores del sitio (máx. 10, 300 caracteres cada uno) y corre pruebas simples (sin eval: solo querySelector).
+// B4: «modo prueba» (el estudio usa el sitio paso a paso): describe la pantalla (snapshot) y ejecuta acciones (act). SOLO en modo prueba se
+// anotan y cancelan las salidas del sitio (ventanas, enlaces externos, avisos); fuera de él la vista previa se comporta exactamente como siempre
+// (los envíos se instalan al empezar la prueba y se quitan al terminar). Todo mensaje se acepta solo si viene de parent. No usa cookies ni
+// almacenamiento y traga sus propios errores.
 export const PROBE_MARK = 'data-wyrd-probe';
 
 export const PROBE_SCRIPT = String.raw`(function () { try {
   var errs = [], timer = 0;
-  function send() { clearTimeout(timer); timer = setTimeout(function () { try { parent.postMessage({ wyrd: 'preview-report', errors: errs.slice() }, '*'); } catch (e) {} }, 50); }
+  function post(m) { try { parent.postMessage(m, '*'); } catch (e) {} }
+  function send() { clearTimeout(timer); timer = setTimeout(function () { post({ wyrd: 'preview-report', errors: errs.slice() }); }, 50); }
   function add(m) { try { m = String(m).slice(0, 300); if (errs.length >= 10 || errs.indexOf(m) > -1) return; errs.push(m); send(); } catch (e) {} }
   window.addEventListener('error', function (e) { try {
     var t = e.target;
@@ -16,21 +20,25 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
   window.addEventListener('unhandledrejection', function (e) { try { add('Unhandled promise rejection: ' + ((e.reason && e.reason.message) || e.reason)); } catch (x) {} });
   var ce = console.error;
   console.error = function () { try { add('console.error: ' + Array.prototype.slice.call(arguments).map(String).join(' ')); } catch (x) {} return ce.apply(console, arguments); };
-  window.addEventListener('load', send);
+  window.addEventListener('load', function () { send(); post({ wyrd: 'probe-ready' }); });
 
   function pick(sel) { try { return document.querySelector(sel); } catch (e) { return null; } }
   function visible(el) {
     var r = el.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) return false;
-    var s = getComputedStyle(el);
-    return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0;
+    var s = getComputedStyle(el), o = s.opacity;
+    return s.display !== 'none' && s.visibility !== 'hidden' && (o === '' || parseFloat(o) > 0);
+  }
+  function covered(el) {   // ¿algo distinto lo tapa en su centro? Fuera de la pantalla no se puede saber: no cuenta como tapado.
+    var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+    var top = document.elementFromPoint(x, y);
+    return !(top && (top === el || el.contains(top)));
   }
   function clickable(el) {
     if (!visible(el)) return false;
     try { el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) {}
-    var r = el.getBoundingClientRect();
-    var top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return !!top && (top === el || el.contains(top));
+    return !covered(el);
   }
   var TESTS = {
     click: function (el) { if (!el) return false; el.click(); return true; },
@@ -61,10 +69,128 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
       })();
     });
   }
+
+  // ---- B4: modo prueba -------------------------------------------------------------------------------------------------------------
+  var testing = false, rec = [], undo = null, extSubmits = 0, refSeq = 0;
+  function note(m) { try { if (rec.length < 30) rec.push(String(m).slice(0, 300)); } catch (e) {} }
+  function external(u) {
+    try {
+      var a = new URL(u, location.href);
+      if (/^(mailto|tel|sms|whatsapp):$/.test(a.protocol)) return true;
+      return /^https?:$/.test(a.protocol) && a.host !== location.host;
+    } catch (e) { return false; }
+  }
+  function onLink(e) { try {
+    var a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a || !(a.target === '_blank' || external(a.href))) return;
+    e.preventDefault();
+    setTimeout(function () { note('link ' + a.href + (a.target === '_blank' ? ' (new tab)' : '')); }, 0);   // después de los manejadores del sitio, que pueden poner el href
+  } catch (x) {} }
+  function onSubmit(e) { try {
+    var f = e.target;
+    if (!f || !f.getAttribute || !f.getAttribute('action') || !external(f.action)) return;
+    if (++extSubmits > 1) { e.preventDefault(); note('form blocked (second external send): ' + f.action); } else note('form sent to ' + f.action);
+  } catch (x) {} }
+  function startTest() {
+    if (testing) return;
+    testing = true; rec = []; extSubmits = 0;
+    var wo = window.open, al = window.alert, co = window.confirm, pr = window.prompt;
+    window.open = function (u) { note('window.open ' + u); return null; };
+    window.alert = function (m) { note('alert: ' + m); };
+    window.confirm = function (m) { note('confirm: ' + m + ' (accepted)'); return true; };
+    window.prompt = function (m) { note('prompt: ' + m + ' (answered empty)'); return ''; };
+    document.addEventListener('click', onLink, true);
+    document.addEventListener('submit', onSubmit, true);
+    undo = function () {
+      window.open = wo; window.alert = al; window.confirm = co; window.prompt = pr;
+      document.removeEventListener('click', onLink, true); document.removeEventListener('submit', onSubmit, true);
+    };
+  }
+  function endTest() { if (!testing) return; testing = false; try { undo(); } catch (e) {} undo = null; }
+
+  var SEL = 'a,button,input,select,textarea,summary,[role=button],[onclick],[tabindex]';
+  function squash(s, n) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n); }
+  function refOf(el) { var r = el.getAttribute('data-wyrd-ref'); if (!r) { r = String(++refSeq); el.setAttribute('data-wyrd-ref', r); } return Number(r); }
+  function labelOf(el) {
+    var l = el.getAttribute('aria-label') || el.getAttribute('placeholder') || '';
+    if (!l && el.id) { var lb = pick('label[for="' + String(el.id).replace(/"/g, '') + '"]'); if (lb) l = lb.innerText; }
+    return squash(l || el.getAttribute('name'), 80);
+  }
+  function labelText(el, type) {   // lo que el elemento dice; un campo o una lista NO dicen su valor ni sus opciones (contraseñas incluidas)
+    if (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return '';
+    if (el.tagName === 'INPUT') return /^(button|submit|reset)$/.test(type) ? squash(el.value, 80) : '';
+    return squash(el.innerText, 80);
+  }
+  function snap() {
+    var els = [], all = document.querySelectorAll(SEL);
+    for (var i = 0; i < all.length && els.length < 80; i++) {
+      var el = all[i], type = (el.getAttribute('type') || '').toLowerCase();
+      if (type === 'hidden' || !visible(el)) continue;
+      var pwd = type === 'password';
+      els.push({
+        ref: refOf(el), tag: el.tagName.toLowerCase(), text: labelText(el, type), label: labelOf(el), type: type,
+        value: pwd ? (el.value ? '(hidden)' : '') : squash(el.value, 80), clickable: !covered(el),
+        disabled: el.disabled === true || el.getAttribute('aria-disabled') === 'true', href: el.tagName === 'A' ? String(el.href || '').slice(0, 200) : ''
+      });
+    }
+    var s = {
+      path: location.pathname, title: squash(document.title, 120), viewport: innerWidth + 'x' + innerHeight, elements: els,
+      text: String(document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').slice(0, 3000), recorded: rec.slice(), errors: errs.slice()
+    };
+    while (els.length > 10 && JSON.stringify(s).length > 19000) els.pop();   // el servidor acepta hasta 20 KB
+    return s;
+  }
+  function act(a, done) {
+    var k = a && a.kind;
+    function ok(n) { setTimeout(function () { done(true, n); }, 150); }   // respiro para que el sitio reaccione antes de describirlo
+    if (k === 'wait') { var ms = Math.max(0, Math.min(2000, Number(a.ms) || 0)); return setTimeout(function () { done(true, 'waited ' + ms + ' ms'); }, ms); }
+    var el = pick('[data-wyrd-ref="' + Number(a && a.ref) + '"]');
+    if (!el) return done(false, 'element ' + (a && a.ref) + ' not found on this page');
+    if (k === 'scroll') { try { el.scrollIntoView({ block: 'center' }); } catch (e) {} return ok('scrolled'); }
+    if (!visible(el)) return done(false, 'element is not visible');
+    if (el.disabled === true) return done(false, 'element is disabled');
+    if (k === 'click') { if (!clickable(el)) return done(false, 'something covers the element'); el.click(); return ok('clicked'); }
+    if (k === 'type') {
+      if (!/^(INPUT|TEXTAREA)$/.test(el.tagName) || /^(checkbox|radio|button|submit|file)$/i.test(el.type)) return done(false, 'element is not a text field');
+      el.focus(); el.value = String(a.text == null ? '' : a.text).slice(0, 200);
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+      return ok('typed');
+    }
+    if (k === 'select') {
+      if (el.tagName !== 'SELECT') return done(false, 'element is not a select');
+      var v = String(a.value == null ? '' : a.value), found = null;
+      for (var j = 0; j < el.options.length; j++) if (el.options[j].value === v || squash(el.options[j].text, 80) === v) { found = el.options[j]; break; }
+      if (!found) return done(false, 'option not found');
+      el.value = found.value;
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+      return ok('selected');
+    }
+    if (k === 'press') {
+      var key = a.key;
+      if (key !== 'Enter' && key !== 'Escape' && key !== 'Tab') return done(false, 'unsupported key');
+      try { el.focus(); } catch (e) {}
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true })); el.dispatchEvent(new KeyboardEvent('keyup', { key: key, bubbles: true }));
+      if (key === 'Enter') {
+        if (el.tagName === 'INPUT' && el.form) { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
+        else if (/^(BUTTON|A|SUMMARY)$/.test(el.tagName)) el.click();
+      }
+      return ok('pressed ' + key);
+    }
+    return done(false, 'unknown action');
+  }
+
   window.addEventListener('message', function (e) { try {
     var d = e.data;
-    if (e.source !== parent || !d || d.wyrd !== 'run-checks' || !Array.isArray(d.checks)) return;
-    run(d.checks.slice(0, 5)).then(function (results) { try { parent.postMessage({ wyrd: 'check-results', id: d.id, results: results }, '*'); } catch (x) {} });
+    if (e.source !== parent || !d || typeof d !== 'object') return;
+    if (d.wyrd === 'run-checks' && Array.isArray(d.checks)) {
+      run(d.checks.slice(0, 5)).then(function (results) { post({ wyrd: 'check-results', id: d.id, results: results }); });
+    } else if (d.wyrd === 'test-start') startTest();
+    else if (d.wyrd === 'test-end') endTest();
+    else if (d.wyrd === 'snapshot') post({ wyrd: 'snapshot-result', id: d.id, snapshot: snap() });
+    else if (d.wyrd === 'act') {
+      try { act(d.action, function (ok, n) { post({ wyrd: 'act-result', id: d.id, ok: ok, note: squash(n, 200) }); }); }
+      catch (x) { post({ wyrd: 'act-result', id: d.id, ok: false, note: squash(x && x.message, 200) }); }
+    }
   } catch (x) {} });
 } catch (e) {} })();`;
 

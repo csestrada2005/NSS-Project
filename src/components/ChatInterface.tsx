@@ -13,6 +13,7 @@ import {
 import { AIOrchestrator, type ForgePhase } from '../services/AIOrchestrator';
 import { getForgeLang } from '@/i18n/forge/lang';
 import { appendModeMark, type ChatSendMode } from '@/utils/chatModeMark.js';
+import { TEST_PROBE_PREFIX } from '@/utils/staticTestFlow';
 import type { ProgressLine } from './chat/progressSummary';
 import { Typebar } from './chat/Typebar';
 import { ProcessCard } from './chat/ProcessCard';
@@ -119,6 +120,8 @@ interface ChatInterfaceProps {
   isCancelling?: boolean;
   injectedMessage?: string | null;
   onInjectedConsumed?: () => void;
+  /** B4: muestra el botón «Probar» junto a enviar (sitio importado con «Prueba el flujo» encendida). */
+  canProbe?: boolean;
   projectId?: string | null;
   isReadOnly?: boolean;
   pendingPlanSteps?: ChatPlanStep[] | null;
@@ -160,6 +163,7 @@ export function ChatInterface({
   isCancelling = false,
   injectedMessage,
   onInjectedConsumed,
+  canProbe = false,
   projectId,
   isReadOnly = false,
   pendingPlanSteps = null,
@@ -628,6 +632,15 @@ export function ChatInterface({
     sendMessage(text, chips);
   };
 
+  /** B4: «Probar» — el texto escrito es el objetivo (vacío = la prueba general). Sale como «Probar: …». */
+  const handleProbe = () => {
+    if (isLoading || hasPendingPlan) return;
+    const goal = input.trim() || tNow('chat.probe.default');
+    setInput('');
+    try { sessionStorage.removeItem('forge_chat_input'); } catch { /* ignore */ }
+    sendMessage(`${TEST_PROBE_PREFIX}${goal}`);
+  };
+
   /** Respuesta de Wyrd sin IA (decir que no a la pregunta, "¿Sí a qué?"). */
   const answerLocally = (userText: string, answer: string, questions?: Message['questions']) => {
     appendMessage({ role: 'user', content: userText });
@@ -1032,6 +1045,7 @@ export function ChatInterface({
           onAttach={projectId && !isReadOnly ? handleAttach : undefined}
           onRemoveAttachment={handleRemoveAttachment}
           onPickExisting={projectId && !isReadOnly ? () => setPickerOpen(true) : undefined}
+          onProbe={canProbe && !isReadOnly ? handleProbe : undefined}
         />
       </div>
 

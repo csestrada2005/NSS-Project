@@ -601,7 +601,7 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; checks?: { type: string; selector: string }[] }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; checks?: { type: string; selector: string }[]; test?: string }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
@@ -611,6 +611,29 @@ class PlatformService {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
     return body;
+  }
+
+  /** B4: ¿está encendida «Prueba el flujo»? (STATIC_TEST_ENABLED + STATIC_EDIT_CHECKS en el servidor) */
+  async staticTestEnabled(): Promise<boolean> {
+    try {
+      const response = await fetch('/api/static-test/config', { headers: await this.getHeaders() });
+      return response.ok && (await response.json())?.enabled === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** B4: UN paso de la prueba (el ciclo lo lleva el estudio). Lanza con `.message` listo para mostrar. */
+  async staticTestStep(projectId: string, body: unknown): Promise<{ action: { kind: string; say?: string } } | { done: true; report: { passed: string[]; failed: string[]; notes: string[] } }> {
+    const response = await fetch(`/api/projects/${projectId}/static-test/step`, {
+      method: 'POST',
+      headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
+      body: JSON.stringify(body),
+    });
+    this.handleAuthError(response);
+    const out = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(out?.error || `HTTP ${response.status}`);
+    return out;
   }
 
   /** Cuántas funciones de IA tiene el proyecto (0 si la pasarela está apagada o falla). */

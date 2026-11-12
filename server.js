@@ -66,6 +66,7 @@ import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js
 import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
 import { registerSiteAiPublic, registerSiteAiOwner, supabaseSiteAiRepo, anthropicSiteModel } from './server/siteAi.js';
 import { transform as esbuildTransform } from 'esbuild';
+import { registerStaticTest, anthropicStepModel } from './server/staticTest.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { createStaticDeploy } from './server/staticPublish.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
@@ -95,6 +96,8 @@ const sitePreviewStore = supabasePreviewStore({
   getServiceKey: () => SUPABASE_SERVICE_ROLE_KEY,
 });
 const staticChecksOn = () => process.env.STATIC_EDIT_CHECKS === '1';
+// B4: «prueba el flujo» exige además la sonda de B3 (STATIC_EDIT_CHECKS). Apagada = todo como hoy.
+const staticTestOn = () => process.env.STATIC_TEST_ENABLED === '1' && staticChecksOn();
 // B3: la sonda solo se inserta en la respuesta HTTP de la vista previa; Publicar lee los bytes por otro camino (readBytes) y nunca la lleva.
 const sitePreview = createSitePreview({ resolveTarget: sitePreviewStore.resolveTarget, makeSource: sitePreviewStore.makeSource, probe: staticChecksOn });
 app.use(sitePreview.middleware);
@@ -3672,6 +3675,7 @@ registerStaticEdit(app, {
   callModel: (req) => anthropicModel(ANTHROPIC_API_KEY, undefined, process.env.STATIC_EDIT_MODEL || undefined)(req),
   // B3: la vista previa avisa errores, el modelo declara pruebas y el estudio las corre. APAGADO por defecto (STATIC_EDIT_CHECKS=1).
   checks: staticChecksOn,
+  testing: staticTestOn,
   // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
   siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },
   // Dirección publicada (dominio propio o deployment_url) para og:image absoluto; null = aún sin publicar.
@@ -3685,6 +3689,14 @@ registerStaticEdit(app, {
   transform: esbuildTransform,
 });
 registerSiteAiOwner(app, { ...siteAiDeps, requireOwner: requireProjectOwnership });
+// B4: el servidor contesta UN paso por llamada; el ciclo lo lleva el estudio. Llave del constructor (no la de sitios). STATIC_TEST_MODEL opcional.
+registerStaticTest(app, {
+  repo: () => supabaseEditRepo(supabaseAdmin),
+  requireOwner: requireProjectOwnership,
+  enabled: staticTestOn,
+  callModel: (req) => anthropicStepModel(ANTHROPIC_API_KEY, undefined, process.env.STATIC_TEST_MODEL || undefined)(req),
+  accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
+});
 // La dirección de vista previa que el estudio pone en su marco (A2a): crea el token la primera vez.
 sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost: sitePreviewStore.ensureHost });
 

@@ -7,7 +7,7 @@ import { LangToggle } from '../forge/LangToggle';
 import { ThemeToggle } from '../ThemeToggle';
 import LoadingSquares from '../brand/LoadingSquares';
 import type { ViewportMode } from './types';
-import { acceptPreviewMessage, type CheckResult, type PreviewBridge, type PreviewCheck } from '@/utils/previewBridge';
+import { acceptPreviewMessage, type CheckResult, type PreviewCheck, type PreviewMessage, type TestAction, type TestBridge } from '@/utils/previewBridge';
 import './previewNavbar.css';
 
 // Vista previa de un sitio importado (kind 'static', A2b). El sitio vive en su propia dirección (<token>.<PREVIEW_HOST>, la sirve el
@@ -33,7 +33,7 @@ interface Props {
   /** Abre Ajustes en la pestaña Publicar (A3); el botón se llama «Ajustes». */
   onPublish: () => void;
   /** B3: el estudio pide aquí recargar el marco, leer sus errores y correr pruebas (solo con la sonda activa en el servidor). */
-  bridgeRef?: MutableRefObject<PreviewBridge | null>;
+  bridgeRef?: MutableRefObject<TestBridge | null>;
 }
 
 export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish, bridgeRef }: Props) {
@@ -47,7 +47,10 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
   const frameRef = useRef<HTMLIFrameElement>(null);
   const reportRef = useRef<string[]>([]);                                   // último reporte de errores de la carga actual
   const reportWaiters = useRef(new Set<() => void>());
-  const pendingChecks = useRef(new Map<string, (r: CheckResult[]) => void>());
+  const waiting = useRef(new Map<string, (m: PreviewMessage) => void>());   // respuestas del marco por id (pruebas, snapshot, acciones)
+  const readyCount = useRef(0);                                             // B4: cuántas páginas anunciaron probe-ready
+  const readySeen = useRef(0);
+  const readyWaiters = useRef(new Set<() => void>());
   const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -86,9 +89,13 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         reportRef.current = m.errors;
         reportWaiters.current.forEach((f) => f());
         reportWaiters.current.clear();
+      } else if (m.kind === 'ready') {
+        readyCount.current++;
+        readyWaiters.current.forEach((f) => f());
+        readyWaiters.current.clear();
       } else {
-        pendingChecks.current.get(m.id)?.(m.results);
-        pendingChecks.current.delete(m.id);
+        waiting.current.get(m.id)?.(m);
+        waiting.current.delete(m.id);
       }
     };
     window.addEventListener('message', onMessage);
@@ -109,14 +116,34 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         setFrameLoaded(false);
         setNonce((n) => n + 1);
       }),
-      runChecks: (checks: PreviewCheck[]) => new Promise<CheckResult[] | null>((resolve) => {
-        const w = frameRef.current?.contentWindow;
-        if (!w) return resolve(null);
-        const id = Math.random().toString(36).slice(2);
-        const t = setTimeout(() => { pendingChecks.current.delete(id); resolve(null); }, 12_000);
-        pendingChecks.current.set(id, (r) => { clearTimeout(t); resolve(r); });
-        w.postMessage({ wyrd: 'run-checks', id, checks }, '*');
-      }),
+      // Pide algo al marco y espera su respuesta con el mismo id (o null a los ms dados).
+      ...(() => {
+        const ask = <T,>(payload: Record<string, unknown>, pick: (m: PreviewMessage) => T | null, ms: number) => new Promise<T | null>((resolve) => {
+          const w = frameRef.current?.contentWindow;
+          if (!w) return resolve(null);
+          const id = Math.random().toString(36).slice(2);
+          const t = setTimeout(() => { waiting.current.delete(id); resolve(null); }, ms);
+          waiting.current.set(id, (m) => { clearTimeout(t); resolve(pick(m)); });
+          w.postMessage({ ...payload, id }, '*');
+        });
+        const tell = (wyrd: string) => { frameRef.current?.contentWindow?.postMessage({ wyrd }, '*'); };
+        return {
+          runChecks: (checks: PreviewCheck[]) => ask<CheckResult[]>({ wyrd: 'run-checks', checks }, (m) => (m.kind === 'results' ? m.results : null), 12_000),
+          testStart: () => tell('test-start'),
+          testEnd: () => tell('test-end'),
+          snapshot: () => ask({ wyrd: 'snapshot' }, (m) => (m.kind === 'snapshot' ? m.snapshot : null), 5_000),
+          // Solo viajan los campos de la acción; el texto «say» es para el usuario, no para la página.
+          act: (a: TestAction) => ask({ wyrd: 'act', action: { kind: a.kind, ref: a.ref, text: a.text, value: a.value, key: a.key, ms: a.ms } },
+            (m) => (m.kind === 'act' ? { ok: m.ok, note: m.note } : null), 6_000),
+          waitReady: (ms: number) => new Promise<boolean>((resolve) => {
+            if (readyCount.current > readySeen.current) { readySeen.current = readyCount.current; return resolve(true); }
+            const done = () => { clearTimeout(t); readySeen.current = readyCount.current; resolve(true); };
+            const t = setTimeout(() => { readyWaiters.current.delete(done); resolve(false); }, ms);
+            readyWaiters.current.add(done);
+          }),
+          consumeReady: () => { const was = readyCount.current > readySeen.current; readySeen.current = readyCount.current; return was; },
+        };
+      })(),
     };
     return () => { bridgeRef.current = null; };
   }, [bridgeRef]);
