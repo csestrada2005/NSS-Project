@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { normalizePath } from '../src/utils/staticSite.js';
-import { injectProbe } from './sitePreviewProbe.js';
+import { injectProbe, PROBE_VERSION } from './sitePreviewProbe.js';
 
 export const SITE_BUCKET = 'site-files';
 export const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
@@ -72,7 +72,7 @@ export function readPreviewConfig(env = process.env) {
 
 function etagOf(row, probed = false) {
   const t = row.created_at ? new Date(row.created_at).getTime() : 0;
-  return `W/"${row.size_bytes}-${t.toString(36)}${probed ? '-p' : ''}"`;
+  return `W/"${row.size_bytes}-${t.toString(36)}${probed ? `-p${PROBE_VERSION}` : ''}"`;
 }
 
 /**

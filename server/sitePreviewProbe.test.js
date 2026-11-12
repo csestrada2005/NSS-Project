@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { createSitePreview, newToken } from './sitePreview.js';
-import { injectProbe, PROBE_SCRIPT, PROBE_MARK } from './sitePreviewProbe.js';
+import { injectProbe, PROBE_SCRIPT, PROBE_MARK, PROBE_VERSION } from './sitePreviewProbe.js';
 
 const count = (s) => s.split(PROBE_MARK).length - 1;
 
@@ -78,4 +78,16 @@ test('la etiqueta de caché cambia con la sonda: un navegador con la página vie
     assert.notEqual(a, b);
     assert.equal((await off.get('/', { 'if-none-match': a })).status, 200);
   } finally { on.close(); off.close(); }
+});
+
+test('la etiqueta de caché lleva la huella de la sonda: una sonda nueva nunca recibe un 304 de la vieja', async () => {
+  assert.match(PROBE_VERSION, /^[0-9a-f]{8}$/);
+  const w = await start(() => true);
+  try {
+    const etag = (await w.get('/')).headers.etag;
+    assert.ok(etag.endsWith(`-p${PROBE_VERSION}"`), etag);
+    assert.equal((await w.get('/', { 'if-none-match': etag })).status, 304);                       // misma sonda: sí
+    assert.equal((await w.get('/', { 'if-none-match': etag.replace(PROBE_VERSION, 'deadbeef') })).status, 200);   // sonda vieja: no
+    assert.equal((await w.get('/', { 'if-none-match': etag.replace(`-p${PROBE_VERSION}`, '-p') })).status, 200);   // la etiqueta de antes de este arreglo
+  } finally { w.close(); }
 });

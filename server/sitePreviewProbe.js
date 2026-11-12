@@ -7,6 +7,8 @@
 // almacenamiento y traga sus propios errores.
 // B4.2: en modo prueba la sonda dibuja un cursor (flecha SVG en línea, data-wyrd-cursor) que se desliza al elemento antes de actuar; nace con
 // test-start y se elimina del todo con test-end. Es position:fixed y pointer-events:none, y queda fuera del snapshot y de measure.
+import { createHash } from 'node:crypto';
+
 export const PROBE_MARK = 'data-wyrd-probe';
 
 export const PROBE_SCRIPT = String.raw`(function () { try {
@@ -289,6 +291,9 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     }
   } catch (x) {} });
 } catch (e) {} })();`;
+
+/** Huella corta de la sonda: va en la etiqueta de caché de la página para que un navegador con la sonda vieja no reciba un 304 tras un despliegue. */
+export const PROBE_VERSION = createHash('sha1').update(PROBE_SCRIPT).digest('hex').slice(0, 8);
 
 /** Inserta la sonda UNA vez al inicio de <head> (o tras <html>, o tras el doctype, o al principio). No toca nada que no sea HTML. */
 export function injectProbe(html) {
