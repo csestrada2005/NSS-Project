@@ -218,6 +218,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.test.noBridge': 'No puedo probar ahora: la vista previa no está lista.',
   'studio.test.error': 'La prueba no pudo continuar: {message}',
   'studio.test.missing': 'Eso todavía no está construido. Si lo quieres, pídemelo en el chat.',
+  'studio.test.unverified': 'No pude comprobarlo:',
   'studio.restore.aiNote': 'Tus funciones de IA no cambiaron: una puede quedar sin su widget, o un widget sin su función (mostrará "no disponible").',
   'studio.restore.infra': 'El servidor tarda en responder — la versión se restauró; el preview se actualizará al terminar.',
   'studio.restore.broken': 'La versión restaurada no compila: {error}. Guardé un checkpoint "{checkpoint}" para que puedas volver al estado anterior.',

@@ -1505,7 +1505,7 @@ export function StudioEngine() {
         const message = [t('studio.test.fixMessage'), ...run.report.failed.map((f) => `- ${f}`)].join('\n').slice(0, 1900);
         toast.message(t('studio.test.fixToast'), { duration: 60000, action: { label: t('studio.test.fix'), onClick: () => { pendingFix.current = { message, errors: run.pageErrors }; setPendingChatSend(message); } } });
       }
-      const labels = { title: t('studio.test.title'), notes: t('studio.test.notes'), stopped: t('studio.test.stopped'), limit: t('studio.test.limit'), missing: t('studio.test.missing') };
+      const labels = { title: t('studio.test.title'), notes: t('studio.test.notes'), stopped: t('studio.test.stopped'), limit: t('studio.test.limit'), missing: t('studio.test.missing'), unverified: t('studio.test.unverified') };
       return { success: true, modifiedFiles: [] as string[], chatResponse: reportText(goal, run, labels) };
     } finally {
       staticTestRunning.current = false;

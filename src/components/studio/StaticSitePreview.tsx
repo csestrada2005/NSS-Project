@@ -134,7 +134,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
           snapshot: () => ask({ wyrd: 'snapshot' }, (m) => (m.kind === 'snapshot' ? m.snapshot : null), 5_000),
           // Solo viajan los campos de la acción; el texto «say» es para el usuario, no para la página.
           act: (a: TestAction) => ask({ wyrd: 'act', action: { kind: a.kind, ref: a.ref, text: a.text, value: a.value, key: a.key, ms: a.ms } },
-            (m) => (m.kind === 'act' ? { ok: m.ok, note: m.note } : null), 6_000),
+            (m) => (m.kind === 'act' ? { ok: m.ok, note: m.note, ...(m.layout ? { layout: m.layout } : {}) } : null), 6_000),
           waitReady: (ms: number) => new Promise<boolean>((resolve) => {
             if (readyCount.current > readySeen.current) { readySeen.current = readyCount.current; return resolve(true); }
             const done = () => { clearTimeout(t); readySeen.current = readyCount.current; resolve(true); };

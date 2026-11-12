@@ -3,10 +3,11 @@
 // Compuerta: banderas, dueño, proyecto 'static', una prueba a la vez por proyecto. Respuesta del modelo forzada con tool use.
 import { randomUUID } from 'node:crypto';
 
-export const TEST_LIMITS = { goal: 500, steps: 15, totalMs: 90_000, snapshotBytes: 20 * 1024, maxTokens: 800, lockIdleMs: 10_000, say: 120, line: 300, list: 10 };
+export const TEST_LIMITS = { goal: 500, steps: 15, totalMs: 90_000, snapshotBytes: 20 * 1024, maxTokens: 800, lockIdleMs: 10_000, say: 120, line: 300, list: 10, layoutBytes: 6000 };
 export const TEST_DEFAULT_MODEL = 'claude-haiku-4-5-20251001';   // el mismo Haiku que ya usa el repo
 const VIEWPORTS = ['desktop', 'tablet', 'mobile'];
-const KINDS = ['click', 'type', 'select', 'press', 'scroll', 'wait'];
+const KINDS = ['click', 'type', 'select', 'press', 'scroll', 'wait', 'measure'];
+const BASES = ['action', 'page', 'recorded', 'measure'];
 const KEYS = ['Enter', 'Escape', 'Tab'];
 
 export const TEST_SYSTEM = `You are a QA tester that uses a website like a real visitor would, one step at a time. You receive a GOAL, the steps already done, and a description of what is on screen now (a JSON snapshot taken from the page). You answer ONLY by calling a tool: "step" (do ONE action) or "finish" (give the final report).
@@ -17,7 +18,9 @@ Rules:
 - Obvious test data only: name "Prueba Wyrd", email prueba@example.com, phone 5500000000. Never real data.
 - A link to outside the site is not opened: it is written in "recorded". Count it as a success if its address is the right one for the goal (for example a wa.me link with the order written in it) and say in the report where it was going.
 - If a form sends something outside the site, send it at most once and say it in notes ("se envió un mensaje de prueba real").
-- You cannot judge how things look (colors, crowded text, alignment) nor data that is kept after reloading. If the goal asks for that, say so in notes instead of inventing an answer.
+- Every item of "passed" and "failed" is {text, basis}. basis is "action" (you checked it with a step and its result), "page" (you read it in the page text), "recorded" (a link, window or form sent that was written in "recorded") or "measure" (a layout measurement). The server throws away any item whose basis has no evidence behind it, so never claim what you did not check.
+- For ANY question about text that is crowded, overlapping, cut off or sticking out of the screen, you MUST run the "measure" step (after getting to the section that matters) and base the verdict ONLY on what it returns: pageOverflowX, clipped, overlaps, tiny. Add to notes: "Medición automática en <width> px; no reemplaza revisarlo a ojo." (width from the viewport of the measurement).
+- Colors, taste, fine alignment, image quality and data kept after reloading CANNOT be checked: put them in "unverified", NEVER in "passed". Never put in "passed" something you did not check with a step, the page text, something recorded or a measurement.
 - "failed" means the thing EXISTS on the page and does not work. If the element or the flow the goal asks about does not exist on the page at all (for example a checkout that has not been built), put it in "missing", NEVER in "failed".
 - Finish as soon as you can state the result. If something fails and you cannot get around it, finish and report it as failed.
 - The report is in the language of the goal, short sentences, no technical terms. Each item of "passed" and "failed" says one thing a visitor would understand.
@@ -29,8 +32,8 @@ const STEP_TOOL = {
   input_schema: {
     type: 'object',
     properties: {
-      kind: { type: 'string', enum: KINDS },
-      ref: { type: 'integer', description: 'Element number from the page description (not for wait)' },
+      kind: { type: 'string', enum: KINDS, description: 'measure = measure the layout of the current page (no ref needed)' },
+      ref: { type: 'integer', description: 'Element number from the page description (not for wait or measure)' },
       text: { type: 'string', maxLength: 200, description: 'Text to type (kind=type)' },
       value: { type: 'string', maxLength: 200, description: 'Option to pick (kind=select)' },
       key: { type: 'string', enum: KEYS, description: 'Key to press (kind=press)' },
@@ -40,14 +43,16 @@ const STEP_TOOL = {
     required: ['kind', 'say'],
   },
 };
+const FINDING = { type: 'object', properties: { text: { type: 'string', maxLength: TEST_LIMITS.line }, basis: { type: 'string', enum: BASES } }, required: ['text', 'basis'] };
 const FINISH_TOOL = {
   name: 'finish',
   description: 'Give the final report. Use it as soon as you can state the result.',
   input_schema: {
     type: 'object',
     properties: {
-      passed: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list },
-      failed: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list },
+      passed: { type: 'array', items: FINDING, maxItems: TEST_LIMITS.list },
+      failed: { type: 'array', items: FINDING, maxItems: TEST_LIMITS.list, description: 'Exists on the page and does not work' },
+      unverified: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list, description: 'Things that cannot be checked (colors, taste, image quality...)' },
       notes: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list },
       missing: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list, description: 'Things the goal asked to test that the site does not have yet' },
     },
@@ -64,8 +69,14 @@ export function validateToolCall(name, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return bad('The tool input must be an object.');
   if (name === 'finish') {
     const report = {};
-    for (const k of ['passed', 'failed', 'notes', 'missing']) {
-      const v = k === 'missing' && input[k] == null ? [] : input[k];
+    for (const k of ['passed', 'failed']) {
+      const v = input[k];
+      const good = (x) => x && typeof x === 'object' && str(x.text, TEST_LIMITS.line) && BASES.includes(x.basis);
+      if (!Array.isArray(v) || v.length > TEST_LIMITS.list || !v.every(good)) return bad(`"${k}" must be a list of up to ${TEST_LIMITS.list} items {text, basis} with basis one of ${BASES.join(', ')}.`);
+      report[k] = v.map((x) => ({ text: x.text.trim(), basis: x.basis })).filter((x) => x.text);
+    }
+    for (const k of ['notes', 'missing', 'unverified']) {
+      const v = input[k] == null && k !== 'notes' ? [] : input[k];
       if (!Array.isArray(v) || v.length > TEST_LIMITS.list || !v.every((x) => str(x, TEST_LIMITS.line))) return bad(`"${k}" must be a list of up to ${TEST_LIMITS.list} short texts.`);
       report[k] = v.map((x) => x.trim()).filter(Boolean);
     }
@@ -77,6 +88,7 @@ export function validateToolCall(name, input) {
   const say = input.say == null ? '' : input.say;
   if (!str(say, TEST_LIMITS.say)) return bad('"say" is too long.');
   const action = { kind, say: say.trim() };
+  if (kind === 'measure') return { ok: true, action };
   if (kind === 'wait') {
     if (!isInt(input.ms) || input.ms < 0 || input.ms > 2000) return bad('ms must be an integer from 0 to 2000.');
     action.ms = input.ms;
@@ -100,7 +112,8 @@ export function parseStepRequest(body) {
   const steps = [];
   for (const s of b.steps) {
     if (!s || typeof s !== 'object' || typeof s.ok !== 'boolean' || !s.action || typeof s.action !== 'object') return bad('steps con forma inválida.');
-    steps.push({ action: s.action, ok: s.ok, note: typeof s.note === 'string' ? s.note.slice(0, TEST_LIMITS.line) : '' });
+    const layout = s.action.kind === 'measure' && s.layout && typeof s.layout === 'object' && JSON.stringify(s.layout).length <= TEST_LIMITS.layoutBytes ? s.layout : undefined;
+    steps.push({ action: s.action, ok: s.ok, note: typeof s.note === 'string' ? s.note.slice(0, TEST_LIMITS.line) : '', ...(layout ? { layout } : {}) });
   }
   if (!b.snapshot || typeof b.snapshot !== 'object' || Array.isArray(b.snapshot)) return bad('snapshot inválido.');
   if (JSON.stringify(b.snapshot).length > TEST_LIMITS.snapshotBytes) return bad('El snapshot pesa más de 20 KB.');
@@ -108,6 +121,22 @@ export function parseStepRequest(body) {
   const testId = typeof b.testId === 'string' && /^[\w-]{1,64}$/.test(b.testId) ? b.testId : null;
   if (!testId) return bad('testId inválido.');
   return { ok: true, value: { goal: b.goal.trim(), viewport: b.viewport, steps, snapshot: b.snapshot, elapsedMs, testId, stop: b.stop === true } };
+}
+
+/**
+ * El SERVIDOR hace cumplir la evidencia: 'measure' solo vale con un paso measure que salió bien; 'recorded' solo si hay algo anotado;
+ * 'action' solo si se ejecutó al menos un paso. Lo que no cumpla pasa a `unverified`. Nada sin evidencia sale como ✓ ni como ✗.
+ * → { passed, failed, notes, missing, unverified } (textos)
+ */
+export function enforceEvidence(report, steps, snapshot) {
+  const hasMeasure = steps.some((s) => s.action?.kind === 'measure' && s.ok);
+  const hasRecorded = Array.isArray(snapshot?.recorded) && snapshot.recorded.length > 0;
+  const valid = (basis) => basis === 'page' || (basis === 'measure' && hasMeasure) || (basis === 'recorded' && hasRecorded) || (basis === 'action' && steps.length > 0);
+  const unverified = [...report.unverified];
+  const keep = (list) => list.filter((i) => valid(i.basis) || (unverified.push(i.text), false)).map((i) => i.text);
+  const passed = keep(report.passed);
+  const failed = keep(report.failed);
+  return { passed, failed, notes: report.notes, missing: report.missing, unverified: unverified.slice(0, TEST_LIMITS.list) };
 }
 
 /** Por qué el modelo debe terminar ya (o null). */
@@ -120,7 +149,7 @@ export function mustFinishReason({ steps, elapsedMs, stop }) {
 
 export function buildStepMessage({ goal, viewport, steps, snapshot }, finishReason) {
   const done = steps.length
-    ? steps.map((s, i) => `${i + 1}. ${JSON.stringify(s.action)} -> ${s.ok ? 'ok' : 'FAILED'}${s.note ? `: ${s.note}` : ''}`).join('\n')
+    ? steps.map((s, i) => `${i + 1}. ${JSON.stringify(s.action)} -> ${s.ok ? 'ok' : 'FAILED'}${s.note ? `: ${s.note}` : ''}${s.layout ? `\n   LAYOUT MEASURED: ${JSON.stringify(s.layout)}` : ''}`).join('\n')
     : '(none yet)';
   return [
     `GOAL: ${goal}`,
@@ -180,9 +209,10 @@ export function registerStaticTest(app, { repo, requireOwner, enabled, callModel
           run.last = now();
           if (checked.report) {
             running.delete(projectId);
-            const result = v.stop ? 'stopped' : reason ? 'limit' : checked.report.failed.length ? 'failed' : checked.report.missing.length ? 'missing' : 'passed';
+            const report = enforceEvidence(checked.report, v.steps, v.snapshot);
+            const result = v.stop ? 'stopped' : reason ? 'limit' : report.failed.length ? 'failed' : report.missing.length ? 'missing' : report.passed.length === 0 && report.unverified.length ? 'unverified' : 'passed';
             log(`[static-test] project=${projectId} steps=${v.steps.length} ms=${Math.round(v.elapsedMs)} input=${run.input} output=${run.output} result=${result}`);
-            return res.json({ done: true, report: checked.report });
+            return res.json({ done: true, report });
           }
           return res.json({ action: checked.action });
         }

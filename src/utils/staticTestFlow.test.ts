@@ -3,7 +3,7 @@ import { runTest, reportText, type StepResponse, type TestReport } from './stati
 import type { TestBridge, PageSnapshot } from './previewBridge';
 
 const SNAP: PageSnapshot = { path: '/', elements: [], text: '', recorded: [], errors: [] };
-const FINISH = (r: Partial<TestReport> = {}): StepResponse => ({ done: true, report: { passed: ['Elegí color'], failed: [], notes: [], missing: [], ...r } });
+const FINISH = (r: Partial<TestReport> = {}): StepResponse => ({ done: true, report: { passed: ['Elegí color'], failed: [], notes: [], missing: [], unverified: [], ...r } });
 const CLICK: StepResponse = { action: { kind: 'click', ref: 1, say: 'Elegí Plata' } };
 
 function bridge(over: Partial<TestBridge> = {}): TestBridge {
@@ -30,6 +30,13 @@ describe('runTest', () => {
     const lastBody = r.step.mock.calls[2][0] as any;
     expect(lastBody.steps).toEqual([{ action: { kind: 'click', ref: 1 }, ok: true, note: 'clicked' }, { action: { kind: 'click', ref: 1 }, ok: true, note: 'clicked' }]);
     expect(lastBody.steps[0].action.say).toBeUndefined();   // «say» es para el usuario, no viaja de vuelta
+  });
+  it('una medición viaja con su resultado a los pasos siguientes', async () => {
+    const layout = { viewport: '390x800', pageOverflowX: true };
+    const b = bridge({ act: vi.fn(async () => ({ ok: true, note: 'measured', layout })) });
+    const r = run(b, [{ action: { kind: 'measure', say: 'Medí el texto' } }, FINISH()]);
+    await r.p;
+    expect((r.step.mock.calls[1][0] as any).steps[0]).toEqual({ action: { kind: 'measure' }, ok: true, note: 'measured', layout });
   });
   it('solo cosas que no existen → missing (no failed)', async () => {
     const out = await run(bridge(), [FINISH({ passed: [], missing: ['No hay checkout'] })]).p;
@@ -82,15 +89,15 @@ describe('runTest', () => {
 
 describe('reportText', () => {
   it('✓ y ✗, notas y aviso de parcial', () => {
-    const labels = { title: 'Prueba:', notes: 'Notas:', stopped: '(Detenida)', limit: '(Tope)', missing: 'Eso todavía no está construido.' };
-    const txt = reportText('compra', { result: 'stopped', steps: 2, pageErrors: [], report: { passed: ['Elegí color'], failed: ['No abre el carrito'], notes: ['No puedo juzgar colores.'], missing: [] } }, labels);
-    expect(txt).toBe('Prueba: compra\n✓ Elegí color\n✗ No abre el carrito\nNotas: No puedo juzgar colores.\n(Detenida)');
+    const labels = { title: 'Prueba:', notes: 'Notas:', stopped: '(Detenida)', limit: '(Tope)', missing: 'Eso todavía no está construido.', unverified: 'No pude comprobarlo:' };
+    const txt = reportText('compra', { result: 'stopped', steps: 2, pageErrors: [], report: { passed: ['Elegí color'], failed: ['No abre el carrito'], notes: ['No puedo juzgar colores.'], missing: [], unverified: ['Los colores combinan'] } }, labels);
+    expect(txt).toBe('Prueba: compra\n✓ Elegí color\n✗ No abre el carrito\nNo pude comprobarlo: Los colores combinan\nNotas: No puedo juzgar colores.\n(Detenida)');
   });
   it('○ para lo que todavía no existe; con solo eso sale el aviso final; con un fallo real no', () => {
-    const labels = { title: 'Prueba:', notes: 'Notas:', stopped: '(Detenida)', limit: '(Tope)', missing: 'Eso todavía no está construido.' };
-    const only = reportText('compra', { result: 'missing', steps: 1, pageErrors: [], report: { passed: [], failed: [], notes: [], missing: ['No hay checkout'] } }, labels);
+    const labels = { title: 'Prueba:', notes: 'Notas:', stopped: '(Detenida)', limit: '(Tope)', missing: 'Eso todavía no está construido.', unverified: 'No pude comprobarlo:' };
+    const only = reportText('compra', { result: 'missing', steps: 1, pageErrors: [], report: { passed: [], failed: [], notes: [], missing: ['No hay checkout'], unverified: [] } }, labels);
     expect(only).toBe('Prueba: compra\n○ No hay checkout\nEso todavía no está construido.');
-    const mixed = reportText('compra', { result: 'failed', steps: 1, pageErrors: [], report: { passed: [], failed: ['Botón roto'], notes: [], missing: ['No hay checkout'] } }, labels);
+    const mixed = reportText('compra', { result: 'failed', steps: 1, pageErrors: [], report: { passed: [], failed: ['Botón roto'], notes: [], missing: ['No hay checkout'], unverified: [] } }, labels);
     expect(mixed).not.toContain('todavía no está construido');
   });
 });

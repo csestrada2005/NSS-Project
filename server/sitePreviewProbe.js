@@ -140,8 +140,46 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     while (els.length > 10 && JSON.stringify(s).length > 19000) els.pop();   // el servidor acepta hasta 20 KB
     return s;
   }
+  // measure: ¿hay texto desbordado, cortado, encimado o diminuto? Máx. 400 elementos y 300 ms; si se corta, truncated:true.
+  function ownText(el) { var t = ''; for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) t += c.nodeValue; return squash(t, 200); }
+  function measure() {
+    var t0 = Date.now(), truncated = false, clipped = [], tiny = [], overlaps = [], boxes = [];
+    var all = document.body ? document.body.querySelectorAll('*') : [], n = all.length;
+    if (n > 400) { n = 400; truncated = true; }
+    for (var i = 0; i < n; i++) {
+      if (Date.now() - t0 > 300) { truncated = true; break; }
+      var el = all[i];
+      if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|BR|HR|HEAD|META|LINK)$/i.test(el.tagName) || !visible(el)) continue;
+      var own = ownText(el), cs = getComputedStyle(el);
+      if (own) {
+        if (parseFloat(cs.fontSize) < 11 && tiny.length < 15) tiny.push(squash(own, 60) + ' (' + cs.fontSize + ')');
+        boxes.push({ el: el, r: el.getBoundingClientRect(), t: squash(own, 60) });
+      }
+      if (clipped.length < 15 && squash(el.innerText, 1)) {
+        var side = el.scrollWidth > el.clientWidth + 1, tall = el.scrollHeight > el.clientHeight + 1 && cs.overflow !== 'visible' && cs.overflowY !== 'visible';
+        if (side || tall) clipped.push(squash(el.innerText, 60));
+      }
+    }
+    for (var a = 0; a < boxes.length && overlaps.length < 15; a++) {
+      if (Date.now() - t0 > 300) { truncated = true; break; }
+      for (var b = a + 1; b < boxes.length && overlaps.length < 15; b++) {
+        var A = boxes[a], B = boxes[b];
+        if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
+        var w = Math.min(A.r.left + A.r.width, B.r.left + B.r.width) - Math.max(A.r.left, B.r.left);
+        var h = Math.min(A.r.top + A.r.height, B.r.top + B.r.height) - Math.max(A.r.top, B.r.top);
+        if (w <= 0 || h <= 0) continue;
+        var small = Math.min(A.r.width * A.r.height, B.r.width * B.r.height);
+        if (small > 0 && (w * h) / small > 0.2) overlaps.push([A.t, B.t]);
+      }
+    }
+    return {
+      viewport: innerWidth + 'x' + innerHeight, pageOverflowX: document.documentElement.scrollWidth > innerWidth + 1,
+      clipped: clipped, overlaps: overlaps, tiny: tiny, truncated: truncated
+    };
+  }
   function act(a, done) {
-    var k = a && a.kind;
+    var k = a && (a.kind || a.type);
+    if (k === 'measure') { var lay = measure(); return setTimeout(function () { done(true, 'measured', lay); }, 0); }
     function ok(n) { setTimeout(function () { done(true, n); }, 150); }   // respiro para que el sitio reaccione antes de describirlo
     if (k === 'wait') { var ms = Math.max(0, Math.min(2000, Number(a.ms) || 0)); return setTimeout(function () { done(true, 'waited ' + ms + ' ms'); }, ms); }
     var el = pick('[data-wyrd-ref="' + Number(a && a.ref) + '"]');
@@ -188,7 +226,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     else if (d.wyrd === 'test-end') endTest();
     else if (d.wyrd === 'snapshot') post({ wyrd: 'snapshot-result', id: d.id, snapshot: snap() });
     else if (d.wyrd === 'act') {
-      try { act(d.action, function (ok, n) { post({ wyrd: 'act-result', id: d.id, ok: ok, note: squash(n, 200) }); }); }
+      try { act(d.action, function (ok, n, layout) { post({ wyrd: 'act-result', id: d.id, ok: ok, note: squash(n, 200), layout: layout }); }); }
       catch (x) { post({ wyrd: 'act-result', id: d.id, ok: false, note: squash(x && x.message, 200) }); }
     }
   } catch (x) {} });

@@ -12,7 +12,10 @@ function boot(body) {
   });
   const w = dom.window;
   w.Element.prototype.getBoundingClientRect = function () {
-    return this.hasAttribute('data-hidden') ? { width: 0, height: 0, left: 0, top: 0 } : { width: 100, height: 20, left: 10, top: 10 };
+    if (this.hasAttribute('data-hidden')) return { width: 0, height: 0, left: 0, top: 0 };
+    const box = this.getAttribute('data-box');   // «izquierda,arriba,ancho,alto»
+    if (box) { const [left, top, width, height] = box.split(',').map(Number); return { left, top, width, height }; }
+    return { width: 100, height: 20, left: 10, top: 10 };
   };
   Object.defineProperty(w.HTMLElement.prototype, 'innerText', { get() { return this.textContent; }, configurable: true });
   w.document.elementFromPoint = () => w.__top ?? null;
@@ -115,4 +118,29 @@ test('los mensajes que no vienen de parent se ignoran', () => {
   const t = boot('<button>x</button>');
   t.w.dispatchEvent(new t.w.MessageEvent('message', { data: { wyrd: 'snapshot', id: 'z' }, source: null }));
   assert.equal(t.out.filter((m) => m.wyrd === 'snapshot-result').length, 0);
+});
+
+test('measure: desborde de la página, texto cortado, dos textos encimados y letra diminuta', async () => {
+  const t = boot('<h1 data-box="10,10,300,40">Título enorme</h1><p data-box="20,30,300,40">Texto encimado</p><div id="c" data-box="10,200,100,20">Texto largo que se sale de su caja</div><small data-box="10,300,100,20" style="font-size:9px">Letra chica</small><p data-box="10,400,100,20">Normal</p>');
+  const D = t.w.document;
+  Object.defineProperty(D.documentElement, 'scrollWidth', { value: 2000, configurable: true });
+  Object.defineProperty(D.getElementById('c'), 'scrollWidth', { value: 400, configurable: true });
+  Object.defineProperty(D.getElementById('c'), 'clientWidth', { value: 100, configurable: true });
+  const r = await t.act({ type: 'measure' });
+  assert.equal(r.ok, true);
+  const L = JSON.parse(JSON.stringify(r.layout));   // viene de otro «mundo» (jsdom): se copia para comparar
+  assert.equal(L.viewport, '1024x768');
+  assert.equal(L.pageOverflowX, true);
+  assert.deepEqual(L.clipped, ['Texto largo que se sale de su caja']);
+  assert.deepEqual(L.overlaps, [['Título enorme', 'Texto encimado']]);
+  assert.deepEqual(L.tiny, ['Letra chica (9px)']);
+  assert.equal(L.truncated, false);
+});
+
+test('measure: una página limpia no reporta nada, y con más de 400 elementos dice truncated', async () => {
+  const clean = boot('<p data-box="10,10,100,20">Uno</p><p data-box="10,100,100,20">Dos</p>');
+  const L = JSON.parse(JSON.stringify((await clean.act({ kind: 'measure' })).layout));
+  assert.deepEqual([L.pageOverflowX, L.clipped, L.overlaps, L.tiny, L.truncated], [false, [], [], [], false]);
+  const many = boot(Array.from({ length: 450 }, (_, i) => `<p data-box="10,${i * 30},100,20">T${i}</p>`).join(''));
+  assert.equal((await many.act({ kind: 'measure' })).layout.truncated, true);
 });

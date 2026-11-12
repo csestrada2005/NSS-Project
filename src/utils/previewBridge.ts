@@ -22,7 +22,7 @@ export interface TestBridge extends PreviewBridge {
   testEnd(): void;
   /** Descripción de la pantalla; null si el marco no contestó. */
   snapshot(): Promise<PageSnapshot | null>;
-  act(action: TestAction): Promise<{ ok: boolean; note: string } | null>;
+  act(action: TestAction): Promise<{ ok: boolean; note: string; layout?: Record<string, unknown> } | null>;
   /** Espera el aviso «probe-ready» de una página nueva (true) o se rinde a los ms dados (false). */
   waitReady(ms: number): Promise<boolean>;
   /** ¿Llegó un probe-ready desde la última vez que se preguntó? (la prueba navegó a otra página). */
@@ -38,7 +38,7 @@ export type PreviewMessage =
   | { kind: 'results'; id: string; results: CheckResult[] }
   | { kind: 'ready' }
   | { kind: 'snapshot'; id: string; snapshot: PageSnapshot }
-  | { kind: 'act'; id: string; ok: boolean; note: string };
+  | { kind: 'act'; id: string; ok: boolean; note: string; layout?: Record<string, unknown> };
 
 export function acceptPreviewMessage(event: { source: unknown; data: unknown }, frameWindow: unknown): PreviewMessage | null {
   if (!frameWindow || event.source !== frameWindow) return null;
@@ -66,7 +66,8 @@ export function acceptPreviewMessage(event: { source: unknown; data: unknown }, 
   }
   if (d.wyrd === 'act-result') {
     if (typeof d.id !== 'string' || typeof d.ok !== 'boolean') return null;
-    return { kind: 'act', id: d.id.slice(0, 64), ok: d.ok, note: typeof d.note === 'string' ? d.note.slice(0, 200) : '' };
+    const layout = d.layout && typeof d.layout === 'object' && !Array.isArray(d.layout) && JSON.stringify(d.layout).length <= 8 * 1024 ? (d.layout as Record<string, unknown>) : undefined;
+    return { kind: 'act', id: d.id.slice(0, 64), ok: d.ok, note: typeof d.note === 'string' ? d.note.slice(0, 200) : '', ...(layout ? { layout } : {}) };
   }
   return null;
 }
