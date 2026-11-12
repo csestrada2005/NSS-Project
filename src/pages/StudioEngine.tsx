@@ -53,6 +53,7 @@ import { CommandModal } from '../components/CommandModal';
 import { StaticSitePreview } from '../components/studio/StaticSitePreview';
 import { editWithChecks } from '../utils/staticChecksFlow';
 import { runTest, reportText, TEST_PROBE_PREFIX, TEST_MAX_STEPS } from '../utils/staticTestFlow';
+import { TestOwlOverlay } from '../components/studio/TestOwlOverlay';
 import type { TestBridge } from '../utils/previewBridge';
 import { StaticSiteStage } from '../components/studio/StaticSiteStage';
 import { HistoryDrawer } from '../components/HistoryDrawer';
@@ -417,6 +418,8 @@ export function StudioEngine() {
   const [staticTestOn, setStaticTestOn] = useState(false);
   const staticTestStop = useRef(false);
   const staticTestRunning = useRef(false);
+  // B4.1: durante una prueba el chat se esconde y el búho narra en la esquina de la vista previa.
+  const [testNarration, setTestNarration] = useState<{ step: string; stopping: boolean } | null>(null);
   const pendingFix = useRef<{ message: string; errors: string[] } | null>(null);
   const [viewportMode, setViewportMode] = useState<ViewportMode>(() => {
     return (localStorage.getItem('forge_viewport_mode') as ViewportMode) || 'desktop';
@@ -1492,12 +1495,13 @@ export function StudioEngine() {
     if (!bridge || !projectId) return { success: true, modifiedFiles: [] as string[], chatResponse: t('studio.test.noBridge') };
     staticTestStop.current = false;
     staticTestRunning.current = true;
+    setTestNarration({ step: '', stopping: false });
     try {
       const run = await runTest({
         bridge, goal, viewport: viewportMode,
         isStopped: () => staticTestStop.current,
         step: (body) => platformService.staticTestStep(projectId, body) as Promise<never>,
-        onStep: (n, say) => onProgress?.(n, TEST_MAX_STEPS, 'index.html', say || t('studio.static.applying')),
+        onStep: (n, say) => { setTestNarration((cur) => (cur ? { ...cur, step: say } : cur)); onProgress?.(n, TEST_MAX_STEPS, 'index.html', say || t('studio.static.applying')); },
       });
       if (run.result === 'error') return { success: true, modifiedFiles: [] as string[], chatResponse: t('studio.test.error', { message: run.error ?? '' }) };
       if (run.report.failed.length > 0) {
@@ -1509,6 +1513,7 @@ export function StudioEngine() {
       return { success: true, modifiedFiles: [] as string[], chatResponse: reportText(goal, run, labels) };
     } finally {
       staticTestRunning.current = false;
+      setTestNarration(null);   // el búho se va y el chat vuelve con el reporte
       void bridge.reload();
     }
   };
@@ -2523,7 +2528,7 @@ export function StudioEngine() {
 
   // «Detener» una prueba en marcha: el siguiente paso pide el reporte con lo que haya. Fuera de una prueba cancela la generación.
   const handleCancelAny = useCallback(() => {
-    if (staticTestRunning.current) { staticTestStop.current = true; return; }
+    if (staticTestRunning.current) { staticTestStop.current = true; setTestNarration((cur) => (cur ? { ...cur, stopping: true } : cur)); return; }
     handleCancelGeneration();
   }, [handleCancelGeneration]);
 
@@ -2841,6 +2846,10 @@ export function StudioEngine() {
                   (2026-09-23): ahora vive sólo dentro del modal de chat
                   (CreditsBadge.tsx), tenerlo duplicado en la esquina del
                   editor ya no tenía sentido. */}
+              {testNarration && isStaticSite && (
+                <TestOwlOverlay step={testNarration.step} stopping={testNarration.stopping} onStop={handleCancelAny} />
+              )}
+
               {!isReadOnly && isPublic && (
                 <div className="absolute top-14 right-4 z-40 flex items-center gap-1.5 bg-emerald-950/80 border border-emerald-700/50 rounded-full px-2.5 py-1 text-xs text-emerald-400 font-medium">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -3200,7 +3209,7 @@ export function StudioEngine() {
 
         <AnimatePresence>
         {isCommandModalOpen && (
-          <CommandModal>
+          <CommandModal hidden={Boolean(testNarration)}>
             {isStaticSite && !staticEditOn ? (
               // Sitio importado con STATIC_EDIT_ENABLED apagado: la edición por chat sigue deshabilitada.
               // Va en la capa del chat (abajo, con el puntero activo) y como tarjeta: antes iba suelto, transparente sobre el marco, y no se veía.
@@ -3235,7 +3244,7 @@ export function StudioEngine() {
               sendMode={sendMode}
               onSendModeChange={handleSendModeChange}
               projectName={currentProjectName}
-              typebarHidden={chatPeeking}
+              typebarHidden={chatPeeking || Boolean(testNarration)}
               liveProgress={chatLive}
               onLiveProgressChange={setChatLive}
             />

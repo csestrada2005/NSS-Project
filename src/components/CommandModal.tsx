@@ -13,6 +13,8 @@ import { modalBackdropMotion, chatFadeMotion } from "@/components/ui/modalMotion
 // base.
 interface CommandModalProps {
   children: React.ReactNode;
+  /** B4.1: durante una prueba el chat se esconde SIN desmontarse (sigue pintando el progreso y recibe el reporte). */
+  hidden?: boolean;
 }
 
 // Sin botón X ni cierre al hacer click fuera (pedido explícito de Samuel,
@@ -23,9 +25,9 @@ interface CommandModalProps {
 // backdrop y el contenedor dejan pasar el puntero SIEMPRE (antes sólo en
 // "peek"); lo que se ve del chat — tarjetas, typebar (`.fc-modal-layer > *`) y
 // el historial abierto (`.fc-historial.fc-abierto`) — lo recupera en CSS.
-export const CommandModal = ({ children }: CommandModalProps) => {
+export const CommandModal = ({ children, hidden = false }: CommandModalProps) => {
   return (
-    <>
+    <div style={hidden ? { display: 'none' } : { display: 'contents' }} data-testid="command-modal">
       <motion.div
         {...modalBackdropMotion}
         className="fixed inset-0 z-[60] pointer-events-none"
@@ -42,6 +44,6 @@ export const CommandModal = ({ children }: CommandModalProps) => {
         </div>
       </motion.div>
       </div>
-    </>
+    </div>
   );
 };
