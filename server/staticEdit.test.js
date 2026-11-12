@@ -105,7 +105,7 @@ test('éxito: guarda, actualiza tamaño y cobra tokens con intentType static_edi
   const w = await start({ replies: [good] });
   try {
     const r = await w.send();
-    assert.deepEqual([r.status, r.body], [200, { summary: 'Listo, 700.', changed: ['index.html'] }]);
+    assert.deepEqual([r.status, r.body], [200, { summary: 'Listo, 700.', changed: ['index.html'], aiChanged: [] }]);
     assert.match(w.s.files.get('index.html'), /Juul 700/);
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(w.s.files.get('index.html')));
     assert.deepEqual(w.s.acc, [{ id: 'i1', userId: 'u1', projectId: 'p1', intentType: 'static_edit', tokensInput: 100, tokensOutput: 10 }]);
@@ -223,9 +223,9 @@ test('una línea de registro por retoque: éxito y fallo', async () => {
   try {
     await w.send(); await f.send();
     assert.equal(w.s.logs.length, 1);
-    assert.match(w.s.logs[0], /^\[static-edit\] project=p1 ms=\d+ calls=1 input=100 output=10 cache_write=7 cache_read=3 result=ok$/);
+    assert.match(w.s.logs[0], /^\[static-edit\] project=p1 ms=\d+ calls=1 input=100 output=10 cache_write=7 cache_read=3 result=ok ai=0$/);
     assert.equal(f.s.logs.length, 1);
-    assert.match(f.s.logs[0], /calls=2 input=200 output=20 cache_write=0 cache_read=0 result=rejected$/);
+    assert.match(f.s.logs[0], /calls=2 input=200 output=20 cache_write=0 cache_read=0 result=rejected ai=0$/);
     assert.doesNotMatch(w.s.logs[0], /juul/);
   } finally { w.close(); f.close(); }
 });

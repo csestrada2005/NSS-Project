@@ -590,7 +590,7 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = []): Promise<{ summary: string; changed: string[] }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[] }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
@@ -600,6 +600,16 @@ class PlatformService {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
     return body;
+  }
+
+  /** Cuántas funciones de IA tiene el proyecto (0 si la pasarela está apagada o falla). */
+  async siteAiCount(projectId: string): Promise<number> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/site-ai`, { headers: await this.getHeaders() });
+      return response.ok ? ((await response.json())?.functions?.length ?? 0) : 0;
+    } catch {
+      return 0;
+    }
   }
 
   /** Tras restaurar una versión: el servidor recalcula los tamaños del índice de archivos. */

@@ -14,6 +14,7 @@ export const MSG = {
 
 import { STATIC_LIMITS, classifyPath, contentTypeFor } from '../src/utils/staticSite.js';
 import { supabaseSiteRepo } from './staticImport.js';
+import { parseFn, SITE_AI_LIMITS } from './siteAi.js';
 
 export const MAX_IMAGES = 6;
 const ONLY_IMAGES = 'Por ahora solo puedo usar imágenes en un sitio importado.';
@@ -94,6 +95,97 @@ FILE: <exact path as given>
 >>>>>>> REPLACE
 (repeat blocks, and FILE sections as needed; every SEARCH must match exactly ONE place in its file)
 SUMMARY: <one or two sentences saying what you changed, in the user's language>`;
+
+// IA-2: crear/cambiar/quitar funciones de IA del proyecto desde el mismo retoque. La validación es la de la pestaña (parseFn de siteAi.js).
+export const AI_CHAT_LIMITS = { newPerMessage: 2, knowledge: 6000 };
+MSG.aiOff = 'La IA para sitios no está activada todavía.';
+
+/** Bloques AI_FUNCTION / AI_FUNCTION_DELETE de la respuesta → { ops, errors } (sólo forma; el contenido lo valida planAiOps). */
+export function parseAiOps(text) {
+  const ops = [];
+  const errors = [];
+  let matched = 0;
+  for (const m of text.matchAll(/^AI_FUNCTION:[ \t]*(.+?)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*END_AI_FUNCTION[ \t]*$/gm)) {
+    matched++;
+    let raw;
+    try { raw = JSON.parse(m[2].replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '')); } catch { errors.push('AI function "' + m[1] + '": the JSON is not valid.'); continue; }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errors.push('AI function "' + m[1] + '": the body must be a JSON object.'); continue; }
+    ops.push({ action: 'save', name: m[1], raw });
+  }
+  const headers = (text.match(/^AI_FUNCTION:/gm) ?? []).length;
+  if (headers > matched) errors.push('Every AI_FUNCTION block must end with END_AI_FUNCTION.');
+  for (const m of text.matchAll(/^AI_FUNCTION_DELETE:[ \t]*(\S+)[ \t]*$/gm)) ops.push({ action: 'delete', name: m[1] });
+  return { ops, errors };
+}
+
+/**
+ * Valida las operaciones contra las funciones que ya existen. → { errors, saves: [{name, value, prev}], deletes: [{name, prev}] }
+ * Una función con el mismo nombre se ACTUALIZA: lo que el modelo no manda se queda como estaba.
+ */
+export function planAiOps(ops, existing) {
+  const errors = [];
+  const byName = new Map(existing.map((f) => [f.name, f]));
+  const seen = new Set();
+  const saves = [];
+  const deletes = [];
+  for (const op of ops) {
+    if (seen.has(op.name)) { errors.push('AI function "' + op.name + '" appears twice in the answer.'); continue; }
+    seen.add(op.name);
+    const prev = byName.get(op.name) ?? null;
+    if (op.action === 'delete') {
+      if (prev) deletes.push({ name: op.name, prev }); else errors.push('AI_FUNCTION_DELETE: "' + op.name + '" does not exist.');
+      continue;
+    }
+    const merged = { ...(prev ?? {}), ...op.raw };
+    if (merged.kind !== 'extract') merged.output_schema = null;
+    const parsed = parseFn(op.name, merged);
+    if (!parsed.ok) { errors.push('AI function "' + op.name + '": ' + parsed.error); continue; }
+    if ((parsed.value.knowledge?.length ?? 0) > AI_CHAT_LIMITS.knowledge) { errors.push('AI function "' + op.name + '": knowledge from the chat is limited to ' + AI_CHAT_LIMITS.knowledge + ' characters.'); continue; }
+    saves.push({ name: op.name, value: parsed.value, prev });
+  }
+  const fresh = saves.filter((x) => !x.prev).length;
+  if (fresh > AI_CHAT_LIMITS.newPerMessage) errors.push('At most ' + AI_CHAT_LIMITS.newPerMessage + ' new AI functions per message.');
+  if (existing.length - deletes.length + fresh > SITE_AI_LIMITS.maxFns) errors.push('A project can have at most ' + SITE_AI_LIMITS.maxFns + ' AI functions.');
+  return { errors, saves, deletes };
+}
+
+/** Bloque de sistema (sin caché, después de los archivos) con lo que el modelo necesita para las funciones de IA. */
+export function aiSystemText({ on, base, existing }) {
+  if (!on) return 'AI features: if the user asks to add, change or remove an AI assistant or any AI feature in the site, reply with ONLY: NO_PUEDO: ' + MSG.aiOff;
+  const list = existing.length
+    ? existing.map((f) => '- ' + f.name + ' (kind ' + f.kind + ', model ' + f.model + '): ' + String(f.instructions).slice(0, 200)).join('\n')
+    : '(none yet)';
+  return `AI FUNCTIONS. Besides FILE sections, you may emit these blocks BEFORE the SUMMARY line:
+
+AI_FUNCTION: <name>
+<one JSON object with: kind, instructions, knowledge, model, accepts_images, max_output_tokens, output_schema>
+END_AI_FUNCTION
+
+AI_FUNCTION_DELETE: <name>
+
+The same name as an existing function UPDATES it (send only the fields that change). At most ${AI_CHAT_LIMITS.newPerMessage} new functions per message.
+A function stays on Wyrd's server; the site only calls it. Existing functions of this project:
+${list}
+
+Gateway contract (do not invent anything else). Address of function NAME: ${base}/NAME
+POST JSON { input (string, max 4000), history? (chat only: up to 12 turns {role:'user'|'assistant', content}), image? (data URL, max 1.5 MB, only if accepts_images) }.
+Answer: { text } for chat/generate, { data } for extract; on error { error } with a message to show the visitor.
+
+Function rules:
+- kind: 'chat' to converse, 'generate' for a text made from given data, 'extract' for ordered data (output_schema required, "type":"object", small).
+- model: 'fast' always, unless the user explicitly asks for more quality ('smart').
+- instructions: role, tone, the site's language, and what to do when it does not know (say so and offer the site's contact).
+- knowledge: ONLY facts that are in the site files or in the user's message (products, prices, hours, contact, policies). Never invent business facts. At most ${AI_CHAT_LIMITS.knowledge} characters.
+- name: short, lowercase with hyphens, describing the use (dudas, cotizador, clasifica-mensaje).
+Widget rules (edit the site files with SEARCH/REPLACE as usual):
+- Plain HTML/CSS/JS, no libraries or CDNs; reuse the colors, fonts and style the site already has.
+- Visible states: typing, answer, and error (show the text of { error } sent by the gateway).
+- In 'chat', the history lives in page memory (no localStorage) and is sent on every call, trimmed to 12.
+- It must not block the page if the gateway does not answer; the rest of the site works the same.
+- Keyboard accessible and usable on a phone.
+If the request needs AI over private data or user accounts, AI that executes actions (book, charge, send email) or runs on a schedule, reply with ONLY: NO_PUEDO: <short sentence in the user's language: that comes in a later block>.
+The SUMMARY must say, in the user's language: which AI was created or changed, where it sits in the site, which business data was missing (if any), and end with "Puedes afinarla en Ajustes → IA."`;
+}
 
 const EDITABLE_EXT = /\.(html|css|js|mjs|json|svg)$/i;
 const EXCLUDED_DIR = /(^|\/)(vendor|lib|node_modules)\//i;
@@ -187,7 +279,7 @@ const fail = (res, status, code, error) => res.status(status).json({ error, code
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now, log = console.log, publishedUrl = async () => null }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now, log = console.log, publishedUrl = async () => null, siteAi = { on: () => false, repo: () => null, appUrl: () => '' } }) {
   const busy = new Set();   // un solo retoque a la vez por proyecto (en memoria: un solo servidor)
 
   app.get('/api/static-edit/config', (_req, res) => res.json({ enabled: Boolean(enabled()) }));
@@ -210,7 +302,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
     let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
     let keep = false;
     const t0 = now();
-    const st = { started: false, calls: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
+    const st = { ai: 0, started: false, calls: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
     try {
       const project = await r.getProject(projectId);
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
@@ -254,9 +346,15 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       }
       const withImages = attachments.length > 0;
       const fileBlock = [...originals].map(([p, c]) => `=== ${p} ===\n${c}`).join('\n\n');
+      // IA-2: con la pasarela encendida el modelo ve las funciones que ya existen y el contrato. Va DESPUÉS del bloque con caché.
+      const aiRepo = siteAi.on() ? siteAi.repo() : null;
+      let aiExisting = [];
+      if (aiRepo) await aiRepo.listFns(projectId).then((l) => { aiExisting = l; }).catch((e) => console.error('[staticEdit] funciones de IA no legibles:', e?.message ?? e));
+      const aiOn = Boolean(aiRepo);
       const system = [
         { type: 'text', text: systemPrompt(withImages) },
         { type: 'text', text: `SITE FILES:\n\n${fileBlock}`, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting }) },
       ];
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
@@ -290,12 +388,21 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
           st.outcome = 'no_puedo';
           return res.json({ summary: text.replace(/^NO_PUEDO:\s*/, ''), changed: [] });
         }
+        if (!aiOn && /^AI_FUNCTION(_DELETE)?:/m.test(text)) {   // pasarela apagada: no se toca nada
+          st.outcome = 'no_puedo';
+          return res.json({ summary: MSG.aiOff, changed: [] });
+        }
+        const ai = aiOn ? parseAiOps(text) : { ops: [], errors: [] };
+        const plan = planAiOps(ai.ops, aiExisting);
+        const parsed = parseEditResponse(text);
+        const onlyAi = parsed.files.size === 0 && ai.ops.length + ai.errors.length > 0;   // un cambio sólo de funciones no necesita archivos
         const applied = out.stopReason === 'max_tokens'
           ? { ok: false, errors: ['The answer was cut off (too long). Make fewer or smaller edits.'] }
-          : await applyEditResponse(originals, text, transform);
-        if (applied.ok) { result = { applied, summary: parseEditResponse(text).summary }; break; }
+          : onlyAi ? { ok: true, changed: new Map() } : await applyEditResponse(originals, text, transform);
+        const errors = [...ai.errors, ...plan.errors, ...(applied.ok ? [] : applied.errors)];
+        if (errors.length === 0) { result = { applied, plan, summary: parsed.summary }; break; }
         messages = [...messages, { role: 'assistant', content: text || '(empty)' },
-          { role: 'user', content: `Your edits were rejected, nothing was saved:\n- ${applied.errors.join('\n- ')}\nSend corrected edits in the same format for the original files.` }];
+          { role: 'user', content: `Your edits were rejected, nothing was saved:\n- ${errors.join('\n- ')}\nSend corrected edits in the same format for the original files.` }];
       }
       if (!result) return fail(res, 422, 'CANNOT_APPLY', MSG.failed);
 
@@ -303,11 +410,29 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       // Una foto que ningún archivo cambiado usa se borra: no se deja nada sin referencia.
       const unused = copied.filter((p) => ![...changed.values()].some((c) => c.includes(p)));
       if (unused.length > 0) { await removeCopied(unused); copied = copied.filter((p) => !unused.includes(p)); }
+      // Funciones primero; si algo falla después, las creadas se borran y las cambiadas o borradas vuelven a su versión anterior.
+      const { plan } = result;
+      const done = [];
+      const undoFns = async () => {
+        for (const d of done.reverse()) {
+          await (d.prev ? aiRepo.saveFn(projectId, d.prev) : aiRepo.deleteFn(projectId, d.name)).catch((e) => console.error('[staticEdit] FUNCTION RESTORE FAILED:', d.name, e?.message ?? e));
+        }
+      };
+      try {
+        for (const x of plan.saves) { done.push({ name: x.name, prev: x.prev }); await aiRepo.saveFn(projectId, x.value); }
+        for (const x of plan.deletes) { done.push({ name: x.name, prev: x.prev }); await aiRepo.deleteFn(projectId, x.name); }
+      } catch (err) {
+        console.error('[staticEdit] AI function save failed, restoring:', err?.message ?? err);
+        await undoFns();
+        st.outcome = 'save_failed';
+        return fail(res, 500, 'SAVE_FAILED', 'No se pudo guardar el cambio. El sitio quedó como estaba.');
+      }
       try {
         await r.writeTexts(projectId, changed);
         await r.setSizes(projectId, [...changed].map(([path, c]) => ({ path, size: bytes(c) })));
       } catch (err) {
         console.error('[staticEdit] save failed, restoring:', err?.message ?? err);
+        await undoFns();
         const back = new Map([...changed.keys()].map((p) => [p, originals.get(p)]));
         await r.writeTexts(projectId, back).catch((e) => console.error('[staticEdit] RESTORE FAILED:', e?.message ?? e));
         await r.setSizes(projectId, [...back].map(([path, c]) => ({ path, size: bytes(c) }))).catch(() => {});
@@ -316,7 +441,12 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       }
       st.outcome = 'ok';
       keep = true;
-      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()] });
+      const aiChanged = [
+        ...plan.saves.map((x) => ({ name: x.name, action: x.prev ? 'updated' : 'created' })),
+        ...plan.deletes.map((x) => ({ name: x.name, action: 'deleted' })),
+      ];
+      st.ai = aiChanged.length;
+      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()], aiChanged });
     } catch (err) {
       console.error('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
@@ -324,7 +454,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       if (!keep && copied.length > 0) await removeCopied(copied);
       busy.delete(projectId);
       if (st.started) {
-        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome}`);
+        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai}`);
       }
     }
   });

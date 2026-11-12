@@ -201,6 +201,7 @@ export const en = {
   'studio.draft.saved': 'I saved everything that was generated as a draft version in the history (not applied): you can restore it and ask me to fix the error, without generating everything again.',
   'studio.snapshot.created': 'Project created: {prompt}',
   'studio.restore.ok': 'Project restored to the version from {date}{label}.',
+  'studio.restore.aiNote': 'Your AI functions were not changed: one may be left without its widget, or a widget without its function (it will show "unavailable").',
   'studio.restore.infra': 'The server is slow to respond — the version was restored; the preview will update when it finishes.',
   'studio.restore.broken': 'The restored version does not compile: {error}. I saved a "{checkpoint}" checkpoint so you can go back to the previous state.',
   'studio.visual.checking': 'Checking your site… (a few seconds: keep this tab visible)',

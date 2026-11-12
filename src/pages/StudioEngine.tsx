@@ -1486,6 +1486,7 @@ export function StudioEngine() {
       onProgress?.(1, 1, 'index.html', t('studio.static.applying'));
       try {
         const r = await platformService.staticEdit(projectId, message, attachments.map((a) => a.id));
+        if (r.aiChanged?.length) window.dispatchEvent(new Event('wyrd:site-ai-changed'));   // Ajustes → IA recarga su lista
         if (r.changed.length > 0) {
           // Se vuelven a leer SOLO los archivos cambiados; el instantáneo se arma con ellos ya puestos (filesRef se pone al renderizar).
           const { data } = await SupabaseService.getInstance().client
@@ -1544,7 +1545,8 @@ export function StudioEngine() {
       // B1: un sitio importado no se compila. El marco se recarga solo con cada archivo guardado; aquí sólo se corrigen los tamaños.
       if (isStaticSite) {
         await platformService.staticEditResync(projectId);
-        const ok = t('studio.restore.ok', { date: formatSnapshotDate(meta.created_at), label: meta.label ? ` (${meta.label})` : '' });
+        const aiNote = (await platformService.siteAiCount(projectId)) > 0 ? ` ${t('studio.restore.aiNote')}` : '';
+        const ok = t('studio.restore.ok', { date: formatSnapshotDate(meta.created_at), label: meta.label ? ` (${meta.label})` : '' }) + aiNote;
         setChatHistory((prev) => [...prev, { role: 'assistant', content: ok } as Message].slice(-30));
         persistChatMessage('assistant', ok);
         return;

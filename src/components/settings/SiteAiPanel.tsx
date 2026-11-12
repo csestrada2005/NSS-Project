@@ -35,6 +35,12 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
     if (u.ok) setUsage({ calls: u.data.today?.calls ?? 0, cap: u.data.dailyCap });
   }, [projectId]);
   useEffect(() => { void load(); }, [load]);
+  // Un retoque por chat creó, cambió o quitó una función: se recarga la lista (IA-2).
+  useEffect(() => {
+    const on = () => { void load(); };
+    window.addEventListener('wyrd:site-ai-changed', on);
+    return () => window.removeEventListener('wyrd:site-ai-changed', on);
+  }, [load]);
 
   const pick = (f: Fn) => { setForm({ ...f, knowledge: f.knowledge ?? '' }); setSchemaText(f.output_schema ? JSON.stringify(f.output_schema, null, 2) : ''); setError(null); setTestOut(null); };
   const set = <K extends keyof Fn>(k: K, v: Fn[K]) => setForm((f) => ({ ...f, [k]: v }));

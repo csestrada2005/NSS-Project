@@ -3667,6 +3667,8 @@ registerStaticEdit(app, {
   requireOwner: requireProjectOwnership,
   enabled: () => process.env.STATIC_EDIT_ENABLED === '1',
   callModel: (req) => anthropicModel(ANTHROPIC_API_KEY)(req),
+  // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
+  siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },
   // Dirección publicada (dominio propio o deployment_url) para og:image absoluto; null = aún sin publicar.
   publishedUrl: async (projectId) => {
     const { data } = await supabaseAdmin.from('forge_projects').select('deployment_url').eq('id', projectId).maybeSingle();

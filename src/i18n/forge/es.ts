@@ -196,6 +196,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.draft.saved': 'Guardé todo lo que se generó como una versión borrador en el historial (sin aplicarla): puedes restaurarla y pedirme que corrija el error, sin generar todo otra vez.',
   'studio.snapshot.created': 'Proyecto creado: {prompt}',
   'studio.restore.ok': 'Proyecto restaurado a la versión de {date}{label}.',
+  'studio.restore.aiNote': 'Tus funciones de IA no cambiaron: una puede quedar sin su widget, o un widget sin su función (mostrará "no disponible").',
   'studio.restore.infra': 'El servidor tarda en responder — la versión se restauró; el preview se actualizará al terminar.',
   'studio.restore.broken': 'La versión restaurada no compila: {error}. Guardé un checkpoint "{checkpoint}" para que puedas volver al estado anterior.',
   'studio.visual.snapshot': 'Revisión visual',
