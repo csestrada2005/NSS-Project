@@ -580,6 +580,17 @@ class PlatformService {
   }
 
   /** Editar por chat un sitio importado (B1). Apagado o con error de consulta = «no» (el chat sigue deshabilitado como antes). */
+  /** Interruptores del servidor para el editor de sitios importados: la edición por chat y (B3) las pruebas con la vista previa. */
+  async staticEditConfig(): Promise<{ enabled: boolean; checks: boolean }> {
+    try {
+      const response = await fetch('/api/static-edit/config', { headers: await this.getHeaders() });
+      const body = response.ok ? await response.json() : {};
+      return { enabled: body?.enabled === true, checks: body?.checks === true };
+    } catch {
+      return { enabled: false, checks: false };
+    }
+  }
+
   async staticEditEnabled(): Promise<boolean> {
     try {
       const response = await fetch('/api/static-edit/config', { headers: await this.getHeaders() });
@@ -590,11 +601,11 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[] }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; checks?: { type: string; selector: string }[] }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
-      body: JSON.stringify({ message, assetIds }),
+      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}) }),
     });
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));

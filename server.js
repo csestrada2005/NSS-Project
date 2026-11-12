@@ -94,7 +94,9 @@ const sitePreviewStore = supabasePreviewStore({
   getSupabaseUrl: () => SUPABASE_URL,
   getServiceKey: () => SUPABASE_SERVICE_ROLE_KEY,
 });
-const sitePreview = createSitePreview({ resolveTarget: sitePreviewStore.resolveTarget, makeSource: sitePreviewStore.makeSource });
+const staticChecksOn = () => process.env.STATIC_EDIT_CHECKS === '1';
+// B3: la sonda solo se inserta en la respuesta HTTP de la vista previa; Publicar lee los bytes por otro camino (readBytes) y nunca la lleva.
+const sitePreview = createSitePreview({ resolveTarget: sitePreviewStore.resolveTarget, makeSource: sitePreviewStore.makeSource, probe: staticChecksOn });
 app.use(sitePreview.middleware);
 
 // ---------------------------------------------------------------------------
@@ -3666,7 +3668,10 @@ registerStaticEdit(app, {
   repo: () => supabaseEditRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
   enabled: () => process.env.STATIC_EDIT_ENABLED === '1',
-  callModel: (req) => anthropicModel(ANTHROPIC_API_KEY)(req),
+  // STATIC_EDIT_MODEL (B3): solo se lee esa variable; sin ella queda el modelo de siempre.
+  callModel: (req) => anthropicModel(ANTHROPIC_API_KEY, undefined, process.env.STATIC_EDIT_MODEL || undefined)(req),
+  // B3: la vista previa avisa errores, el modelo declara pruebas y el estudio las corre. APAGADO por defecto (STATIC_EDIT_CHECKS=1).
+  checks: staticChecksOn,
   // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
   siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },
   // Dirección publicada (dominio propio o deployment_url) para og:image absoluto; null = aún sin publicar.

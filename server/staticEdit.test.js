@@ -223,9 +223,9 @@ test('una línea de registro por retoque: éxito y fallo', async () => {
   try {
     await w.send(); await f.send();
     assert.equal(w.s.logs.length, 1);
-    assert.match(w.s.logs[0], /^\[static-edit\] project=p1 ms=\d+ calls=1 input=100 output=10 cache_write=7 cache_read=3 result=ok ai=0$/);
+    assert.match(w.s.logs[0], /^\[static-edit\] project=p1 ms=\d+ calls=1 input=100 output=10 cache_write=7 cache_read=3 result=ok ai=0 checks=0 auto_repair=0$/);
     assert.equal(f.s.logs.length, 1);
-    assert.match(f.s.logs[0], /calls=2 input=200 output=20 cache_write=0 cache_read=0 result=rejected ai=0$/);
+    assert.match(f.s.logs[0], /calls=2 input=200 output=20 cache_write=0 cache_read=0 result=rejected ai=0 checks=0 auto_repair=0$/);
     assert.doesNotMatch(w.s.logs[0], /juul/);
   } finally { w.close(); f.close(); }
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ExternalLink, History, Menu, MessageSquare, RefreshCw } from 'lucide-react';
 import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
@@ -7,6 +7,7 @@ import { LangToggle } from '../forge/LangToggle';
 import { ThemeToggle } from '../ThemeToggle';
 import LoadingSquares from '../brand/LoadingSquares';
 import type { ViewportMode } from './types';
+import { acceptPreviewMessage, type CheckResult, type PreviewBridge, type PreviewCheck } from '@/utils/previewBridge';
 import './previewNavbar.css';
 
 // Vista previa de un sitio importado (kind 'static', A2b). El sitio vive en su propia dirección (<token>.<PREVIEW_HOST>, la sirve el
@@ -31,9 +32,11 @@ interface Props {
   onOpenHistory?: () => void;
   /** Abre Ajustes en la pestaña Publicar (A3); el botón se llama «Ajustes». */
   onPublish: () => void;
+  /** B3: el estudio pide aquí recargar el marco, leer sus errores y correr pruebas (solo con la sonda activa en el servidor). */
+  bridgeRef?: MutableRefObject<PreviewBridge | null>;
 }
 
-export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish }: Props) {
+export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish, bridgeRef }: Props) {
   const { t } = useForgeLang();
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);   // «Reintentar»: vuelve a pedir la dirección
@@ -41,6 +44,11 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
   const [frameLoaded, setFrameLoaded] = useState(false);
   const opened = useRef(0);                    // instante en que se abrió el proyecto (mundo 10: segundos de «abrí» a «lo veo»)
   const addressAt = useRef(0);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const reportRef = useRef<string[]>([]);                                   // último reporte de errores de la carga actual
+  const reportWaiters = useRef(new Set<() => void>());
+  const pendingChecks = useRef(new Map<string, (r: CheckResult[]) => void>());
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     let alive = true;
@@ -60,15 +68,58 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
 
   // Cuando un archivo del proyecto se guarda, el marco se recarga (con un respiro por si llegan varios seguidos).
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const onSaved = (e: Event) => {
       if ((e as CustomEvent).detail?.projectId !== projectId) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => { setFrameLoaded(false); setNonce((n) => n + 1); }, 600);
+      clearTimeout(savedTimer.current);
+      savedTimer.current = setTimeout(() => { setFrameLoaded(false); setNonce((n) => n + 1); }, 600);
     };
     window.addEventListener('forge:file-saved', onSaved);
-    return () => { window.removeEventListener('forge:file-saved', onSaved); clearTimeout(timer); };
+    return () => { window.removeEventListener('forge:file-saved', onSaved); clearTimeout(savedTimer.current); };
   }, [projectId]);
+
+  // B3: lo que dice la sonda del marco. Solo cuenta si viene de la ventana de ESTE marco y con la forma esperada (previewBridge.ts).
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const m = acceptPreviewMessage(e, frameRef.current?.contentWindow);
+      if (!m) return;
+      if (m.kind === 'report') {
+        reportRef.current = m.errors;
+        reportWaiters.current.forEach((f) => f());
+        reportWaiters.current.clear();
+      } else {
+        pendingChecks.current.get(m.id)?.(m.results);
+        pendingChecks.current.delete(m.id);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  useEffect(() => {
+    if (!bridgeRef) return;
+    bridgeRef.current = {
+      report: () => reportRef.current,
+      // Recarga YA (cancela la recarga diferida de «archivo guardado») y espera el primer reporte del marco nuevo, máx. 10 s.
+      reload: () => new Promise<void>((resolve) => {
+        clearTimeout(savedTimer.current);
+        reportRef.current = [];
+        const done = () => { clearTimeout(t); resolve(); };
+        const t = setTimeout(() => { reportWaiters.current.delete(done); resolve(); }, 10_000);
+        reportWaiters.current.add(done);
+        setFrameLoaded(false);
+        setNonce((n) => n + 1);
+      }),
+      runChecks: (checks: PreviewCheck[]) => new Promise<CheckResult[] | null>((resolve) => {
+        const w = frameRef.current?.contentWindow;
+        if (!w) return resolve(null);
+        const id = Math.random().toString(36).slice(2);
+        const t = setTimeout(() => { pendingChecks.current.delete(id); resolve(null); }, 12_000);
+        pendingChecks.current.set(id, (r) => { clearTimeout(t); resolve(r); });
+        w.postMessage({ wyrd: 'run-checks', id, checks }, '*');
+      }),
+    };
+    return () => { bridgeRef.current = null; };
+  }, [bridgeRef]);
 
   const onFrameLoad = () => {
     if (!frameLoaded) {
@@ -144,6 +195,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
               </div>
             )}
             <iframe
+              ref={frameRef}
               key={`${state.url}#${nonce}`}
               src={state.url}
               title={t('studio.static.frameTitle')}

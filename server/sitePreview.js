@@ -14,6 +14,7 @@
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { normalizePath } from '../src/utils/staticSite.js';
+import { injectProbe } from './sitePreviewProbe.js';
 
 export const SITE_BUCKET = 'site-files';
 export const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
@@ -69,9 +70,9 @@ export function readPreviewConfig(env = process.env) {
   return { previewHost, enabled: Boolean(previewHost) && !problem, problem, isolate, frameAncestors: [...new Set(ancestors)], sharedDomain, appHosts };
 }
 
-function etagOf(row) {
+function etagOf(row, probed = false) {
   const t = row.created_at ? new Date(row.created_at).getTime() : 0;
-  return `W/"${row.size_bytes}-${t.toString(36)}"`;
+  return `W/"${row.size_bytes}-${t.toString(36)}${probed ? '-p' : ''}"`;
 }
 
 /**
@@ -85,7 +86,7 @@ function etagOf(row) {
  *   now?: () => number,
  * }} deps
  */
-export function createSitePreview({ env = process.env, resolveTarget, makeSource, log = console.log, now = Date.now }) {
+export function createSitePreview({ env = process.env, resolveTarget, makeSource, log = console.log, now = Date.now, probe = () => false }) {
   let cfg = null;
   const config = () => {
     if (!cfg) {
@@ -141,7 +142,10 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
     const row = await source.stat(n.path);
     if (!row) { plain(res, c, 404, 'No encontrado'); return done(404, n.path); }
 
-    const etag = etagOf(row);
+    // B3: con STATIC_EDIT_CHECKS la sonda se inserta SOLO aquí (respuesta HTTP de la vista previa); Publicar lee los bytes por otro camino.
+    // shortcut: un HTML grande guardado en el almacén (stored_in 'bucket') se transmite sin sonda; subir si hace falta.
+    const probed = Boolean(probe()) && row.stored_in === 'files' && /^text\/html/i.test(row.content_type ?? '');
+    const etag = etagOf(row, probed);
     baseHeaders(res, c);
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'no-cache');
@@ -150,7 +154,8 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
     if (req.headers['if-none-match'] === etag) { res.status(304).end(); return done(304, n.path); }
 
     if (row.stored_in === 'files') {
-      const body = await source.openText(n.path);
+      let body = await source.openText(n.path);
+      if (body && probed) body = Buffer.from(injectProbe(body.toString('utf8')), 'utf8');
       if (!body) { plain(res, c, 404, 'No encontrado'); return done(404, n.path); }
       res.setHeader('Content-Length', String(body.length));
       res.status(200).end(req.method === 'HEAD' ? undefined : body);

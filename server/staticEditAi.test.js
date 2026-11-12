@@ -79,7 +79,7 @@ test('crear: función + widget en un solo retoque; el modelo recibe la direcció
     assert.equal(w.s.fns.get('dudas').model, 'fast');
     assert.match(w.s.calls[0].system[2].text, /http:\/\/app\.test\/api\/public\/site\/p1\/ai\/NAME/);
     assert.ok(w.s.calls[0].system[1].cache_control && !w.s.calls[0].system[2].cache_control);
-    assert.match(w.s.logs[0], / ai=1$/);
+    assert.match(w.s.logs[0], / ai=1 checks=0 auto_repair=0$/);
   } finally { w.close(); }
 });
 

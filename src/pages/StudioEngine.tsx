@@ -51,6 +51,8 @@ import { ProtectedRoute } from '../components/auth/ProtectedRoute';
 import { SettingsModal, type MainTab } from '../components/settings/SettingsModal';
 import { CommandModal } from '../components/CommandModal';
 import { StaticSitePreview } from '../components/studio/StaticSitePreview';
+import { editWithChecks } from '../utils/staticChecksFlow';
+import type { PreviewBridge } from '../utils/previewBridge';
 import { StaticSiteStage } from '../components/studio/StaticSiteStage';
 import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
@@ -407,6 +409,9 @@ export function StudioEngine() {
   // B1: editar por chat un sitio importado. staticEditOn = interruptor del servidor; staticEditing = un retoque en curso.
   const [staticEditOn, setStaticEditOn] = useState(false);
   const [staticEditing, setStaticEditing] = useState(false);
+  // B3: pruebas con la vista previa (interruptor del servidor) y el puente al marco.
+  const [staticChecksOn, setStaticChecksOn] = useState(false);
+  const previewBridge = useRef<PreviewBridge | null>(null);
   const [viewportMode, setViewportMode] = useState<ViewportMode>(() => {
     return (localStorage.getItem('forge_viewport_mode') as ViewportMode) || 'desktop';
   });
@@ -1456,9 +1461,9 @@ export function StudioEngine() {
   // Nada de esto toca el orquestador, el Architect, el Implementer ni el Verifier.
   // -------------------------------------------------------------------------
   useEffect(() => {
-    if (!isStaticSite || isReadOnly) { setStaticEditOn(false); return; }
+    if (!isStaticSite || isReadOnly) { setStaticEditOn(false); setStaticChecksOn(false); return; }
     let alive = true;
-    void platformService.staticEditEnabled().then((on) => { if (alive) setStaticEditOn(on); });
+    void platformService.staticEditConfig().then((c) => { if (alive) { setStaticEditOn(c.enabled); setStaticChecksOn(c.checks); } });
     return () => { alive = false; };
   }, [isStaticSite, isReadOnly]);
 
@@ -1485,18 +1490,38 @@ export function StudioEngine() {
       platformService.beginIntent({ projectId });
       onProgress?.(1, 1, 'index.html', t('studio.static.applying'));
       try {
-        const r = await platformService.staticEdit(projectId, message, attachments.map((a) => a.id));
-        if (r.aiChanged?.length) window.dispatchEvent(new Event('wyrd:site-ai-changed'));   // Ajustes → IA recarga su lista
-        if (r.changed.length > 0) {
-          // Se vuelven a leer SOLO los archivos cambiados; el instantáneo se arma con ellos ya puestos (filesRef se pone al renderizar).
-          const { data } = await SupabaseService.getInstance().client
-            .from('forge_files').select('path, content').eq('project_id', projectId).in('path', r.changed);
-          const next = new Map(filesRef.current);
-          for (const row of data ?? []) { next.set(row.path, row.content ?? ''); updateLocalFile(row.path, row.content ?? ''); }
-          await saveSnapshot('ai_action', truncateLabel(r.summary, 80), next);
-          window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));
+        // Una llamada al servidor + sus efectos locales (archivos, instantánea). Con las pruebas encendidas puede haber una segunda: el arreglo.
+        const applyOne = async (msg: string, diagnostics: string[], repair: boolean) => {
+          const r = await platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics);
+          if (r.aiChanged?.length) window.dispatchEvent(new Event('wyrd:site-ai-changed'));   // Ajustes → IA recarga su lista
+          if (r.changed.length > 0) {
+            // Se vuelven a leer SOLO los archivos cambiados; el instantáneo se arma con ellos ya puestos (filesRef se pone al renderizar).
+            const { data } = await SupabaseService.getInstance().client
+              .from('forge_files').select('path, content').eq('project_id', projectId).in('path', r.changed);
+            const next = new Map(filesRef.current);
+            for (const row of data ?? []) { next.set(row.path, row.content ?? ''); updateLocalFile(row.path, row.content ?? ''); }
+            await saveSnapshot('ai_action', truncateLabel(r.summary, 80), next);
+            window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));
+          }
+          return r;
+        };
+        const flow = await editWithChecks(message, {
+          enabled: staticChecksOn,
+          bridge: previewBridge.current,
+          edit: applyOne,
+          canRepair: async () => (await CreditService.canMakeCall(projectId)).allowed,
+        });
+        // Lo que falló, en palabras simples (las pruebas y los errores vienen del navegador: se muestran como texto).
+        const what = flow.problems.failed.map((c) => t(`studio.checks.${c.type}` as ForgeKey, { selector: c.selector }))
+          .concat(flow.problems.newErrors.slice(0, 2).map((e) => t('studio.checks.error', { error: e.slice(0, 120) }))).join('; ');
+        let chatResponse = flow.result.summary;
+        if (flow.outcome === 'repaired') chatResponse = `${flow.firstSummary}\n\n${t('studio.checks.fixed', { what })}`;
+        if (flow.outcome === 'failing') {
+          chatResponse = `${flow.result.summary}\n\n${t('studio.checks.stillBroken', { what })}`;
+          // «Deshacer» abre el historial: ahí se elige la versión anterior.
+          toast.error(t('studio.checks.undoToast'), { duration: 20000, action: { label: t('studio.checks.undo'), onClick: () => setIsHistoryOpen(true) } });
         }
-        return { success: true, modifiedFiles: r.changed, chatResponse: r.summary };
+        return { success: true, modifiedFiles: flow.changed, chatResponse };
       } catch (e) {
         return { success: true, modifiedFiles: [], chatResponse: e instanceof Error && e.message ? e.message : t('studio.static.editFailed') };
       } finally {
@@ -2792,6 +2817,7 @@ export function StudioEngine() {
                       onOpenChat={handleOpenChat}
                       onOpenHistory={staticEditOn ? () => setIsHistoryOpen(true) : undefined}
                       onPublish={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('deploy'); setPanelMode('settings'); })}
+                      bridgeRef={previewBridge}
                     />
                   }
                   settings={
