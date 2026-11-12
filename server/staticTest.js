@@ -21,6 +21,7 @@ Rules:
 - Every item of "passed" and "failed" is {text, basis}. basis is "action" (you checked it with a step and its result), "page" (you read it in the page text), "recorded" (a link, window or form sent that was written in "recorded") or "measure" (a layout measurement). The server throws away any item whose basis has no evidence behind it, so never claim what you did not check.
 - For ANY question about text that is crowded, overlapping, cut off or sticking out of the screen, you MUST run the "measure" step (after getting to the section that matters) and base the verdict ONLY on what it returns: pageOverflowX, clipped, overlaps, tiny. Add to notes: "Medición automática en <width> px; no reemplaza revisarlo a ojo." (width from the viewport of the measurement).
 - Colors, taste, fine alignment, image quality and data kept after reloading CANNOT be checked: put them in "unverified", NEVER in "passed". Never put in "passed" something you did not check with a step, the page text, something recorded or a measurement.
+- An assistant or page that honestly says it does not know something the site never states (for example the shipping cost when the site does not say it) is behaving CORRECTLY: that is not a failure. Report the gap as "missing" (the site does not give that information yet), never as "failed".
 - "failed" means the thing EXISTS on the page and does not work. If the element or the flow the goal asks about does not exist on the page at all (for example a checkout that has not been built), put it in "missing", NEVER in "failed".
 - Finish as soon as you can state the result. If something fails and you cannot get around it, finish and report it as failed.
 - The report is in the language of the goal, short sentences, no technical terms. Each item of "passed" and "failed" says one thing a visitor would understand.
@@ -52,6 +53,7 @@ const FINISH_TOOL = {
     properties: {
       passed: { type: 'array', items: FINDING, maxItems: TEST_LIMITS.list },
       failed: { type: 'array', items: FINDING, maxItems: TEST_LIMITS.list, description: 'Exists on the page and does not work' },
+      complete: { type: 'boolean', description: 'true if you can already state the result for the WHOLE goal; false only if you ran out of steps or time before you could' },
       unverified: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list, description: 'Things that cannot be checked (colors, taste, image quality...)' },
       notes: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list },
       missing: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list, description: 'Things the goal asked to test that the site does not have yet' },
@@ -80,6 +82,8 @@ export function validateToolCall(name, input) {
       if (!Array.isArray(v) || v.length > TEST_LIMITS.list || !v.every((x) => str(x, TEST_LIMITS.line))) return bad(`"${k}" must be a list of up to ${TEST_LIMITS.list} short texts.`);
       report[k] = v.map((x) => x.trim()).filter(Boolean);
     }
+    if (input.complete != null && typeof input.complete !== 'boolean') return bad('"complete" must be true or false.');
+    report.complete = input.complete !== false;
     return { ok: true, report };
   }
   if (name !== 'step') return bad('Unknown tool.');
@@ -136,7 +140,7 @@ export function enforceEvidence(report, steps, snapshot) {
   const keep = (list) => list.filter((i) => valid(i.basis) || (unverified.push(i.text), false)).map((i) => i.text);
   const passed = keep(report.passed);
   const failed = keep(report.failed);
-  return { passed, failed, notes: report.notes, missing: report.missing, unverified: unverified.slice(0, TEST_LIMITS.list) };
+  return { passed, failed, notes: report.notes, missing: report.missing, unverified: unverified.slice(0, TEST_LIMITS.list), complete: report.complete !== false };
 }
 
 /** Por qué el modelo debe terminar ya (o null). */
@@ -210,7 +214,7 @@ export function registerStaticTest(app, { repo, requireOwner, enabled, callModel
           if (checked.report) {
             running.delete(projectId);
             const report = enforceEvidence(checked.report, v.steps, v.snapshot);
-            const result = v.stop ? 'stopped' : reason ? 'limit' : report.failed.length ? 'failed' : report.missing.length ? 'missing' : report.passed.length === 0 && report.unverified.length ? 'unverified' : 'passed';
+            const result = v.stop ? 'stopped' : reason && !report.complete ? 'limit' : report.failed.length ? 'failed' : report.missing.length ? 'missing' : report.passed.length === 0 && report.unverified.length ? 'unverified' : 'passed';
             log(`[static-test] project=${projectId} steps=${v.steps.length} ms=${Math.round(v.elapsedMs)} input=${run.input} output=${run.output} result=${result}`);
             return res.json({ done: true, report });
           }

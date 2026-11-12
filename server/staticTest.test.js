@@ -95,8 +95,9 @@ test('acción con forma inválida: se rechaza y se reintenta UNA vez', async () 
 
 test('tope de 15 pasos y de 90 s: se pide el reporte final y el modelo no puede seguir', async () => {
   const steps = Array.from({ length: TEST_LIMITS.steps }, () => ({ action: { kind: 'click', ref: 1 }, ok: true, note: 'clicked' }));
-  const a = await start({ replies: [FINISH] });
-  const b = await start({ replies: [CLICK, FINISH] });   // si insiste en un paso, se rechaza y reintenta
+  const CUT = { ...FINISH, input: { ...FINISH.input, complete: false } };   // se quedó sin pasos o tiempo antes de concluir
+  const a = await start({ replies: [CUT] });
+  const b = await start({ replies: [CLICK, CUT] });   // si insiste en un paso, se rechaza y reintenta
   try {
     const r = await a.post(body({ steps }));
     assert.equal(r.body.done, true);
@@ -159,6 +160,24 @@ test('endpoint: lo que no tiene evidencia sale en unverified y el registro lo di
 test('un layout demasiado grande no viaja', () => {
   const big = { clipped: ['x'.repeat(7000)] };
   assert.equal(parseStepRequest(body({ steps: [{ action: { kind: 'measure' }, ok: true, note: '', layout: big }] })).value.steps[0].layout, undefined);
+});
+
+test('complete: el aviso de límite solo cuenta si el modelo no pudo concluir', async () => {
+  const steps = Array.from({ length: TEST_LIMITS.steps }, () => ({ action: { kind: 'click', ref: 1 }, ok: true, note: '' }));
+  assert.equal(validateToolCall('finish', { passed: [], failed: [], notes: [] }).report.complete, true);   // sin el campo: concluyó
+  assert.equal(validateToolCall('finish', { passed: [], failed: [], notes: [], complete: 'no' }).ok, false);
+  const done = await start({ replies: [{ name: 'finish', input: { passed: [F('Dice Plata $600')], failed: [], notes: [], complete: true }, usage: {} }] });
+  const cut = await start({ replies: [{ name: 'finish', input: { passed: [F('Dice Plata $600')], failed: [], notes: [], complete: false }, usage: {} }] });
+  try {
+    const a = await done.post(body({ steps })); const b = await cut.post(body({ steps }));
+    assert.equal(a.body.report.complete, true); assert.equal(b.body.report.complete, false);
+    assert.match(done.s.logs[0], /result=passed$/);   // llegó a los 15 pasos pero concluyó: no es «límite»
+    assert.match(cut.s.logs[0], /result=limit$/);
+  } finally { done.close(); cut.close(); }
+});
+
+test('una página que dice con honestidad que no sabe algo es «missing», no «failed» (regla del prompt)', () => {
+  assert.match(TEST_SYSTEM, /honestly says it does not know[\s\S]*never as "failed"/);
 });
 
 test('Detener: reporte parcial y registro stopped; fallos → failed; todo bien → passed', async () => {

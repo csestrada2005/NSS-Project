@@ -50,11 +50,11 @@ describe('runTest', () => {
     expect((s.step.mock.calls[0][0] as any).stop).toBe(true);
   });
   it('si el servidor ya cerró por tope (15 pasos), el resultado es limit', async () => {
-    const replies: StepResponse[] = [...Array(15).fill(CLICK), FINISH()];
+    const replies: StepResponse[] = [...Array(15).fill(CLICK), FINISH({ complete: false })];
     expect((await run(bridge(), replies).p).result).toBe('limit');
   });
   it('el tiempo corre: elapsedMs viaja y 90 s cuentan como limit', async () => {
-    let t = 0; const r = run(bridge(), [CLICK, FINISH()], { now: () => (t += 50_000) });
+    let t = 0; const r = run(bridge(), [CLICK, FINISH({ complete: false })], { now: () => (t += 50_000) });
     const out = await r.p;
     expect((r.step.mock.calls[1][0] as any).elapsedMs).toBeGreaterThan(90_000 - 1);
     expect(out.result).toBe('limit');
@@ -92,6 +92,21 @@ describe('reportText', () => {
     const labels = { title: 'Prueba:', notes: 'Notas:', stopped: '(Detenida)', limit: '(Tope)', missing: 'Eso todavía no está construido.', unverified: 'No pude comprobarlo:' };
     const txt = reportText('compra', { result: 'stopped', steps: 2, pageErrors: [], report: { passed: ['Elegí color'], failed: ['No abre el carrito'], notes: ['No puedo juzgar colores.'], missing: [], unverified: ['Los colores combinan'] } }, labels);
     expect(txt).toBe('Prueba: compra\n✓ Elegí color\n✗ No abre el carrito\nNo pude comprobarlo: Los colores combinan\nNotas: No puedo juzgar colores.\n(Detenida)');
+  });
+  it('el aviso de límite sale solo si el modelo no pudo concluir; Detener sí lo muestra siempre', () => {
+    const labels = { title: 'Prueba:', notes: 'Notas:', stopped: '(Detenida)', limit: '(Tope)', missing: 'x', unverified: 'y' };
+    const rep = (complete?: boolean) => ({ passed: ['ok'], failed: [], notes: [], missing: [], unverified: [], ...(complete === undefined ? {} : { complete }) });
+    const text = (result: any, complete?: boolean) => reportText('t', { result, steps: 15, pageErrors: [], report: rep(complete) }, labels);
+    expect(text('limit', false)).toContain('(Tope)');
+    expect(text('passed', true)).not.toContain('(Tope)');
+    expect(text('limit', true)).not.toContain('(Tope)');
+    expect(text('stopped', true)).toContain('(Detenida)');
+  });
+  it('llegar a los 15 pasos pero concluir no es «limit»', async () => {
+    const replies: StepResponse[] = [...Array(15).fill(CLICK), { done: true, report: { passed: ['ok'], failed: [], notes: [], missing: [], unverified: [], complete: true } }];
+    expect((await run(bridge(), replies).p).result).toBe('passed');
+    const cut: StepResponse[] = [...Array(15).fill(CLICK), { done: true, report: { passed: ['ok'], failed: [], notes: [], missing: [], unverified: [], complete: false } }];
+    expect((await run(bridge(), cut).p).result).toBe('limit');
   });
   it('○ para lo que todavía no existe; con solo eso sale el aviso final; con un fallo real no', () => {
     const labels = { title: 'Prueba:', notes: 'Notas:', stopped: '(Detenida)', limit: '(Tope)', missing: 'Eso todavía no está construido.', unverified: 'No pude comprobarlo:' };
