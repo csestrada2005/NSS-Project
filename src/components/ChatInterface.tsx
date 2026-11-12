@@ -122,6 +122,8 @@ interface ChatInterfaceProps {
   onInjectedConsumed?: () => void;
   /** B4: muestra el botón «Probar» junto a enviar (sitio importado con «Prueba el flujo» encendida). */
   canProbe?: boolean;
+  /** Sitio importado: la línea de progreso trae su propio verbo («Aplicando el cambio…», «Probando…», «Arreglando…»); no se le antepone «Creando». */
+  plainProgress?: boolean;
   projectId?: string | null;
   isReadOnly?: boolean;
   pendingPlanSteps?: ChatPlanStep[] | null;
@@ -164,6 +166,7 @@ export function ChatInterface({
   injectedMessage,
   onInjectedConsumed,
   canProbe = false,
+  plainProgress = false,
   projectId,
   isReadOnly = false,
   pendingPlanSteps = null,
@@ -469,7 +472,7 @@ export function ChatInterface({
             if (next.length > 0 && next[next.length - 1].status === 'pending') {
               next[next.length - 1].status = 'done';
             }
-            next.push({ text: `${actionVerb('create')} ${label}`, status: 'pending' });
+            next.push({ text: plainProgress ? label : `${actionVerb('create')} ${label}`, status: 'pending' });
             return next;
           });
         },

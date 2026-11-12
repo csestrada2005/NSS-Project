@@ -223,6 +223,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.test.stop': 'Detener',
   'studio.test.stopping': 'Deteniendo…',
   'studio.test.moveOwl': 'Mover a la otra esquina',
+  'studio.verb.fixing': 'Arreglando…',
   'studio.restore.aiNote': 'Tus funciones de IA no cambiaron: una puede quedar sin su widget, o un widget sin su función (mostrará "no disponible").',
   'studio.restore.infra': 'El servidor tarda en responder — la versión se restauró; el preview se actualizará al terminar.',
   'studio.restore.broken': 'La versión restaurada no compila: {error}. Guardé un checkpoint "{checkpoint}" para que puedas volver al estado anterior.',

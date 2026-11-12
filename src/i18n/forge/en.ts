@@ -228,6 +228,7 @@ export const en = {
   'studio.test.stop': 'Stop',
   'studio.test.stopping': 'Stopping…',
   'studio.test.moveOwl': 'Move to the other corner',
+  'studio.verb.fixing': 'Fixing…',
   'studio.restore.aiNote': 'Your AI functions were not changed: one may be left without its widget, or a widget without its function (it will show "unavailable").',
   'studio.restore.infra': 'The server is slow to respond — the version was restored; the preview will update when it finishes.',
   'studio.restore.broken': 'The restored version does not compile: {error}. I saved a "{checkpoint}" checkpoint so you can go back to the previous state.',
