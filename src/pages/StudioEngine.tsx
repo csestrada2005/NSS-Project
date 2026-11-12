@@ -1526,7 +1526,10 @@ export function StudioEngine() {
       onProgress?.(1, 1, 'index.html', t('studio.static.applying'));
       try {
         // B4: «Probar: …» (botón Probar o escrito a mano) arranca la prueba sin pasar por el carril de edición.
-        if (staticTestOn && message.startsWith(TEST_PROBE_PREFIX)) return await runStaticTest(message.slice(TEST_PROBE_PREFIX.length).trim() || t('chat.probe.default'), onProgress);
+        if (staticTestOn && message.startsWith(TEST_PROBE_PREFIX)) {
+          const goal = message.slice(TEST_PROBE_PREFIX.length).trim();
+          return goal ? await runStaticTest(goal, onProgress) : { success: true, modifiedFiles: [], chatResponse: t('chat.input.probeHelp') };
+        }
         const fix = pendingFix.current && pendingFix.current.message === message ? pendingFix.current : null;
         pendingFix.current = null;
         // Una llamada al servidor + sus efectos locales (archivos, instantánea). Con las pruebas encendidas puede haber una segunda: el arreglo.

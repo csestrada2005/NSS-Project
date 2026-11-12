@@ -632,10 +632,11 @@ export function ChatInterface({
     sendMessage(text, chips);
   };
 
-  /** B4: «Probar» — el texto escrito es el objetivo (vacío = la prueba general). Sale como «Probar: …». */
+  /** B4: «Probar» — el texto escrito es el objetivo. Sale como «Probar: …». */
   const handleProbe = () => {
     if (isLoading || hasPendingPlan) return;
-    const goal = input.trim() || tNow('chat.probe.default');
+    const goal = input.trim();
+    if (!goal) return;   // sin objetivo no hay prueba genérica: el botón está deshabilitado
     setInput('');
     try { sessionStorage.removeItem('forge_chat_input'); } catch { /* ignore */ }
     sendMessage(`${TEST_PROBE_PREFIX}${goal}`);

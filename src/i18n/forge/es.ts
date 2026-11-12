@@ -207,7 +207,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.checks.expectClickable': '«{selector}» no se puede tocar (no se ve o algo lo tapa)',
   'studio.checks.error': 'aparece este error: {error}',
   'chat.input.probe': 'Probar',
-  'chat.probe.default': 'Prueba que el sitio funcione: navegación principal y acciones más importantes.',
+  'chat.input.probeHelp': 'Escribe qué quieres probar',
   'studio.test.title': 'Prueba:',
   'studio.test.notes': 'Notas:',
   'studio.test.stopped': '(Detuve la prueba: este reporte es parcial.)',

@@ -212,7 +212,7 @@ export const en = {
   'studio.checks.expectClickable': '"{selector}" cannot be tapped (hidden or covered)',
   'studio.checks.error': 'this error appears: {error}',
   'chat.input.probe': 'Test',
-  'chat.probe.default': 'Test that the site works: main navigation and the most important actions.',
+  'chat.input.probeHelp': 'Write what you want to test',
   'studio.test.title': 'Test:',
   'studio.test.notes': 'Notes:',
   'studio.test.stopped': '(I stopped the test: this report is partial.)',

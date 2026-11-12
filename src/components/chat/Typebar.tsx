@@ -205,7 +205,7 @@ export function Typebar({
           <Mic size={14} />
         </button>
         {onProbe && (
-          <button type="button" className="fc-icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4 }} aria-label={t('chat.input.probe')} title={t('chat.input.probe')} disabled={isBusy} onClick={onProbe}>
+          <button type="button" className="fc-icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4 }} aria-label={t('chat.input.probe')} title={value.trim() ? t('chat.input.probe') : t('chat.input.probeHelp')} disabled={isBusy || !value.trim()} onClick={onProbe}>
             <FlaskConical size={14} /><span style={{ fontSize: 12 }}>{t('chat.input.probe')}</span>
           </button>
         )}
