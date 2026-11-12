@@ -324,12 +324,12 @@ button, [role="button"], a { cursor: pointer; }
   --negro: #F5F2EF;
   --carbon: #FBFAF8;
   --gris: #1A1A1A;
-  --crema: #141414;
+  --crema: #000;
   --linea: rgba(20, 20, 20, .12);
   --linea-fuerte: rgba(20, 20, 20, .24);
-  --fc-texto: rgba(20, 20, 20, .92);
-  --fc-texto-2: rgba(20, 20, 20, .62);
-  --fc-texto-3: rgba(20, 20, 20, .44);
+  --fc-texto: #000;
+  --fc-texto-2: #000;
+  --fc-texto-3: #000;
 }
 :root[data-theme="light"] .forge-chat :is(.fc-adjunto, .typebar, .fc-creditos) { background: rgba(251, 250, 248, .92); }
 :root[data-theme="light"] .forge-chat .fc-historial { background: rgba(245, 242, 239, .88); }

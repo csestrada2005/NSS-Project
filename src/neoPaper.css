@@ -45,9 +45,9 @@
   --carbon: #0D0D0D;
   --linea: rgba(214, 40, 40, .45);
   --linea-fuerte: rgba(214, 40, 40, .8);
-  --fc-texto: rgba(245, 240, 235, .96);
-  --fc-texto-2: rgba(245, 240, 235, .74);
-  --fc-texto-3: rgba(245, 240, 235, .52);
+  --fc-texto: #fff;
+  --fc-texto-2: #fff;
+  --fc-texto-3: #fff;   /* B4.1: texto del chat en blanco puro, sin grises */
 }
 
 /* ── Botones de los componentes (Button): CRM, Wyrd y sus ventanas ── */

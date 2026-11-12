@@ -75,7 +75,7 @@ export function MissingSecretsCard({
         </>
       )}
       {savedName && <p style={{ fontSize: 12, color: 'var(--fc-texto-2)', marginTop: missing.length ? 10 : 0 }}>{t('chat.secrets.saved', { name: savedName })}</p>}
-      {error && <p style={{ fontSize: 12, color: 'rgba(248, 113, 113, .9)', marginTop: 8 }}>{error}</p>}
+      {error && <p style={{ fontSize: 12, color: '#f87171', marginTop: 8 }}>{error}</p>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
         <button type="button" className="fc-pill" onClick={() => { setHidden(true); setSavedName(null); }}>
           {missing.length > 0 ? t('chat.secrets.later') : t('common.close')}

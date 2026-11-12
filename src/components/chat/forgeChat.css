@@ -23,12 +23,12 @@
   --negro: #0D0D0D;
   --carbon: #1A1A1A;
   --gris: #E8E8E8;
-  --crema: #F5F0EB;
+  --crema: #fff;   /* texto: blanco puro (oscuro) / negro puro (claro, en index.css) — sin grises ni opacidad (B4.1) */
   --linea: rgba(232, 232, 232, .10);
   --linea-fuerte: rgba(232, 232, 232, .20);
-  --fc-texto: rgba(245, 240, 235, .92);
-  --fc-texto-2: rgba(245, 240, 235, .52);
-  --fc-texto-3: rgba(245, 240, 235, .32);
+  --fc-texto: #fff;
+  --fc-texto-2: #fff;
+  --fc-texto-3: #fff;
   --fc-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --fc-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; /* 5.5: sin descarga; IBM Plex nunca se cargaba */
   position: relative;
@@ -86,7 +86,7 @@
 .fc-adjunto-error { border-color: rgba(248, 113, 113, .55); }
 .fc-adjunto-nombre { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-adjunto-nota { color: var(--fc-texto-3); white-space: nowrap; }
-.fc-adjunto-error .fc-adjunto-nota { color: rgba(248, 113, 113, .9); white-space: normal; }
+.fc-adjunto-error .fc-adjunto-nota { color: #f87171; white-space: normal; }
 .fc-adjunto-quitar {
   display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 3px;
   background: none; color: var(--fc-texto-3); cursor: pointer;
@@ -341,7 +341,7 @@
 .fc-accion-btn:disabled { opacity: .5; cursor: not-allowed; }
 .fc-accion-btn.fc-secundario { background: transparent; color: var(--fc-texto-2); border-color: var(--linea-fuerte); }
 .fc-accion-btn.fc-secundario:hover { color: var(--crema); background: rgba(245, 240, 235, .06); }
-.fc-accion-btn.fc-rechazar { background: transparent; color: rgba(214, 40, 40, .75); border-color: rgba(214, 40, 40, .35); }
+.fc-accion-btn.fc-rechazar { background: transparent; color: var(--rojo); border-color: rgba(214, 40, 40, .35); }
 .fc-accion-btn.fc-rechazar:hover { color: var(--rojo); background: rgba(214, 40, 40, .08); }
 /* "Paso 4": mismo desplazamiento diagonal + sombra dura que .fc-enviar/
    .nebu-cta, sólo en la variante sólida (no en Secundario/Rechazar, que ya
@@ -402,7 +402,7 @@
   font-family: var(--fc-mono); font-size: 12px; color: var(--fc-texto-3); margin-bottom: 6px;
   display: flex; align-items: center; gap: 8px;
 }
-.fc-turno.fc-usuario .fc-turno-quien { color: rgba(214, 40, 40, .85); }
+.fc-turno.fc-usuario .fc-turno-quien { color: var(--rojo); }
 .fc-turno-modo { color: var(--fc-texto-3); border: 1px solid var(--linea); padding: 1px 6px; border-radius: 999px; font-size: 12px; }
 .fc-turno p { margin: 0; font-size: 14px; line-height: 1.65; color: var(--fc-texto-2); max-width: 72ch; white-space: pre-wrap; }
 .fc-turno.fc-usuario p { color: var(--fc-texto); }

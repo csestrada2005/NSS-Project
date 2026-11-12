@@ -384,7 +384,7 @@ export function DDLCard({
       </div>
       <CardText text={`${bodyText}\n\n${t('chat.card.ddl.body')}`} />
       {warning && (
-        <p className="fc-accion-cuerpo" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', color: 'rgba(245, 190, 90, .95)' }}>
+        <p className="fc-accion-cuerpo" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', color: '#f5be5a' }}>
           <AlertTriangle size={14} style={{ flex: '0 0 auto', marginTop: 3 }} />
           <span>{warning}</span>
         </p>
@@ -420,7 +420,7 @@ export function DDLCard({
       {sql.open && (
         <div style={{ marginTop: 10 }}>
           {sql.error && (
-            <CardText text={sql.error} style={{ color: 'rgba(214,40,40,.85)', margin: 0 }} />
+            <CardText text={sql.error} style={{ color: 'var(--rojo)', margin: 0 }} />
           )}
           {sql.sqlByPath?.map(([path, text]) => (
             <div key={path} style={{ marginTop: 8 }}>
@@ -485,7 +485,7 @@ export function PlanCard({
             <span>
               {step.summary || step.description}
               {step.action === 'delete' && (
-                <span style={{ display: 'block', color: 'rgba(214,40,40,.85)', fontSize: 12 }}>
+                <span style={{ display: 'block', color: 'var(--rojo)', fontSize: 12 }}>
                   {t('chat.card.plan.deletes', { file: step.file_path })}
                 </span>
               )}
