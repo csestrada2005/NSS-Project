@@ -13,6 +13,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - B1 (2026-11-12) hecho, SIN CHECAR: editar por chat texto/código de un static (`server/staticEdit.js`, bandera `STATIC_EDIT_ENABLED=1` en Render, apagada por defecto). Checks 1-11 del brief B1 pendientes de Samuel; medir segundos/tokens/créditos en el log de Render.
 - Por decidir (sin tocar): `/api/chat-forge` tiene el mismo patrón que B1.1 corrigió en el retoque estático: cobro atado a la cabecera `x-forge-intent-id` y tokens de caché sin contar.
 - B2 (2026-11-12) hecho, SIN CHECAR: fotos adjuntas, favicon e imagen de compartir en un static (misma bandera). Checks 1-9 del brief B2 pendientes. Restaurar una versión deja las fotos nuevas sin uso en `site-files` (aceptado).
+- IA-1 (2026-11-12) hecho, SIN CHECAR: pasarela de IA para sitios (`server/siteAi.js`, pestaña Ajustes → IA). Aplicar migración `20240152`; Render: `SITE_AI_ENABLED=1` + `SITE_AI_ANTHROPIC_KEY` (espacio propio con tope mensual). Checks 1-11 del brief IA-1 pendientes.
+- IA-1, riesgo abierto: `clientIp` toma el ÚLTIMO valor de `x-forwarded-for`; si Render tiene Cloudflare delante, eso es la IP del proxy y el tope por IP (20/h) lo compartirían todos los visitantes. Medir en el check 7; el tope por sitio (200/h) y el diario protegen igual.
 - Bloque B resto (Samuel): imagen para compartir, extraer el base64 del `index.html` suelto; sin esto no se mide «contenido actualizado» al republicar — §1 L121-123.
 - Google y formularios en sitios estáticos (el servidor ya sirve, falta la pieza del sitio) y base de datos para `static` cuando haya un caso real — §1 L123.
 - Copia congelada «para el cliente» (`kind='client'`) y vista previa del panel del cliente con el mismo mecanismo de subdominio — §1 L123, L125.

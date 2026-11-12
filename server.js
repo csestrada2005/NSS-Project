@@ -64,6 +64,7 @@ import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
+import { registerSiteAiPublic, registerSiteAiOwner, supabaseSiteAiRepo, anthropicSiteModel } from './server/siteAi.js';
 import { transform as esbuildTransform } from 'esbuild';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { createStaticDeploy } from './server/staticPublish.js';
@@ -513,6 +514,14 @@ app.post('/api/public/site/:projectId/upload', async (req, res) => {
   if (!ok) return res.status(502).json({ error: 'Could not save' });
   res.json({ ok: true });
 });
+// IA para sitios (IA-1): APAGADA salvo SITE_AI_ENABLED=1 Y SITE_AI_ANTHROPIC_KEY (llave propia; nunca la del constructor). Va antes de requireAuth.
+const siteAiDeps = {
+  repo: () => supabaseSiteAiRepo(supabaseAdmin),
+  flag: () => process.env.SITE_AI_ENABLED === '1',
+  apiKey: () => process.env.SITE_AI_ANTHROPIC_KEY,
+  limits: () => ({ dailyCalls: Number(process.env.SITE_AI_DAILY_CALLS) || 300, globalDailyCalls: Number(process.env.SITE_AI_GLOBAL_DAILY_CALLS) || 3000 }),
+};
+registerSiteAiPublic(app, { ...siteAiDeps, callModel: anthropicSiteModel(), clientIp });
 
 // Conectores de Google (bloque 1). El regreso de Google NO trae sesión: va antes de requireAuth y la identidad sale del `state` firmado.
 // Misma llave del login (VITE_GOOGLE_CLIENT_ID) + GOOGLE_CLIENT_SECRET. Hoy sólo admins conectan; el permiso se guarda cifrado.
@@ -3668,6 +3677,7 @@ registerStaticEdit(app, {
   accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
   transform: esbuildTransform,
 });
+registerSiteAiOwner(app, { ...siteAiDeps, requireOwner: requireProjectOwnership });
 // La dirección de vista previa que el estudio pone en su marco (A2a): crea el token la primera vez.
 sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost: sitePreviewStore.ensureHost });
 

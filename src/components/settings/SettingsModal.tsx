@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Store } from 'lucide-react';
+import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Store, Sparkles } from 'lucide-react';
 import { DeployManager } from '../deploy/DeployManager';
 import { gitHubService } from '../../services/GitHubService';
 import type { FileSystemTree } from '@webcontainer/api';
@@ -19,6 +19,7 @@ import { EmailPanel } from './EmailPanel';
 import { SecurityPanel } from './SecurityPanel';
 import { BusinessDataPanel } from './BusinessDataPanel';
 import { GoogleConnectorPanel } from './GoogleConnectorPanel';
+import { SiteAiPanel, siteAiEnabled } from './SiteAiPanel';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow } from '@/i18n/forge/lang';
@@ -45,7 +46,7 @@ interface SettingsModalProps {
   onSaveSiteData?: React.ComponentProps<typeof BusinessDataPanel>['onSave'];
 }
 
-export type MainTab = 'secrets' | 'github' | 'business' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics';
+export type MainTab = 'secrets' | 'github' | 'business' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics' | 'ai';
 type DbSubTab = 'overview' | 'schema' | 'sql' | 'roles' | 'secrets' | 'edge-functions' | 'logs' | 'usage';
 
 // Panel Cloud (bucket 5, ítem 1): overview/edge-functions/logs/usage/users
@@ -69,6 +70,9 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   // Ya abierto, "Llenar datos" del chat lo vuelve a pedir con otra pestaña.
   useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
   const { t } = useForgeLang();
+  // IA-1: la pestaña existe sólo en sitios importados y con la pasarela encendida (interruptor + llave propia en el servidor).
+  const [aiOn, setAiOn] = useState(false);
+  useEffect(() => { if (isStatic) void siteAiEnabled().then(setAiOn); }, [isStatic]);
   const [dbSubTab, setDbSubTab] = useState<DbSubTab>('schema');
 
   const projectId = propProjectId ?? sessionStorage.getItem('forge_project_id');
@@ -154,6 +158,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {TAB_BUTTON('database', t('hub.tab.database'), Database)}
           {TAB_BUTTON('email', t('hub.tab.email'), Mail)}
           {TAB_BUTTON('analytics', t('hub.tab.analytics'), BarChart3)}
+          {isStatic && aiOn && TAB_BUTTON('ai', t('siteai.tab'), Sparkles)}
         </div>
 
         <div className="flex-1 overflow-y-auto min-h-0 pr-2 custom-scrollbar">
@@ -236,6 +241,8 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {activeTab === 'email' && (
             <EmailPanel projectId={projectId} />
           )}
+
+          {activeTab === 'ai' && isStatic && aiOn && <SiteAiPanel projectId={projectId} />}
 
           {/* Analytics tab */}
           {activeTab === 'analytics' && (
