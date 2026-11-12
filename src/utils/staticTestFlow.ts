@@ -6,12 +6,12 @@ export const TEST_PROBE_PREFIX = 'Probar: ';
 export const TEST_MAX_STEPS = 15;
 const READY_MS = 10_000;
 
-export interface TestReport { passed: string[]; failed: string[]; notes: string[] }
+export interface TestReport { passed: string[]; failed: string[]; notes: string[]; /** Lo que el objetivo pedía probar y el sitio todavía no tiene. */ missing: string[] }
 export interface DoneStep { action: Omit<TestAction, 'say'>; ok: boolean; note: string }
 export interface StepBody { goal: string; viewport: 'desktop' | 'tablet' | 'mobile'; steps: DoneStep[]; snapshot: PageSnapshot; elapsedMs: number; testId: string; stop: boolean }
 export type StepResponse = { action: TestAction } | { done: true; report: TestReport };
 export interface TestRun {
-  result: 'passed' | 'failed' | 'stopped' | 'limit' | 'error';
+  result: 'passed' | 'failed' | 'missing' | 'stopped' | 'limit' | 'error';
   report: TestReport;
   steps: number;
   /** Errores de la página vistos en la última descripción (para «Arreglar»). */
@@ -40,7 +40,7 @@ export async function runTest(d: Deps): Promise<TestRun> {
   const b = d.bridge;
   const steps: DoneStep[] = [];
   let pageErrors: string[] = [];
-  const fail = (text: string): TestRun => ({ result: 'failed', report: { passed: [], failed: [text], notes: [] }, steps: steps.length, pageErrors });
+  const fail = (text: string): TestRun => ({ result: 'failed', report: { passed: [], failed: [text], notes: [], missing: [] }, steps: steps.length, pageErrors });
   b.testStart();
   try {
     for (;;) {
@@ -56,8 +56,8 @@ export async function runTest(d: Deps): Promise<TestRun> {
       const elapsedMs = now() - t0;
       const resp = await d.step({ goal: d.goal, viewport: d.viewport, steps, snapshot: snap, elapsedMs, testId, stop });
       if ('done' in resp) {
-        const report: TestReport = { passed: strings(resp.report?.passed), failed: strings(resp.report?.failed), notes: strings(resp.report?.notes) };
-        const result = stop ? 'stopped' : steps.length >= TEST_MAX_STEPS || elapsedMs >= 90_000 ? 'limit' : report.failed.length ? 'failed' : 'passed';
+        const report: TestReport = { passed: strings(resp.report?.passed), failed: strings(resp.report?.failed), notes: strings(resp.report?.notes), missing: strings(resp.report?.missing) };
+        const result = stop ? 'stopped' : steps.length >= TEST_MAX_STEPS || elapsedMs >= 90_000 ? 'limit' : report.failed.length ? 'failed' : report.missing.length ? 'missing' : 'passed';
         return { result, report, steps: steps.length, pageErrors };
       }
       d.onStep(steps.length + 1, resp.action.say ?? '');
@@ -74,19 +74,21 @@ export async function runTest(d: Deps): Promise<TestRun> {
       if (navigated) b.testStart();   // la página nueva arranca fuera del modo prueba
     }
   } catch (e) {
-    return { result: 'error', report: { passed: [], failed: [], notes: [] }, steps: steps.length, pageErrors, error: e instanceof Error ? e.message : String(e) };
+    return { result: 'error', report: { passed: [], failed: [], notes: [], missing: [] }, steps: steps.length, pageErrors, error: e instanceof Error ? e.message : String(e) };
   } finally {
     b.testEnd();
   }
 }
 
 /** Reporte → texto del chat con ✓ y ✗. Sin Markdown raro: cada línea es una frase. */
-export function reportText(goal: string, run: TestRun, labels: { title: string; notes: string; stopped: string; limit: string }): string {
+export function reportText(goal: string, run: TestRun, labels: { title: string; notes: string; stopped: string; limit: string; missing: string }): string {
   const head = `${labels.title} ${goal}`;
   const lines = [
     ...run.report.passed.map((x) => `✓ ${x}`),
     ...run.report.failed.map((x) => `✗ ${x}`),
+    ...run.report.missing.map((x) => `○ ${x}`),
     ...(run.report.notes.length ? [`${labels.notes} ${run.report.notes.join(' ')}`] : []),
+    ...(run.report.failed.length === 0 && run.report.missing.length > 0 ? [labels.missing] : []),
     ...(run.result === 'stopped' ? [labels.stopped] : run.result === 'limit' ? [labels.limit] : []),
   ];
   return [head, ...lines].join('\n');

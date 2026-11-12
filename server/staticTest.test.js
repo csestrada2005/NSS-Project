@@ -30,6 +30,9 @@ test('validateToolCall: forma estricta', () => {
   }
   assert.equal(validateToolCall('finish', { passed: [], failed: [], notes: [] }).ok, true);
   assert.equal(validateToolCall('finish', { passed: 'bien', failed: [], notes: [] }).ok, false);
+  assert.deepEqual(validateToolCall('finish', { passed: [], failed: [], notes: [], missing: ['Checkout'] }).report.missing, ['Checkout']);
+  assert.deepEqual(validateToolCall('finish', { passed: [], failed: [], notes: [] }).report.missing, []);
+  assert.equal(validateToolCall('finish', { passed: [], failed: [], notes: [], missing: 'x' }).ok, false);
   assert.equal(validateToolCall('finish', { passed: [], failed: Array(11).fill('x'), notes: [] }).ok, false);
   assert.equal(validateToolCall('otra', {}).ok, false);
 });
@@ -101,6 +104,16 @@ test('tope de 15 pasos y de 90 s: se pide el reporte final y el modelo no puede 
     assert.equal(t.body.done, true); assert.equal(b.s.calls.length, 2);
     assert.match(b.s.logs[0], /ms=90000 .* result=limit$/);
   } finally { a.close(); b.close(); }
+});
+
+test('sin fallos pero con cosas que todavía no existen: el registro dice missing', async () => {
+  const w = await start({ replies: [{ name: 'finish', input: { passed: [], failed: [], notes: [], missing: ['No hay checkout'] }, usage: {} }] });
+  try {
+    const r = await w.post(body());
+    assert.deepEqual(r.body.report.missing, ['No hay checkout']);
+    assert.match(w.s.logs[0], /result=missing$/);
+    assert.match(TEST_SYSTEM, /NEVER in "failed"/);
+  } finally { w.close(); }
 });
 
 test('Detener: reporte parcial y registro stopped; fallos → failed; todo bien → passed', async () => {

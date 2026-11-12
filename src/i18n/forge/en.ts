@@ -222,6 +222,7 @@ export const en = {
   'studio.test.fixMessage': 'Fix what failed in the test:',
   'studio.test.noBridge': 'I cannot test right now: the preview is not ready.',
   'studio.test.error': 'The test could not continue: {message}',
+  'studio.test.missing': 'That is not built on the site yet. If you want it, ask me in the chat.',
   'studio.restore.aiNote': 'Your AI functions were not changed: one may be left without its widget, or a widget without its function (it will show "unavailable").',
   'studio.restore.infra': 'The server is slow to respond — the version was restored; the preview will update when it finishes.',
   'studio.restore.broken': 'The restored version does not compile: {error}. I saved a "{checkpoint}" checkpoint so you can go back to the previous state.',

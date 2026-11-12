@@ -18,6 +18,7 @@ Rules:
 - A link to outside the site is not opened: it is written in "recorded". Count it as a success if its address is the right one for the goal (for example a wa.me link with the order written in it) and say in the report where it was going.
 - If a form sends something outside the site, send it at most once and say it in notes ("se envió un mensaje de prueba real").
 - You cannot judge how things look (colors, crowded text, alignment) nor data that is kept after reloading. If the goal asks for that, say so in notes instead of inventing an answer.
+- "failed" means the thing EXISTS on the page and does not work. If the element or the flow the goal asks about does not exist on the page at all (for example a checkout that has not been built), put it in "missing", NEVER in "failed".
 - Finish as soon as you can state the result. If something fails and you cannot get around it, finish and report it as failed.
 - The report is in the language of the goal, short sentences, no technical terms. Each item of "passed" and "failed" says one thing a visitor would understand.
 - "say" is a short phrase (max 8 words) for the user, in the language of the goal, in the past tense, like "Elegí Plata" or "Abrí el carrito".`;
@@ -48,8 +49,9 @@ const FINISH_TOOL = {
       passed: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list },
       failed: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list },
       notes: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list },
+      missing: { type: 'array', items: { type: 'string', maxLength: TEST_LIMITS.line }, maxItems: TEST_LIMITS.list, description: 'Things the goal asked to test that the site does not have yet' },
     },
-    required: ['passed', 'failed', 'notes'],
+    required: ['passed', 'failed', 'notes', 'missing'],
   },
 };
 
@@ -62,8 +64,8 @@ export function validateToolCall(name, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return bad('The tool input must be an object.');
   if (name === 'finish') {
     const report = {};
-    for (const k of ['passed', 'failed', 'notes']) {
-      const v = input[k];
+    for (const k of ['passed', 'failed', 'notes', 'missing']) {
+      const v = k === 'missing' && input[k] == null ? [] : input[k];
       if (!Array.isArray(v) || v.length > TEST_LIMITS.list || !v.every((x) => str(x, TEST_LIMITS.line))) return bad(`"${k}" must be a list of up to ${TEST_LIMITS.list} short texts.`);
       report[k] = v.map((x) => x.trim()).filter(Boolean);
     }
@@ -178,7 +180,7 @@ export function registerStaticTest(app, { repo, requireOwner, enabled, callModel
           run.last = now();
           if (checked.report) {
             running.delete(projectId);
-            const result = v.stop ? 'stopped' : reason ? 'limit' : checked.report.failed.length ? 'failed' : 'passed';
+            const result = v.stop ? 'stopped' : reason ? 'limit' : checked.report.failed.length ? 'failed' : checked.report.missing.length ? 'missing' : 'passed';
             log(`[static-test] project=${projectId} steps=${v.steps.length} ms=${Math.round(v.elapsedMs)} input=${run.input} output=${run.output} result=${result}`);
             return res.json({ done: true, report: checked.report });
           }
