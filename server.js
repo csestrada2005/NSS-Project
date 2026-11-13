@@ -3751,6 +3751,14 @@ registerStaticDb(app, {
   inFlight: (projectId) => provisionInFlight.has(projectId),
   configured: () => Boolean(supabaseAdmin && SUPABASE_MANAGEMENT_TOKEN),
   readTables: async (projectId) => (await readSiteDbSchema(projectId)).map((t) => ({ name: t.name, access: t.access })),
+  readSchema: readSiteDbSchema,
+  // B: una consulta o un cambio con el mismo camino de /query (llave de servicio dentro del servidor). Los errores de Postgres se lanzan.
+  runSql: async (projectId, sql) => {
+    const out = await executeProjectSql(projectId, sql);
+    if (out.notProvisioned) throw new Error('la base del sitio no está lista');
+    if (out.error) throw new Error(out.error.message ?? String(out.error));
+    return out.data;
+  },
 });
 // CL-1: congelar/borrar la copia «para el cliente» de un sitio importado. APAGADO por defecto (STATIC_CLIENT_VERSION=1; requiere la migración 20240153).
 registerSiteVersions(app, {

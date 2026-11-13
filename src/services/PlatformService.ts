@@ -625,6 +625,18 @@ class PlatformService {
     }
   }
 
+  /** B: el dueño cambia UNA celda de una tabla de su sitio. No lanza: devuelve el código del servidor para avisar con claridad. */
+  async staticDbUpdateCell(projectId: string, cell: { table: string; id: string; column: string; value: unknown }): Promise<{ ok: true } | { ok: false; code: string; type?: string }> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-db/rows`, { method: 'PATCH', headers: await this.getHeaders(), body: JSON.stringify(cell) });
+      if (response.ok) return { ok: true };
+      const body = await response.json().catch(() => ({}));
+      return { ok: false, code: typeof body?.code === 'string' ? body.code : `HTTP_${response.status}`, type: body?.type };
+    } catch {
+      return { ok: false, code: 'NETWORK' };
+    }
+  }
+
   /** D1: estado de la base de datos de un sitio importado. null = no se pudo leer (el panel no adivina). */
   async staticDbStatus(projectId: string): Promise<{ state: 'none' | 'preparing' | 'ready'; connected: boolean } | null> {
     try {

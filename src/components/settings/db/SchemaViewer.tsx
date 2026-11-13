@@ -3,7 +3,6 @@ import { ChevronRight } from 'lucide-react';
 import { Working } from '../Working';
 import { SupabaseService } from '@/services/SupabaseService';
 import { projectDBService } from '@/services/ProjectDBService';
-import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { Input } from '@/components/ui/input';
 
@@ -29,11 +28,9 @@ const cell = (v: unknown) => {
 
 interface SchemaViewerProps {
   projectId?: string | null;
-  /** D2: sitio importado: se muestra el modo de acceso de cada tabla (Catálogo / Buzón / Privada). */
-  showAccess?: boolean;
 }
 
-export function SchemaViewer({ projectId, showAccess = false }: SchemaViewerProps = {}) {
+export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
   const resolvedProjectId = projectId ?? sessionStorage.getItem('forge_project_id');
   const [tables, setTables] = useState<TableGroup[]>([]);
   const { t } = useForgeLang();
@@ -42,16 +39,6 @@ export function SchemaViewer({ projectId, showAccess = false }: SchemaViewerProp
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [rowsOf, setRowsOf] = useState<Record<string, RowsState | undefined>>({});
-  const [access, setAccess] = useState<Record<string, 'catalog' | 'inbox' | 'private'>>({});
-  const [reloadKey, setReloadKey] = useState(0);
-
-  // El chat creó o amplió tablas: se vuelve a leer (solo sitios importados, que son los que emiten este aviso).
-  useEffect(() => {
-    if (!showAccess) return;
-    const onChange = () => { setRowsOf({}); setReloadKey((n) => n + 1); };
-    window.addEventListener('wyrd:site-db-changed', onChange);
-    return () => window.removeEventListener('wyrd:site-db-changed', onChange);
-  }, [showAccess]);
 
   useEffect(() => {
     const load = async () => {
@@ -99,14 +86,7 @@ export function SchemaViewer({ projectId, showAccess = false }: SchemaViewerProp
       }
     };
     load();
-  }, [resolvedProjectId, reloadKey]);
-
-  useEffect(() => {
-    if (!showAccess || !resolvedProjectId) return;
-    let alive = true;
-    void platformService.staticDbTables(resolvedProjectId).then((list) => { if (alive && list) setAccess(Object.fromEntries(list.map((x) => [x.name, x.access]))); });
-    return () => { alive = false; };
-  }, [showAccess, resolvedProjectId, reloadKey]);
+  }, [resolvedProjectId]);
 
   const toggleRows = async (name: string) => {
     if (rowsOf[name]) { setRowsOf(prev => ({ ...prev, [name]: undefined })); return; }
@@ -159,15 +139,8 @@ export function SchemaViewer({ projectId, showAccess = false }: SchemaViewerProp
                 />
                 <span className="text-sm font-medium text-foreground font-mono">{table.name}</span>
               </div>
-              <span className="flex items-center gap-2">
-                {showAccess && access[table.name] && (
-                  <span className="text-xs border border-border text-foreground px-2 py-0.5 rounded-full" title={t(`schema.accessHint.${access[table.name]}`)}>
-                    {t(`schema.access.${access[table.name]}`)}
-                  </span>
-                )}
-                <span className="text-xs bg-accent text-muted-foreground px-2 py-0.5 rounded-full">
-                  {t('schema.cols', { count: table.columns.length })}
-                </span>
+              <span className="text-xs bg-accent text-muted-foreground px-2 py-0.5 rounded-full">
+                {t('schema.cols', { count: table.columns.length })}
               </span>
             </button>
 

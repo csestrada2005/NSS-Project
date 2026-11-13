@@ -10,6 +10,17 @@ const jwt = (role) => `${Buffer.from('{"alg":"HS256"}').toString('base64url')}.$
 const ANON = jwt('anon');
 const SERVICE = jwt('service_role');
 const URL_DB = 'https://abcdefghijklmnopqrst.supabase.co';
+const ROW = '123e4567-e89b-12d3-a456-426614174000';
+const SCHEMA = [
+  { name: 'productos', access: 'catalog', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'nombre', type: 'text', required: true }, { name: 'precio', type: 'numeric', required: false }] },
+  { name: 'pedidos', access: 'inbox', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'cliente', type: 'text', required: true }] },
+];
+const patchCall = (port, body, headers = {}) => new Promise((resolve, reject) => {
+  const rq = http.request({ port, method: 'PATCH', path: '/api/projects/p1/static-db/rows', headers: { 'content-type': 'application/json', ...headers } }, (res) => {
+    let d = ''; res.on('data', (c) => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d ? JSON.parse(d) : null }));
+  });
+  rq.on('error', reject); rq.end(JSON.stringify(body));
+});
 
 test('etiquetas: una sola vez, justo antes de </head> y en el orden librería → config → ayudante', () => {
   const html = '<!doctype html><html><head><title>x</title></head><body>hola</body></html>';
@@ -84,7 +95,7 @@ function world({ owner = 'u1', kind = 'static', dbRow = null, files } = {}) {
       { path: 'app.js', size_bytes: 5, stored_in: 'files' },
     ],
     text: new Map([['index.html', '<html><head></head><body>a</body></html>'], ['about/index.html', '<html><head></head><body>b</body></html>'], ['app.js', 'x']]),
-    bin: new Map(), ensureCalls: [],
+    bin: new Map(), ensureCalls: [], sqlRuns: [], rowExists: true,
   };
   const repo = {
     async getProject(id) { return id === 'p1' ? s.project : null; },
@@ -102,6 +113,7 @@ function world({ owner = 'u1', kind = 'static', dbRow = null, files } = {}) {
 async function start({ ensure, ...opts } = {}) {
   const w = world(opts);
   const app = express();
+  app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.headers['x-user'] ?? 'u1'; next(); });
   let flying = false;
   registerStaticDb(app, {
@@ -123,6 +135,8 @@ async function start({ ensure, ...opts } = {}) {
     inFlight: () => flying,
     readUmd: async () => Buffer.from('/* umd */'),
     readTables: async () => [{ name: 'productos', access: 'catalog' }, { name: 'pedidos', access: 'inbox' }],
+    readSchema: async () => SCHEMA,
+    runSql: async (_p, sql) => { w.s.sqlRuns.push(sql); return /^select id/.test(sql) ? (w.s.rowExists ? [{ id: ROW }] : []) : []; },
   });
   const server = http.createServer(app).listen(0);
   const call = (method, path, headers = {}) => new Promise((resolve, reject) => {
@@ -131,7 +145,7 @@ async function start({ ensure, ...opts } = {}) {
     });
     req.on('error', reject); req.end();
   });
-  return { ...w, connect: (h) => call('POST', '/api/projects/p1/static-db/connect', h), status: (h) => call('GET', '/api/projects/p1/static-db/status', h), tables: (h) => call('GET', '/api/projects/p1/static-db/tables', h), close: () => server.close() };
+  return { ...w, patch: (body, h = {}) => patchCall(server.address().port, body, h), connect: (h) => call('POST', '/api/projects/p1/static-db/connect', h), status: (h) => call('GET', '/api/projects/p1/static-db/status', h), tables: (h) => call('GET', '/api/projects/p1/static-db/tables', h), close: () => server.close() };
 }
 
 test('connect: escribe los tres archivos, etiqueta cada .html editable, y deja el índice al día', async () => {
@@ -248,4 +262,43 @@ test('D2: las tablas con su modo solo salen con base activa, solo al dueño y so
   const g = await start({ kind: 'generated' });
   assert.equal((await g.tables()).status, 409);
   g.close();
+});
+
+test('B: cambiar una celda — con base, dueño, tabla editable; guarda con UN update y avisa si la fila ya no existe', async () => {
+  const w = await start({ dbRow: { supabase_project_ref: 'abc', supabase_anon_key: ANON } });
+  const ok = await w.patch({ table: 'productos', id: ROW, column: 'precio', value: 700 });
+  assert.deepEqual([ok.status, ok.body], [200, { ok: true }]);
+  assert.equal(w.s.sqlRuns.length, 2);                                                // existe + update
+  assert.match(w.s.sqlRuns[1], /^update public\."productos" set "precio" = 700 where id = /);
+  w.s.sqlRuns.length = 0;
+  w.s.rowExists = false;
+  const gone = await w.patch({ table: 'productos', id: ROW, column: 'precio', value: 1 });
+  assert.deepEqual([gone.status, gone.body.code], [404, 'NO_ROW']);
+  assert.equal(w.s.sqlRuns.length, 1);                                                // solo la comprobación: no hubo update
+  w.close();
+});
+
+test('B: el buzón es de solo lectura, el valor inválido y la columna id se rechazan SIN tocar la base', async () => {
+  const w = await start({ dbRow: { supabase_project_ref: 'abc', supabase_anon_key: ANON } });
+  assert.deepEqual((await w.patch({ table: 'pedidos', id: ROW, column: 'cliente', value: 'x' })).body.code, 'READ_ONLY');
+  const bad = await w.patch({ table: 'productos', id: ROW, column: 'precio', value: 'abc' });
+  assert.deepEqual([bad.status, bad.body.code, bad.body.type], [400, 'INVALID_VALUE', 'numeric']);
+  assert.equal((await w.patch({ table: 'productos', id: ROW, column: 'id', value: ROW })).body.code, 'NO_COLUMN');
+  assert.equal((await w.patch({ table: 'nada', id: ROW, column: 'x', value: 1 })).status, 404);
+  assert.equal((await w.patch({ table: 'productos', id: ROW, column: 'precio' })).status, 400);        // sin valor
+  assert.equal(w.s.sqlRuns.length, 0);
+  w.close();
+});
+
+test('B: dueño ajeno, proyecto generado y sitio sin base se rechazan', async () => {
+  const w = await start({ dbRow: { supabase_project_ref: 'abc', supabase_anon_key: ANON } });
+  assert.equal((await w.patch({ table: 'productos', id: ROW, column: 'precio', value: 1 }, { 'x-user': 'intruso' })).status, 403);
+  assert.equal(w.s.sqlRuns.length, 0);
+  w.close();
+  const g = await start({ kind: 'generated', dbRow: { supabase_project_ref: 'abc', supabase_anon_key: ANON } });
+  assert.equal((await g.patch({ table: 'productos', id: ROW, column: 'precio', value: 1 })).status, 409);
+  g.close();
+  const n = await start();
+  assert.equal((await n.patch({ table: 'productos', id: ROW, column: 'precio', value: 1 })).body.code, 'NO_DB');
+  n.close();
 });

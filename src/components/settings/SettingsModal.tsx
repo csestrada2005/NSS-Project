@@ -4,6 +4,7 @@ import { DeployManager } from '../deploy/DeployManager';
 import { gitHubService } from '../../services/GitHubService';
 import type { FileSystemTree } from '@webcontainer/api';
 import { SchemaViewer } from './db/SchemaViewer';
+import { StaticTablesView } from './db/StaticTablesView';
 import { SQLEditor } from './db/SQLEditor';
 import { SecretsPanel } from './db/SecretsPanel';
 import { RolesPanel } from './db/RolesPanel';
@@ -301,7 +302,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
               <div>
                 {dbSubTab === 'overview' && <DatabaseOverview projectId={projectId} />}
-                {dbSubTab === 'schema' && <SchemaViewer projectId={projectId} showAccess={isStatic} />}
+                {dbSubTab === 'schema' && (isStatic ? <StaticTablesView projectId={projectId} /> : <SchemaViewer projectId={projectId} />)}
                 {dbSubTab === 'sql' && <SQLEditor projectId={projectId} />}
                 {dbSubTab === 'roles' && <RolesPanel projectId={projectId} />}
                 {dbSubTab === 'secrets' && <SecretsPanel projectId={projectId} />}

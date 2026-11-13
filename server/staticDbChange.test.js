@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DB_LIMITS, SCHEMA_QUERY, accessOf, dbSystemText, normalizeType, parseDbChange, planDbChange, shapeSchema, NO_BASE_MESSAGE } from './staticDbChange.js';
+import { DB_LIMITS, SCHEMA_QUERY, accessOf, dbSystemText, normalizeType, parseDbChange, planCellUpdate, planDbChange, shapeSchema, NO_BASE_MESSAGE } from './staticDbChange.js';
 import { EXEC_SQL_DDL } from './bootstrapProject.js';
 import { newDb, asAnon, rejected, count } from './pgHarness.js';
 
@@ -250,4 +250,66 @@ test('PG real: references crea la llave y la fila hija respeta a la madre', asyn
 
 test('los topes de DB_LIMITS son los del brief', () => {
   assert.deepEqual(DB_LIMITS, { newTables: 3, tables: 20, columns: 30, rows: 100, rowBytes: 4096, textDefault: 2000, textMax: 10000 });
+});
+
+// ---- B: cambiar UNA celda desde Ajustes → Tablas ----
+const ID = '123e4567-e89b-12d3-a456-426614174000';
+const cellSchema = [
+  { name: 'productos', access: 'catalog', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'created_at', type: 'timestamptz', required: false }, { name: 'nombre', type: 'text', required: true }, { name: 'precio', type: 'numeric', required: false }, { name: 'activo', type: 'boolean', required: false }] },
+  { name: 'pedidos', access: 'inbox', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'cliente', type: 'text', required: true }] },
+  { name: 'raros', access: 'private', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'forma', type: 'other', required: false }] },
+];
+const cell = (o) => planCellUpdate({ table: 'productos', id: ID, column: 'precio', value: 700, ...o }, cellSchema);
+
+test('celda: valida tabla, buzón de solo lectura, fila, columna y valor', () => {
+  assert.match(cell({}).sql, /^update public\."productos" set "precio" = 700 where id = E'123e4567-e89b-12d3-a456-426614174000'::uuid;$/);
+  assert.equal(cell({}).type, 'numeric');
+  assert.equal(cell({ table: 'nada' }).code, 'NO_TABLE');
+  assert.equal(cell({ table: 'pedidos', column: 'cliente', value: 'x' }).code, 'READ_ONLY');
+  assert.equal(cell({ id: 'no-es-uuid' }).code, 'BAD_ROW');
+  assert.equal(cell({ id: `${ID}'; drop table productos; --` }).code, 'BAD_ROW');
+  assert.equal(cell({ column: 'id', value: ID }).code, 'NO_COLUMN');
+  assert.equal(cell({ column: 'created_at', value: '2026-01-01T00:00:00Z' }).code, 'NO_COLUMN');
+  assert.equal(cell({ column: 'no_existe' }).code, 'NO_COLUMN');
+  assert.deepEqual([cell({ value: 'abc' }).code, cell({ value: 'abc' }).type], ['INVALID_VALUE', 'numeric']);
+  assert.equal(cell({ column: 'activo', value: 'si' }).code, 'INVALID_VALUE');
+  assert.equal(cell({ column: 'nombre', value: null }).code, 'INVALID_VALUE');          // obligatoria: no se vacía
+  assert.match(cell({ column: 'precio', value: null }).sql, /set "precio" = null/);    // opcional: sí
+  assert.equal(cell({ column: 'nombre', value: 'x'.repeat(10001) }).code, 'INVALID_VALUE');
+  assert.equal(planCellUpdate({ table: 'raros', id: ID, column: 'forma', value: 'x' }, cellSchema).code, 'INVALID_VALUE');   // tipo que no se rellena desde aquí
+});
+
+test('celda, PG real: cambia SOLO esa fila y esa columna; comillas e inyección se guardan tal cual; una tabla con nombre raro funciona', async () => {
+  const db = await world();
+  await exec(db, plan({ create_tables: [catalog('productos', [col('nombre', 'text', { required: true }), col('precio', 'numeric')])], insert_rows: [{ table: 'productos', rows: [{ nombre: 'Device', precio: 19.99 }, { nombre: 'Pod', precio: 5 }] }] }).sql);
+  const schema = await schemaOf(db);
+  const ids = Object.fromEntries((await db.query('select id, nombre from public.productos')).rows.map((r) => [r.nombre, r.id]));
+  const run = async (o) => { const p = planCellUpdate({ table: 'productos', ...o }, schema); assert.equal(p.error, undefined, p.error); await exec(db, p.sql); };
+  await run({ id: ids.Device, column: 'precio', value: '24.5' });
+  const got = Object.fromEntries((await db.query('select nombre, precio::float8 as precio from public.productos')).rows.map((r) => [r.nombre, r.precio]));
+  assert.deepEqual(got, { Device: 24.5, Pod: 5 });                                  // la otra fila NO cambió
+  const nasty = "x'); drop table productos; -- \\ \n";
+  await run({ id: ids.Pod, column: 'nombre', value: nasty });
+  assert.equal((await db.query('select nombre from public.productos where id = $1', [ids.Pod])).rows[0].nombre, nasty);
+  assert.equal(await count(db, 'productos'), 2);
+  // el chequeo de existencia usa el mismo where: una fila inventada no existe
+  const ghost = planCellUpdate({ table: 'productos', id: '00000000-0000-4000-8000-000000000000', column: 'precio', value: 1 }, schema);
+  assert.deepEqual((await exec(db, ghost.existsSql)).rows[0].r, []);
+  assert.equal((await exec(db, planCellUpdate({ table: 'productos', id: ids.Device, column: 'precio', value: 1 }, schema).existsSql)).rows[0].r.length, 1);
+  // tabla creada «a mano» con un nombre con comillas y espacios
+  await db.exec('create table public."Mi ""Tabla""" (id uuid primary key default gen_random_uuid(), dato text)');
+  await db.exec("insert into public.\"Mi \"\"Tabla\"\"\" (dato) values ('a')");
+  const s2 = await schemaOf(db);
+  const rid = (await db.query('select id from public."Mi ""Tabla"""')).rows[0].id;
+  const p2 = planCellUpdate({ table: 'Mi "Tabla"', id: rid, column: 'dato', value: 'b' }, s2);
+  assert.equal(p2.error, undefined);
+  await exec(db, p2.sql);
+  assert.equal((await db.query('select dato from public."Mi ""Tabla"""')).rows[0].dato, 'b');
+});
+
+test('el modelo recibe la regla: NO cambia filas existentes y manda a Ajustes → Tablas', () => {
+  const t = dbSystemText({ ready: true, schema: [] });
+  assert.match(t, /CANNOT change or delete rows that already exist/);
+  assert.match(t, /haz clic en la celda y escribe el valor nuevo/);
+  assert.match(t, /still shows that value as fixed text in the HTML, connect it/);
 });

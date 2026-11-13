@@ -19,7 +19,8 @@ const RESERVED = new Set(('all analyse analyze and any array as asc asymmetric a
   'natural not notnull null offset on only or order outer overlaps placing primary references returning right select session_user similar some symmetric table tablesample ' +
   'then to trailing true union unique user using variadic verbose when where window with index view role schema public auth storage').split(/\s+/));
 
-const quoteIdent = (n) => `"${n}"`;   // los nombres ya pasaron NAME_RE: sin comillas ni espacios; equivale a format('%I')
+// Los nombres que crea D2 ya pasaron NAME_RE; los de tablas hechas a mano (SQL) pueden traer cualquier cosa: las comillas se duplican (= format('%I')).
+const quoteIdent = (n) => `"${String(n).replace(/"/g, '""')}"`;
 
 function nameError(kind, name, { table = false } = {}) {
   if (typeof name !== 'string' || !NAME_RE.test(name)) return `${kind} name "${String(name).slice(0, 60)}" is not valid: use lowercase letters, digits and _, starting with a letter (max 40).`;
@@ -117,6 +118,26 @@ function valueSql(table, col, v) {
     }
     default: return { error: `${at} has a column type that cannot be filled from the chat.` };
   }
+}
+
+/**
+ * B (2026-11-14): el dueño cambia UNA celda de una fila que ya existe (Ajustes → Base de datos → Tablas). Nada que ver con el modelo.
+ * Reglas: la tabla existe y no es un Buzón (son registros de lo que enviaron los visitantes), la columna existe y no es id ni created_at,
+ * el valor cuadra con el tipo, y la fila se identifica por su id (uuid). → { sql, type } | { error, code, type? }
+ */
+export function planCellUpdate({ table, id, column, value }, schema) {
+  const bad = (code, error, type) => ({ error, code, ...(type ? { type } : {}) });
+  const t = schema.find((x) => x.name === table);
+  if (!t) return bad('NO_TABLE', `table "${String(table).slice(0, 60)}" does not exist.`);
+  if (t.access === 'inbox') return bad('READ_ONLY', 'inbox tables are read-only: they hold what visitors sent.');
+  if (typeof id !== 'string' || !UUID_RE.test(id)) return bad('BAD_ROW', 'the row id is not valid.');
+  const col = t.columns.find((c) => c.name === column);
+  if (!col || column === 'id' || column === 'created_at') return bad('NO_COLUMN', `column "${String(column).slice(0, 60)}" does not exist or cannot be changed.`);
+  const v = valueSql(table, { ...col, max_length: DB_LIMITS.textMax }, value);
+  if (v.error) return bad('INVALID_VALUE', v.error, col.type);
+  if (value !== null && Buffer.byteLength(JSON.stringify(value), 'utf8') > DB_LIMITS.rowBytes) return bad('INVALID_VALUE', `the value can weigh at most ${DB_LIMITS.rowBytes / 1024} KB.`, col.type);
+  const where = `id = ${lit(id)}::uuid`;
+  return { sql: `update public.${quoteIdent(table)} set ${quoteIdent(column)} = ${v.sql} where ${where};`, existsSql: `select id from public.${quoteIdent(table)} where ${where}`, type: col.type };
 }
 
 /** Valida una lista de columnas del modelo. → { errors, cols: [{ name, type, required, max_length, references }] } */
@@ -286,7 +307,8 @@ END_DB_CHANGE
 Types: ${DB_TYPES.join(', ')}. Names: lowercase letters, digits and _, start with a letter, max 40, no SQL reserved words. id (uuid) and created_at are added automatically: never declare or send them.
 "references" is a table name (a uuid column pointing to that table's id); the table must already exist or be created in the same change.
 Limits per message: ${DB_LIMITS.newTables} new tables, ${DB_LIMITS.rows} rows, ${DB_LIMITS.rowBytes / 1024} KB per row; ${DB_LIMITS.tables} tables and ${DB_LIMITS.columns} columns per table in total. Text columns hold up to ${DB_LIMITS.textDefault} characters unless max_length says otherwise.
-There is NO way to delete, rename or change the type or access of a table or column. If the request needs that, reply with ONLY: NO_PUEDO: Eso todavía se hace desde Ajustes → Base de datos. (in the user's language).
+You CANNOT change or delete rows that already exist, and there is NO way to delete, rename or change the type or access of a table or column. If the request needs that, reply with ONLY: NO_PUEDO: Eso todavía se hace desde Ajustes → Base de datos. (in the user's language).
+If the user asks to change a VALUE already stored in a table (a price, a name, a stock...) and the site ALREADY reads that value from the table, do NOT touch the site code to fake it: reply with ONLY: NO_PUEDO: Ese dato se cambia en Ajustes → Base de datos → Tablas: haz clic en la celda y escribe el valor nuevo. (in the user's language). If the site still shows that value as fixed text in the HTML, connect it to the table as usual.
 If the request needs each user to see only their own data, signing in, or an admin panel inside the site, reply with ONLY: NO_PUEDO: Eso necesita cuentas de usuario; llega en el siguiente bloque. (in the user's language).
 
 Access modes:

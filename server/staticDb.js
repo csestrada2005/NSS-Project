@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { STATIC_LIMITS } from '../src/utils/staticSite.js';
 import { supabaseEditRepo } from './staticEdit.js';
+import { planCellUpdate } from './staticDbChange.js';
 
 export const DB_VENDOR_PATH = 'vendor/supabase.js';
 export const DB_CONFIG_PATH = 'wyrd/config.js';
@@ -98,7 +99,7 @@ const isHtml = (p) => /\.html?$/i.test(p);
  *   readUmd?: () => Promise<Buffer>,
  * }} deps
  */
-export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight = () => false, configured = () => true, readUmd = readSupabaseUmd, readTables = async () => [] }) {
+export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight = () => false, configured = () => true, readUmd = readSupabaseUmd, readTables = async () => [], readSchema = async () => [], runSql = async () => [] }) {
   const busy = new Set();                                               // un «conectar» a la vez por proyecto
 
   async function ownedStatic(req, res, projectId) {
@@ -138,6 +139,32 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight 
     } catch (err) {
       console.error('[static-db] tables failed:', err?.message ?? err);
       fail(res, 502, 'TABLES_FAILED', 'No se pudieron leer las tablas.');
+    }
+  });
+
+  /** B: el dueño cambia UNA celda (tabla, fila por id, columna, valor). Solo sitios importados con base activa; los Buzones no se tocan. */
+  app.patch('/api/projects/:projectId/static-db/rows', async (req, res) => {
+    try {
+      const { projectId } = req.params;
+      const r = await ownedStatic(req, res, projectId);
+      if (!r) return;
+      const row = await r.getDbRow(projectId);
+      if (!row?.supabase_project_ref || !row?.supabase_anon_key) return fail(res, 409, 'NO_DB', 'Este sitio todavía no tiene base de datos.');
+      const { table, id, column, value } = req.body ?? {};
+      if (value === undefined) return fail(res, 400, 'INVALID_VALUE', 'Falta el valor.');
+      const plan = planCellUpdate({ table, id, column, value }, await readSchema(projectId));
+      if (plan.error) {
+        const status = plan.code === 'READ_ONLY' ? 403 : plan.code === 'NO_TABLE' || plan.code === 'NO_COLUMN' ? 404 : 400;
+        return res.status(status).json({ error: plan.error, code: plan.code, ...(plan.type ? { type: plan.type } : {}) });
+      }
+      // La fila debe existir: un id inventado no debe parecer un cambio hecho.
+      const found = await runSql(projectId, plan.existsSql);
+      if (!Array.isArray(found) || found.length === 0) return fail(res, 404, 'NO_ROW', 'Esa fila ya no existe. Recarga la tabla.');
+      await runSql(projectId, plan.sql);
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('[static-db] cell update failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'UPDATE_FAILED', 'No se pudo guardar el cambio.');
     }
   });
 
