@@ -1,0 +1,139 @@
+// Cuentas de usuario de un sitio importado — D3 (2026-11-14). Solo correo y contraseña, sin correo de confirmación.
+// Encender cuentas = configurar el Auth del proyecto de Supabase del sitio con la API de administración (la misma de authSiteUrl.js y
+// authSignup.js): registro permitido, autoconfirmar, contraseña mínima de 8. Nombres de campo de la referencia oficial
+// (PATCH /v1/projects/{ref}/config/auth): disable_signup (boolean), mailer_autoconfirm (boolean), password_min_length (integer).
+// Condiciones de seguridad (las de authSignup.js): el token y la llave de servicio del sitio SOLO se usan aquí como cabecera; ningún mensaje de
+// error ni respuesta los lleva (solo códigos HTTP); el que llama verifica ANTES que el usuario es dueño del proyecto.
+import { configureAuthSignup } from './authSignup.js';
+
+export const ACCOUNTS_MIN_PASSWORD = 8;
+export const USERS_PER_PAGE = 50;
+const fail = (res, status, code, error) => res.status(status).json({ error, code });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const authUrl = (ref) => `https://api.supabase.com/v1/projects/${ref}/config/auth`;
+const headers = (token) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
+
+/** ¿Hay cuentas? Autoconfirmar y contraseña mínima de 8; el interruptor de registro es aparte (signupOpen). */
+export function accountsFrom(config) {
+  return {
+    enabled: config?.mailer_autoconfirm === true && Number(config?.password_min_length) >= ACCOUNTS_MIN_PASSWORD,
+    signupOpen: config?.disable_signup !== true,
+  };
+}
+
+export async function readAccountsState(ref, token, fetchImpl = fetch) {
+  const r = await fetchImpl(authUrl(ref), { headers: headers(token) });
+  if (!r.ok) throw new Error(`GET config/auth ${r.status}`);
+  return accountsFrom(await r.json());
+}
+
+/** Enciende las cuentas. Idempotente. Lee de vuelta: si Supabase no dejó los tres valores, lanza (no se da por hecho). */
+export async function enableAccounts(ref, token, fetchImpl = fetch) {
+  const body = { disable_signup: false, mailer_autoconfirm: true, password_min_length: ACCOUNTS_MIN_PASSWORD };
+  const up = await fetchImpl(authUrl(ref), { method: 'PATCH', headers: headers(token), body: JSON.stringify(body) });
+  if (!up.ok) throw new Error(`PATCH config/auth ${up.status}`);
+  const state = await readAccountsState(ref, token, fetchImpl);
+  if (!state.enabled || !state.signupOpen) throw new Error('config/auth: las cuentas no quedaron encendidas');
+  return state;
+}
+
+/** Una página de usuarios (solo correo y fechas). La llave de servicio va en la cabecera y no vuelve en ningún campo. */
+export async function listUsers(url, serviceKey, { page = 1, perPage = USERS_PER_PAGE } = {}, fetchImpl = fetch) {
+  const r = await fetchImpl(`${url}/auth/v1/admin/users?page=${page}&per_page=${perPage}`, { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } });
+  if (!r.ok) throw new Error(`GET admin/users ${r.status}`);
+  const body = await r.json();
+  const users = (Array.isArray(body?.users) ? body.users : []).map((u) => ({ email: u.email ?? null, created_at: u.created_at ?? null, last_sign_in_at: u.last_sign_in_at ?? null }));
+  const total = Number(r.headers.get('x-total-count') ?? body?.total ?? users.length);
+  return { users, total: Number.isFinite(total) ? total : users.length };
+}
+
+/** Correo de cada id (a lo más 50 por llamada): para mostrar de quién es cada fila de una tabla «user». */
+export async function emailsFor(url, serviceKey, ids, fetchImpl = fetch) {
+  const out = {};
+  await Promise.all(ids.map(async (id) => {
+    const r = await fetchImpl(`${url}/auth/v1/admin/users/${id}`, { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } });
+    if (r.ok) out[id] = (await r.json())?.email ?? null;
+  }));
+  return out;
+}
+
+/**
+ * @param {{
+ *   repo: () => object|null, requireOwner: Function,
+ *   mgmtToken: () => string|undefined,
+ *   target: (projectId: string) => Promise<{ ref: string, url: string, serviceKey: string }|null>,
+ *   fetchImpl?: typeof fetch,
+ * }} deps
+ */
+export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target, fetchImpl = fetch }) {
+  async function owned(req, res) {
+    const { projectId } = req.params;
+    if (!(await requireOwner(req, res, projectId))) return null;
+    const r = repo();
+    if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
+    const project = await r.getProject(projectId);
+    if (!project || project.user_id !== req.userId) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (project.kind !== 'static') { fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.'); return null; }
+    const t = await target(projectId);
+    if (!t?.ref || !t?.url) { fail(res, 409, 'NO_DB', 'Este sitio todavía no tiene base de datos.'); return null; }
+    return t;
+  }
+  const token = () => mgmtToken();
+
+  /** { enabled, signupOpen } del Auth del sitio. */
+  app.get('/api/projects/:projectId/static-auth/status', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      if (!token()) return fail(res, 503, 'NOT_CONFIGURED', 'La administración de cuentas no está configurada.');
+      res.json(await readAccountsState(t.ref, token(), fetchImpl));
+    } catch (err) {
+      console.error('[static-auth] status failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado de las cuentas.');
+    }
+  });
+
+  /** Lista de solo lectura, 50 por página. */
+  app.get('/api/projects/:projectId/static-auth/users', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      const page = Math.min(1000, Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1));
+      const out = await listUsers(t.url, t.serviceKey, { page, perPage: USERS_PER_PAGE }, fetchImpl);
+      res.json({ ...out, page, perPage: USERS_PER_PAGE });
+    } catch (err) {
+      console.error('[static-auth] users failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'USERS_FAILED', 'No se pudo leer la lista de usuarios.');
+    }
+  });
+
+  /** «Permitir que cualquiera se registre»: apaga o enciende el registro público. */
+  app.put('/api/projects/:projectId/static-auth/signup', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      if (!token()) return fail(res, 503, 'NOT_CONFIGURED', 'La administración de cuentas no está configurada.');
+      if (typeof req.body?.open !== 'boolean') return fail(res, 400, 'BAD_BODY', 'Falta open (true o false).');
+      const r = await configureAuthSignup(t.ref, token(), !req.body.open, fetchImpl);
+      if (!r.verified) return fail(res, 502, 'NOT_VERIFIED', 'Supabase no confirmó el cambio.');
+      res.json({ signupOpen: req.body.open });
+    } catch (err) {
+      console.error('[static-auth] signup failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'SIGNUP_FAILED', 'No se pudo cambiar el registro.');
+    }
+  });
+
+  /** Correos de los user_id que muestra una tabla «user» (máx. 50). */
+  app.post('/api/projects/:projectId/static-auth/emails', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids)] : null;
+      if (!ids || ids.length > 50 || ids.some((i) => typeof i !== 'string' || !UUID_RE.test(i))) return fail(res, 400, 'BAD_BODY', 'ids inválidos (hasta 50 uuid).');
+      res.json({ emails: await emailsFor(t.url, t.serviceKey, ids, fetchImpl) });
+    } catch (err) {
+      console.error('[static-auth] emails failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'EMAILS_FAILED', 'No se pudieron leer los correos.');
+    }
+  });
+}

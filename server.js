@@ -71,6 +71,7 @@ import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js
 import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './server/siteVersions.js';
 import { registerStaticDb, supabaseStaticDbRepo } from './server/staticDb.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
+import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
 import { createStaticDeploy } from './server/staticPublish.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -2262,6 +2263,8 @@ app.post('/api/deploy/:projectId', createStaticDeploy({
   },
   saveDeployment: async (id, url) => {
     if (supabaseAdmin) await supabaseAdmin.from('forge_projects').update({ deployment_url: url, last_deployed_at: new Date().toISOString() }).eq('id', id);
+    // D3: el Auth del proyecto conoce la dirección publicada y su lista de direcciones permitidas (como en los generados). No bloquea ni espera.
+    void Promise.resolve(siteUrlFor(id, url)).then((u) => syncAuthSiteUrl(id, /^https?:\/\//.test(u) ? u : `https://${u}`)).catch(() => {});
   },
   siteUrlFor: (id, url) => siteUrlFor(id, url),
 }));
@@ -3135,6 +3138,11 @@ app.post('/api/db/:projectId/query', async (req, res) => {
   }
 });
 
+async function projectRefOf(projectId) {
+  const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref').eq('id', projectId).maybeSingle();
+  return data?.supabase_project_ref ?? null;
+}
+
 /** D2: tablas del sitio con sus columnas y su modo de acceso (Catálogo / Buzón / Privada). Solo lectura. */
 async function readSiteDbSchema(projectId) {
   const { data: project } = await supabaseAdmin
@@ -3715,6 +3723,17 @@ registerStaticEdit(app, {
       return Boolean(data?.supabase_project_ref && data?.supabase_anon_key);
     },
     schema: readSiteDbSchema,
+    // D3: cuentas de usuario (correo y contraseña) del Auth del proyecto de Supabase del sitio. El token de administración no sale de aquí.
+    accountsOn: async (projectId) => {
+      const ref = await projectRefOf(projectId);
+      if (!ref || !SUPABASE_MANAGEMENT_TOKEN) return false;
+      return (await readAccountsState(ref, SUPABASE_MANAGEMENT_TOKEN)).enabled;
+    },
+    enableAccounts: async (projectId) => {
+      const ref = await projectRefOf(projectId);
+      if (!ref || !SUPABASE_MANAGEMENT_TOKEN) throw new Error('la administración de cuentas no está configurada');
+      await enableAccounts(ref, SUPABASE_MANAGEMENT_TOKEN);
+    },
     run: async (projectId, sql) => {
       const out = await executeProjectSql(projectId, sql);
       if (out.notProvisioned) throw new Error('la base del sitio no está lista');
@@ -3758,6 +3777,19 @@ registerStaticDb(app, {
     if (out.notProvisioned) throw new Error('la base del sitio no está lista');
     if (out.error) throw new Error(out.error.message ?? String(out.error));
     return out.data;
+  },
+});
+// D3: Ajustes → Base de datos → Usuarios (estado, lista de solo lectura, interruptor de registro). La llave de servicio del sitio se descifra
+// aquí dentro, solo para llamar a su Auth, y no sale en ninguna respuesta.
+registerStaticAuth(app, {
+  repo: () => supabaseStaticDbRepo(supabaseAdmin),
+  requireOwner: requireProjectOwnership,
+  mgmtToken: () => SUPABASE_MANAGEMENT_TOKEN,
+  target: async (projectId) => {
+    if (!supabaseAdmin) return null;
+    const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref, supabase_project_url, supabase_service_role_key_enc').eq('id', projectId).maybeSingle();
+    if (!data?.supabase_project_ref || !data?.supabase_project_url || !data?.supabase_service_role_key_enc) return null;
+    return { ref: data.supabase_project_ref, url: data.supabase_project_url, serviceKey: decryptAES256(data.supabase_service_role_key_enc) };
   },
 });
 // CL-1: congelar/borrar la copia «para el cliente» de un sitio importado. APAGADO por defecto (STATIC_CLIENT_VERSION=1; requiere la migración 20240153).

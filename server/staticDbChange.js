@@ -7,7 +7,7 @@
 
 export const DB_LIMITS = { newTables: 3, tables: 20, columns: 30, rows: 100, rowBytes: 4096, textDefault: 2000, textMax: 10000 };
 export const DB_TYPES = ['text', 'integer', 'numeric', 'boolean', 'date', 'timestamptz', 'jsonb', 'uuid'];
-export const DB_ACCESS = ['catalog', 'inbox', 'private'];
+export const DB_ACCESS = ['catalog', 'inbox', 'private', 'user', 'members'];   // D3: 'user' (cada quien ve lo suyo) y 'members' (solo quien inició sesión)
 export const NO_BASE_MESSAGE = 'Primero activa la base de datos en Ajustes → Base de datos.';
 export const DB_MARK = 'wyrd:read=public';
 
@@ -44,10 +44,12 @@ export function normalizeType(pgType) {
 }
 
 /** Modo de una tabla: la marca de su comentario manda; si no hay, por sus reglas (la de lectura gana a la de envío). */
-export function accessOf({ comment, has_read, has_insert }) {
-  const m = /wyrd:access=(catalog|inbox|private)/.exec(String(comment ?? ''));
+export function accessOf({ comment, has_read, has_insert, has_user, has_members }) {
+  const m = /wyrd:access=(catalog|inbox|private|user|members)/.exec(String(comment ?? ''));
   if (m) return m[1];
   if (has_read || String(comment ?? '').includes(DB_MARK)) return 'catalog';
+  if (has_user) return 'user';
+  if (has_members) return 'members';
   return has_insert ? 'inbox' : 'private';
 }
 
@@ -57,6 +59,8 @@ select c.relname as table_name,
        obj_description(c.oid, 'pg_class') as comment,
        exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname='wyrd_public_read') as has_read,
        exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname='wyrd_public_insert') as has_insert,
+       exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname='wyrd_user_select') as has_user,
+       exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname='wyrd_members_read') as has_members,
        (select coalesce(jsonb_agg(jsonb_build_object('name', a.attname, 'type', format_type(a.atttypid, a.atttypmod), 'required', (a.attnotnull and not a.atthasdef)) order by a.attnum), '[]'::jsonb)
           from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) as columns
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -129,7 +133,7 @@ export function planCellUpdate({ table, id, column, value }, schema) {
   const bad = (code, error, type) => ({ error, code, ...(type ? { type } : {}) });
   const t = schema.find((x) => x.name === table);
   if (!t) return bad('NO_TABLE', `table "${String(table).slice(0, 60)}" does not exist.`);
-  if (t.access === 'inbox') return bad('READ_ONLY', 'inbox tables are read-only: they hold what visitors sent.');
+  if (t.access === 'inbox' || t.access === 'user') return bad('READ_ONLY', `${t.access} tables are read-only here: they hold what visitors sent or what belongs to each user.`);
   if (typeof id !== 'string' || !UUID_RE.test(id)) return bad('BAD_ROW', 'the row id is not valid.');
   const col = t.columns.find((c) => c.name === column);
   if (!col || column === 'id' || column === 'created_at') return bad('NO_COLUMN', `column "${String(column).slice(0, 60)}" does not exist or cannot be changed.`);
@@ -177,12 +181,16 @@ const columnSql = (c) => {
 export function planDbChange(change, schema) {
   const errors = [];
   const known = new Set(Object.keys(change ?? {}));
-  for (const k of known) if (!['create_tables', 'add_columns', 'insert_rows'].includes(k)) errors.push(`DB_CHANGE: "${k}" is not allowed. Only create_tables, add_columns and insert_rows exist.`);
+  for (const k of known) if (!['create_tables', 'add_columns', 'insert_rows', 'accounts'].includes(k)) errors.push(`DB_CHANGE: "${k}" is not allowed. Only create_tables, add_columns, insert_rows and accounts exist.`);
+  if (change?.accounts !== undefined && change.accounts !== true) errors.push('DB_CHANGE.accounts can only be true (it turns accounts on; there is no way to turn them off from the chat).');
+  const accounts = change?.accounts === true;
   const arr = (k) => (change?.[k] === undefined ? [] : Array.isArray(change[k]) ? change[k] : (errors.push(`DB_CHANGE.${k} must be an array.`), []));
   const creates = arr('create_tables');
   const adds = arr('add_columns');
   const inserts = arr('insert_rows');
-  if (creates.length + adds.length + inserts.length === 0 && errors.length === 0) errors.push('DB_CHANGE is empty.');
+  if (creates.length + adds.length + inserts.length === 0 && !accounts && errors.length === 0) errors.push('DB_CHANGE is empty.');
+  // Una tabla de usuarios o de miembros no tiene sentido sin cuentas: tiene que venir encendido en el MISMO cambio.
+  if (!accounts && creates.some((t) => t && (t.access === 'user' || t.access === 'members'))) errors.push('Creating a "user" or "members" table needs "accounts": true in the same DB_CHANGE.');
 
   const tables = new Map(schema.map((t) => [t.name, { name: t.name, access: t.access, cols: t.columns.map((c) => ({ ...c })), existing: true }]));
   const statements = [];
@@ -209,23 +217,32 @@ export function planDbChange(change, schema) {
   }
   for (const t of ordered) {
     if (!DB_ACCESS.includes(t.access)) { errors.push(`${t.name}: access must be one of ${DB_ACCESS.join(', ')}.`); continue; }
-    const { errors: ce, cols } = checkColumns(t.name, t.columns, new Set(), { allowRequired: true });
-    errors.push(...ce);
+    // En una tabla de usuarios la columna user_id la agrega el servidor: el modelo no la declara.
+    const { errors: ce, cols } = checkColumns(t.name, t.columns, new Set(t.access === 'user' ? ['user_id'] : []), { allowRequired: true });
+    errors.push(...ce.map((e) => (t.access === 'user' && /"user_id" already exists/.test(e) ? `${t.name}: user_id is added automatically in a "user" table; do not declare it.` : e)));
     if (cols.length > DB_LIMITS.columns) errors.push(`${t.name}: at most ${DB_LIMITS.columns} columns per table.`);
     for (const c of cols) if (c.references && !(tables.has(c.references) || newNames.has(c.references))) errors.push(`${t.name}.${c.name}: references "${c.references}", which does not exist and is not created in this change.`);
     if (ce.length) continue;
     const q = quoteIdent(t.name);
     const mark = t.access === 'catalog' ? `wyrd:access=catalog ${DB_MARK}` : `wyrd:access=${t.access}`;
     const sql = [
-      `create table public.${q} (\n  id uuid primary key default gen_random_uuid(),\n  created_at timestamptz default now()${cols.map((c) => `,\n  ${columnSql(c)}`).join('')}\n);`,
+      `create table public.${q} (\n  id uuid primary key default gen_random_uuid(),\n  created_at timestamptz default now()${t.access === 'user' ? ',\n  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade' : ''}${cols.map((c) => `,\n  ${columnSql(c)}`).join('')}\n);`,
       `alter table public.${q} enable row level security;`,
       `comment on table public.${q} is ${lit(mark)};`,
     ];
     // Catálogo: lectura pública. Buzón: solo envío. Privada: sin reglas. Nunca update ni delete para visitantes.
     if (t.access === 'catalog') sql.push(`create policy wyrd_public_read on public.${q} for select to anon, authenticated using (true);`);
     if (t.access === 'inbox') sql.push(`create policy wyrd_public_insert on public.${q} for insert to anon, authenticated with check (true);`);
+    // De cada usuario: solo quien inició sesión y solo lo suyo. Nada para anon. Solo miembros: leer, sin escribir desde el sitio.
+    if (t.access === 'user') {
+      sql.push(`create policy wyrd_user_select on public.${q} for select to authenticated using (user_id = auth.uid());`);
+      sql.push(`create policy wyrd_user_insert on public.${q} for insert to authenticated with check (user_id = auth.uid());`);
+      sql.push(`create policy wyrd_user_update on public.${q} for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());`);
+      sql.push(`create policy wyrd_user_delete on public.${q} for delete to authenticated using (user_id = auth.uid());`);
+    }
+    if (t.access === 'members') sql.push(`create policy wyrd_members_read on public.${q} for select to authenticated using (true);`);
     statements.push(sql.join('\n'));
-    tables.set(t.name, { name: t.name, access: t.access, cols: [{ name: 'id', type: 'uuid', required: false }, { name: 'created_at', type: 'timestamptz', required: false }, ...cols], existing: false });
+    tables.set(t.name, { name: t.name, access: t.access, cols: [{ name: 'id', type: 'uuid', required: false }, { name: 'created_at', type: 'timestamptz', required: false }, ...(t.access === 'user' ? [{ name: 'user_id', type: 'uuid', required: false }] : []), ...cols], existing: false });
     changed.push({ table: t.name, action: 'created' });
   }
 
@@ -251,6 +268,7 @@ export function planDbChange(change, schema) {
     if (!ins || typeof ins !== 'object') { errors.push('insert_rows: each item must be an object.'); continue; }
     const t = tables.get(ins.table);
     if (!t) { errors.push(`insert_rows: table "${ins.table}" does not exist.`); continue; }
+    if (t.access === 'user') { errors.push(`insert_rows: "${ins.table}" is a "user" table: every row belongs to a signed-in visitor and is created from the site, not from the chat.`); continue; }
     if (!Array.isArray(ins.rows) || ins.rows.length === 0) { errors.push(`insert_rows.${ins.table}: rows must be a non-empty array.`); continue; }
     totalRows += ins.rows.length;
     const byName = new Map(t.cols.map((c) => [c.name, c]));
@@ -262,7 +280,7 @@ export function planDbChange(change, schema) {
       if (Buffer.byteLength(JSON.stringify(row), 'utf8') > DB_LIMITS.rowBytes) { errors.push(`insert_rows.${ins.table}[${i}]: a row can weigh at most ${DB_LIMITS.rowBytes / 1024} KB.`); ok = false; continue; }
       for (const k of Object.keys(row)) {
         const col = byName.get(k);
-        if (!col || k === 'id' || k === 'created_at') { errors.push(`insert_rows.${ins.table}[${i}]: column "${k}" is unknown or automatic.`); ok = false; continue; }
+        if (!col || k === 'id' || k === 'created_at' || k === 'user_id') { errors.push(`insert_rows.${ins.table}[${i}]: column "${k}" is unknown or automatic.`); ok = false; continue; }
         if (!keys.includes(k)) keys.push(k);
       }
       for (const c of t.cols) if (c.required && c.name !== 'id' && c.name !== 'created_at' && (row[c.name] === undefined || row[c.name] === null)) { errors.push(`insert_rows.${ins.table}[${i}]: "${c.name}" is required.`); ok = false; }
@@ -283,11 +301,11 @@ export function planDbChange(change, schema) {
   }
   if (totalRows > DB_LIMITS.rows) errors.push(`At most ${DB_LIMITS.rows} rows per message.`);
 
-  return errors.length ? { errors, sql: '', changed: [] } : { errors: [], sql: statements.join('\n'), changed };
+  return errors.length ? { errors, sql: '', changed: [], accounts: false } : { errors: [], sql: statements.join('\n'), changed, accounts };
 }
 
 /** Texto del sistema (sin caché, después de los archivos). Sin base: solo la regla de NO_PUEDO. Con base: formato, reglas y el esquema actual. */
-export function dbSystemText({ ready, schema }) {
+export function dbSystemText({ ready, schema, accounts = false }) {
   if (!ready) {
     return `DATABASE: this site has NO database yet. If the request needs one (saving data, showing data from a table, orders, bookings, forms that must be stored), reply with ONLY: NO_PUEDO: ${NO_BASE_MESSAGE} (say it in the user's language).`;
   }
@@ -298,23 +316,29 @@ export function dbSystemText({ ready, schema }) {
 You never write SQL. To create or extend tables, or to load rows, emit ONE block BEFORE the SUMMARY line:
 
 DB_CHANGE:
-<one JSON object with any of: create_tables, add_columns, insert_rows>
+<one JSON object with any of: create_tables, add_columns, insert_rows, accounts>
 END_DB_CHANGE
 
-- create_tables: [{ "name", "access": "catalog"|"inbox"|"private", "columns": [{ "name", "type", "required"?, "max_length"?, "references"? }] }]
+- create_tables: [{ "name", "access": "catalog"|"inbox"|"private"|"user"|"members", "columns": [{ "name", "type", "required"?, "max_length"?, "references"? }] }]
 - add_columns:   [{ "table", "columns": [...] }]   (existing tables only; added columns cannot be required)
-- insert_rows:   [{ "table", "rows": [ {column: value, ...} ] }]
+- insert_rows:   [{ "table", "rows": [ {column: value, ...} ] }]   (NOT allowed in "user" tables)
+- accounts: true   (turns on email + password accounts; required in any change that creates a "user" or "members" table or whose site code uses wyrdDb.auth; harmless if already on; it can be the only key)
 Types: ${DB_TYPES.join(', ')}. Names: lowercase letters, digits and _, start with a letter, max 40, no SQL reserved words. id (uuid) and created_at are added automatically: never declare or send them.
 "references" is a table name (a uuid column pointing to that table's id); the table must already exist or be created in the same change.
 Limits per message: ${DB_LIMITS.newTables} new tables, ${DB_LIMITS.rows} rows, ${DB_LIMITS.rowBytes / 1024} KB per row; ${DB_LIMITS.tables} tables and ${DB_LIMITS.columns} columns per table in total. Text columns hold up to ${DB_LIMITS.textDefault} characters unless max_length says otherwise.
 You CANNOT change or delete rows that already exist, and there is NO way to delete, rename or change the type or access of a table or column. If the request needs that, reply with ONLY: NO_PUEDO: Eso todavía se hace desde Ajustes → Base de datos. (in the user's language).
 If the user asks to change a VALUE already stored in a table (a price, a name, a stock...) and the site ALREADY reads that value from the table, do NOT touch the site code to fake it: reply with ONLY: NO_PUEDO: Ese dato se cambia en Ajustes → Base de datos → Tablas: haz clic en la celda y escribe el valor nuevo. (in the user's language). If the site still shows that value as fixed text in the HTML, connect it to the table as usual.
-If the request needs each user to see only their own data, signing in, or an admin panel inside the site, reply with ONLY: NO_PUEDO: Eso necesita cuentas de usuario; llega en el siguiente bloque. (in the user's language).
+If the request needs Google sign-in, email confirmation or password recovery, reply with ONLY: NO_PUEDO: Eso llega en un siguiente bloque: correo y Google. (in the user's language).
+If the request needs some users (administrators, the owner) to see the data of ALL users, an admin panel inside the site, or roles, reply with ONLY: NO_PUEDO: Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos. (in the user's language).
 
 Access modes:
 - catalog: ANY visitor can READ it (products, prices, menus, posts). Never put personal data or anything not meant to be public in a catalog.
 - inbox: ANY visitor can SEND rows but cannot read them (orders, contact messages, bookings). The owner sees them in Ajustes → Base de datos → Tablas.
 - private: nobody from the site; only the owner.
+- user: each signed-in visitor sees and changes ONLY their own rows (their orders, their profile). The database adds a user_id column by itself. Nobody without a session sees anything. Needs accounts.
+- members: any signed-in visitor can READ it; nobody writes from the site (members-only content). Needs accounts.
+
+${accountsText(accounts)}
 
 Current tables of this site:
 ${list}
@@ -322,10 +346,26 @@ ${list}
 How the site code uses it (edit the site files with SEARCH/REPLACE as usual):
 - Read a catalog: const { data, error } = await wyrdDb.from('table').select('*')
 - Send to an inbox: const { error } = await wyrdDb.from('table').insert({ ... })   (do NOT chain .select(): an inbox cannot be read)
-- From the site ONLY read catalog tables and ONLY send to inbox tables. Never update, delete, upsert, auth or realtime.
+- Without a session, from the site ONLY read catalog tables and ONLY send to inbox tables. Never upsert or realtime. Auth, update and delete are allowed ONLY as described in ACCOUNTS (and only when accounts are ON).
 - Always show three visible states: loading, empty, and error. If the database does not answer, the site must not break: keep working and show a short message.
 - In an inbox, validate in the browser before sending and show a confirmation; never try to read back what was sent.
 - When moving fixed content from the HTML into a table (for example the products): create it as catalog, load today's rows with insert_rows, and change the site to draw them from the database with the SAME design (same markup, classes and styles).
 - Keep any existing fallback so the page still looks right while loading.
-The SUMMARY must say, in the user's language: which tables were created or changed and their mode, which part of the site uses them, and for an inbox end with: "Cualquier visitante puede enviar. Verás lo recibido en Ajustes → Base de datos → Tablas."`;
+The SUMMARY must say, in the user's language: which tables were created or changed and their mode, which part of the site uses them, and for an inbox end with: "Cualquier visitante puede enviar. Verás lo recibido en Ajustes → Base de datos → Tablas."
+If accounts were turned on or used: also say what was turned on, where sign-up and sign-in sit in the site, and end with: "En la vista previa la sesión no se conserva al recargar; en el sitio publicado sí."`;
+}
+
+/** Cuentas de usuario (D3): qué puede hacer el sitio y cómo. Apagadas: el modelo sabe que debe encenderlas con "accounts": true. */
+function accountsText(on) {
+  return `ACCOUNTS (email + password only; no confirmation email: the account is active as soon as the visitor signs up; minimum password 8 characters). Accounts are currently ${on ? 'ON' : 'OFF'}.
+If the user asks for sign-up, login, "my account" or data per customer and accounts are OFF, include "accounts": true in DB_CHANGE (it can be the only key).
+Use window.wyrdDb.auth: signUp({ email, password }), signInWithPassword({ email, password }), signOut(), getSession(), onAuthStateChange(callback).
+Site code rules for accounts:
+- Sign-up, sign-in and sign-out with the site's own design (a page or a window, whatever the user asks).
+- Clear messages in the site's language for: email already registered, password too short (minimum 8), wrong credentials, no connection. NEVER show the raw technical message.
+- The interface follows the session with onAuthStateChange (for example "Entrar" <-> "Mi cuenta / Salir").
+- A private section is hidden without a session and sends the visitor to sign in; but the REAL protection is the table mode: never put private data in a catalog table "because the page is hidden".
+- In a "user" table do NOT send user_id: the database sets it. A normal select returns only the signed-in visitor's own rows.
+- Never store passwords or tokens in tables, in the HTML or in global variables.
+- A signed-in visitor may select, insert, update and delete ONLY in "user" tables (their own rows) and select in "members" tables. No other writes.`;
 }

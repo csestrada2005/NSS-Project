@@ -601,7 +601,7 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; checks?: { type: string; selector: string }[]; test?: string }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string }[]; test?: string }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
@@ -614,7 +614,7 @@ class PlatformService {
   }
 
   /** D2: las tablas de la base del sitio con su modo de acceso. null = no se pudo leer. */
-  async staticDbTables(projectId: string): Promise<{ name: string; access: 'catalog' | 'inbox' | 'private' }[] | null> {
+  async staticDbTables(projectId: string): Promise<{ name: string; access: 'catalog' | 'inbox' | 'private' | 'user' | 'members' }[] | null> {
     try {
       const response = await fetch(`/api/projects/${projectId}/static-db/tables`, { headers: await this.getHeaders() });
       if (!response.ok) return null;
@@ -622,6 +622,49 @@ class PlatformService {
       return Array.isArray(body?.tables) ? body.tables : null;
     } catch {
       return null;
+    }
+  }
+
+  /** D3: ¿hay cuentas de usuario en el sitio y está abierto el registro? null = no se pudo leer. */
+  async staticAuthStatus(projectId: string): Promise<{ enabled: boolean; signupOpen: boolean } | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/status`, { headers: await this.getHeaders() });
+      if (!response.ok) return null;
+      const body = await response.json();
+      return { enabled: body?.enabled === true, signupOpen: body?.signupOpen !== false };
+    } catch {
+      return null;
+    }
+  }
+
+  /** D3: una página de usuarios (solo lectura: correo, registro, último acceso). null = no se pudo leer. */
+  async staticAuthUsers(projectId: string, page: number): Promise<{ users: { email: string | null; created_at: string | null; last_sign_in_at: string | null }[]; total: number; page: number; perPage: number } | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/users?page=${page}`, { headers: await this.getHeaders() });
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** D3: «Permitir que cualquiera se registre». Devuelve el valor confirmado, o null si no se pudo cambiar. */
+  async staticAuthSetSignup(projectId: string, open: boolean): Promise<boolean | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/signup`, { method: 'PUT', headers: await this.getHeaders(), body: JSON.stringify({ open }) });
+      if (!response.ok) return null;
+      return (await response.json())?.signupOpen === open ? open : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** D3: correos de los user_id de una tabla «user» (hasta 50). {} si no se pudo. */
+  async staticAuthEmails(projectId: string, ids: string[]): Promise<Record<string, string | null>> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/emails`, { method: 'POST', headers: await this.getHeaders(), body: JSON.stringify({ ids }) });
+      return response.ok ? ((await response.json())?.emails ?? {}) : {};
+    } catch {
+      return {};
     }
   }
 

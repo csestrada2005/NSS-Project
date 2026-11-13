@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DB_LIMITS, SCHEMA_QUERY, accessOf, dbSystemText, normalizeType, parseDbChange, planCellUpdate, planDbChange, shapeSchema, NO_BASE_MESSAGE } from './staticDbChange.js';
 import { EXEC_SQL_DDL } from './bootstrapProject.js';
-import { newDb, asAnon, rejected, count } from './pgHarness.js';
+import { newDb, asAnon, asUser, rejected, count } from './pgHarness.js';
 
 // D2 (2026-11-14): validación del formato cerrado, SQL que arma el servidor, y — contra un Postgres real (PGlite) — que ese SQL
 // se ejecute de verdad, sea atómico, resista inyección y deje a un visitante (anon) con lo mínimo: leer un catálogo, enviar a un buzón.
@@ -140,7 +140,8 @@ test('el texto para el modelo: sin base solo manda NO_PUEDO; con base lleva el e
   assert.match(t, /window\.wyrdDb already exists/);
   assert.match(t, /do NOT chain \.select\(\)/);
   assert.match(t, /Ajustes → Base de datos → Tablas/);
-  assert.match(t, /cuentas de usuario/);
+  assert.match(t, /roles de administrador/);
+  assert.match(t, /correo y Google/);
   assert.doesNotMatch(t, /service/i);
 });
 
@@ -312,4 +313,165 @@ test('el modelo recibe la regla: NO cambia filas existentes y manda a Ajustes �
   assert.match(t, /CANNOT change or delete rows that already exist/);
   assert.match(t, /haz clic en la celda y escribe el valor nuevo/);
   assert.match(t, /still shows that value as fixed text in the HTML, connect it/);
+});
+
+// ============================ D3: cuentas, «user» y «members» ============================
+const userTable = (name = 'pedidos', columns = [col('total', 'integer'), col('nota')]) => ({ name, access: 'user', columns });
+const membersTable = (name = 'recetas', columns = [col('titulo', 'text', { required: true })]) => ({ name, access: 'members', columns });
+
+test('D3 SQL: «user» agrega user_id con default y llave a auth.users, y SOLO las cuatro reglas to authenticated con user_id = auth.uid()', () => {
+  const p = plan({ accounts: true, create_tables: [userTable()] });
+  assert.deepEqual(p.errors, []);
+  assert.equal(p.accounts, true);
+  assert.match(p.sql, /user_id uuid not null default auth\.uid\(\) references auth\.users\(id\) on delete cascade/);
+  assert.match(p.sql, /create policy wyrd_user_select on public\."pedidos" for select to authenticated using \(user_id = auth\.uid\(\)\);/);
+  assert.match(p.sql, /create policy wyrd_user_insert on public\."pedidos" for insert to authenticated with check \(user_id = auth\.uid\(\)\);/);
+  assert.match(p.sql, /create policy wyrd_user_update on public\."pedidos" for update to authenticated using \(user_id = auth\.uid\(\)\) with check \(user_id = auth\.uid\(\)\);/);
+  assert.match(p.sql, /create policy wyrd_user_delete on public\."pedidos" for delete to authenticated using \(user_id = auth\.uid\(\)\);/);
+  assert.equal((p.sql.match(/create policy/g) ?? []).length, 4);
+  assert.doesNotMatch(p.sql, /to anon/);
+  assert.match(p.sql, /comment on table public\."pedidos" is E'wyrd:access=user'/);
+});
+
+test('D3 SQL: «members» solo lee, to authenticated, sin escritura ni anon', () => {
+  const p = plan({ accounts: true, create_tables: [membersTable()] });
+  assert.deepEqual(p.errors, []);
+  assert.match(p.sql, /create policy wyrd_members_read on public\."recetas" for select to authenticated using \(true\);/);
+  assert.equal((p.sql.match(/create policy/g) ?? []).length, 1);
+  assert.doesNotMatch(p.sql, /to anon|user_id|for (insert|update|delete)/);
+});
+
+test('D3: «accounts» es obligatorio al crear «user» o «members»; solo vale true; un cambio de solo cuentas es válido', () => {
+  assert.match(plan({ create_tables: [userTable()] }).errors.join(), /needs "accounts": true/);
+  assert.match(plan({ create_tables: [membersTable()] }).errors.join(), /needs "accounts": true/);
+  assert.match(plan({ accounts: false, create_tables: [userTable()] }).errors.join(), /accounts can only be true/);
+  assert.match(plan({ accounts: 'si' }).errors.join(), /accounts can only be true/);
+  const only = plan({ accounts: true });
+  assert.deepEqual([only.errors, only.sql, only.accounts], [[], '', true]);
+  const noAcc = plan({ create_tables: [catalog()] });
+  assert.deepEqual([noAcc.errors, noAcc.accounts], [[], false]);
+});
+
+test('D3: el modelo no declara user_id en «user», no puede insertar filas ahí, ni mandar user_id', () => {
+  assert.match(plan({ accounts: true, create_tables: [userTable('p', [col('user_id', 'uuid')])] }).errors.join(), /user_id is added automatically/);
+  assert.match(plan({ accounts: true, create_tables: [userTable()], insert_rows: [{ table: 'pedidos', rows: [{ total: 1 }] }] }).errors.join(), /"user" table: every row belongs to a signed-in visitor/);
+  const schema = [{ name: 'mios', access: 'user', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'user_id', type: 'uuid', required: false }, { name: 'total', type: 'integer', required: false }] }];
+  assert.match(plan({ insert_rows: [{ table: 'mios', rows: [{ total: 1 }] }] }, schema).errors.join(), /"user" table/);
+  assert.match(plan({ add_columns: [{ table: 'mios', columns: [col('user_id', 'uuid')] }] }, schema).errors.join(), /already exists/);
+  // en «members» sí se pueden cargar filas desde el chat
+  assert.deepEqual(plan({ accounts: true, create_tables: [membersTable()], insert_rows: [{ table: 'recetas', rows: [{ titulo: 'Pan' }] }] }).errors, []);
+  assert.equal(plan({ accounts: true, create_tables: [userTable()], add_columns: [] }).errors.length, 0);
+});
+
+test('D3: accessOf reconoce los CINCO modos (por marca y por reglas) y el esquema los trae', () => {
+  for (const m of ['catalog', 'inbox', 'private', 'user', 'members']) assert.equal(accessOf({ comment: `wyrd:access=${m}` }), m);
+  assert.equal(accessOf({ has_user: true }), 'user');
+  assert.equal(accessOf({ has_members: true }), 'members');
+  assert.equal(accessOf({ has_read: true, has_user: true }), 'catalog');
+  assert.match(SCHEMA_QUERY, /wyrd_user_select/);
+  assert.match(SCHEMA_QUERY, /wyrd_members_read/);
+  const t = dbSystemText({ ready: true, schema: [{ name: 'pedidos', access: 'user', columns: [] }, { name: 'recetas', access: 'members', columns: [] }], accounts: true });
+  assert.match(t, /pedidos \[user\]/);
+  assert.match(t, /recetas \[members\]/);
+});
+
+test('D3 celda: una tabla «user» es de solo lectura para el dueño; «members» se puede editar', () => {
+  const schema = [
+    { name: 'mios', access: 'user', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'nota', type: 'text', required: false }] },
+    { name: 'recetas', access: 'members', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'titulo', type: 'text', required: true }] },
+  ];
+  assert.equal(planCellUpdate({ table: 'mios', id: ID, column: 'nota', value: 'x' }, schema).code, 'READ_ONLY');
+  assert.equal(planCellUpdate({ table: 'recetas', id: ID, column: 'titulo', value: 'Pan' }, schema).error, undefined);
+});
+
+test('D3 texto para el modelo: cuentas encendidas/apagadas, uso de wyrdDb.auth, mensajes y los NO_PUEDO de roles y Google/correo', () => {
+  const off = dbSystemText({ ready: true, schema: [], accounts: false });
+  const on = dbSystemText({ ready: true, schema: [], accounts: true });
+  assert.match(off, /Accounts are currently OFF/);
+  assert.match(on, /Accounts are currently ON/);
+  for (const t of [off, on]) {
+    assert.match(t, /signInWithPassword/);
+    assert.match(t, /onAuthStateChange/);
+    assert.match(t, /minimum password 8/);
+    assert.match(t, /NEVER show the raw technical message/);
+    assert.match(t, /do NOT send user_id/);
+    assert.match(t, /Never store passwords or tokens/);
+    assert.match(t, /NO_PUEDO: Eso llega en un siguiente bloque: correo y Google\./);
+    assert.match(t, /NO_PUEDO: Eso necesita roles de administrador; llega en un siguiente bloque\. Mientras, lo recibido se ve en Ajustes → Base de datos\./);
+    assert.match(t, /En la vista previa la sesión no se conserva al recargar; en el sitio publicado sí\./);
+    assert.doesNotMatch(t, /service_role|SERVICE_ROLE|eyJ/);
+  }
+});
+
+// ---- Postgres REAL: dos usuarios A y B ----
+async function accountsWorld() {
+  const db = await world();
+  await exec(db, plan({ accounts: true, create_tables: [userTable('pedidos', [col('total', 'integer'), col('nota')]), membersTable(), catalog('productos', [col('nombre')])] }).sql);
+  const mk = async (email) => (await db.query('insert into auth.users (email) values ($1) returning id', [email])).rows[0].id;
+  const A = await mk('a@ejemplo.test');
+  const B = await mk('b@ejemplo.test');
+  await db.exec("insert into public.recetas (titulo) values ('Pan de la casa')");
+  await db.exec("insert into public.productos (nombre) values ('Juul')");
+  return { db, A, B };
+}
+
+test('PG real (dos usuarios): A inserta lo suyo sin mandar user_id y solo ve lo suyo; no lee, cambia ni borra lo de B', async () => {
+  const { db, A, B } = await accountsWorld();
+  await asUser(db, A, async () => { await db.query("insert into public.pedidos (total, nota) values (10, 'de A')"); });
+  await asUser(db, B, async () => { await db.query("insert into public.pedidos (total, nota) values (20, 'de B')"); await db.query("insert into public.pedidos (total, nota) values (21, 'de B 2')"); });
+  assert.equal(await count(db, 'pedidos'), 3);                                           // el dueño (rol de servicio) ve todo
+  await asUser(db, A, async () => {
+    const rows = (await db.query('select nota, user_id from public.pedidos order by nota')).rows;
+    assert.deepEqual(rows.map((r) => r.nota), ['de A']);                                  // A ve solo lo suyo
+    assert.equal(rows[0].user_id, A);                                                     // y el user_id lo puso la base
+    assert.equal((await db.query("update public.pedidos set nota = 'robado' where nota like 'de B%'")).affectedRows ?? 0, 0);   // no cambia lo de B
+    assert.equal((await db.query("delete from public.pedidos where nota like 'de B%'")).affectedRows ?? 0, 0);                   // no borra lo de B
+  });
+  assert.deepEqual((await db.query("select nota from public.pedidos where user_id = $1 order by nota", [B])).rows.map((r) => r.nota), ['de B', 'de B 2']);   // lo de B intacto
+  await asUser(db, B, async () => { assert.equal(await count(db, 'pedidos'), 2); });
+});
+
+test('PG real (dos usuarios): A no puede insertar con el user_id de B ni pasar su propia fila a B; sí cambia y borra lo suyo', async () => {
+  const { db, A, B } = await accountsWorld();
+  await asUser(db, A, async () => {
+    await db.query("insert into public.pedidos (total, nota) values (1, 'mía')");
+    assert.equal(await rejected(db, 'insert into public.pedidos (user_id, total) values ($1, 5)', [B]), true);        // insertar a nombre de B
+    assert.equal(await rejected(db, "update public.pedidos set user_id = $1 where nota = 'mía'", [B]), true);        // regalar/traspasar su fila a B
+    assert.equal((await db.query("update public.pedidos set nota = 'editada' where nota = 'mía'")).affectedRows ?? 0, 1);   // lo suyo sí
+    assert.equal((await db.query("delete from public.pedidos where nota = 'editada'")).affectedRows ?? 0, 1);
+    assert.equal(await count(db, 'pedidos'), 0);
+  });
+  assert.equal(await count(db, 'pedidos'), 0);
+});
+
+test('PG real: un visitante SIN sesión no lee ni escribe nada de «user» ni de «members»; con sesión «members» se lee pero no se escribe', async () => {
+  const { db, A } = await accountsWorld();
+  await asUser(db, A, async () => { await db.query("insert into public.pedidos (total) values (7)"); });
+  await asAnon(db, async () => {
+    assert.equal(await count(db, 'pedidos'), 0);
+    assert.equal(await count(db, 'recetas'), 0);
+    assert.equal(await rejected(db, 'insert into public.pedidos (total) values (1)'), true);
+    assert.equal(await rejected(db, "insert into public.recetas (titulo) values ('colado')"), true);
+    assert.equal((await db.query("update public.recetas set titulo = 'x'")).affectedRows ?? 0, 0);
+    assert.equal((await db.query('delete from public.pedidos')).affectedRows ?? 0, 0);
+    assert.equal(await count(db, 'productos'), 1);                                         // el catálogo sigue siendo público
+  });
+  await asUser(db, A, async () => {
+    assert.equal(await count(db, 'recetas'), 1);                                           // miembros leen
+    assert.equal(await rejected(db, "insert into public.recetas (titulo) values ('colado')"), true);
+    assert.equal((await db.query("update public.recetas set titulo = 'x'")).affectedRows ?? 0, 0);
+    assert.equal((await db.query('delete from public.recetas')).affectedRows ?? 0, 0);
+  });
+  assert.equal(await count(db, 'recetas'), 1);
+});
+
+test('PG real: borrar un usuario borra sus filas (on delete cascade) y la tabla se lee con su modo «user»', async () => {
+  const { db, A, B } = await accountsWorld();
+  await asUser(db, A, async () => { await db.query('insert into public.pedidos (total) values (1)'); });
+  await asUser(db, B, async () => { await db.query('insert into public.pedidos (total) values (2)'); });
+  const schema = await schemaOf(db);
+  assert.deepEqual(schema.map((t) => [t.name, t.access]), [['pedidos', 'user'], ['productos', 'catalog'], ['recetas', 'members']]);
+  assert.ok(schema.find((t) => t.name === 'pedidos').columns.some((c) => c.name === 'user_id'));
+  await db.query('delete from auth.users where id = $1', [A]);
+  assert.equal(await count(db, 'pedidos'), 1);
 });

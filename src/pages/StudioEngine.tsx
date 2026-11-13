@@ -1545,7 +1545,7 @@ export function StudioEngine() {
           if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })));   // el arreglo automático de B3
           const r = await platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics);
           if (r.aiChanged?.length) window.dispatchEvent(new Event('wyrd:site-ai-changed'));   // Ajustes → IA recarga su lista
-          if (r.dbChanged?.length) window.dispatchEvent(new Event('wyrd:site-db-changed'));   // Ajustes → Base de datos → Tablas recarga
+          if (r.dbChanged?.length || r.accountsEnabled) window.dispatchEvent(new Event('wyrd:site-db-changed'));   // Ajustes → Base de datos → Tablas recarga
           if (r.changed.length > 0) {
             // Se vuelven a leer SOLO los archivos cambiados; el instantáneo se arma con ellos ya puestos (filesRef se pone al renderizar).
             const { data } = await SupabaseService.getInstance().client

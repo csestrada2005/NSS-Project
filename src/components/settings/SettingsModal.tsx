@@ -5,6 +5,7 @@ import { gitHubService } from '../../services/GitHubService';
 import type { FileSystemTree } from '@webcontainer/api';
 import { SchemaViewer } from './db/SchemaViewer';
 import { StaticTablesView } from './db/StaticTablesView';
+import { StaticUsersPanel } from './db/StaticUsersPanel';
 import { SQLEditor } from './db/SQLEditor';
 import { SecretsPanel } from './db/SecretsPanel';
 import { RolesPanel } from './db/RolesPanel';
@@ -49,7 +50,7 @@ interface SettingsModalProps {
 }
 
 export type MainTab = 'secrets' | 'github' | 'business' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics' | 'ai';
-type DbSubTab = 'overview' | 'schema' | 'sql' | 'roles' | 'secrets' | 'edge-functions' | 'logs' | 'usage';
+type DbSubTab = 'overview' | 'schema' | 'sql' | 'roles' | 'secrets' | 'edge-functions' | 'logs' | 'usage' | 'users';
 
 // Panel Cloud (bucket 5, ítem 1): overview/edge-functions/logs/usage/users
 // existían como componentes hechos pero nunca montados aquí. edge-functions/
@@ -289,7 +290,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
             <div>
               {/* Sub-tab bar */}
               <div className="flex gap-1 border-b border-border mb-4 overflow-x-auto pb-px">
-                {DB_SUB_TABS.map((tab) => (
+                {[...DB_SUB_TABS, ...(isStatic ? [{ id: 'users' as DbSubTab, label: 'staticDb.users' as ForgeKey }] : [])].map((tab) => (
                   <button
                     key={tab.id}
                     onClick={() => { if (tab.id !== dbSubTab) guardedSwitch(() => setDbSubTab(tab.id)); }}
@@ -309,6 +310,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                 {dbSubTab === 'edge-functions' && <EdgeFunctionsPanel projectId={projectId} files={files} />}
                 {dbSubTab === 'logs' && <LogsViewer projectId={projectId} />}
                 {dbSubTab === 'usage' && <UsagePanel projectId={projectId} />}
+                {dbSubTab === 'users' && isStatic && <StaticUsersPanel projectId={projectId} />}
               </div>
             </div>
             );

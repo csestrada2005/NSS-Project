@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const db = vi.hoisted(() => ({ getSchema: vi.fn(), getRows: vi.fn() }));
-const plat = vi.hoisted(() => ({ staticDbTables: vi.fn(), staticDbUpdateCell: vi.fn() }));
+const plat = vi.hoisted(() => ({ staticDbTables: vi.fn(), staticDbUpdateCell: vi.fn(), staticAuthEmails: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/ProjectDBService', () => ({ projectDBService: db }));
 vi.mock('@/services/PlatformService', () => ({ platformService: plat }));
@@ -103,6 +103,42 @@ describe('StaticTablesView (B): solo las filas, y se editan con un clic', () => 
     expect(db.getSchema).toHaveBeenCalledTimes(1);
     act(() => { window.dispatchEvent(new Event('wyrd:site-db-changed')); });
     await waitFor(() => expect(db.getSchema).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('StaticTablesView (D3): tablas «De cada usuario» y «Solo miembros»', () => {
+  const UID = '123e4567-e89b-12d3-a456-426614174000';
+  const SCH = [col('mios', 'id', 'uuid', 'NO'), col('mios', 'user_id', 'uuid', 'NO'), col('mios', 'nota', 'text'), col('club', 'id', 'uuid', 'NO'), col('club', 'titulo', 'text', 'NO')];
+  beforeEach(() => {
+    db.getSchema.mockResolvedValue({ data: SCH, error: null });
+    plat.staticDbTables.mockResolvedValue([{ name: 'mios', access: 'user' }, { name: 'club', access: 'members' }]);
+    plat.staticAuthEmails.mockResolvedValue({ [UID]: 'ana@x.test' });
+    db.getRows.mockImplementation(async (_p: string, t: string) => ({ data: { rows: t === 'mios' ? [{ id: 'r1', user_id: UID, nota: 'mi pedido' }] : [{ id: 'c1', titulo: 'Receta' }], truncated: false }, error: null }));
+  });
+
+  it('muestra los dos modos nuevos', async () => {
+    render(<StaticTablesView projectId="p1" />);
+    expect(await screen.findByText('schema.access.user')).toBeTruthy();
+    expect(screen.getByText('schema.access.members')).toBeTruthy();
+  });
+
+  it('una tabla «user»: de quién es cada fila (correo en lugar del id), solo lectura', async () => {
+    render(<StaticTablesView projectId="p1" />);
+    fireEvent.click(await screen.findByText('mios'));
+    expect(await screen.findByText('ana@x.test')).toBeTruthy();
+    expect(screen.queryByText(UID)).toBeNull();
+    expect(screen.getByText('staticDb.rowOwner')).toBeTruthy();                       // el encabezado dice «usuario», no user_id
+    expect(plat.staticAuthEmails).toHaveBeenCalledWith('p1', [UID]);
+    fireEvent.click(screen.getByText('mi pedido'));
+    expect(screen.queryByLabelText('nota')).toBeNull();                                // no se edita
+    expect(screen.getByText('staticDb.userReadOnly')).toBeTruthy();
+  });
+
+  it('«members» sí se edita desde aquí (es contenido del dueño)', async () => {
+    render(<StaticTablesView projectId="p1" />);
+    fireEvent.click(await screen.findByText('club'));
+    fireEvent.click(await screen.findByText('Receta'));
+    expect(screen.getByLabelText('titulo')).toBeTruthy();
   });
 });
 

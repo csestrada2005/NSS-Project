@@ -6,7 +6,7 @@ import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
-type Access = 'catalog' | 'inbox' | 'private';
+type Access = 'catalog' | 'inbox' | 'private' | 'user' | 'members';
 interface Column { name: string; type: string; nullable: boolean }
 interface Table { name: string; access: Access; columns: Column[] }
 type Row = Record<string, unknown>;
@@ -41,6 +41,7 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [rowsOf, setRowsOf] = useState<Record<string, RowsState | undefined>>({});
   const [reloadKey, setReloadKey] = useState(0);
+  const [emails, setEmails] = useState<Record<string, string | null>>({});   // D3: de quién es cada fila de una tabla «user»
 
   useEffect(() => {
     const onChange = () => { setRowsOf({}); setReloadKey((n) => n + 1); };      // el chat creó o amplió tablas
@@ -54,6 +55,8 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
     try {
       const { data, error } = await projectDBService.getRows(projectId, name);
       setRowsOf((p) => ({ ...p, [name]: error || !data ? { loading: false, error: true } : { loading: false, rows: data.rows, truncated: data.truncated } }));
+      const ids = [...new Set((data?.rows ?? []).map((r) => r.user_id).filter((x): x is string => typeof x === 'string'))].slice(0, 50);
+      if (ids.length) void platformService.staticAuthEmails(projectId, ids).then((m) => setEmails((prev) => ({ ...prev, ...m })));
     } catch {
       setRowsOf((p) => ({ ...p, [name]: { loading: false, error: true } }));
     }
@@ -116,7 +119,7 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
       {tables.map((tb) => {
         const st = rowsOf[tb.name];
         const cols = tb.columns.filter((c) => !HIDDEN.has(c.name));
-        const editable = tb.access !== 'inbox';
+        const editable = tb.access !== 'inbox' && tb.access !== 'user';   // un buzón y las filas de cada usuario se ven, no se editan
         return (
           <div key={tb.name} className="border border-border rounded-lg overflow-hidden">
             <button onClick={() => toggle(tb.name)} aria-expanded={!!open[tb.name]} className="w-full flex items-center justify-between px-4 py-2.5 bg-background/50 hover:bg-accent text-left transition-colors">
@@ -133,12 +136,12 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
                 {st?.rows && st.rows.length === 0 && <p className="text-xs text-muted-foreground">{t('schema.rowsEmpty')}</p>}
                 {st?.rows && st.rows.length > 0 && (
                   <>
-                    <p className="text-xs text-muted-foreground">{editable ? t('staticDb.editHint') : t('staticDb.inboxReadOnly')}</p>
+                    <p className="text-xs text-muted-foreground">{editable ? t('staticDb.editHint') : tb.access === 'user' ? t('staticDb.userReadOnly') : t('staticDb.inboxReadOnly')}</p>
                     <div className="overflow-x-auto border border-border rounded-lg">
                       <table className="text-xs font-mono text-foreground w-full">
                         <thead>
                           <tr className="bg-accent text-muted-foreground">
-                            {cols.map((c) => <th key={c.name} className="text-left px-2 py-1 font-medium whitespace-nowrap">{c.name}</th>)}
+                            {cols.map((c) => <th key={c.name} className="text-left px-2 py-1 font-medium whitespace-nowrap">{c.name === 'user_id' ? t('staticDb.rowOwner') : c.name}</th>)}
                           </tr>
                         </thead>
                         <tbody>
@@ -146,7 +149,7 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
                             <tr key={String(row.id)} className="border-t border-border">
                               {cols.map((c) => (
                                 <td key={c.name} className="px-2 py-1 whitespace-nowrap max-w-[260px]">
-                                  <Cell value={row[c.name]} col={c} editable={editable && EDITABLE.has(c.type)} onSave={(v) => save(tb, row, c, v)} />
+                                  <Cell value={c.name === 'user_id' && typeof row[c.name] === 'string' ? (emails[row[c.name] as string] ?? row[c.name]) : row[c.name]} col={c} editable={editable && EDITABLE.has(c.type)} onSave={(v) => save(tb, row, c, v)} />
                                 </td>
                               ))}
                             </tr>

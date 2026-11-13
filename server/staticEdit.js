@@ -18,6 +18,8 @@ import { parseFn, SITE_AI_LIMITS } from './siteAi.js';
 import { parseDbChange, planDbChange, dbSystemText, NO_BASE_MESSAGE } from './staticDbChange.js';
 
 export const MAX_IMAGES = 6;
+// D3: el código del sitio que usa wyrdDb.auth exige cuentas encendidas (o que vengan en el mismo cambio). Detección por texto: la protección REAL son los modos de tabla.
+const AUTH_USE = /\bwyrdDb\s*\.\s*auth\b/;
 const ONLY_IMAGES = 'Por ahora solo puedo usar imágenes en un sitio importado.';
 
 /** Prompt de sistema. Con fotos adjuntas desaparece la regla «NO_PUEDO si pide una foto» (B2). */
@@ -352,7 +354,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
     let keep = false;
     const t0 = now();
-    const st = { ai: 0, db: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
+    const st = { ai: 0, db: 0, accounts: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
     try {
       const project = await r.getProject(projectId);
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
@@ -405,10 +407,14 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const dbOk = Boolean(db.on());
       let dbReady = false;
       let dbSchema = [];
+      let accountsOn = false;   // D3: ¿el Auth del sitio ya tiene cuentas (correo y contraseña)?
+      let accountsNew = false;  // las encendió ESTE retoque
       if (dbOk) {
         try {
           dbReady = Boolean(await db.ready(projectId));
           if (dbReady) dbSchema = await db.schema(projectId);
+          if (dbReady && db.accountsOn) accountsOn = Boolean(await db.accountsOn(projectId).catch((e) => { console.error('[staticEdit] estado de cuentas no legible:', e?.message ?? e); return false; }));
+          st.accounts = accountsOn ? 1 : 0;
         } catch (e) {
           console.error('[staticEdit] base de datos no legible:', e?.message ?? e);
           return fail(res, 502, 'DB_UNREADABLE', 'No se pudo leer la base de datos del sitio. Intenta de nuevo en un momento.');
@@ -421,7 +427,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         { type: 'text', text: `SITE FILES:\n\n${fileBlock}`, cache_control: { type: 'ephemeral' } },
         { type: 'text', text: aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting }) },
       ];
-      if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema }) });
+      if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn }) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
@@ -485,8 +491,15 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           ? { ok: false, errors: ['The answer was cut off (too long). Make fewer or smaller edits.'] }
           : noFiles ? { ok: true, changed: new Map() } : await applyEditResponse(originals, text, transform);
         const cks = checksOn ? parseChecks(text) : { checks: [], errors: [] };
-        const errors = [...ai.errors, ...plan.errors, ...dbc.errors, ...dbPlan.errors, ...cks.errors, ...(applied.ok ? [] : applied.errors)];
-        // Todo lo anterior ya está validado: ahora SÍ se toca la base (una sola transacción; si falla no queda nada y entra al reintento).
+        const usesAuth = dbOk && applied.ok && [...applied.changed.values()].some((c) => AUTH_USE.test(c));
+        const authErrors = usesAuth && !accountsOn && !dbPlan.accounts ? ['The site code uses wyrdDb.auth but accounts are OFF: add "accounts": true to DB_CHANGE in the same answer.'] : [];
+        const errors = [...ai.errors, ...plan.errors, ...dbc.errors, ...dbPlan.errors, ...authErrors, ...cks.errors, ...(applied.ok ? [] : applied.errors)];
+        // Orden todo-o-nada: cuentas → base → archivos. Todo lo anterior ya está validado: ahora SÍ se toca lo de afuera.
+        if (errors.length === 0 && dbPlan.accounts && !accountsOn && db.enableAccounts) {
+          try { await db.enableAccounts(projectId); accountsOn = true; accountsNew = true; st.accounts = 1; }
+          catch (e) { errors.push(`Accounts could not be turned on (nothing was saved): ${String(e?.message ?? e).slice(0, 200)}`); }
+        }
+        // La base: una sola transacción; si falla no queda nada y entra al reintento.
         if (errors.length === 0 && dbPlan.sql) {
           try { await db.run(projectId, dbPlan.sql); dbDone = dbPlan.changed; }
           catch (e) { errors.push(`The database rejected the change (nothing was saved): ${String(e?.message ?? e).slice(0, 300)}`); }
@@ -501,7 +514,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       // Si la base ya cambió, el mensaje lo dice con claridad (el cambio en la base solo agrega: se queda).
       const saveFailed = () => (dbDone.length
         ? 'No se pudo guardar el cambio en el sitio, pero las tablas de la base de datos SÍ se crearon. Pide el cambio del sitio otra vez.'
-        : 'No se pudo guardar el cambio. El sitio quedó como estaba.');
+        : accountsNew
+          ? 'No se pudo guardar el cambio en el sitio, pero las cuentas SÍ se encendieron. Pide el cambio del sitio otra vez.'
+          : 'No se pudo guardar el cambio. El sitio quedó como estaba.');
       // Una foto que ningún archivo cambiado usa se borra: no se deja nada sin referencia.
       const unused = copied.filter((p) => ![...changed.values()].some((c) => c.includes(p)));
       if (unused.length > 0) { await removeCopied(unused); copied = copied.filter((p) => !unused.includes(p)); }
@@ -543,7 +558,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       st.ai = aiChanged.length;
       st.db = dbDone.length;
       st.checks = result.checks.length;
-      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone } : {}), ...(checksOn ? { checks: result.checks } : {}) });
+      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
     } catch (err) {
       console.error('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
@@ -551,7 +566,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (!keep && copied.length > 0) await removeCopied(copied);
       busy.delete(projectId);
       if (st.started) {
-        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db}` : ''}`);
+        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db} accounts=${st.accounts}` : ''}`);
       }
     }
   });

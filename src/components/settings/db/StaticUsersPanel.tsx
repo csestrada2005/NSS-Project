@@ -1,0 +1,111 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Users } from 'lucide-react';
+import LoadingSquares from '../../brand/LoadingSquares';
+import { platformService } from '@/services/PlatformService';
+import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { Button } from '@/components/ui/button';
+import { wyrdToast as toast } from '@/utils/wyrdToast';
+
+type Status = { enabled: boolean; signupOpen: boolean };
+type Page = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthUsers>>>;
+
+const day = (iso: string | null, lang: string) => (iso ? new Date(iso).toLocaleDateString(lang) : null);
+
+/**
+ * D3: Ajustes → Base de datos → Usuarios de un sitio importado. Cuentas apagadas: lo dice. Encendidas: cuántos usuarios hay, la lista de
+ * SOLO LECTURA (correo, registro, último acceso; 50 por página) y el interruptor «Permitir que cualquiera se registre». Sin borrar usuarios.
+ */
+export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
+  const { t, lang } = useForgeLang();
+  const [status, setStatus] = useState<Status | null | undefined>(undefined);   // undefined = leyendo; null = no se pudo leer
+  const [data, setData] = useState<Page | null>(null);
+  const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!projectId) return;
+    const st = await platformService.staticAuthStatus(projectId);
+    setStatus(st);
+    if (st?.enabled) setData(await platformService.staticAuthUsers(projectId, page));
+  }, [projectId, page]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {                                                              // el chat encendió las cuentas: se vuelve a leer
+    const onChange = () => { void load(); };
+    window.addEventListener('wyrd:site-db-changed', onChange);
+    return () => window.removeEventListener('wyrd:site-db-changed', onChange);
+  }, [load]);
+
+  const toggle = async () => {
+    if (!projectId || !status || busy) return;
+    setBusy(true);
+    const confirmed = await platformService.staticAuthSetSignup(projectId, !status.signupOpen);
+    setBusy(false);
+    if (confirmed === null) toast.error(t('staticAuth.signupFailed'));
+    else setStatus({ ...status, signupOpen: confirmed });
+  };
+
+  if (status === undefined) return <div className="py-6 flex justify-center"><LoadingSquares size={16} /></div>;
+  if (status === null) return <p className="text-sm text-muted-foreground">{t('staticAuth.unknown')}</p>;
+  if (!status.enabled) {
+    return (
+      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 flex items-center gap-2">
+        <Users size={16} className="text-muted-foreground shrink-0" />
+        <p className="text-sm text-muted-foreground">{t('staticAuth.off')}</p>
+      </div>
+    );
+  }
+
+  const total = data?.total ?? 0;
+  const last = Math.max(1, Math.ceil(total / (data?.perPage ?? 50)));
+  return (
+    <div className="space-y-4">
+      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Users size={16} className="text-muted-foreground" />
+            <h3 className="text-sm font-medium text-foreground">{t('staticAuth.total', { count: total })}</h3>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+            <input type="checkbox" role="switch" checked={status.signupOpen} onChange={() => void toggle()} disabled={busy} aria-label={t('staticAuth.signup')} />
+            {t('staticAuth.signup')}
+          </label>
+        </div>
+        <p className="text-xs text-muted-foreground">{t('staticAuth.signupHint')}</p>
+      </div>
+
+      {data && data.users.length === 0 && <p className="text-sm text-muted-foreground">{t('staticAuth.empty')}</p>}
+      {data && data.users.length > 0 && (
+        <>
+          <div className="overflow-x-auto border border-border rounded-lg">
+            <table className="text-xs text-foreground w-full">
+              <thead>
+                <tr className="bg-accent text-muted-foreground">
+                  <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colEmail')}</th>
+                  <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colCreated')}</th>
+                  <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colLast')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.users.map((u, i) => (
+                  <tr key={`${u.email}-${i}`} className="border-t border-border">
+                    <td className="px-2 py-1 font-mono">{u.email ?? '—'}</td>
+                    <td className="px-2 py-1 whitespace-nowrap">{day(u.created_at, lang) ?? '—'}</td>
+                    <td className="px-2 py-1 whitespace-nowrap">{day(u.last_sign_in_at, lang) ?? t('staticAuth.never')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {last > 1 && (
+            <div className="flex items-center justify-between">
+              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>{t('staticAuth.prev')}</Button>
+              <span className="text-xs text-muted-foreground">{t('staticAuth.page', { page })} / {last}</span>
+              <Button size="sm" variant="outline" disabled={page >= last} onClick={() => setPage((n) => n + 1)}>{t('staticAuth.next')}</Button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
