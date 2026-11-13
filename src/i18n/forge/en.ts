@@ -810,8 +810,6 @@ export const en = {
   'staticDb.failed': 'Could not activate the database. Try again in a moment.',
   'staticDb.unknown': 'Could not read the database status.',
   'staticDb.notConnected': 'The database exists but the site is not connected to it yet.',
-  'staticDb.reconnect': 'Reconnect the site',
-  'staticDb.reconnected': 'Site connected to the database.',
   'staticDb.tablesFromChat': 'Tables are created from the chat.',
   'dbOverview.create': 'Create database',
   'dbOverview.creating': 'Creating your database… (takes 1 to 3 minutes)',

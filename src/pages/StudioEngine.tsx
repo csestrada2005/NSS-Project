@@ -2881,6 +2881,7 @@ export function StudioEngine() {
                       onOpenChat={handleOpenChat}
                       onOpenHistory={staticEditOn ? () => setIsHistoryOpen(true) : undefined}
                       onPublish={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('deploy'); setPanelMode('settings'); })}
+                      onOpenSettings={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('secrets'); setPanelMode('settings'); })}
                       bridgeRef={previewBridge}
                     />
                   }

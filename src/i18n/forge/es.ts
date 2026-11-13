@@ -805,8 +805,6 @@ export const es: Record<ForgeKey, string> = {
   'staticDb.failed': 'No se pudo activar la base de datos. Inténtalo de nuevo en un momento.',
   'staticDb.unknown': 'No se pudo leer el estado de la base de datos.',
   'staticDb.notConnected': 'La base existe pero el sitio aún no está conectado a ella.',
-  'staticDb.reconnect': 'Reconectar el sitio',
-  'staticDb.reconnected': 'Sitio conectado a la base de datos.',
   'staticDb.tablesFromChat': 'Las tablas se crean desde el chat.',
   'dbOverview.create': 'Crear base de datos',
   'dbOverview.creating': 'Creando tu base de datos… (tarda 1 a 3 minutos)',

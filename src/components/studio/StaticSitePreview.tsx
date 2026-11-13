@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ExternalLink, History, Menu, MessageSquare, RefreshCw } from 'lucide-react';
+import { ExternalLink, History, Menu, MessageSquare, RefreshCw, Settings } from 'lucide-react';
 import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { ViewportToggle } from './ViewportToggle';
@@ -30,13 +30,15 @@ interface Props {
   onOpenChat: () => void;
   /** Abre el historial (B1, sólo con la edición por chat encendida). */
   onOpenHistory?: () => void;
-  /** Abre Ajustes en la pestaña Publicar (A3); el botón se llama «Ajustes». */
+  /** Abre Ajustes en la pestaña Publicar (A3): el botón rojo «Publicar». */
   onPublish: () => void;
+  /** Abre Ajustes (el botón con la ruedita, como en el navbar de un proyecto generado). */
+  onOpenSettings: () => void;
   /** B3: el estudio pide aquí recargar el marco, leer sus errores y correr pruebas (solo con la sonda activa en el servidor). */
   bridgeRef?: MutableRefObject<TestBridge | null>;
 }
 
-export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish, bridgeRef }: Props) {
+export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish, onOpenSettings, bridgeRef }: Props) {
   const { t } = useForgeLang();
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);   // «Reintentar»: vuelve a pedir la dirección
@@ -192,8 +194,12 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
             <MessageSquare size={15} />
             <span>{t('studio.nav.chat')}</span>
           </button>
+          <button type="button" className="wf-btn" onClick={onOpenSettings}>
+            <Settings size={15} />
+            <span>{t('studio.nav.settings')}</span>
+          </button>
           <button type="button" className="wf-publish" onClick={onPublish}>
-            {t('studio.nav.settings')}
+            {t('studio.nav.publish')}
           </button>
         </div>
       </div>

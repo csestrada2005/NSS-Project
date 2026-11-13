@@ -34,7 +34,7 @@ describe('StaticDatabasePanel (D1)', () => {
     expect(screen.getByText('staticDb.activate')).toBeTruthy();
   });
 
-  it('confirmar crea y conecta; al quedar lista muestra el aviso de tablas, «Reconectar» y las subpestañas', async () => {
+  it('confirmar crea y conecta; al quedar lista muestra el aviso de tablas y las subpestañas', async () => {
     plat.staticDbStatus.mockResolvedValue({ state: 'none', connected: false });
     confirm.mockResolvedValue(true);
     plat.staticDbConnect.mockResolvedValue({ state: 'ready', connected: true });
@@ -43,7 +43,7 @@ describe('StaticDatabasePanel (D1)', () => {
     expect(await screen.findByText('SUBPESTAÑAS')).toBeTruthy();
     expect(plat.staticDbConnect).toHaveBeenCalledTimes(1);
     expect(screen.getByText('staticDb.tablesFromChat')).toBeTruthy();
-    expect(screen.getByText('staticDb.reconnect')).toBeTruthy();
+    expect(screen.queryByText('staticDb.reconnect')).toBeNull();     // ya no hay botón «Reconectar»
   });
 
   it('mientras Supabase la crea dice «Creando…» y no vuelve a pedir otra base', async () => {
@@ -57,20 +57,30 @@ describe('StaticDatabasePanel (D1)', () => {
     expect(screen.queryByText('staticDb.activate')).toBeNull();
   });
 
-  it('con base ya conectada (sin activar nada): subpestañas y «Reconectar el sitio» repite el conectar', async () => {
+  it('con base ya conectada: subpestañas y aviso, sin conectar de nuevo ni botón de reconectar', async () => {
     plat.staticDbStatus.mockResolvedValue({ state: 'ready', connected: true });
+    panel();
+    expect(await screen.findByText('SUBPESTAÑAS')).toBeTruthy();
+    expect(screen.getByText('staticDb.tablesFromChat')).toBeTruthy();
+    expect(screen.queryByText('staticDb.reconnect')).toBeNull();
+    expect(plat.staticDbConnect).not.toHaveBeenCalled();
+  });
+
+  it('base lista pero sin conectar: se conecta sola UNA vez (no crea nada) y muestra las subpestañas', async () => {
+    plat.staticDbStatus.mockResolvedValue({ state: 'ready', connected: false });
     plat.staticDbConnect.mockResolvedValue({ state: 'ready', connected: true });
     panel();
     expect(await screen.findByText('SUBPESTAÑAS')).toBeTruthy();
-    fireEvent.click(screen.getByText('staticDb.reconnect'));
     await waitFor(() => expect(plat.staticDbConnect).toHaveBeenCalledTimes(1));
   });
 
-  it('base lista pero sin conectar y sin que el dueño la haya activado ahora: avisa y NO conecta sola', async () => {
+  it('si esa conexión automática falla no se repite en bucle y avisa que el sitio no está conectado', async () => {
     plat.staticDbStatus.mockResolvedValue({ state: 'ready', connected: false });
+    plat.staticDbConnect.mockRejectedValue(new Error('boom'));
     panel();
     expect(await screen.findByText('staticDb.notConnected')).toBeTruthy();
-    expect(plat.staticDbConnect).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(plat.staticDbConnect).toHaveBeenCalledTimes(1);
   });
 
   it('si no se puede leer el estado no adivina: lo dice', async () => {

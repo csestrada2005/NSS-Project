@@ -13,13 +13,14 @@ const POLL_MS = 8000;
 
 /**
  * D1: Ajustes → Base de datos de un sitio importado. Sin base: explicación + «Activar» (con el diálogo de costo; nunca se crea sola).
- * Con base y conectada: el aviso de las tablas, «Reconectar el sitio» y las subpestañas de siempre (`children`).
+ * Con base: el aviso de las tablas y las subpestañas de siempre (`children`). Si la base existe pero el sitio aún no está conectado,
+ * se conecta solo una vez (no crea nada: la base ya existe).
  */
 export function StaticDatabasePanel({ projectId, children }: { projectId: string | null; children: ReactNode }) {
   const { t } = useForgeLang();
   const [status, setStatus] = useState<Status | null | undefined>(undefined);   // undefined = leyendo; null = no se pudo leer
   const [working, setWorking] = useState(false);
-  const activating = useRef(false);                                              // solo se conecta solo en la corrida que el dueño empezó
+  const autoTried = useRef(false);                                               // la conexión automática se intenta una sola vez por apertura
   useBusy('database', working);
 
   const refresh = useCallback(async () => {
@@ -27,15 +28,13 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
     setStatus(await platformService.staticDbStatus(projectId));
   }, [projectId]);
 
-  const connect = useCallback(async (quiet = false) => {
+  const connect = useCallback(async () => {
     if (!projectId) return;
     setWorking(true);
     try {
       const r = await platformService.staticDbConnect(projectId);
-      if (r.state === 'ready' && r.connected) { activating.current = false; if (!quiet) toast.success(t('staticDb.reconnected')); }
       setStatus({ state: r.state, connected: r.connected });
     } catch {
-      activating.current = false;
       toast.error(t('staticDb.failed'));
       await refresh();
     } finally {
@@ -45,7 +44,7 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  // Mientras Supabase la crea, se vuelve a mirar; al quedar lista (en la corrida del dueño) se conecta el sitio.
+  // Mientras Supabase la crea, se vuelve a mirar; con la base lista y el sitio sin conectar, se conecta (una sola vez).
   const preparing = status?.state === 'preparing';
   useEffect(() => {
     if (!preparing || working) return;
@@ -53,16 +52,15 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
     return () => window.clearTimeout(timer);
   }, [preparing, working, status, refresh]);
   useEffect(() => {
-    if (status?.state === 'ready' && !status.connected && activating.current && !working) void connect(true);
+    if (status?.state === 'ready' && !status.connected && !autoTried.current && !working) { autoTried.current = true; void connect(); }
   }, [status, working, connect]);
 
   const activate = async () => {
     if (!projectId || working) return;
     const yes = await wyrdConfirm({ message: t('staticDb.confirm'), confirmLabel: t('staticDb.confirmYes'), cancelLabel: t('staticDb.confirmNo') });
     if (!yes) return;
-    activating.current = true;
     setStatus({ state: 'preparing', connected: false });
-    await connect(true);
+    await connect();
   };
 
   if (status === undefined) return <div className="py-6 flex justify-center"><LoadingSquares size={16} /></div>;
@@ -70,12 +68,12 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
     return (
       <div className="flex items-center gap-3">
         <p className="text-sm text-muted-foreground">{t('staticDb.unknown')}</p>
-        <Button size="sm" variant="outline" onClick={() => { setStatus(undefined); void refresh(); }}>{t('staticDb.reconnect')}</Button>
+        <Button size="sm" variant="outline" onClick={() => { setStatus(undefined); void refresh(); }}>{t('common.retry')}</Button>
       </div>
     );
   }
 
-  if (status.state !== 'ready' || (!status.connected && activating.current)) {
+  if (status.state !== 'ready' || (!status.connected && working)) {
     const creating = status.state === 'preparing' || working;
     return (
       <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3">
@@ -100,12 +98,7 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">{status.connected ? t('staticDb.tablesFromChat') : t('staticDb.notConnected')}</p>
-        <Button size="sm" variant="outline" onClick={() => void connect()} disabled={working}>
-          {working ? <LoadingSquares size={14} /> : t('staticDb.reconnect')}
-        </Button>
-      </div>
+      <p className="text-xs text-muted-foreground">{status.connected ? t('staticDb.tablesFromChat') : t('staticDb.notConnected')}</p>
       {children}
     </div>
   );
