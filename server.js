@@ -70,6 +70,7 @@ import { registerStaticTest, anthropicStepModel } from './server/staticTest.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './server/siteVersions.js';
 import { registerStaticDb, supabaseStaticDbRepo } from './server/staticDb.js';
+import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { createStaticDeploy } from './server/staticPublish.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -3003,12 +3004,10 @@ app.get('/api/db/:projectId/credentials', async (req, res) => {
   res.json({ projectUrl: ready ? data.supabase_project_url : null, anonKey: ready ? data.supabase_anon_key : null });
 });
 
-app.post('/api/db/:projectId/query', async (req, res) => {
-  const { projectId } = req.params;
-  if (!(await requireProjectOwnership(req, res, projectId))) return;
-  const { sql } = req.body;
-  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
-
+// D2: el camino de /query (llave de servicio del sitio + SQL + barrido de protección por fila) como función compartida. El endpoint se
+// comporta igual; el carril de edición por chat de un sitio importado ejecuta el SQL que ARMA EL SERVIDOR por aquí mismo.
+// La llave de servicio se descifra aquí dentro y no sale: ni a la respuesta, ni al modelo, ni a los logs.
+async function executeProjectSql(projectId, sql) {
   const { data: project } = await supabaseAdmin
     .from('forge_projects')
     .select('supabase_project_url, supabase_service_role_key_enc')
@@ -3016,114 +3015,141 @@ app.post('/api/db/:projectId/query', async (req, res) => {
     .single();
 
   if (!project?.supabase_project_url || !project?.supabase_service_role_key_enc) {
-    return res.status(400).json({ error: 'Project database not provisioned' });
+    return { notProvisioned: true };
   }
 
+  const serviceRoleKey = decryptAES256(project.supabase_service_role_key_enc);
+  const projectClient = createClient(project.supabase_project_url, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  // PASO 1 — SQL del usuario, sin cambios. Siempre corre antes del barrido.
+  const { data, error } = await projectClient.rpc('exec_sql', { query: sql });
+
+  // PASO 2/3 — barrido de RLS. Aislado en su propio try/catch: un fallo aquí
+  // NUNCA debe tumbar { data, error } del paso 1, sólo queda en rlsSweep.error.
+  const rlsSweep = { tables: [], swept: false, error: null };
   try {
-    const serviceRoleKey = decryptAES256(project.supabase_service_role_key_enc);
-    const projectClient = createClient(project.supabase_project_url, serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
+    const RLS_STATE_QUERY = `
+      select c.relname as table_name,
+             c.relrowsecurity as rls_on,
+             coalesce(obj_description(c.oid,'pg_class') like '%wyrd:read=public%', false) as marked_public,
+             exists (select 1 from pg_policies p
+                     where p.schemaname='public' and p.tablename=c.relname
+                       and p.policyname='wyrd_public_read') as has_read_policy,
+             -- 2026-10-25: «lectura pública» también para quien inició sesión (antes sólo anon: una clienta con cuenta veía MENOS que una visitante)
+             exists (select 1 from pg_policies p
+                     where p.schemaname='public' and p.tablename=c.relname
+                       and p.policyname='wyrd_public_read'
+                       and p.roles @> array['authenticated']::name[]) as read_covers_auth
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname='public' and c.relkind='r'
+      order by c.relname
+    `;
 
-    // PASO 1 — SQL del usuario, sin cambios. Siempre corre antes del barrido.
-    const { data, error } = await projectClient.rpc('exec_sql', { query: sql });
+    const stateResult = await projectClient.rpc('exec_sql', { query: RLS_STATE_QUERY });
+    if (stateResult.error) throw new Error(stateResult.error.message || String(stateResult.error));
+    let tables = stateResult.data ?? [];
 
-    // PASO 2/3 — barrido de RLS. Aislado en su propio try/catch: un fallo aquí
-    // NUNCA debe tumbar { data, error } del paso 1, sólo queda en rlsSweep.error.
-    const rlsSweep = { tables: [], swept: false, error: null };
-    try {
-      const RLS_STATE_QUERY = `
-        select c.relname as table_name,
-               c.relrowsecurity as rls_on,
-               coalesce(obj_description(c.oid,'pg_class') like '%wyrd:read=public%', false) as marked_public,
-               exists (select 1 from pg_policies p
-                       where p.schemaname='public' and p.tablename=c.relname
-                         and p.policyname='wyrd_public_read') as has_read_policy,
-               -- 2026-10-25: «lectura pública» también para quien inició sesión (antes sólo anon: una clienta con cuenta veía MENOS que una visitante)
-               exists (select 1 from pg_policies p
-                       where p.schemaname='public' and p.tablename=c.relname
-                         and p.policyname='wyrd_public_read'
-                         and p.roles @> array['authenticated']::name[]) as read_covers_auth
-        from pg_class c
-        join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname='public' and c.relkind='r'
-        order by c.relname
+    const needsSweepTables = tables.filter(
+      (t) => t.rls_on === false || (t.marked_public === true && (t.has_read_policy === false || t.read_covers_auth === false))
+    );
+
+    if (needsSweepTables.length > 0) {
+      const RLS_SWEEP_SQL = `
+        do $wyrd_rls$
+        declare r record;
+        begin
+          for r in
+            select c.relname from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname='public' and c.relkind='r' and not c.relrowsecurity
+          loop
+            execute format('alter table public.%I enable row level security', r.relname);
+          end loop;
+
+          for r in
+            select c.relname from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname='public' and c.relkind='r'
+              and obj_description(c.oid,'pg_class') like '%wyrd:read=public%'
+              and not exists (select 1 from pg_policies p
+                              where p.schemaname='public' and p.tablename=c.relname
+                                and p.policyname='wyrd_public_read')
+          loop
+            execute format('create policy wyrd_public_read on public.%I for select to anon, authenticated using (true)', r.relname);
+          end loop;
+
+          for r in
+            select c.relname from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname='public' and c.relkind='r'
+              and obj_description(c.oid,'pg_class') like '%wyrd:read=public%'
+              and exists (select 1 from pg_policies p
+                          where p.schemaname='public' and p.tablename=c.relname
+                            and p.policyname='wyrd_public_read'
+                            and not (p.roles @> array['authenticated']::name[]))
+          loop
+            execute format('alter policy wyrd_public_read on public.%I to anon, authenticated', r.relname);
+          end loop;
+        end
+        $wyrd_rls$;
       `;
 
-      const stateResult = await projectClient.rpc('exec_sql', { query: RLS_STATE_QUERY });
-      if (stateResult.error) throw new Error(stateResult.error.message || String(stateResult.error));
-      let tables = stateResult.data ?? [];
+      const sweepResult = await projectClient.rpc('exec_sql', { query: RLS_SWEEP_SQL });
+      if (sweepResult.error) throw new Error(sweepResult.error.message || String(sweepResult.error));
 
-      const needsSweepTables = tables.filter(
-        (t) => t.rls_on === false || (t.marked_public === true && (t.has_read_policy === false || t.read_covers_auth === false))
+      const rereadResult = await projectClient.rpc('exec_sql', { query: RLS_STATE_QUERY });
+      if (rereadResult.error) throw new Error(rereadResult.error.message || String(rereadResult.error));
+      tables = rereadResult.data ?? [];
+      rlsSweep.swept = true;
+
+      console.log(
+        `[RLS_SWEEP:${projectId}] tables affected: ${needsSweepTables.map((t) => t.table_name).join(', ')}`
       );
-
-      if (needsSweepTables.length > 0) {
-        const RLS_SWEEP_SQL = `
-          do $wyrd_rls$
-          declare r record;
-          begin
-            for r in
-              select c.relname from pg_class c
-              join pg_namespace n on n.oid = c.relnamespace
-              where n.nspname='public' and c.relkind='r' and not c.relrowsecurity
-            loop
-              execute format('alter table public.%I enable row level security', r.relname);
-            end loop;
-
-            for r in
-              select c.relname from pg_class c
-              join pg_namespace n on n.oid = c.relnamespace
-              where n.nspname='public' and c.relkind='r'
-                and obj_description(c.oid,'pg_class') like '%wyrd:read=public%'
-                and not exists (select 1 from pg_policies p
-                                where p.schemaname='public' and p.tablename=c.relname
-                                  and p.policyname='wyrd_public_read')
-            loop
-              execute format('create policy wyrd_public_read on public.%I for select to anon, authenticated using (true)', r.relname);
-            end loop;
-
-            for r in
-              select c.relname from pg_class c
-              join pg_namespace n on n.oid = c.relnamespace
-              where n.nspname='public' and c.relkind='r'
-                and obj_description(c.oid,'pg_class') like '%wyrd:read=public%'
-                and exists (select 1 from pg_policies p
-                            where p.schemaname='public' and p.tablename=c.relname
-                              and p.policyname='wyrd_public_read'
-                              and not (p.roles @> array['authenticated']::name[]))
-            loop
-              execute format('alter policy wyrd_public_read on public.%I to anon, authenticated', r.relname);
-            end loop;
-          end
-          $wyrd_rls$;
-        `;
-
-        const sweepResult = await projectClient.rpc('exec_sql', { query: RLS_SWEEP_SQL });
-        if (sweepResult.error) throw new Error(sweepResult.error.message || String(sweepResult.error));
-
-        const rereadResult = await projectClient.rpc('exec_sql', { query: RLS_STATE_QUERY });
-        if (rereadResult.error) throw new Error(rereadResult.error.message || String(rereadResult.error));
-        tables = rereadResult.data ?? [];
-        rlsSweep.swept = true;
-
-        console.log(
-          `[RLS_SWEEP:${projectId}] tables affected: ${needsSweepTables.map((t) => t.table_name).join(', ')}`
-        );
-      }
-
-      rlsSweep.tables = tables;
-    } catch (sweepErr) {
-      console.error(`[RLS_SWEEP:${projectId}] Error:`, sweepErr.message || sweepErr);
-      rlsSweep.error = sweepErr.message || String(sweepErr);
     }
 
-    res.json({ data, error, rlsSweep });
+    rlsSweep.tables = tables;
+  } catch (sweepErr) {
+    console.error(`[RLS_SWEEP:${projectId}] Error:`, sweepErr.message || sweepErr);
+    rlsSweep.error = sweepErr.message || String(sweepErr);
+  }
+
+  return { data, error, rlsSweep };
+}
+
+app.post('/api/db/:projectId/query', async (req, res) => {
+  const { projectId } = req.params;
+  if (!(await requireProjectOwnership(req, res, projectId))) return;
+  const { sql } = req.body;
+  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
+
+  try {
+    const out = await executeProjectSql(projectId, sql);
+    if (out.notProvisioned) return res.status(400).json({ error: 'Project database not provisioned' });
+    res.json({ data: out.data, error: out.error, rlsSweep: out.rlsSweep });
   } catch (err) {
     console.error('[DB Query] Error:', err);
     res.status(500).json({ error: 'Query failed' });
   }
 });
+
+/** D2: tablas del sitio con sus columnas y su modo de acceso (Catálogo / Buzón / Privada). Solo lectura. */
+async function readSiteDbSchema(projectId) {
+  const { data: project } = await supabaseAdmin
+    .from('forge_projects')
+    .select('supabase_project_url, supabase_service_role_key_enc')
+    .eq('id', projectId)
+    .single();
+  if (!project?.supabase_project_url || !project?.supabase_service_role_key_enc) return [];
+  const projectClient = createClient(project.supabase_project_url, decryptAES256(project.supabase_service_role_key_enc), {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data, error } = await projectClient.rpc('exec_sql', { query: SCHEMA_QUERY });
+  if (error) throw new Error(error.message ?? String(error));
+  return shapeSchema(data);
+}
 
 app.get('/api/db/:projectId/schema', async (req, res) => {
   const { projectId } = req.params;
@@ -3681,6 +3707,21 @@ registerStaticEdit(app, {
   testing: staticTestOn,
   // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
   siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },
+  // D2: tablas desde el chat. Solo con la base activa del sitio (D1); el modelo no escribe SQL, lo arma server/staticDbChange.js.
+  db: {
+    on: () => Boolean(supabaseAdmin),
+    ready: async (projectId) => {
+      const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref, supabase_anon_key').eq('id', projectId).maybeSingle();
+      return Boolean(data?.supabase_project_ref && data?.supabase_anon_key);
+    },
+    schema: readSiteDbSchema,
+    run: async (projectId, sql) => {
+      const out = await executeProjectSql(projectId, sql);
+      if (out.notProvisioned) throw new Error('la base del sitio no está lista');
+      if (out.error) throw new Error(out.error.message ?? String(out.error));   // error de Postgres (sin llaves): entra al reintento del modelo
+      if (out.rlsSweep?.error) console.error(`[static-db] ${projectId} el barrido de protección por fila falló tras el cambio:`, out.rlsSweep.error);
+    },
+  },
   // Dirección publicada (dominio propio o deployment_url) para og:image absoluto; null = aún sin publicar.
   publishedUrl: async (projectId) => {
     const { data } = await supabaseAdmin.from('forge_projects').select('deployment_url').eq('id', projectId).maybeSingle();
@@ -3709,6 +3750,7 @@ registerStaticDb(app, {
   runEnsure: (projectId, opts) => runEnsure(projectId, opts),
   inFlight: (projectId) => provisionInFlight.has(projectId),
   configured: () => Boolean(supabaseAdmin && SUPABASE_MANAGEMENT_TOKEN),
+  readTables: async (projectId) => (await readSiteDbSchema(projectId)).map((t) => ({ name: t.name, access: t.access })),
 });
 // CL-1: congelar/borrar la copia «para el cliente» de un sitio importado. APAGADO por defecto (STATIC_CLIENT_VERSION=1; requiere la migración 20240153).
 registerSiteVersions(app, {

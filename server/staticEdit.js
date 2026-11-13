@@ -15,16 +15,18 @@ export const MSG = {
 import { STATIC_LIMITS, classifyPath, contentTypeFor } from '../src/utils/staticSite.js';
 import { supabaseSiteRepo } from './staticImport.js';
 import { parseFn, SITE_AI_LIMITS } from './siteAi.js';
+import { parseDbChange, planDbChange, dbSystemText, NO_BASE_MESSAGE } from './staticDbChange.js';
 
 export const MAX_IMAGES = 6;
 const ONLY_IMAGES = 'Por ahora solo puedo usar imágenes en un sitio importado.';
 
 /** Prompt de sistema. Con fotos adjuntas desaparece la regla «NO_PUEDO si pide una foto» (B2). */
-export function systemPrompt(hasImages) {
-  const photoRule = hasImages
+export function systemPrompt(hasImages, { dbOn = false } = {}) {
+  const noDb = (t) => (dbOn ? t.replace('a database, Google', 'Google').replace('If it needs a database, Google', 'If it needs Google') : t);
+  const photoRule = noDb(hasImages
     ? `- The user attached new images. They are ALREADY saved in the site at the paths listed in the message: use those exact relative paths (for example src="assets/photo.webp"); never invent other image files. Favicon: add or replace <link rel="icon" href="assets/…"> in <head>. Share image: set og:image, twitter:image and twitter:card (summary_large_image) in <head>; og:image must be an absolute URL when the message gives the published address.
 - If the request needs a database, Google forms/sheets or payments, reply with ONLY: NO_PUEDO: <one short sentence for the user, in the user's language>`
-    : `- If the request needs a photo or file the user did not attach, reply with ONLY: NO_PUEDO: <say, in the user's language: attach the photo in the chat and tell me where to put it>. If it needs a database, Google forms/sheets or payments, reply with ONLY: NO_PUEDO: <one short sentence for the user, in the user's language>`;
+    : `- If the request needs a photo or file the user did not attach, reply with ONLY: NO_PUEDO: <say, in the user's language: attach the photo in the chat and tell me where to put it>. If it needs a database, Google forms/sheets or payments, reply with ONLY: NO_PUEDO: <one short sentence for the user, in the user's language>`);
   return `You edit an EXISTING static website (plain HTML, CSS and JS files). The user asks for a change in plain words.
 Rules:
 - Make the smallest change that does what was asked. Keep the design, structure and behavior of everything else.
@@ -327,7 +329,7 @@ const fail = (res, status, code, error) => res.status(status).json({ error, code
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel, accumulate, transform, now = Date.now, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' } }) {
   const busy = new Set();   // un solo retoque a la vez por proyecto (en memoria: un solo servidor)
 
   app.get('/api/static-edit/config', (_req, res) => res.json({ enabled: Boolean(enabled()), checks: Boolean(enabled() && checks()) }));
@@ -350,7 +352,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
     let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
     let keep = false;
     const t0 = now();
-    const st = { ai: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
+    const st = { ai: 0, db: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
     try {
       const project = await r.getProject(projectId);
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
@@ -399,13 +401,27 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       let aiExisting = [];
       if (aiRepo) await aiRepo.listFns(projectId).then((l) => { aiExisting = l; }).catch((e) => console.error('[staticEdit] funciones de IA no legibles:', e?.message ?? e));
       const aiOn = Boolean(aiRepo);
+      // D2: con la base disponible el modelo ve si el sitio tiene una activa y, si la tiene, su esquema (tablas, columnas y modo de acceso).
+      const dbOk = Boolean(db.on());
+      let dbReady = false;
+      let dbSchema = [];
+      if (dbOk) {
+        try {
+          dbReady = Boolean(await db.ready(projectId));
+          if (dbReady) dbSchema = await db.schema(projectId);
+        } catch (e) {
+          console.error('[staticEdit] base de datos no legible:', e?.message ?? e);
+          return fail(res, 502, 'DB_UNREADABLE', 'No se pudo leer la base de datos del sitio. Intenta de nuevo en un momento.');
+        }
+      }
       const checksOn = Boolean(checks());
       const testOn = checksOn && Boolean(testing());   // B4: «prueba el flujo» pedido por chat
       const system = [
-        { type: 'text', text: systemPrompt(withImages) },
+        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk }) },
         { type: 'text', text: `SITE FILES:\n\n${fileBlock}`, cache_control: { type: 'ephemeral' } },
         { type: 'text', text: aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting }) },
       ];
+      if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema }) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
@@ -438,6 +454,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       }
       let messages = [...turns, { role: 'user', content: userContent }];
       let result = null;
+      let dbDone = [];   // lo que ya quedó en la base (solo agrega: no se deshace si algo falla después)
       st.started = true;
       for (let attempt = 0; attempt < 2; attempt++) {
         const out = await ask(messages);
@@ -456,13 +473,24 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         }
         const ai = aiOn ? parseAiOps(text) : { ops: [], errors: [] };
         const plan = planAiOps(ai.ops, aiExisting);
+        const dbc = dbOk ? parseDbChange(text) : { present: false, change: null, errors: [] };
+        if (dbc.present && !dbReady) {   // sin base activa el chat nunca la crea (cuesta dinero): se le dice al usuario qué hacer
+          st.outcome = 'no_puedo';
+          return res.json({ summary: NO_BASE_MESSAGE, changed: [] });
+        }
+        const dbPlan = dbc.change ? planDbChange(dbc.change, dbSchema) : { errors: [], sql: '', changed: [] };
         const parsed = parseEditResponse(text);
-        const onlyAi = parsed.files.size === 0 && ai.ops.length + ai.errors.length > 0;   // un cambio sólo de funciones no necesita archivos
+        const noFiles = parsed.files.size === 0 && ai.ops.length + ai.errors.length + (dbc.present ? 1 : 0) > 0;   // un cambio sólo de funciones o de tablas no necesita archivos
         const applied = out.stopReason === 'max_tokens'
           ? { ok: false, errors: ['The answer was cut off (too long). Make fewer or smaller edits.'] }
-          : onlyAi ? { ok: true, changed: new Map() } : await applyEditResponse(originals, text, transform);
+          : noFiles ? { ok: true, changed: new Map() } : await applyEditResponse(originals, text, transform);
         const cks = checksOn ? parseChecks(text) : { checks: [], errors: [] };
-        const errors = [...ai.errors, ...plan.errors, ...cks.errors, ...(applied.ok ? [] : applied.errors)];
+        const errors = [...ai.errors, ...plan.errors, ...dbc.errors, ...dbPlan.errors, ...cks.errors, ...(applied.ok ? [] : applied.errors)];
+        // Todo lo anterior ya está validado: ahora SÍ se toca la base (una sola transacción; si falla no queda nada y entra al reintento).
+        if (errors.length === 0 && dbPlan.sql) {
+          try { await db.run(projectId, dbPlan.sql); dbDone = dbPlan.changed; }
+          catch (e) { errors.push(`The database rejected the change (nothing was saved): ${String(e?.message ?? e).slice(0, 300)}`); }
+        }
         if (errors.length === 0) { result = { applied, plan, summary: parsed.summary, checks: cks.checks }; break; }
         messages = [...messages, { role: 'assistant', content: text || '(empty)' },
           { role: 'user', content: `Your edits were rejected, nothing was saved:\n- ${errors.join('\n- ')}\nSend corrected edits in the same format for the original files.` }];
@@ -470,6 +498,10 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       if (!result) return fail(res, 422, 'CANNOT_APPLY', MSG.failed);
 
       const { changed } = result.applied;
+      // Si la base ya cambió, el mensaje lo dice con claridad (el cambio en la base solo agrega: se queda).
+      const saveFailed = () => (dbDone.length
+        ? 'No se pudo guardar el cambio en el sitio, pero las tablas de la base de datos SÍ se crearon. Pide el cambio del sitio otra vez.'
+        : 'No se pudo guardar el cambio. El sitio quedó como estaba.');
       // Una foto que ningún archivo cambiado usa se borra: no se deja nada sin referencia.
       const unused = copied.filter((p) => ![...changed.values()].some((c) => c.includes(p)));
       if (unused.length > 0) { await removeCopied(unused); copied = copied.filter((p) => !unused.includes(p)); }
@@ -488,7 +520,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         console.error('[staticEdit] AI function save failed, restoring:', err?.message ?? err);
         await undoFns();
         st.outcome = 'save_failed';
-        return fail(res, 500, 'SAVE_FAILED', 'No se pudo guardar el cambio. El sitio quedó como estaba.');
+        return fail(res, 500, 'SAVE_FAILED', saveFailed());
       }
       try {
         await r.writeTexts(projectId, changed);
@@ -500,7 +532,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         await r.writeTexts(projectId, back).catch((e) => console.error('[staticEdit] RESTORE FAILED:', e?.message ?? e));
         await r.setSizes(projectId, [...back].map(([path, c]) => ({ path, size: bytes(c) }))).catch(() => {});
         st.outcome = 'save_failed';
-        return fail(res, 500, 'SAVE_FAILED', 'No se pudo guardar el cambio. El sitio quedó como estaba.');
+        return fail(res, 500, 'SAVE_FAILED', saveFailed());
       }
       st.outcome = 'ok';
       keep = true;
@@ -509,8 +541,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
         ...plan.deletes.map((x) => ({ name: x.name, action: 'deleted' })),
       ];
       st.ai = aiChanged.length;
+      st.db = dbDone.length;
       st.checks = result.checks.length;
-      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()], aiChanged, ...(checksOn ? { checks: result.checks } : {}) });
+      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone } : {}), ...(checksOn ? { checks: result.checks } : {}) });
     } catch (err) {
       console.error('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
@@ -518,7 +551,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, callModel
       if (!keep && copied.length > 0) await removeCopied(copied);
       busy.delete(projectId);
       if (st.started) {
-        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}`);
+        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db}` : ''}`);
       }
     }
   });

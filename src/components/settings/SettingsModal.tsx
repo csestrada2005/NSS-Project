@@ -301,7 +301,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
               <div>
                 {dbSubTab === 'overview' && <DatabaseOverview projectId={projectId} />}
-                {dbSubTab === 'schema' && <SchemaViewer projectId={projectId} />}
+                {dbSubTab === 'schema' && <SchemaViewer projectId={projectId} showAccess={isStatic} />}
                 {dbSubTab === 'sql' && <SQLEditor projectId={projectId} />}
                 {dbSubTab === 'roles' && <RolesPanel projectId={projectId} />}
                 {dbSubTab === 'secrets' && <SecretsPanel projectId={projectId} />}

@@ -98,7 +98,7 @@ const isHtml = (p) => /\.html?$/i.test(p);
  *   readUmd?: () => Promise<Buffer>,
  * }} deps
  */
-export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight = () => false, configured = () => true, readUmd = readSupabaseUmd }) {
+export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight = () => false, configured = () => true, readUmd = readSupabaseUmd, readTables = async () => [] }) {
   const busy = new Set();                                               // un «conectar» a la vez por proyecto
 
   async function ownedStatic(req, res, projectId) {
@@ -123,6 +123,21 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight 
     } catch (err) {
       console.error('[static-db] status failed:', err?.message ?? err);
       fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado de la base.');
+    }
+  });
+
+  /** D2: las tablas del sitio con su modo de acceso (Catálogo / Buzón / Privada), para Ajustes → Base de datos → Tablas. */
+  app.get('/api/projects/:projectId/static-db/tables', async (req, res) => {
+    try {
+      const { projectId } = req.params;
+      const r = await ownedStatic(req, res, projectId);
+      if (!r) return;
+      const row = await r.getDbRow(projectId);
+      if (!row?.supabase_project_ref || !row?.supabase_anon_key) return res.json({ tables: [] });
+      res.json({ tables: await readTables(projectId) });
+    } catch (err) {
+      console.error('[static-db] tables failed:', err?.message ?? err);
+      fail(res, 502, 'TABLES_FAILED', 'No se pudieron leer las tablas.');
     }
   });
 

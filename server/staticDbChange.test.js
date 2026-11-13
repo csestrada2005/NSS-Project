@@ -1,0 +1,253 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DB_LIMITS, SCHEMA_QUERY, accessOf, dbSystemText, normalizeType, parseDbChange, planDbChange, shapeSchema, NO_BASE_MESSAGE } from './staticDbChange.js';
+import { EXEC_SQL_DDL } from './bootstrapProject.js';
+import { newDb, asAnon, rejected, count } from './pgHarness.js';
+
+// D2 (2026-11-14): validación del formato cerrado, SQL que arma el servidor, y — contra un Postgres real (PGlite) — que ese SQL
+// se ejecute de verdad, sea atómico, resista inyección y deje a un visitante (anon) con lo mínimo: leer un catálogo, enviar a un buzón.
+const plan = (change, schema = []) => planDbChange(change, schema);
+const col = (name, type = 'text', extra = {}) => ({ name, type, ...extra });
+const catalog = (name = 'productos', columns = [col('nombre'), col('precio', 'numeric')]) => ({ name, access: 'catalog', columns });
+
+test('parseDbChange: bloque válido, sin cierre, JSON roto, dos bloques y json en ```', () => {
+  const ok = parseDbChange('DB_CHANGE:\n{"create_tables":[]}\nEND_DB_CHANGE\nSUMMARY: x');
+  assert.equal(ok.present, true);
+  assert.deepEqual(ok.change, { create_tables: [] });
+  assert.equal(parseDbChange('SUMMARY: nada').present, false);
+  assert.match(parseDbChange('DB_CHANGE:\n{}\nSUMMARY: x').errors[0], /END_DB_CHANGE/);
+  assert.match(parseDbChange('DB_CHANGE:\n{roto\nEND_DB_CHANGE').errors[0], /not valid/);
+  assert.match(parseDbChange('DB_CHANGE:\n{}\nEND_DB_CHANGE\nDB_CHANGE:\n{}\nEND_DB_CHANGE').errors[0], /ONE DB_CHANGE/);
+  assert.deepEqual(parseDbChange('DB_CHANGE:\n```json\n{"a":1}\n```\nEND_DB_CHANGE').change, { a: 1 });
+  assert.match(parseDbChange('DB_CHANGE:\n[1]\nEND_DB_CHANGE').errors[0], /JSON object/);
+});
+
+test('validación: nombre inválido, palabra reservada, prefijos, tipo desconocido, acceso desconocido', () => {
+  const bad = (t) => plan({ create_tables: [t] }).errors.join(' | ');
+  assert.match(bad(catalog('Productos')), /not valid/);
+  assert.match(bad(catalog('1abc')), /not valid/);
+  assert.match(bad(catalog('a-b')), /not valid/);
+  assert.match(bad(catalog('x'.repeat(41))), /not valid/);
+  assert.match(bad(catalog('select')), /reserved/);
+  assert.match(bad(catalog('order')), /reserved/);
+  assert.match(bad(catalog('pg_cosas')), /pg_ or wyrd_/);
+  assert.match(bad(catalog('wyrd_mia')), /pg_ or wyrd_/);
+  assert.match(bad(catalog('ok', [col('user')])), /reserved/);
+  assert.match(bad(catalog('ok', [col('id')])), /automatically/);
+  assert.match(bad(catalog('ok', [col('a', 'serial')])), /type must be one of/);
+  assert.match(bad({ ...catalog(), access: 'public' }), /access must be one of/);
+  assert.match(bad(catalog('ok', [])), /non-empty/);
+  assert.match(bad(catalog('ok', [col('a'), col('a')])), /already exists or is repeated/);
+  assert.match(bad(catalog('ok', [col('a', 'integer', { max_length: 5 })])), /max_length applies to text/);
+  assert.match(bad(catalog('ok', [col('a', 'text', { max_length: 10001 })])), /max_length/);
+  assert.match(bad(catalog('ok', [col('a', 'text', { references: 'x' })])), /references needs a uuid/);
+  assert.match(plan({ borrar: [] }).errors[0], /not allowed/);
+  assert.match(plan({ drop_tables: ['x'] }).errors[0], /not allowed/);
+  assert.match(plan({}).errors[0], /empty/);
+});
+
+test('topes: más de 3 tablas nuevas, 20 en total, 31 columnas, más de 100 filas y fila de más de 4 KB', () => {
+  const four = ['a', 'b', 'c', 'd'].map((n) => catalog(`t${n}`));
+  assert.match(plan({ create_tables: four }).errors.join(), /At most 3 new tables/);
+  const existing = Array.from({ length: 19 }, (_, i) => ({ name: `e${i}`, access: 'private', columns: [] }));
+  assert.match(plan({ create_tables: [catalog('x1'), catalog('x2')] }, existing).errors.join(), /at most 20 tables/);
+  assert.equal(plan({ create_tables: [catalog('x1')] }, existing).errors.length, 0);
+  const many = Array.from({ length: 31 }, (_, i) => col(`c${i}`));
+  assert.match(plan({ create_tables: [catalog('ok', many)] }).errors.join(), /at most 30 columns/);
+  assert.equal(plan({ create_tables: [catalog('ok', many.slice(0, 30))] }).errors.length, 0);
+  const rows = Array.from({ length: 101 }, (_, i) => ({ nombre: `n${i}` }));
+  assert.match(plan({ create_tables: [catalog()], insert_rows: [{ table: 'productos', rows }] }).errors.join(), /At most 100 rows/);
+  const big = { nombre: 'x'.repeat(4100) };
+  assert.match(plan({ create_tables: [catalog('productos', [col('nombre', 'text', { max_length: 10000 })])], insert_rows: [{ table: 'productos', rows: [big] }] }).errors.join(), /4 KB/);
+});
+
+test('references: a una tabla existente o del mismo cambio (en cualquier orden); a una inexistente se rechaza; ciclos también', () => {
+  const pedidos = { name: 'items', access: 'inbox', columns: [col('pedido', 'uuid', { references: 'pedidos' })] };
+  const padre = { name: 'pedidos', access: 'inbox', columns: [col('cliente')] };
+  const ok = plan({ create_tables: [pedidos, padre] });
+  assert.deepEqual(ok.errors, []);
+  assert.ok(ok.sql.indexOf('create table public."pedidos"') < ok.sql.indexOf('create table public."items"'), 'la referenciada se crea primero');
+  assert.match(plan({ create_tables: [pedidos] }).errors.join(), /does not exist and is not created/);
+  assert.deepEqual(plan({ create_tables: [pedidos] }, [{ name: 'pedidos', access: 'private', columns: [] }]).errors, []);
+  const a = { name: 'a1', access: 'private', columns: [col('b', 'uuid', { references: 'b1' })] };
+  const b = { name: 'b1', access: 'private', columns: [col('a', 'uuid', { references: 'a1' })] };
+  assert.match(plan({ create_tables: [a, b] }).errors.join(), /cycle/);
+});
+
+test('add_columns: solo en tablas que existen, sin columnas obligatorias ni repetidas', () => {
+  const schema = [{ name: 'productos', access: 'catalog', columns: [{ name: 'id', type: 'uuid', required: false }, { name: 'nombre', type: 'text', required: true }] }];
+  assert.deepEqual(plan({ add_columns: [{ table: 'productos', columns: [col('foto')] }] }, schema).errors, []);
+  assert.match(plan({ add_columns: [{ table: 'otra', columns: [col('foto')] }] }, schema).errors.join(), /does not exist/);
+  assert.match(plan({ add_columns: [{ table: 'productos', columns: [col('nombre')] }] }, schema).errors.join(), /already exists/);
+  assert.match(plan({ add_columns: [{ table: 'productos', columns: [col('foto', 'text', { required: true })] }] }, schema).errors.join(), /cannot be required/);
+});
+
+test('insert_rows: valida cada valor contra su tipo, columnas desconocidas, obligatorias y nulos', () => {
+  const t = { name: 'p', access: 'catalog', columns: [col('nombre', 'text', { required: true }), col('precio', 'numeric'), col('n', 'integer'), col('ok', 'boolean'), col('dia', 'date'), col('cuando', 'timestamptz'), col('meta', 'jsonb'), col('u', 'uuid')] };
+  const run = (rows) => plan({ create_tables: [t], insert_rows: [{ table: 'p', rows }] }).errors.join(' | ');
+  assert.equal(run([{ nombre: 'a', precio: 12.5, n: 3, ok: true, dia: '2026-11-14', cuando: '2026-11-14T10:00:00Z', meta: { a: [1] }, u: '123e4567-e89b-12d3-a456-426614174000' }]), '');
+  assert.match(run([{ precio: 1 }]), /"nombre" is required/);
+  assert.match(run([{ nombre: null }]), /"nombre" is required/);
+  assert.match(run([{ nombre: 'a', raro: 1 }]), /unknown or automatic/);
+  assert.match(run([{ nombre: 'a', id: 'x' }]), /unknown or automatic/);
+  assert.match(run([{ nombre: 5 }]), /must be text/);
+  assert.match(run([{ nombre: 'a', n: 1.5 }]), /integer/);
+  assert.match(run([{ nombre: 'a', precio: 'abc' }]), /plain number/);
+  assert.match(run([{ nombre: 'a', ok: 'si' }]), /true or false/);
+  assert.match(run([{ nombre: 'a', dia: '14/11/2026' }]), /YYYY-MM-DD/);
+  assert.match(run([{ nombre: 'a', u: 'no' }]), /uuid/);
+  assert.match(run([{ nombre: 'x'.repeat(2001) }]), /longer than 2000/);
+  assert.match(plan({ insert_rows: [{ table: 'nada', rows: [{}] }] }).errors.join(), /does not exist/);
+});
+
+test('SQL: identificadores entre comillas, check de longitud, reglas por modo y NUNCA update ni delete', () => {
+  const sqlOf = (access) => plan({ create_tables: [{ name: 'pedidos', access, columns: [col('cliente', 'text', { required: true, max_length: 80 }), col('nota')] }] }).sql;
+  const inbox = sqlOf('inbox');
+  assert.match(inbox, /create table public\."pedidos"/);
+  assert.match(inbox, /id uuid primary key default gen_random_uuid\(\)/);
+  assert.match(inbox, /created_at timestamptz default now\(\)/);
+  assert.match(inbox, /"cliente" text not null check \(char_length\("cliente"\) <= 80\)/);
+  assert.match(inbox, /"nota" text check \(char_length\("nota"\) <= 2000\)/);
+  assert.match(inbox, /enable row level security/);
+  assert.match(inbox, /create policy wyrd_public_insert on public\."pedidos" for insert to anon, authenticated with check \(true\)/);
+  assert.doesNotMatch(inbox, /for select/);
+  const cat = sqlOf('catalog');
+  assert.match(cat, /comment on table public\."pedidos" is E'wyrd:access=catalog wyrd:read=public'/);
+  assert.match(cat, /create policy wyrd_public_read .* for select to anon, authenticated using \(true\)/);
+  assert.doesNotMatch(cat, /wyrd_public_insert/);
+  const priv = sqlOf('private');
+  assert.doesNotMatch(priv, /create policy/);
+  for (const s of [inbox, cat, priv]) assert.doesNotMatch(s, /for (update|delete|all)/i);
+});
+
+test('modo de acceso: la marca del comentario manda; sin marca se deduce de las reglas; tipos de la base se normalizan', () => {
+  assert.equal(accessOf({ comment: 'wyrd:access=inbox' }), 'inbox');
+  assert.equal(accessOf({ comment: 'wyrd:access=catalog wyrd:read=public' }), 'catalog');
+  assert.equal(accessOf({ comment: 'wyrd:read=public' }), 'catalog');
+  assert.equal(accessOf({ has_read: true }), 'catalog');
+  assert.equal(accessOf({ has_insert: true }), 'inbox');
+  assert.equal(accessOf({}), 'private');
+  assert.deepEqual(['character varying(80)', 'bigint', 'numeric(10,2)', 'timestamp with time zone', 'jsonb', 'uuid', 'point'].map(normalizeType), ['text', 'integer', 'numeric', 'timestamptz', 'jsonb', 'uuid', 'other']);
+  const s = shapeSchema([{ table_name: 'a', comment: null, has_read: false, has_insert: true, columns: [{ name: 'x', type: 'text', required: true }] }]);
+  assert.deepEqual(s, [{ name: 'a', access: 'inbox', columns: [{ name: 'x', type: 'text', required: true }] }]);
+});
+
+test('el texto para el modelo: sin base solo manda NO_PUEDO; con base lleva el esquema y las reglas del sitio', () => {
+  assert.match(dbSystemText({ ready: false, schema: [] }), new RegExp(NO_BASE_MESSAGE.replace(/[.*+?^${}()|[\]\\→]/g, '\\$&')));
+  assert.doesNotMatch(dbSystemText({ ready: false, schema: [] }), /DB_CHANGE/);
+  const t = dbSystemText({ ready: true, schema: [{ name: 'productos', access: 'catalog', columns: [{ name: 'nombre', type: 'text', required: true }] }] });
+  assert.match(t, /productos \[catalog\]: nombre text required/);
+  assert.match(t, /window\.wyrdDb already exists/);
+  assert.match(t, /do NOT chain \.select\(\)/);
+  assert.match(t, /Ajustes → Base de datos → Tablas/);
+  assert.match(t, /cuentas de usuario/);
+  assert.doesNotMatch(t, /service/i);
+});
+
+// ---- Postgres REAL ----
+async function world() {
+  const db = await newDb();
+  await db.exec(EXEC_SQL_DDL);
+  return db;
+}
+const exec = (db, sql) => db.query('select public.exec_sql($1) as r', [sql]);
+const schemaOf = async (db) => shapeSchema((await exec(db, SCHEMA_QUERY)).rows[0].r);
+
+test('PG real: crear + insertar en una sola llamada; el esquema se lee con su modo; catálogo se lee, buzón solo recibe, update/delete no hacen nada', async () => {
+  const db = await world();
+  const change = {
+    create_tables: [catalog('productos', [col('nombre', 'text', { required: true }), col('precio', 'numeric'), col('meta', 'jsonb')]),
+      { name: 'pedidos', access: 'inbox', columns: [col('cliente', 'text', { required: true }), col('total', 'integer')] },
+      { name: 'secretos', access: 'private', columns: [col('dato')] }],
+    insert_rows: [{ table: 'productos', rows: [{ nombre: 'Juul 600', precio: 600, meta: { color: 'rojo' } }, { nombre: 'Pod', precio: '55.5' }] }],
+  };
+  const p = plan(change);
+  assert.deepEqual(p.errors, []);
+  await exec(db, p.sql);                                      // varias sentencias en UNA llamada de exec_sql
+  const schema = await schemaOf(db);
+  assert.deepEqual(schema.map((t) => [t.name, t.access]), [['pedidos', 'inbox'], ['productos', 'catalog'], ['secretos', 'private']]);
+  assert.equal(schema.find((t) => t.name === 'productos').columns.find((c) => c.name === 'nombre').required, true);
+  assert.equal(await count(db, 'productos'), 2);
+  await db.exec('insert into public.secretos (dato) values (\'solo dueño\'), (\'otro\')');
+  await db.exec('insert into public.pedidos (cliente, total) values (\'Ana\', 600)');
+
+  await asAnon(db, async () => {
+    assert.equal(await count(db, 'productos'), 2);            // catálogo: lectura pública
+    assert.equal(await count(db, 'pedidos'), 0);              // buzón: NO se puede leer
+    assert.equal(await count(db, 'secretos'), 0);             // privada: NO se puede leer
+    assert.equal(await rejected(db, "insert into public.pedidos (cliente) values ('visitante')"), false);   // buzón: enviar sí
+    assert.equal(await rejected(db, "insert into public.productos (nombre) values ('colado')"), true);      // catálogo: no se escribe
+    assert.equal(await rejected(db, "insert into public.secretos (dato) values ('x')"), true);
+    assert.equal((await db.query("update public.productos set precio = 1")).affectedRows ?? 0, 0);          // nunca update
+    assert.equal((await db.query('delete from public.productos')).affectedRows ?? 0, 0);                    // nunca delete
+    assert.equal((await db.query("update public.pedidos set cliente = 'x'")).affectedRows ?? 0, 0);
+    assert.equal((await db.query('delete from public.pedidos')).affectedRows ?? 0, 0);
+  });
+  assert.equal(await count(db, 'pedidos'), 2);                // la fila del visitante quedó (y la del dueño intacta)
+  assert.equal(await count(db, 'productos'), 2);
+});
+
+test('PG real: el check de longitud rechaza un texto largo; una columna requerida rechaza null', async () => {
+  const db = await world();
+  await exec(db, plan({ create_tables: [{ name: 'msgs', access: 'inbox', columns: [col('texto', 'text', { max_length: 5, required: true })] }] }).sql);
+  await asAnon(db, async () => {
+    assert.equal(await rejected(db, "insert into public.msgs (texto) values ('123456')"), true);
+    assert.equal(await rejected(db, "insert into public.msgs (texto) values ('12345')"), false);
+    assert.equal(await rejected(db, 'insert into public.msgs (texto) values (null)'), true);
+  });
+});
+
+test('PG real: valores con comillas, saltos de línea, barras y un intento de inyección se guardan tal cual y no rompen nada', async () => {
+  const db = await world();
+  const nasty = ["O'Brien", 'línea 1\nlínea 2', 'ruta C:\\temp\\nuevo', "x'); drop table productos; --", "$$; select 1; $$", 'tab\tpegado', 'emoji 🔥 y "comillas"'];
+  const p = plan({ create_tables: [catalog('productos', [col('nombre'), col('meta', 'jsonb')])], insert_rows: [{ table: 'productos', rows: nasty.map((n) => ({ nombre: n, meta: { dato: n } })) }] });
+  assert.deepEqual(p.errors, []);
+  await exec(db, p.sql);
+  const got = (await db.query('select nombre, meta from public.productos order by created_at, nombre')).rows;
+  assert.deepEqual(got.map((r) => r.nombre).sort(), [...nasty].sort());
+  assert.deepEqual(got.map((r) => r.meta.dato).sort(), [...nasty].sort());
+  assert.equal(await count(db, 'productos'), nasty.length);
+  // un NOMBRE con intento de inyección nunca llega al SQL: la validación lo rechaza
+  for (const evil of ['x"; drop table productos; --', 'x; drop table productos', "x'", 'x y', 'x"']) {
+    assert.ok(plan({ create_tables: [catalog(evil)] }).errors.length > 0, evil);
+    assert.ok(plan({ create_tables: [catalog('ok', [col(evil)])] }).errors.length > 0, evil);
+    assert.ok(plan({ add_columns: [{ table: evil, columns: [col('a')] }] }, [{ name: 'ok', access: 'private', columns: [] }]).errors.length > 0, evil);
+  }
+  assert.equal(plan({ create_tables: [catalog('ok')], insert_rows: [{ table: 'ok', rows: [{ 'nombre"); drop table x; --': 'a' }] }] }).errors.length, 1);
+});
+
+test('PG real: todo o nada. Si una sentencia del cambio falla, no queda NINGUNA tabla a medias', async () => {
+  const db = await world();
+  await exec(db, plan({ create_tables: [{ name: 'viejas', access: 'private', columns: [col('a')] }] }).sql);
+  // la tabla «viejas» ya existe pero el esquema que ve el servidor está desactualizado: la segunda sentencia revienta
+  const p = plan({ create_tables: [catalog('nuevas'), { name: 'viejas', access: 'private', columns: [col('a')] }] });
+  assert.deepEqual(p.errors, []);
+  await assert.rejects(() => exec(db, p.sql), /already exists/);
+  const names = (await schemaOf(db)).map((t) => t.name);
+  assert.deepEqual(names, ['viejas']);                        // «nuevas» NO quedó
+});
+
+test('PG real: add_columns y filas en una tabla que ya existe', async () => {
+  const db = await world();
+  await exec(db, plan({ create_tables: [catalog('productos', [col('nombre')])] }).sql);
+  const schema = await schemaOf(db);
+  const p = plan({ add_columns: [{ table: 'productos', columns: [col('stock', 'integer'), col('nota', 'text', { max_length: 10 })] }], insert_rows: [{ table: 'productos', rows: [{ nombre: 'A', stock: 3 }, { nombre: 'B' }] }] }, schema);
+  assert.deepEqual(p.errors, []);
+  await exec(db, p.sql);
+  const rows = (await db.query('select nombre, stock from public.productos order by nombre')).rows;
+  assert.deepEqual(rows, [{ nombre: 'A', stock: 3 }, { nombre: 'B', stock: null }]);
+  assert.deepEqual(p.changed.map((c) => c.action), ['columns_added', 'rows_added']);
+});
+
+test('PG real: references crea la llave y la fila hija respeta a la madre', async () => {
+  const db = await world();
+  const p = plan({ create_tables: [{ name: 'pedidos', access: 'inbox', columns: [col('cliente')] }, { name: 'lineas', access: 'inbox', columns: [col('pedido', 'uuid', { references: 'pedidos' })] }] });
+  await exec(db, p.sql);
+  assert.equal(await rejected(db, "insert into public.lineas (pedido) values ('123e4567-e89b-12d3-a456-426614174000')"), true);
+  const id = (await db.query("insert into public.pedidos (cliente) values ('x') returning id")).rows[0].id;
+  assert.equal(await rejected(db, 'insert into public.lineas (pedido) values ($1)', [id]), false);
+});
+
+test('los topes de DB_LIMITS son los del brief', () => {
+  assert.deepEqual(DB_LIMITS, { newTables: 3, tables: 20, columns: 30, rows: 100, rowBytes: 4096, textDefault: 2000, textMax: 10000 });
+});

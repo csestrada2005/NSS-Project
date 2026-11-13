@@ -1,0 +1,309 @@
+// D2 (2026-11-14): el chat crea tablas en la base de un sitio importado SIN que el modelo escriba SQL.
+// El modelo describe el cambio en un formato cerrado (DB_CHANGE … END_DB_CHANGE, un objeto JSON); aquí se VALIDA y el servidor arma el SQL.
+// Nada de lo que escribe el modelo llega a la base como texto: los nombres pasan una regla estricta y se escapan; los valores se escapan.
+// Formato: { create_tables: [{ name, access, columns: [{ name, type, required?, max_length?, references? }] }],
+//            add_columns:   [{ table, columns: [...] }],
+//            insert_rows:   [{ table, rows: [objeto, …] }] }. No existe borrar, renombrar, cambiar tipos ni cambiar el acceso.
+
+export const DB_LIMITS = { newTables: 3, tables: 20, columns: 30, rows: 100, rowBytes: 4096, textDefault: 2000, textMax: 10000 };
+export const DB_TYPES = ['text', 'integer', 'numeric', 'boolean', 'date', 'timestamptz', 'jsonb', 'uuid'];
+export const DB_ACCESS = ['catalog', 'inbox', 'private'];
+export const NO_BASE_MESSAGE = 'Primero activa la base de datos en Ajustes → Base de datos.';
+export const DB_MARK = 'wyrd:read=public';
+
+const NAME_RE = /^[a-z][a-z0-9_]{0,39}$/;
+// Palabras reservadas de Postgres (más algunas que estorban como nombre): un nombre así necesitaría comillas y no vale la pena.
+const RESERVED = new Set(('all analyse analyze and any array as asc asymmetric authorization binary both case cast check collate collation column concurrently constraint ' +
+  'create cross current_catalog current_date current_role current_schema current_time current_timestamp current_user default deferrable desc distinct do else end except ' +
+  'false fetch for foreign freeze from full grant group having ilike in initially inner intersect into is isnull join lateral leading left like limit localtime localtimestamp ' +
+  'natural not notnull null offset on only or order outer overlaps placing primary references returning right select session_user similar some symmetric table tablesample ' +
+  'then to trailing true union unique user using variadic verbose when where window with index view role schema public auth storage').split(/\s+/));
+
+const quoteIdent = (n) => `"${n}"`;   // los nombres ya pasaron NAME_RE: sin comillas ni espacios; equivale a format('%I')
+
+function nameError(kind, name, { table = false } = {}) {
+  if (typeof name !== 'string' || !NAME_RE.test(name)) return `${kind} name "${String(name).slice(0, 60)}" is not valid: use lowercase letters, digits and _, starting with a letter (max 40).`;
+  if (RESERVED.has(name)) return `${kind} name "${name}" is a reserved SQL word; choose another.`;
+  if (table && (name.startsWith('pg_') || name.startsWith('wyrd_'))) return `${kind} name "${name}" cannot start with pg_ or wyrd_.`;
+  return null;
+}
+
+/** Texto de la base → tipo de D2 (o 'other'): lo que devuelve format_type() en el esquema leído. */
+export function normalizeType(pgType) {
+  const t = String(pgType).toLowerCase();
+  if (t === 'text' || t.startsWith('character')) return 'text';
+  if (t === 'integer' || t === 'bigint' || t === 'smallint') return 'integer';
+  if (t.startsWith('numeric')) return 'numeric';
+  if (t === 'boolean') return 'boolean';
+  if (t === 'date') return 'date';
+  if (t.startsWith('timestamp with time zone')) return 'timestamptz';
+  if (t === 'jsonb') return 'jsonb';
+  if (t === 'uuid') return 'uuid';
+  return 'other';
+}
+
+/** Modo de una tabla: la marca de su comentario manda; si no hay, por sus reglas (la de lectura gana a la de envío). */
+export function accessOf({ comment, has_read, has_insert }) {
+  const m = /wyrd:access=(catalog|inbox|private)/.exec(String(comment ?? ''));
+  if (m) return m[1];
+  if (has_read || String(comment ?? '').includes(DB_MARK)) return 'catalog';
+  return has_insert ? 'inbox' : 'private';
+}
+
+/** Consulta de solo lectura del esquema público: tablas, columnas (tipo, obligatoria) y lo necesario para el modo de acceso. */
+export const SCHEMA_QUERY = `
+select c.relname as table_name,
+       obj_description(c.oid, 'pg_class') as comment,
+       exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname='wyrd_public_read') as has_read,
+       exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and p.policyname='wyrd_public_insert') as has_insert,
+       (select coalesce(jsonb_agg(jsonb_build_object('name', a.attname, 'type', format_type(a.atttypid, a.atttypmod), 'required', (a.attnotnull and not a.atthasdef)) order by a.attnum), '[]'::jsonb)
+          from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) as columns
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relkind = 'r'
+order by c.relname`;
+
+/** Filas de SCHEMA_QUERY → [{ name, access, columns: [{ name, type, required }] }]. */
+export function shapeSchema(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => ({
+    name: r.table_name,
+    access: accessOf(r),
+    columns: (Array.isArray(r.columns) ? r.columns : []).map((c) => ({ name: c.name, type: normalizeType(c.type), required: Boolean(c.required) })),
+  }));
+}
+
+/** Bloque «DB_CHANGE: {json} END_DB_CHANGE» de la respuesta → { present, change, errors }. */
+export function parseDbChange(text) {
+  const headers = (String(text).match(/^DB_CHANGE:/gm) ?? []).length;
+  if (headers === 0) return { present: false, change: null, errors: [] };
+  const m = /^DB_CHANGE:[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*END_DB_CHANGE[ \t]*$/m.exec(text);
+  if (!m) return { present: true, change: null, errors: ['Every DB_CHANGE block must end with END_DB_CHANGE.'] };
+  if (headers > 1) return { present: true, change: null, errors: ['Send ONE DB_CHANGE block with everything in it.'] };
+  let obj;
+  try { obj = JSON.parse(m[1].replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '')); } catch { return { present: true, change: null, errors: ['DB_CHANGE: the JSON is not valid.'] }; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { present: true, change: null, errors: ['DB_CHANGE: the body must be a JSON object.'] };
+  return { present: true, change: obj, errors: [] };
+}
+
+// ---- Literales: el servidor los escapa; el modelo nunca pega texto en el SQL ----
+const lit = (s) => `E'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const NUM_RE = /^-?\d+(\.\d+)?$/;
+
+/** Valida un valor contra su columna → { sql } | { error }. */
+function valueSql(table, col, v) {
+  const at = `${table}.${col.name}`;
+  if (v === null) return col.required ? { error: `${at} is required; it cannot be null.` } : { sql: 'null' };
+  switch (col.type) {
+    case 'text': {
+      if (typeof v !== 'string') return { error: `${at} must be text.` };
+      if (v.includes('\u0000')) return { error: `${at} has an invalid character.` };
+      const max = col.max_length ?? DB_LIMITS.textDefault;
+      if (v.length > max) return { error: `${at} is longer than ${max} characters.` };
+      return { sql: lit(v) };
+    }
+    case 'integer': return Number.isSafeInteger(v) ? { sql: String(v) } : { error: `${at} must be an integer.` };
+    case 'numeric': {
+      const s = typeof v === 'number' && Number.isFinite(v) ? String(v) : typeof v === 'string' && NUM_RE.test(v) ? v : null;
+      return s !== null && !/e/i.test(s) ? { sql: s } : { error: `${at} must be a plain number.` };
+    }
+    case 'boolean': return typeof v === 'boolean' ? { sql: v ? 'true' : 'false' } : { error: `${at} must be true or false.` };
+    case 'date': return typeof v === 'string' && DATE_RE.test(v) && !Number.isNaN(Date.parse(v)) ? { sql: `${lit(v)}::date` } : { error: `${at} must be a date YYYY-MM-DD.` };
+    case 'timestamptz': return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) && !Number.isNaN(Date.parse(v)) && !v.includes("'") ? { sql: `${lit(v)}::timestamptz` } : { error: `${at} must be an ISO date-time.` };
+    case 'uuid': return typeof v === 'string' && UUID_RE.test(v) ? { sql: `${lit(v)}::uuid` } : { error: `${at} must be a uuid.` };
+    case 'jsonb': {
+      const j = JSON.stringify(v);
+      return j.includes('\\u0000') ? { error: `${at} has an invalid character.` } : { sql: `${lit(j)}::jsonb` };
+    }
+    default: return { error: `${at} has a column type that cannot be filled from the chat.` };
+  }
+}
+
+/** Valida una lista de columnas del modelo. → { errors, cols: [{ name, type, required, max_length, references }] } */
+function checkColumns(where, list, taken, { allowRequired }) {
+  const errors = [];
+  const cols = [];
+  if (!Array.isArray(list) || list.length === 0) return { errors: [`${where}: columns must be a non-empty array.`], cols };
+  for (const c of list) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) { errors.push(`${where}: each column must be an object.`); continue; }
+    const bad = nameError('Column', c.name);
+    if (bad) { errors.push(`${where}: ${bad}`); continue; }
+    if (c.name === 'id' || c.name === 'created_at') { errors.push(`${where}: "${c.name}" is added automatically; do not declare it.`); continue; }
+    if (taken.has(c.name)) { errors.push(`${where}: column "${c.name}" already exists or is repeated.`); continue; }
+    if (!DB_TYPES.includes(c.type)) { errors.push(`${where}.${c.name}: type must be one of ${DB_TYPES.join(', ')}.`); continue; }
+    if (c.required !== undefined && typeof c.required !== 'boolean') { errors.push(`${where}.${c.name}: required must be true or false.`); continue; }
+    if (c.required && !allowRequired) { errors.push(`${where}.${c.name}: a column added to an existing table cannot be required (it may already have rows).`); continue; }
+    if (c.max_length !== undefined && (c.type !== 'text' || !Number.isInteger(c.max_length) || c.max_length < 1 || c.max_length > DB_LIMITS.textMax)) { errors.push(`${where}.${c.name}: max_length applies to text only, an integer from 1 to ${DB_LIMITS.textMax}.`); continue; }
+    if (c.references !== undefined && (c.type !== 'uuid' || typeof c.references !== 'string')) { errors.push(`${where}.${c.name}: references needs a uuid column and a table name.`); continue; }
+    taken.add(c.name);
+    cols.push({ name: c.name, type: c.type, required: Boolean(c.required), max_length: c.type === 'text' ? (c.max_length ?? DB_LIMITS.textDefault) : undefined, references: c.references });
+  }
+  return { errors, cols };
+}
+
+const columnSql = (c) => {
+  const parts = [quoteIdent(c.name), c.type];
+  if (c.required) parts.push('not null');
+  if (c.type === 'text') parts.push(`check (char_length(${quoteIdent(c.name)}) <= ${c.max_length})`);
+  if (c.references) parts.push(`references public.${quoteIdent(c.references)}(id)`);
+  return parts.join(' ');
+};
+
+/**
+ * Valida el cambio contra el esquema actual y arma el SQL. `schema`: de shapeSchema(). Todo o nada: con un solo error no hay SQL.
+ * → { errors, sql, changed: [{ table, action }] }   (action: 'created' | 'columns_added' | 'rows_added')
+ */
+export function planDbChange(change, schema) {
+  const errors = [];
+  const known = new Set(Object.keys(change ?? {}));
+  for (const k of known) if (!['create_tables', 'add_columns', 'insert_rows'].includes(k)) errors.push(`DB_CHANGE: "${k}" is not allowed. Only create_tables, add_columns and insert_rows exist.`);
+  const arr = (k) => (change?.[k] === undefined ? [] : Array.isArray(change[k]) ? change[k] : (errors.push(`DB_CHANGE.${k} must be an array.`), []));
+  const creates = arr('create_tables');
+  const adds = arr('add_columns');
+  const inserts = arr('insert_rows');
+  if (creates.length + adds.length + inserts.length === 0 && errors.length === 0) errors.push('DB_CHANGE is empty.');
+
+  const tables = new Map(schema.map((t) => [t.name, { name: t.name, access: t.access, cols: t.columns.map((c) => ({ ...c })), existing: true }]));
+  const statements = [];
+  const changed = [];
+
+  if (creates.length > DB_LIMITS.newTables) errors.push(`At most ${DB_LIMITS.newTables} new tables per message.`);
+  if (schema.length + creates.length > DB_LIMITS.tables) errors.push(`A site can have at most ${DB_LIMITS.tables} tables.`);
+
+  // 1) tablas nuevas (las referencias pueden apuntar a otra del mismo cambio: se resuelven con todos los nombres ya reunidos)
+  const newNames = new Set();
+  for (const t of creates) {
+    const bad = t && typeof t === 'object' ? nameError('Table', t.name, { table: true }) : 'create_tables: each table must be an object.';
+    if (bad) { errors.push(bad); continue; }
+    if (tables.has(t.name) || newNames.has(t.name)) { errors.push(`Table "${t.name}" already exists or is repeated.`); continue; }
+    newNames.add(t.name);
+  }
+  // Una tabla que referencia a otra NUEVA se crea después de ella (si se piden en el orden contrario o en ciclo, se reordena o se rechaza).
+  const pending = creates.filter((t) => t && typeof t === 'object' && newNames.has(t.name));
+  const ordered = [];
+  while (pending.length) {
+    const i = pending.findIndex((t) => (Array.isArray(t.columns) ? t.columns : []).every((c) => !c || !newNames.has(c.references) || c.references === t.name || ordered.some((o) => o.name === c.references)));
+    if (i < 0) { errors.push('create_tables: the tables reference each other in a cycle.'); break; }
+    ordered.push(...pending.splice(i, 1));
+  }
+  for (const t of ordered) {
+    if (!DB_ACCESS.includes(t.access)) { errors.push(`${t.name}: access must be one of ${DB_ACCESS.join(', ')}.`); continue; }
+    const { errors: ce, cols } = checkColumns(t.name, t.columns, new Set(), { allowRequired: true });
+    errors.push(...ce);
+    if (cols.length > DB_LIMITS.columns) errors.push(`${t.name}: at most ${DB_LIMITS.columns} columns per table.`);
+    for (const c of cols) if (c.references && !(tables.has(c.references) || newNames.has(c.references))) errors.push(`${t.name}.${c.name}: references "${c.references}", which does not exist and is not created in this change.`);
+    if (ce.length) continue;
+    const q = quoteIdent(t.name);
+    const mark = t.access === 'catalog' ? `wyrd:access=catalog ${DB_MARK}` : `wyrd:access=${t.access}`;
+    const sql = [
+      `create table public.${q} (\n  id uuid primary key default gen_random_uuid(),\n  created_at timestamptz default now()${cols.map((c) => `,\n  ${columnSql(c)}`).join('')}\n);`,
+      `alter table public.${q} enable row level security;`,
+      `comment on table public.${q} is ${lit(mark)};`,
+    ];
+    // Catálogo: lectura pública. Buzón: solo envío. Privada: sin reglas. Nunca update ni delete para visitantes.
+    if (t.access === 'catalog') sql.push(`create policy wyrd_public_read on public.${q} for select to anon, authenticated using (true);`);
+    if (t.access === 'inbox') sql.push(`create policy wyrd_public_insert on public.${q} for insert to anon, authenticated with check (true);`);
+    statements.push(sql.join('\n'));
+    tables.set(t.name, { name: t.name, access: t.access, cols: [{ name: 'id', type: 'uuid', required: false }, { name: 'created_at', type: 'timestamptz', required: false }, ...cols], existing: false });
+    changed.push({ table: t.name, action: 'created' });
+  }
+
+  // 2) columnas nuevas en tablas que ya existen
+  for (const a of adds) {
+    if (!a || typeof a !== 'object') { errors.push('add_columns: each item must be an object.'); continue; }
+    const t = tables.get(a.table);
+    if (!t || !t.existing) { errors.push(`add_columns: table "${a.table}" does not exist (new tables take all their columns in create_tables).`); continue; }
+    const taken = new Set(t.cols.map((c) => c.name));
+    const { errors: ce, cols } = checkColumns(a.table, a.columns, taken, { allowRequired: false });
+    errors.push(...ce);
+    if (t.cols.length + cols.length > DB_LIMITS.columns + 2) errors.push(`${a.table}: at most ${DB_LIMITS.columns} columns per table.`);
+    for (const c of cols) if (c.references && !(tables.has(c.references) || newNames.has(c.references))) errors.push(`${a.table}.${c.name}: references "${c.references}", which does not exist.`);
+    if (ce.length) continue;
+    statements.push(cols.map((c) => `alter table public.${quoteIdent(a.table)} add column ${columnSql(c)};`).join('\n'));
+    t.cols.push(...cols);
+    changed.push({ table: a.table, action: 'columns_added' });
+  }
+
+  // 3) filas
+  let totalRows = 0;
+  for (const ins of inserts) {
+    if (!ins || typeof ins !== 'object') { errors.push('insert_rows: each item must be an object.'); continue; }
+    const t = tables.get(ins.table);
+    if (!t) { errors.push(`insert_rows: table "${ins.table}" does not exist.`); continue; }
+    if (!Array.isArray(ins.rows) || ins.rows.length === 0) { errors.push(`insert_rows.${ins.table}: rows must be a non-empty array.`); continue; }
+    totalRows += ins.rows.length;
+    const byName = new Map(t.cols.map((c) => [c.name, c]));
+    const keys = [];
+    const rowsSql = [];
+    let ok = true;
+    for (const [i, row] of ins.rows.entries()) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) { errors.push(`insert_rows.${ins.table}[${i}]: each row must be an object.`); ok = false; continue; }
+      if (Buffer.byteLength(JSON.stringify(row), 'utf8') > DB_LIMITS.rowBytes) { errors.push(`insert_rows.${ins.table}[${i}]: a row can weigh at most ${DB_LIMITS.rowBytes / 1024} KB.`); ok = false; continue; }
+      for (const k of Object.keys(row)) {
+        const col = byName.get(k);
+        if (!col || k === 'id' || k === 'created_at') { errors.push(`insert_rows.${ins.table}[${i}]: column "${k}" is unknown or automatic.`); ok = false; continue; }
+        if (!keys.includes(k)) keys.push(k);
+      }
+      for (const c of t.cols) if (c.required && c.name !== 'id' && c.name !== 'created_at' && (row[c.name] === undefined || row[c.name] === null)) { errors.push(`insert_rows.${ins.table}[${i}]: "${c.name}" is required.`); ok = false; }
+    }
+    if (!ok) continue;
+    for (const [i, row] of ins.rows.entries()) {
+      const cells = [];
+      for (const k of keys) {
+        if (row[k] === undefined) { cells.push('default'); continue; }
+        const v = valueSql(ins.table, { ...byName.get(k), max_length: byName.get(k).max_length }, row[k]);
+        if (v.error) { errors.push(`insert_rows.${ins.table}[${i}]: ${v.error}`); ok = false; } else cells.push(v.sql);
+      }
+      rowsSql.push(`(${cells.join(', ')})`);
+    }
+    if (!ok) continue;
+    statements.push(`insert into public.${quoteIdent(ins.table)} (${keys.map(quoteIdent).join(', ')}) values\n${rowsSql.join(',\n')};`);
+    changed.push({ table: ins.table, action: 'rows_added' });
+  }
+  if (totalRows > DB_LIMITS.rows) errors.push(`At most ${DB_LIMITS.rows} rows per message.`);
+
+  return errors.length ? { errors, sql: '', changed: [] } : { errors: [], sql: statements.join('\n'), changed };
+}
+
+/** Texto del sistema (sin caché, después de los archivos). Sin base: solo la regla de NO_PUEDO. Con base: formato, reglas y el esquema actual. */
+export function dbSystemText({ ready, schema }) {
+  if (!ready) {
+    return `DATABASE: this site has NO database yet. If the request needs one (saving data, showing data from a table, orders, bookings, forms that must be stored), reply with ONLY: NO_PUEDO: ${NO_BASE_MESSAGE} (say it in the user's language).`;
+  }
+  const list = schema.length
+    ? schema.map((t) => `- ${t.name} [${t.access}]: ${t.columns.map((c) => `${c.name} ${c.type}${c.required ? ' required' : ''}`).join(', ')}`).join('\n')
+    : '(no tables yet)';
+  return `DATABASE. This site HAS a database and window.wyrdDb already exists on every page (a Supabase client): do NOT create it, do NOT load another library, do NOT touch wyrd/ or vendor/.
+You never write SQL. To create or extend tables, or to load rows, emit ONE block BEFORE the SUMMARY line:
+
+DB_CHANGE:
+<one JSON object with any of: create_tables, add_columns, insert_rows>
+END_DB_CHANGE
+
+- create_tables: [{ "name", "access": "catalog"|"inbox"|"private", "columns": [{ "name", "type", "required"?, "max_length"?, "references"? }] }]
+- add_columns:   [{ "table", "columns": [...] }]   (existing tables only; added columns cannot be required)
+- insert_rows:   [{ "table", "rows": [ {column: value, ...} ] }]
+Types: ${DB_TYPES.join(', ')}. Names: lowercase letters, digits and _, start with a letter, max 40, no SQL reserved words. id (uuid) and created_at are added automatically: never declare or send them.
+"references" is a table name (a uuid column pointing to that table's id); the table must already exist or be created in the same change.
+Limits per message: ${DB_LIMITS.newTables} new tables, ${DB_LIMITS.rows} rows, ${DB_LIMITS.rowBytes / 1024} KB per row; ${DB_LIMITS.tables} tables and ${DB_LIMITS.columns} columns per table in total. Text columns hold up to ${DB_LIMITS.textDefault} characters unless max_length says otherwise.
+There is NO way to delete, rename or change the type or access of a table or column. If the request needs that, reply with ONLY: NO_PUEDO: Eso todavía se hace desde Ajustes → Base de datos. (in the user's language).
+If the request needs each user to see only their own data, signing in, or an admin panel inside the site, reply with ONLY: NO_PUEDO: Eso necesita cuentas de usuario; llega en el siguiente bloque. (in the user's language).
+
+Access modes:
+- catalog: ANY visitor can READ it (products, prices, menus, posts). Never put personal data or anything not meant to be public in a catalog.
+- inbox: ANY visitor can SEND rows but cannot read them (orders, contact messages, bookings). The owner sees them in Ajustes → Base de datos → Tablas.
+- private: nobody from the site; only the owner.
+
+Current tables of this site:
+${list}
+
+How the site code uses it (edit the site files with SEARCH/REPLACE as usual):
+- Read a catalog: const { data, error } = await wyrdDb.from('table').select('*')
+- Send to an inbox: const { error } = await wyrdDb.from('table').insert({ ... })   (do NOT chain .select(): an inbox cannot be read)
+- From the site ONLY read catalog tables and ONLY send to inbox tables. Never update, delete, upsert, auth or realtime.
+- Always show three visible states: loading, empty, and error. If the database does not answer, the site must not break: keep working and show a short message.
+- In an inbox, validate in the browser before sending and show a confirmation; never try to read back what was sent.
+- When moving fixed content from the HTML into a table (for example the products): create it as catalog, load today's rows with insert_rows, and change the site to draw them from the database with the SAME design (same markup, classes and styles).
+- Keep any existing fallback so the page still looks right while loading.
+The SUMMARY must say, in the user's language: which tables were created or changed and their mode, which part of the site uses them, and for an inbox end with: "Cualquier visitante puede enviar. Verás lo recibido en Ajustes → Base de datos → Tablas."`;
+}

@@ -601,7 +601,7 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; checks?: { type: string; selector: string }[]; test?: string }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; checks?: { type: string; selector: string }[]; test?: string }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
@@ -611,6 +611,18 @@ class PlatformService {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
     return body;
+  }
+
+  /** D2: las tablas de la base del sitio con su modo de acceso. null = no se pudo leer. */
+  async staticDbTables(projectId: string): Promise<{ name: string; access: 'catalog' | 'inbox' | 'private' }[] | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-db/tables`, { headers: await this.getHeaders() });
+      if (!response.ok) return null;
+      const body = await response.json();
+      return Array.isArray(body?.tables) ? body.tables : null;
+    } catch {
+      return null;
+    }
   }
 
   /** D1: estado de la base de datos de un sitio importado. null = no se pudo leer (el panel no adivina). */

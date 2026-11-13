@@ -122,6 +122,7 @@ async function start({ ensure, ...opts } = {}) {
     },
     inFlight: () => flying,
     readUmd: async () => Buffer.from('/* umd */'),
+    readTables: async () => [{ name: 'productos', access: 'catalog' }, { name: 'pedidos', access: 'inbox' }],
   });
   const server = http.createServer(app).listen(0);
   const call = (method, path, headers = {}) => new Promise((resolve, reject) => {
@@ -130,7 +131,7 @@ async function start({ ensure, ...opts } = {}) {
     });
     req.on('error', reject); req.end();
   });
-  return { ...w, connect: (h) => call('POST', '/api/projects/p1/static-db/connect', h), status: (h) => call('GET', '/api/projects/p1/static-db/status', h), close: () => server.close() };
+  return { ...w, connect: (h) => call('POST', '/api/projects/p1/static-db/connect', h), status: (h) => call('GET', '/api/projects/p1/static-db/status', h), tables: (h) => call('GET', '/api/projects/p1/static-db/tables', h), close: () => server.close() };
 }
 
 test('connect: escribe los tres archivos, etiqueta cada .html editable, y deja el índice al día', async () => {
@@ -235,4 +236,16 @@ test('sin sitio de sobra para los tres archivos (300) responde 413', async () =>
   const w = await start({ files });
   assert.equal((await w.connect()).status, 413);
   w.close();
+});
+
+test('D2: las tablas con su modo solo salen con base activa, solo al dueño y solo en un static', async () => {
+  const w = await start();
+  assert.deepEqual((await w.tables()).body, { tables: [] });                 // sin base: vacío, sin leer nada
+  w.s.db = { supabase_project_ref: 'abc', supabase_anon_key: ANON };
+  assert.deepEqual((await w.tables()).body, { tables: [{ name: 'productos', access: 'catalog' }, { name: 'pedidos', access: 'inbox' }] });
+  assert.equal((await w.tables({ 'x-user': 'intruso' })).status, 403);
+  w.close();
+  const g = await start({ kind: 'generated' });
+  assert.equal((await g.tables()).status, 409);
+  g.close();
 });
