@@ -1,10 +1,12 @@
-import { useState, useEffect } from 'react';
-import Editor from '@monaco-editor/react';
+import { useState, useEffect, useRef } from 'react';
+import Editor, { type Monaco } from '@monaco-editor/react';
 import { Play, Trash2, History } from 'lucide-react';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { projectDBService } from '@/services/ProjectDBService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { useBusy } from '@/utils/busyRegistry';
+import { Button } from '@/components/ui/button';
+import { applyWyrdTheme, WYRD_MONACO_THEME } from './monacoTheme';
 
 const HISTORY_KEY = 'forge_sql_history';
 
@@ -65,6 +67,14 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
   const [rowCount, setRowCount] = useState<number | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  // El editor toma los colores del sistema (papel y tinta) y los vuelve a leer cuando cambia el tema claro/oscuro.
+  const frameRef = useRef<HTMLDivElement>(null);
+  const monacoRef = useRef<Monaco | null>(null);
+  useEffect(() => {
+    const watcher = new MutationObserver(() => { if (monacoRef.current) applyWyrdTheme(monacoRef.current, frameRef.current); });
+    watcher.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+    return () => watcher.disconnect();
+  }, []);
 
   useEffect(() => {
     setHistory(loadHistory());
@@ -114,7 +124,7 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
         <div className="relative">
           <button
             onClick={() => setShowHistory(v => !v)}
-            className="flex items-center gap-1.5 text-xs text-neutral-400 hover:text-neutral-200 transition-colors"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
             <History size={12} />
             {t('sql.recent')}
@@ -122,12 +132,12 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
           {showHistory && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setShowHistory(false)} />
-              <div className="absolute top-6 left-0 z-20 w-80 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl overflow-hidden">
+              <div className="absolute top-6 left-0 z-20 w-80 bg-card border border-border rounded-lg shadow-xl overflow-hidden">
                 {history.map((q, i) => (
                   <button
                     key={i}
                     onClick={() => { setQuery(q); setShowHistory(false); }}
-                    className="w-full text-left px-3 py-2 text-xs text-neutral-300 hover:bg-neutral-700 font-mono truncate transition-colors"
+                    className="w-full text-left px-3 py-2 text-xs text-foreground hover:bg-accent font-mono truncate transition-colors"
                   >
                     {q}
                   </button>
@@ -139,11 +149,12 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
       )}
 
       {/* Editor */}
-      <div className="border border-neutral-700 rounded-lg overflow-hidden">
+      <div ref={frameRef} className="border border-border focus-within:border-primary rounded-lg overflow-hidden transition-colors">
         <Editor
           height="240px"
           language="sql"
-          theme="vs-dark"
+          theme={WYRD_MONACO_THEME}
+          beforeMount={(monaco) => { monacoRef.current = monaco; applyWyrdTheme(monaco, frameRef.current); }}
           value={query}
           onChange={(val) => setQuery(val ?? '')}
           options={{
@@ -158,7 +169,7 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
 
       {/* Error */}
       {error && (
-        <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-3 text-sm text-red-400 whitespace-pre-wrap">
+        <div className="bg-red-500/10 border border-red-500/40 rounded-lg p-3 text-sm text-red-500 whitespace-pre-wrap">
           {error}
         </div>
       )}
@@ -166,23 +177,23 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
       {/* Results */}
       {results && (
         <div className="space-y-2">
-          <div className="text-xs text-neutral-500">{tn('sql.rows', rowCount ?? 0)}</div>
+          <div className="text-xs text-muted-foreground">{tn('sql.rows', rowCount ?? 0)}</div>
           {results.length > 0 ? (
-            <div className="overflow-x-auto border border-neutral-700 rounded-lg">
+            <div className="overflow-x-auto border border-border rounded-lg">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-neutral-800 text-neutral-400 border-b border-neutral-700">
+                  <tr className="bg-accent text-muted-foreground border-b border-border">
                     {columns.map(col => (
                       <th key={col} className="text-left px-3 py-2 font-medium whitespace-nowrap">{col}</th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-neutral-800">
+                <tbody className="divide-y divide-border">
                   {results.map((row, i) => (
-                    <tr key={i} className="hover:bg-neutral-800/30 transition-colors">
+                    <tr key={i} className="hover:bg-accent/40 transition-colors">
                       {columns.map(col => (
-                        <td key={col} className="px-3 py-2 text-neutral-300 font-mono whitespace-nowrap max-w-[200px] truncate">
-                          {row[col] === null ? <span className="text-neutral-600">null</span> : String(row[col])}
+                        <td key={col} className="px-3 py-2 text-foreground font-mono whitespace-nowrap max-w-[200px] truncate">
+                          {row[col] === null ? <span className="text-muted-foreground">null</span> : String(row[col])}
                         </td>
                       ))}
                     </tr>
@@ -191,28 +202,21 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
               </table>
             </div>
           ) : (
-            <p className="text-neutral-500 text-sm py-4 text-center">{t('sql.noRows')}</p>
+            <p className="text-muted-foreground text-sm py-4 text-center">{t('sql.noRows')}</p>
           )}
         </div>
       )}
 
       {/* Actions */}
       <div className="flex gap-2">
-        <button
-          onClick={runQuery}
-          disabled={isRunning || !query.trim()}
-          className="nebu-cta flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors"
-        >
+        <Button onClick={runQuery} disabled={isRunning || !query.trim()}>
           {isRunning ? <LoadingSquares size={14} /> : <Play size={14} />}
           {isRunning ? t('sql.running') : t('sql.run')}
-        </button>
-        <button
-          onClick={() => { setResults(null); setError(null); setRowCount(null); }}
-          className="flex items-center gap-2 px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-sm rounded-lg transition-colors"
-        >
+        </Button>
+        <Button variant="outline" onClick={() => { setResults(null); setError(null); setRowCount(null); }}>
           <Trash2 size={14} />
           {t('logs.clear')}
-        </button>
+        </Button>
       </div>
     </div>
   );

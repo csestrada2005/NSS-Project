@@ -69,6 +69,7 @@ import { transform as esbuildTransform } from 'esbuild';
 import { registerStaticTest, anthropicStepModel } from './server/staticTest.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './server/siteVersions.js';
+import { registerStaticDb, supabaseStaticDbRepo } from './server/staticDb.js';
 import { createStaticDeploy } from './server/staticPublish.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -3701,6 +3702,14 @@ registerStaticTest(app, {
 });
 // La dirección de vista previa que el estudio pone en su marco (A2a): crea el token la primera vez.
 sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost: sitePreviewStore.ensureHost });
+// D1: base de datos para un sitio importado (crearla con runEnsure y enchufar el sitio). Sin bandera: la base solo se crea cuando el dueño pulsa «Activar».
+registerStaticDb(app, {
+  repo: () => supabaseStaticDbRepo(supabaseAdmin),
+  requireOwner: requireProjectOwnership,
+  runEnsure: (projectId, opts) => runEnsure(projectId, opts),
+  inFlight: (projectId) => provisionInFlight.has(projectId),
+  configured: () => Boolean(supabaseAdmin && SUPABASE_MANAGEMENT_TOKEN),
+});
 // CL-1: congelar/borrar la copia «para el cliente» de un sitio importado. APAGADO por defecto (STATIC_CLIENT_VERSION=1; requiere la migración 20240153).
 registerSiteVersions(app, {
   repo: () => supabaseVersionsRepo(supabaseAdmin),

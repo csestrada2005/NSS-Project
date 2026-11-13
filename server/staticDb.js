@@ -1,0 +1,204 @@
+// Base de datos para un sitio importado: crearla y «enchufar» el sitio — D1 (2026-11-13).
+//
+// Wyrd ya sabe darle a cada proyecto su propio proyecto de Supabase (runEnsure). Aquí solo se reutiliza ese aprovisionamiento y,
+// cuando la base está lista, el servidor agrega al sitio tres archivos y los referencia en cada .html:
+//   vendor/supabase.js  la versión para navegador de @supabase/supabase-js (la del propio repo, no un CDN) → almacén (bucket)
+//   wyrd/config.js      window.WYRD_DB = { url, key } con la llave PÚBLICA (anon). Jamás la de servicio.
+//   wyrd/db.js          window.wyrdDb = supabase.createClient(url, key). Sin localStorage usa memoria. No hace nada más.
+// Todavía no crea tablas ni cambia lo que el sitio muestra (eso es D2).
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { STATIC_LIMITS } from '../src/utils/staticSite.js';
+import { supabaseEditRepo } from './staticEdit.js';
+
+export const DB_VENDOR_PATH = 'vendor/supabase.js';
+export const DB_CONFIG_PATH = 'wyrd/config.js';
+export const DB_HELPER_PATH = 'wyrd/db.js';
+export const DB_TAG_ATTR = 'data-wyrd-db';
+const JS = 'text/javascript';
+const fail = (res, status, code, error) => res.status(status).json({ error, code });
+
+/** El ayudante: crea window.wyrdDb. Sin localStorage (vista previa aislada) guarda la sesión en memoria en vez de fallar. */
+export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el sitio" lo vuelve a escribir.
+(function () {
+  var c = window.WYRD_DB;
+  if (!c || !window.supabase) return;
+  var storage;
+  try {
+    window.localStorage.setItem('__wyrd', '1');
+    window.localStorage.removeItem('__wyrd');
+    storage = window.localStorage;
+  } catch (e) {
+    var mem = {};
+    storage = {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+      setItem: function (k, v) { mem[k] = String(v); },
+      removeItem: function (k) { delete mem[k]; },
+    };
+  }
+  window.wyrdDb = window.supabase.createClient(c.url, c.key, { auth: { storage: storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+})();
+`;
+
+function jwtRole(token) {
+  try { return JSON.parse(Buffer.from(String(token).split('.')[1] ?? '', 'base64url').toString('utf8'))?.role ?? null; } catch { return null; }
+}
+
+/** Contenido de wyrd/config.js. Lanza si la llave no es la pública (anon): es la última red antes de escribir un secreto en el sitio. */
+export function configJs({ url, key }) {
+  let u;
+  try { u = new URL(url); } catch { throw new Error('config: dirección inválida'); }
+  if (u.protocol !== 'https:') throw new Error('config: la dirección debe ser https');
+  const role = jwtRole(key);
+  if (role !== 'anon') throw new Error(`config: solo se escribe la llave pública (anon); esta trae rol "${role ?? 'desconocido'}"`);
+  return `// Generado por Wyrd. Llave PÚBLICA (anon): es seguro que viaje con el sitio.\nwindow.WYRD_DB = ${JSON.stringify({ url: u.origin, key })};\n`;
+}
+
+/** «../» por cada carpeta del .html: desde about/team/index.html los archivos están en ../../vendor/… */
+const prefixFor = (htmlPath) => '../'.repeat(Math.max(0, String(htmlPath).split('/').length - 1));
+
+export function dbTags(htmlPath) {
+  const p = prefixFor(htmlPath);
+  return [DB_VENDOR_PATH, DB_CONFIG_PATH, DB_HELPER_PATH].map((f) => `<script src="${p}${f}" ${DB_TAG_ATTR}></script>`).join('\n');
+}
+
+/**
+ * Inserta las tres etiquetas UNA sola vez, justo antes de </head>. Sin </head>: tras <head …>; sin head: tras <html …>; sin nada: al principio
+ * (después del doctype si lo hay). Devuelve { html, changed }.
+ */
+export function injectDbTags(html, htmlPath) {
+  const src = String(html ?? '');
+  if (src.includes(DB_TAG_ATTR)) return { html: src, changed: false };
+  const tags = dbTags(htmlPath);
+  let m = /<\/head\s*>/i.exec(src);
+  if (m) return { html: `${src.slice(0, m.index)}${tags}\n${src.slice(m.index)}`, changed: true };
+  m = /<head(\s[^>]*)?>/i.exec(src);
+  if (m) { const at = m.index + m[0].length; return { html: `${src.slice(0, at)}\n${tags}${src.slice(at)}`, changed: true }; }
+  m = /<html(\s[^>]*)?>/i.exec(src) ?? /<!doctype[^>]*>/i.exec(src);
+  if (m) { const at = m.index + m[0].length; return { html: `${src.slice(0, at)}\n${tags}${src.slice(at)}`, changed: true }; }
+  return { html: `${tags}\n${src}`, changed: true };
+}
+
+/** El archivo para navegador de @supabase/supabase-js que ya está en node_modules (no se baja de ningún CDN). */
+export async function readSupabaseUmd() {
+  const pkg = createRequire(import.meta.url).resolve('@supabase/supabase-js/package.json');
+  return fs.readFile(path.join(path.dirname(pkg), 'dist', 'umd', 'supabase.js'));
+}
+
+const isHtml = (p) => /\.html?$/i.test(p);
+
+/**
+ * @param {{
+ *   repo: () => object|null,
+ *   requireOwner: Function,
+ *   runEnsure: (projectId: string, opts?: { create?: boolean }) => Promise<{ state: string, url?: string, anonKey?: string, status?: number, error?: string }>,
+ *   inFlight?: (projectId: string) => boolean,
+ *   configured?: () => boolean,
+ *   readUmd?: () => Promise<Buffer>,
+ * }} deps
+ */
+export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight = () => false, configured = () => true, readUmd = readSupabaseUmd }) {
+  const busy = new Set();                                               // un «conectar» a la vez por proyecto
+
+  async function ownedStatic(req, res, projectId) {
+    if (!(await requireOwner(req, res, projectId))) return null;
+    const r = repo();
+    if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
+    const project = await r.getProject(projectId);
+    if (!project || project.user_id !== req.userId) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (project.kind !== 'static') { fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.'); return null; }
+    return r;
+  }
+
+  /** { state: 'none'|'preparing'|'ready', connected } */
+  app.get('/api/projects/:projectId/static-db/status', async (req, res) => {
+    try {
+      const { projectId } = req.params;
+      const r = await ownedStatic(req, res, projectId);
+      if (!r) return;
+      const [row, site] = await Promise.all([r.getDbRow(projectId), r.listSiteFiles(projectId)]);
+      const state = row?.supabase_project_ref && row?.supabase_anon_key ? 'ready' : (row?.supabase_project_ref || inFlight(projectId) ? 'preparing' : 'none');
+      res.json({ state, connected: state === 'ready' && site.some((f) => f.path === DB_CONFIG_PATH) });
+    } catch (err) {
+      console.error('[static-db] status failed:', err?.message ?? err);
+      fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado de la base.');
+    }
+  });
+
+  /** Activa (crea la base si falta) y conecta el sitio. Idempotente. 202 mientras la base se prepara. */
+  app.post('/api/projects/:projectId/static-db/connect', async (req, res) => {
+    const { projectId } = req.params;
+    let locked = false;
+    try {
+      if (!configured()) return fail(res, 503, 'NOT_CONFIGURED', 'La creación de bases de datos no está configurada.');
+      const r = await ownedStatic(req, res, projectId);
+      if (!r) return;
+      if (busy.has(projectId)) return fail(res, 409, 'BUSY', 'Ya se está conectando este sitio. Espera un momento.');
+      busy.add(projectId); locked = true;
+
+      const row = await r.getDbRow(projectId);
+      // Con una base ya registrada solo se termina (create:false): repetir este botón jamás crea una segunda.
+      const ensured = await runEnsure(projectId, { create: !row?.supabase_project_ref });
+      if (ensured.state === 'preparing') return res.status(202).json({ state: 'preparing', connected: false });
+      if (ensured.state !== 'ready') {
+        console.error(`[static-db] ${projectId} no quedó lista: ${ensured.state} ${ensured.error ?? ''}`);
+        return fail(res, ensured.status ?? 502, 'DB_FAILED', 'No se pudo crear la base de datos.');
+      }
+
+      const site = await r.listSiteFiles(projectId);
+      const have = new Map(site.map((f) => [f.path, f]));
+      const adding = [DB_VENDOR_PATH, DB_CONFIG_PATH, DB_HELPER_PATH].filter((p) => !have.has(p)).length;
+      if (site.length + adding > STATIC_LIMITS.files) return fail(res, 413, 'TOO_MANY_FILES', 'El sitio ya tiene el máximo de archivos; no caben los de la base.');
+
+      const config = Buffer.from(configJs({ url: ensured.url, key: ensured.anonKey }), 'utf8');
+      const helper = Buffer.from(DB_HELPER_JS, 'utf8');
+      const umd = have.has(DB_VENDOR_PATH) ? null : await readUmd();
+      if (umd && umd.length > 10 * 1024 * 1024) return fail(res, 500, 'VENDOR_TOO_BIG', 'La librería de la base pesa demasiado.');
+
+      // 1) librería (una sola vez, al almacén) 2) config y ayudante (texto, se reescriben) 3) etiquetas en cada .html editable
+      if (umd) {
+        await r.putBinary(projectId, DB_VENDOR_PATH, umd, JS);
+        await r.addSiteFile({ project_id: projectId, path: DB_VENDOR_PATH, size_bytes: umd.length, content_type: JS, stored_in: 'bucket' });
+      }
+      await r.writeTexts(projectId, new Map([[DB_CONFIG_PATH, config.toString('utf8')], [DB_HELPER_PATH, helper.toString('utf8')]]));
+      for (const [p, bytes] of [[DB_CONFIG_PATH, config], [DB_HELPER_PATH, helper]]) {
+        if (have.has(p)) await r.setSizes(projectId, [{ path: p, size: bytes.length }]);
+        else await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes.length, content_type: JS, stored_in: 'files' });
+      }
+
+      const htmlRows = site.filter((f) => isHtml(f.path));
+      const editable = htmlRows.filter((f) => f.stored_in === 'files').map((f) => f.path);
+      const texts = await r.readTexts(projectId, editable);
+      const changed = new Map();
+      for (const p of editable) {
+        const out = injectDbTags(texts.get(p) ?? '', p);
+        if (out.changed) changed.set(p, out.html);
+      }
+      await r.writeTexts(projectId, changed);
+      await r.setSizes(projectId, [...changed].map(([p, h]) => ({ path: p, size: Buffer.byteLength(h, 'utf8') })));
+
+      const skipped = htmlRows.length - editable.length;                // .html grandes del almacén: no se pueden editar
+      console.log(`[static-db] ${projectId} conectado · etiquetas en ${changed.size} .html${skipped ? `, ${skipped} sin tocar (almacén)` : ''}`);
+      res.json({ state: 'ready', connected: true, tagged: changed.size, skipped });
+    } catch (err) {
+      console.error('[static-db] connect failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'CONNECT_FAILED', 'No se pudo conectar el sitio a la base.');
+    } finally {
+      if (locked) busy.delete(projectId);
+    }
+  });
+}
+
+/** El acceso real: el mismo de la edición por chat más la fila de la base del proyecto. */
+export function supabaseStaticDbRepo(db) {
+  if (!db) return null;
+  return {
+    ...supabaseEditRepo(db),
+    async getDbRow(projectId) {
+      const r = await db.from('forge_projects').select('supabase_project_ref, supabase_anon_key').eq('id', projectId).maybeSingle();
+      if (r.error) throw new Error(r.error.message);
+      return r.data ?? null;
+    },
+  };
+}

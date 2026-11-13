@@ -613,6 +613,27 @@ class PlatformService {
     return body;
   }
 
+  /** D1: estado de la base de datos de un sitio importado. null = no se pudo leer (el panel no adivina). */
+  async staticDbStatus(projectId: string): Promise<{ state: 'none' | 'preparing' | 'ready'; connected: boolean } | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-db/status`, { headers: await this.getHeaders() });
+      if (!response.ok) return null;
+      const body = await response.json();
+      return { state: body.state, connected: body.connected === true };
+    } catch {
+      return null;
+    }
+  }
+
+  /** D1: activa la base (si falta) y conecta el sitio. `preparing` = Supabase aún la termina (202). Lanza con `.message` listo para mostrar. */
+  async staticDbConnect(projectId: string): Promise<{ state: 'preparing' | 'ready'; connected: boolean; tagged?: number }> {
+    const response = await fetch(`/api/projects/${projectId}/static-db/connect`, { method: 'POST', headers: await this.getHeaders() });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok && response.status !== 202) throw new Error(body?.error || `HTTP ${response.status}`);
+    return { state: body.state === 'ready' ? 'ready' : 'preparing', connected: body.connected === true, tagged: body.tagged };
+  }
+
   /** CL-1: ¿está encendida la copia congelada «para el cliente»? y en qué host se abre (el servidor es la fuente; nada va escrito en el código). */
   async staticClientConfig(): Promise<{ enabled: boolean; previewHost: string | null }> {
     try {

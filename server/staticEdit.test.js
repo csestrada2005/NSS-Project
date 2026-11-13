@@ -19,6 +19,11 @@ test('editables: vendor, lib, .min, .txt/.md y los del almacén quedan fuera', (
   assert.deepEqual(pickEditable(rows), ['index.html', 'css/a.css', 'logo.svg']);
 });
 
+test('wyrd/ (config y ayudante de la base) queda fuera de los editables del chat', () => {
+  const rows = [{ path: 'index.html', stored_in: 'files' }, { path: 'wyrd/config.js', stored_in: 'files' }, { path: 'wyrd/db.js', stored_in: 'files' }, { path: 'js/wyrd/x.js', stored_in: 'files' }, { path: 'wyrdness.js', stored_in: 'files' }];
+  assert.deepEqual(pickEditable(rows), ['index.html', 'wyrdness.js']);
+});
+
 test('parseo por archivo y resumen', () => {
   const t = edit('a.css', 'x{}', 'y{}') + edit('index.html', 'a', 'b') + 'SUMMARY: Cambié los precios.';
   const p = parseEditResponse(t);

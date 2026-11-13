@@ -56,13 +56,13 @@ export function UsagePanel({ projectId }: UsagePanelProps) {
   ];
 
   if (!projectId) {
-    return <div className="text-center text-neutral-500 text-sm py-8">{t('usage.needProject')}</div>;
+    return <div className="text-center text-muted-foreground text-sm py-8">{t('usage.needProject')}</div>;
   }
 
   return (
     <div className="space-y-4">
       {error && !isLoading && (
-        <div className="bg-amber-900/20 border border-amber-700/40 rounded-xl p-3 text-sm text-amber-300">
+        <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-3 text-sm text-foreground">
           {error}
         </div>
       )}

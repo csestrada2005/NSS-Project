@@ -235,7 +235,8 @@ Rules for interactive components:
 If the user message starts with "Arreglo automático:", it lists checks that failed after your last change: fix them with the smallest edit.`;
 
 const EDITABLE_EXT = /\.(html|css|js|mjs|json|svg)$/i;
-const EXCLUDED_DIR = /(^|\/)(vendor|lib|node_modules)\//i;
+// wyrd/ (D1): config y ayudante de la base de datos del sitio; los escribe Wyrd, el modelo no los ve ni los toca.
+const EXCLUDED_DIR = /(^|\/)(vendor|lib|node_modules|wyrd)\//i;
 
 export function isEditablePath(path) {
   return EDITABLE_EXT.test(path) && !EXCLUDED_DIR.test(path) && !/\.min\./i.test(path);

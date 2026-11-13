@@ -4,6 +4,7 @@ import { Working } from '../Working';
 import { SupabaseService } from '@/services/SupabaseService';
 import { projectDBService } from '@/services/ProjectDBService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { Input } from '@/components/ui/input';
 
 interface Column {
   table_name: string;
@@ -107,7 +108,7 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
 
   if (error) {
     return (
-      <div className="bg-amber-900/20 border border-amber-700/40 rounded-xl p-4 text-sm text-amber-300">
+      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 text-sm text-foreground">
         {error}
       </div>
     );
@@ -115,44 +116,44 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
 
   return (
     <div className="space-y-3">
-      <input
+      <Input
         type="text"
         placeholder={t('schema.search')}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-neutral-200 focus:outline-none focus:border-primary placeholder-neutral-500"
+        className="w-full"
       />
 
       <div className="space-y-1">
         {filtered.map((table) => (
-          <div key={table.name} className="border border-neutral-700 rounded-lg overflow-hidden">
+          <div key={table.name} className="border border-border rounded-lg overflow-hidden">
             <button
               onClick={() => setExpanded(prev => ({ ...prev, [table.name]: !prev[table.name] }))}
-              className="w-full flex items-center justify-between px-4 py-2.5 bg-neutral-800/50 hover:bg-neutral-800 text-left transition-colors"
+              className="w-full flex items-center justify-between px-4 py-2.5 bg-background/50 hover:bg-accent text-left transition-colors"
               aria-expanded={!!expanded[table.name]}
             >
               <div className="flex items-center gap-2">
                 <ChevronRight
                   size={14}
-                  className={`text-neutral-400 transition-transform ${expanded[table.name] ? 'rotate-90' : ''}`}
+                  className={`text-muted-foreground transition-transform ${expanded[table.name] ? 'rotate-90' : ''}`}
                 />
-                <span className="text-sm font-medium text-neutral-200 font-mono">{table.name}</span>
+                <span className="text-sm font-medium text-foreground font-mono">{table.name}</span>
               </div>
-              <span className="text-xs bg-neutral-700 text-neutral-400 px-2 py-0.5 rounded-full">
+              <span className="text-xs bg-accent text-muted-foreground px-2 py-0.5 rounded-full">
                 {t('schema.cols', { count: table.columns.length })}
               </span>
             </button>
 
             {expanded[table.name] && (
-              <div className="px-4 py-2 space-y-1.5 bg-neutral-900/30">
+              <div className="px-4 py-2 space-y-1.5 bg-background/30 border-t border-border">
                 {table.columns.map((col) => (
                   <div key={col.column_name} className="flex items-center gap-3">
                     <div
-                      className={`w-2 h-2 rounded-full shrink-0 ${col.is_nullable === 'YES' ? 'bg-emerald-500' : 'bg-neutral-600'}`}
+                      className={`w-2 h-2 rounded-full shrink-0 ${col.is_nullable === 'YES' ? 'bg-emerald-500' : 'bg-muted-foreground/50'}`}
                       title={col.is_nullable === 'YES' ? t('schema.nullable') : t('schema.notNull')}
                     />
-                    <span className="text-sm text-neutral-200 font-mono">{col.column_name}</span>
-                    <span className="text-xs text-neutral-500 ml-auto">{col.data_type}</span>
+                    <span className="text-sm text-foreground font-mono">{col.column_name}</span>
+                    <span className="text-xs text-muted-foreground ml-auto">{col.data_type}</span>
                   </div>
                 ))}
                 {resolvedProjectId && (
@@ -165,29 +166,29 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
                 )}
                 {rowsOf[table.name] && (() => {
                   const st = rowsOf[table.name]!;
-                  if (st.loading) return <p className="text-xs text-neutral-500 pt-1">{t('schema.rowsLoading')}</p>;
-                  if (st.error) return <p role="alert" className="text-xs text-amber-300 pt-1">{t('schema.rowsError')}</p>;
-                  if (!st.rows || st.rows.length === 0) return <p className="text-xs text-neutral-500 pt-1">{t('schema.rowsEmpty')}</p>;
+                  if (st.loading) return <p className="text-xs text-muted-foreground pt-1">{t('schema.rowsLoading')}</p>;
+                  if (st.error) return <p role="alert" className="text-xs text-amber-500 pt-1">{t('schema.rowsError')}</p>;
+                  if (!st.rows || st.rows.length === 0) return <p className="text-xs text-muted-foreground pt-1">{t('schema.rowsEmpty')}</p>;
                   const cols = table.columns.map(c => c.column_name);
                   return (
                     <div className="pt-1">
-                      <div className="overflow-x-auto border border-neutral-700 rounded-lg">
-                        <table className="text-xs font-mono text-neutral-200 w-full">
+                      <div className="overflow-x-auto border border-border rounded-lg">
+                        <table className="text-xs font-mono text-foreground w-full">
                           <thead>
-                            <tr className="bg-neutral-800/60 text-neutral-400">
+                            <tr className="bg-accent text-muted-foreground">
                               {cols.map(c => <th key={c} className="text-left px-2 py-1 font-medium whitespace-nowrap">{c}</th>)}
                             </tr>
                           </thead>
                           <tbody>
                             {st.rows.map((r, i) => (
-                              <tr key={i} className="border-t border-neutral-800">
+                              <tr key={i} className="border-t border-border">
                                 {cols.map(c => <td key={c} className="px-2 py-1 whitespace-nowrap">{cell(r[c])}</td>)}
                               </tr>
                             ))}
                           </tbody>
                         </table>
                       </div>
-                      {st.truncated && <p className="text-xs text-neutral-500 pt-1">{t('schema.rowsMore', { count: st.rows.length })}</p>}
+                      {st.truncated && <p className="text-xs text-muted-foreground pt-1">{t('schema.rowsMore', { count: st.rows.length })}</p>}
                     </div>
                   );
                 })()}
@@ -196,7 +197,7 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
           </div>
         ))}
         {filtered.length === 0 && (
-          <p className="text-center text-neutral-500 text-sm py-6">{t('schema.empty')}</p>
+          <p className="text-center text-muted-foreground text-sm py-6">{t('schema.empty')}</p>
         )}
       </div>
     </div>

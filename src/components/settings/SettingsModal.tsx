@@ -8,6 +8,7 @@ import { SQLEditor } from './db/SQLEditor';
 import { SecretsPanel } from './db/SecretsPanel';
 import { RolesPanel } from './db/RolesPanel';
 import { DatabaseOverview } from './db/DatabaseOverview';
+import { StaticDatabasePanel } from './db/StaticDatabasePanel';
 import { EdgeFunctionsPanel } from './db/EdgeFunctionsPanel';
 import { LogsViewer } from './db/LogsViewer';
 import { UsagePanel } from './db/UsagePanel';
@@ -282,7 +283,8 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           )}
 
           {/* Database tab */}
-          {activeTab === 'database' && (
+          {activeTab === 'database' && (() => {
+            const dbTabs = (
             <div>
               {/* Sub-tab bar */}
               <div className="flex gap-1 border-b border-border mb-4 overflow-x-auto pb-px">
@@ -308,7 +310,10 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                 {dbSubTab === 'usage' && <UsagePanel projectId={projectId} />}
               </div>
             </div>
-          )}
+            );
+            // D1: un sitio importado primero activa su base (con diálogo de costo); con base ve las mismas subpestañas.
+            return isStatic ? <StaticDatabasePanel projectId={projectId}>{dbTabs}</StaticDatabasePanel> : dbTabs;
+          })()}
         </div>
 
       <div className="flex justify-end gap-3 pt-4 border-t border-border mt-4">
