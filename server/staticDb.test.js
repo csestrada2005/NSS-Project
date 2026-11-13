@@ -75,6 +75,10 @@ test('ayudante: usa memoria si localStorage no está y solo crea wyrdDb', () => 
   assert.equal(made[1].o.auth.storage, ls);
   const none = run({ supabase });                                    // sin config no hace nada
   assert.equal(none.wyrdDb, undefined);
+  // vista previa aislada: sin Web Locks cada consulta fallaba; el candado propio no bloquea y devuelve lo que devuelva la función
+  const lock = made[0].o.auth.lock;
+  assert.equal(typeof lock, 'function');
+  assert.equal(lock('lock:x', 1000, () => 'resultado'), 'resultado');
 });
 
 test('la librería del repo existe, pesa menos de 10 MB y publicar no la marca como secreto', async () => {
@@ -210,6 +214,18 @@ test('estado none / preparing / ready y connected', async () => {
   assert.deepEqual((await w.status()).body, { state: 'ready', connected: false });
   await w.connect();
   assert.deepEqual((await w.status()).body, { state: 'ready', connected: true });
+  w.close();
+});
+
+test('estado: un sitio con el ayudante VIEJO (sin el candado) no cuenta como conectado hasta que se reescribe', async () => {
+  const w = await start();
+  await w.connect();
+  assert.equal((await w.status()).body.connected, true);
+  w.s.text.set(DB_HELPER_PATH, DB_HELPER_JS.replace(/ *var lock[^\n]*\n/, '').replace(', lock: lock', ''));   // el db.js de antes del arreglo
+  assert.equal((await w.status()).body.connected, false);
+  await w.connect();                                                 // lo que hace el panel una vez al abrirse
+  assert.equal(w.s.text.get(DB_HELPER_PATH), DB_HELPER_JS);
+  assert.equal((await w.status()).body.connected, true);
   w.close();
 });
 

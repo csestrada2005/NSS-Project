@@ -38,7 +38,9 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
       removeItem: function (k) { delete mem[k]; },
     };
   }
-  window.wyrdDb = window.supabase.createClient(c.url, c.key, { auth: { storage: storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+  // En un marco aislado (la vista previa) el navegador niega Web Locks y CADA consulta fallaba antes de salir a la red: candado sin bloqueo.
+  var lock = function (name, timeout, fn) { return fn(); };
+  window.wyrdDb = window.supabase.createClient(c.url, c.key, { auth: { storage: storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, lock: lock } });
 })();
 `;
 
@@ -120,7 +122,9 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight 
       if (!r) return;
       const [row, site] = await Promise.all([r.getDbRow(projectId), r.listSiteFiles(projectId)]);
       const state = row?.supabase_project_ref && row?.supabase_anon_key ? 'ready' : (row?.supabase_project_ref || inFlight(projectId) ? 'preparing' : 'none');
-      res.json({ state, connected: state === 'ready' && site.some((f) => f.path === DB_CONFIG_PATH) });
+      let current = false;
+      if (state === 'ready' && site.some((f) => f.path === DB_CONFIG_PATH)) current = (await r.readTexts(projectId, [DB_HELPER_PATH])).get(DB_HELPER_PATH) === DB_HELPER_JS;
+      res.json({ state, connected: state === 'ready' && current });
     } catch (err) {
       console.error('[static-db] status failed:', err?.message ?? err);
       fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado de la base.');
