@@ -8,9 +8,9 @@
 // la dirección comparta dominio con la app. Por eso mismo estas respuestas mandan Access-Control-Allow-Origin: * (módulos, fuentes y
 // fetch de un origen anónimo exigen CORS). Medido en Chrome el 2026-11-10 con tienda-juul: con la cabecera todo carga; sin ella, no.
 //
-// Puerta abierta (NO construida): una copia congelada «para el cliente». Qué copia se sirve lo decide la FILA del token
-// (resolveTarget → { projectId, versionId, kind }), no el Host; y de dónde se leen los bytes lo decide `source` (stat/openText/openObject).
-// Mañana basta una fuente que lea de otro almacén (site-versions/<versionId>/…) y una fila con kind='client'; este archivo no cambia.
+// Copia congelada «para el cliente» (CL-1): qué copia se sirve lo decide la FILA del token (resolveTarget → { projectId, versionId, kind }),
+// no el Host; de dónde se leen los bytes lo decide `source`. kind='client' con versionId lee de server/siteVersions.js (makeFrozen) y
+// NUNCA lleva la sonda de pruebas (solo kind='preview').
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { normalizePath } from '../src/utils/staticSite.js';
@@ -144,7 +144,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
 
     // B3: con STATIC_EDIT_CHECKS la sonda se inserta SOLO aquí (respuesta HTTP de la vista previa); Publicar lee los bytes por otro camino.
     // shortcut: un HTML grande guardado en el almacén (stored_in 'bucket') se transmite sin sonda; subir si hace falta.
-    const probed = Boolean(probe()) && row.stored_in === 'files' && /^text\/html/i.test(row.content_type ?? '');
+    const probed = Boolean(probe()) && t.kind === 'preview' && row.stored_in === 'files' && /^text\/html/i.test(row.content_type ?? '');
     const etag = etagOf(row, probed);
     baseHeaders(res, c);
     res.setHeader('ETag', etag);
@@ -219,7 +219,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
 // ---------------------------------------------------------------------------
 // Acceso real: Supabase con llave de servicio. Los binarios se TRANSMITEN (stream) desde Storage; nunca se cargan enteros en memoria.
 // ---------------------------------------------------------------------------
-export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fetchImpl = fetch }) {
+export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fetchImpl = fetch, makeFrozen = null }) {
   const db = () => { const d = getDb(); if (!d) throw new Error('Supabase no configurado'); return d; };
   const must = ({ error }) => { if (error) throw new Error(error.message); };
 
@@ -230,6 +230,7 @@ export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fet
     const p = await db().from('forge_projects').select('kind').eq('id', h.data.project_id).maybeSingle();
     must(p);
     if (p.data?.kind !== 'static') return null;                       // un proyecto que no es 'static' no se sirve nunca
+    if (h.data.kind === 'client' && (!h.data.version_id || !makeFrozen)) return null;   // una copia de cliente sin versión (o sin fuente) no se sirve: jamás cae al sitio vivo
     return { projectId: h.data.project_id, versionId: h.data.version_id ?? null, kind: h.data.kind };
   }
 
@@ -240,8 +241,20 @@ export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fet
     return r.data ?? [];
   }
 
-  // Hoy sólo existe el sitio vivo (versionId vacío). Una versión congelada llegaría como otra fuente aquí.
+  /** Abre un objeto del bucket por su llave completa (se transmite, nunca se carga entero). */
+  async function openKey(key, range) {
+    const url = `${getSupabaseUrl()}/storage/v1/object/authenticated/${SITE_BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
+    const k = getServiceKey();
+    const up = await fetchImpl(url, { headers: { Authorization: `Bearer ${k}`, apikey: k, ...(range ? { Range: range } : {}) } });
+    if (up.status === 404 || !up.body) return null;
+    if (up.status !== 200 && up.status !== 206 && up.status !== 416) throw new Error(`Storage respondió ${up.status}`);
+    return { status: up.status, contentLength: up.headers.get('content-length') ?? undefined, contentRange: up.headers.get('content-range') ?? undefined, stream: Readable.fromWeb(up.body) };
+  }
+  const frozen = makeFrozen ? makeFrozen({ openKey }) : null;
+
+  // Sin versionId = el sitio vivo. Con versionId (kind 'client') = la copia congelada, que nunca lee forge_files.
   function makeSource(t) {
+    if (t.kind === 'client' && t.versionId && frozen) return frozen(t);
     const pid = t.projectId;
     return {
       async stat(path) {
@@ -254,15 +267,7 @@ export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fet
         must(r);
         return r.data ? Buffer.from(r.data.content ?? '', 'utf8') : null;
       },
-      async openObject(path, range) {
-        const key = `${pid}/${path}`.split('/').map(encodeURIComponent).join('/');
-        const url = `${getSupabaseUrl()}/storage/v1/object/authenticated/${SITE_BUCKET}/${key}`;
-        const k = getServiceKey();
-        const up = await fetchImpl(url, { headers: { Authorization: `Bearer ${k}`, apikey: k, ...(range ? { Range: range } : {}) } });
-        if (up.status === 404 || !up.body) return null;
-        if (up.status !== 200 && up.status !== 206 && up.status !== 416) throw new Error(`Storage respondió ${up.status}`);
-        return { status: up.status, contentLength: up.headers.get('content-length') ?? undefined, contentRange: up.headers.get('content-range') ?? undefined, stream: Readable.fromWeb(up.body) };
-      },
+      async openObject(path, range) { return openKey(`${pid}/${path}`, range); },
     };
   }
 

@@ -3262,6 +3262,7 @@ export function StudioEngine() {
             projectId={projectId}
             html={compiledHtml}
             canPublish={hasValidPreview && compiledHtml !== '' && !isPreviewError(compiledHtml)}
+            isStatic={isStaticSite}
             onClose={() => setShowPublishClient(false)}
           />
         )}

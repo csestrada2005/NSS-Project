@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { FilePicker } from '@/components/ui/FilePicker';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { platformService } from '@/services/PlatformService';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import {
   getMyGroups, getProjectUpdates, getClientPreview, getChangeRequests, addChangeRequest, updateChangeRequest, deleteChangeRequest, addClientLink, uploadClientFile,
@@ -28,6 +29,9 @@ const t = {
   noUpdates: { en: 'No updates yet.', es: 'Aún no hay avances.' },
   version: { en: 'Latest version', es: 'Última versión' },
   noVersion: { en: 'There is no version to review yet. You will see it here when the team publishes it.', es: 'Aún no hay versión para revisar. La verás aquí cuando el equipo la publique.' },
+  openSite: { en: 'Open site', es: 'Abrir sitio' },
+  siteNote: { en: 'This opens the site in a new tab, as a visitor would see it. It is a frozen copy: new changes appear only when the team publishes again. Anything saved in the browser (like the cart) empties when you reload.', es: 'Se abre el sitio en una pestaña nueva, tal como lo vería un visitante. Es una copia congelada: los cambios nuevos aparecen solo cuando el equipo publique otra vez. Lo que se guarda en el navegador (como el carrito) se vacía al recargar.' },
+  siteUnavailable: { en: 'The site address is not available right now. Ask the team.', es: 'La dirección del sitio no está disponible por ahora. Pregunta al equipo.' },
   published: { en: 'Published', es: 'Publicada' },
   viewOnly: { en: 'View only: you can click around, but nothing here can be edited.', es: 'Solo para ver: puedes navegar, pero nada aquí se puede editar.' },
   testData: { en: 'Note: this is a test version. Anything you type or send here (forms, sign-ups) is test data and is not a real request.', es: 'Aviso: esta es una versión de prueba. Lo que escribas o envíes aquí (formularios, registros) son datos de prueba y no cuentan como una solicitud real.' },
@@ -87,19 +91,21 @@ const ClientPortalPage = () => {
 const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
   const { user } = useAuth();
   const [updates, setUpdates] = useCachedState<ProjectUpdate[] | null>(`portal:upd:${group.id}`, null);
-  const [preview, setPreview] = useCachedState<{ html: string; published_at: string } | null | undefined>(`portal:prev:${group.id}`, undefined);
+  const [preview, setPreview] = useCachedState<{ html: string; published_at: string; site_token?: string | null } | null | undefined>(`portal:prev:${group.id}`, undefined);
   const [requests, setRequests] = useCachedState<ChangeRequest[] | null>(`portal:req:${group.id}`, null);
   const [request, setRequest] = useState('');
   const [sending, setSending] = useState(false);
   const [linkName, setLinkName] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [filesKey, setFilesKey] = useState(0);
+  const [previewHost, setPreviewHost] = useState<string | null>(null);   // CL-1: el servidor dice en qué host se abre la copia
   const [uploading, setUploading] = useState(false);
 
   const loadRequests = useCallback(() => { getChangeRequests(group.id).then((r) => r && setRequests(r)); }, [group.id]);
   useEffect(() => {
     getProjectUpdates(group.id).then((u) => u && setUpdates(u));
     getClientPreview(group.id).then(setPreview);
+    void platformService.staticClientConfig().then((c) => setPreviewHost(c.previewHost));
     loadRequests();
   }, [group.id, loadRequests]);
 
@@ -176,10 +182,22 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
           <p className="text-xs text-muted-foreground">{t.noVersion[lang]}</p>
         ) : (
           <>
-            <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)} · {t.viewOnly[lang]}</p>
-            {/* Sin allow-same-origin: la página publicada no puede tocar la sesión ni los datos del cliente. */}
-            <p className="text-xs text-amber-500">{t.testData[lang]}</p>
-            <iframe title={group.name} srcDoc={preview.html} sandbox="allow-scripts allow-modals" className="w-full h-[70vh] rounded-md border border-border bg-white" />
+            {preview.site_token ? (
+              <>
+                <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)}</p>
+                <p className="text-xs text-amber-500">{t.testData[lang]} {t.siteNote[lang]}</p>
+                {previewHost ? (
+                  <a href={`https://${preview.site_token}.${previewHost}/`} target="_blank" rel="noopener noreferrer" className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">{t.openSite[lang]}</a>
+                ) : <p className="text-xs text-muted-foreground">{t.siteUnavailable[lang]}</p>}
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)} · {t.viewOnly[lang]}</p>
+                {/* Sin allow-same-origin: la página publicada no puede tocar la sesión ni los datos del cliente. */}
+                <p className="text-xs text-amber-500">{t.testData[lang]}</p>
+                <iframe title={group.name} srcDoc={preview.html} sandbox="allow-scripts allow-modals" className="w-full h-[70vh] rounded-md border border-border bg-white" />
+              </>
+            )}
           </>
         )}
       </div>

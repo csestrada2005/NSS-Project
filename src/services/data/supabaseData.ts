@@ -1190,9 +1190,10 @@ export const CLIENT_FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const CLIENT_FILE_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'];
 
 /** Publica (o republica) la foto del proyecto para el cliente. Una sola fila por grupo. */
-export const publishClientPreview = async (groupId: string, forgeProjectId: string, userId: string, html: string): Promise<boolean> => {
+export const publishClientPreview = async (groupId: string, forgeProjectId: string, userId: string, html: string, siteToken?: string | null): Promise<boolean> => {
+  // site_token solo viaja cuando se manda (CL-1): sin la bandera la fila lleva las mismas columnas de siempre. Sitio importado: html = '' y el token.
   const { error } = await supabase.from('crm_client_previews')
-    .upsert({ group_id: groupId, forge_project_id: forgeProjectId, html, published_by: userId, published_at: new Date().toISOString() }, { onConflict: 'group_id' });
+    .upsert({ group_id: groupId, forge_project_id: forgeProjectId, html, published_by: userId, published_at: new Date().toISOString(), ...(siteToken !== undefined ? { site_token: siteToken } : {}) }, { onConflict: 'group_id' });
   if (error) console.error('Error publishing preview:', error);
   return !error;
 };
@@ -1204,10 +1205,11 @@ export const getPreviewGroupForProject = async (forgeProjectId: string): Promise
   return typeof data === 'string' ? { group_id: data } : null;
 };
 
-export const getClientPreview = async (groupId: string): Promise<{ html: string; published_at: string } | null> => {
-  const { data, error } = await supabase.from('crm_client_previews').select('html, published_at').eq('group_id', groupId).maybeSingle();
+export const getClientPreview = async (groupId: string): Promise<{ html: string; published_at: string; site_token?: string | null } | null> => {
+  // select('*'): así sigue leyendo aunque la columna site_token (migración 20240153) aún no exista.
+  const { data, error } = await supabase.from('crm_client_previews').select('*').eq('group_id', groupId).maybeSingle();
   if (error) console.error('Error reading client preview:', error);
-  return data ?? null;
+  return data ? { html: data.html, published_at: data.published_at, site_token: data.site_token ?? null } : null;
 };
 
 /** Corrige o borra un avance (el autor o el admin; la base decide). 0 filas = no se pudo. */

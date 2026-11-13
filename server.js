@@ -68,6 +68,7 @@ import { registerSiteAiPublic, registerSiteAiOwner, supabaseSiteAiRepo, anthropi
 import { transform as esbuildTransform } from 'esbuild';
 import { registerStaticTest, anthropicStepModel } from './server/staticTest.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
+import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './server/siteVersions.js';
 import { createStaticDeploy } from './server/staticPublish.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -94,6 +95,7 @@ const sitePreviewStore = supabasePreviewStore({
   getDb: () => supabaseAdmin,
   getSupabaseUrl: () => SUPABASE_URL,
   getServiceKey: () => SUPABASE_SERVICE_ROLE_KEY,
+  makeFrozen: makeFrozenSource,   // CL-1: copia congelada «para el cliente»
 });
 const staticChecksOn = () => process.env.STATIC_EDIT_CHECKS === '1';
 // B4: «prueba el flujo» exige además la sonda de B3 (STATIC_EDIT_CHECKS). Apagada = todo como hoy.
@@ -3699,6 +3701,14 @@ registerStaticTest(app, {
 });
 // La dirección de vista previa que el estudio pone en su marco (A2a): crea el token la primera vez.
 sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost: sitePreviewStore.ensureHost });
+// CL-1: congelar/borrar la copia «para el cliente» de un sitio importado. APAGADO por defecto (STATIC_CLIENT_VERSION=1; requiere la migración 20240153).
+registerSiteVersions(app, {
+  repo: () => supabaseVersionsRepo(supabaseAdmin),
+  requireOwner: requireProjectOwnership,
+  enabled: () => process.env.STATIC_CLIENT_VERSION === '1',
+  previewEnabled: () => sitePreview.config().enabled,
+  previewHost: () => sitePreview.config().previewHost,
+});
 
 // ---------------------------------------------------------------------------
 // Archivos del proyecto (bloque 1, 2026-10-05): fotos y documentos en el

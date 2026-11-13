@@ -7,11 +7,13 @@ const svc = vi.hoisted(() => ({
   getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(), getGroupPeople: vi.fn(),
   CLIENT_FILE_MAX_BYTES: 10 * 1024 * 1024, CLIENT_FILE_TYPES: ['application/pdf', 'image/png'],
 }));
+const plat = vi.hoisted(() => ({ staticClientConfig: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const confirm = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('sonner', () => ({ toast }));
+vi.mock('@/services/PlatformService', () => ({ platformService: plat }));
 vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'cli' }, profile: { role: 'cliente' } }) }));
 vi.mock('@/components/brand/NebuLoader', () => ({ default: () => null }));
@@ -24,6 +26,7 @@ beforeEach(() => {
   svc.getMyGroups.mockResolvedValue([{ id: 'g1', name: 'Sitio Luna', kind: 'project', deal_id: 'd1', created_by: 'v1', created_at: '2026-11-02T09:00:00Z' }]);
   svc.getProjectUpdates.mockResolvedValue([{ id: 'u1', group_id: 'g1', author_id: 'dev', body: 'Portada lista', created_at: '2026-11-02T10:00:00Z' }]);
   svc.getClientPreview.mockResolvedValue({ html: '<html><body>hola</body></html>', published_at: '2026-11-02T10:30:00Z' });
+  plat.staticClientConfig.mockResolvedValue({ enabled: true, previewHost: 'preview.test' });
   svc.getChangeRequests.mockResolvedValue([]);
   svc.addChangeRequest.mockResolvedValue(true);
   svc.addClientLink.mockResolvedValue(true);
@@ -39,6 +42,25 @@ describe('ClientPortalPage', () => {
     const frame = await screen.findByTitle('Sitio Luna');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-modals');
     expect(frame.getAttribute('srcdoc')).toContain('hola');
+  });
+
+  it('copia congelada de un sitio importado: sin marco, botón «Abrir sitio» a la dirección del servidor en pestaña nueva', async () => {
+    svc.getClientPreview.mockResolvedValue({ html: '', published_at: '2026-11-02T10:30:00Z', site_token: 'a'.repeat(26) });
+    render(<ClientPortalPage />);
+    const link = await screen.findByRole('link', { name: 'Abrir sitio' });
+    expect(link.getAttribute('href')).toBe(`https://${'a'.repeat(26)}.preview.test/`);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.queryByTitle('Sitio Luna')).toBeNull();
+    expect(screen.getByText(/se vacía al recargar|se vacía/)).toBeTruthy();
+  });
+
+  it('copia congelada pero el servidor no da el host: no inventa una dirección', async () => {
+    plat.staticClientConfig.mockResolvedValue({ enabled: false, previewHost: null });
+    svc.getClientPreview.mockResolvedValue({ html: '', published_at: '2026-11-02T10:30:00Z', site_token: 'a'.repeat(26) });
+    render(<ClientPortalPage />);
+    expect(await screen.findByText(/no está disponible por ahora/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Abrir sitio' })).toBeNull();
   });
 
   it('sin versión publicada avisa que aún no hay nada que revisar y no pinta iframe', async () => {

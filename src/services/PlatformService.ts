@@ -613,6 +613,33 @@ class PlatformService {
     return body;
   }
 
+  /** CL-1: ¿está encendida la copia congelada «para el cliente»? y en qué host se abre (el servidor es la fuente; nada va escrito en el código). */
+  async staticClientConfig(): Promise<{ enabled: boolean; previewHost: string | null }> {
+    try {
+      const response = await fetch('/api/static-client-version/config', { headers: await this.getHeaders() });
+      const body = response.ok ? await response.json() : null;
+      return { enabled: body?.enabled === true, previewHost: typeof body?.previewHost === 'string' ? body.previewHost : null };
+    } catch {
+      return { enabled: false, previewHost: null };
+    }
+  }
+
+  /** CL-1: congela una copia del sitio importado y devuelve su token. Lanza con `.message` listo para mostrar. */
+  async freezeClientVersion(projectId: string): Promise<string> {
+    const response = await fetch(`/api/projects/${projectId}/client-version`, { method: 'POST', headers: await this.getHeaders() });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || typeof body?.token !== 'string') throw new Error(body?.error || `HTTP ${response.status}`);
+    return body.token;
+  }
+
+  /** CL-1: borra una copia congelada (si la fila del cliente no se pudo guardar). No lanza: es limpieza. */
+  async deleteClientVersion(projectId: string, token: string): Promise<void> {
+    try {
+      await fetch(`/api/projects/${projectId}/client-version/${token}`, { method: 'DELETE', headers: await this.getHeaders() });
+    } catch { /* limpieza: si falla, la copia queda sin fila que la use */ }
+  }
+
   /** B4: ¿está encendida «Prueba el flujo»? (STATIC_TEST_ENABLED + STATIC_EDIT_CHECKS en el servidor) */
   async staticTestEnabled(): Promise<boolean> {
     try {
