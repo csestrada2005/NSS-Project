@@ -380,9 +380,9 @@ export const en = {
   'chat.mode.planHint': 'Wyrd shows you what it will do and waits for your OK.',
   'chat.mode.chat': 'Chat',
   'chat.mode.chatHint': 'Only answers. Never changes the project.',
-  'chat.steps.done_one': '{count} step completed',
-  'chat.steps.done_other': '{count} steps completed',
-  'chat.steps.partial': '{done} of {total} steps completed',
+  'chat.steps.done_one': 'View steps ({count})',
+  'chat.steps.done_other': 'View steps ({count})',
+  'chat.steps.partial': 'View steps ({done} of {total})',
   'chat.input.placeholder': 'Tell Wyrd what to build…',
   'chat.input.attach': 'Attach',
   // Chat attachments, block 3 (2026-10-07)

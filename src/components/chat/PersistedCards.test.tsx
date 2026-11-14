@@ -83,7 +83,7 @@ describe('Detalles de la tarjeta que sobreviven a recargar', () => {
     const cases: { meta: Row; expects: string[] }[] = [
       {
         meta: { filesModifiedCount: 2, durationSeconds: 31, stepsSnapshot: ['Creando la sección…', 'Guardando los datos…'] },
-        expects: ['Listo. · 31s', '2 pasos completados', 'Guardando los datos…'],
+        expects: ['Listo. · 31s', 'Ver pasos (2)', 'Guardando los datos…'],
       },
       {
         meta: { warning: 'La tabla reseñas quedó abierta', filesModifiedCount: 1, stepsSnapshot: ['Creando la tabla…'] },

@@ -375,9 +375,9 @@ export const es: Record<ForgeKey, string> = {
   'chat.mode.planHint': 'Wyrd te enseña qué va a hacer y espera tu visto bueno.',
   'chat.mode.chat': 'Chat',
   'chat.mode.chatHint': 'Sólo responde. No cambia nada del proyecto.',
-  'chat.steps.done_one': '{count} paso completado',
-  'chat.steps.done_other': '{count} pasos completados',
-  'chat.steps.partial': '{done} de {total} pasos completados',
+  'chat.steps.done_one': 'Ver pasos ({count})',
+  'chat.steps.done_other': 'Ver pasos ({count})',
+  'chat.steps.partial': 'Ver pasos ({done} de {total})',
   'chat.input.placeholder': 'Dile a Wyrd qué construir…',
   'chat.input.attach': 'Adjuntar',
   // Adjuntos del chat, bloque 3 (2026-10-07)
