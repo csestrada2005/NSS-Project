@@ -19,7 +19,7 @@ export function TestOwlOverlay({ step, stopping, onStop }: { step: string; stopp
     >
       <div style={{ flex: '0 0 auto' }}><WyrdOwl state="flying" size={56} /></div>
       <div className="rounded-lg border-2 bg-card px-3 py-2 text-sm text-foreground shadow-lg" style={{ maxWidth: 280, minWidth: 0, borderColor: '#D62828', pointerEvents: 'auto' }}>
-        <div className="truncate" title={step} data-testid="test-owl-step">{stopping ? t('studio.test.stopping') : step || t('studio.test.working')}</div>
+        <div className="break-words" style={{ overflowWrap: 'anywhere' }} data-testid="test-owl-step">{stopping ? t('studio.test.stopping') : step || t('studio.test.working')}</div>
         <div className="mt-1 flex items-center gap-2">
           <button type="button" className="rounded border border-border px-2 py-0.5 text-xs font-semibold text-foreground disabled:opacity-60" disabled={stopping} onClick={onStop}>{t('studio.test.stop')}</button>
           <button type="button" className="rounded border border-border p-1 text-foreground" aria-label={t('studio.test.moveOwl')} title={t('studio.test.moveOwl')} onClick={() => setLeft((v) => !v)}>

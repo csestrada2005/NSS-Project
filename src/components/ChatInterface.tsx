@@ -458,7 +458,8 @@ export function ChatInterface({
         userMessage,
         (_step, _total, file, description) => {
           setOwlPhase('flying');
-          const label = progressLabel(description, file);
+          // Sitio importado: el paso llega ya redactado por el servidor y se muestra completo (progressLabel lo cortaba a 60 letras).
+          const label = plainProgress && description ? description : progressLabel(description, file);
           setProgressLines(prev => {
             const planEntry = planLineIndexRef.current.get(file);
             if (planEntry !== undefined) {
