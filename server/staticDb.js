@@ -26,11 +26,13 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
   var c = window.WYRD_DB;
   if (!c || !window.supabase) return;
   var storage;
+  var sandboxed = false;
   try {
     window.localStorage.setItem('__wyrd', '1');
     window.localStorage.removeItem('__wyrd');
     storage = window.localStorage;
   } catch (e) {
+    sandboxed = true;
     var mem = {};
     storage = {
       getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
@@ -40,7 +42,29 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
   }
   // En un marco aislado (la vista previa) el navegador niega Web Locks y CADA consulta fallaba antes de salir a la red: candado sin bloqueo.
   var lock = function (name, timeout, fn) { return fn(); };
-  window.wyrdDb = window.supabase.createClient(c.url, c.key, { auth: { storage: storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, lock: lock } });
+  window.wyrdDb = window.supabase.createClient(c.url, c.key, { auth: { storage: storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, lock: lock } });
+  // D3b: Entrar con Google vía Wyrd. Solo desde un clic y solo en el sitio publicado (nunca en un marco: vista previa o copia del cliente).
+  window.wyrdAuth = {
+    google: function () {
+      return new Promise(function (resolve, reject) {
+        if (sandboxed || window.self !== window.top || !c.app || !c.project) return reject(new Error('Entrar con Google funciona en el sitio publicado'));
+        var wyrd = new URL(c.app).origin;
+        var win = window.open(wyrd + '/api/public/site/' + encodeURIComponent(c.project) + '/google/start?origin=' + encodeURIComponent(window.location.origin), 'wyrd-google', 'width=500,height=650');
+        if (!win) return reject(new Error('El navegador bloqueó la ventana de Google'));
+        var done = function () { window.removeEventListener('message', onMsg); clearInterval(timer); };
+        var onMsg = function (ev) {
+          var d = ev.data;
+          if (ev.origin !== wyrd || ev.source !== win || !d || typeof d !== 'object') return;
+          if (d.wyrd === 'google-pass' && typeof d.token_hash === 'string') {
+            done();
+            window.wyrdDb.auth.verifyOtp({ token_hash: d.token_hash, type: 'magiclink' }).then(function (r) { return r.error ? reject(r.error) : resolve(r); }, reject);
+          } else if (d.wyrd === 'google-error') { done(); reject(new Error('No se pudo entrar con Google')); }
+        };
+        var timer = setInterval(function () { if (win.closed) { done(); reject(new Error('Se cerró la ventana de Google')); } }, 700);
+        window.addEventListener('message', onMsg);
+      });
+    },
+  };
 })();
 `;
 
@@ -49,13 +73,13 @@ function jwtRole(token) {
 }
 
 /** Contenido de wyrd/config.js. Lanza si la llave no es la pública (anon): es la última red antes de escribir un secreto en el sitio. */
-export function configJs({ url, key }) {
+export function configJs({ url, key, app, project }) {
   let u;
   try { u = new URL(url); } catch { throw new Error('config: dirección inválida'); }
   if (u.protocol !== 'https:') throw new Error('config: la dirección debe ser https');
   const role = jwtRole(key);
   if (role !== 'anon') throw new Error(`config: solo se escribe la llave pública (anon); esta trae rol "${role ?? 'desconocido'}"`);
-  return `// Generado por Wyrd. Llave PÚBLICA (anon): es seguro que viaje con el sitio.\nwindow.WYRD_DB = ${JSON.stringify({ url: u.origin, key })};\n`;
+  return `// Generado por Wyrd. Llave PÚBLICA (anon): es seguro que viaje con el sitio.\nwindow.WYRD_DB = ${JSON.stringify({ url: u.origin, key, ...(app && project ? { app, project } : {}) })};\n`;
 }
 
 /** «../» por cada carpeta del .html: desde about/team/index.html los archivos están en ../../vendor/… */
@@ -101,7 +125,7 @@ const isHtml = (p) => /\.html?$/i.test(p);
  *   readUmd?: () => Promise<Buffer>,
  * }} deps
  */
-export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight = () => false, configured = () => true, readUmd = readSupabaseUmd, readTables = async () => [], readSchema = async () => [], runSql = async () => [] }) {
+export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = () => '', inFlight = () => false, configured = () => true, readUmd = readSupabaseUmd, readTables = async () => [], readSchema = async () => [], runSql = async () => [] }) {
   const busy = new Set();                                               // un «conectar» a la vez por proyecto
 
   async function ownedStatic(req, res, projectId) {
@@ -123,7 +147,11 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight 
       const [row, site] = await Promise.all([r.getDbRow(projectId), r.listSiteFiles(projectId)]);
       const state = row?.supabase_project_ref && row?.supabase_anon_key ? 'ready' : (row?.supabase_project_ref || inFlight(projectId) ? 'preparing' : 'none');
       let current = false;
-      if (state === 'ready' && site.some((f) => f.path === DB_CONFIG_PATH)) current = (await r.readTexts(projectId, [DB_HELPER_PATH])).get(DB_HELPER_PATH) === DB_HELPER_JS;
+      if (state === 'ready' && site.some((f) => f.path === DB_CONFIG_PATH)) {
+        const t = await r.readTexts(projectId, [DB_HELPER_PATH, DB_CONFIG_PATH]);
+        // D3b: el ayudante vigente Y la config con la dirección de Wyrd y el id del proyecto (Entrar con Google). Si no, el panel reconecta al abrirse.
+        current = t.get(DB_HELPER_PATH) === DB_HELPER_JS && (!appUrl() || (t.get(DB_CONFIG_PATH) ?? '').includes('"project"'));
+      }
       res.json({ state, connected: state === 'ready' && current });
     } catch (err) {
       console.error('[static-db] status failed:', err?.message ?? err);
@@ -197,7 +225,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, inFlight 
       const adding = [DB_VENDOR_PATH, DB_CONFIG_PATH, DB_HELPER_PATH].filter((p) => !have.has(p)).length;
       if (site.length + adding > STATIC_LIMITS.files) return fail(res, 413, 'TOO_MANY_FILES', 'El sitio ya tiene el máximo de archivos; no caben los de la base.');
 
-      const config = Buffer.from(configJs({ url: ensured.url, key: ensured.anonKey }), 'utf8');
+      const config = Buffer.from(configJs({ url: ensured.url, key: ensured.anonKey, app: appUrl() || undefined, project: projectId }), 'utf8');
       const helper = Buffer.from(DB_HELPER_JS, 'utf8');
       const umd = have.has(DB_VENDOR_PATH) ? null : await readUmd();
       if (umd && umd.length > 10 * 1024 * 1024) return fail(res, 500, 'VENDOR_TOO_BIG', 'La librería de la base pesa demasiado.');

@@ -114,13 +114,14 @@ function world({ owner = 'u1', kind = 'static', dbRow = null, files } = {}) {
   return { s, repo };
 }
 
-async function start({ ensure, ...opts } = {}) {
+async function start({ ensure, appUrl = '', ...opts } = {}) {
   const w = world(opts);
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.headers['x-user'] ?? 'u1'; next(); });
   let flying = false;
   registerStaticDb(app, {
+    appUrl: () => appUrl,
     repo: () => w.repo,
     requireOwner: async (req, res, id) => {
       if (id !== 'p1') { res.status(404).json({ error: 'Project not found' }); return false; }
@@ -317,4 +318,34 @@ test('B: dueño ajeno, proyecto generado y sitio sin base se rechazan', async ()
   const n = await start();
   assert.equal((await n.patch({ table: 'productos', id: ROW, column: 'precio', value: 1 })).body.code, 'NO_DB');
   n.close();
+});
+
+test('D3b: wyrdAuth.google solo en el sitio publicado: en un marco, sin localStorage o sin config de Wyrd rechaza sin abrir ventana', async () => {
+  const run = (win) => { new Function('window', DB_HELPER_JS)(win); return win; };
+  const supabase = { createClient: () => ({ auth: {} }) };
+  const ls = { setItem() {}, removeItem() {}, getItem: () => null };
+  const base = { WYRD_DB: { url: URL_DB, key: ANON, app: 'https://wyrd.test', project: 'p1' }, supabase, localStorage: ls, location: { origin: 'https://sitio.test' } };
+  let opened = 0;
+  const open = () => { opened += 1; return null; };
+  const self = {};
+  for (const [name, extra] of [['en un marco', { self: {}, top: {} }], ['sin localStorage', { localStorage: null }], ['sin config de Wyrd', { WYRD_DB: { url: URL_DB, key: ANON } }]]) {
+    const win = run({ ...base, open, ...extra, ...(extra.self ? {} : { self, top: self }) });
+    await assert.rejects(() => win.wyrdAuth.google(), /funciona en el sitio publicado/, name);
+  }
+  assert.equal(opened, 0);
+  const win = run({ ...base, open, self, top: self });                // publicado: intenta abrir la ventana; bloqueada → mensaje claro
+  await assert.rejects(() => win.wyrdAuth.google(), /bloque/);
+  assert.equal(opened, 1);
+});
+
+test('D3b: la config lleva la dirección de Wyrd y el id del proyecto; un sitio sin ellos se reconecta (pero solo si Wyrd conoce su dirección)', async () => {
+  const w = await start({ appUrl: 'https://wyrd.test' });
+  await w.connect();
+  assert.match(w.s.text.get(DB_CONFIG_PATH), /"app":"https:\/\/wyrd.test","project":"p1"/);
+  assert.equal((await w.status()).body.connected, true);
+  w.s.text.set(DB_CONFIG_PATH, configJs({ url: URL_DB, key: ANON }));   // config de antes de D3b
+  assert.equal((await w.status()).body.connected, false);
+  await w.connect();
+  assert.equal((await w.status()).body.connected, true);
+  w.close();
 });

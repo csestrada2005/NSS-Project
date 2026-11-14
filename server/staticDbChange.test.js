@@ -476,3 +476,26 @@ test('PG real: borrar un usuario borra sus filas (on delete cascade) y la tabla 
   await db.query('delete from auth.users where id = $1', [A]);
   assert.equal(await count(db, 'pedidos'), 1);
 });
+
+test('D3b: recuperar contraseña y confirmación solo se ofrecen con el correo activo; Google siempre', () => {
+  const off = dbSystemText({ ready: true, schema: [], accounts: true });
+  assert.doesNotMatch(off, /PASSWORD RECOVERY/);
+  assert.match(off, /GOOGLE SIGN-IN/);
+  assert.match(off, /wyrdAuth\.google\(\)/);
+  const on = dbSystemText({ ready: true, schema: [], accounts: true, mail: { email: true, confirm: false, published: true } });
+  assert.match(on, /resetPasswordForEmail/);
+  assert.match(on, /PASSWORD_RECOVERY/);
+  assert.match(on, /Si ese correo tiene cuenta, te llegará un enlace/);
+  assert.doesNotMatch(on, /funcionará cuando publiques/);
+  assert.doesNotMatch(on, /Email confirmation is ON/);
+  const unpublished = dbSystemText({ ready: true, schema: [], accounts: true, mail: { email: true, confirm: true, published: false } });
+  assert.match(unpublished, /Recuperar contraseña funcionará cuando publiques el sitio\./);
+  assert.match(unpublished, /Email confirmation is ON/);
+  assert.match(unpublished, /Revisa tu correo para activar tu cuenta/);
+});
+
+test('D3b: la negativa de recuperar contraseña desaparece solo con el correo activo', () => {
+  assert.match(systemPrompt(false, { dbOn: true, dbReady: true }), /Recuperar la contraseña y confirmar el correo todavía no están disponibles/);
+  assert.doesNotMatch(systemPrompt(false, { dbOn: true, dbReady: true, mailOn: true }), /Recuperar la contraseña y confirmar/);
+  assert.doesNotMatch(systemPrompt(false, { dbOn: true, dbReady: true }), /correo y Google/);   // Google ya no es «un siguiente bloque»
+});

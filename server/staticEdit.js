@@ -34,7 +34,7 @@ MSG.aiOff = 'La IA para sitios no está activada todavía.';
 const FINE_TUNE = 'Puedes afinarla en Ajustes → IA.';
 
 // Negativas (cannot): UNA sola lista con todo lo que el editor no hace. Cada línea es [mensaje fijo | null, situación].
-function cannotSection({ hasImages, dbOn, dbReady, aiOn }) {
+function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn }) {
   const items = [];
   if (!hasImages) items.push([null, 'a photo or file the user did not attach (message: tell the user, in their language, to attach the photo in the chat and say where to put it)']);
   if (!dbOn) items.push([null, 'a database, Google forms/sheets or payments']);
@@ -43,7 +43,8 @@ function cannotSection({ hasImages, dbOn, dbReady, aiOn }) {
     if (!dbReady) items.push([NO_BASE_MESSAGE, 'saving or showing data, orders, bookings or forms that must be stored (the site has NO database yet)']);
     else {
       items.push(['Eso todavía se hace desde Ajustes → Base de datos.', 'deleting rows, or deleting, renaming or changing the type or access of a table or column, or changing rows of a table that holds data from visitors (inbox, user, members)']);
-      items.push(['Eso llega en un siguiente bloque: correo y Google.', 'Google sign-in, email confirmation or password recovery']);
+      // D3b: Google siempre se puede (necesita cuentas); recuperar contraseña y confirmar el correo solo con el correo de cuentas activo.
+      if (!mailOn) items.push(['Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio.', 'password recovery ("forgot my password") or email confirmation of new accounts']);
       items.push(['Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos.', 'administrators or the owner seeing the data of ALL users, an admin panel inside the site, or roles']);
     }
   }
@@ -55,7 +56,7 @@ ${items.map(([m, s]) => `- ${s}${m ? ` → message: ${m}` : ''}`).join('\n')}`;
 }
 
 /** Prompt de sistema, corto. Con fotos adjuntas desaparece la negativa por «foto sin adjuntar» (B2). */
-export function systemPrompt(hasImages, { dbOn = false, dbReady = true, aiOn = false } = {}) {
+export function systemPrompt(hasImages, { dbOn = false, dbReady = true, aiOn = false, mailOn = false } = {}) {
   const photos = hasImages
     ? `\n- The user attached new images. They are ALREADY saved in the site at the paths listed in the message: use those exact relative paths (for example src="assets/photo.webp"); never invent other image files. Favicon: add or replace <link rel="icon" href="assets/…"> in <head>. Share image: set og:image, twitter:image and twitter:card (summary_large_image) in <head>; og:image must be an absolute URL when the message gives the published address.`
     : '';
@@ -79,7 +80,7 @@ Sites with several pages:
 - Internal links are always relative and point to files that exist.
 - When the message says which page the user has open, "this page" means that one.
 
-${cannotSection({ hasImages, dbOn, dbReady, aiOn })}`;
+${cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn })}`;
 }
 const EXT_BY_MIME = { 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg' };
 const VISIBLE_MIME = new Set(['image/webp', 'image/png', 'image/jpeg', 'image/gif']);   // los que el modelo puede ver
@@ -602,12 +603,17 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       let dbSchema = [];
       let accountsOn = false;   // D3: ¿el Auth del sitio ya tiene cuentas (correo y contraseña)?
       let accountsNew = false;  // las encendió ESTE retoque
+      let mail = { email: false, confirm: false, published: false };   // D3b: correo de cuenta activo, confirmación pedida, sitio publicado
       if (dbOk) {
         try {
           dbReady = Boolean(await db.ready(projectId));
           if (dbReady) dbSchema = await db.schema(projectId);
           if (dbReady && db.accountsOn) accountsOn = Boolean(await db.accountsOn(projectId).catch((e) => { console.error('[staticEdit] estado de cuentas no legible:', e?.message ?? e); return false; }));
           st.accounts = accountsOn ? 1 : 0;
+          if (accountsOn && db.authInfo) {
+            const info = await db.authInfo(projectId).catch((e) => { console.error('[staticEdit] correo de cuentas no legible:', e?.message ?? e); return null; });
+            if (info) mail = { email: Boolean(info.email), confirm: Boolean(info.confirm), published: Boolean(await Promise.resolve(publishedUrl(projectId)).catch(() => null)) };
+          }
         } catch (e) {
           console.error('[staticEdit] base de datos no legible:', e?.message ?? e);
           return fail(res, 502, 'DB_UNREADABLE', 'No se pudo leer la base de datos del sitio. Intenta de nuevo en un momento.');
@@ -617,13 +623,13 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const testOn = checksOn && Boolean(testing());   // B4: «prueba el flujo» pedido por chat
       const aiText = aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting });
       const system = [
-        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn }) },
+        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email }) },
         { type: 'text', text: big
           ? `SITE MAP (the site is large: you only see this map, read what you need with view_file and search_files):\n\n${siteMap(originals, siteRows)}`
           : `SITE FILES:\n\n${fileBlock}${otherFiles(originals, siteRows)}`, cache_control: { type: 'ephemeral' } },
       ];
       if (aiText) system.push({ type: 'text', text: aiText });
-      if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn }) });
+      if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail }) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       const rowsOn = dbOk && dbReady && typeof db.query === 'function';

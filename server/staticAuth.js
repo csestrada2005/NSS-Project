@@ -1,4 +1,4 @@
-// Cuentas de usuario de un sitio importado — D3 (2026-11-14). Solo correo y contraseña, sin correo de confirmación.
+// Cuentas de usuario de un sitio importado — D3 (2026-11-14). Correo y contraseña; D3b separa «cuentas» de «confirmación de correo».
 // Encender cuentas = configurar el Auth del proyecto de Supabase del sitio con la API de administración (la misma de authSiteUrl.js y
 // authSignup.js): registro permitido, autoconfirmar, contraseña mínima de 8. Nombres de campo de la referencia oficial
 // (PATCH /v1/projects/{ref}/config/auth): disable_signup (boolean), mailer_autoconfirm (boolean), password_min_length (integer).
@@ -13,12 +13,22 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const authUrl = (ref) => `https://api.supabase.com/v1/projects/${ref}/config/auth`;
 const headers = (token) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
 
-/** ¿Hay cuentas? Autoconfirmar y contraseña mínima de 8; el interruptor de registro es aparte (signupOpen). */
+/** ¿Hay cuentas? Contraseña mínima de 8 (la marca que pone enableAccounts). Registro (signupOpen) y confirmación de correo (confirmEmail) son interruptores aparte (D3b). */
 export function accountsFrom(config) {
   return {
-    enabled: config?.mailer_autoconfirm === true && Number(config?.password_min_length) >= ACCOUNTS_MIN_PASSWORD,
+    enabled: Number(config?.password_min_length) >= ACCOUNTS_MIN_PASSWORD,
     signupOpen: config?.disable_signup !== true,
+    confirmEmail: config?.mailer_autoconfirm === false,
   };
+}
+
+/** «Pedir confirmación de correo»: autoconfirmar apagado = confirmar. Lee de vuelta; lanza si Supabase no lo dejó. */
+export async function setEmailConfirmation(ref, token, on, fetchImpl = fetch) {
+  const up = await fetchImpl(authUrl(ref), { method: 'PATCH', headers: headers(token), body: JSON.stringify({ mailer_autoconfirm: !on }) });
+  if (!up.ok) throw new Error(`PATCH config/auth ${up.status}`);
+  const state = await readAccountsState(ref, token, fetchImpl);
+  if (state.confirmEmail !== on) throw new Error('config/auth: la confirmación de correo no quedó como se pidió');
+  return state;
 }
 
 export async function readAccountsState(ref, token, fetchImpl = fetch) {
@@ -33,7 +43,7 @@ export async function enableAccounts(ref, token, fetchImpl = fetch) {
   const up = await fetchImpl(authUrl(ref), { method: 'PATCH', headers: headers(token), body: JSON.stringify(body) });
   if (!up.ok) throw new Error(`PATCH config/auth ${up.status}`);
   const state = await readAccountsState(ref, token, fetchImpl);
-  if (!state.enabled || !state.signupOpen) throw new Error('config/auth: las cuentas no quedaron encendidas');
+  if (!state.enabled || !state.signupOpen || state.confirmEmail) throw new Error('config/auth: las cuentas no quedaron encendidas');
   return state;
 }
 
@@ -62,10 +72,11 @@ export async function emailsFor(url, serviceKey, ids, fetchImpl = fetch) {
  *   repo: () => object|null, requireOwner: Function,
  *   mgmtToken: () => string|undefined,
  *   target: (projectId: string) => Promise<{ ref: string, url: string, serviceKey: string }|null>,
+ *   email?: { available: () => boolean, status: (ref: string) => Promise<{ active: boolean, sender: string|null }>, setup: (projectId: string, ref: string) => Promise<void> },
  *   fetchImpl?: typeof fetch,
  * }} deps
  */
-export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target, fetchImpl = fetch }) {
+export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target, email = { available: () => false, status: async () => ({ active: false, sender: null }), setup: async () => {} }, fetchImpl = fetch }) {
   async function owned(req, res) {
     const { projectId } = req.params;
     if (!(await requireOwner(req, res, projectId))) return null;
@@ -86,10 +97,43 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       const t = await owned(req, res);
       if (!t) return;
       if (!token()) return fail(res, 503, 'NOT_CONFIGURED', 'La administración de cuentas no está configurada.');
-      res.json(await readAccountsState(t.ref, token(), fetchImpl));
+      const state = await readAccountsState(t.ref, token(), fetchImpl);
+      // Correo de cuenta (D3b): available = Wyrd tiene con qué enviar; active = el Auth del sitio ya sale por Resend (se lee en vivo).
+      const mail = email.available() ? await email.status(t.ref).catch(() => ({ active: false, sender: null })) : { active: false, sender: null };
+      res.json({ ...state, email: { available: email.available(), active: mail.active, sender: mail.sender } });
     } catch (err) {
       console.error('[static-auth] status failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado de las cuentas.');
+    }
+  });
+
+  /** Activa el correo de cuenta del sitio (llave de solo envío propia del proyecto, SMTP y textos en español). Idempotente. */
+  app.post('/api/projects/:projectId/static-auth/email/setup', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      if (!token() || !email.available()) return fail(res, 503, 'NOT_CONFIGURED', 'El correo de cuentas no está configurado.');
+      await email.setup(req.params.projectId, t.ref);
+      res.json({ active: true });
+    } catch (err) {
+      console.error('[static-auth] email setup failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'EMAIL_FAILED', 'No se pudo activar el correo de cuentas.');
+    }
+  });
+
+  /** «Pedir confirmación de correo al registrarse»: solo con el correo activo (si no, nadie recibiría el enlace y nadie podría entrar). */
+  app.put('/api/projects/:projectId/static-auth/confirmation', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      if (!token()) return fail(res, 503, 'NOT_CONFIGURED', 'La administración de cuentas no está configurada.');
+      if (typeof req.body?.on !== 'boolean') return fail(res, 400, 'BAD_BODY', 'Falta on (true o false).');
+      if (req.body.on && !(email.available() && (await email.status(t.ref)).active)) return fail(res, 409, 'NO_EMAIL', 'Primero activa el correo de cuentas.');
+      const state = await setEmailConfirmation(t.ref, token(), req.body.on, fetchImpl);
+      res.json({ confirmEmail: state.confirmEmail });
+    } catch (err) {
+      console.error('[static-auth] confirmation failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'CONFIRMATION_FAILED', 'No se pudo cambiar la confirmación de correo.');
     }
   });
 

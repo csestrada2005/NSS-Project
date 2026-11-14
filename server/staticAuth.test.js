@@ -42,7 +42,7 @@ function fakeSupabase({ config = {}, users = [], patchStatus = 200, ignorePatch 
 test('encender cuentas: manda SOLO los tres campos de la referencia oficial, lee de vuelta y es idempotente', async () => {
   const f = fakeSupabase();
   const state = await enableAccounts(REF, TOKEN, f.fetchImpl);
-  assert.deepEqual(state, { enabled: true, signupOpen: true });
+  assert.deepEqual(state, { enabled: true, signupOpen: true, confirmEmail: false });
   const patch = f.s.calls.find((c) => c.method === 'PATCH');
   assert.deepEqual(JSON.parse(patch.body), { disable_signup: false, mailer_autoconfirm: true, password_min_length: ACCOUNTS_MIN_PASSWORD });
   assert.equal(f.s.config.site_url, 'https://otra.test');                    // no pisa lo que fijó authSiteUrl
@@ -59,10 +59,10 @@ test('encender cuentas: si Supabase no acepta o no deja los valores, lanza; el t
   await assert.rejects(() => enableAccounts(REF, TOKEN, silent.fetchImpl), (e) => /no quedaron encendidas/.test(e.message) && !e.message.includes(TOKEN));
 });
 
-test('el estado: «cuentas» = autoconfirmar y contraseña mínima de 8; el registro público es aparte', () => {
-  assert.deepEqual(accountsFrom({ mailer_autoconfirm: true, password_min_length: 8, disable_signup: false }), { enabled: true, signupOpen: true });
-  assert.deepEqual(accountsFrom({ mailer_autoconfirm: true, password_min_length: 10, disable_signup: true }), { enabled: true, signupOpen: false });
-  assert.equal(accountsFrom({ mailer_autoconfirm: false, password_min_length: 8 }).enabled, false);
+test('el estado: «cuentas» = contraseña mínima de 8; registro y confirmación de correo son aparte (D3b)', () => {
+  assert.deepEqual(accountsFrom({ mailer_autoconfirm: true, password_min_length: 8, disable_signup: false }), { enabled: true, signupOpen: true, confirmEmail: false });
+  assert.deepEqual(accountsFrom({ mailer_autoconfirm: true, password_min_length: 10, disable_signup: true }), { enabled: true, signupOpen: false, confirmEmail: false });
+  assert.deepEqual(accountsFrom({ mailer_autoconfirm: false, password_min_length: 8 }), { enabled: true, signupOpen: true, confirmEmail: true });   // confirmar NO apaga las cuentas
   assert.equal(accountsFrom({ mailer_autoconfirm: true, password_min_length: 6 }).enabled, false);
   assert.equal(accountsFrom({}).enabled, false);
 });
@@ -85,7 +85,7 @@ test('correos por id', async () => {
 });
 
 // ---- el endpoint ----
-async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKEN, ...fake } = {}) {
+async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKEN, email, ...fake } = {}) {
   const f = fakeSupabase(fake);
   const app = express();
   app.use(express.json());
@@ -95,6 +95,7 @@ async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKE
     requireOwner: async (req, res, id) => { if (id !== 'p1') { res.status(404).json({ error: 'x' }); return false; } return true; },
     mgmtToken: () => token,
     target: async () => (hasDb ? { ref: REF, url: URL_DB, serviceKey: SERVICE } : null),
+    ...(email ? { email } : {}),
     fetchImpl: f.fetchImpl,
   });
   const server = http.createServer(app).listen(0);
@@ -111,7 +112,7 @@ const P = '/api/projects/p1/static-auth';
 test('endpoints: estado, lista paginada y correos; NINGUNA respuesta lleva la llave de servicio ni el token', async () => {
   const w = await start({ config: { mailer_autoconfirm: true, password_min_length: 8, disable_signup: false }, users: Array.from({ length: 60 }, (_, i) => ({ id: i === 0 ? ID1 : `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, email: `u${i}@x.test`, created_at: '2026-11-01', last_sign_in_at: null })) });
   const st = await w.call('GET', `${P}/status`);
-  assert.deepEqual(st.body, { enabled: true, signupOpen: true });
+  assert.deepEqual(st.body, { enabled: true, signupOpen: true, confirmEmail: false, email: { available: false, active: false, sender: null } });
   const list = await w.call('GET', `${P}/users?page=2`);
   assert.deepEqual([list.body.users.length, list.body.total, list.body.page, list.body.perPage], [10, 60, 2, 50]);
   const em = await w.call('POST', `${P}/emails`, { ids: [ID1] });
@@ -125,7 +126,7 @@ test('endpoints: el registro público se apaga y se enciende (leyendo de vuelta)
   assert.deepEqual((await w.call('PUT', `${P}/signup`, { open: false })).body, { signupOpen: false });
   assert.equal(w.s.config.disable_signup, true);
   assert.equal(w.s.config.mailer_autoconfirm, true);
-  assert.deepEqual((await w.call('GET', `${P}/status`)).body, { enabled: true, signupOpen: false });
+  assert.deepEqual((await w.call('GET', `${P}/status`)).body.signupOpen, false);
   assert.deepEqual((await w.call('PUT', `${P}/signup`, { open: true })).body, { signupOpen: true });
   assert.equal((await w.call('PUT', `${P}/signup`, { open: 'si' })).status, 400);
   const patches = w.s.calls.filter((c) => c.method === 'PATCH');
@@ -155,4 +156,41 @@ test('endpoints: dueño ajeno, proyecto generado y sitio sin base se rechazan si
   assert.equal((await noTok.call('GET', `${P}/status`)).status, 503);
   noTok.close();
   w.close();
+});
+
+// ---- D3b: correo y confirmación ----
+const mail = (active = true) => ({ available: () => true, status: async () => ({ active, sender: active ? 'noreply@nebustudio.com' : null }), setup: async () => {} });
+
+test('D3b: confirmar el correo NO apaga las cuentas, y el estado muestra el correo', async () => {
+  const w = await start({ config: { mailer_autoconfirm: false, password_min_length: 8, disable_signup: false }, email: mail(true) });
+  assert.deepEqual((await w.call('GET', `${P}/status`)).body, { enabled: true, signupOpen: true, confirmEmail: true, email: { available: true, active: true, sender: 'noreply@nebustudio.com' } });
+  w.close();
+});
+
+test('D3b: el interruptor de confirmación exige el correo activo, escribe SOLO autoconfirmar y lee de vuelta', async () => {
+  const off = await start({ config: { mailer_autoconfirm: true, password_min_length: 8 }, email: mail(false) });
+  assert.equal((await off.call('PUT', `${P}/confirmation`, { on: true })).status, 409);
+  assert.equal(off.s.config.mailer_autoconfirm, true);                        // no se tocó
+  off.close();
+  const w = await start({ config: { mailer_autoconfirm: true, password_min_length: 8 }, email: mail(true) });
+  assert.deepEqual((await w.call('PUT', `${P}/confirmation`, { on: true })).body, { confirmEmail: true });
+  assert.equal(w.s.config.mailer_autoconfirm, false);
+  assert.deepEqual((await w.call('PUT', `${P}/confirmation`, { on: false })).body, { confirmEmail: false });
+  assert.equal((await w.call('PUT', `${P}/confirmation`, { on: 'si' })).status, 400);
+  assert.ok(w.s.calls.filter((c) => c.method === 'PATCH').every((c) => Object.keys(JSON.parse(c.body)).join() === 'mailer_autoconfirm'));
+  w.close();
+});
+
+test('D3b: activar el correo: sin llave de Wyrd responde apagado; con ella llama a setup del proyecto del dueño', async () => {
+  const none = await start({ config: { password_min_length: 8 } });
+  assert.equal((await none.call('POST', `${P}/email/setup`)).status, 503);
+  none.close();
+  const seen = [];
+  const w = await start({ config: { password_min_length: 8 }, email: { ...mail(false), setup: async (id, ref) => { seen.push([id, ref]); } } });
+  assert.deepEqual((await w.call('POST', `${P}/email/setup`)).body, { active: true });
+  assert.deepEqual(seen, [['p1', REF]]);
+  w.close();
+  const other = await start({ owner: 'otro', email: mail(false) });
+  assert.equal((await other.call('POST', `${P}/email/setup`)).status, 404);
+  other.close();
 });

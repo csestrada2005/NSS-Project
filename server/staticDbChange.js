@@ -346,7 +346,7 @@ export function planDbChange(change, schema) {
 }
 
 /** Texto del sistema (sin caché, después de los archivos). Sin base: solo el aviso. Con base: herramienta, reglas y el esquema actual. Las negativas (cannot) viven en systemPrompt de staticEdit.js. */
-export function dbSystemText({ ready, schema, accounts = false }) {
+export function dbSystemText({ ready, schema, accounts = false, mail = { email: false, confirm: false, published: false } }) {
   if (!ready) {
     return `DATABASE: this site has NO database yet, so db_change cannot be used (see "When to use cannot").`;
   }
@@ -373,7 +373,7 @@ Access modes:
 - user: each signed-in visitor sees and changes ONLY their own rows (their orders, their profile). The database adds a user_id column by itself. Nobody without a session sees anything. Needs accounts.
 - members: any signed-in visitor can READ it; nobody writes from the site (members-only content). Needs accounts.
 
-${accountsText(accounts)}
+${accountsText(accounts, mail)}
 
 Current tables of this site:
 ${list}
@@ -391,8 +391,8 @@ If accounts were turned on or used: also say what was turned on, where sign-up a
 }
 
 /** Cuentas de usuario (D3): qué puede hacer el sitio y cómo. Apagadas: el modelo sabe que debe encenderlas con "accounts": true. */
-function accountsText(on) {
-  return `ACCOUNTS (email + password only; no confirmation email: the account is active as soon as the visitor signs up; minimum password 8 characters). Accounts are currently ${on ? 'ON' : 'OFF'}.
+function accountsText(on, mail) {
+  return `ACCOUNTS (email + password, and "Continuar con Google"; minimum password 8 characters). ${mail.confirm ? 'Email confirmation is ON: a new account must confirm by email before it can sign in.' : 'No confirmation email: the account is active as soon as the visitor signs up.'} Accounts are currently ${on ? 'ON' : 'OFF'}.
 If the user asks for sign-up, login, "my account" or data per customer and accounts are OFF, include "accounts": true in db_change (it can be the only key).
 Use window.wyrdDb.auth: signUp({ email, password }), signInWithPassword({ email, password }), signOut(), getSession(), onAuthStateChange(callback).
 Site code rules for accounts:
@@ -402,5 +402,12 @@ Site code rules for accounts:
 - A private section is hidden without a session and sends the visitor to sign in; but the REAL protection is the table mode: never put private data in a catalog table "because the page is hidden".
 - In a "user" table do NOT send user_id: the database sets it. A normal select returns only the signed-in visitor's own rows.
 - Never store passwords or tokens in tables, in the HTML or in global variables.
-- A signed-in visitor may select, insert, update and delete ONLY in "user" tables (their own rows) and select in "members" tables. No other writes.`;
+- A signed-in visitor may select, insert, update and delete ONLY in "user" tables (their own rows) and select in "members" tables. No other writes.
+${mail.email ? `
+PASSWORD RECOVERY (account email is ACTIVE; when the user asks for "forgot my password" / recover password, build it with the site's design):
+- "Olvidé mi contraseña": ask for the email and call window.wyrdDb.auth.resetPasswordForEmail(email, { redirectTo: <absolute address of a page of this site, built with window.location.origin + that page's path> }). ALWAYS show the SAME message, whether the email has an account or not and even if the call returns an error: "Si ese correo tiene cuenta, te llegará un enlace" (in the site's language). Never reveal whether an email exists.
+- When the visitor comes back from the email link, onAuthStateChange fires the event "PASSWORD_RECOVERY" on that page: show a screen to type the new password twice (minimum 8, both must match, clear messages) and call window.wyrdDb.auth.updateUser({ password }); then say it worked and go to the signed-in state. The redirect page must register this onAuthStateChange listener on load.
+${mail.published ? '' : '- This site is NOT published yet: the finish summary must also say, in the language of the user: "Recuperar contraseña funcionará cuando publiques el sitio."'}
+${mail.confirm ? '- Email confirmation is ON: after signUp, do NOT treat the visitor as signed in; show "Revisa tu correo para activar tu cuenta" (in the language of the site). Signing in before confirming fails: show a clear message.' : ''}` : ''}
+GOOGLE SIGN-IN (works only on the PUBLISHED site; in the preview it rejects): when the user asks for "entrar con Google" / Google sign-in, add a button with the site's own style and the text "Continuar con Google" (a simple inline SVG or just text; never an external image of the Google logo). On click call window.wyrdAuth.google() (it MUST be called directly from the click handler, never after an await), handle the promise: on success the session already exists (onAuthStateChange fires SIGNED_IN); on rejection show its message in the site's language ("Entrar con Google funciona en el sitio publicado" in the preview). Needs accounts ON (include "accounts": true in db_change if OFF). Never configure Google inside the site's database.`;
 }

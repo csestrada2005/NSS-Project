@@ -626,12 +626,17 @@ class PlatformService {
   }
 
   /** D3: ¿hay cuentas de usuario en el sitio y está abierto el registro? null = no se pudo leer. */
-  async staticAuthStatus(projectId: string): Promise<{ enabled: boolean; signupOpen: boolean } | null> {
+  async staticAuthStatus(projectId: string): Promise<{ enabled: boolean; signupOpen: boolean; confirmEmail: boolean; email: { available: boolean; active: boolean; sender: string | null } } | null> {
     try {
       const response = await fetch(`/api/projects/${projectId}/static-auth/status`, { headers: await this.getHeaders() });
       if (!response.ok) return null;
       const body = await response.json();
-      return { enabled: body?.enabled === true, signupOpen: body?.signupOpen !== false };
+      return {
+        enabled: body?.enabled === true,
+        signupOpen: body?.signupOpen !== false,
+        confirmEmail: body?.confirmEmail === true,
+        email: { available: body?.email?.available === true, active: body?.email?.active === true, sender: typeof body?.email?.sender === 'string' ? body.email.sender : null },
+      };
     } catch {
       return null;
     }
@@ -653,6 +658,27 @@ class PlatformService {
       const response = await fetch(`/api/projects/${projectId}/static-auth/signup`, { method: 'PUT', headers: await this.getHeaders(), body: JSON.stringify({ open }) });
       if (!response.ok) return null;
       return (await response.json())?.signupOpen === open ? open : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** D3b: activa el correo de cuentas del sitio (idempotente). true si quedó activo. */
+  async staticAuthSetupEmail(projectId: string): Promise<boolean> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/email/setup`, { method: 'POST', headers: await this.getHeaders() });
+      return response.ok && (await response.json())?.active === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** D3b: «Pedir confirmación de correo al registrarse». Devuelve el valor confirmado, o null si no se pudo cambiar. */
+  async staticAuthSetConfirmation(projectId: string, on: boolean): Promise<boolean | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/confirmation`, { method: 'PUT', headers: await this.getHeaders(), body: JSON.stringify({ on }) });
+      if (!response.ok) return null;
+      return (await response.json())?.confirmEmail === on ? on : null;
     } catch {
       return null;
     }

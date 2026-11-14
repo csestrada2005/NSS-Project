@@ -198,7 +198,7 @@ test('una petición que viola reglas del brief (borrar, cambiar acceso) se recha
 
 test('la lista de cannot lleva todo lo que el editor no hace, una sola vez', () => {
   const p = systemPrompt(false, { dbOn: true, dbReady: true, aiOn: false });
-  for (const frag of ['did not attach', 'Google forms/sheets or payments', 'Eso todavía se hace desde Ajustes → Base de datos.', 'Eso llega en un siguiente bloque: correo y Google.', 'Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos.', 'La IA para sitios no está activada todavía.']) {
+  for (const frag of ['did not attach', 'Google forms/sheets or payments', 'Eso todavía se hace desde Ajustes → Base de datos.', 'Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio.', 'Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos.', 'La IA para sitios no está activada todavía.']) {
     assert.equal(p.split(frag).length - 1, 1, frag);
   }
 });
@@ -299,6 +299,6 @@ test('D3: el modelo recibe el aviso fijo de la vista previa y, en el prompt, las
     await w.send('x');
     assert.match(sysText(w.s.calls[0]), /En la vista previa la sesión no se conserva al recargar; en el sitio publicado sí\./);
     assert.match(w.s.calls[0].system[0].text, /Eso necesita roles de administrador/);
-    assert.match(w.s.calls[0].system[0].text, /Eso llega en un siguiente bloque: correo y Google\./);
+    assert.match(w.s.calls[0].system[0].text, /Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio\./);
   } finally { w.close(); }
 });

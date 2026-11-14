@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Users } from 'lucide-react';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { platformService } from '@/services/PlatformService';
@@ -6,7 +6,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { Button } from '@/components/ui/button';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
-type Status = { enabled: boolean; signupOpen: boolean };
+type Status = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthStatus>>>;
 type Page = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthUsers>>>;
 
 const day = (iso: string | null, lang: string) => (iso ? new Date(iso).toLocaleDateString(lang) : null);
@@ -21,10 +21,16 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
   const [data, setData] = useState<Page | null>(null);
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
+  const mailTried = useRef(false);
 
   const load = useCallback(async () => {
     if (!projectId) return;
-    const st = await platformService.staticAuthStatus(projectId);
+    let st = await platformService.staticAuthStatus(projectId);
+    // D3b: con cuentas encendidas y Wyrd con qué enviar, el correo se activa solo (una vez por apertura); si falla, se dice abajo.
+    if (st?.enabled && st.email.available && !st.email.active && !mailTried.current) {
+      mailTried.current = true;
+      if (await platformService.staticAuthSetupEmail(projectId)) st = await platformService.staticAuthStatus(projectId);
+    }
     setStatus(st);
     if (st?.enabled) setData(await platformService.staticAuthUsers(projectId, page));
   }, [projectId, page]);
@@ -43,6 +49,15 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
     setBusy(false);
     if (confirmed === null) toast.error(t('staticAuth.signupFailed'));
     else setStatus({ ...status, signupOpen: confirmed });
+  };
+
+  const toggleConfirm = async () => {
+    if (!projectId || !status || busy) return;
+    setBusy(true);
+    const confirmed = await platformService.staticAuthSetConfirmation(projectId, !status.confirmEmail);
+    setBusy(false);
+    if (confirmed === null) toast.error(t('staticAuth.confirmFailed'));
+    else setStatus({ ...status, confirmEmail: confirmed });
   };
 
   if (status === undefined) return <div className="py-6 flex justify-center"><LoadingSquares size={16} /></div>;
@@ -72,6 +87,17 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
           </label>
         </div>
         <p className="text-xs text-muted-foreground">{t('staticAuth.signupHint')}</p>
+      </div>
+
+      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-sm font-medium text-foreground">{t(status.email.active ? 'staticAuth.mailOn' : 'staticAuth.mailOff')}</h3>
+          <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+            <input type="checkbox" role="switch" checked={status.confirmEmail} onChange={() => void toggleConfirm()} disabled={busy || !status.email.active} aria-label={t('staticAuth.confirm')} />
+            {t('staticAuth.confirm')}
+          </label>
+        </div>
+        <p className="text-xs text-muted-foreground">{t(status.email.active ? 'staticAuth.confirmHint' : 'staticAuth.mailOffHint')}</p>
       </div>
 
       {data && data.users.length === 0 && <p className="text-sm text-muted-foreground">{t('staticAuth.empty')}</p>}

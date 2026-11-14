@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const plat = vi.hoisted(() => ({ staticAuthStatus: vi.fn(), staticAuthUsers: vi.fn(), staticAuthSetSignup: vi.fn() }));
+const plat = vi.hoisted(() => ({ staticAuthStatus: vi.fn(), staticAuthUsers: vi.fn(), staticAuthSetSignup: vi.fn(), staticAuthSetupEmail: vi.fn(), staticAuthSetConfirmation: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/PlatformService', () => ({ platformService: plat }));
 vi.mock('@/utils/wyrdToast', () => ({ wyrdToast: toast }));
@@ -10,17 +10,18 @@ vi.mock('../../brand/LoadingSquares', () => ({ default: () => <span>cargando</sp
 
 import { StaticUsersPanel } from './StaticUsersPanel';
 
+const ST = { enabled: true, signupOpen: true, confirmEmail: false, email: { available: true, active: true, sender: 'noreply@nebustudio.com' } };
 const users = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ email: `u${from + i}@x.test`, created_at: '2026-11-01T10:00:00Z', last_sign_in_at: i === 0 ? null : '2026-11-10T10:00:00Z' }));
 beforeEach(() => {
   vi.clearAllMocks();
-  plat.staticAuthStatus.mockResolvedValue({ enabled: true, signupOpen: true });
+  plat.staticAuthStatus.mockResolvedValue(ST);
   plat.staticAuthUsers.mockResolvedValue({ users: users(2), total: 2, page: 1, perPage: 50 });
   plat.staticAuthSetSignup.mockResolvedValue(false);
 });
 
 describe('StaticUsersPanel (D3)', () => {
   it('cuentas apagadas: lo dice y no pide la lista', async () => {
-    plat.staticAuthStatus.mockResolvedValue({ enabled: false, signupOpen: true });
+    plat.staticAuthStatus.mockResolvedValue({ ...ST, enabled: false });
     render(<StaticUsersPanel projectId="p1" />);
     expect(await screen.findByText('staticAuth.off')).toBeTruthy();
     expect(plat.staticAuthUsers).not.toHaveBeenCalled();
@@ -48,15 +49,15 @@ describe('StaticUsersPanel (D3)', () => {
 
   it('el interruptor de registro cambia con lo que Supabase confirmó; si falla avisa y el interruptor se queda como estaba', async () => {
     render(<StaticUsersPanel projectId="p1" />);
-    const sw = (await screen.findByRole('switch')) as HTMLInputElement;
+    const sw = (await screen.findByRole('switch', { name: 'staticAuth.signup' })) as HTMLInputElement;
     expect(sw.checked).toBe(true);
     fireEvent.click(sw);
     await waitFor(() => expect(plat.staticAuthSetSignup).toHaveBeenCalledWith('p1', false));
-    await waitFor(() => expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false));
+    await waitFor(() => expect((screen.getByRole('switch', { name: 'staticAuth.signup' }) as HTMLInputElement).checked).toBe(false));
     plat.staticAuthSetSignup.mockResolvedValue(null);
-    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByRole('switch', { name: 'staticAuth.signup' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.signupFailed'));
-    expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('switch', { name: 'staticAuth.signup' }) as HTMLInputElement).checked).toBe(false);
   });
 
   it('si no se puede leer el estado no adivina', async () => {
@@ -66,11 +67,45 @@ describe('StaticUsersPanel (D3)', () => {
   });
 
   it('cuando el chat enciende las cuentas vuelve a leer', async () => {
-    plat.staticAuthStatus.mockResolvedValue({ enabled: false, signupOpen: true });
+    plat.staticAuthStatus.mockResolvedValue({ ...ST, enabled: false });
     render(<StaticUsersPanel projectId="p1" />);
     await screen.findByText('staticAuth.off');
-    plat.staticAuthStatus.mockResolvedValue({ enabled: true, signupOpen: true });
+    plat.staticAuthStatus.mockResolvedValue(ST);
     window.dispatchEvent(new Event('wyrd:site-db-changed'));
     expect(await screen.findByText('u0@x.test')).toBeTruthy();
+  });
+
+  it('D3b: confirmación de correo: se enciende con lo que Supabase confirmó y avisa si falla', async () => {
+    plat.staticAuthSetConfirmation.mockResolvedValue(true);
+    render(<StaticUsersPanel projectId="p1" />);
+    const sw = (await screen.findByRole('switch', { name: 'staticAuth.confirm' })) as HTMLInputElement;
+    expect(sw.checked).toBe(false);
+    fireEvent.click(sw);
+    await waitFor(() => expect(plat.staticAuthSetConfirmation).toHaveBeenCalledWith('p1', true));
+    await waitFor(() => expect((screen.getByRole('switch', { name: 'staticAuth.confirm' }) as HTMLInputElement).checked).toBe(true));
+    plat.staticAuthSetConfirmation.mockResolvedValue(null);
+    fireEvent.click(screen.getByRole('switch', { name: 'staticAuth.confirm' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.confirmFailed'));
+  });
+
+  it('D3b: sin correo activo el interruptor de confirmación está desactivado; con cuentas y envío posible el correo se activa solo, una vez', async () => {
+    plat.staticAuthStatus.mockResolvedValueOnce({ ...ST, email: { available: true, active: false, sender: null } }).mockResolvedValue({ ...ST, email: { available: true, active: false, sender: null } });
+    plat.staticAuthSetupEmail.mockResolvedValue(false);                        // no se pudo activar
+    render(<StaticUsersPanel projectId="p1" />);
+    const sw = (await screen.findByRole('switch', { name: 'staticAuth.confirm' })) as HTMLInputElement;
+    expect(sw.disabled).toBe(true);
+    expect(screen.getByText('staticAuth.mailOff')).toBeTruthy();
+    expect(plat.staticAuthSetupEmail).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('wyrd:site-db-changed'));                   // otra lectura no vuelve a intentarlo
+    await screen.findByText('u0@x.test');
+    expect(plat.staticAuthSetupEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('D3b: si Wyrd activa el correo al abrir, el panel lo muestra activo', async () => {
+    plat.staticAuthStatus.mockResolvedValueOnce({ ...ST, email: { available: true, active: false, sender: null } }).mockResolvedValue(ST);
+    plat.staticAuthSetupEmail.mockResolvedValue(true);
+    render(<StaticUsersPanel projectId="p1" />);
+    expect(await screen.findByText('staticAuth.mailOn')).toBeTruthy();
+    expect((screen.getByRole('switch', { name: 'staticAuth.confirm' }) as HTMLInputElement).disabled).toBe(false);
   });
 });

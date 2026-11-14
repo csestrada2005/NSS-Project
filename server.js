@@ -72,6 +72,7 @@ import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './
 import { registerStaticDb, supabaseStaticDbRepo } from './server/staticDb.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
+import { registerStaticGoogle } from './server/staticGoogle.js';
 import { createStaticDeploy } from './server/staticPublish.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -574,6 +575,36 @@ app.get('/api/google/callback', async (req, res) => {
     console.error('[google] callback error:', err?.message);
     return back('failed');
   }
+});
+
+// D3b: Entrar con Google en sitios importados, vía el cliente de Google de Wyrd. Públicas (sin sesión, sin cookies), antes de requireAuth.
+// La llave de servicio del sitio se descifra aquí dentro y no sale en ninguna respuesta. Orígenes válidos: SOLO la dirección publicada del proyecto.
+async function siteAuthTarget(projectId) {
+  if (!supabaseAdmin) return null;
+  const { data } = await supabaseAdmin.from('forge_projects').select('kind, supabase_project_ref, supabase_project_url, supabase_service_role_key_enc').eq('id', projectId).maybeSingle();
+  if (data?.kind !== 'static' || !data?.supabase_project_ref || !data?.supabase_project_url || !data?.supabase_service_role_key_enc) return null;
+  return { ref: data.supabase_project_ref, url: data.supabase_project_url, serviceKey: decryptAES256(data.supabase_service_role_key_enc) };
+}
+registerStaticGoogle(app, {
+  clientId: googleClientId,
+  clientSecret: () => process.env.GOOGLE_CLIENT_SECRET,
+  appUrl: () => APP_URL,
+  origins: async (projectId) => {
+    if (!supabaseAdmin) return [];
+    const { data } = await supabaseAdmin.from('forge_projects').select('kind, deployment_url').eq('id', projectId).maybeSingle();
+    if (data?.kind !== 'static' || !data?.deployment_url) return [];
+    const url = await siteUrlFor(projectId, data.deployment_url);
+    try { return [new URL(/^https?:\/\//.test(url) ? url : `https://${url}`).origin]; } catch { return []; }
+  },
+  target: siteAuthTarget,
+  accountsOn: async (projectId) => {
+    const t = await siteAuthTarget(projectId);
+    return Boolean(t && SUPABASE_MANAGEMENT_TOKEN && (await readAccountsState(t.ref, SUPABASE_MANAGEMENT_TOKEN)).enabled);
+  },
+  signupOpen: async (projectId) => {
+    const t = await siteAuthTarget(projectId);
+    return Boolean(t && SUPABASE_MANAGEMENT_TOKEN && (await readAccountsState(t.ref, SUPABASE_MANAGEMENT_TOKEN)).signupOpen);
+  },
 });
 
 // Apply auth middleware to all /api/* routes
@@ -3733,6 +3764,15 @@ registerStaticEdit(app, {
       const ref = await projectRefOf(projectId);
       if (!ref || !SUPABASE_MANAGEMENT_TOKEN) throw new Error('la administración de cuentas no está configurada');
       await enableAccounts(ref, SUPABASE_MANAGEMENT_TOKEN);
+      // D3b: al encender las cuentas también se activa el correo (si Wyrd puede enviar). Si falla, las cuentas siguen: el correo se reintenta al abrir Usuarios.
+      if (staticSiteEmail.available()) await staticSiteEmail.setup(projectId, ref).catch((e) => console.warn(`[correo] ${projectId} · no se activó junto con las cuentas:`, e?.message ?? e));
+    },
+    // D3b: ¿el correo de cuenta del sitio está activo, la confirmación pedida, y el sitio publicado? (recuperar contraseña, resumen del editor)
+    authInfo: async (projectId) => {
+      const ref = await projectRefOf(projectId);
+      if (!ref || !SUPABASE_MANAGEMENT_TOKEN) return { email: false, confirm: false };
+      const [mail, state] = await Promise.all([staticSiteEmail.available() ? staticSiteEmail.status(ref) : { active: false }, readAccountsState(ref, SUPABASE_MANAGEMENT_TOKEN)]);
+      return { email: Boolean(mail.active), confirm: Boolean(state.confirmEmail) };
     },
     // B5.1: leer filas (read_rows) y comprobar que existen (update_rows). Solo SQL que arma el servidor; las filas no salen en ningún registro.
     query: async (projectId, sql) => {
@@ -3773,6 +3813,7 @@ sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost
 registerStaticDb(app, {
   repo: () => supabaseStaticDbRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
+  appUrl: () => APP_URL,
   runEnsure: (projectId, opts) => runEnsure(projectId, opts),
   inFlight: (projectId) => provisionInFlight.has(projectId),
   configured: () => Boolean(supabaseAdmin && SUPABASE_MANAGEMENT_TOKEN),
@@ -3786,12 +3827,25 @@ registerStaticDb(app, {
     return out.data;
   },
 });
+// D3b: correo de cuenta (confirmar, recuperar) de un sitio importado: el MISMO sistema de E1 (llave de solo envío propia del proyecto creada con
+// RESEND_API_KEY, que no sale del servidor; remitente noreply@<dominio verificado>). Sin RESEND_API_KEY queda apagado.
+const staticSiteEmail = {
+  available: () => Boolean(RESEND_API_KEY && SUPABASE_MANAGEMENT_TOKEN),
+  status: (ref) => accountEmailStatus({ ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN }),
+  setup: async (projectId, ref) => {
+    const { data } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
+    const domain = (await accountEmailStatus({ ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN }).catch(() => ({ sender: null }))).sender?.split('@')[1] || undefined;
+    const r = await setupAccountEmail({ ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, resendKey: RESEND_API_KEY, siteName: data?.name ?? '', domain, logoBase: process.env.APP_URL });
+    console.log(`[correo] ${projectId} · sitio importado · SMTP y plantillas configurados${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
+  },
+};
 // D3: Ajustes → Base de datos → Usuarios (estado, lista de solo lectura, interruptor de registro). La llave de servicio del sitio se descifra
 // aquí dentro, solo para llamar a su Auth, y no sale en ninguna respuesta.
 registerStaticAuth(app, {
   repo: () => supabaseStaticDbRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
   mgmtToken: () => SUPABASE_MANAGEMENT_TOKEN,
+  email: staticSiteEmail,
   target: async (projectId) => {
     if (!supabaseAdmin) return null;
     const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref, supabase_project_url, supabase_service_role_key_enc').eq('id', projectId).maybeSingle();
