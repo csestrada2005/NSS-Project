@@ -1,6 +1,6 @@
 // Retoque con pruebas (B3): editar → recargar la vista previa → correr las pruebas del modelo → UN arreglo automático si algo falla.
 // Pura y probada con un puente falso. Nunca hay más de un arreglo por mensaje del usuario.
-import type { PreviewBridge, PreviewCheck } from './previewBridge';
+import type { CheckResult, PreviewBridge, PreviewCheck } from './previewBridge';
 
 export const REPAIR_HEADER = 'Arreglo automático: lo que acabas de cambiar no pasa estas pruebas';
 const REPAIR_MAX = 1900;   // el servidor acepta mensajes de hasta 2000 caracteres
@@ -30,16 +30,42 @@ interface Deps {
 }
 
 export function repairMessage(failed: PreviewCheck[]): string {
-  return [REPAIR_HEADER, ...failed.map((c) => `- ${c.type} ${c.selector}`)].join('\n').slice(0, REPAIR_MAX);
+  return [REPAIR_HEADER, ...failed.map((c) => `- ${c.type} ${c.selector}${c.page ? ` (página ${c.page})` : ''}`)].join('\n').slice(0, REPAIR_MAX);
+}
+
+/** «/contacto.html» y «contacto.html» son la misma página; «/» y «/tienda/» son su index.html. */
+const asPage = (p: string) => { const x = p.replace(/^\/+/, ''); return x === '' || x.endsWith('/') ? `${x}index.html` : x; };
+
+/**
+ * B5: corre las pruebas página por página (las consecutivas de la misma página van juntas). Sin `page`, en la página abierta.
+ * Una página que no abre hace fallar sus pruebas. null = el marco no contestó.
+ */
+async function runChecks(bridge: PreviewBridge, checks: PreviewCheck[]): Promise<CheckResult[] | null> {
+  const groups: { page?: string; items: PreviewCheck[] }[] = [];
+  for (const c of checks) {
+    const last = groups[groups.length - 1];
+    if (last && last.page === c.page) last.items.push(c); else groups.push({ page: c.page, items: [c] });
+  }
+  const all: CheckResult[] = [];
+  for (const g of groups) {
+    if (g.page && bridge.goTo && asPage(bridge.currentPage?.() ?? '/') !== asPage(g.page) && !(await bridge.goTo(g.page))) {
+      all.push(...g.items.map(({ type, selector }) => ({ type, selector, ok: false })));
+      continue;
+    }
+    const res = await bridge.runChecks(g.items.map(({ type, selector }) => ({ type, selector })));
+    if (res === null) return null;
+    all.push(...res);
+  }
+  return all;
 }
 
 async function verify(bridge: PreviewBridge, checks: PreviewCheck[], baseline: string[], sleep: (ms: number) => Promise<void>) {
   await bridge.reload();
-  const results = await bridge.runChecks(checks);
+  const results = await runChecks(bridge, checks);
   await sleep(200);   // la sonda junta los errores con un respiro de 50 ms
   const newErrors = bridge.report().filter((e) => !baseline.includes(e));
   // Sin respuesta del marco no se puede probar nada: no se molesta al usuario con un arreglo a ciegas.
-  const failed = results ? results.filter((r) => !r.ok).map(({ type, selector }) => ({ type, selector })) : [];
+  const failed = results ? checks.filter((_, i) => results[i] && !results[i].ok) : [];
   return { ok: failed.length === 0 && (results === null || newErrors.length === 0), failed, newErrors };
 }
 

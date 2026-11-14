@@ -70,4 +70,37 @@ describe('editWithChecks', () => {
     const b = world([null]); const { edit, deps } = base(b, [res('A', CK)]);
     expect((await editWithChecks('x', deps)).outcome).toBe('passed'); expect(edit).toHaveBeenCalledTimes(1);
   });
+
+  // B5: pruebas con `page`
+  const PAGED = [{ ...CK[0], page: 'contacto.html' }, { ...CK[1], page: 'contacto.html' }, { type: 'expectExists', selector: 'footer' }];
+  function paged(opened: { current: string }, goOk = true) {
+    const b = world([[{ ...CK[0], ok: true }, { ...CK[1], ok: true }], [{ type: 'expectExists', selector: 'footer', ok: true }]]);
+    b.currentPage = () => opened.current;
+    b.goTo = vi.fn(async (p: string) => { if (goOk) opened.current = `/${p}`; return goOk; });
+    return b;
+  }
+  it('navega a la página de la prueba antes de correrla; sin `page` usa la que está abierta (las consecutivas van juntas)', async () => {
+    const opened = { current: '/' };
+    const b = paged(opened); const { deps } = base(b, [res('Listo.', PAGED)]);
+    const r = await editWithChecks('x', deps);
+    expect(r.outcome).toBe('passed');
+    expect(b.goTo).toHaveBeenCalledTimes(1); expect(b.goTo).toHaveBeenCalledWith('contacto.html');
+    expect(b.runChecks).toHaveBeenCalledTimes(2);
+    expect((b.runChecks as any).mock.calls[0][0]).toEqual([CK[0], CK[1]]);   // al marco solo viaja type + selector
+  });
+  it('si ya está en esa página (con o sin barra) no navega', async () => {
+    const b = paged({ current: '/contacto.html' }); const { deps } = base(b, [res('Listo.', PAGED)]);
+    await editWithChecks('x', deps);
+    expect(b.goTo).not.toHaveBeenCalled();
+  });
+  it('una página que no abre hace fallar sus pruebas, y el arreglo las nombra con su página', async () => {
+    const b = paged({ current: '/' }, false);
+    (b.runChecks as any).mockImplementation(async () => [{ type: 'expectExists', selector: 'footer', ok: true }]);
+    const { edit, deps } = base(b, [res('Listo.', PAGED), res('Otra vez.', PAGED)]);
+    const r = await editWithChecks('x', deps);
+    expect(r.outcome).toBe('failing');
+    expect(edit.mock.calls[1][0]).toContain('- click #wy-open (página contacto.html)');
+    expect(edit.mock.calls[1][0]).not.toContain('footer');
+    expect(repairMessage([{ type: 'click', selector: 'a' }])).toBe(`${REPAIR_HEADER}\n- click a`);
+  });
 });

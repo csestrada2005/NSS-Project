@@ -4,10 +4,14 @@
 // llama a finish y las revisiones de archivo completo pasan, se guarda. Todo texto suelto del modelo se descarta. Nada del sitio se ejecuta.
 import { randomUUID } from 'node:crypto';
 
-export const EDIT_LIMITS = { editableBytes: 300 * 1024, messageChars: 2000, history: 6, maxShrink: 0.4 };
-// Topes del ciclo: llamadas a herramientas, turnos del modelo y milisegundos.
-export const LOOP_LIMITS = { tools: 40, turns: 14, ms: 150000 };
+// fullBytes: hasta aquí el modelo recibe los archivos completos; más: sólo el mapa del sitio. fileBytes: tope de un archivo editable.
+export const EDIT_LIMITS = { fullBytes: 120 * 1024, fileBytes: 400 * 1024, messageChars: 2000, history: 6, maxShrink: 0.4 };
+// Topes del ciclo: llamadas a herramientas, turnos del modelo y milisegundos. `big` = sitio grande (más de fullBytes).
+export const LOOP_LIMITS = { tools: 40, turns: 14, ms: 150000, big: { tools: 60, turns: 20 } };
 export const VIEW_LIMITS = { lines: 200, lineChars: 500, chars: 30000, similar: 3 };
+export const SEARCH_LIMITS = { matches: 30, line: 200, query: 200 };
+export const NEW_FILE_LIMITS = { count: 3, bytes: 200 * 1024 };
+const NEW_EXT = /\.(html|css|js|json)$/i;
 export const EDIT_MODEL = 'claude-sonnet-5-5';   // STATIC_EDIT_MODEL lo sigue pudiendo cambiar
 export const MSG = {
   tooHeavy: 'Este sitio trae archivos muy pesados para editarse por chat todavía (por ejemplo imágenes incrustadas en el HTML). Llega en un siguiente bloque.',
@@ -16,8 +20,9 @@ export const MSG = {
   busy: 'Ya hay un cambio en curso',
 };
 
-import { STATIC_LIMITS, classifyPath, contentTypeFor } from '../src/utils/staticSite.js';
+import { STATIC_LIMITS, classifyPath, contentTypeFor, normalizePath } from '../src/utils/staticSite.js';
 import { supabaseSiteRepo } from './staticImport.js';
+import { injectDbTags } from './staticDb.js';
 import { parseFn, SITE_AI_LIMITS } from './siteAi.js';
 import { planDbChange, dbSystemText, NO_BASE_MESSAGE } from './staticDbChange.js';
 
@@ -62,9 +67,17 @@ How to work:
 - Small, consecutive replace_in_file calls; do not rewrite big blocks at once.
 - Respect the language, currency and formats the site already uses (no USD and no English dates in a Spanish site in MXN).
 - To hook into existing logic (cart, checkout…) first read how it works; never guess global variable names or storage keys.
-- Do not add libraries, CDNs or external services unless the user asked. Never touch vendor, library or wyrd/ files. Never create files.
+- Do not add libraries, CDNs or external services unless the user asked. Never touch vendor, library or wyrd/ files.
 - Anything you write outside a tool call is thrown away: do not explain or narrate.
 - End with finish { summary }: one or two sentences in the user's language saying what changed. finish checks the whole files; if it lists errors, fix them and call finish again.${photos}
+
+Sites with several pages:
+- The site may show only a map (path, size, lines, each page's <title> and internal links): read what you need with view_file; find things with search_files (literal text).
+- create_file makes a NEW .html, .css, .js or .json (max ${NEW_FILE_LIMITS.count} per task, never inside vendor/ or wyrd/, never over an existing file). A new page copies the structure, <head>, navigation and footer of an existing page of the site (read it first): same design, same language.
+- When you add a page, add its link to the navigation of EVERY page that has one.
+- A change to something repeated (menu, footer, header, shared styles) goes in ALL the pages: find them with search_files and say how many in the summary ("lo cambié en 5 páginas").
+- Internal links are always relative and point to files that exist.
+- When the message says which page the user has open, "this page" means that one.
 
 ${cannotSection({ hasImages, dbOn, dbReady, aiOn })}`;
 }
@@ -190,7 +203,7 @@ export const CHECK_LIMITS = { max: 5, selector: 200, diagnostics: 3000, line: 30
 export const AUTO_REPAIR_PREFIX = 'Arreglo automático:';
 
 /** Lista de set_checks → { checks, errors }. */
-export function validateChecks(list) {
+export function validateChecks(list, pages = []) {
   if (!Array.isArray(list)) return { checks: [], errors: ['set_checks: "checks" must be an array.'] };
   if (list.length > CHECK_LIMITS.max) return { checks: [], errors: ['set_checks: at most ' + CHECK_LIMITS.max + ' checks.'] };
   const errors = [];
@@ -198,7 +211,8 @@ export function validateChecks(list) {
   list.forEach((c, i) => {
     if (!c || !CHECK_TYPES.includes(c.type)) errors.push('Check #' + (i + 1) + ': unknown type (use ' + CHECK_TYPES.join(', ') + ').');
     else if (typeof c.selector !== 'string' || !c.selector.trim() || c.selector.length > CHECK_LIMITS.selector) errors.push('Check #' + (i + 1) + ': selector must be 1-' + CHECK_LIMITS.selector + ' characters.');
-    else checks.push({ type: c.type, selector: c.selector.trim() });
+    else if (c.page !== undefined && (typeof c.page !== 'string' || !pages.includes(c.page.replace(/^\/+/, '')))) errors.push('Check #' + (i + 1) + ': "page" must be the path of one of the site\'s .html files.');
+    else checks.push({ type: c.type, selector: c.selector.trim(), ...(c.page !== undefined ? { page: c.page.replace(/^\/+/, '') } : {}) });
   });
   return { checks: errors.length ? [] : checks, errors };
 }
@@ -300,11 +314,57 @@ export function similarLines(text, old) {
   return scored.filter((x) => x.s >= 0.5).sort((a, b) => b.s - a.s).slice(0, VIEW_LIMITS.similar).map((x) => `L${x.n}: ${x.t}`);
 }
 
-export function createWorkspace(originals) {
+/**
+ * `site` (opcional) = lo que create_file necesita saber del sitio: { taken: rutas ya existentes (todas, también las no editables),
+ * files: cuántos archivos tiene ya, bytes: cuánto pesa ya }.
+ */
+export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 0 }) {
   const work = new Map(originals);
+  const taken = new Set([...site.taken, ...originals.keys()].map((p) => p.toLowerCase()));
+  const created = new Set();
+  let createdBytes = 0;
   const notEditable = (path) => `${path}: file not editable (only the listed site files can change; never vendor/, lib/ or wyrd/).`;
   return {
     work,
+    created,
+    /** Hasta SEARCH_LIMITS.matches coincidencias literales (sin distinguir mayúsculas) en las copias de trabajo → { ok, text }. */
+    search(query) {
+      const q = typeof query === 'string' ? query.trim() : '';
+      if (!q || q.length > SEARCH_LIMITS.query) return { ok: false, text: `"query" must be 1-${SEARCH_LIMITS.query} characters of literal text (no regular expressions).` };
+      const needle = q.toLowerCase();
+      const hits = [];
+      let total = 0;
+      for (const [path, text] of work) {
+        text.split(/\r?\n/).forEach((line, i) => {
+          const at = line.toLowerCase().indexOf(needle);
+          if (at === -1) return;
+          total++;
+          if (hits.length < SEARCH_LIMITS.matches) hits.push(`${path}:${i + 1}: ${line.slice(Math.max(0, at - 60)).trim().slice(0, SEARCH_LIMITS.line)}`);
+        });
+      }
+      if (total === 0) return { ok: true, text: `No matches for "${q}" in the editable files.` };
+      return { ok: true, text: `${total} match${total === 1 ? '' : 'es'}:\n${hits.join('\n')}${total > hits.length ? `\n… (${total - hits.length} more: make the query more specific)` : ''}` };
+    },
+    /** Archivo NUEVO. Sólo texto del sitio; nunca encima de uno existente. → { ok, text } */
+    create(rawPath, content) {
+      const bad = (text) => ({ ok: false, text });
+      const n = normalizePath(rawPath);
+      if (n.error) return bad(`create_file: invalid path (${n.error}).`);
+      const path = n.path;
+      if (taken.has(path.toLowerCase())) return bad(`create_file: ${path} already exists: change it with replace_in_file.`);
+      if (!NEW_EXT.test(path) || classifyPath(path).action !== 'ok' || !isEditablePath(path)) return bad('create_file: only .html, .css, .js or .json files, never inside vendor/, lib/ or wyrd/ and never a .min file.');
+      if (typeof content !== 'string' || content.trim() === '') return bad('create_file: "content" must be the whole text of the file.');
+      const size = Buffer.byteLength(content, 'utf8');
+      if (size > NEW_FILE_LIMITS.bytes) return bad(`create_file: at most ${NEW_FILE_LIMITS.bytes / 1024} KB per new file.`);
+      if (created.size >= NEW_FILE_LIMITS.count) return bad(`create_file: at most ${NEW_FILE_LIMITS.count} new files per task.`);
+      if (site.files + created.size + 1 > STATIC_LIMITS.files) return bad(`create_file: the site would pass ${STATIC_LIMITS.files} files.`);
+      if (site.bytes + createdBytes + size > STATIC_LIMITS.totalBytes) return bad('create_file: the site would pass 25 MB.');
+      work.set(path, content);
+      created.add(path);
+      taken.add(path.toLowerCase());
+      createdBytes += size;
+      return { ok: true, text: `ok: created ${path} (${content.split(/\r?\n/).length} lines)` };
+    },
     /** → { ok, text }: el texto es lo que se le responde al modelo. */
     replace(path, oldS, newS) {
       if (typeof path !== 'string' || !work.has(path)) return { ok: false, text: notEditable(path) };
@@ -344,22 +404,83 @@ const tool = (name, description, properties, required = []) => ({ name, descript
 export function buildTools({ dbOn = false, aiOn = false, checksOn = false, testOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
+    tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
     tool('replace_in_file', 'Replace ONE exact occurrence of `old` with `new` in a site file. Answers ok, not found (with similar lines) or how many times it appears.', { path: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' } }, ['path', 'old', 'new']),
+    tool('create_file', 'Create a NEW .html, .css, .js or .json file (never over an existing one, never in vendor/ or wyrd/). Saved when finish is accepted.', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
   ];
   if (dbOn) tools.push(tool('db_change', 'Create tables, add columns, insert rows or turn accounts on. ONE call with everything; validated now, executed when finish is accepted.', { create_tables: { type: 'array', items: { type: 'object' } }, add_columns: { type: 'array', items: { type: 'object' } }, insert_rows: { type: 'array', items: { type: 'object' } }, accounts: { type: 'boolean' } }));
   if (aiOn) {
     tools.push(tool('ai_function', 'Create or update an AI function of the project. Validated now, saved when finish is accepted.', { name: { type: 'string' }, kind: { type: 'string' }, instructions: { type: 'string' }, knowledge: { type: 'string' }, model: { type: 'string' }, accepts_images: { type: 'boolean' }, max_output_tokens: { type: 'integer' }, output_schema: { type: 'object' } }, ['name']));
     tools.push(tool('ai_function_delete', 'Delete an AI function of the project (when finish is accepted).', { name: { type: 'string' } }, ['name']));
   }
-  if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' } }, required: ['type', 'selector'] } } }, ['checks']));
+  if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
   tools.push(tool('cannot', 'The request cannot be done here. One short sentence for the user; nothing is changed.', { message: { type: 'string' } }, ['message']));
   tools.push(tool('finish', 'End the task. The server checks the whole files; if it lists errors, fix them and call finish again.', { summary: { type: 'string' } }, ['summary']));
   return tools;
 }
 
+// ---- Mapa del sitio (sitios grandes) ----
+/** Ruta relativa `rel` vista desde la carpeta `dir` ('' o 'a/b/') → ruta del sitio, o null. «x/» apunta a x/index.html. */
+function resolveRel(dir, rel) {
+  const stack = [];
+  for (const p of (rel.startsWith('/') ? rel.slice(1) : dir + rel).split('/')) {
+    if (p === '..') stack.pop(); else if (p && p !== '.') stack.push(p);
+  }
+  if (stack.length === 0) return null;
+  return rel.endsWith('/') ? `${stack.join('/')}/index.html` : stack.join('/');
+}
+
+/** Enlaces internos (relativos, sin # ni ?) de un .html, ya resueltos a rutas del sitio. Hasta 30. */
+export function internalLinks(html, path) {
+  const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+  const out = new Set();
+  for (const m of String(html).matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    const raw = (m[1] ?? m[2] ?? '').trim();
+    if (!raw || /^(#|\/\/|[a-z][a-z0-9+.-]*:)/i.test(raw)) continue;
+    const clean = raw.split('#')[0].split('?')[0];
+    const target = clean ? resolveRel(dir, clean) : null;
+    if (target) out.add(target);
+  }
+  return [...out].slice(0, 30);
+}
+
+const countLines = (t) => t.split(/\r?\n/).length;
+
+/** Texto del mapa: cada editable con tamaño y líneas; de cada .html su <title> y enlaces internos; y el resto de archivos del sitio. */
+export function siteMap(texts, siteRows) {
+  const lines = [];
+  for (const [path, text] of texts) {
+    lines.push(`- ${path} (${bytes(text)} bytes, ${countLines(text)} lines)`);
+    if (/\.html?$/i.test(path)) {
+      const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text)?.[1]?.replace(/\s+/g, ' ').trim().slice(0, 100);
+      const links = internalLinks(text, path);
+      lines.push(`    title: ${title ? `"${title}"` : '(none)'}; links: ${links.length ? links.join(', ') : '(none)'}`);
+    }
+  }
+  return `${lines.join('\n')}${otherFiles(texts, siteRows)}`;
+}
+
+/** Archivos del sitio que no se editan (imágenes, vendor…): el modelo puede enlazarlos pero no tocarlos. */
+function otherFiles(texts, siteRows) {
+  const rest = siteRows.map((r) => r.path).filter((p) => !texts.has(p));
+  if (rest.length === 0) return '';
+  const shown = rest.slice(0, 200).join(', ');
+  return `\n\nOTHER SITE FILES (not editable; they can be linked or used as src): ${shown.slice(0, 6000)}${rest.length > 200 || shown.length > 6000 ? ' …' : ''}`;
+}
+
+/** Ruta de la página que el estudio dice tener abierta («/contacto.html», «/», «/a/») → un .html editable del sitio, o null. */
+export function resolvePage(raw, htmlPaths) {
+  if (typeof raw !== 'string' || raw.length > 300) return null;
+  let p = raw.split('#')[0].split('?')[0];
+  try { p = decodeURIComponent(p); } catch { return null; }
+  p = p.replace(/^\/+/, '');
+  const options = p === '' || p.endsWith('/') ? [`${p}index.html`] : [p, `${p}/index.html`];
+  return options.find((o) => htmlPaths.includes(o)) ?? null;
+}
+
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
-const fail = (res, status, code, error) => res.status(status).json({ error, code });
+const fail =(res, status, code, error) => res.status(status).json({ error, code });
 const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
 
 /**
@@ -404,7 +525,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       originals = await r.readTexts(projectId, paths);
       let total = 0;
       for (const c of originals.values()) total += bytes(c);
-      if (total > EDIT_LIMITS.editableBytes) return fail(res, 413, 'TOO_HEAVY', MSG.tooHeavy);
+      for (const c of originals.values()) if (bytes(c) > EDIT_LIMITS.fileBytes) return fail(res, 413, 'TOO_HEAVY', MSG.tooHeavy);
+      const big = total > EDIT_LIMITS.fullBytes;   // sitio grande: el modelo recibe sólo el mapa y lee con herramientas
+      const loop = big ? LOOP_LIMITS.big : LOOP_LIMITS;
 
       const history = (await r.recentChat(projectId, EDIT_LIMITS.history + 1)).filter((m) => m.content);
       const last = history[history.length - 1];
@@ -463,7 +586,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const aiText = aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting });
       const system = [
         { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn }) },
-        { type: 'text', text: `SITE FILES:\n\n${fileBlock}`, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: big
+          ? `SITE MAP (the site is large: you only see this map, read what you need with view_file and search_files):\n\n${siteMap(originals, siteRows)}`
+          : `SITE FILES:\n\n${fileBlock}${otherFiles(originals, siteRows)}`, cache_control: { type: 'ephemeral' } },
       ];
       if (aiText) system.push({ type: 'text', text: aiText });
       if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn }) });
@@ -493,14 +618,23 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         ];
       }
       // B3: el reporte de la vista previa viaja como texto no confiable al final del mensaje.
-      const note = checksOn ? diagnosticsNote(req.body?.diagnostics) : '';
+      // La página abierta en la vista previa («cambia el título» = el de esta página). Solo importa si el sitio tiene varias.
+      const htmlEditable = [...originals.keys()].filter((p) => /\.html?$/i.test(p));
+      const openPage = htmlEditable.length > 1 ? resolvePage(req.body?.currentPage, htmlEditable) : null;
+      const pageNote = openPage ? `The user has this page open in the preview: ${openPage}. "This page" in the request means ${openPage}.` : '';
+      const note = [checksOn ? diagnosticsNote(req.body?.diagnostics) : '', pageNote].filter(Boolean).join('\n\n');
       if (note) {
         if (typeof userContent === 'string') userContent = `${userContent}\n\n${note}`;
         else userContent[userContent.length - 1].text += `\n\n${note}`;
       }
 
       // ---- Estado del ciclo: nada de esto toca el mundo de afuera hasta que finish pasa ----
-      const ws = createWorkspace(originals);
+      const ws = createWorkspace(originals, {
+        taken: [...siteRows.map((x) => x.path), ...attachments.map((a) => a.path)],
+        files: siteRows.length + attachments.length,
+        bytes: siteRows.reduce((a, x) => a + Number(x.size_bytes), 0) + attachments.reduce((a, x) => a + x.buf.length, 0),
+      });
+      const allHtml = siteRows.map((x) => x.path).filter((p) => /\.html?$/i.test(p));
       let aiOps = [];          // operaciones de IA ya validadas (la última con el mismo nombre gana)
       let dbPlan = null;       // plan de db_change ya validado
       let setChecks = [];
@@ -510,6 +644,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       /** finish: revisiones de archivo completo y, sólo si pasan, cuentas → base. → { errors } | { result } */
       const settle = async (summary) => {
         const changed = ws.changed();
+        // Con la base conectada, un .html nuevo recibe las mismas etiquetas que los demás (idempotente: si ya las trae, no cambia).
+        if (dbReady) for (const p of ws.created) if (/\.html?$/i.test(p) && changed.has(p)) changed.set(p, injectDbTags(changed.get(p), p).html);
         const errors = [];
         for (const [path, content] of changed) {
           const bad = truncationError(path, originals.get(path) ?? '', content);
@@ -541,6 +677,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         switch (name) {
           case 'view_file': { const v = ws.view(i.path, i.from_line, i.to_line); return v.ok ? { text: v.text } : bad(v.text); }
           case 'replace_in_file': { const v = ws.replace(i.path, i.old, i.new); return v.ok ? { text: v.text } : bad(v.text); }
+          case 'search_files': { const v = ws.search(i.query); return v.ok ? { text: v.text } : bad(v.text); }
+          case 'create_file': { const v = ws.create(i.path, i.content); return v.ok ? { text: v.text } : bad(v.text); }
           case 'db_change': {
             if (!dbOk) return bad('db_change is not available.');
             if (!dbReady) return { terminal: { kind: 'cannot', message: NO_BASE_MESSAGE } };   // sin base activa el chat nunca la crea (cuesta dinero)
@@ -564,7 +702,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           }
           case 'set_checks': {
             if (!checksOn) return bad('set_checks is not available.');
-            const c = validateChecks(i.checks);
+            const c = validateChecks(i.checks, [...allHtml, ...[...ws.created].filter((p) => /\.html?$/i.test(p))]);
             if (c.errors.length) return bad(c.errors.join('\n'));
             setChecks = c.checks;
             return { text: 'ok' };
@@ -593,7 +731,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       let limit = false;
       st.started = true;
       while (!terminal && !limit) {
-        if (st.calls >= LOOP_LIMITS.turns || now() - t0 >= LOOP_LIMITS.ms) { limit = true; break; }
+        if (st.calls >= loop.turns || now() - t0 >= LOOP_LIMITS.ms) { limit = true; break; }
         let out;
         try { out = await ask(messages); } catch (e) { if (isTimeout(e)) { limit = true; break; } throw e; }
         // Un turno cortado por tamaño puede traer una llamada a medias: no se usa. Texto suelto: se descarta.
@@ -607,7 +745,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         }
         const results = [];
         for (const u of uses) {
-          if (++st.tools > LOOP_LIMITS.tools) { limit = true; break; }
+          if (++st.tools > loop.tools) { limit = true; break; }
           const o = await runTool(u.name, u.input);
           results.push({ type: 'tool_result', tool_use_id: u.id, content: o.text ?? '', ...(o.error ? { is_error: true } : {}) });
           if (o.terminal) { terminal = o.terminal; break; }
@@ -648,15 +786,23 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         return fail(res, 500, 'SAVE_FAILED', saveFailed());
       }
       if (changed.size > 0) {
+        // Archivos nuevos: forge_files + índice (forge_site_files). Si algo falla, los nuevos se borran y los que ya existían vuelven a su texto.
+        const fresh = [...changed.keys()].filter((p) => !originals.has(p));
+        const existing = [...changed].filter(([p]) => originals.has(p));
         try {
           await r.writeTexts(projectId, changed);
-          await r.setSizes(projectId, [...changed].map(([path, c]) => ({ path, size: bytes(c) })));
+          for (const p of fresh) await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes(changed.get(p)), content_type: contentTypeFor(p), stored_in: 'files' });
+          await r.setSizes(projectId, existing.map(([path, c]) => ({ path, size: bytes(c) })));
         } catch (err) {
           console.error('[staticEdit] save failed, restoring:', err?.message ?? err);
           await undoFns();
-          const back = new Map([...changed.keys()].map((p) => [p, originals.get(p)]));
-          await r.writeTexts(projectId, back).catch((e) => console.error('[staticEdit] RESTORE FAILED:', e?.message ?? e));
+          const back = new Map(existing.map(([p]) => [p, originals.get(p)]));
+          if (back.size > 0) await r.writeTexts(projectId, back).catch((e) => console.error('[staticEdit] RESTORE FAILED:', e?.message ?? e));
           await r.setSizes(projectId, [...back].map(([path, c]) => ({ path, size: bytes(c) }))).catch(() => {});
+          if (fresh.length > 0) {
+            await r.removeText(projectId, fresh).catch((e) => console.error('[staticEdit] RESTORE FAILED (new files):', e?.message ?? e));
+            await r.removeSiteFilesByPath(projectId, fresh).catch(() => {});
+          }
           st.outcome = 'save_failed';
           return fail(res, 500, 'SAVE_FAILED', saveFailed());
         }

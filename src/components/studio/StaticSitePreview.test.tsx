@@ -75,6 +75,19 @@ describe('StaticSitePreview', () => {
     expect(screen.getByTestId('static-frame')).not.toBe(second);
   });
 
+  it('B5: la sonda avisa la página abierta; recargar se queda en ella y un re-render no recarga el marco', async () => {
+    vi.spyOn(platformService, 'staticPreview').mockResolvedValue({ available: true, url: URL_OK, isolated: true });
+    const { rerender } = render(<StaticSitePreview {...props()} />);
+    const first = await screen.findByTestId('static-frame') as HTMLIFrameElement;
+    act(() => { window.dispatchEvent(new MessageEvent('message', { data: { wyrd: 'probe-ready', path: '/contacto.html' }, source: first.contentWindow })); });
+    expect(first).toHaveAttribute('src', URL_OK);                       // saber la página NO recarga nada
+    rerender(<StaticSitePreview {...props()} viewportMode="mobile" />);
+    expect(screen.getByTestId('static-frame')).toBe(first);
+    expect(screen.getByTestId('static-frame')).toHaveAttribute('src', URL_OK);
+    fireEvent.click(screen.getByRole('button', { name: 'Recargar vista previa' }));
+    expect(screen.getByTestId('static-frame')).toHaveAttribute('src', `${URL_OK}contacto.html`);
+  });
+
   it('deja en la consola los milisegundos de «abrí» a «cargó» (mundo 10)', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(platformService, 'staticPreview').mockResolvedValue({ available: true, url: URL_OK, isolated: true });

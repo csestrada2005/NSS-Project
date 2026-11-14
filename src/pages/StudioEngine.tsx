@@ -1543,7 +1543,7 @@ export function StudioEngine() {
         // Una llamada al servidor + sus efectos locales (archivos, instantánea). Con las pruebas encendidas puede haber una segunda: el arreglo.
         const applyOne = async (msg: string, diagnostics: string[], repair: boolean) => {
           if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })));   // el arreglo automático de B3
-          const r = await platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics);
+          const r = await platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '');
           if (r.aiChanged?.length) window.dispatchEvent(new Event('wyrd:site-ai-changed'));   // Ajustes → IA recarga su lista
           if (r.dbChanged?.length || r.accountsEnabled) window.dispatchEvent(new Event('wyrd:site-db-changed'));   // Ajustes → Base de datos → Tablas recarga
           if (r.changed.length > 0) {

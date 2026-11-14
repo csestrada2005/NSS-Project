@@ -7,7 +7,7 @@ import { LangToggle } from '../forge/LangToggle';
 import { ThemeToggle } from '../ThemeToggle';
 import LoadingSquares from '../brand/LoadingSquares';
 import type { ViewportMode } from './types';
-import { acceptPreviewMessage, type CheckResult, type PreviewCheck, type PreviewMessage, type TestAction, type TestBridge } from '@/utils/previewBridge';
+import { acceptPreviewMessage, pageUrl, type CheckResult, type PreviewCheck, type PreviewMessage, type TestAction, type TestBridge } from '@/utils/previewBridge';
 import './previewNavbar.css';
 
 // Vista previa de un sitio importado (kind 'static', A2b). El sitio vive en su propia dirección (<token>.<PREVIEW_HOST>, la sirve el
@@ -43,10 +43,13 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);   // «Reintentar»: vuelve a pedir la dirección
   const [nonce, setNonce] = useState(0);       // «Recargar»: vuelve a montar el marco
+  const [frameSrc, setFrameSrc] = useState('');   // dirección con la que se monta el marco (una recarga se queda en la página abierta)
   const [frameLoaded, setFrameLoaded] = useState(false);
   const opened = useRef(0);                    // instante en que se abrió el proyecto (mundo 10: segundos de «abrí» a «lo veo»)
   const addressAt = useRef(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const pathRef = useRef('/');                                              // B5: página abierta en el marco (la última que avisó probe-ready)
+  const urlRef = useRef('');
   const reportRef = useRef<string[]>([]);                                   // último reporte de errores de la carga actual
   const reportWaiters = useRef(new Set<() => void>());
   const waiting = useRef(new Map<string, (m: PreviewMessage) => void>());   // respuestas del marco por id (pruebas, snapshot, acciones)
@@ -60,11 +63,12 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
     opened.current = performance.now();
     setState({ phase: 'loading' });
     setFrameLoaded(false);
+    pathRef.current = '/';
     platformService.staticPreview(projectId)
       .then((r) => {
         if (!alive) return;
         addressAt.current = performance.now();
-        if (r.available && r.url) setState({ phase: 'ready', url: r.url, isolated: r.isolated !== false });
+        if (r.available && r.url) { urlRef.current = r.url; setFrameSrc(r.url); setState({ phase: 'ready', url: r.url, isolated: r.isolated !== false }); }
         else setState({ phase: 'unavailable' });
       })
       .catch((e) => { if (alive) setState({ phase: 'error', message: e?.message ?? '' }); });
@@ -76,7 +80,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
     const onSaved = (e: Event) => {
       if ((e as CustomEvent).detail?.projectId !== projectId) return;
       clearTimeout(savedTimer.current);
-      savedTimer.current = setTimeout(() => { setFrameLoaded(false); setNonce((n) => n + 1); }, 600);
+      savedTimer.current = setTimeout(() => { setFrameLoaded(false); setFrameSrc(pageUrl(urlRef.current, pathRef.current)); setNonce((n) => n + 1); }, 600);
     };
     window.addEventListener('forge:file-saved', onSaved);
     return () => { window.removeEventListener('forge:file-saved', onSaved); clearTimeout(savedTimer.current); };
@@ -92,6 +96,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         reportWaiters.current.forEach((f) => f());
         reportWaiters.current.clear();
       } else if (m.kind === 'ready') {
+        if (m.path) pathRef.current = m.path;
         readyCount.current++;
         readyWaiters.current.forEach((f) => f());
         readyWaiters.current.clear();
@@ -108,6 +113,17 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
     if (!bridgeRef) return;
     bridgeRef.current = {
       report: () => reportRef.current,
+      currentPage: () => pathRef.current,
+      // B5: abre otra página del sitio en el marco y espera su probe-ready (máx. 10 s). Quita la recarga diferida de «archivo guardado».
+      goTo: (page: string) => new Promise<boolean>((resolve) => {
+        const frame = frameRef.current;
+        if (!frame || !urlRef.current) return resolve(false);
+        clearTimeout(savedTimer.current);
+        const done = () => { clearTimeout(t); resolve(true); };
+        const t = setTimeout(() => { readyWaiters.current.delete(done); resolve(false); }, 10_000);
+        readyWaiters.current.add(done);
+        frame.src = pageUrl(urlRef.current, `/${page.replace(/^\/+/, '')}`);
+      }),
       // Recarga YA (cancela la recarga diferida de «archivo guardado») y espera el primer reporte del marco nuevo, máx. 10 s.
       reload: () => new Promise<void>((resolve) => {
         clearTimeout(savedTimer.current);
@@ -116,6 +132,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         const t = setTimeout(() => { reportWaiters.current.delete(done); resolve(); }, 10_000);
         reportWaiters.current.add(done);
         setFrameLoaded(false);
+        setFrameSrc(pageUrl(urlRef.current, pathRef.current));
         setNonce((n) => n + 1);
       }),
       // Pide algo al marco y espera su respuesta con el mismo id (o null a los ms dados).
@@ -159,7 +176,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
     setFrameLoaded(true);
   };
 
-  const reload = () => { setFrameLoaded(false); setNonce((n) => n + 1); };
+  const reload = () => { setFrameLoaded(false); setFrameSrc(pageUrl(urlRef.current, pathRef.current)); setNonce((n) => n + 1); };
 
   return (
     <div className="relative flex h-full w-full flex-col" data-testid="static-site-preview">
@@ -230,7 +247,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
             <iframe
               ref={frameRef}
               key={`${state.url}#${nonce}`}
-              src={state.url}
+              src={frameSrc}
               title={t('studio.static.frameTitle')}
               sandbox={state.isolated ? FRAME_SANDBOX : `${FRAME_SANDBOX} allow-same-origin`}
               className="h-full w-full border-none bg-white"

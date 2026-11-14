@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { acceptPreviewMessage } from './previewBridge';
+import { acceptPreviewMessage, pageUrl } from './previewBridge';
 
 const frame = {};
 describe('acceptPreviewMessage', () => {
@@ -21,6 +21,18 @@ describe('acceptPreviewMessage', () => {
     const m = acceptPreviewMessage({ source: frame, data: { wyrd: 'check-results', id: 'abc', results } }, frame);
     expect(m && m.kind === 'results' && m.results.length).toBe(5);
     expect(m && m.kind === 'results' && m.results[0].selector.length).toBe(200);
+  });
+  it('B5: probe-ready trae la ruta de la página; una ruta rara se ignora (el aviso sigue valiendo)', () => {
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'probe-ready', path: '/contacto.html' } }, frame)).toEqual({ kind: 'ready', path: '/contacto.html' });
+    for (const path of ['//evil.test/x', 'http://evil.test/', 5, 'x'.repeat(301), undefined]) {
+      expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'probe-ready', path } }, frame)).toEqual({ kind: 'ready' });
+    }
+  });
+  it('B5: pageUrl pone la ruta en la dirección del sitio y nunca sale de su origen', () => {
+    expect(pageUrl('https://tok.preview.test/', '/contacto.html')).toBe('https://tok.preview.test/contacto.html');
+    expect(pageUrl('https://tok.preview.test/', '/')).toBe('https://tok.preview.test/');
+    expect(pageUrl('https://tok.preview.test/', '//evil.test/x')).toBe('https://tok.preview.test/');
+    expect(pageUrl('no es una url', '/a.html')).toBe('no es una url');
   });
   it('B4: probe-ready, snapshot y acción; ignora formas raras o un snapshot de más de 20 KB', () => {
     expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'probe-ready' } }, frame)).toEqual({ kind: 'ready' });

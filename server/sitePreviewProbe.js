@@ -24,7 +24,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
   window.addEventListener('unhandledrejection', function (e) { try { add('Unhandled promise rejection: ' + ((e.reason && e.reason.message) || e.reason)); } catch (x) {} });
   var ce = console.error;
   console.error = function () { try { add('console.error: ' + Array.prototype.slice.call(arguments).map(String).join(' ')); } catch (x) {} return ce.apply(console, arguments); };
-  window.addEventListener('load', function () { send(); post({ wyrd: 'probe-ready' }); });
+  window.addEventListener('load', function () { send(); post({ wyrd: 'probe-ready', path: location.pathname }); });
 
   function pick(sel) { try { return document.querySelector(sel); } catch (e) { return null; } }
   function visible(el) {
