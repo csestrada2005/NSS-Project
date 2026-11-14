@@ -55,6 +55,7 @@ import { editWithChecks } from '../utils/staticChecksFlow';
 import { runTest, reportText, TEST_PROBE_PREFIX, TEST_MAX_STEPS } from '../utils/staticTestFlow';
 import { TestOwlOverlay } from '../components/studio/TestOwlOverlay';
 import { staticVerbKey } from '../utils/staticVerb';
+import { withProgress } from '../utils/staticProgress';
 import type { TestBridge } from '../utils/previewBridge';
 import { StaticSiteStage } from '../components/studio/StaticSiteStage';
 import { HistoryDrawer } from '../components/HistoryDrawer';
@@ -1503,7 +1504,7 @@ export function StudioEngine() {
         bridge, goal, viewport: viewportMode,
         isStopped: () => staticTestStop.current,
         step: (body) => platformService.staticTestStep(projectId, body) as Promise<never>,
-        onStep: (n, say) => { setTestNarration((cur) => (cur ? { ...cur, step: say } : cur)); onProgress?.(n, TEST_MAX_STEPS, 'index.html', say || t('studio.static.applying')); },
+        onStep: (n, say) => { setTestNarration((cur) => (cur ? { ...cur, step: say } : cur)); onProgress?.(n, TEST_MAX_STEPS, 'index.html', say || t('studio.test.working')); },
       });
       if (run.result === 'error') return { success: true, modifiedFiles: [] as string[], chatResponse: t('studio.test.error', { message: run.error ?? '' }) };
       if (run.report.failed.length > 0) {
@@ -1543,7 +1544,12 @@ export function StudioEngine() {
         // Una llamada al servidor + sus efectos locales (archivos, instantánea). Con las pruebas encendidas puede haber una segunda: el arreglo.
         const applyOne = async (msg: string, diagnostics: string[], repair: boolean) => {
           if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })));   // el arreglo automático de B3
-          const r = await platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '');
+          // B5.1: mientras el servidor trabaja, el chat muestra el paso real (no un texto fijo).
+          const r = await withProgress(
+            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId),
+            (runId) => platformService.staticEditProgress(projectId, runId),
+            (text, n) => onProgress?.(n, n, 'index.html', text),
+          );
           if (r.aiChanged?.length) window.dispatchEvent(new Event('wyrd:site-ai-changed'));   // Ajustes → IA recarga su lista
           if (r.dbChanged?.length || r.accountsEnabled) window.dispatchEvent(new Event('wyrd:site-db-changed'));   // Ajustes → Base de datos → Tablas recarga
           if (r.changed.length > 0) {

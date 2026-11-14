@@ -3,9 +3,9 @@
 import type { ForgeKey } from '@/i18n/forge/en';
 import { TEST_PROBE_PREFIX } from './staticTestFlow';
 
-/** retoque → «Aplicando el cambio…» · prueba → «Probando…» · arreglo (automático de B3 o botón «Arreglar») → «Arreglando…» */
+/** retoque → «Pensando…» (luego van los pasos reales del servidor) · prueba → «Probando…» · arreglo (automático de B3 o botón «Arreglar») → «Arreglando…» */
 export function staticVerbKey({ message, isFix = false, repair = false, testOn = true }: { message: string; isFix?: boolean; repair?: boolean; testOn?: boolean }): ForgeKey {
   if (repair || isFix) return 'studio.verb.fixing';
   if (testOn && message.startsWith(TEST_PROBE_PREFIX)) return 'studio.test.working';
-  return 'studio.static.applying';
+  return 'studio.static.thinking';
 }

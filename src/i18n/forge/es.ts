@@ -73,7 +73,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.static.noHost': 'Las vistas previas aún no están configuradas en este servidor (PREVIEW_HOST).',
   'studio.static.chatDisabled': 'La edición por chat de sitios importados llega pronto',
   'studio.static.onlyImages': 'Por ahora solo puedo usar imágenes en un sitio importado.',
-  'studio.static.applying': 'Aplicando el cambio…',
+  'studio.static.thinking': 'Pensando…',
   'studio.static.editFailed': 'No se pudo aplicar el cambio. Intenta de nuevo.',
   'studio.static.history': 'Historial',
   'studio.static.baseSnapshot': 'Sitio importado',

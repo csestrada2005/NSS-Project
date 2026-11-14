@@ -68,6 +68,7 @@ How to work:
 - To hook into existing logic (cart, checkout…) first read how it works; never guess global variable names or storage keys.
 - Do not add libraries, CDNs or external services unless the user asked. Never touch vendor, library or wyrd/ files.
 - Anything you write outside a tool call is thrown away: do not explain or narrate.
+- Every tool that reads or changes something takes a required "doing" field: one short phrase in the user's language, in the gerund, in plain words, with no file paths or function names (for example "Revisando dónde está el botón de cuenta", "Cambiando el precio en la base"). The user reads it as the progress of the work.
 - End with finish { summary }: one or two sentences in the user's language saying what changed. finish checks the whole files; if it lists errors, fix them and call finish again.${photos}
 
 Sites with several pages:
@@ -399,6 +400,9 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 }
 
 // ---- Herramientas que ve el modelo ----
+// B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
+export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'ai_function', 'ai_function_delete']);
+const DOING_PROP = { type: 'string', description: "One short phrase in the user's language, gerund, plain words, no file paths or function names: what you are doing now." };
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
 export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksOn = false, testOn = false } = {}) {
   const tools = [
@@ -419,6 +423,9 @@ export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksO
   if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
   tools.push(tool('cannot', 'The request cannot be done here. One short sentence for the user; nothing is changed.', { message: { type: 'string' } }, ['message']));
+  for (const t of tools) {
+    if (DOING_TOOLS.has(t.name)) { t.input_schema.properties = { ...t.input_schema.properties, doing: DOING_PROP }; t.input_schema.required = [...t.input_schema.required, 'doing']; }
+  }
   tools.push(tool('finish', 'End the task. The server checks the whole files; if it lists errors, fix them and call finish again.', { summary: { type: 'string' } }, ['summary']));
   return tools;
 }
@@ -493,8 +500,21 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' } }) {
   const busy = new Set();   // un solo retoque a la vez por proyecto (en memoria: un solo servidor)
+  // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
+  const runs = new Map();
+  const cleanStep = (t) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 160) : '');
+
+  /** Pasos del retoque en curso. Solo el dueño de ESE retoque los ve. */
+  app.get('/api/projects/:projectId/static-edit/progress/:runId', async (req, res) => {
+    const { projectId, runId } = req.params;
+    if (!enabled()) return fail(res, 404, 'DISABLED', 'Esta función no está disponible.');
+    if (!(await requireOwner(req, res, projectId))) return;
+    const run = runs.get(runId);
+    if (run && (run.userId !== req.userId || run.projectId !== projectId)) return fail(res, 404, 'NOT_FOUND', 'No encontrado.');
+    res.json({ steps: run ? [...run.steps] : [], done: run ? run.done : false });
+  });
 
   app.get('/api/static-edit/config', (_req, res) => res.json({ enabled: Boolean(enabled()), checks: Boolean(enabled() && checks()) }));
 
@@ -508,6 +528,15 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     if (!r) return fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.');
     if (busy.has(projectId)) return fail(res, 409, 'BUSY', MSG.busy);
     busy.add(projectId);
+    // runId: lo genera el estudio por mensaje; si ya es de otro usuario o de otro proyecto, se ignora.
+    const rawRun = typeof req.body?.runId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(req.body.runId) ? req.body.runId : null;
+    const taken = rawRun ? runs.get(rawRun) : null;
+    const run = rawRun && !taken ? { userId: req.userId, projectId, steps: [], done: false } : null;
+    if (run) runs.set(rawRun, run);
+    const addStep = (text) => {
+      const t = cleanStep(text);
+      if (run && t && run.steps[run.steps.length - 1] !== t && run.steps.length < 200) run.steps.push(t);
+    };
     let originals = null;
     const removeCopied = async (list) => {
       await r.removeBinary(projectId, list).catch((e) => console.error('[staticEdit] no se pudo borrar lo copiado:', e?.message ?? e));
@@ -682,6 +711,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const runTool = async (name, input) => {
         const i = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
         const bad = (text) => ({ error: true, text });
+        if (DOING_TOOLS.has(name)) addStep(i.doing);
         switch (name) {
           case 'view_file': { const v = ws.view(i.path, i.from_line, i.to_line); return v.ok ? { text: v.text } : bad(v.text); }
           case 'replace_in_file': { const v = ws.replace(i.path, i.old, i.new); return v.ok ? { text: v.text } : bad(v.text); }
@@ -862,6 +892,7 @@ ${JSON.stringify(shown)}` };
     } finally {
       if (!keep && copied.length > 0) await removeCopied(copied);
       busy.delete(projectId);
+      if (run) { run.done = true; setTimeout(() => runs.delete(rawRun), progressTtlMs).unref?.(); }
       if (st.started) {
         log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} tools=${st.tools} turns=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db} accounts=${st.accounts} rows=${st.rows}` : ''}`);
       }

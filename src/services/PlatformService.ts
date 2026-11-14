@@ -601,11 +601,11 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = [], currentPage = ''): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string; page?: string }[]; test?: string }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = [], currentPage = '', runId = ''): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string; page?: string }[]; test?: string }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
-      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}), ...(currentPage ? { currentPage } : {}) }),
+      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}), ...(currentPage ? { currentPage } : {}), ...(runId ? { runId } : {}) }),
     });
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));
@@ -762,6 +762,18 @@ class PlatformService {
   }
 
   /** Tras restaurar una versión: el servidor recalcula los tamaños del índice de archivos. */
+  /** B5.1: los pasos que el editor lleva hasta ahora (el texto `doing` de cada herramienta). null = no se pudo leer (no pasa nada). */
+  async staticEditProgress(projectId: string, runId: string): Promise<{ steps: string[]; done: boolean } | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-edit/progress/${encodeURIComponent(runId)}`, { headers: await this.getHeaders() });
+      if (!response.ok) return null;
+      const body = await response.json();
+      return Array.isArray(body?.steps) ? { steps: body.steps.filter((x: unknown): x is string => typeof x === 'string'), done: Boolean(body.done) } : null;
+    } catch {
+      return null;
+    }
+  }
+
   async staticEditResync(projectId: string): Promise<void> {
     await fetch(`/api/projects/${projectId}/static-edit/resync`, { method: 'POST', headers: await this.getHeaders() }).catch(() => undefined);
   }
