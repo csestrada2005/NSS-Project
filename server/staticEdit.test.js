@@ -4,11 +4,11 @@ import http from 'node:http';
 import express from 'express';
 import { transform } from 'esbuild';
 import {
-  registerStaticEdit, pickEditable, parseEditResponse, applyEditResponse, inlineScripts, MSG, EDIT_LIMITS, cleanAssetName, planAssets,
+  registerStaticEdit, pickEditable, createWorkspace, similarLines, inlineScripts, syntaxErrors, MSG, EDIT_LIMITS, LOOP_LIMITS, cleanAssetName, planAssets, buildTools, systemPrompt,
 } from './staticEdit.js';
+import { rep, view, fin, cannot, say, call, turn, lastResults } from './staticEditKit.js';
 
 const HTML = '<html><body><p>Juul 600</p><script>const price = 600;</script></body></html>';
-const edit = (path, s, r) => `FILE: ${path}\n<<<<<<< SEARCH\n${s}\n=======\n${r}\n>>>>>>> REPLACE\n`;
 
 test('editables: vendor, lib, .min, .txt/.md y los del almacén quedan fuera', () => {
   const rows = [
@@ -24,40 +24,82 @@ test('wyrd/ (config y ayudante de la base) queda fuera de los editables del chat
   assert.deepEqual(pickEditable(rows), ['index.html', 'wyrdness.js']);
 });
 
-test('parseo por archivo y resumen', () => {
-  const t = edit('a.css', 'x{}', 'y{}') + edit('index.html', 'a', 'b') + 'SUMMARY: Cambié los precios.';
-  const p = parseEditResponse(t);
-  assert.deepEqual([...p.files.keys()], ['a.css', 'index.html']);
-  assert.equal(p.summary, 'Cambié los precios.');
-});
-
 test('inlineScripts salta importmap, json, ld+json y src', () => {
   const html = '<script type="importmap">{}</script><script type="application/ld+json">{}</script><script src="a.js"></script><script type="module">import "x"</script><script>1</script>';
   assert.deepEqual(inlineScripts(html).map((s) => s.module), [true, false]);
 });
 
-test('aplica un cambio válido', async () => {
-  const r = await applyEditResponse(new Map([['index.html', HTML]]), edit('index.html', 'Juul 600', 'Juul 700') + edit('index.html', 'price = 600', 'price = 700'), transform);
-  assert.ok(r.ok);
-  assert.match(r.changed.get('index.html'), /Juul 700.*price = 700/);
+// --- replace_in_file / view_file sobre la copia de trabajo ---
+test('replace_in_file: aplicado (con número de línea) y la copia cambia, el original no', () => {
+  const orig = new Map([['index.html', 'a\nJuul 600\nb']]);
+  const ws = createWorkspace(orig);
+  assert.deepEqual(ws.replace('index.html', 'Juul 600', 'Juul 700'), { ok: true, text: 'ok (line 2)' });
+  assert.equal(ws.work.get('index.html'), 'a\nJuul 700\nb');
+  assert.equal(orig.get('index.html'), 'a\nJuul 600\nb');
+  assert.deepEqual([...ws.changed().keys()], ['index.html']);
+  assert.equal(ws.replace('index.html', 'b', '$&$1').ok, true);          // el $ del texto nuevo no es especial
+  assert.match(ws.work.get('index.html'), /\$&\$1$/);
 });
 
-test('SEARCH ausente o repetido, archivo nuevo, script roto y truncado se rechazan', async () => {
-  const o = new Map([['index.html', HTML + '<!-- 600 --><!-- 600 -->'], ['a.js', 'let a = 1;']]);
-  const bad = async (t) => (await applyEditResponse(o, t, transform));
-  assert.match((await bad(edit('index.html', 'nada', 'x'))).errors[0], /not found/);
-  assert.match((await bad(edit('index.html', '<!-- 600 -->', 'x'))).errors[0], /matched 2 times/);
-  assert.match((await bad(edit('nuevo.html', 'a', 'b'))).errors[0], /not an editable file/);
-  assert.match((await bad(edit('index.html', 'const price = 600;', 'const price = ;'))).errors[0], /syntax error/);
-  assert.match((await bad(edit('a.js', 'let a = 1;', 'let a = ('))).errors[0], /syntax error/);
-  assert.match((await bad(edit('index.html', '</body></html>', '</body>'))).errors[0], /<\/html>/);
-  assert.match((await bad(edit('a.js', 'let a = 1;', 'x'))).errors[0], /shrank/);
-  assert.equal((await bad('no hay bloques')).ok, false);
+test('replace_in_file: no encontrado devuelve hasta 3 líneas parecidas con su número', () => {
+  const ws = createWorkspace(new Map([['a.css', 'body{}\n.boton-comprar { color: red; }\n.boton-comprar:hover { color: blue; }\n.otra { }']]));
+  const r = ws.replace('a.css', '.boton-comprar { color: green; }', 'x');
+  assert.equal(r.ok, false);
+  assert.match(r.text, /^Not found in a\.css/);
+  assert.match(r.text, /L2: \.boton-comprar \{ color: red; \}/);
+  assert.ok(r.text.split('\n').filter((l) => /^L\d+:/.test(l)).length <= 3);
+  assert.match(createWorkspace(new Map([['a.css', 'x']])).replace('a.css', 'zzzzzz qqqq', 'y').text, /No similar line/);
+  assert.match(createWorkspace(new Map([['a.css', 'a  b']])).replace('a.css', 'a b', 'y').text, /different spacing/);
+  assert.deepEqual(similarLines('hola', 'x'), []);
+});
+
+test('replace_in_file: repetido, vacío, idéntico, archivo protegido o inexistente', () => {
+  const ws = createWorkspace(new Map([['index.html', 'x 600 x 600']]));
+  assert.match(ws.replace('index.html', '600', '700').text, /appears 2 times/);
+  assert.equal(ws.replace('index.html', '', 'x').ok, false);
+  assert.match(ws.replace('index.html', 'x', 'x').text, /identical/);
+  for (const p of ['vendor/three.js', 'wyrd/db.js', 'nuevo.html', undefined]) assert.match(ws.replace(p, 'a', 'b').text, /not editable/);
+  assert.equal(ws.changed().size, 0);
+});
+
+test('replace_in_file: un archivo con CRLF acepta un `old` con saltos simples', () => {
+  const ws = createWorkspace(new Map([['a.css', 'a{}\r\nb{}\r\n']]));
+  assert.equal(ws.replace('a.css', 'a{}\nb{}', 'c{}\nd{}').ok, true);
+  assert.equal(ws.work.get('a.css'), 'c{}\r\nd{}\r\n');
+});
+
+test('view_file: tramo con números, máximo 200 líneas, fuera de rango y protegido', () => {
+  const ws = createWorkspace(new Map([['a.js', Array.from({ length: 500 }, (_, i) => `l${i + 1}`).join('\n')]]));
+  const v = ws.view('a.js', 10, 12).text;
+  assert.equal(v, 'a.js (lines 10-12 of 500)\n10: l10\n11: l11\n12: l12');
+  assert.match(ws.view('a.js', 1, 500).text, /^a\.js \(lines 1-200 of 500\)/);
+  assert.match(ws.view('a.js').text, /lines 1-200/);
+  assert.match(ws.view('a.js', 900, 910).text, /only 500 lines/);
+  assert.match(ws.view('vendor/x.js', 1, 2).text, /not editable/);
+  ws.replace('a.js', 'l2\nl3', 'DOS\nl3');
+  assert.match(ws.view('a.js', 2, 2).text, /2: DOS/);   // lee la copia de trabajo
+});
+
+test('syntaxErrors y herramientas: set de herramientas según lo que el sitio tiene', async () => {
+  assert.equal((await syntaxErrors('a.js', 'let a = (', transform)).length, 1);
+  const names = (o) => buildTools(o).map((t) => t.name);
+  assert.deepEqual(names({}), ['view_file', 'replace_in_file', 'cannot', 'finish']);
+  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'replace_in_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'cannot', 'finish']);
+});
+
+test('el prompt: una sola sección «When to use cannot» y nada del formato viejo', () => {
+  for (const p of [systemPrompt(false), systemPrompt(true, { dbOn: true, dbReady: true, aiOn: true }), systemPrompt(false, { dbOn: true, dbReady: false })]) {
+    assert.equal((p.match(/When to use cannot/g) ?? []).length, 1);
+    assert.doesNotMatch(p, /SEARCH|REPLACE|FILE:|NO_PUEDO|DB_CHANGE|AI_FUNCTION|CHECKS:|SUMMARY|TEST:/);
+    assert.match(p, /view_file/);
+  }
+  assert.match(systemPrompt(false), /did not attach/);
+  assert.doesNotMatch(systemPrompt(true), /did not attach/);
 });
 
 // --- Endpoint con repo y modelo falsos ---
-async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 'index.html': HTML }, replies = [], failWrite = 0, chat = [], assets = [], site = [], published = null } = {}) {
-  const s = { files: new Map(Object.entries(files)), sizes: new Map(), writes: 0, calls: [], acc: [], replies: [...replies], bin: new Map(), extra: [...site] };
+async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 'index.html': HTML }, replies = [], failWrite = 0, chat = [], assets = [], site = [], published = null, tick = 0 } = {}) {
+  const s = { files: new Map(Object.entries(files)), sizes: new Map(), writes: 0, calls: [], acc: [], replies: [...replies], bin: new Map(), extra: [...site], t: 1000 };
   const repo = {
     async getProject(id) { return id === 'p1' ? { id, user_id: owner, kind } : null; },
     async listSiteFiles() { return [...[...s.files.keys()].map((path) => ({ path, size_bytes: s.sizes.get(path) ?? 1, stored_in: 'files' })), ...s.extra]; },
@@ -82,13 +124,14 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
   app.use((req, _res, next) => { req.userId = 'u1'; next(); });
   s.logs = [];
   registerStaticEdit(app, {
-    repo: () => repo, enabled: () => enabled, transform, log: (l) => s.logs.push(l), publishedUrl: async () => published,
+    repo: () => repo, enabled: () => enabled, transform, log: (l) => s.logs.push(l), publishedUrl: async () => published, now: () => s.t,
     requireOwner: async (req, res, id) => { if (id !== 'p1') { res.status(404).json({}); return false; } return true; },
     callModel: async (req) => {
       s.calls.push(req);
       if (s.hold) await s.hold;
-      const text = s.replies.shift() ?? '';
-      return { text, usage: s.usage ?? { input_tokens: 100, output_tokens: 10 } };
+      s.t += tick;
+      const content = s.replies.shift() ?? [];
+      return { content, stopReason: content.stopReason, usage: s.usage ?? { input_tokens: 100, output_tokens: 10 } };
     },
     accumulate: (id, rec) => s.acc.push({ id, ...rec }),
   });
@@ -101,10 +144,10 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
     rq.on('error', reject); rq.end(JSON.stringify(body ?? {}));
   });
   const send = (message = 'el juul cuesta 700', h = { 'x-forge-intent-id': 'i1' }, assetIds) => post('/api/projects/p1/static-edit', { message, assetIds }, h);
-  return { s, send, post, close: () => server.close(), setHold: (p) => { s.hold = p; }, release: () => release?.() };
+  return { s, send, post, close: () => server.close(), setHold: (p) => { s.hold = p; } };
 }
 
-const good = edit('index.html', 'Juul 600', 'Juul 700') + 'SUMMARY: Listo, 700.';
+const good = turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('Listo, 700.'));
 
 test('éxito: guarda, actualiza tamaño y cobra tokens con intentType static_edit', async () => {
   const w = await start({ replies: [good] });
@@ -115,6 +158,129 @@ test('éxito: guarda, actualiza tamaño y cobra tokens con intentType static_edi
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(w.s.files.get('index.html')));
     assert.deepEqual(w.s.acc, [{ id: 'i1', userId: 'u1', projectId: 'p1', intentType: 'static_edit', tokensInput: 100, tokensOutput: 10 }]);
     assert.ok(w.s.calls[0].system[1].cache_control);
+    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'replace_in_file', 'cannot', 'finish']);
+  } finally { w.close(); }
+});
+
+test('varios pasos: view_file, dos cambios, finish; cobra cada llamada y la caché no cambia', async () => {
+  const w = await start({ replies: [turn(view('index.html', 1, 5)), turn(rep('index.html', 'Juul 600', 'Juul 700')), turn(rep('index.html', 'price = 600', 'price = 700'), fin('Cambié el precio.'))] });
+  try {
+    const r = await w.send();
+    assert.deepEqual([r.status, r.body.summary, r.body.changed], [200, 'Cambié el precio.', ['index.html']]);
+    assert.match(w.s.files.get('index.html'), /Juul 700.*price = 700/);
+    assert.equal(w.s.acc.length, 3);
+    assert.match(lastResults(w.s.calls[1]), /index\.html \(lines 1-1 of 1\)/);
+    // el bloque de archivos es el MISMO en todos los turnos (los cambios viven en la copia de trabajo)
+    assert.equal(w.s.calls[2].system[1].text, w.s.calls[0].system[1].text);
+    assert.match(w.s.logs[0], / calls=3 tools=4 turns=3 /);
+  } finally { w.close(); }
+});
+
+test('un error de herramienta se corrige en el mismo ciclo (no hay reintento único)', async () => {
+  const w = await start({ replies: [turn(rep('index.html', 'Juul 6000', 'x')), turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('ok'))] });
+  try {
+    assert.equal((await w.send()).status, 200);
+    assert.match(lastResults(w.s.calls[1]), /Not found in index\.html[\s\S]*L1: /);
+    assert.match(lastResults(w.s.calls[1]), /is_error/);
+    assert.match(w.s.files.get('index.html'), /Juul 700/);
+  } finally { w.close(); }
+});
+
+test('finish rechazado por sintaxis, el ciclo sigue y luego se corrige', async () => {
+  const w = await start({ replies: [turn(rep('index.html', 'const price = 600;', 'const price = ;'), fin('mal')), turn(rep('index.html', 'const price = ;', 'const price = 700;'), fin('bien'))] });
+  try {
+    const r = await w.send();
+    assert.deepEqual([r.status, r.body.summary], [200, 'bien']);
+    assert.match(lastResults(w.s.calls[1]), /finish rejected, nothing was saved[\s\S]*syntax error/);
+    assert.match(w.s.files.get('index.html'), /price = 700/);
+    assert.equal(w.s.writes, 1);
+  } finally { w.close(); }
+});
+
+test('finish rechazado por truncado: falta </html> o encoge más de 40%', async () => {
+  const w = await start({ replies: [turn(rep('index.html', '</body></html>', '</body>'), fin('x')), turn(rep('index.html', '</body>', '</body></html>'), fin('listo'))] });
+  const w2 = await start({ files: { 'a.js': 'let a = 1; let b = 2; let c = 3;', 'index.html': HTML }, replies: [turn(rep('a.js', 'let a = 1; let b = 2; ', ''), fin('x')), turn(call('cannot', { message: 'no' }))] });
+  try {
+    assert.equal((await w.send()).status, 200);
+    assert.match(lastResults(w.s.calls[1]), /closing <\/html> is missing/);
+    await w2.send();
+    assert.match(lastResults(w2.s.calls[1]), /shrank by more than 40%/);
+    assert.equal(w2.s.writes, 0);
+  } finally { w.close(); w2.close(); }
+});
+
+test('texto suelto se descarta: ni en la respuesta, ni en lo guardado, ni en el historial del ciclo', async () => {
+  const RAW = 'FILE: index.html <<<<<<< SEARCH Juul ======= {"summary":"CRUDO"} >>>>>>> REPLACE DB_CHANGE';
+  const w = await start({ replies: [turn(say(RAW), rep('index.html', 'Juul 600', 'Juul 700')), turn(say(`${RAW} otra vez`), fin('Listo.'))] });
+  try {
+    const r = await w.send();
+    assert.deepEqual([r.status, r.body.summary], [200, 'Listo.']);
+    assert.doesNotMatch(JSON.stringify(r.body), /CRUDO|SEARCH|REPLACE|DB_CHANGE/);
+    assert.doesNotMatch(w.s.files.get('index.html'), /CRUDO|SEARCH|REPLACE/);
+    assert.doesNotMatch(JSON.stringify(w.s.calls[1].messages), /CRUDO|SEARCH/);   // ni siquiera se le devuelve al modelo
+    assert.doesNotMatch(w.s.logs.join(), /CRUDO/);
+  } finally { w.close(); }
+});
+
+test('sin herramientas: un recordatorio, una sola vez; después 422 y nada guardado', async () => {
+  const w = await start({ replies: [turn(say('hola')), turn(say('sigo hablando'))] });
+  const w2 = await start({ replies: [turn(say('hola')), turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('ya'))] });
+  try {
+    const r = await w.send();
+    assert.deepEqual([r.status, r.body.error], [422, MSG.failed]);
+    assert.equal(w.s.calls.length, 2);
+    assert.match(w.s.calls[1].messages.at(-1).content, /Use the tools/);
+    assert.equal(w.s.writes, 0);
+    assert.equal((await w2.send()).status, 200);
+  } finally { w.close(); w2.close(); }
+});
+
+test('cannot: se devuelve el mensaje y no se toca nada, aunque ya hubiera cambios en la copia', async () => {
+  const w = await start({ replies: [turn(rep('index.html', 'Juul 600', 'X'), cannot('Todavía no puedo poner fotos nuevas.'))] });
+  try {
+    const r = await w.send('pon esta foto');
+    assert.deepEqual(r.body, { summary: 'Todavía no puedo poner fotos nuevas.', changed: [] });
+    assert.equal(w.s.writes, 0);
+    assert.equal(w.s.files.get('index.html'), HTML);
+    assert.match(w.s.logs[0], /result=no_puedo/);
+  } finally { w.close(); }
+});
+
+test('finish sin ningún cambio: responde el resumen y no escribe nada', async () => {
+  const w = await start({ replies: [turn(fin('Ya estaba así.'))] });
+  try {
+    const r = await w.send('pon el título');
+    assert.deepEqual(r.body, { summary: 'Ya estaba así.', changed: [], aiChanged: [] });
+    assert.equal(w.s.writes, 0);
+  } finally { w.close(); }
+});
+
+test('topes: 40 llamadas a herramientas, 14 turnos y 150 s; nada guardado y mensaje fijo', async () => {
+  const many = (n) => Array.from({ length: n }, () => view('index.html', 1, 1));
+  const byTools = await start({ replies: [turn(...many(41))] });
+  const byTools2 = await start({ replies: [turn(...many(20)), turn(...many(20)), turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('ya'))] });   // la llamada 41 es el replace
+  const byTurns = await start({ replies: Array.from({ length: 20 }, () => turn(view('index.html', 1, 1))) });
+  const byTime = await start({ tick: 80000, replies: Array.from({ length: 5 }, () => turn(view('index.html', 1, 1))) });
+  try {
+    for (const w of [byTools, byTools2, byTurns, byTime]) {
+      const r = await w.send();
+      assert.deepEqual([r.status, r.body.error], [422, MSG.tooBig]);
+      assert.equal(w.s.writes, 0);
+      assert.match(w.s.logs[0], /result=limit/);
+    }
+    assert.equal(byTurns.s.calls.length, LOOP_LIMITS.turns);
+    assert.equal(byTime.s.calls.length, 2);   // 80 s + 80 s ≥ 150 s
+    assert.equal(byTools2.s.files.get('index.html'), HTML);
+  } finally { [byTools, byTools2, byTurns, byTime].forEach((w) => w.close()); }
+});
+
+test('una respuesta cortada por tamaño no ejecuta la llamada a medias', async () => {
+  const cut = Object.assign(turn(rep('index.html', 'Juul 600', 'Juul 7')), { stopReason: 'max_tokens' });
+  const w = await start({ replies: [cut, turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('ok'))] });
+  try {
+    assert.equal((await w.send()).status, 200);
+    assert.match(w.s.calls[1].messages.at(-1).content, /cut off/);
+    assert.match(w.s.files.get('index.html'), /Juul 700/);
   } finally { w.close(); }
 });
 
@@ -126,28 +292,6 @@ test('el historial va al modelo y el pedido actual no se duplica', async () => {
   } finally { w.close(); }
 });
 
-test('un reintento que salva: cobra las dos llamadas', async () => {
-  const w = await start({ replies: [edit('index.html', 'no existe', 'x'), good] });
-  try {
-    assert.equal((await w.send()).status, 200);
-    assert.equal(w.s.calls.length, 2);
-    assert.match(w.s.calls[1].messages.at(-1).content, /rejected/);
-    assert.equal(w.s.acc.length, 2);
-  } finally { w.close(); }
-});
-
-test('doble fallo: 422, nada guardado, tokens cobrados', async () => {
-  const bad = edit('index.html', 'no existe', 'x');
-  const w = await start({ replies: [bad, bad] });
-  try {
-    const r = await w.send();
-    assert.deepEqual([r.status, r.body.error], [422, MSG.failed]);
-    assert.equal(w.s.files.get('index.html'), HTML);
-    assert.equal(w.s.writes, 0);
-    assert.equal(w.s.acc.length, 2);
-  } finally { w.close(); }
-});
-
 test('fallo al guardar: vuelve a escribir lo anterior y responde 500', async () => {
   const w = await start({ replies: [good], failWrite: 1 });
   try {
@@ -155,15 +299,6 @@ test('fallo al guardar: vuelve a escribir lo anterior y responde 500', async () 
     assert.equal(r.status, 500);
     assert.equal(w.s.writes, 2);
     assert.equal(w.s.files.get('index.html'), HTML);
-  } finally { w.close(); }
-});
-
-test('NO_PUEDO: se devuelve como mensaje y no se toca nada', async () => {
-  const w = await start({ replies: ['NO_PUEDO: Todavía no puedo poner fotos nuevas.'] });
-  try {
-    const r = await w.send('pon esta foto');
-    assert.deepEqual(r.body, { summary: 'Todavía no puedo poner fotos nuevas.', changed: [] });
-    assert.equal(w.s.writes, 0);
   } finally { w.close(); }
 });
 
@@ -220,24 +355,23 @@ test('los tokens de caché se suman a la entrada que se cobra', async () => {
   } finally { w.close(); }
 });
 
-test('una línea de registro por retoque: éxito y fallo', async () => {
+test('una línea de registro por retoque: éxito y fallo, con tools= y turns=', async () => {
   const w = await start({ replies: [good] });
-  const bad = edit('index.html', 'no existe', 'x');
-  const f = await start({ replies: [bad, bad] });
+  const f = await start({ replies: [turn(say('a')), turn(say('b'))] });
   w.s.usage = { input_tokens: 100, output_tokens: 10, cache_creation_input_tokens: 7, cache_read_input_tokens: 3 };
   try {
     await w.send(); await f.send();
     assert.equal(w.s.logs.length, 1);
-    assert.match(w.s.logs[0], /^\[static-edit\] project=p1 ms=\d+ calls=1 input=100 output=10 cache_write=7 cache_read=3 result=ok ai=0 checks=0 auto_repair=0$/);
+    assert.match(w.s.logs[0], /^\[static-edit\] project=p1 ms=\d+ calls=1 tools=2 turns=1 input=100 output=10 cache_write=7 cache_read=3 result=ok ai=0 checks=0 auto_repair=0$/);
     assert.equal(f.s.logs.length, 1);
-    assert.match(f.s.logs[0], /calls=2 input=200 output=20 cache_write=0 cache_read=0 result=rejected ai=0 checks=0 auto_repair=0$/);
+    assert.match(f.s.logs[0], /calls=2 tools=0 turns=2 input=200 output=20 cache_write=0 cache_read=0 result=rejected ai=0 checks=0 auto_repair=0$/);
     assert.doesNotMatch(w.s.logs[0], /juul/);
   } finally { w.close(); f.close(); }
 });
 
 // --- B2: fotos nuevas ---
 const img = (id, name, extra = {}) => ({ id, kind: 'image', mime_type: 'image/webp', size_bytes: 1000, original_name: name, ...extra });
-const useImg = (path) => edit('index.html', 'Juul 600', `Juul 700<img src="${path}">`) + 'SUMMARY: Puse la foto.';
+const useImg = (path) => turn(rep('index.html', 'Juul 600', `Juul 700<img src="${path}">`), fin('Puse la foto.'));
 
 test('nombre limpio: minúsculas, guiones, sin acentos, sufijos si ya existe', () => {
   const taken = new Set();
@@ -277,7 +411,7 @@ test('éxito con fotos: archivo + fila + HTML que la referencia, el modelo la ve
 });
 
 test('sin adjuntos el prompt pide adjuntar la foto', async () => {
-  const w = await start({ replies: ['NO_PUEDO: Adjunta la foto en el chat y dime dónde ponerla.'] });
+  const w = await start({ replies: [turn(cannot('Adjunta la foto en el chat y dime dónde ponerla.'))] });
   try {
     const r = await w.send('pon una foto del producto');
     assert.match(r.body.summary, /Adjunta la foto/);
@@ -286,12 +420,11 @@ test('sin adjuntos el prompt pide adjuntar la foto', async () => {
   } finally { w.close(); }
 });
 
-test('si el retoque falla, no se guarda o es NO_PUEDO: se borra lo copiado', async () => {
-  const bad = edit('index.html', 'no existe', 'x');
+test('si el retoque falla, no se guarda o es cannot: se borra lo copiado', async () => {
   const cases = [
-    await start({ assets: [img('a1', 'a.jpg')], replies: [bad, bad] }),                              // doble fallo
-    await start({ assets: [img('a1', 'a.jpg')], replies: [useImg('assets/a.webp')], failWrite: 1 }), // no se guarda
-    await start({ assets: [img('a1', 'a.jpg')], replies: ['NO_PUEDO: no'] }),
+    await start({ assets: [img('a1', 'a.jpg')], replies: [turn(say('a')), turn(say('b'))] },),                  // sin finish
+    await start({ assets: [img('a1', 'a.jpg')], replies: [useImg('assets/a.webp')], failWrite: 1 }),           // no se guarda
+    await start({ assets: [img('a1', 'a.jpg')], replies: [turn(cannot('no'))] }),
   ];
   try {
     for (const w of cases) {

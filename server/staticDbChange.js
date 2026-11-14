@@ -304,20 +304,16 @@ export function planDbChange(change, schema) {
   return errors.length ? { errors, sql: '', changed: [], accounts: false } : { errors: [], sql: statements.join('\n'), changed, accounts };
 }
 
-/** Texto del sistema (sin caché, después de los archivos). Sin base: solo la regla de NO_PUEDO. Con base: formato, reglas y el esquema actual. */
+/** Texto del sistema (sin caché, después de los archivos). Sin base: solo el aviso. Con base: herramienta, reglas y el esquema actual. Las negativas (cannot) viven en systemPrompt de staticEdit.js. */
 export function dbSystemText({ ready, schema, accounts = false }) {
   if (!ready) {
-    return `DATABASE: this site has NO database yet. If the request needs one (saving data, showing data from a table, orders, bookings, forms that must be stored), reply with ONLY: NO_PUEDO: ${NO_BASE_MESSAGE} (say it in the user's language).`;
+    return `DATABASE: this site has NO database yet, so db_change cannot be used (see "When to use cannot").`;
   }
   const list = schema.length
     ? schema.map((t) => `- ${t.name} [${t.access}]: ${t.columns.map((c) => `${c.name} ${c.type}${c.required ? ' required' : ''}`).join(', ')}`).join('\n')
     : '(no tables yet)';
   return `DATABASE. This site HAS a database and window.wyrdDb already exists on every page (a Supabase client): do NOT create it, do NOT load another library, do NOT touch wyrd/ or vendor/.
-You never write SQL. To create or extend tables, or to load rows, emit ONE block BEFORE the SUMMARY line:
-
-DB_CHANGE:
-<one JSON object with any of: create_tables, add_columns, insert_rows, accounts>
-END_DB_CHANGE
+You never write SQL. To create or extend tables, or to load rows, call the db_change tool ONCE with everything in it: one object with any of create_tables, add_columns, insert_rows, accounts. It is validated at once (fix the errors it lists) and runs only when finish is accepted.
 
 - create_tables: [{ "name", "access": "catalog"|"inbox"|"private"|"user"|"members", "columns": [{ "name", "type", "required"?, "max_length"?, "references"? }] }]
 - add_columns:   [{ "table", "columns": [...] }]   (existing tables only; added columns cannot be required)
@@ -326,10 +322,7 @@ END_DB_CHANGE
 Types: ${DB_TYPES.join(', ')}. Names: lowercase letters, digits and _, start with a letter, max 40, no SQL reserved words. id (uuid) and created_at are added automatically: never declare or send them.
 "references" is a table name (a uuid column pointing to that table's id); the table must already exist or be created in the same change.
 Limits per message: ${DB_LIMITS.newTables} new tables, ${DB_LIMITS.rows} rows, ${DB_LIMITS.rowBytes / 1024} KB per row; ${DB_LIMITS.tables} tables and ${DB_LIMITS.columns} columns per table in total. Text columns hold up to ${DB_LIMITS.textDefault} characters unless max_length says otherwise.
-You CANNOT change or delete rows that already exist, and there is NO way to delete, rename or change the type or access of a table or column. If the request needs that, reply with ONLY: NO_PUEDO: Eso todavía se hace desde Ajustes → Base de datos. (in the user's language).
-If the user asks to change a VALUE already stored in a table (a price, a name, a stock...) and the site ALREADY reads that value from the table, do NOT touch the site code to fake it: reply with ONLY: NO_PUEDO: Ese dato se cambia en Ajustes → Base de datos → Tablas: haz clic en la celda y escribe el valor nuevo. (in the user's language). If the site still shows that value as fixed text in the HTML, connect it to the table as usual.
-If the request needs Google sign-in, email confirmation or password recovery, reply with ONLY: NO_PUEDO: Eso llega en un siguiente bloque: correo y Google. (in the user's language).
-If the request needs some users (administrators, the owner) to see the data of ALL users, an admin panel inside the site, or roles, reply with ONLY: NO_PUEDO: Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos. (in the user's language).
+If the site still shows a value as fixed text in the HTML, connect it to the table as usual (a value the site ALREADY reads from a table is changed by the user in Ajustes → Base de datos → Tablas, never by faking it in the code).
 
 Access modes:
 - catalog: ANY visitor can READ it (products, prices, menus, posts). Never put personal data or anything not meant to be public in a catalog.
@@ -343,7 +336,7 @@ ${accountsText(accounts)}
 Current tables of this site:
 ${list}
 
-How the site code uses it (edit the site files with SEARCH/REPLACE as usual):
+How the site code uses it (edit the site files with replace_in_file as usual):
 - Read a catalog: const { data, error } = await wyrdDb.from('table').select('*')
 - Send to an inbox: const { error } = await wyrdDb.from('table').insert({ ... })   (do NOT chain .select(): an inbox cannot be read)
 - Without a session, from the site ONLY read catalog tables and ONLY send to inbox tables. Never upsert or realtime. Auth, update and delete are allowed ONLY as described in ACCOUNTS (and only when accounts are ON).
@@ -351,14 +344,14 @@ How the site code uses it (edit the site files with SEARCH/REPLACE as usual):
 - In an inbox, validate in the browser before sending and show a confirmation; never try to read back what was sent.
 - When moving fixed content from the HTML into a table (for example the products): create it as catalog, load today's rows with insert_rows, and change the site to draw them from the database with the SAME design (same markup, classes and styles).
 - Keep any existing fallback so the page still looks right while loading.
-The SUMMARY must say, in the user's language: which tables were created or changed and their mode, which part of the site uses them, and for an inbox end with: "Cualquier visitante puede enviar. Verás lo recibido en Ajustes → Base de datos → Tablas."
+The finish summary must say, in the user's language: which tables were created or changed and their mode, which part of the site uses them, and for an inbox end with: "Cualquier visitante puede enviar. Verás lo recibido en Ajustes → Base de datos → Tablas."
 If accounts were turned on or used: also say what was turned on, where sign-up and sign-in sit in the site, and end with: "En la vista previa la sesión no se conserva al recargar; en el sitio publicado sí."`;
 }
 
 /** Cuentas de usuario (D3): qué puede hacer el sitio y cómo. Apagadas: el modelo sabe que debe encenderlas con "accounts": true. */
 function accountsText(on) {
   return `ACCOUNTS (email + password only; no confirmation email: the account is active as soon as the visitor signs up; minimum password 8 characters). Accounts are currently ${on ? 'ON' : 'OFF'}.
-If the user asks for sign-up, login, "my account" or data per customer and accounts are OFF, include "accounts": true in DB_CHANGE (it can be the only key).
+If the user asks for sign-up, login, "my account" or data per customer and accounts are OFF, include "accounts": true in db_change (it can be the only key).
 Use window.wyrdDb.auth: signUp({ email, password }), signInWithPassword({ email, password }), signOut(), getSession(), onAuthStateChange(callback).
 Site code rules for accounts:
 - Sign-up, sign-in and sign-out with the site's own design (a page or a window, whatever the user asks).

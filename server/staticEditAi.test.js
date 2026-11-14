@@ -1,39 +1,42 @@
-// IA-2: funciones de IA desde el retoque por chat (server/staticEdit.js).
+// IA-2: funciones de IA desde el retoque por chat (server/staticEdit.js), con herramientas (B5).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { transform } from 'esbuild';
-import { registerStaticEdit, parseAiOps, planAiOps, MSG } from './staticEdit.js';
+import { registerStaticEdit, planAiOps, aiSystemText, systemPrompt, MSG } from './staticEdit.js';
+import { rep, fin, cannot, call, turn } from './staticEditKit.js';
 
 const HTML = '<html><body><p>Juul 600</p></body></html>';
-const edit = (s, r) => `FILE: index.html\n<<<<<<< SEARCH\n${s}\n=======\n${r}\n>>>>>>> REPLACE\n`;
-const fnBlock = (name, obj) => `AI_FUNCTION: ${name}\n${typeof obj === 'string' ? obj : JSON.stringify(obj)}\nEND_AI_FUNCTION\n`;
 const FN = { kind: 'chat', instructions: 'Responde dudas del Juul.', knowledge: 'Plata $600', model: 'fast', accepts_images: false, max_output_tokens: 600 };
 const row = (name, extra = {}) => ({ name, ...FN, output_schema: null, enabled: true, ...extra });
-const SUM = 'SUMMARY: Listo. Puedes afinarla en Ajustes → IA.';
-
-test('parseAiOps: función válida, JSON roto, sin END y delete', () => {
-  const ok = parseAiOps(fnBlock('dudas', FN) + 'AI_FUNCTION_DELETE: viejo\n' + SUM);
-  assert.deepEqual(ok.ops.map((o) => [o.action, o.name]), [['save', 'dudas'], ['delete', 'viejo']]);
-  assert.deepEqual(ok.errors, []);
-  assert.match(parseAiOps(fnBlock('dudas', '{roto')).errors[0], /not valid/);
-  assert.match(parseAiOps('AI_FUNCTION: dudas\n{}\n' + SUM).errors[0], /END_AI_FUNCTION/);
-  assert.equal(parseAiOps(fnBlock('dudas', '```json\n{"kind":"chat"}\n```')).ops.length, 1);
-});
+const fn = (name, obj = FN) => call('ai_function', { name, ...obj });
+const del = (name) => call('ai_function_delete', { name });
+const FINE = 'Puedes afinarla en Ajustes → IA.';
+const save = (name, raw) => ({ action: 'save', name, raw });
 
 test('planAiOps: nombre inválido, extract sin esquema, 3 nuevas, delete inexistente, tope de 10, conocimiento largo', () => {
-  const plan = (ops, existing = []) => planAiOps(parseAiOps(ops).ops, existing);
-  assert.match(plan(fnBlock('Mal Nombre', FN)).errors[0], /nombre/i);
-  assert.match(plan(fnBlock('x', { ...FN, kind: 'extract' })).errors[0], /esquema/i);
-  assert.match(plan(fnBlock('a', FN) + fnBlock('b', FN) + fnBlock('c', FN)).errors.join(), /At most 2/);
-  assert.match(plan('AI_FUNCTION_DELETE: nada\n').errors[0], /does not exist/);
-  assert.match(plan(fnBlock('nueva', FN), Array.from({ length: 10 }, (_, i) => row(`f${i}`))).errors.join(), /at most 10/);
-  assert.match(plan(fnBlock('a', { ...FN, knowledge: 'x'.repeat(6001) })).errors[0], /6000/);
-  assert.match(plan(fnBlock('a', FN) + fnBlock('a', FN)).errors[0], /twice/);
-  const upd = plan(fnBlock('dudas', { instructions: 'Formal.' }), [row('dudas')]);
+  const plan = (ops, existing = []) => planAiOps(ops, existing);
+  assert.match(plan([save('Mal Nombre', FN)]).errors[0], /nombre/i);
+  assert.match(plan([save('x', { ...FN, kind: 'extract' })]).errors[0], /esquema/i);
+  assert.match(plan([save('a', FN), save('b', FN), save('c', FN)]).errors.join(), /At most 2/);
+  assert.match(plan([{ action: 'delete', name: 'nada' }]).errors[0], /does not exist/);
+  assert.match(plan([save('nueva', FN)], Array.from({ length: 10 }, (_, i) => row(`f${i}`))).errors.join(), /at most 10/);
+  assert.match(plan([save('a', { ...FN, knowledge: 'x'.repeat(6001) })]).errors[0], /6000/);
+  assert.match(plan([save('a', FN), save('a', FN)]).errors[0], /twice/);
+  const upd = plan([save('dudas', { instructions: 'Formal.' })], [row('dudas')]);
   assert.equal(upd.errors.length, 0);
   assert.equal(upd.saves[0].value.knowledge, 'Plata $600');   // lo que no se manda se conserva
+});
+
+test('aiSystemText: apagada no manda nada; encendida describe las herramientas y la frase de Ajustes → IA solo para cambios de IA', () => {
+  assert.equal(aiSystemText({ on: false, base: 'x', existing: [] }), '');
+  const t = aiSystemText({ on: true, base: 'http://a/api', existing: [] });
+  assert.match(t, /ai_function \{ name/);
+  assert.match(t, /Never write that sentence when no AI function changed/);
+  assert.doesNotMatch(t, /AI_FUNCTION|SEARCH|SUMMARY|NO_PUEDO/);
+  assert.match(systemPrompt(false, { aiOn: false }), /La IA para sitios no está activada todavía\./);
+  assert.doesNotMatch(systemPrompt(false, { aiOn: true }), /La IA para sitios/);
 });
 
 async function start({ siteAiOn = true, fns = [], replies = [], failFiles = false, failFnSave = 0 } = {}) {
@@ -55,7 +58,7 @@ async function start({ siteAiOn = true, fns = [], replies = [], failFiles = fals
   app.use((req, _res, next) => { req.userId = 'u1'; next(); });
   registerStaticEdit(app, {
     repo: () => repo, enabled: () => true, transform, log: (l) => s.logs.push(l), requireOwner: async () => true,
-    callModel: async (req) => { s.calls.push(req); return { text: s.replies.shift() ?? '', usage: { input_tokens: 1, output_tokens: 1 } }; },
+    callModel: async (req) => { s.calls.push(req); return { content: s.replies.shift() ?? [], usage: { input_tokens: 1, output_tokens: 1 } }; },
     accumulate: () => {},
     siteAi: { on: () => siteAiOn, repo: () => fnRepo, appUrl: () => 'http://app.test/' },
   });
@@ -69,12 +72,13 @@ async function start({ siteAiOn = true, fns = [], replies = [], failFiles = fals
   return { s, send, close: () => server.close() };
 }
 
-test('crear: función + widget en un solo retoque; el modelo recibe la dirección exacta', async () => {
-  const w = await start({ replies: [edit('Juul 600', 'Juul 600<div id="ia"></div>') + fnBlock('dudas', FN) + SUM] });
+test('crear: función + widget en un solo retoque; el modelo recibe la dirección exacta; la frase de Ajustes → IA va una sola vez', async () => {
+  const w = await start({ replies: [turn(rep('index.html', 'Juul 600', 'Juul 600<div id="ia"></div>'), fn('dudas'), fin(`Listo. ${FINE}`))] });
   try {
     const r = await w.send();
     assert.equal(r.status, 200);
     assert.deepEqual(r.body.aiChanged, [{ name: 'dudas', action: 'created' }]);
+    assert.equal(r.body.summary, `Listo. ${FINE}`);
     assert.match(w.s.files.get('index.html'), /id="ia"/);
     assert.equal(w.s.fns.get('dudas').model, 'fast');
     assert.match(w.s.calls[0].system[2].text, /http:\/\/app\.test\/api\/public\/site\/p1\/ai\/NAME/);
@@ -83,17 +87,27 @@ test('crear: función + widget en un solo retoque; el modelo recibe la direcció
   } finally { w.close(); }
 });
 
+test('la frase «Puedes afinarla en Ajustes → IA.» se agrega si el modelo la olvidó y se quita si no hubo cambio de IA', async () => {
+  const a = await start({ replies: [turn(fn('dudas'), fin('Listo.'))] });
+  const b = await start({ replies: [turn(rep('index.html', 'Juul 600', 'Juul 700'), fin(`Cambié el precio. ${FINE}`))] });
+  try {
+    assert.equal((await a.send()).body.summary, `Listo. ${FINE}`);
+    assert.equal((await b.send('cambia el precio')).body.summary, 'Cambié el precio.');
+  } finally { a.close(); b.close(); }
+});
+
 test('el modelo ve las funciones existentes (nombre, tipo, modelo y 200 letras)', async () => {
-  const w = await start({ fns: [row('dudas', { instructions: 'z'.repeat(300) })], replies: ['NO_PUEDO: luego'] });
+  const w = await start({ fns: [row('dudas', { instructions: 'z'.repeat(300) })], replies: [turn(cannot('luego'))] });
   try {
     await w.send();
     const t = w.s.calls[0].system[2].text;
     assert.match(t, /- dudas \(kind chat, model fast\): z{200}\n/);
+    assert.deepEqual(w.s.calls[0].tools.map((x) => x.name).filter((n) => n.startsWith('ai_')), ['ai_function', 'ai_function_delete']);
   } finally { w.close(); }
 });
 
 test('actualizar la MISMA función, sin tocar archivos', async () => {
-  const w = await start({ fns: [row('dudas')], replies: [fnBlock('dudas', { instructions: 'Más formal, invita a WhatsApp.' }) + SUM] });
+  const w = await start({ fns: [row('dudas')], replies: [turn(fn('dudas', { instructions: 'Más formal, invita a WhatsApp.' }), fin('Listo.'))] });
   try {
     const r = await w.send('hazlo más formal');
     assert.deepEqual([r.status, r.body.aiChanged, r.body.changed], [200, [{ name: 'dudas', action: 'updated' }], []]);
@@ -104,58 +118,58 @@ test('actualizar la MISMA función, sin tocar archivos', async () => {
 });
 
 test('borrar función y widget', async () => {
-  const w = await start({ fns: [row('dudas')], replies: [edit('Juul 600', 'Juul 700') + 'AI_FUNCTION_DELETE: dudas\n' + SUM] });
+  const w = await start({ fns: [row('dudas')], replies: [turn(rep('index.html', 'Juul 600', 'Juul 700'), del('dudas'), fin('Listo.'))] });
   try {
     const r = await w.send('quita el asistente');
     assert.deepEqual(r.body.aiChanged, [{ name: 'dudas', action: 'deleted' }]);
     assert.equal(w.s.fns.size, 0);
     assert.match(w.s.files.get('index.html'), /Juul 700/);
+    assert.doesNotMatch(r.body.summary, /afinarla/);
   } finally { w.close(); }
 });
 
-test('tope de 10: se rechaza, entra al reintento y nada se guarda', async () => {
+test('tope de 10: se rechaza al momento y nada se guarda', async () => {
   const ten = Array.from({ length: 10 }, (_, i) => row(`f${i}`));
-  const w = await start({ fns: ten, replies: [fnBlock('otra', FN) + SUM, fnBlock('otra', FN) + SUM] });
+  const w = await start({ fns: ten, replies: [turn(fn('otra')), turn(cannot('no'))] });
   try {
-    const r = await w.send();
-    assert.equal(r.status, 422);
-    assert.equal(w.s.calls.length, 2);
-    assert.match(w.s.calls[1].messages.at(-1).content, /at most 10/);
+    await w.send();
+    assert.match(JSON.stringify(w.s.calls[1].messages.at(-1).content), /at most 10/);
     assert.equal(w.s.fns.size, 10);
   } finally { w.close(); }
 });
 
-test('error de validación entra al reintento único y el segundo intento sí guarda', async () => {
-  const w = await start({ replies: [fnBlock('Mal Nombre', FN) + SUM, edit('Juul 600', 'Juul 600!') + fnBlock('dudas', FN) + SUM] });
+test('un error de validación se corrige en el mismo ciclo: la segunda llamada sí guarda', async () => {
+  const w = await start({ replies: [turn(fn('Mal Nombre')), turn(rep('index.html', 'Juul 600', 'Juul 600!'), fn('dudas'), fin('Listo.'))] });
   try {
     const r = await w.send();
     assert.equal(r.status, 200);
     assert.equal(w.s.calls.length, 2);
-    assert.match(w.s.calls[1].messages.at(-1).content, /Mal Nombre/);
+    assert.match(JSON.stringify(w.s.calls[1].messages.at(-1).content), /Mal Nombre/);
     assert.deepEqual([...w.s.fns.keys()], ['dudas']);
   } finally { w.close(); }
 });
 
-test('pasarela apagada: la respuesta es fija, no se toca nada y el modelo recibe la regla', async () => {
-  const w = await start({ siteAiOn: false, replies: [edit('Juul 600', 'X') + fnBlock('dudas', FN) + SUM] });
+test('pasarela apagada: el modelo no recibe las herramientas de IA, sí la negativa en el prompt, y si las llama se le dice que no existen', async () => {
+  const w = await start({ siteAiOn: false, replies: [turn(fn('dudas'), cannot(MSG.aiOff))] });
   try {
     const r = await w.send();
     assert.deepEqual(r.body, { summary: MSG.aiOff, changed: [] });
     assert.equal(w.s.fns.size, 0);
     assert.equal(w.s.files.get('index.html'), HTML);
-    assert.match(w.s.calls[0].system[2].text, /NO_PUEDO: La IA para sitios no está activada todavía\./);
+    assert.ok(!w.s.calls[0].tools.some((t) => t.name.startsWith('ai_')));
+    assert.match(w.s.calls[0].system[0].text, /La IA para sitios no está activada todavía\./);
   } finally { w.close(); }
 });
 
 test('apagada, un retoque normal de texto sigue funcionando', async () => {
-  const w = await start({ siteAiOn: false, replies: [edit('Juul 600', 'Juul 700') + 'SUMMARY: ok'] });
+  const w = await start({ siteAiOn: false, replies: [turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('ok'))] });
   try { assert.equal((await w.send('cambia el precio')).status, 200); assert.match(w.s.files.get('index.html'), /700/); } finally { w.close(); }
 });
 
 test('fallo al guardar archivos: la creada se borra y la actualizada vuelve a su versión', async () => {
   const w = await start({
     fns: [row('vieja', { instructions: 'ORIGINAL' })], failFiles: true,
-    replies: [edit('Juul 600', 'Juul 600!') + fnBlock('nueva', FN) + fnBlock('vieja', { instructions: 'CAMBIADA' }) + SUM],
+    replies: [turn(rep('index.html', 'Juul 600', 'Juul 600!'), fn('nueva'), fn('vieja', { instructions: 'CAMBIADA' }), fin('Listo.'))],
   });
   try {
     const r = await w.send();
@@ -166,7 +180,7 @@ test('fallo al guardar archivos: la creada se borra y la actualizada vuelve a su
 });
 
 test('fallo al guardar una función: lo ya guardado se deshace y los archivos no cambian', async () => {
-  const w = await start({ failFnSave: 2, replies: [edit('Juul 600', 'Juul 600!') + fnBlock('a', FN) + fnBlock('b', FN) + SUM] });
+  const w = await start({ failFnSave: 2, replies: [turn(rep('index.html', 'Juul 600', 'Juul 600!'), fn('a'), fn('b'), fin('Listo.'))] });
   try {
     const r = await w.send();
     assert.equal(r.status, 500);

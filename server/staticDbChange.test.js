@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DB_LIMITS, SCHEMA_QUERY, accessOf, dbSystemText, normalizeType, parseDbChange, planCellUpdate, planDbChange, shapeSchema, NO_BASE_MESSAGE } from './staticDbChange.js';
+import { systemPrompt } from './staticEdit.js';
 import { EXEC_SQL_DDL } from './bootstrapProject.js';
 import { newDb, asAnon, asUser, rejected, count } from './pgHarness.js';
 
@@ -132,16 +133,16 @@ test('modo de acceso: la marca del comentario manda; sin marca se deduce de las 
   assert.deepEqual(s, [{ name: 'a', access: 'inbox', columns: [{ name: 'x', type: 'text', required: true }] }]);
 });
 
-test('el texto para el modelo: sin base solo manda NO_PUEDO; con base lleva el esquema y las reglas del sitio', () => {
-  assert.match(dbSystemText({ ready: false, schema: [] }), new RegExp(NO_BASE_MESSAGE.replace(/[.*+?^${}()|[\]\\→]/g, '\\$&')));
-  assert.doesNotMatch(dbSystemText({ ready: false, schema: [] }), /DB_CHANGE/);
+test('el texto para el modelo: sin base solo avisa; con base lleva el esquema y las reglas del sitio', () => {
+  assert.match(dbSystemText({ ready: false, schema: [] }), /has NO database yet/);
+  assert.doesNotMatch(dbSystemText({ ready: false, schema: [] }), /db_change tool|DB_CHANGE/);
   const t = dbSystemText({ ready: true, schema: [{ name: 'productos', access: 'catalog', columns: [{ name: 'nombre', type: 'text', required: true }] }] });
   assert.match(t, /productos \[catalog\]: nombre text required/);
   assert.match(t, /window\.wyrdDb already exists/);
   assert.match(t, /do NOT chain \.select\(\)/);
   assert.match(t, /Ajustes → Base de datos → Tablas/);
-  assert.match(t, /roles de administrador/);
-  assert.match(t, /correo y Google/);
+  assert.doesNotMatch(t, /NO_PUEDO|SEARCH|SUMMARY|DB_CHANGE/);
+  assert.match(t, /db_change tool ONCE/);
   assert.doesNotMatch(t, /service/i);
 });
 
@@ -310,9 +311,9 @@ test('celda, PG real: cambia SOLO esa fila y esa columna; comillas e inyección 
 
 test('el modelo recibe la regla: NO cambia filas existentes y manda a Ajustes → Tablas', () => {
   const t = dbSystemText({ ready: true, schema: [] });
-  assert.match(t, /CANNOT change or delete rows that already exist/);
-  assert.match(t, /haz clic en la celda y escribe el valor nuevo/);
-  assert.match(t, /still shows that value as fixed text in the HTML, connect it/);
+  assert.match(dbSystemText({ ready: true, schema: [] }), /Ajustes → Base de datos → Tablas, never by faking it/);
+  assert.match(systemPrompt(false, { dbOn: true, dbReady: true }), /haz clic en la celda y escribe el valor nuevo/);
+  assert.match(t, /still shows a value as fixed text in the HTML, connect it/);
 });
 
 // ============================ D3: cuentas, «user» y «members» ============================
@@ -396,8 +397,8 @@ test('D3 texto para el modelo: cuentas encendidas/apagadas, uso de wyrdDb.auth, 
     assert.match(t, /NEVER show the raw technical message/);
     assert.match(t, /do NOT send user_id/);
     assert.match(t, /Never store passwords or tokens/);
-    assert.match(t, /NO_PUEDO: Eso llega en un siguiente bloque: correo y Google\./);
-    assert.match(t, /NO_PUEDO: Eso necesita roles de administrador; llega en un siguiente bloque\. Mientras, lo recibido se ve en Ajustes → Base de datos\./);
+    assert.doesNotMatch(t, /NO_PUEDO/);
+    assert.match(systemPrompt(false, { dbOn: true, dbReady: true }), /Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos./);
     assert.match(t, /En la vista previa la sesión no se conserva al recargar; en el sitio publicado sí\./);
     assert.doesNotMatch(t, /service_role|SERVICE_ROLE|eyJ/);
   }
