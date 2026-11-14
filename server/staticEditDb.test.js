@@ -60,7 +60,7 @@ test('con base activa: crea la tabla, mete las filas y edita el sitio; dbChanged
     assert.equal(w.s.sqls.length, 1);
     assert.match(w.s.sqls[0], /create table public\."productos"/);
     assert.match(w.s.sqls[0], /insert into public\."productos"/);
-    assert.match(w.s.logs[0], / auto_repair=0 db=2 accounts=0$/);
+    assert.match(w.s.logs[0], / auto_repair=0 db=2 accounts=0 rows=0$/);
     assert.ok(w.s.calls[0].tools.some((t) => t.name === 'db_change'));
   } finally { w.close(); }
 });
@@ -198,7 +198,7 @@ test('una petición que viola reglas del brief (borrar, cambiar acceso) se recha
 
 test('la lista de cannot lleva todo lo que el editor no hace, una sola vez', () => {
   const p = systemPrompt(false, { dbOn: true, dbReady: true, aiOn: false });
-  for (const frag of ['did not attach', 'Google forms/sheets or payments', 'Eso todavía se hace desde Ajustes → Base de datos.', 'haz clic en la celda y escribe el valor nuevo.', 'Eso llega en un siguiente bloque: correo y Google.', 'Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos.', 'La IA para sitios no está activada todavía.']) {
+  for (const frag of ['did not attach', 'Google forms/sheets or payments', 'Eso todavía se hace desde Ajustes → Base de datos.', 'Eso llega en un siguiente bloque: correo y Google.', 'Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos.', 'La IA para sitios no está activada todavía.']) {
     assert.equal(p.split(frag).length - 1, 1, frag);
   }
 });
@@ -216,7 +216,7 @@ test('D3: con cuentas apagadas, «accounts»: true las enciende ANTES de tocar l
     assert.equal(r.body.accountsEnabled, true);
     assert.deepEqual(r.body.dbChanged, [{ table: 'pedidos', action: 'created' }]);
     assert.match(w.s.sqls[0], /create policy wyrd_user_select/);
-    assert.match(w.s.logs[0], / db=1 accounts=1$/);
+    assert.match(w.s.logs[0], / db=1 accounts=1 rows=0$/);
     assert.match(sysText(w.s.calls[0]), /Accounts are currently OFF/);
   } finally { w.close(); }
 });
@@ -248,7 +248,7 @@ test('D3: con cuentas YA encendidas no se vuelven a encender, y el código con w
     assert.equal(w.s.enables, 0);
     assert.equal(r.body.accountsEnabled, undefined);
     assert.match(sysText(w.s.calls[0]), /Accounts are currently ON/);
-    assert.match(w.s.logs[0], / accounts=1$/);
+    assert.match(w.s.logs[0], / accounts=1 rows=0$/);
   } finally { w.close(); }
   const plain = await start({ accounts: true, replies: [turn(rep('index.html', LI, '<li>1</li>'), fin('ok'))] });
   try { assert.equal((await plain.send('cambia')).status, 200); } finally { plain.close(); }

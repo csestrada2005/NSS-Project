@@ -309,10 +309,10 @@ test('celda, PG real: cambia SOLO esa fila y esa columna; comillas e inyección 
   assert.equal((await db.query('select dato from public."Mi ""Tabla"""')).rows[0].dato, 'b');
 });
 
-test('el modelo recibe la regla: NO cambia filas existentes y manda a Ajustes → Tablas', () => {
+test('el modelo recibe la regla: cambia los datos de las tablas con update_rows y no puede borrar filas', () => {
   const t = dbSystemText({ ready: true, schema: [] });
-  assert.match(dbSystemText({ ready: true, schema: [] }), /Ajustes → Base de datos → Tablas, never by faking it/);
-  assert.match(systemPrompt(false, { dbOn: true, dbReady: true }), /haz clic en la celda y escribe el valor nuevo/);
+  assert.match(t, /update_rows { table, changes/);
+  assert.doesNotMatch(systemPrompt(false, { dbOn: true, dbReady: true }), /haz clic en la celda/);
   assert.match(t, /still shows a value as fixed text in the HTML, connect it/);
 });
 

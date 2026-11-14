@@ -3734,6 +3734,13 @@ registerStaticEdit(app, {
       if (!ref || !SUPABASE_MANAGEMENT_TOKEN) throw new Error('la administración de cuentas no está configurada');
       await enableAccounts(ref, SUPABASE_MANAGEMENT_TOKEN);
     },
+    // B5.1: leer filas (read_rows) y comprobar que existen (update_rows). Solo SQL que arma el servidor; las filas no salen en ningún registro.
+    query: async (projectId, sql) => {
+      const out = await executeProjectSql(projectId, sql);
+      if (out.notProvisioned) throw new Error('la base del sitio no está lista');
+      if (out.error) throw new Error(out.error.message ?? String(out.error));
+      return out.data;
+    },
     run: async (projectId, sql) => {
       const out = await executeProjectSql(projectId, sql);
       if (out.notProvisioned) throw new Error('la base del sitio no está lista');

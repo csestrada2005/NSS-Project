@@ -144,6 +144,47 @@ export function planCellUpdate({ table, id, column, value }, schema) {
   return { sql: `update public.${quoteIdent(table)} set ${quoteIdent(column)} = ${v.sql} where ${where};`, existsSql: `select id from public.${quoteIdent(table)} where ${where}`, type: col.type };
 }
 
+// B5.1: el editor LEE y CAMBIA filas que ya existen, pero solo de tablas Catálogo y Privada (las demás guardan datos de visitantes).
+export const ROW_LIMITS = { read: 50, cell: 500, update: 50 };
+const MODEL_ROW_MODES = new Set(['catalog', 'private']);
+const PROTECTED_COLUMNS = new Set(['id', 'created_at', 'user_id']);
+
+/** read_rows: → { error } | { readable: false, columns, countSql } | { readable: true, columns, sql }. */
+export function planRowsRead({ table, limit } = {}, schema) {
+  const t = schema.find((x) => x.name === table);
+  if (!t) return { error: `table "${String(table).slice(0, 60)}" does not exist.` };
+  const columns = t.columns.map((c) => `${c.name} ${c.type}`);
+  if (!MODEL_ROW_MODES.has(t.access)) return { readable: false, table: t.name, columns, countSql: `select count(*)::int as n from public.${quoteIdent(t.name)}` };
+  const n = Number.isInteger(limit) && limit >= 1 ? Math.min(limit, ROW_LIMITS.read) : ROW_LIMITS.read;
+  const order = t.columns.some((c) => c.name === 'created_at') ? ' order by created_at, id' : '';
+  return { readable: true, table: t.name, columns, sql: `select * from public.${quoteIdent(t.name)}${order} limit ${n}` };
+}
+
+/** update_rows: valida con las reglas de la celda (planCellUpdate) y arma el SQL. → { errors, sql, ids, existsSql, table } */
+export function planRowUpdates({ table, changes } = {}, schema) {
+  const errors = [];
+  const t = schema.find((x) => x.name === table);
+  if (!t) return { errors: [`table "${String(table).slice(0, 60)}" does not exist.`], sql: '', ids: [] };
+  if (!MODEL_ROW_MODES.has(t.access)) return { errors: [`${t.access} tables hold data from visitors: they cannot be changed from the editor.`], sql: '', ids: [] };
+  if (!Array.isArray(changes) || changes.length === 0) return { errors: ['changes must be a non-empty array of { id, set }.'], sql: '', ids: [] };
+  if (changes.length > ROW_LIMITS.update) return { errors: [`At most ${ROW_LIMITS.update} rows per task.`], sql: '', ids: [] };
+  const statements = [];
+  const ids = [];
+  changes.forEach((c, i) => {
+    const at = `changes[${i}]`;
+    if (!c || typeof c !== 'object' || typeof c.set !== 'object' || !c.set || Array.isArray(c.set) || Object.keys(c.set).length === 0) { errors.push(`${at}: needs "id" and a non-empty "set" object.`); return; }
+    if (typeof c.id !== 'string' || !UUID_RE.test(c.id)) { errors.push(`${at}: the row id is not valid.`); return; }
+    for (const [column, value] of Object.entries(c.set)) {
+      if (PROTECTED_COLUMNS.has(column)) { errors.push(`${at}: "${column}" cannot be changed.`); continue; }
+      const p = planCellUpdate({ table, id: c.id, column, value }, schema);
+      if (p.error) errors.push(`${at}.${column}: ${p.error}`); else statements.push(p.sql);
+    }
+    if (!ids.includes(c.id)) ids.push(c.id);
+  });
+  if (errors.length) return { errors, sql: '', ids: [] };
+  return { errors: [], sql: statements.join('\n'), ids, table, existsSql: `select id::text as id from public.${quoteIdent(table)} where id in (${ids.map((x) => `${lit(x)}::uuid`).join(', ')})` };
+}
+
 /** Valida una lista de columnas del modelo. → { errors, cols: [{ name, type, required, max_length, references }] } */
 function checkColumns(where, list, taken, { allowRequired }) {
   const errors = [];
@@ -322,7 +363,8 @@ You never write SQL. To create or extend tables, or to load rows, call the db_ch
 Types: ${DB_TYPES.join(', ')}. Names: lowercase letters, digits and _, start with a letter, max 40, no SQL reserved words. id (uuid) and created_at are added automatically: never declare or send them.
 "references" is a table name (a uuid column pointing to that table's id); the table must already exist or be created in the same change.
 Limits per message: ${DB_LIMITS.newTables} new tables, ${DB_LIMITS.rows} rows, ${DB_LIMITS.rowBytes / 1024} KB per row; ${DB_LIMITS.tables} tables and ${DB_LIMITS.columns} columns per table in total. Text columns hold up to ${DB_LIMITS.textDefault} characters unless max_length says otherwise.
-If the site still shows a value as fixed text in the HTML, connect it to the table as usual (a value the site ALREADY reads from a table is changed by the user in Ajustes → Base de datos → Tablas, never by faking it in the code).
+DATA THAT LIVES IN TABLES. If the site shows a value from a table (price, name, text, photo), the change goes IN THE TABLE with update_rows, never faked in the HTML. Read first with read_rows { table, limit? } (catalog and private tables only, up to ${ROW_LIMITS.read} rows). update_rows { table, changes: [{ id, set: { column: value } }] } works only on catalog and private tables, at most ${ROW_LIMITS.update} rows per task, never id, created_at or user_id; it is validated at once and runs when finish is accepted, together with db_change and before the files are saved. If the HTML also has a fallback value, leave both equal. In the summary say where the change landed ("lo cambié en la base, se ve sin volver a publicar"). Never say you could not see a table: if it is catalog or private, read it. inbox, user and members tables hold visitors' data: read_rows only gives their columns and row count. Rows cannot be deleted from the chat.
+If the site still shows a value as fixed text in the HTML, connect it to the table as usual.
 
 Access modes:
 - catalog: ANY visitor can READ it (products, prices, menus, posts). Never put personal data or anything not meant to be public in a catalog.

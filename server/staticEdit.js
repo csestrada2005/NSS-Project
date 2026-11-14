@@ -24,7 +24,7 @@ import { STATIC_LIMITS, classifyPath, contentTypeFor, normalizePath } from '../s
 import { supabaseSiteRepo } from './staticImport.js';
 import { injectDbTags } from './staticDb.js';
 import { parseFn, SITE_AI_LIMITS } from './siteAi.js';
-import { planDbChange, dbSystemText, NO_BASE_MESSAGE } from './staticDbChange.js';
+import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 
 export const MAX_IMAGES = 6;
 // D3: el código del sitio que usa wyrdDb.auth exige cuentas encendidas (o que vengan en el mismo cambio). Detección por texto: la protección REAL son los modos de tabla.
@@ -42,8 +42,7 @@ function cannotSection({ hasImages, dbOn, dbReady, aiOn }) {
     items.push([null, 'Google forms/sheets or payments']);
     if (!dbReady) items.push([NO_BASE_MESSAGE, 'saving or showing data, orders, bookings or forms that must be stored (the site has NO database yet)']);
     else {
-      items.push(['Eso todavía se hace desde Ajustes → Base de datos.', 'changing or deleting rows that already exist, or deleting, renaming or changing the type or access of a table or column']);
-      items.push(['Ese dato se cambia en Ajustes → Base de datos → Tablas: haz clic en la celda y escribe el valor nuevo.', 'changing a VALUE (a price, a name, a stock) that the site ALREADY reads from a table']);
+      items.push(['Eso todavía se hace desde Ajustes → Base de datos.', 'deleting rows, or deleting, renaming or changing the type or access of a table or column, or changing rows of a table that holds data from visitors (inbox, user, members)']);
       items.push(['Eso llega en un siguiente bloque: correo y Google.', 'Google sign-in, email confirmation or password recovery']);
       items.push(['Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos.', 'administrators or the owner seeing the data of ALL users, an admin panel inside the site, or roles']);
     }
@@ -401,7 +400,7 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 
 // ---- Herramientas que ve el modelo ----
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
-export function buildTools({ dbOn = false, aiOn = false, checksOn = false, testOn = false } = {}) {
+export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksOn = false, testOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -409,6 +408,10 @@ export function buildTools({ dbOn = false, aiOn = false, checksOn = false, testO
     tool('create_file', 'Create a NEW .html, .css, .js or .json file (never over an existing one, never in vendor/ or wyrd/). Saved when finish is accepted.', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
   ];
   if (dbOn) tools.push(tool('db_change', 'Create tables, add columns, insert rows or turn accounts on. ONE call with everything; validated now, executed when finish is accepted.', { create_tables: { type: 'array', items: { type: 'object' } }, add_columns: { type: 'array', items: { type: 'object' } }, insert_rows: { type: 'array', items: { type: 'object' } }, accounts: { type: 'boolean' } }));
+  if (rowsOn) {
+    tools.push(tool('read_rows', `Read up to ${ROW_LIMITS.read} rows of a catalog or private table (values cut to ${ROW_LIMITS.cell} letters). For other tables it only gives columns and row count.`, { table: { type: 'string' }, limit: { type: 'integer' } }, ['table']));
+    tools.push(tool('update_rows', `Change values of rows that already exist in a catalog or private table (max ${ROW_LIMITS.update} rows per task; never id, created_at or user_id). Validated now, executed when finish is accepted.`, { table: { type: 'string' }, changes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, set: { type: 'object' } }, required: ['id', 'set'] } } }, ['table', 'changes']));
+  }
   if (aiOn) {
     tools.push(tool('ai_function', 'Create or update an AI function of the project. Validated now, saved when finish is accepted.', { name: { type: 'string' }, kind: { type: 'string' }, instructions: { type: 'string' }, knowledge: { type: 'string' }, model: { type: 'string' }, accepts_images: { type: 'boolean' }, max_output_tokens: { type: 'integer' }, output_schema: { type: 'object' } }, ['name']));
     tools.push(tool('ai_function_delete', 'Delete an AI function of the project (when finish is accepted).', { name: { type: 'string' } }, ['name']));
@@ -513,7 +516,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
     let keep = false;
     const t0 = now();
-    const st = { ai: 0, db: 0, accounts: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, tools: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
+    const st = { ai: 0, db: 0, rows: 0, accounts: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, tools: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
     try {
       const project = await r.getProject(projectId);
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
@@ -594,7 +597,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn }) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
-      const tools = buildTools({ dbOn: dbOk, aiOn, checksOn, testOn });
+      const rowsOn = dbOk && dbReady && typeof db.query === 'function';
+      const tools = buildTools({ dbOn: dbOk, rowsOn, aiOn, checksOn, testOn });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
       const ask = async (msgs) => {
@@ -638,6 +642,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       let aiOps = [];          // operaciones de IA ya validadas (la última con el mismo nombre gana)
       let dbPlan = null;       // plan de db_change ya validado
       let setChecks = [];
+      const rowPlans = [];     // update_rows ya validados
+      const rowIds = new Set();
       let dbDone = [];         // lo que ya quedó en la base (solo agrega: no se deshace si algo falla después)
       let result = null;
 
@@ -661,8 +667,10 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           try { await db.enableAccounts(projectId); accountsOn = true; accountsNew = true; st.accounts = 1; }
           catch (e) { return { errors: [`Accounts could not be turned on (nothing was saved): ${String(e?.message ?? e).slice(0, 200)}`] }; }
         }
-        if (dbPlan?.sql) {
-          try { await db.run(projectId, dbPlan.sql); dbDone = dbPlan.changed; }
+        // db_change y update_rows van en UNA sola ejecución (una transacción), antes de guardar archivos.
+        const dbSql = [dbPlan?.sql, ...rowPlans.map((p) => p.sql)].filter(Boolean).join('\n');
+        if (dbSql) {
+          try { await db.run(projectId, dbSql); dbDone = dbPlan?.changed ?? []; st.rows = rowIds.size; }
           catch (e) { return { errors: [`The database rejected the change (nothing was saved): ${String(e?.message ?? e).slice(0, 300)}`] }; }
         }
         // La frase de Ajustes → IA solo cuando una función de IA se creó o cambió.
@@ -687,6 +695,37 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
             if (p.errors.length) return bad(`db_change rejected, nothing was saved:\n- ${p.errors.join('\n- ')}`);
             dbPlan = p;
             return { text: 'ok (it runs when finish is accepted)' };
+          }
+          case 'read_rows': {
+            if (!rowsOn) return bad('read_rows is not available.');
+            const p = planRowsRead(i, dbSchema);
+            if (p.error) return bad(p.error);
+            try {
+              if (!p.readable) {
+                const n = (await db.query(projectId, p.countSql))?.[0]?.n ?? 0;
+                return { text: `${p.table} [${p.columns.join(', ')}]: this table keeps visitors' data; it is not read from the editor. ${n} rows.` };
+              }
+              const rows = await db.query(projectId, p.sql);
+              const cut = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return t != null && t.length > ROW_LIMITS.cell ? t.slice(0, ROW_LIMITS.cell) + '…' : v; };
+              const shown = (Array.isArray(rows) ? rows : []).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, cut(v)])));
+              return { text: `${p.table} [${p.columns.join(', ')}]: ${shown.length} rows
+${JSON.stringify(shown)}` };
+            } catch (e) { console.error('[staticEdit] read_rows failed:', e?.message ?? e); return bad('Could not read that table right now.'); }
+          }
+          case 'update_rows': {
+            if (!rowsOn) return bad('update_rows is not available.');
+            const p = planRowUpdates(i, dbSchema);
+            if (p.errors.length) return bad(`update_rows rejected, nothing was saved:\n- ${p.errors.join('\n- ')}`);
+            const keys = p.ids.map((x) => `${p.table}:${x}`);
+            if (new Set([...rowIds, ...keys]).size > ROW_LIMITS.update) return bad(`At most ${ROW_LIMITS.update} rows per task.`);
+            try {
+              const found = new Set(((await db.query(projectId, p.existsSql)) ?? []).map((r) => r.id));
+              const missing = p.ids.filter((x) => !found.has(x));
+              if (missing.length) return bad(`update_rows rejected: these rows do not exist: ${missing.join(', ')}. Read the table first.`);
+            } catch (e) { console.error('[staticEdit] update_rows check failed:', e?.message ?? e); return bad('Could not check those rows right now.'); }
+            rowPlans.push(p);
+            keys.forEach((k) => rowIds.add(k));
+            return { text: `ok (${p.ids.length} rows; they change when finish is accepted)` };
           }
           case 'ai_function':
           case 'ai_function_delete': {
@@ -816,7 +855,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       st.ai = aiChanged.length;
       st.db = dbDone.length;
       st.checks = result.checks.length;
-      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
+      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
     } catch (err) {
       console.error('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
@@ -824,7 +863,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (!keep && copied.length > 0) await removeCopied(copied);
       busy.delete(projectId);
       if (st.started) {
-        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} tools=${st.tools} turns=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db} accounts=${st.accounts}` : ''}`);
+        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} tools=${st.tools} turns=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db} accounts=${st.accounts} rows=${st.rows}` : ''}`);
       }
     }
   });
