@@ -123,7 +123,7 @@ test('update_rows: se valida al momento y se ejecuta al final, en la MISMA ejecu
     assert.match(w.s.sqls[0], /create table public\."extras"[\s\S]*update public\."productos" set "precio" = 700/);
     assert.match(w.s.sqls[0], /set "nombre" = E'Juul 700'/);
     assert.deepEqual(w.s.order, ['db', 'files']);
-    assert.match(w.s.logs[0], / db=1 accounts=0 rows=1$/);
+    assert.match(w.s.logs[0], / db=1 accounts=0 roles=0 rows=1$/);
     assert.doesNotMatch(w.s.logs[0], /Juul|700/);
   } finally { w.close(); }
   const only = await start({ replies: [turn(updR('notas', [{ id: ID1, set: { texto: 'nuevo' } }]), fin('ok'))] });

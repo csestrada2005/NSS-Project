@@ -5,6 +5,7 @@
 // Condiciones de seguridad (las de authSignup.js): el token y la llave de servicio del sitio SOLO se usan aquí como cabecera; ningún mensaje de
 // error ni respuesta los lleva (solo códigos HTTP); el que llama verifica ANTES que el usuario es dueño del proyecto.
 import { configureAuthSignup } from './authSignup.js';
+import { ROLES_SQL } from './staticDbChange.js';
 import { badCredentials, clientIdHint, disableOwnGoogle, enableOwnGoogle, googleValues, readOwnGoogle, requireNewPasswords, unverifiedUsers } from './staticGoogleOwn.js';
 
 export const ACCOUNTS_MIN_PASSWORD = 8;
@@ -53,7 +54,7 @@ export async function listUsers(url, serviceKey, { page = 1, perPage = USERS_PER
   const r = await fetchImpl(`${url}/auth/v1/admin/users?page=${page}&per_page=${perPage}`, { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } });
   if (!r.ok) throw new Error(`GET admin/users ${r.status}`);
   const body = await r.json();
-  const users = (Array.isArray(body?.users) ? body.users : []).map((u) => ({ email: u.email ?? null, created_at: u.created_at ?? null, last_sign_in_at: u.last_sign_in_at ?? null }));
+  const users = (Array.isArray(body?.users) ? body.users : []).map((u) => ({ id: typeof u.id === 'string' ? u.id : null, email: u.email ?? null, created_at: u.created_at ?? null, last_sign_in_at: u.last_sign_in_at ?? null }));
   const total = Number(r.headers.get('x-total-count') ?? body?.total ?? users.length);
   return { users, total: Number.isFinite(total) ? total : users.length };
 }
@@ -78,7 +79,7 @@ export async function emailsFor(url, serviceKey, ids, fetchImpl = fetch) {
  *   fetchImpl?: typeof fetch,
  * }} deps
  */
-export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target, email = { available: () => false, status: async () => ({ active: false, sender: null }), setup: async () => {} }, google = { origins: async () => [], endSessions: async () => { throw new Error('sin sesiones'); }, forget: () => {} }, fetchImpl = fetch }) {
+export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target, email = { available: () => false, status: async () => ({ active: false, sender: null }), setup: async () => {} }, google = { origins: async () => [], endSessions: async () => { throw new Error('sin sesiones'); }, forget: () => {} }, sql = async () => { throw new Error('sin SQL'); }, fetchImpl = fetch }) {
   async function owned(req, res) {
     const { projectId } = req.params;
     if (!(await requireOwner(req, res, projectId))) return null;
@@ -146,10 +147,40 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       if (!t) return;
       const page = Math.min(1000, Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1));
       const out = await listUsers(t.url, t.serviceKey, { page, perPage: USERS_PER_PAGE }, fetchImpl);
-      res.json({ ...out, page, perPage: USERS_PER_PAGE });
+      // D4: quién es administrador (la tabla puede no existir todavía: entonces nadie).
+      let admins = new Set();
+      let rolesOn = false;
+      try {
+        const rows = await sql(req.params.projectId, 'select user_id::text as id from public.wyrd_roles');
+        admins = new Set((Array.isArray(rows) ? rows : []).map((x) => x.id));
+        rolesOn = true;
+      } catch { /* sin wyrd_roles */ }
+      res.json({ ...out, users: out.users.map((u) => ({ ...u, admin: Boolean(u.id && admins.has(u.id)) })), rolesOn, page, perPage: USERS_PER_PAGE });
     } catch (err) {
       console.error('[static-auth] users failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'USERS_FAILED', 'No se pudo leer la lista de usuarios.');
+    }
+  });
+
+  /** D4: el dueño marca o quita a un administrador. Solo aquí se escribe en wyrd_roles (SQL del servidor, id validado como uuid). */
+  app.put('/api/projects/:projectId/static-auth/users/:userId/admin', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      const { userId } = req.params;
+      if (!UUID_RE.test(userId)) return fail(res, 400, 'BAD_USER', 'Usuario no válido.');
+      if (typeof req.body?.on !== 'boolean') return fail(res, 400, 'BAD_BODY', 'Falta on (true o false).');
+      if (req.body.on) {
+        const who = await emailsFor(t.url, t.serviceKey, [userId], fetchImpl);
+        if (!who[userId]) return fail(res, 404, 'NO_USER', 'Ese usuario ya no existe.');
+        await sql(req.params.projectId, `${ROLES_SQL}\ninsert into public.wyrd_roles (user_id, role) values ('${userId}', 'admin') on conflict (user_id) do nothing;`);
+      } else {
+        await sql(req.params.projectId, `delete from public.wyrd_roles where user_id = '${userId}';`).catch((e) => { if (!/wyrd_roles/.test(String(e?.message))) throw e; });   // sin tabla = ya no es administrador
+      }
+      res.json({ admin: req.body.on });
+    } catch (err) {
+      console.error('[static-auth] admin mark failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'ADMIN_FAILED', 'No se pudo cambiar el administrador.');
     }
   });
 

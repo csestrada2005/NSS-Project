@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const plat = vi.hoisted(() => ({ staticAuthStatus: vi.fn(), staticAuthUsers: vi.fn(), staticAuthSetSignup: vi.fn(), staticAuthSetupEmail: vi.fn(), staticAuthSetConfirmation: vi.fn(), staticGoogleOwn: vi.fn(async () => null) }));
+const plat = vi.hoisted(() => ({ staticAuthSetAdmin: vi.fn(), staticAuthStatus: vi.fn(), staticAuthUsers: vi.fn(), staticAuthSetSignup: vi.fn(), staticAuthSetupEmail: vi.fn(), staticAuthSetConfirmation: vi.fn(), staticGoogleOwn: vi.fn(async () => null) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/PlatformService', () => ({ platformService: plat }));
 vi.mock('@/utils/wyrdToast', () => ({ wyrdToast: toast }));
+const confirmDlg = vi.hoisted(() => ({ wyrdConfirm: vi.fn() }));
+vi.mock('@/components/ui/wyrdDialog', () => confirmDlg);
 vi.mock('@/i18n/forge/useForgeLang', () => ({ useForgeLang: () => ({ t: (k: string, p?: Record<string, unknown>) => (p ? `${k}:${JSON.stringify(p)}` : k), lang: 'es' }) }));
 vi.mock('../../brand/LoadingSquares', () => ({ default: () => <span>cargando</span> }));
 
@@ -107,5 +109,36 @@ describe('StaticUsersPanel (D3)', () => {
     render(<StaticUsersPanel projectId="p1" />);
     expect(await screen.findByText('staticAuth.mailOn')).toBeTruthy();
     expect((screen.getByRole('switch', { name: 'staticAuth.confirm' }) as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('D4: columna Administrador; marcar pide confirmación con el correo y solo con el sí llama al servidor; quitar es inmediato', async () => {
+    plat.staticAuthUsers.mockResolvedValue({ users: [{ id: 'id-a', admin: false, email: 'a@x.test', created_at: null, last_sign_in_at: null }, { id: 'id-b', admin: true, email: 'b@x.test', created_at: null, last_sign_in_at: null }], total: 2, page: 1, perPage: 50 });
+    plat.staticAuthSetAdmin.mockImplementation(async (_p: string, _u: string, on: boolean) => on);
+    render(<StaticUsersPanel projectId="p1" />);
+    const sa = await screen.findByRole('switch', { name: 'staticAuth.colAdmin a@x.test' });
+    const sb = screen.getByRole('switch', { name: 'staticAuth.colAdmin b@x.test' });
+    expect(sa.getAttribute('aria-checked')).toBe('false');
+    expect(sb.getAttribute('aria-checked')).toBe('true');
+    confirmDlg.wyrdConfirm.mockResolvedValueOnce(false);
+    fireEvent.click(sa);
+    await waitFor(() => expect(confirmDlg.wyrdConfirm).toHaveBeenCalledTimes(1));
+    expect(confirmDlg.wyrdConfirm.mock.calls[0][0].message).toBe('staticAuth.adminConfirm:{"email":"a@x.test"}');
+    expect(plat.staticAuthSetAdmin).not.toHaveBeenCalled();                    // dijo que no
+    confirmDlg.wyrdConfirm.mockResolvedValueOnce(true);
+    fireEvent.click(sa);
+    await waitFor(() => expect(plat.staticAuthSetAdmin).toHaveBeenCalledWith('p1', 'id-a', true));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'staticAuth.colAdmin a@x.test' }).getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(sb);                                                       // quitar: sin confirmación
+    await waitFor(() => expect(plat.staticAuthSetAdmin).toHaveBeenCalledWith('p1', 'id-b', false));
+    expect(confirmDlg.wyrdConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('D4: si el servidor no pudo cambiar al administrador, avisa y el interruptor se queda como estaba', async () => {
+    plat.staticAuthUsers.mockResolvedValue({ users: [{ id: 'id-b', admin: true, email: 'b@x.test', created_at: null, last_sign_in_at: null }], total: 1, page: 1, perPage: 50 });
+    plat.staticAuthSetAdmin.mockResolvedValue(null);
+    render(<StaticUsersPanel projectId="p1" />);
+    fireEvent.click(await screen.findByRole('switch', { name: 'staticAuth.colAdmin b@x.test' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.adminFailed'));
+    expect(screen.getByRole('switch', { name: 'staticAuth.colAdmin b@x.test' }).getAttribute('aria-checked')).toBe('true');
   });
 });

@@ -1,4 +1,5 @@
 // D2/D3: el carril de edición por chat con la base del sitio (server/staticEdit.js + server/staticDbChange.js), con herramientas (B5). Ejecutor de SQL FALSO.
+import { shapeSchema } from './staticDbChange.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -60,7 +61,7 @@ test('con base activa: crea la tabla, mete las filas y edita el sitio; dbChanged
     assert.equal(w.s.sqls.length, 1);
     assert.match(w.s.sqls[0], /create table public\."productos"/);
     assert.match(w.s.sqls[0], /insert into public\."productos"/);
-    assert.match(w.s.logs[0], / auto_repair=0 db=2 accounts=0 rows=0$/);
+    assert.match(w.s.logs[0], / auto_repair=0 db=2 accounts=0 roles=0 rows=0$/);
     assert.ok(w.s.calls[0].tools.some((t) => t.name === 'db_change'));
   } finally { w.close(); }
 });
@@ -198,7 +199,7 @@ test('una petición que viola reglas del brief (borrar, cambiar acceso) se recha
 
 test('la lista de cannot lleva todo lo que el editor no hace, una sola vez', () => {
   const p = systemPrompt(false, { dbOn: true, dbReady: true, aiOn: false });
-  for (const frag of ['did not attach', 'Google forms/sheets or payments', 'Eso todavía se hace desde Ajustes → Base de datos.', 'Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio.', 'Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos.', 'La IA para sitios no está activada todavía.']) {
+  for (const frag of ['did not attach', 'Google forms/sheets or payments', 'Eso todavía se hace desde Ajustes → Base de datos.', 'Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio.', 'Los administradores se asignan en Ajustes → Base de datos → Usuarios.', 'La IA para sitios no está activada todavía.']) {
     assert.equal(p.split(frag).length - 1, 1, frag);
   }
 });
@@ -216,7 +217,7 @@ test('D3: con cuentas apagadas, «accounts»: true las enciende ANTES de tocar l
     assert.equal(r.body.accountsEnabled, true);
     assert.deepEqual(r.body.dbChanged, [{ table: 'pedidos', action: 'created' }]);
     assert.match(w.s.sqls[0], /create policy wyrd_user_select/);
-    assert.match(w.s.logs[0], / db=1 accounts=1 rows=0$/);
+    assert.match(w.s.logs[0], / db=1 accounts=1 roles=0 rows=0$/);
     assert.match(sysText(w.s.calls[0]), /Accounts are currently OFF/);
   } finally { w.close(); }
 });
@@ -248,7 +249,7 @@ test('D3: con cuentas YA encendidas no se vuelven a encender, y el código con w
     assert.equal(w.s.enables, 0);
     assert.equal(r.body.accountsEnabled, undefined);
     assert.match(sysText(w.s.calls[0]), /Accounts are currently ON/);
-    assert.match(w.s.logs[0], / accounts=1 rows=0$/);
+    assert.match(w.s.logs[0], / accounts=1 roles=0 rows=0$/);
   } finally { w.close(); }
   const plain = await start({ accounts: true, replies: [turn(rep('index.html', LI, '<li>1</li>'), fin('ok'))] });
   try { assert.equal((await plain.send('cambia')).status, 200); } finally { plain.close(); }
@@ -298,7 +299,51 @@ test('D3: el modelo recibe el aviso fijo de la vista previa y, en el prompt, las
   try {
     await w.send('x');
     assert.match(sysText(w.s.calls[0]), /En la vista previa la sesión no se conserva al recargar; en el sitio publicado sí\./);
-    assert.match(w.s.calls[0].system[0].text, /Eso necesita roles de administrador/);
+    assert.match(w.s.calls[0].system[0].text, /Los administradores se asignan en Ajustes → Base de datos → Usuarios./);
     assert.match(w.s.calls[0].system[0].text, /Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio\./);
+  } finally { w.close(); }
+});
+
+// ============================ D4: administradores en el retoque ============================
+const ISADMIN = rep('index.html', '<ul id="lista">', '<ul id="lista"><script>window.wyrdAuth.isAdmin().then(function (a) { if (!a) document.title = "No tienes acceso"; });</script>');
+const PEDIDOS_ADMIN = { accounts: true, roles: true, create_tables: [{ name: 'pedidos', access: 'user', admin_access: 'read', columns: [{ name: 'total', type: 'integer' }] }] };
+
+test('D4: código con wyrdAuth.isAdmin SIN roles se rechaza en finish; con «roles»: true en db_change pasa, enciende roles y el registro dice roles=1', async () => {
+  const w = await start({ accounts: true, replies: [turn(ISADMIN, fin('x')), turn(dbc({ roles: true, accounts: true }), fin('Listo.'))] });
+  try {
+    const r = await w.send('haz un panel de administración');
+    assert.equal(r.status, 200);
+    assert.equal(w.s.calls.length, 2);
+    assert.match(JSON.stringify(w.s.calls[1].messages), /uses wyrdAuth\.isAdmin but administrator roles are OFF/);
+    assert.match(w.s.sqls[0], /create table if not exists public\.wyrd_roles/);
+    assert.match(w.s.logs[0], / accounts=1 roles=1 rows=0$/);
+  } finally { w.close(); }
+  const nope = await start({ accounts: true, replies: [turn(ISADMIN, fin('x')), turn(fin('y')), turn()] });
+  try {
+    assert.equal((await nope.send('haz un panel')).status, 422);
+    assert.equal(nope.s.sqls.length, 0);
+    assert.equal(nope.s.files.get('index.html'), HTML);
+  } finally { nope.close(); }
+});
+
+test('D4: db_change con admin_access y roles crea la tabla con las reglas de administrador, antes de los archivos', async () => {
+  const w = await start({ accounts: true, replies: [turn(dbc(PEDIDOS_ADMIN), ISADMIN, fin('Listo.'))] });
+  try {
+    const r = await w.send('panel de pedidos');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.dbChanged, [{ table: 'pedidos', action: 'created' }]);
+    assert.ok(w.s.sqls[0].indexOf('wyrd_is_admin() returns') < w.s.sqls[0].indexOf('create policy wyrd_admin_select'));
+    assert.match(sysText(w.s.calls[0]), /ADMINISTRATORS\. Roles are currently OFF/);
+  } finally { w.close(); }
+});
+
+test('D4: las tablas wyrd_* no existen para el modelo: insert_rows a wyrd_roles se rechaza aunque roles ya estén encendidos', async () => {
+  const schema = shapeSchema([{ table_name: 'wyrd_roles', comment: null, columns: [{ name: 'user_id', type: 'uuid', required: true }] }, { table_name: 'pedidos', comment: 'wyrd:access=private', columns: [] }]);
+  const w = await start({ accounts: true, schema, replies: [turn(dbc({ insert_rows: [{ table: 'wyrd_roles', rows: [{ user_id: '123e4567-e89b-42d3-a456-426614174000' }] }] }), fin('x')), turn(fin('y')), turn()] });
+  try {
+    assert.equal((await w.send('hazme administrador')).status, 200);   // el db_change se rechaza (error de la herramienta) y no se ejecuta nada
+    assert.match(JSON.stringify(w.s.calls[0].system), /Roles are currently ON/);
+    assert.doesNotMatch(sysText(w.s.calls[0]), /- wyrd_roles/);                   // ni siquiera se lista
+    assert.equal(w.s.sqls.length, 0);
   } finally { w.close(); }
 });

@@ -614,7 +614,7 @@ class PlatformService {
   }
 
   /** D2: las tablas de la base del sitio con su modo de acceso. null = no se pudo leer. */
-  async staticDbTables(projectId: string): Promise<{ name: string; access: 'catalog' | 'inbox' | 'private' | 'user' | 'members' }[] | null> {
+  async staticDbTables(projectId: string): Promise<{ name: string; access: 'catalog' | 'inbox' | 'private' | 'user' | 'members'; admin?: 'none' | 'read' | 'manage' }[] | null> {
     try {
       const response = await fetch(`/api/projects/${projectId}/static-db/tables`, { headers: await this.getHeaders() });
       if (!response.ok) return null;
@@ -643,10 +643,32 @@ class PlatformService {
   }
 
   /** D3: una página de usuarios (solo lectura: correo, registro, último acceso). null = no se pudo leer. */
-  async staticAuthUsers(projectId: string, page: number): Promise<{ users: { email: string | null; created_at: string | null; last_sign_in_at: string | null }[]; total: number; page: number; perPage: number } | null> {
+  async staticAuthUsers(projectId: string, page: number): Promise<{ users: { id?: string | null; admin?: boolean; email: string | null; created_at: string | null; last_sign_in_at: string | null }[]; rolesOn?: boolean; total: number; page: number; perPage: number } | null> {
     try {
       const response = await fetch(`/api/projects/${projectId}/static-auth/users?page=${page}`, { headers: await this.getHeaders() });
       return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** D4: marcar o quitar a un administrador. Devuelve el valor confirmado, o null si no se pudo. */
+  async staticAuthSetAdmin(projectId: string, userId: string, on: boolean): Promise<boolean | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/users/${userId}/admin`, { method: 'PUT', headers: await this.getHeaders(), body: JSON.stringify({ on }) });
+      if (!response.ok) return null;
+      return (await response.json())?.admin === on ? on : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** D4: lo que pueden hacer los administradores en una tabla (none | read | manage). Devuelve el nivel confirmado, o null. */
+  async staticDbSetAdminAccess(projectId: string, table: string, level: 'none' | 'read' | 'manage'): Promise<'none' | 'read' | 'manage' | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-db/tables/${encodeURIComponent(table)}/admin`, { method: 'PUT', headers: await this.getHeaders(), body: JSON.stringify({ level }) });
+      if (!response.ok) return null;
+      return (await response.json())?.admin === level ? level : null;
     } catch {
       return null;
     }

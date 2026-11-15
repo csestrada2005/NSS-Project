@@ -5,10 +5,13 @@ import { projectDBService } from '@/services/ProjectDBService';
 import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 
 type Access = 'catalog' | 'inbox' | 'private' | 'user' | 'members';
 interface Column { name: string; type: string; nullable: boolean }
-interface Table { name: string; access: Access; columns: Column[] }
+type AdminLevel = 'none' | 'read' | 'manage';
+const LEVELS: AdminLevel[] = ['none', 'read', 'manage'];
+interface Table { name: string; access: Access; admin: AdminLevel; columns: Column[] }
 type Row = Record<string, unknown>;
 type RowsState = { loading: boolean; rows?: Row[]; truncated?: boolean; error?: boolean };
 
@@ -70,9 +73,11 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
         const [schema, modes] = await Promise.all([projectDBService.getSchema(projectId), platformService.staticDbTables(projectId)]);
         if (schema.error) throw new Error('schema');
         const access = new Map((modes ?? []).map((m) => [m.name, m.access]));
+        const admin = new Map((modes ?? []).map((m) => [m.name, m.admin ?? 'none']));
         const byName = new Map<string, Table>();
         for (const c of Array.isArray(schema.data) ? schema.data : []) {
-          const tb: Table = byName.get(c.table_name) ?? { name: c.table_name, access: access.get(c.table_name) ?? 'private', columns: [] };
+          if (String(c.table_name).startsWith('wyrd_')) continue;   // las tablas del servidor (roles) no se muestran
+          const tb: Table = byName.get(c.table_name) ?? { name: c.table_name, access: access.get(c.table_name) ?? 'private', admin: admin.get(c.table_name) ?? 'none', columns: [] };
           tb.columns.push({ name: c.column_name, type: c.data_type, nullable: c.is_nullable === 'YES' });
           byName.set(c.table_name, tb);
         }
@@ -92,6 +97,15 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
     const next = !open[name];
     setOpen((p) => ({ ...p, [name]: next }));
     if (next && !rowsOf[name]) void loadRows(name);
+  };
+
+  // D4: el dueño cambia lo que pueden hacer los administradores en una tabla; al SUBIR pide confirmación, bajar es inmediato.
+  const setAdminLevel = async (table: Table, level: AdminLevel) => {
+    if (!projectId || level === table.admin) return;
+    if (LEVELS.indexOf(level) > LEVELS.indexOf(table.admin) && !(await wyrdConfirm({ message: t('staticDb.adminRaiseConfirm', { table: table.name, what: t(level === 'read' ? 'staticDb.adminRaiseRead' : 'staticDb.adminRaiseManage') }) }))) return;
+    const confirmed = await platformService.staticDbSetAdminAccess(projectId, table.name, level);
+    if (confirmed === null) { toast.error(t('staticDb.adminFailed')); return; }
+    setTables((list) => (list ? list.map((x) => (x.name === table.name ? { ...x, admin: confirmed } : x)) : list));
   };
 
   const save = async (table: Table, row: Row, col: Column, value: unknown): Promise<boolean> => {
@@ -131,6 +145,12 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
             </button>
             {open[tb.name] && (
               <div className="px-4 py-3 border-t border-border bg-background/30 space-y-2">
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {t('staticDb.adminLabel')}
+                  <select value={tb.admin} onChange={(e) => void setAdminLevel(tb, e.target.value as AdminLevel)} aria-label={`${t('staticDb.adminLabel')} ${tb.name}`} className="bg-background border border-border rounded px-1 py-0.5 text-xs text-foreground">
+                    {LEVELS.map((l) => <option key={l} value={l}>{t(`staticDb.admin.${l}`)}</option>)}
+                  </select>
+                </label>
                 {st?.loading && <p className="text-xs text-muted-foreground">{t('schema.rowsLoading')}</p>}
                 {st?.error && <p role="alert" className="text-xs text-amber-500">{t('schema.rowsError')}</p>}
                 {st?.rows && st.rows.length === 0 && <p className="text-xs text-muted-foreground">{t('schema.rowsEmpty')}</p>}

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { STATIC_LIMITS } from '../src/utils/staticSite.js';
 import { supabaseEditRepo } from './staticEdit.js';
-import { planCellUpdate } from './staticDbChange.js';
+import { planCellUpdate, adminSql, ADMIN_LEVELS, ROLES_SQL } from './staticDbChange.js';
 
 export const DB_VENDOR_PATH = 'vendor/supabase.js';
 export const DB_CONFIG_PATH = 'wyrd/config.js';
@@ -59,6 +59,15 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
         }
         throw new Error('Entrar con Google no está activado');
       }, function () { throw new Error('No se pudo conectar con Google. Inténtalo de nuevo.'); });
+    },
+    // D4: ¿quien tiene la sesión es administrador? Lee SU fila de wyrd_roles (la única que la base le deja ver). Sin sesión o ante cualquier fallo: false.
+    // No guarda nada: cada llamada vuelve a preguntar, así quitar la placa se nota en la siguiente consulta.
+    isAdmin: function () {
+      return window.wyrdDb.auth.getSession().then(function (r) {
+        var s = r && r.data && r.data.session;
+        if (!s || !s.user) return false;
+        return window.wyrdDb.from('wyrd_roles').select('role').eq('user_id', s.user.id).maybeSingle().then(function (q) { return Boolean(q && !q.error && q.data && q.data.role === 'admin'); });
+      }).then(function (v) { return v === true; }, function () { return false; });
     },
   };
   var back = new URLSearchParams(String((window.location || {}).hash || '').replace(/^#/, ''));
@@ -175,6 +184,26 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
     } catch (err) {
       console.error('[static-db] tables failed:', err?.message ?? err);
       fail(res, 502, 'TABLES_FAILED', 'No se pudieron leer las tablas.');
+    }
+  });
+
+  /** D4: el dueño cambia lo que los administradores pueden hacer en UNA tabla (subir o bajar). Si los roles no estaban encendidos, se encienden. */
+  app.put('/api/projects/:projectId/static-db/tables/:table/admin', async (req, res) => {
+    try {
+      const { projectId, table } = req.params;
+      const r = await ownedStatic(req, res, projectId);
+      if (!r) return;
+      const row = await r.getDbRow(projectId);
+      if (!row?.supabase_project_ref || !row?.supabase_anon_key) return fail(res, 409, 'NO_DB', 'Este sitio todavía no tiene base de datos.');
+      const level = req.body?.level;
+      if (!ADMIN_LEVELS.includes(level)) return fail(res, 400, 'BAD_LEVEL', 'El nivel debe ser none, read o manage.');
+      const schema = await readSchema(projectId);   // sin tablas wyrd_*: wyrd_roles no se puede elegir aquí
+      if (!schema.some((t) => t.name === table)) return fail(res, 404, 'NO_TABLE', 'Esa tabla no existe.');
+      await runSql(projectId, [level !== 'none' && !schema.rolesOn ? ROLES_SQL : '', adminSql(table, level)].filter(Boolean).join('\n'));
+      res.json({ ok: true, admin: level });
+    } catch (err) {
+      console.error('[static-db] admin level failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'ADMIN_LEVEL_FAILED', 'No se pudo cambiar el acceso de los administradores.');
     }
   });
 

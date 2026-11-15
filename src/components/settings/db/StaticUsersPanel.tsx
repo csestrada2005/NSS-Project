@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { StaticGoogleOwn } from './StaticGoogleOwn';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 
 type Status = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthStatus>>>;
 type Page = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthUsers>>>;
@@ -62,6 +63,17 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
     else setStatus({ ...status, confirmEmail: confirmed });
   };
 
+  const setAdmin = async (u: Page['users'][number]) => {
+    if (!projectId || !u.id || busy) return;
+    const next = !u.admin;
+    if (next && !(await wyrdConfirm({ message: t('staticAuth.adminConfirm', { email: u.email ?? '' }), confirmLabel: t('staticAuth.adminConfirmLabel') }))) return;
+    setBusy(true);
+    const confirmed = await platformService.staticAuthSetAdmin(projectId, u.id, next);
+    setBusy(false);
+    if (confirmed === null) { toast.error(t('staticAuth.adminFailed')); return; }
+    setData((d) => (d ? { ...d, users: d.users.map((x) => (x.id === u.id ? { ...x, admin: confirmed } : x)) } : d));
+  };
+
   if (status === undefined) return <div className="py-6 flex justify-center"><LoadingSquares size={16} /></div>;
   if (status === null) return <p className="text-sm text-muted-foreground">{t('staticAuth.unknown')}</p>;
   if (!status.enabled) {
@@ -114,6 +126,7 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
                   <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colEmail')}</th>
                   <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colCreated')}</th>
                   <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colLast')}</th>
+                  <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colAdmin')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -122,6 +135,9 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
                     <td className="px-2 py-1 font-mono">{u.email ?? '—'}</td>
                     <td className="px-2 py-1 whitespace-nowrap">{day(u.created_at, lang) ?? '—'}</td>
                     <td className="px-2 py-1 whitespace-nowrap">{day(u.last_sign_in_at, lang) ?? t('staticAuth.never')}</td>
+                    <td className="px-2 py-1">
+                      <Switch checked={Boolean(u.admin)} onCheckedChange={() => void setAdmin(u)} disabled={busy || !u.id} aria-label={`${t('staticAuth.colAdmin')} ${u.email ?? ''}`} />
+                    </td>
                   </tr>
                 ))}
               </tbody>

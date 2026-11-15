@@ -3849,7 +3849,7 @@ registerStaticDb(app, {
   runEnsure: (projectId, opts) => runEnsure(projectId, opts),
   inFlight: (projectId) => provisionInFlight.has(projectId),
   configured: () => Boolean(supabaseAdmin && SUPABASE_MANAGEMENT_TOKEN),
-  readTables: async (projectId) => (await readSiteDbSchema(projectId)).map((t) => ({ name: t.name, access: t.access })),
+  readTables: async (projectId) => (await readSiteDbSchema(projectId)).map((t) => ({ name: t.name, access: t.access, admin: t.admin })),
   readSchema: readSiteDbSchema,
   // B: una consulta o un cambio con el mismo camino de /query (llave de servicio dentro del servidor). Los errores de Postgres se lanzan.
   runSql: async (projectId, sql) => {
@@ -3879,6 +3879,13 @@ registerStaticAuth(app, {
   mgmtToken: () => SUPABASE_MANAGEMENT_TOKEN,
   email: staticSiteEmail,
   google: { customDomain: siteCustomDomainOf, origins: siteOriginsOf, endSessions: endSiteSessions, forget: forgetMode },
+  // D4: SQL que arma el servidor (roles de administrador) por el mismo camino de /query; los errores de Postgres se lanzan.
+  sql: async (projectId, q) => {
+    const out = await executeProjectSql(projectId, q);
+    if (out.notProvisioned) throw new Error('la base del sitio no está lista');
+    if (out.error) throw new Error(out.error.message ?? String(out.error));
+    return out.data;
+  },
   target: async (projectId) => {
     if (!supabaseAdmin) return null;
     const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref, supabase_project_url, supabase_service_role_key_enc').eq('id', projectId).maybeSingle();

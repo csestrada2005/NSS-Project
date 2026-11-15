@@ -130,7 +130,7 @@ test('modo de acceso: la marca del comentario manda; sin marca se deduce de las 
   assert.equal(accessOf({}), 'private');
   assert.deepEqual(['character varying(80)', 'bigint', 'numeric(10,2)', 'timestamp with time zone', 'jsonb', 'uuid', 'point'].map(normalizeType), ['text', 'integer', 'numeric', 'timestamptz', 'jsonb', 'uuid', 'other']);
   const s = shapeSchema([{ table_name: 'a', comment: null, has_read: false, has_insert: true, columns: [{ name: 'x', type: 'text', required: true }] }]);
-  assert.deepEqual(s, [{ name: 'a', access: 'inbox', columns: [{ name: 'x', type: 'text', required: true }] }]);
+  assert.deepEqual(s, [{ name: 'a', access: 'inbox', admin: 'none', columns: [{ name: 'x', type: 'text', required: true }] }]);
 });
 
 test('el texto para el modelo: sin base solo avisa; con base lleva el esquema y las reglas del sitio', () => {
@@ -398,7 +398,7 @@ test('D3 texto para el modelo: cuentas encendidas/apagadas, uso de wyrdDb.auth, 
     assert.match(t, /do NOT send user_id/);
     assert.match(t, /Never store passwords or tokens/);
     assert.doesNotMatch(t, /NO_PUEDO/);
-    assert.match(systemPrompt(false, { dbOn: true, dbReady: true }), /Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos./);
+    assert.match(systemPrompt(false, { dbOn: true, dbReady: true }), /Los administradores se asignan en Ajustes → Base de datos → Usuarios./);
     assert.match(t, /En la vista previa la sesión no se conserva al recargar; en el sitio publicado sí\./);
     assert.doesNotMatch(t, /service_role|SERVICE_ROLE|eyJ/);
   }

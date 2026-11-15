@@ -77,7 +77,7 @@ test('lista de usuarios: solo correo y fechas, 50 por página, el total sale del
   const p1 = await listUsers(URL_DB, SERVICE, { page: 1, perPage: 50 }, f.fetchImpl);
   assert.equal(p1.users.length, 50);
   assert.equal(p1.total, 120);
-  assert.deepEqual(Object.keys(p1.users[0]).sort(), ['created_at', 'email', 'last_sign_in_at']);   // nada de id, hash ni teléfono
+  assert.deepEqual(Object.keys(p1.users[0]).sort(), ['created_at', 'email', 'id', 'last_sign_in_at']);   // el id (para marcar administradores); nada de hash ni teléfono
   assert.equal((await listUsers(URL_DB, SERVICE, { page: 3, perPage: 50 }, f.fetchImpl)).users.length, 20);
   assert.ok(!JSON.stringify(p1).includes(SERVICE));
   assert.equal(f.s.calls[0].apikey, SERVICE);
@@ -89,7 +89,7 @@ test('correos por id', async () => {
 });
 
 // ---- el endpoint ----
-async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKEN, email, google, ...fake } = {}) {
+async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKEN, email, google, roles, ...fake } = {}) {
   const f = fakeSupabase(fake);
   const app = express();
   app.use(express.json());
@@ -101,6 +101,7 @@ async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKE
     target: async () => (hasDb ? { ref: REF, url: URL_DB, serviceKey: SERVICE } : null),
     ...(email ? { email } : {}),
     ...(google ? { google } : {}),
+    ...(roles ? { sql: roles.sql } : {}),
     fetchImpl: f.fetchImpl,
   });
   const server = http.createServer(app).listen(0);
@@ -252,5 +253,48 @@ test('Google propio: lectura de vuelta distinta → error; el estado muestra val
   assert.equal(w.s.config.external_google_enabled, false);
   assert.deepEqual(d.forgot, ['p1']);
   assert.equal((await w.call('GET', `${P}/google-own`, undefined, { 'x-user': 'otro' })).status, 404);
+  w.close();
+});
+
+// ---- D4: administradores (solo el dueño; la lista trae el id y la marca; el SQL lo arma el servidor)
+const fakeRoles = ({ on = true } = {}) => {
+  const state = { on, admins: new Set(), sqls: [] };
+  return { state, sql: async (_p, q) => {
+    state.sqls.push(q);
+    if (/select user_id::text as id from public\.wyrd_roles/.test(q)) { if (!state.on) throw new Error('relation "public.wyrd_roles" does not exist'); return [...state.admins].map((id) => ({ id })); }
+    state.on = true;
+    for (const m of q.matchAll(/insert into public\.wyrd_roles \(user_id, role\) values \('([^']+)', 'admin'\)/g)) state.admins.add(m[1]);
+    for (const m of q.matchAll(/delete from public\.wyrd_roles where user_id = '([^']+)'/g)) state.admins.delete(m[1]);
+    return [];
+  } };
+};
+
+test('D4: el dueño marca y quita administradores; la lista muestra la marca; el primer administrador enciende los roles', async () => {
+  const roles = fakeRoles({ on: false });
+  const w = await start({ roles, users: [{ id: ID1, email: 'a@x.test' }, { id: ID2, email: 'b@x.test' }] });
+  const before = await w.call('GET', `${P}/users`);
+  assert.equal(before.body.rolesOn, false);
+  assert.deepEqual(before.body.users.map((u) => u.admin), [false, false]);
+  assert.deepEqual((await w.call('PUT', `${P}/users/${ID1}/admin`, { on: true })).body, { admin: true });
+  assert.match(roles.state.sqls.at(-1), /create table if not exists public\.wyrd_roles/);              // roles se encienden con el primero
+  assert.deepEqual((await w.call('GET', `${P}/users`)).body.users.map((u) => u.admin), [true, false]);
+  assert.equal((await w.call('GET', `${P}/users`)).body.rolesOn, true);
+  assert.deepEqual((await w.call('PUT', `${P}/users/${ID1}/admin`, { on: false })).body, { admin: false });
+  assert.deepEqual((await w.call('GET', `${P}/users`)).body.users.map((u) => u.admin), [false, false]);
+  for (const q of roles.state.sqls) assert.ok(!q.includes(SERVICE));
+  w.close();
+});
+
+test('D4: solo el dueño del proyecto marca administradores; id inválido, usuario inexistente o cuerpo roto no tocan la base', async () => {
+  const roles = fakeRoles();
+  const other = await start({ roles, owner: 'otro', users: [{ id: ID1, email: 'a@x.test' }] });
+  assert.equal((await other.call('PUT', `${P}/users/${ID1}/admin`, { on: true })).status, 404);
+  other.close();
+  const w = await start({ roles, users: [{ id: ID1, email: 'a@x.test' }] });
+  assert.equal((await w.call('PUT', `${P}/users/no-es-uuid/admin`, { on: true })).status, 400);
+  assert.equal((await w.call('PUT', `${P}/users/${ID1}/admin`, { on: 'si' })).status, 400);
+  assert.equal((await w.call('PUT', `${P}/users/${ID2}/admin`, { on: true })).status, 404);
+  assert.equal((await w.call('PUT', `${P}/users/${ID1}/admin`, { on: true }, { 'x-user': 'visitante' })).status, 404);   // sin ser el dueño del proyecto
+  assert.deepEqual(roles.state.sqls, []);
   w.close();
 });

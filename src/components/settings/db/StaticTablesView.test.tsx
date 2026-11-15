@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const db = vi.hoisted(() => ({ getSchema: vi.fn(), getRows: vi.fn() }));
-const plat = vi.hoisted(() => ({ staticDbTables: vi.fn(), staticDbUpdateCell: vi.fn(), staticAuthEmails: vi.fn() }));
+const plat = vi.hoisted(() => ({ staticDbSetAdminAccess: vi.fn(), staticDbTables: vi.fn(), staticDbUpdateCell: vi.fn(), staticAuthEmails: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/ProjectDBService', () => ({ projectDBService: db }));
 vi.mock('@/services/PlatformService', () => ({ platformService: plat }));
 vi.mock('@/utils/wyrdToast', () => ({ wyrdToast: toast }));
+const confirmDlg = vi.hoisted(() => ({ wyrdConfirm: vi.fn() }));
+vi.mock('@/components/ui/wyrdDialog', () => confirmDlg);
 vi.mock('@/i18n/forge/useForgeLang', () => ({ useForgeLang: () => ({ t: (k: string, p?: Record<string, unknown>) => (p ? `${k}:${JSON.stringify(p)}` : k), lang: 'es' }) }));
 vi.mock('../Working', () => ({ Working: () => <span>cargando</span> }));
 
@@ -157,5 +159,28 @@ describe('toPayload', () => {
     expect(toPayload('', c('text'))).toEqual({ value: null });
     expect(toPayload('', c('text', false))).toEqual({ value: '' });
     expect(toPayload('2026-11-14', c('date'))).toEqual({ value: '2026-11-14' });
+  });
+});
+
+describe('StaticTablesView (D4): acceso de los administradores por tabla', () => {
+  it('muestra el nivel de cada tabla; SUBIR pide confirmación, BAJAR es inmediato; la tabla wyrd_roles no aparece', async () => {
+    db.getSchema.mockResolvedValue({ data: [...SCHEMA, col('wyrd_roles', 'user_id', 'uuid', 'NO')], error: null });
+    plat.staticDbTables.mockResolvedValue([{ name: 'productos', access: 'catalog', admin: 'read' }, { name: 'pedidos', access: 'inbox', admin: 'none' }]);
+    plat.staticDbSetAdminAccess.mockImplementation(async (_p: string, _t: string, level: string) => level);
+    render(<StaticTablesView projectId="p1" />);
+    await open('productos');
+    expect(screen.queryByText('wyrd_roles')).toBeNull();
+    const sel = (await screen.findByLabelText('staticDb.adminLabel productos')) as HTMLSelectElement;
+    expect(sel.value).toBe('read');
+    confirmDlg.wyrdConfirm.mockResolvedValueOnce(false);
+    fireEvent.change(sel, { target: { value: 'manage' } });                      // subir, y dice que no
+    await waitFor(() => expect(confirmDlg.wyrdConfirm).toHaveBeenCalledTimes(1));
+    expect(plat.staticDbSetAdminAccess).not.toHaveBeenCalled();
+    confirmDlg.wyrdConfirm.mockResolvedValueOnce(true);
+    fireEvent.change(sel, { target: { value: 'manage' } });
+    await waitFor(() => expect(plat.staticDbSetAdminAccess).toHaveBeenCalledWith('p1', 'productos', 'manage'));
+    fireEvent.change(sel, { target: { value: 'none' } });                        // bajar: sin confirmación
+    await waitFor(() => expect(plat.staticDbSetAdminAccess).toHaveBeenCalledWith('p1', 'productos', 'none'));
+    expect(confirmDlg.wyrdConfirm).toHaveBeenCalledTimes(2);
   });
 });

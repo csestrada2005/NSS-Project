@@ -150,7 +150,11 @@ async function start({ ensure, appUrl = '', ...opts } = {}) {
     });
     req.on('error', reject); req.end();
   });
-  return { ...w, patch: (body, h = {}) => patchCall(server.address().port, body, h), connect: (h) => call('POST', '/api/projects/p1/static-db/connect', h), status: (h) => call('GET', '/api/projects/p1/static-db/status', h), tables: (h) => call('GET', '/api/projects/p1/static-db/tables', h), close: () => server.close() };
+  const put = (path, body, headers = {}) => new Promise((resolve, reject) => {
+    const rq = http.request({ port: server.address().port, method: 'PUT', path, headers: { 'content-type': 'application/json', ...headers } }, (res) => { let d = ''; res.on('data', (c) => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d ? JSON.parse(d) : null })); });
+    rq.on('error', reject); rq.end(JSON.stringify(body));
+  });
+  return { ...w, put, patch: (body, h = {}) => patchCall(server.address().port, body, h), connect: (h) => call('POST', '/api/projects/p1/static-db/connect', h), status: (h) => call('GET', '/api/projects/p1/static-db/status', h), tables: (h) => call('GET', '/api/projects/p1/static-db/tables', h), close: () => server.close() };
 }
 
 test('connect: escribe los tres archivos, etiqueta cada .html editable, y deja el índice al día', async () => {
@@ -387,4 +391,25 @@ test('D3b: la config lleva la dirección de Wyrd y el id del proyecto; un sitio 
   await w.connect();
   assert.equal((await w.status()).body.connected, true);
   w.close();
+});
+
+test('D4: el dueño cambia el acceso de administradores de una tabla (sube o baja); sin roles encendidos los enciende al subir', async () => {
+  const w = await start();
+  try {
+  await w.connect();
+  const A = '/api/projects/p1/static-db/tables';
+  const up = await w.put(`${A}/productos/admin`, { level: 'manage' });
+  assert.deepEqual([up.status, up.body], [200, { ok: true, admin: 'manage' }]);
+  assert.match(w.s.sqlRuns.at(-1), /create table if not exists public\.wyrd_roles[\s\S]*create policy wyrd_admin_delete on public\."productos"/);
+  const down = await w.put(`${A}/productos/admin`, { level: 'none' });
+  assert.equal(down.status, 200);
+  assert.doesNotMatch(w.s.sqlRuns.at(-1), /wyrd_roles|create policy/);               // bajar: solo quita reglas y marca, no enciende nada
+  assert.match(w.s.sqlRuns.at(-1), /drop policy if exists wyrd_admin_select on public\."productos"/);
+  assert.equal((await w.put(`${A}/productos/admin`, { level: 'todo' })).status, 400);
+  assert.equal((await w.put(`${A}/wyrd_roles/admin`, { level: 'manage' })).status, 404);   // wyrd_roles no es una tabla elegible
+  assert.equal((await w.put(`${A}/no_existe/admin`, { level: 'read' })).status, 404);
+  const n = w.s.sqlRuns.length;
+  assert.equal((await w.put(`${A}/productos/admin`, { level: 'read' }, { 'x-user': 'otro' })).status, 403);   // no es el dueño
+  assert.equal(w.s.sqlRuns.length, n);
+  } finally { w.close(); }
 });

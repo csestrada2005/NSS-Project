@@ -10,6 +10,52 @@ export const DB_TYPES = ['text', 'integer', 'numeric', 'boolean', 'date', 'times
 export const DB_ACCESS = ['catalog', 'inbox', 'private', 'user', 'members'];   // D3: 'user' (cada quien ve lo suyo) y 'members' (solo quien inició sesión)
 export const NO_BASE_MESSAGE = 'Primero activa la base de datos en Ajustes → Base de datos.';
 export const DB_MARK = 'wyrd:read=public';
+// D4: administradores del sitio. Un solo rol ('admin'); cada tabla decide qué pueden hacer: nada, leer todo o administrarlo.
+export const ADMIN_LEVELS = ['none', 'read', 'manage'];
+const adminRank = (l) => ADMIN_LEVELS.indexOf(l);
+
+/**
+ * Encender roles (idempotente; SQL propio del servidor, el modelo nunca lo escribe).
+ * wyrd_roles: solo SE LEE la fila propia; nadie escribe desde el navegador (ni siquiera con regla: se le quitan los permisos de escritura).
+ * wyrd_is_admin(): security definer lee wyrd_roles saltando su protección por fila (por eso no hay círculo: la regla de wyrd_roles
+ * compara user_id = auth.uid() y NO llama a la función). search_path vacío: nada se resuelve por un esquema que otro pueda crear.
+ */
+export const ROLES_SQL = `create table if not exists public.wyrd_roles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  role text not null check (role = 'admin'),
+  created_at timestamptz default now()
+);
+alter table public.wyrd_roles enable row level security;
+revoke all on public.wyrd_roles from public, anon, authenticated;
+grant select on public.wyrd_roles to authenticated;
+drop policy if exists wyrd_roles_self_read on public.wyrd_roles;
+create policy wyrd_roles_self_read on public.wyrd_roles for select to authenticated using (user_id = (select auth.uid()));
+create or replace function public.wyrd_is_admin() returns boolean language sql stable security definer set search_path = ''
+as $wyrd_fn$ select exists (select 1 from public.wyrd_roles r where r.user_id = (select auth.uid()) and r.role = 'admin') $wyrd_fn$;
+revoke all on function public.wyrd_is_admin() from public, anon;
+grant execute on function public.wyrd_is_admin() to authenticated;`;
+
+/** Nivel de administradores de una tabla, según la marca de su comentario. */
+export function adminOf(comment) {
+  const m = /wyrd:admin=(read|manage)/.exec(String(comment ?? ''));
+  return m ? m[1] : 'none';
+}
+
+/** Reglas de administrador de una tabla + marca en su comentario (conserva el resto del comentario). Quita las anteriores primero. */
+export function adminSql(name, level) {
+  const q = `public.${quoteIdent(name)}`;
+  const out = ['select', 'insert', 'update', 'delete'].map((a) => `drop policy if exists wyrd_admin_${a} on ${q};`);
+  const using = 'public.wyrd_is_admin()';
+  if (level !== 'none') out.push(`create policy wyrd_admin_select on ${q} for select to authenticated using (${using});`);
+  if (level === 'manage') {
+    out.push(`create policy wyrd_admin_insert on ${q} for insert to authenticated with check (${using});`);
+    out.push(`create policy wyrd_admin_update on ${q} for update to authenticated using (${using}) with check (${using});`);
+    out.push(`create policy wyrd_admin_delete on ${q} for delete to authenticated using (${using});`);
+  }
+  const mark = level === 'none' ? '' : ` wyrd:admin=${level}`;
+  out.push(`do $wyrd_c$ begin execute format('comment on table %s is %L', ${lit(q)}, trim(regexp_replace(coalesce(obj_description(${lit(q)}::regclass, 'pg_class'), ''), '\\s*wyrd:admin=\\w+', '', 'g')) || ${lit(mark)}); end $wyrd_c$;`);
+  return out.join('\n');
+}
 
 const NAME_RE = /^[a-z][a-z0-9_]{0,39}$/;
 // Palabras reservadas de Postgres (más algunas que estorban como nombre): un nombre así necesitaría comillas y no vale la pena.
@@ -67,13 +113,21 @@ from pg_class c join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relkind = 'r'
 order by c.relname`;
 
-/** Filas de SCHEMA_QUERY → [{ name, access, columns: [{ name, type, required }] }]. */
+/**
+ * Filas de SCHEMA_QUERY → [{ name, access, admin, columns: [{ name, type, required }] }].
+ * D4: las tablas wyrd_* son del servidor (roles): NO entran a la lista, así ninguna herramienta del modelo ni del dueño las encuentra.
+ * `rolesOn` (propiedad del arreglo, no sale en JSON) dice si wyrd_roles existe.
+ */
 export function shapeSchema(rows) {
-  return (Array.isArray(rows) ? rows : []).map((r) => ({
+  const all = Array.isArray(rows) ? rows : [];
+  const out = all.filter((r) => !String(r.table_name).startsWith('wyrd_')).map((r) => ({
     name: r.table_name,
     access: accessOf(r),
+    admin: adminOf(r.comment),
     columns: (Array.isArray(r.columns) ? r.columns : []).map((c) => ({ name: c.name, type: normalizeType(c.type), required: Boolean(c.required) })),
   }));
+  Object.defineProperty(out, 'rolesOn', { value: all.some((r) => r.table_name === 'wyrd_roles'), enumerable: false });
+  return out;
 }
 
 /** Bloque «DB_CHANGE: {json} END_DB_CHANGE» de la respuesta → { present, change, errors }. */
@@ -219,21 +273,28 @@ const columnSql = (c) => {
  * Valida el cambio contra el esquema actual y arma el SQL. `schema`: de shapeSchema(). Todo o nada: con un solo error no hay SQL.
  * → { errors, sql, changed: [{ table, action }] }   (action: 'created' | 'columns_added' | 'rows_added')
  */
-export function planDbChange(change, schema) {
+export function planDbChange(change, schema, { accountsOn = false } = {}) {
   const errors = [];
   const known = new Set(Object.keys(change ?? {}));
-  for (const k of known) if (!['create_tables', 'add_columns', 'insert_rows', 'accounts'].includes(k)) errors.push(`DB_CHANGE: "${k}" is not allowed. Only create_tables, add_columns, insert_rows and accounts exist.`);
+  for (const k of known) if (!['create_tables', 'add_columns', 'insert_rows', 'accounts', 'roles', 'set_admin_access'].includes(k)) errors.push(`DB_CHANGE: "${k}" is not allowed. Only create_tables, add_columns, insert_rows, accounts, roles and set_admin_access exist.`);
   if (change?.accounts !== undefined && change.accounts !== true) errors.push('DB_CHANGE.accounts can only be true (it turns accounts on; there is no way to turn them off from the chat).');
+  if (change?.roles !== undefined && change.roles !== true) errors.push('DB_CHANGE.roles can only be true (it turns administrator roles on; there is no way to turn them off from the chat).');
   const accounts = change?.accounts === true;
+  const roles = change?.roles === true;
   const arr = (k) => (change?.[k] === undefined ? [] : Array.isArray(change[k]) ? change[k] : (errors.push(`DB_CHANGE.${k} must be an array.`), []));
   const creates = arr('create_tables');
   const adds = arr('add_columns');
   const inserts = arr('insert_rows');
-  if (creates.length + adds.length + inserts.length === 0 && !accounts && errors.length === 0) errors.push('DB_CHANGE is empty.');
+  const raises = arr('set_admin_access');
+  if (creates.length + adds.length + inserts.length + raises.length === 0 && !accounts && !roles && errors.length === 0) errors.push('DB_CHANGE is empty.');
+  // Administradores: sin "roles": true en el MISMO cambio no hay reglas de administrador (aunque ya estén encendidos), y necesitan cuentas.
+  const usesAdmin = raises.length > 0 || creates.some((t) => t && t.admin_access !== undefined && t.admin_access !== 'none');
+  if (usesAdmin && !roles) errors.push('Using admin_access or set_admin_access needs "roles": true in the same DB_CHANGE.');
+  if ((usesAdmin || roles) && !accounts && !accountsOn) errors.push('Administrator roles need accounts: include "accounts": true in the same DB_CHANGE.');
   // Una tabla de usuarios o de miembros no tiene sentido sin cuentas: tiene que venir encendido en el MISMO cambio.
   if (!accounts && creates.some((t) => t && (t.access === 'user' || t.access === 'members'))) errors.push('Creating a "user" or "members" table needs "accounts": true in the same DB_CHANGE.');
 
-  const tables = new Map(schema.map((t) => [t.name, { name: t.name, access: t.access, cols: t.columns.map((c) => ({ ...c })), existing: true }]));
+  const tables = new Map(schema.map((t) => [t.name, { name: t.name, access: t.access, admin: t.admin ?? 'none', cols: t.columns.map((c) => ({ ...c })), existing: true }]));
   const statements = [];
   const changed = [];
 
@@ -258,6 +319,7 @@ export function planDbChange(change, schema) {
   }
   for (const t of ordered) {
     if (!DB_ACCESS.includes(t.access)) { errors.push(`${t.name}: access must be one of ${DB_ACCESS.join(', ')}.`); continue; }
+    if (t.admin_access !== undefined && !ADMIN_LEVELS.includes(t.admin_access)) { errors.push(`${t.name}: admin_access must be one of ${ADMIN_LEVELS.join(', ')}.`); continue; }
     // En una tabla de usuarios la columna user_id la agrega el servidor: el modelo no la declara.
     const { errors: ce, cols } = checkColumns(t.name, t.columns, new Set(t.access === 'user' ? ['user_id'] : []), { allowRequired: true });
     errors.push(...ce.map((e) => (t.access === 'user' && /"user_id" already exists/.test(e) ? `${t.name}: user_id is added automatically in a "user" table; do not declare it.` : e)));
@@ -282,8 +344,9 @@ export function planDbChange(change, schema) {
       sql.push(`create policy wyrd_user_delete on public.${q} for delete to authenticated using (user_id = auth.uid());`);
     }
     if (t.access === 'members') sql.push(`create policy wyrd_members_read on public.${q} for select to authenticated using (true);`);
+    if (t.admin_access && t.admin_access !== 'none') sql.push(adminSql(t.name, t.admin_access));
     statements.push(sql.join('\n'));
-    tables.set(t.name, { name: t.name, access: t.access, cols: [{ name: 'id', type: 'uuid', required: false }, { name: 'created_at', type: 'timestamptz', required: false }, ...(t.access === 'user' ? [{ name: 'user_id', type: 'uuid', required: false }] : []), ...cols], existing: false });
+    tables.set(t.name, { name: t.name, access: t.access, admin: t.admin_access ?? 'none', cols: [{ name: 'id', type: 'uuid', required: false }, { name: 'created_at', type: 'timestamptz', required: false }, ...(t.access === 'user' ? [{ name: 'user_id', type: 'uuid', required: false }] : []), ...cols], existing: false });
     changed.push({ table: t.name, action: 'created' });
   }
 
@@ -301,6 +364,20 @@ export function planDbChange(change, schema) {
     statements.push(cols.map((c) => `alter table public.${quoteIdent(a.table)} add column ${columnSql(c)};`).join('\n'));
     t.cols.push(...cols);
     changed.push({ table: a.table, action: 'columns_added' });
+  }
+
+  // 2b) subir el nivel de administradores en tablas que ya existen (bajarlo solo desde Ajustes)
+  const raised = new Set();
+  for (const r of raises) {
+    if (!r || typeof r !== 'object') { errors.push('set_admin_access: each item must be an object { table, level }.'); continue; }
+    const t = tables.get(r.table);
+    if (!t || !t.existing) { errors.push(`set_admin_access: table "${String(r.table).slice(0, 60)}" does not exist (new tables take admin_access in create_tables).`); continue; }
+    if (r.level !== 'read' && r.level !== 'manage') { errors.push(`set_admin_access.${r.table}: level must be "read" or "manage".`); continue; }
+    if (raised.has(r.table)) { errors.push(`set_admin_access: table "${r.table}" is repeated.`); continue; }
+    if (adminRank(r.level) <= adminRank(t.admin ?? 'none')) { errors.push(`set_admin_access.${r.table}: it is already "${t.admin ?? 'none'}"; from the chat the level can only go UP. Lowering it is done in Ajustes → Base de datos → Tablas.`); continue; }
+    raised.add(r.table);
+    statements.push(adminSql(r.table, r.level));
+    changed.push({ table: r.table, action: 'admin_access', level: r.level });
   }
 
   // 3) filas
@@ -342,16 +419,18 @@ export function planDbChange(change, schema) {
   }
   if (totalRows > DB_LIMITS.rows) errors.push(`At most ${DB_LIMITS.rows} rows per message.`);
 
-  return errors.length ? { errors, sql: '', changed: [], accounts: false } : { errors: [], sql: statements.join('\n'), changed, accounts };
+  if (errors.length) return { errors, sql: '', changed: [], accounts: false, roles: false };
+  // Los roles van PRIMERO: las reglas de administrador llaman a wyrd_is_admin(), que tiene que existir.
+  return { errors: [], sql: [roles ? ROLES_SQL : '', ...statements].filter(Boolean).join('\n'), changed, accounts, roles };
 }
 
 /** Texto del sistema (sin caché, después de los archivos). Sin base: solo el aviso. Con base: herramienta, reglas y el esquema actual. Las negativas (cannot) viven en systemPrompt de staticEdit.js. */
-export function dbSystemText({ ready, schema, accounts = false, mail = { email: false, confirm: false, published: false } }) {
+export function dbSystemText({ ready, schema, accounts = false, mail = { email: false, confirm: false, published: false }, roles = false }) {
   if (!ready) {
     return `DATABASE: this site has NO database yet, so db_change cannot be used (see "When to use cannot").`;
   }
   const list = schema.length
-    ? schema.map((t) => `- ${t.name} [${t.access}]: ${t.columns.map((c) => `${c.name} ${c.type}${c.required ? ' required' : ''}`).join(', ')}`).join('\n')
+    ? schema.map((t) => `- ${t.name} [${t.access}${t.admin && t.admin !== 'none' ? `, admins ${t.admin}` : ''}]: ${t.columns.map((c) => `${c.name} ${c.type}${c.required ? ' required' : ''}`).join(', ')}`).join('\n')
     : '(no tables yet)';
   return `DATABASE. This site HAS a database and window.wyrdDb already exists on every page (a Supabase client): do NOT create it, do NOT load another library, do NOT touch wyrd/ or vendor/.
 You never write SQL. To create or extend tables, or to load rows, call the db_change tool ONCE with everything in it: one object with any of create_tables, add_columns, insert_rows, accounts. It is validated at once (fix the errors it lists) and runs only when finish is accepted.
@@ -359,6 +438,9 @@ You never write SQL. To create or extend tables, or to load rows, call the db_ch
 - create_tables: [{ "name", "access": "catalog"|"inbox"|"private"|"user"|"members", "columns": [{ "name", "type", "required"?, "max_length"?, "references"? }] }]
 - add_columns:   [{ "table", "columns": [...] }]   (existing tables only; added columns cannot be required)
 - insert_rows:   [{ "table", "rows": [ {column: value, ...} ] }]   (NOT allowed in "user" tables)
+- roles: true   (turns on administrator roles; REQUIRED in the same change whenever any table uses admin_access or the site code uses wyrdAuth.isAdmin; it also needs accounts; harmless if already on)
+- set_admin_access: [{ "table", "level": "read"|"manage" }]   (existing tables only, only to RAISE the level; it needs "roles": true in the same change)
+- create_tables items also accept "admin_access": "none"|"read"|"manage" (default none)
 - accounts: true   (turns on email + password accounts; required in any change that creates a "user" or "members" table or whose site code uses wyrdDb.auth; harmless if already on; it can be the only key)
 Types: ${DB_TYPES.join(', ')}. Names: lowercase letters, digits and _, start with a letter, max 40, no SQL reserved words. id (uuid) and created_at are added automatically: never declare or send them.
 "references" is a table name (a uuid column pointing to that table's id); the table must already exist or be created in the same change.
@@ -375,6 +457,8 @@ Access modes:
 
 ${accountsText(accounts, mail)}
 
+${rolesText(roles)}
+
 Current tables of this site:
 ${list}
 
@@ -390,6 +474,18 @@ The finish summary must say, in the user's language: which tables were created o
 If accounts were turned on or used: also say what was turned on, where sign-up and sign-in sit in the site, and end with: "En la vista previa la sesión no se conserva al recargar; en el sitio publicado sí."`;
 }
 
+/** Administradores (D4): un solo rol; el dueño los marca en Ajustes. */
+function rolesText(on) {
+  return `ADMINISTRATORS. Roles are currently ${on ? 'ON' : 'OFF'}. There is ONE role, "admin". The OWNER marks who is an administrator in Ajustes → Base de datos → Usuarios; you can never assign or remove administrators.
+Each table has an admin_access: "none" (default), "read" (administrators can READ every row) or "manage" (administrators can read, insert, change and delete every row). It is independent of the table mode: in a "user" table, admins with "manage" can change the rows of any user, while each normal user still sees only their own.
+- Ask for the LOWEST level the panel needs ("read" if it only shows data). Use create_tables.admin_access for new tables and set_admin_access for existing ones (raise only; lowering is done by the owner in Ajustes → Base de datos → Tablas). Always add "roles": true (and "accounts": true if accounts are OFF) in the same db_change.
+- An admin panel goes in its OWN page or section, shown only when \`await window.wyrdAuth.isAdmin()\` is true (a promise that answers true or false; false without a session or on any failure; call it again after onAuthStateChange). If false: send the visitor to sign in or show "No tienes acceso".
+- HIDING IS NOT PROTECTING: what protects the data is each table's admin_access. Never put data in a catalog table "because the panel is hidden".
+- In the panel: show loading, empty and error states; ask for confirmation before deleting; never show passwords or tokens. The panel reads and writes with window.wyrdDb (the signed-in admin's session); read_rows and update_rows still work only on catalog and private tables.
+- Never create a screen or code to "become an administrator", never write to wyrd_roles, never call wyrd_is_admin yourself in SQL.
+- In the summary say which tables are now open to administrators and at which level, where the panel is, and end with: "Marca quién es administrador en Ajustes → Base de datos → Usuarios."`;
+}
+
 /** Cuentas de usuario (D3): qué puede hacer el sitio y cómo. Apagadas: el modelo sabe que debe encenderlas con "accounts": true. */
 function accountsText(on, mail) {
   return `ACCOUNTS (email + password, and "Continuar con Google"; minimum password 8 characters). ${mail.confirm ? 'Email confirmation is ON: a new account must confirm by email before it can sign in.' : 'No confirmation email: the account is active as soon as the visitor signs up.'} Accounts are currently ${on ? 'ON' : 'OFF'}.
@@ -402,7 +498,7 @@ Site code rules for accounts:
 - A private section is hidden without a session and sends the visitor to sign in; but the REAL protection is the table mode: never put private data in a catalog table "because the page is hidden".
 - In a "user" table do NOT send user_id: the database sets it. A normal select returns only the signed-in visitor's own rows.
 - Never store passwords or tokens in tables, in the HTML or in global variables.
-- A signed-in visitor may select, insert, update and delete ONLY in "user" tables (their own rows) and select in "members" tables. No other writes.
+- A signed-in visitor may select, insert, update and delete ONLY in "user" tables (their own rows) and select in "members" tables. No other writes (the only exception: a signed-in ADMINISTRATOR in tables whose admin_access allows it; see ADMINISTRATORS).
 ${mail.email ? `
 PASSWORD RECOVERY (account email is ACTIVE; when the user asks for "forgot my password" / recover password, build it with the site's design):
 - "Olvidé mi contraseña": ask for the email and call window.wyrdDb.auth.resetPasswordForEmail(email, { redirectTo: <absolute address of a page of this site, built with window.location.origin + that page's path> }). ALWAYS show the SAME message, whether the email has an account or not and even if the call returns an error: "Si ese correo tiene cuenta, te llegará un enlace" (in the site's language). Never reveal whether an email exists.

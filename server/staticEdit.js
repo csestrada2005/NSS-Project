@@ -29,6 +29,7 @@ import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSA
 export const MAX_IMAGES = 6;
 // D3: el código del sitio que usa wyrdDb.auth exige cuentas encendidas (o que vengan en el mismo cambio). Detección por texto: la protección REAL son los modos de tabla.
 const AUTH_USE = /\bwyrdDb\s*\.\s*auth\b/;
+const ADMIN_USE = /\bwyrdAuth\s*\.\s*isAdmin\b/;
 const ONLY_IMAGES = 'Por ahora solo puedo usar imágenes en un sitio importado.';
 MSG.aiOff = 'La IA para sitios no está activada todavía.';
 const FINE_TUNE = 'Puedes afinarla en Ajustes → IA.';
@@ -45,7 +46,7 @@ function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn }) {
       items.push(['Eso todavía se hace desde Ajustes → Base de datos.', 'deleting rows, or deleting, renaming or changing the type or access of a table or column, or changing rows of a table that holds data from visitors (inbox, user, members)']);
       // D3b: Google siempre se puede (necesita cuentas); recuperar contraseña y confirmar el correo solo con el correo de cuentas activo.
       if (!mailOn) items.push(['Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio.', 'password recovery ("forgot my password") or email confirmation of new accounts']);
-      items.push(['Eso necesita roles de administrador; llega en un siguiente bloque. Mientras, lo recibido se ve en Ajustes → Base de datos.', 'administrators or the owner seeing the data of ALL users, an admin panel inside the site, or roles']);
+      items.push(['Los administradores se asignan en Ajustes → Base de datos → Usuarios.', 'assigning or removing administrators from the chat or from the site, a screen so that anyone can "become an administrator", or roles other than administrator']);
     }
   }
   if (!aiOn) items.push([MSG.aiOff, 'adding, changing or removing an AI assistant or any AI feature']);
@@ -412,7 +413,7 @@ export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksO
     tool('replace_in_file', 'Replace ONE exact occurrence of `old` with `new` in a site file. Answers ok, not found (with similar lines) or how many times it appears.', { path: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' } }, ['path', 'old', 'new']),
     tool('create_file', 'Create a NEW .html, .css, .js or .json file (never over an existing one, never in vendor/ or wyrd/). Saved when finish is accepted.', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
   ];
-  if (dbOn) tools.push(tool('db_change', 'Create tables, add columns, insert rows or turn accounts on. ONE call with everything; validated now, executed when finish is accepted.', { create_tables: { type: 'array', items: { type: 'object' } }, add_columns: { type: 'array', items: { type: 'object' } }, insert_rows: { type: 'array', items: { type: 'object' } }, accounts: { type: 'boolean' } }));
+  if (dbOn) tools.push(tool('db_change', 'Create tables, add columns, insert rows, turn accounts or administrator roles on, or raise the administrator access of tables. ONE call with everything; validated now, executed when finish is accepted.', { create_tables: { type: 'array', items: { type: 'object' } }, add_columns: { type: 'array', items: { type: 'object' } }, insert_rows: { type: 'array', items: { type: 'object' } }, accounts: { type: 'boolean' }, roles: { type: 'boolean' }, set_admin_access: { type: 'array', items: { type: 'object' } } }));
   if (rowsOn) {
     tools.push(tool('read_rows', `Read up to ${ROW_LIMITS.read} rows of a catalog or private table (values cut to ${ROW_LIMITS.cell} letters). For other tables it only gives columns and row count.`, { table: { type: 'string' }, limit: { type: 'integer' } }, ['table']));
     tools.push(tool('update_rows', `Change values of rows that already exist in a catalog or private table (max ${ROW_LIMITS.update} rows per task; never id, created_at or user_id). Validated now, executed when finish is accepted.`, { table: { type: 'string' }, changes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, set: { type: 'object' } }, required: ['id', 'set'] } } }, ['table', 'changes']));
@@ -546,7 +547,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
     let keep = false;
     const t0 = now();
-    const st = { ai: 0, db: 0, rows: 0, accounts: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, tools: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
+    const st = { ai: 0, db: 0, rows: 0, accounts: 0, roles: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, tools: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
     try {
       const project = await r.getProject(projectId);
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
@@ -610,6 +611,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           if (dbReady) dbSchema = await db.schema(projectId);
           if (dbReady && db.accountsOn) accountsOn = Boolean(await db.accountsOn(projectId).catch((e) => { console.error('[staticEdit] estado de cuentas no legible:', e?.message ?? e); return false; }));
           st.accounts = accountsOn ? 1 : 0;
+          st.roles = dbSchema.rolesOn ? 1 : 0;
           if (dbReady && db.authInfo) {
             const info = await db.authInfo(projectId).catch((e) => { console.error('[staticEdit] correo de cuentas no legible:', e?.message ?? e); return null; });
             if (info) mail = { email: Boolean(info.email), confirm: Boolean(info.confirm), published: Boolean(await Promise.resolve(publishedUrl(projectId)).catch(() => null)) };
@@ -629,7 +631,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           : `SITE FILES:\n\n${fileBlock}${otherFiles(originals, siteRows)}`, cache_control: { type: 'ephemeral' } },
       ];
       if (aiText) system.push({ type: 'text', text: aiText });
-      if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail }) });
+      if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail, roles: Boolean(dbSchema.rolesOn) }) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       const rowsOn = dbOk && dbReady && typeof db.query === 'function';
@@ -694,6 +696,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           errors.push(...await syntaxErrors(path, content, transform));
         }
         if (dbOk && !accountsOn && !dbPlan?.accounts && [...changed.values()].some((c) => AUTH_USE.test(c))) errors.push('The site code uses wyrdDb.auth but accounts are OFF: call db_change with "accounts": true.');
+        if (dbOk && !dbSchema.rolesOn && !dbPlan?.roles && [...changed.values()].some((c) => ADMIN_USE.test(c))) errors.push('The site code uses wyrdAuth.isAdmin but administrator roles are OFF: call db_change with "roles": true (and "accounts": true if accounts are off).');
         const plan = planAiOps(aiOps, aiExisting);
         errors.push(...plan.errors);
         if (errors.length) return { errors };
@@ -705,7 +708,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         // db_change y update_rows van en UNA sola ejecución (una transacción), antes de guardar archivos.
         const dbSql = [dbPlan?.sql, ...rowPlans.map((p) => p.sql)].filter(Boolean).join('\n');
         if (dbSql) {
-          try { await db.run(projectId, dbSql); dbDone = dbPlan?.changed ?? []; st.rows = rowIds.size; }
+          try { await db.run(projectId, dbSql); dbDone = dbPlan?.changed ?? []; st.rows = rowIds.size; if (dbPlan?.roles) st.roles = 1; }
           catch (e) { return { errors: [`The database rejected the change (nothing was saved): ${String(e?.message ?? e).slice(0, 300)}`] }; }
         }
         // La frase de Ajustes → IA solo cuando una función de IA se creó o cambió.
@@ -727,7 +730,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
             if (!dbOk) return bad('db_change is not available.');
             if (!dbReady) return { terminal: { kind: 'cannot', message: NO_BASE_MESSAGE } };   // sin base activa el chat nunca la crea (cuesta dinero)
             if (dbPlan) return bad('db_change was already accepted: only ONE call per task.');
-            const p = planDbChange(i, dbSchema);
+            const p = planDbChange(i, dbSchema, { accountsOn });
             if (p.errors.length) return bad(`db_change rejected, nothing was saved:\n- ${p.errors.join('\n- ')}`);
             dbPlan = p;
             return { text: 'ok (it runs when finish is accepted)' };
@@ -900,7 +903,7 @@ ${JSON.stringify(shown)}` };
       busy.delete(projectId);
       if (run) { run.done = true; setTimeout(() => runs.delete(rawRun), progressTtlMs).unref?.(); }
       if (st.started) {
-        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} tools=${st.tools} turns=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db} accounts=${st.accounts} rows=${st.rows}` : ''}`);
+        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} tools=${st.tools} turns=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db} accounts=${st.accounts} roles=${st.roles} rows=${st.rows}` : ''}`);
       }
     }
   });
