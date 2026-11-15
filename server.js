@@ -595,6 +595,16 @@ async function siteOriginsOf(projectId) {
   try { return [new URL(/^https?:\/\//.test(url) ? url : `https://${url}`).origin]; } catch { return []; }
 }
 
+// Dominio propio conectado y activo del proyecto (el primero), o null si el sitio solo tiene la dirección de Vercel.
+async function siteCustomDomainOf(projectId) {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data } = await supabaseAdmin.from('forge_domains').select('domain').eq('project_id', projectId).eq('status', 'active').order('created_at', { ascending: true }).limit(1);
+    const first = data?.[0]?.domain;
+    return first ? String(first).replace(/^www\./, '') : null;
+  } catch { return null; }
+}
+
 // Cierra todas las sesiones de un usuario del sitio (la API de administración no tiene «cerrar sesiones por usuario»): borra sus filas de auth.sessions, y sus refresh tokens se van en cascada.
 async function endSiteSessions(projectId, userId) {
   const t = await siteAuthTarget(projectId);
@@ -3868,7 +3878,7 @@ registerStaticAuth(app, {
   requireOwner: requireProjectOwnership,
   mgmtToken: () => SUPABASE_MANAGEMENT_TOKEN,
   email: staticSiteEmail,
-  google: { origins: siteOriginsOf, endSessions: endSiteSessions, forget: forgetMode },
+  google: { customDomain: siteCustomDomainOf, origins: siteOriginsOf, endSessions: endSiteSessions, forget: forgetMode },
   target: async (projectId) => {
     if (!supabaseAdmin) return null;
     const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref, supabase_project_url, supabase_service_role_key_enc').eq('id', projectId).maybeSingle();

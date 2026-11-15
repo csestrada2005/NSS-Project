@@ -685,7 +685,7 @@ class PlatformService {
   }
 
   /** D3c: «Usar el Google de este negocio»: estado, valores para copiar en Google Cloud y condiciones. null si no se pudo leer. */
-  async staticGoogleOwn(projectId: string): Promise<{ configured: boolean; clientIdHint: string | null; values: { authorizedDomains: string[]; jsOrigins: string[]; redirectUri: string }; conditions: { confirmEmail: boolean; unverified: number } } | null> {
+  async staticGoogleOwn(projectId: string): Promise<{ configured: boolean; clientIdHint: string | null; customDomain: string | null; values: { authorizedDomains: string[]; jsOrigins: string[]; redirectUri: string }; conditions: { confirmEmail: boolean; unverified: number } } | null> {
     try {
       const response = await fetch(`/api/projects/${projectId}/static-auth/google-own`, { headers: await this.getHeaders() });
       return response.ok ? await response.json() : null;

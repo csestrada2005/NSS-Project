@@ -74,7 +74,7 @@ export async function emailsFor(url, serviceKey, ids, fetchImpl = fetch) {
  *   mgmtToken: () => string|undefined,
  *   target: (projectId: string) => Promise<{ ref: string, url: string, serviceKey: string }|null>,
  *   email?: { available: () => boolean, status: (ref: string) => Promise<{ active: boolean, sender: string|null }>, setup: (projectId: string, ref: string) => Promise<void> },
- *   google?: { origins: (projectId: string) => Promise<string[]>, endSessions: (projectId: string, userId: string) => Promise<void>, forget: (projectId: string) => void },
+ *   google?: { customDomain?: (projectId: string) => Promise<string|null>, origins: (projectId: string) => Promise<string[]>, endSessions: (projectId: string, userId: string) => Promise<void>, forget: (projectId: string) => void },
  *   fetchImpl?: typeof fetch,
  * }} deps
  */
@@ -175,8 +175,8 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       const t = await owned(req, res);
       if (!t) return;
       if (!token()) return fail(res, 503, 'NOT_CONFIGURED', 'La administración de cuentas no está configurada.');
-      const [own, state, bad, origins] = await Promise.all([readOwnGoogle(t.ref, token(), fetchImpl), readAccountsState(t.ref, token(), fetchImpl), unverifiedUsers(t.url, t.serviceKey, fetchImpl), google.origins(req.params.projectId)]);
-      res.json({ configured: own.enabled, clientIdHint: own.enabled ? clientIdHint(own.clientId) : null, values: googleValues({ origins, siteUrl: t.url }), conditions: { confirmEmail: state.confirmEmail, unverified: bad.length } });
+      const [own, state, bad, origins, customDomain] = await Promise.all([readOwnGoogle(t.ref, token(), fetchImpl), readAccountsState(t.ref, token(), fetchImpl), unverifiedUsers(t.url, t.serviceKey, fetchImpl), google.origins(req.params.projectId), google.customDomain ? google.customDomain(req.params.projectId) : null]);
+      res.json({ configured: own.enabled, clientIdHint: own.enabled ? clientIdHint(own.clientId) : null, customDomain: customDomain ?? null, values: googleValues({ origins, siteUrl: t.url }), conditions: { confirmEmail: state.confirmEmail, unverified: bad.length } });
     } catch (err) {
       console.error('[static-auth] google-own status failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'GOOGLE_OWN_FAILED', 'No se pudo leer el estado de Google.');

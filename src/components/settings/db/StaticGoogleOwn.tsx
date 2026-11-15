@@ -37,6 +37,12 @@ export function StaticGoogleOwn({ projectId, emailActive, onChanged }: { project
 
   const load = useCallback(async () => { setOwn(await platformService.staticGoogleOwn(projectId)); }, [projectId]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {                                                        // reactiva: al volver a esta pestaña (p. ej. tras conectar un dominio) se lee de nuevo
+    const again = () => { if (document.visibilityState !== 'hidden') void load(); };
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => { window.removeEventListener('focus', again); document.removeEventListener('visibilitychange', again); };
+  }, [load]);
 
   if (!own) return null;
   const ready = own.conditions.confirmEmail && own.conditions.unverified === 0;
@@ -58,6 +64,7 @@ export function StaticGoogleOwn({ projectId, emailActive, onChanged }: { project
         <span className="text-xs text-muted-foreground">{own.configured ? t('googleOwn.statusOwn', { hint: own.clientIdHint ?? '' }) : t('googleOwn.statusWyrd')}</span>
       </div>
       <p className="text-xs text-muted-foreground">{t('googleOwn.intro')}</p>
+      <p className="text-xs text-foreground">{own.customDomain ? t('googleOwn.domainOk', { domain: own.customDomain }) : t('googleOwn.noDomain')}</p>
 
       {own.configured ? (
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => platformService.staticGoogleOwnOff(projectId), 'googleOwn.backFailed')}>{t('googleOwn.back')}</Button>

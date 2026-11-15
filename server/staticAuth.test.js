@@ -203,7 +203,7 @@ test('D3b: activar el correo: sin llave de Wyrd responde apagado; con ella llama
 // ---- D3c parte 1: «Usar el Google de este negocio» ----
 const OWN_ID = 'abcdefghjklmnop-1234.apps.googleusercontent.com';
 const OWN_SECRET = 'GOCSPX-secreto-del-negocio';
-const ownDeps = () => { const d = { ended: [], forgot: [] }; d.google = { origins: async () => ['https://tienda.example.com'], endSessions: async (_p, id) => { d.ended.push(id); }, forget: (id) => { d.forgot.push(id); } }; return d; };
+const ownDeps = () => { const d = { ended: [], forgot: [] }; d.google = { customDomain: async () => 'tienda.example.com', origins: async () => ['https://tienda.example.com'], endSessions: async (_p, id) => { d.ended.push(id); }, forget: (id) => { d.forgot.push(id); } }; return d; };
 const emailUser = (id, meta = {}) => ({ id, email: `${id.slice(0, 4)}@x.test`, app_metadata: { providers: ['email'], ...meta } });
 
 test('Google propio: formas inválidas se rechazan sin tocar a Supabase; el secreto nunca vuelve ni se registra', async () => {
@@ -246,7 +246,7 @@ test('Google propio: lectura de vuelta distinta → error; el estado muestra val
   silent.close();
   const w = await start({ ...d, config: { mailer_autoconfirm: false, password_min_length: 8, external_google_enabled: true, external_google_client_id: OWN_ID, external_google_secret: OWN_SECRET } });
   const st = await w.call('GET', `${P}/google-own`);
-  assert.deepEqual(st.body, { configured: true, clientIdHint: 'jklmnop-1234', values: { authorizedDomains: ['example.com', 'supabase.co'], jsOrigins: ['https://tienda.example.com'], redirectUri: `${URL_DB}/auth/v1/callback` }, conditions: { confirmEmail: true, unverified: 0 } });
+  assert.deepEqual(st.body, { configured: true, clientIdHint: 'jklmnop-1234', customDomain: 'tienda.example.com', values: { authorizedDomains: ['example.com', 'supabase.co'], jsOrigins: ['https://tienda.example.com'], redirectUri: `${URL_DB}/auth/v1/callback` }, conditions: { confirmEmail: true, unverified: 0 } });
   assert.ok(!st.text.includes(OWN_SECRET));
   assert.deepEqual((await w.call('DELETE', `${P}/google-own`)).body, { configured: false });
   assert.equal(w.s.config.external_google_enabled, false);

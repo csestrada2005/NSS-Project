@@ -832,6 +832,8 @@ export const es: Record<ForgeKey, string> = {
   'staticAuth.confirmFailed': 'No se pudo cambiar la confirmación de correo. Inténtalo de nuevo.',
   'googleOwn.title': 'Usar el Google de este negocio',
   'googleOwn.intro': 'Así la tarjeta de Google muestra el dominio o la marca de tu negocio en vez de Wyrd.',
+  'googleOwn.domainOk': 'Dominio propio conectado: {domain}. Las instrucciones de abajo usan ese dominio. Si lo conectaste después de crear el permiso en Google, actualiza ahí los orígenes y la lista de dominios.',
+  'googleOwn.noDomain': 'Este sitio todavía usa la dirección de Vercel. Sirve para probar, pero Google no deja verificar la marca con una dirección de Vercel: la tarjeta mostrará esa dirección. Cuando conectes un dominio propio, estas instrucciones se actualizan solas.',
   'googleOwn.statusWyrd': 'Usando el Google de Wyrd',
   'googleOwn.statusOwn': 'Usando el Google de este negocio (…{hint})',
   'googleOwn.back': 'Volver al de Wyrd',

@@ -837,6 +837,8 @@ export const en = {
   'staticAuth.confirmFailed': 'Could not change email confirmation. Try again.',
   'googleOwn.title': 'Use this business\'s own Google',
   'googleOwn.intro': 'This way the Google card shows your business domain or brand instead of Wyrd.',
+  'googleOwn.domainOk': 'Own domain connected: {domain}. The instructions below use that domain. If you connected it after creating the Google client, update the origins and the domain list there.',
+  'googleOwn.noDomain': 'This site still uses the Vercel address. It works for testing, but Google does not let you verify a brand on a Vercel address: the card will show that address. Once you connect your own domain, these instructions update by themselves.',
   'googleOwn.statusWyrd': 'Using Wyrd\'s Google',
   'googleOwn.statusOwn': 'Using this business\'s Google (…{hint})',
   'googleOwn.back': 'Go back to Wyrd\'s',

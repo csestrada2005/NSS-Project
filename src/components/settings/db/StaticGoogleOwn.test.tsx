@@ -10,7 +10,7 @@ vi.mock('@/i18n/forge/useForgeLang', () => ({ useForgeLang: () => ({ t: (k: stri
 import { StaticGoogleOwn } from './StaticGoogleOwn';
 
 const VALUES = { authorizedDomains: ['tienda.mx', 'supabase.co'], jsOrigins: ['https://tienda.mx'], redirectUri: 'https://ref.supabase.co/auth/v1/callback' };
-const OWN = { configured: false, clientIdHint: null, values: VALUES, conditions: { confirmEmail: true, unverified: 0 } };
+const OWN = { configured: false, clientIdHint: null, customDomain: null as string | null, values: VALUES, conditions: { confirmEmail: true, unverified: 0 } };
 const ID = 'abcdefghijklmnop-1234.apps.googleusercontent.com';
 beforeEach(() => { vi.clearAllMocks(); plat.staticGoogleOwn.mockResolvedValue(OWN); });
 
