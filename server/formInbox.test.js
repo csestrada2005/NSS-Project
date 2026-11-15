@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSubmission, buildMail, fromHeader, createLimiter, sendFormMail, cleanName, FORM_LIMITS } from './formInbox.js';
+import { parseSubmission, buildMail, fromHeader, createLimiter, sendFormMail, cleanName, FORM_LIMITS, formRecipient } from './formInbox.js';
 
 test('envío normal: campos limpios y reply_to = correo del visitante', () => {
   const r = parseSubmission({ fields: { nombre: ' Ana ', correo: 'ana@x.com', mensaje: 'Hola', vacio: '  ' } });
@@ -57,4 +57,15 @@ test('Resend: true sólo si aceptó; reply_to viaja; fallo de red = false', asyn
   assert.deepEqual(sent.body.to, ['dueno@x.com']);
   assert.equal(await sendFormMail({ resendKey: 'k', to: 'd@x.com', siteName: 'L', fields: [], fetchImpl: async () => ({ ok: false, status: 422 }) }), false);
   assert.equal(await sendFormMail({ resendKey: 'k', to: 'd@x.com', siteName: 'L', fields: [], fetchImpl: async () => { throw new Error('red'); } }), false);
+});
+
+test('formRecipient: el destino guardado manda; sin él, el correo de la cuenta de Google conectada; nunca un valor inválido ni del visitante', () => {
+  const g = { ok: true, ownerEmail: 'dueno@gmail.com' };
+  assert.equal(formRecipient('yo@negocio.test', g), 'yo@negocio.test');
+  assert.equal(formRecipient('', g), 'dueno@gmail.com');
+  assert.equal(formRecipient(undefined, g), 'dueno@gmail.com');
+  assert.equal(formRecipient(null, { ok: false }), null);                       // sin destino ni Google: no hay a dónde
+  assert.equal(formRecipient(undefined, { ok: false, ownerEmail: 'x@y.test' }), null);   // Google no utilizable: no se usa su correo
+  assert.equal(formRecipient('no-es-correo', g), 'dueno@gmail.com');            // un destino roto no se usa
+  assert.equal(formRecipient(undefined, { ok: true, ownerEmail: 'roto' }), null);
 });

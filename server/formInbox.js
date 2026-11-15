@@ -9,6 +9,15 @@ export const TRAP_FIELD = 'website';
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 export const isEmail = (s) => typeof s === 'string' && s.length <= 254 && EMAIL.test(s);
+
+/**
+ * A quién le llega el formulario: el destino guardado; si no hay y el sitio tiene un Google conectado, el correo de ESA cuenta.
+ * Siempre sale de la base (nunca del visitante). Aunque el Gmail no acepte el envío, el respaldo (correo de Wyrd) usa el mismo destinatario.
+ */
+export function formRecipient(destEmail, google) {
+  if (isEmail(destEmail)) return destEmail;
+  return google?.ok && isEmail(google.ownerEmail) ? google.ownerEmail : null;
+}
 const KEY_EMAIL =/(email|correo|mail)/i;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const oneLine = (s) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim();

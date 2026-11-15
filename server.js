@@ -53,7 +53,7 @@ import { emailDomainStates, prepareEmailDomain, checkEmailDomain } from './serve
 import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl, accessTokenFor, createMeetEvent, createPlainEvent, sendGmail } from './server/googleConnector.js';
 import { validateMeetingRequest, planConfirm, confirmationEmail } from './server/crmMeetings.js';
 import { canConnectGoogle, canToggleGoogle } from './server/googleAccess.js';
-import { createLimiter, FORM_LIMITS, isEmail, parseSubmission, sendFormMail, buildMail, cleanName } from './server/formInbox.js';
+import { createLimiter, FORM_LIMITS, isEmail, formRecipient, parseSubmission, sendFormMail, buildMail, cleanName } from './server/formInbox.js';
 import { SITE_LIMITS, busyBlocks, slotConflicts, parseAvailability, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from './server/googleSite.js';
 import { withFormEnv } from './src/utils/formDestination.js';
 import { withPrivacyFixes } from './src/utils/privacyNotice.js';
@@ -396,16 +396,18 @@ app.post('/api/public/form/:projectId', async (req, res) => {
   const g = await siteGoogleFor(projectId);
   if (g.ok) {
     const mail = buildMail({ siteName: project?.name, fields: parsed.fields });
-    const gSent = await sendGmail({ accessToken: g.accessToken, to: dest?.email || g.ownerEmail, subject: mail.subject, html: mail.html, replyTo: parsed.replyTo });
+    const gSent = await sendGmail({ accessToken: g.accessToken, to: formRecipient(dest?.email, g), subject: mail.subject, html: mail.html, replyTo: parsed.replyTo });
     if (gSent) {
       saveRow(g, projectId, 'forms_sheet_id', `Formulario · ${cleanName(project?.name)}`, FORM_HEADERS, formRow(parsed.fields));
       return res.json({ ok: true });
     }
     console.error(`[form] ${projectId} · Gmail no aceptó el correo, se usa Resend`);
   }
+  if (!g.ok) console.error(`[form] ${projectId} · sin Google utilizable (no hay conexión viva o no dio permiso), se usa Resend`);
   if (!RESEND_API_KEY) return res.status(503).json({ error: 'Form email is not configured' });
-  if (!dest?.email) return res.status(404).json({ error: 'This form has no destination yet' });
-  const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to: dest.email, siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo });
+  const to = formRecipient(dest?.email, g);   // sin destino guardado, el de la cuenta de Google conectada (aunque su Gmail no haya aceptado el envío)
+  if (!to) return res.status(404).json({ error: 'This form has no destination yet' });
+  const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to, siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo });
   if (!sent) { console.error(`[form] ${projectId} · Resend no aceptó el correo`); return res.status(502).json({ error: 'Could not send' }); }
   res.json({ ok: true });
 });
@@ -472,6 +474,11 @@ async function siteServicesState(projectId) {
       const { data: conn } = await supabaseAdmin.from('google_connections').select('email, status').eq('user_id', owner.id).maybeSingle();
       if (conn?.status === 'connected') { out.googleOn = true; out.googleEmail = conn.email ?? null; why = 'ok'; break; }
     }
+  }
+  // Conectar Google = destino automático: si no hay correo guardado, se guarda el de la cuenta conectada (nunca pisa uno ya guardado; se puede cambiar en Ajustes → Correo).
+  if (out.googleOn && !out.dest && isEmail(out.googleEmail)) {
+    const { error } = await supabaseAdmin.from('forge_form_destinations').upsert({ project_id: projectId, email: out.googleEmail, updated_at: new Date().toISOString() }, { onConflict: 'project_id', ignoreDuplicates: true });
+    if (error) console.error('[site-google] no se pudo guardar el destino por defecto:', error.message); else out.dest = out.googleEmail;
   }
   console.log(`[site-google] project=${projectId} google=${out.googleOn ? 1 : 0} why=${why} dest=${out.dest ? 1 : 0}`);
   if (out.googleOn) { out.sheets = { forms: Boolean(ids?.forms_sheet_id), bookings: Boolean(ids?.bookings_sheet_id) }; out.folder = Boolean(ids?.folder_id); }
