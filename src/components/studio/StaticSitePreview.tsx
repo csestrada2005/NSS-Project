@@ -195,7 +195,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
 
   return (
     <div className="relative flex h-full w-full flex-col" data-testid="static-site-preview">
-      <div className="wf-navbar">
+      <div className="wf-navbar wf-pages">
         <div className="wf-zone wf-left">
           <button type="button" className="wf-btn wf-icon-only" aria-label={t('studio.nav.menu')} onClick={onOpenMenu}>
             <Menu size={16} />
@@ -208,7 +208,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
               onChange={(e) => go(e.target.value)}
               aria-label={t('studio.static.pages')}
               title={t('studio.static.pages')}
-              className="wf-btn max-w-[min(60vw,320px)] truncate font-mono text-xs"
+              className="wf-pages-select"
               data-testid="static-pages"
             >
               {!known && <option value={shown}>{shown}</option>}

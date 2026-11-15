@@ -675,6 +675,18 @@ class PlatformService {
     }
   }
 
+  /** D4: el dueño le pone contraseña a un administrador. { ok } | { ok: false, code } (NOT_ADMIN, BAD_PASSWORD, WEAK_PASSWORD…). */
+  async staticAuthSetAdminPassword(projectId: string, userId: string, password: string): Promise<{ ok: true } | { ok: false; code: string }> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/users/${userId}/password`, { method: 'PUT', headers: await this.getHeaders(), body: JSON.stringify({ password }) });
+      if (response.ok) return { ok: true };
+      const body = await response.json().catch(() => ({}));
+      return { ok: false, code: typeof body?.code === 'string' ? body.code : `HTTP_${response.status}` };
+    } catch {
+      return { ok: false, code: 'NETWORK' };
+    }
+  }
+
   /** D4: lo que pueden hacer los administradores en una tabla (none | read | manage). Devuelve el nivel confirmado, o null. */
   async staticDbSetAdminAccess(projectId: string, table: string, level: 'none' | 'read' | 'manage'): Promise<'none' | 'read' | 'manage' | null> {
     try {

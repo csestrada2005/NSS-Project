@@ -33,6 +33,8 @@ export interface WyrdPromptOptions {
   cancelLabel?: string;
   /** Texto con el que empieza la caja (p. ej. el plan a revisar). */
   defaultValue?: string;
+  /** Caja de contraseña: el texto se oculta y el navegador no la guarda ni la sugiere. */
+  secret?: boolean;
   /**
    * Caja grande de varias líneas (2026-10-08, "Revisar el plan"). Enter hace
    * salto de línea, Ctrl/Cmd+Enter envía, y un clic fuera NO cierra (no se
@@ -139,8 +141,8 @@ function WyrdDialog(props: DialogProps & { onExited: () => void }) {
                 {props.kind === 'prompt' && !multiline && (
                   <input
                     ref={inputRef}
-                    type="text"
-                    autoComplete="off"
+                    type={props.secret ? 'password' : 'text'}
+                    autoComplete={props.secret ? 'new-password' : 'off'}
                     spellCheck={false}
                     value={value}
                     placeholder={props.placeholder}

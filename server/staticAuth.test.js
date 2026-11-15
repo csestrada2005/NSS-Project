@@ -262,6 +262,8 @@ const fakeRoles = ({ on = true } = {}) => {
   return { state, sql: async (_p, q) => {
     state.sqls.push(q);
     if (/select user_id::text as id from public\.wyrd_roles/.test(q)) { if (!state.on) throw new Error('relation "public.wyrd_roles" does not exist'); return [...state.admins].map((id) => ({ id })); }
+    const one = /select 1 as ok from public\.wyrd_roles where user_id = '([^']+)'/.exec(q);
+    if (one) { if (!state.on) throw new Error('relation "public.wyrd_roles" does not exist'); return state.admins.has(one[1]) ? [{ ok: 1 }] : []; }
     state.on = true;
     for (const m of q.matchAll(/insert into public\.wyrd_roles \(user_id, role\) values \('([^']+)', 'admin'\)/g)) state.admins.add(m[1]);
     for (const m of q.matchAll(/delete from public\.wyrd_roles where user_id = '([^']+)'/g)) state.admins.delete(m[1]);
@@ -297,4 +299,25 @@ test('D4: solo el dueño del proyecto marca administradores; id inválido, usuar
   assert.equal((await w.call('PUT', `${P}/users/${ID1}/admin`, { on: true }, { 'x-user': 'visitante' })).status, 404);   // sin ser el dueño del proyecto
   assert.deepEqual(roles.state.sqls, []);
   w.close();
+});
+
+test('D4: el dueño le pone contraseña a un ADMINISTRADOR; a un usuario normal no; largo 8-72; la contraseña no sale en ninguna respuesta', async () => {
+  const roles = fakeRoles();
+  roles.state.admins.add(ID1);
+  const w = await start({ roles, users: [{ id: ID1, email: 'a@x.test' }, { id: ID2, email: 'b@x.test' }] });
+  const PW = 'una-clave-larga-1';
+  const ok = await w.call('PUT', `${P}/users/${ID1}/password`, { password: PW });
+  assert.deepEqual([ok.status, ok.body], [200, { ok: true }]);
+  assert.equal(w.s.users.find((u) => u.id === ID1).password, PW);               // llegó a Supabase
+  assert.ok(!ok.text.includes(PW));
+  const normal = await w.call('PUT', `${P}/users/${ID2}/password`, { password: PW });
+  assert.deepEqual([normal.status, normal.body.code], [403, 'NOT_ADMIN']);
+  assert.equal(w.s.users.find((u) => u.id === ID2).password, undefined);        // el usuario normal no se tocó
+  for (const bad of ['corta', 'x'.repeat(73), 12345678, null, undefined]) assert.equal((await w.call('PUT', `${P}/users/${ID1}/password`, { password: bad })).body.code, 'BAD_PASSWORD');
+  assert.equal((await w.call('PUT', `${P}/users/no-uuid/password`, { password: PW })).status, 400);
+  assert.equal((await w.call('PUT', `${P}/users/${ID1}/password`, { password: PW }, { 'x-user': 'visitante' })).status, 404);   // no es el dueño del proyecto
+  w.close();
+  const off = await start({ roles: fakeRoles({ on: false }), users: [{ id: ID1, email: 'a@x.test' }] });                         // sin roles encendidos: nadie es administrador
+  assert.equal((await off.call('PUT', `${P}/users/${ID1}/password`, { password: PW })).status, 403);
+  off.close();
 });

@@ -45,6 +45,19 @@
 .wf-zone.wf-center { flex: 0 0 auto; }
 .wf-zone.wf-right { flex: 1 1 0; justify-content: flex-end; }
 
+/* Vista previa de un sitio importado: la barra de páginas se estira entre el menú y los botones (en vez de un hueco chico al centro). */
+.wf-navbar.wf-pages .wf-zone.wf-left { flex: 0 0 auto; }
+.wf-navbar.wf-pages .wf-zone.wf-center { flex: 1 1 0; justify-content: center; padding: 0 8px; }
+.wf-navbar.wf-pages .wf-zone.wf-right { flex: 0 0 auto; }
+.wf-pages-select {
+  width: 100%; max-width: 900px; height: 38px; padding: 0 14px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--chrome-line); border-radius: 4px;
+  font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; cursor: pointer;
+}
+.wf-pages-select:hover { background: var(--hover-bg); }
+.wf-pages-select:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.wf-pages-select option { background: var(--surface); color: var(--ink); }
+
 /* botón base: 3 niveles gris -> blanco -> blanco+fondo */
 .wf-btn {
   appearance: none; border: 0; background: transparent;

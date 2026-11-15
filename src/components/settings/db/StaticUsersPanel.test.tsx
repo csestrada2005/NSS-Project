@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const plat = vi.hoisted(() => ({ staticAuthSetAdmin: vi.fn(), staticAuthStatus: vi.fn(), staticAuthUsers: vi.fn(), staticAuthSetSignup: vi.fn(), staticAuthSetupEmail: vi.fn(), staticAuthSetConfirmation: vi.fn(), staticGoogleOwn: vi.fn(async () => null) }));
+const plat = vi.hoisted(() => ({ staticAuthSetAdminPassword: vi.fn(), staticAuthSetAdmin: vi.fn(), staticAuthStatus: vi.fn(), staticAuthUsers: vi.fn(), staticAuthSetSignup: vi.fn(), staticAuthSetupEmail: vi.fn(), staticAuthSetConfirmation: vi.fn(), staticGoogleOwn: vi.fn(async () => null) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/PlatformService', () => ({ platformService: plat }));
 vi.mock('@/utils/wyrdToast', () => ({ wyrdToast: toast }));
-const confirmDlg = vi.hoisted(() => ({ wyrdConfirm: vi.fn() }));
+const confirmDlg = vi.hoisted(() => ({ wyrdConfirm: vi.fn(), wyrdPrompt: vi.fn() }));
 vi.mock('@/components/ui/wyrdDialog', () => confirmDlg);
 vi.mock('@/i18n/forge/useForgeLang', () => ({ useForgeLang: () => ({ t: (k: string, p?: Record<string, unknown>) => (p ? `${k}:${JSON.stringify(p)}` : k), lang: 'es' }) }));
 vi.mock('../../brand/LoadingSquares', () => ({ default: () => <span>cargando</span> }));
@@ -140,5 +140,30 @@ describe('StaticUsersPanel (D3)', () => {
     fireEvent.click(await screen.findByRole('switch', { name: 'staticAuth.colAdmin b@x.test' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.adminFailed'));
     expect(screen.getByRole('switch', { name: 'staticAuth.colAdmin b@x.test' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('D4: el botón Contraseña solo sale en administradores; pide la clave oculta, valida el largo y solo entonces llama al servidor', async () => {
+    plat.staticAuthUsers.mockResolvedValue({ users: [{ id: 'id-a', admin: false, email: 'a@x.test', created_at: null, last_sign_in_at: null }, { id: 'id-b', admin: true, email: 'b@x.test', created_at: null, last_sign_in_at: null }], total: 2, page: 1, perPage: 50 });
+    plat.staticAuthSetAdminPassword.mockResolvedValue({ ok: true });
+    render(<StaticUsersPanel projectId="p1" />);
+    const btn = await screen.findByRole('button', { name: 'staticAuth.setPassword b@x.test' });
+    expect(screen.queryByRole('button', { name: 'staticAuth.setPassword a@x.test' })).toBeNull();   // usuario normal: sin botón
+    confirmDlg.wyrdPrompt.mockResolvedValueOnce(null);
+    fireEvent.click(btn);
+    await waitFor(() => expect(confirmDlg.wyrdPrompt).toHaveBeenCalledTimes(1));
+    expect(confirmDlg.wyrdPrompt.mock.calls[0][0].secret).toBe(true);
+    expect(plat.staticAuthSetAdminPassword).not.toHaveBeenCalled();             // canceló
+    confirmDlg.wyrdPrompt.mockResolvedValueOnce('corta');
+    fireEvent.click(btn);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.passwordShort'));
+    expect(plat.staticAuthSetAdminPassword).not.toHaveBeenCalled();             // muy corta: ni se envía
+    confirmDlg.wyrdPrompt.mockResolvedValueOnce('una-clave-larga');
+    fireEvent.click(btn);
+    await waitFor(() => expect(plat.staticAuthSetAdminPassword).toHaveBeenCalledWith('p1', 'id-b', 'una-clave-larga'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('staticAuth.passwordSaved'));
+    plat.staticAuthSetAdminPassword.mockResolvedValueOnce({ ok: false, code: 'WEAK_PASSWORD' });
+    confirmDlg.wyrdPrompt.mockResolvedValueOnce('otra-clave-larga');
+    fireEvent.click(btn);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.passwordWeak'));
   });
 });

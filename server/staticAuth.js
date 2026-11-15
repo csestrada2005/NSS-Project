@@ -184,6 +184,32 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
     }
   });
 
+  /**
+   * D4: el dueño le pone contraseña a un ADMINISTRADOR (p. ej. entró con Google y el panel del sitio pide correo y contraseña). A un usuario
+   * normal no: la fila de wyrd_roles lo decide en el servidor, no el navegador. La contraseña viaja solo a Supabase: no se guarda, no se registra
+   * y ninguna respuesta ni error la lleva.
+   */
+  app.put('/api/projects/:projectId/static-auth/users/:userId/password', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      const { userId } = req.params;
+      if (!UUID_RE.test(userId)) return fail(res, 400, 'BAD_USER', 'Usuario no válido.');
+      const pw = req.body?.password;
+      if (typeof pw !== 'string' || pw.length < ACCOUNTS_MIN_PASSWORD || Buffer.byteLength(pw, 'utf8') > 72) return fail(res, 400, 'BAD_PASSWORD', `La contraseña debe tener entre ${ACCOUNTS_MIN_PASSWORD} y 72 caracteres.`);
+      let isAdmin = false;
+      try { isAdmin = (await sql(req.params.projectId, `select 1 as ok from public.wyrd_roles where user_id = '${userId}'`))?.length > 0; } catch { /* sin wyrd_roles: nadie es administrador */ }
+      if (!isAdmin) return fail(res, 403, 'NOT_ADMIN', 'Solo se puede cambiar la contraseña de un administrador.');
+      const r = await fetchImpl(`${t.url}/auth/v1/admin/users/${userId}`, { method: 'PUT', headers: { apikey: t.serviceKey, Authorization: `Bearer ${t.serviceKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+      if (r.status === 422) return fail(res, 422, 'WEAK_PASSWORD', 'Esa contraseña no la acepta el sistema de cuentas. Usa otra más larga o distinta.');
+      if (!r.ok) throw new Error(`PUT admin/users/id ${r.status}`);
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('[static-auth] admin password failed:', err?.message ?? err);   // el mensaje es solo un código HTTP
+      if (!res.headersSent) fail(res, 502, 'PASSWORD_FAILED', 'No se pudo cambiar la contraseña.');
+    }
+  });
+
   /** «Permitir que cualquiera se registre»: apaga o enciende el registro público. */
   app.put('/api/projects/:projectId/static-auth/signup', async (req, res) => {
     try {

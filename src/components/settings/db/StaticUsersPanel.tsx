@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { StaticGoogleOwn } from './StaticGoogleOwn';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
-import { wyrdConfirm } from '@/components/ui/wyrdDialog';
+import { wyrdConfirm, wyrdPrompt } from '@/components/ui/wyrdDialog';
 
 type Status = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthStatus>>>;
 type Page = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthUsers>>>;
@@ -74,6 +74,19 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
     setData((d) => (d ? { ...d, users: d.users.map((x) => (x.id === u.id ? { ...x, admin: confirmed } : x)) } : d));
   };
 
+  // D4: contraseña SOLO de administradores (el servidor lo vuelve a comprobar). Sirve para el panel del sitio cuando la cuenta nació con Google.
+  const setPassword = async (u: Page['users'][number]) => {
+    if (!projectId || !u.id || !u.admin || busy) return;
+    const pw = await wyrdPrompt({ message: t('staticAuth.passwordPrompt', { email: u.email ?? '' }), confirmLabel: t('staticAuth.passwordSave'), secret: true });
+    if (pw === null) return;
+    if (pw.length < 8) { toast.error(t('staticAuth.passwordShort')); return; }
+    setBusy(true);
+    const r = await platformService.staticAuthSetAdminPassword(projectId, u.id, pw);
+    setBusy(false);
+    if (r.ok) toast.success(t('staticAuth.passwordSaved'));
+    else toast.error(t(r.code === 'WEAK_PASSWORD' ? 'staticAuth.passwordWeak' : r.code === 'BAD_PASSWORD' ? 'staticAuth.passwordShort' : 'staticAuth.passwordFailed'));
+  };
+
   if (status === undefined) return <div className="py-6 flex justify-center"><LoadingSquares size={16} /></div>;
   if (status === null) return <p className="text-sm text-muted-foreground">{t('staticAuth.unknown')}</p>;
   if (!status.enabled) {
@@ -136,7 +149,10 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
                     <td className="px-2 py-1 whitespace-nowrap">{day(u.created_at, lang) ?? '—'}</td>
                     <td className="px-2 py-1 whitespace-nowrap">{day(u.last_sign_in_at, lang) ?? t('staticAuth.never')}</td>
                     <td className="px-2 py-1">
-                      <Switch checked={Boolean(u.admin)} onCheckedChange={() => void setAdmin(u)} disabled={busy || !u.id} aria-label={`${t('staticAuth.colAdmin')} ${u.email ?? ''}`} />
+                      <div className="flex items-center gap-2">
+                        <Switch checked={Boolean(u.admin)} onCheckedChange={() => void setAdmin(u)} disabled={busy || !u.id} aria-label={`${t('staticAuth.colAdmin')} ${u.email ?? ''}`} />
+                        {u.admin && <Button size="sm" variant="outline" disabled={busy} onClick={() => void setPassword(u)} aria-label={`${t('staticAuth.setPassword')} ${u.email ?? ''}`}>{t('staticAuth.setPassword')}</Button>}
+                      </div>
                     </td>
                   </tr>
                 ))}
