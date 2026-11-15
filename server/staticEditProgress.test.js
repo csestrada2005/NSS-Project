@@ -37,7 +37,7 @@ async function start({ replies = [], ttl = 20 } = {}) {
   });
   return {
     s, close: () => server.close(),
-    send: (runId = RUN, message = 'cambia el precio', headers) => req('POST', '/api/projects/p1/static-edit', { message, ...(runId ? { runId } : {}) }, headers),
+    send: (runId = RUN, message = 'cambia el precio', headers, extra = {}) => req('POST', '/api/projects/p1/static-edit', { message, ...(runId ? { runId } : {}), ...extra }, headers),
     progress: (runId = RUN, headers) => req('GET', `/api/projects/p1/static-edit/progress/${runId}`, undefined, headers),
   };
 }
@@ -65,25 +65,28 @@ test('los pasos salen en orden, sin repetir el mismo seguido, saneados y sin val
     assert.deepEqual(mid.done, false);
     const steps = (await w.progress()).body;
     assert.equal(steps.done, true);
-    assert.equal(steps.steps.length, 3);
-    assert.equal(steps.steps[0], 'Revisando dónde está el precio');
-    assert.match(steps.steps[1], /^Cambiando el precio x+$/);
-    assert.ok(steps.steps[1].length <= 160 && !/[\r\n]/.test(steps.steps[1]));
-    assert.equal(steps.steps[2], 'Revisando dónde está el precio');         // repetir DESPUÉS de otro paso sí cuenta
-    assert.deepEqual(mid.steps, ['Revisando dónde está el precio']);
+    // Pasos reales del servidor al principio y al final; en medio, lo que dijo el modelo.
+    assert.equal(steps.steps.length, 6);
+    assert.equal(steps.steps[0], 'Leyendo tu sitio');
+    assert.equal(steps.steps[1], 'Revisando dónde está el precio');
+    assert.match(steps.steps[2], /^Cambiando el precio x+$/);
+    assert.ok(steps.steps[2].length <= 160 && !/[\r\n]/.test(steps.steps[2]));
+    assert.equal(steps.steps[3], 'Revisando dónde está el precio');         // repetir DESPUÉS de otro paso sí cuenta
+    assert.deepEqual(steps.steps.slice(4), ['Comprobando los archivos', 'Guardando los cambios']);
+    assert.deepEqual(mid.steps, ['Leyendo tu sitio', 'Revisando dónde está el precio']);
     assert.equal(steps.steps.includes('42'), false);
   } finally { w.close(); }
 });
 
 test('el progreso es solo del dueño del retoque, y se borra poco después de terminar', async () => {
-  const w = await start({ replies: [turn(doing(view('index.html', 1, 1), 'Revisando'), fin('ok'))], ttl: 30 });
+  const w = await start({ replies: [turn(doing(view('index.html', 1, 1), 'Revisando'), fin('ok'))], ttl: 100 });
   try {
     await w.send();
-    assert.deepEqual((await w.progress()).body.steps, ['Revisando']);
+    assert.deepEqual((await w.progress()).body.steps, ['Leyendo tu sitio', 'Revisando']);
     const other = await w.progress(RUN, { 'x-user': 'u2' });
     assert.equal(other.status, 404);
     assert.equal(JSON.stringify(other.body).includes('Revisando'), false);
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 400));
     assert.deepEqual((await w.progress()).body, { steps: [], done: false });
   } finally { w.close(); }
 });
@@ -94,9 +97,24 @@ test('un runId inválido se ignora; uno ajeno no se pisa y el retoque funciona i
     assert.equal((await w.send('corto')).status, 200);                       // menos de 8 caracteres
     assert.deepEqual((await w.progress('corto')).body, { steps: [], done: false });
     assert.equal((await w.send(RUN)).status, 200);
-    assert.deepEqual((await w.progress()).body.steps, ['Dos']);
+    assert.deepEqual((await w.progress()).body.steps, ['Leyendo tu sitio', 'Dos']);
     assert.equal((await w.send(RUN)).status, 200);                           // mismo runId otra vez: no se pisa
-    assert.deepEqual((await w.progress()).body.steps, ['Dos']);
+    assert.deepEqual((await w.progress()).body.steps, ['Leyendo tu sitio', 'Dos']);
     assert.equal((await w.send(null)).status, 200);                          // sin runId, todo igual que antes
   } finally { w.close(); }
+});
+
+test('los pasos reales del servidor salen en el idioma del estudio (lang en) y no repiten el pedido del usuario', async () => {
+  const w = await start({ replies: [turn(doing(rep('index.html', 'Juul 600', 'Juul 700'), 'Changing the price'), fin('Done.'))], ttl: 60000 });
+  try {
+    assert.equal((await w.send(RUN, 'agrega un formulario de contacto', undefined, { lang: 'en' })).status, 200);
+    const steps = (await w.progress()).body.steps;
+    assert.deepEqual(steps, ['Reading your site', 'Changing the price', 'Checking the files', 'Saving the changes']);
+    assert.ok(!steps.some((x) => /formulario/i.test(x)));                      // ningún paso es el eco del pedido
+  } finally { w.close(); }
+  const es = await start({ replies: [turn(doing(rep('index.html', 'Juul 600', 'Juul 700'), 'Cambiando el precio'), fin('Listo.'))], ttl: 60000 });
+  try {
+    await es.send(RUN, 'cambia el precio', undefined, { lang: 'xx' });          // idioma desconocido: español
+    assert.equal((await es.progress()).body.steps[0], 'Leyendo tu sitio');
+  } finally { es.close(); }
 });

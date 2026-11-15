@@ -389,7 +389,8 @@ export function ChatInterface({
         ? tNow('chat.progress.planning')
         : sentMode === 'chat'
         ? tNow('chat.progress.thinking')
-        : progressHeadline(userMessage, getForgeLang()) ?? tNow('chat.progress.understanding'),
+        // Sitio importado (plainProgress): no se repite el pedido («Añadiendo formulario…»); las líneas siguientes son el proceso real.
+        : (plainProgress ? null : progressHeadline(userMessage, getForgeLang())) ?? tNow('chat.progress.understanding'),
       status: 'pending',
       kind: 'planning',
     }]);

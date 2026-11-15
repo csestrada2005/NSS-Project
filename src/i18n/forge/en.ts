@@ -689,6 +689,8 @@ export const en = {
   'email.form.title': 'Where your site form arrives',
   'email.form.hint': 'Messages from your site form are emailed here. Replying goes straight to the visitor.',
   'email.form.label': 'Your email',
+  'email.form.googleDefault': 'Your connected Google ({email}) is the default destination: keep it or type another email. Bookings are created in its calendar and uploaded files go to its Drive.',
+  'email.form.googleOther': 'Your connected Google is {email}: bookings are created in its calendar and uploaded files go to its Drive.',
   'email.form.saved': 'Saved. The next messages will arrive at this email.',
   'email.form.error': 'Could not save. Check the email and try again.',
   'email.acct.test.sent': 'Test sent. Check your inbox (and spam).',

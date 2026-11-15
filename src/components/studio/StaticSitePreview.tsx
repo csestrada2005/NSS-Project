@@ -210,7 +210,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
               onChange={go}
               ariaLabel={t('studio.static.pages')}
               size="sm"
-              className="w-[300px] !h-[34px] !bg-[#17171C] !text-white !border-white/10 hover:!border-white/30 font-mono"
+              className="w-[300px] !h-[34px] !bg-[var(--wf-select-bg)] !text-[var(--ink)] !border-[var(--chrome-line)] hover:!border-[var(--ink-dim)] font-mono"
             />
           )}
         </div>

@@ -684,6 +684,8 @@ export const es: Record<ForgeKey, string> = {
   'email.form.title': 'A dónde llega el formulario de tu sitio',
   'email.form.hint': 'Los mensajes del formulario de tu sitio llegan a este correo. Al responder, tu respuesta va directo a quien escribió.',
   'email.form.label': 'Tu correo',
+  'email.form.googleDefault': 'Tu Google conectado ({email}) es el destino por defecto: déjalo así o escribe otro correo. Las citas se crean en su calendario y los archivos subidos van a su Drive.',
+  'email.form.googleOther': 'Tu Google conectado es {email}: ahí se crean las citas (su calendario) y van los archivos subidos (su Drive).',
   'email.form.saved': 'Guardado. Los siguientes mensajes llegarán a este correo.',
   'email.form.error': 'No se pudo guardar. Revisa el correo e inténtalo de nuevo.',
   'email.acct.test.sent': 'Te enviamos una prueba. Revisa tu correo (y el spam).',

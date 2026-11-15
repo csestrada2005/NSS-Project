@@ -114,6 +114,45 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
           </label>
         </div>
         <p className="text-xs text-muted-foreground">{t('staticAuth.signupHint')}</p>
+        {data && data.users.length === 0 && <p className="text-sm text-muted-foreground">{t('staticAuth.empty')}</p>}
+        {data && data.users.length > 0 && (
+          <>
+            <div className="overflow-x-auto border border-border rounded-lg">
+              <table className="text-xs text-foreground w-full">
+                <thead>
+                  <tr className="bg-accent text-muted-foreground">
+                    <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colEmail')}</th>
+                    <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colCreated')}</th>
+                    <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colLast')}</th>
+                    <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colAdmin')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.users.map((u, i) => (
+                    <tr key={`${u.email}-${i}`} className="border-t border-border">
+                      <td className="px-2 py-1 font-mono">{u.email ?? '—'}</td>
+                      <td className="px-2 py-1 whitespace-nowrap">{day(u.created_at, lang) ?? '—'}</td>
+                      <td className="px-2 py-1 whitespace-nowrap">{day(u.last_sign_in_at, lang) ?? t('staticAuth.never')}</td>
+                      <td className="px-2 py-1">
+                        <div className="flex items-center gap-2">
+                          <Switch checked={Boolean(u.admin)} onCheckedChange={() => void setAdmin(u)} disabled={busy || !u.id} aria-label={`${t('staticAuth.colAdmin')} ${u.email ?? ''}`} />
+                          {u.admin && <Button size="sm" variant="outline" disabled={busy} onClick={() => void setPassword(u)} aria-label={`${t('staticAuth.setPassword')} ${u.email ?? ''}`}>{t('staticAuth.setPassword')}</Button>}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {last > 1 && (
+              <div className="flex items-center justify-between">
+                <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>{t('staticAuth.prev')}</Button>
+                <span className="text-xs text-muted-foreground">{t('staticAuth.page', { page })} / {last}</span>
+                <Button size="sm" variant="outline" disabled={page >= last} onClick={() => setPage((n) => n + 1)}>{t('staticAuth.next')}</Button>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-2">
@@ -129,45 +168,6 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
 
       <StaticGoogleOwn key={String(status.confirmEmail)} projectId={projectId as string} emailActive={status.email.active} onChanged={() => void load()} />
 
-      {data && data.users.length === 0 && <p className="text-sm text-muted-foreground">{t('staticAuth.empty')}</p>}
-      {data && data.users.length > 0 && (
-        <>
-          <div className="overflow-x-auto border border-border rounded-lg">
-            <table className="text-xs text-foreground w-full">
-              <thead>
-                <tr className="bg-accent text-muted-foreground">
-                  <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colEmail')}</th>
-                  <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colCreated')}</th>
-                  <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colLast')}</th>
-                  <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colAdmin')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.users.map((u, i) => (
-                  <tr key={`${u.email}-${i}`} className="border-t border-border">
-                    <td className="px-2 py-1 font-mono">{u.email ?? '—'}</td>
-                    <td className="px-2 py-1 whitespace-nowrap">{day(u.created_at, lang) ?? '—'}</td>
-                    <td className="px-2 py-1 whitespace-nowrap">{day(u.last_sign_in_at, lang) ?? t('staticAuth.never')}</td>
-                    <td className="px-2 py-1">
-                      <div className="flex items-center gap-2">
-                        <Switch checked={Boolean(u.admin)} onCheckedChange={() => void setAdmin(u)} disabled={busy || !u.id} aria-label={`${t('staticAuth.colAdmin')} ${u.email ?? ''}`} />
-                        {u.admin && <Button size="sm" variant="outline" disabled={busy} onClick={() => void setPassword(u)} aria-label={`${t('staticAuth.setPassword')} ${u.email ?? ''}`}>{t('staticAuth.setPassword')}</Button>}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {last > 1 && (
-            <div className="flex items-center justify-between">
-              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>{t('staticAuth.prev')}</Button>
-              <span className="text-xs text-muted-foreground">{t('staticAuth.page', { page })} / {last}</span>
-              <Button size="sm" variant="outline" disabled={page >= last} onClick={() => setPage((n) => n + 1)}>{t('staticAuth.next')}</Button>
-            </div>
-          )}
-        </>
-      )}
     </div>
   );
 }

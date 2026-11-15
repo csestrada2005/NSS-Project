@@ -418,19 +418,25 @@ async function siteGoogleCandidates(projectId) {
   const { data: link } = await supabaseAdmin.from('crm_project_links').select('group_id').eq('forge_project_id', projectId).maybeSingle();
   let groupId = link?.group_id;
   if (!groupId) groupId = (await supabaseAdmin.from('crm_client_previews').select('group_id').eq('forge_project_id', projectId).maybeSingle()).data?.group_id;
+  const list = [];
   if (groupId) {
     const [{ data: flag }, { data: members }] = await Promise.all([
       supabaseAdmin.from('crm_group_connectors').select('google_enabled').eq('group_id', groupId).maybeSingle(),
       supabaseAdmin.from('crm_group_members').select('profile_id').eq('group_id', groupId),
     ]);
-    if (!flag?.google_enabled || !members?.length) return [];
-    const { data: owners } = await supabaseAdmin.from('profiles').select('id, full_name').in('id', members.map((m) => m.profile_id)).eq('role', 'cliente');
-    return owners ?? [];
+    if (flag?.google_enabled && members?.length) {
+      const { data: owners } = await supabaseAdmin.from('profiles').select('id, full_name').in('id', members.map((m) => m.profile_id)).eq('role', 'cliente');
+      list.push(...(owners ?? []));
+    }
+    // Un sitio generado con grupo se queda como siempre: solo los clientes del grupo.
   }
+  // Brief G: un sitio importado también puede usar el Google de su dueño (después de los clientes del grupo, si los hay y están conectados).
   const { data: p } = await supabaseAdmin.from('forge_projects').select('user_id, kind').eq('id', projectId).maybeSingle();
-  if (p?.kind !== 'static' || !p.user_id || !(await canConnectGoogleNow(p.user_id))) return [];
-  const { data: prof } = await supabaseAdmin.from('profiles').select('id, full_name').eq('id', p.user_id).maybeSingle();
-  return prof ? [prof] : [];
+  if (p?.kind === 'static' && p.user_id && !list.some((o) => o.id === p.user_id) && (await canConnectGoogleNow(p.user_id))) {
+    const { data: prof } = await supabaseAdmin.from('profiles').select('id, full_name').eq('id', p.user_id).maybeSingle();
+    if (prof) list.push(prof);
+  }
+  return list;
 }
 async function siteGoogleFor(projectId) {
   try {
@@ -458,12 +464,16 @@ async function siteServicesState(projectId) {
     supabaseAdmin.from('forge_site_google').select('forms_sheet_id, bookings_sheet_id, folder_id').eq('project_id', projectId).maybeSingle(),
   ]);
   out.dest = dest?.email || null;
+  let why = 'no_config';
   if (googleConfigured()) {
-    for (const owner of await siteGoogleCandidates(projectId)) {
+    const candidates = await siteGoogleCandidates(projectId);
+    why = candidates.length ? 'not_connected' : 'no_candidates';
+    for (const owner of candidates) {
       const { data: conn } = await supabaseAdmin.from('google_connections').select('email, status').eq('user_id', owner.id).maybeSingle();
-      if (conn?.status === 'connected') { out.googleOn = true; out.googleEmail = conn.email ?? null; break; }
+      if (conn?.status === 'connected') { out.googleOn = true; out.googleEmail = conn.email ?? null; why = 'ok'; break; }
     }
   }
+  console.log(`[site-google] project=${projectId} google=${out.googleOn ? 1 : 0} why=${why} dest=${out.dest ? 1 : 0}`);
   if (out.googleOn) { out.sheets = { forms: Boolean(ids?.forms_sheet_id), bookings: Boolean(ids?.bookings_sheet_id) }; out.folder = Boolean(ids?.folder_id); }
   return out;
 }
@@ -898,7 +908,9 @@ app.get('/api/projects/:projectId/form-destination', async (req, res) => {
   if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
   const { data, error } = await supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle();
   if (error) return res.status(500).json({ error: 'Could not read' });
-  res.json({ email: data?.email ?? '' });
+  // Brief G: si no hay destino guardado y el sitio tiene Google conectado, llega al correo de esa cuenta: se muestra como valor por defecto.
+  const g = await siteServicesState(projectId).catch(() => null);
+  res.json({ email: data?.email ?? '', googleEmail: g?.googleOn ? g.googleEmail : null });
 });
 app.put('/api/projects/:projectId/form-destination', async (req, res) => {
   const { projectId } = req.params;

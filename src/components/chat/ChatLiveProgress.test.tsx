@@ -77,4 +77,30 @@ describe('Progreso en vivo con el modal cerrado', () => {
     expect(last.stepsSnapshot?.join(' | ')).toContain('Sección de testimonios');
     expect(last.stepsSnapshot?.join(' | ')).toContain('Datos de los clientes');
   });
+
+  it('sitio importado (plainProgress): la primera línea NO repite el pedido; en el chat de siempre sí lo describe', async () => {
+    setForgeLang('es');
+    const run = async (plainProgress: boolean) => {
+      const onSend = vi.fn(() => new Promise(() => {}));
+      let setLoading: (v: boolean) => void = () => {};
+      function Host() {
+        const [loading, _setLoading] = useState(false);
+        const [hist, setHist] = useState<Message[]>([]);
+        setLoading = _setLoading;
+        return <ChatInterface isLoading={loading} onSendMessage={onSend} selectedElement={null} projectId="p" sendMode="auto" chatHistory={hist} onHistoryUpdate={setHist} plainProgress={plainProgress} />;
+      }
+      const { container, unmount } = render(<Host />);
+      await userEvent.type(screen.getByPlaceholderText(/.+/), 'cambia el título por Hola mundo{Enter}');
+      await waitFor(() => expect(onSend).toHaveBeenCalled());
+      act(() => setLoading(true));
+      const text = container.textContent ?? '';
+      unmount();
+      return text;
+    };
+    const plain = await run(true);
+    expect(plain).not.toMatch(/Cambiando/i);
+    expect(plain).toContain('Entendiendo');
+    const normal = await run(false);
+    expect(normal).toMatch(/Cambiando/i);
+  });
 });

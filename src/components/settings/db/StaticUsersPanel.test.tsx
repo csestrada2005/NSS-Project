@@ -166,4 +166,18 @@ describe('StaticUsersPanel (D3)', () => {
     fireEvent.click(btn);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.passwordWeak'));
   });
+
+  it('la lista de usuarios va DENTRO de la misma tarjeta que el contador y el interruptor de registro (no en una caja aparte)', async () => {
+    render(<StaticUsersPanel projectId="p1" />);
+    const total = await screen.findByText('staticAuth.total:{"count":2}');
+    const card = total.closest('.border-l-4') as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card.contains(screen.getByRole('switch', { name: 'staticAuth.signup' }))).toBe(true);
+    expect(card.contains(screen.getByText('u0@x.test'))).toBe(true);
+    expect(card.contains(screen.getByText('u1@x.test'))).toBe(true);
+    // las demás tarjetas (correo, Google) quedan DESPUÉS de la lista
+    const mail = screen.getByRole('switch', { name: 'staticAuth.confirm' }).closest('.border-l-4') as HTMLElement;
+    expect(mail).not.toBe(card);
+    expect(card.compareDocumentPosition(mail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

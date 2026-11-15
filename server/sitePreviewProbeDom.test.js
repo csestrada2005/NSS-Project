@@ -162,7 +162,9 @@ test('el cursor nace con test-start (centro de la ventana, fijo, sin puntero) y 
   assert.equal(c.length, 1);
   assert.deepEqual([c[0].style.position, c[0].style.pointerEvents, c[0].style.zIndex], ['fixed', 'none', '2147483647']);
   assert.match(c[0].style.transform, /translate\(509px,\s?382px\)/);   // el centro de 1024x768, con la punta de la flecha en el centro
-  assert.ok(c[0].querySelector('svg path'));
+  const arrow = c[0].querySelector('svg path');
+  assert.ok(arrow);
+  assert.deepEqual([arrow.getAttribute('fill'), arrow.getAttribute('stroke')], ['#000', '#000']);   // flecha negra sólida con borde negro (pedido de Samuel)
   t.send({ wyrd: 'test-start' });   // un segundo test-start no duplica
   assert.equal(cursors(t).length, 1);
   t.send({ wyrd: 'test-end' });

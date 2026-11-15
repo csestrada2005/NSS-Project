@@ -120,7 +120,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     c.setAttribute('data-wyrd-cursor', '');
     c.setAttribute('aria-hidden', 'true');
     c.style.cssText = 'position:fixed;left:0;top:0;width:24px;height:24px;margin:0;padding:0;pointer-events:none;z-index:2147483647;will-change:transform;transform:translate(' + (cx - 3) + 'px,' + (cy - 2) + 'px)';
-    c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" style="display:block;overflow:visible"><path d="M3 2 L3 19 L7.5 14.8 L10.8 22 L14 20.6 L10.7 13.6 L17 13.6 Z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" style="display:block;overflow:visible"><path d="M3 2 L3 19 L7.5 14.8 L10.8 22 L14 20.6 L10.7 13.6 L17 13.6 Z" fill="#000" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>';
     (document.documentElement || document.body).appendChild(c);
     return c;
   }

@@ -541,6 +541,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const t = cleanStep(text);
       if (run && t && run.steps[run.steps.length - 1] !== t && run.steps.length < 200) run.steps.push(t);
     };
+    // Pasos del proceso que el servidor conoce de verdad (leer, revisar, cambiar la base, guardar): se redactan en el idioma del estudio.
+    const en = req.body?.lang === 'en';
+    const L = (es, eng) => (en ? eng : es);
     let originals = null;
     const removeCopied = async (list) => {
       await r.removeBinary(projectId, list).catch((e) => console.error('[staticEdit] no se pudo borrar lo copiado:', e?.message ?? e));
@@ -558,6 +561,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const siteRows = await r.listSiteFiles(projectId);
       const paths = pickEditable(siteRows);
       if (paths.length === 0) return fail(res, 422, 'NO_FILES', 'Este sitio no tiene archivos que se puedan editar por chat.');
+      addStep(L('Leyendo tu sitio', 'Reading your site'));
       originals = await r.readTexts(projectId, paths);
       let total = 0;
       for (const c of originals.values()) total += bytes(c);
@@ -623,6 +627,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           return fail(res, 502, 'DB_UNREADABLE', 'No se pudo leer la base de datos del sitio. Intenta de nuevo en un momento.');
         }
       }
+      if (dbOk && dbReady) addStep(L('Revisando tu base de datos y tu Google', 'Checking your database and your Google'));
       // Brief G: estado REAL de los servicios de Google del sitio (conectado o no, correo de destino). Nunca llaves ni tokens.
       let svc = { googleOn: false, hasDest: false };
       let svcState = null;
@@ -705,6 +710,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         // Con la base conectada, un .html nuevo recibe las mismas etiquetas que los demás (idempotente: si ya las trae, no cambia).
         if (dbReady) for (const p of ws.created) if (/\.html?$/i.test(p) && changed.has(p)) changed.set(p, injectDbTags(changed.get(p), p).html);
         const errors = [];
+        if (changed.size > 0) addStep(L('Comprobando los archivos', 'Checking the files'));
         for (const [path, content] of changed) {
           const bad = truncationError(path, originals.get(path) ?? '', content);
           if (bad) { errors.push(bad); continue; }
@@ -717,12 +723,14 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         if (errors.length) return { errors };
         // Orden todo-o-nada: cuentas → base → IA → archivos. Todo lo anterior ya está validado: ahora SÍ se toca lo de afuera.
         if (dbPlan?.accounts && !accountsOn && db.enableAccounts) {
+          addStep(L('Encendiendo las cuentas de usuarios', 'Turning on user accounts'));
           try { await db.enableAccounts(projectId); accountsOn = true; accountsNew = true; st.accounts = 1; }
           catch (e) { return { errors: [`Accounts could not be turned on (nothing was saved): ${String(e?.message ?? e).slice(0, 200)}`] }; }
         }
         // db_change y update_rows van en UNA sola ejecución (una transacción), antes de guardar archivos.
         const dbSql = [dbPlan?.sql, ...rowPlans.map((p) => p.sql)].filter(Boolean).join('\n');
         if (dbSql) {
+          addStep(L('Cambiando la base de datos', 'Changing the database'));
           try { await db.run(projectId, dbSql); dbDone = dbPlan?.changed ?? []; st.rows = rowIds.size; if (dbPlan?.roles) st.roles = 1; }
           catch (e) { return { errors: [`The database rejected the change (nothing was saved): ${String(e?.message ?? e).slice(0, 300)}`] }; }
         }
@@ -882,6 +890,7 @@ ${JSON.stringify(shown)}` };
         // Archivos nuevos: forge_files + índice (forge_site_files). Si algo falla, los nuevos se borran y los que ya existían vuelven a su texto.
         const fresh = [...changed.keys()].filter((p) => !originals.has(p));
         const existing = [...changed].filter(([p]) => originals.has(p));
+        addStep(L('Guardando los cambios', 'Saving the changes'));
         try {
           await r.writeTexts(projectId, changed);
           for (const p of fresh) await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes(changed.get(p)), content_type: contentTypeFor(p), stored_in: 'files' });

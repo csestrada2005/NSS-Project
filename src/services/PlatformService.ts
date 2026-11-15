@@ -5,6 +5,7 @@
 
 import { SupabaseService } from './SupabaseService';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
+import { getForgeLang } from '@/i18n/forge/lang';
 
 /**
  * Structured compile error propagated from esbuild (server/compiler.js) so the
@@ -617,7 +618,7 @@ class PlatformService {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
-      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}), ...(currentPage ? { currentPage } : {}), ...(runId ? { runId } : {}) }),
+      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}), ...(currentPage ? { currentPage } : {}), ...(runId ? { runId } : {}), lang: getForgeLang() }),
     });
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));
