@@ -3,7 +3,7 @@
 // el sitio lo canjea con wyrdDb.auth.verifyOtp. Nada de Google se configura en la base del sitio y el secreto no sale de aquí.
 // Condiciones: rutas públicas SIN cookies (ni se leen ni se ponen), límite por IP, `state` firmado que caduca en 10 min,
 // id_token verificado (firma RS256 con las llaves públicas de Google, emisor, audiencia, vigencia, email_verified),
-// y el postMessage va SIEMPRE al origin validado (jamás '*'). La llave de servicio del sitio solo viaja como cabecera.
+// y el pase vuelve al sitio por redirección al origin validado, dentro del # (el fragmento no viaja a ningún servidor). Sin ventana emergente: Google corta el window.opener. La llave de servicio del sitio solo viaja como cabecera.
 import crypto from 'node:crypto';
 
 export const STATE_TTL_MS = 10 * 60 * 1000;
@@ -19,12 +19,12 @@ const stateKey = (secret) => crypto.createHmac('sha256', String(secret)).update(
 const mac = (secret, body) => crypto.createHmac('sha256', stateKey(secret)).update(body).digest();
 
 /** state = base64url(json).firma. Lleva projectId, origin, un valor aleatorio y la caducidad. */
-export function signState(secret, { projectId, origin }, now = Date.now()) {
-  const body = b64(JSON.stringify({ p: projectId, o: origin, n: crypto.randomBytes(12).toString('base64url'), exp: now + STATE_TTL_MS }));
+export function signState(secret, { projectId, origin, ret = '/' }, now = Date.now()) {
+  const body = b64(JSON.stringify({ p: projectId, o: origin, r: ret, n: crypto.randomBytes(12).toString('base64url'), exp: now + STATE_TTL_MS }));
   return `${body}.${b64(mac(secret, body))}`;
 }
 
-/** { projectId, origin } o null (formato malo, firma mala o vencido). */
+/** { projectId, origin, ret } o null (formato malo, firma mala o vencido). */
 export function verifyState(secret, state, now = Date.now()) {
   if (typeof state !== 'string' || state.length > 2000) return null;
   const [body, sig, extra] = state.split('.');
@@ -35,9 +35,12 @@ export function verifyState(secret, state, now = Date.now()) {
   try {
     const d = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     if (typeof d.exp !== 'number' || d.exp < now || typeof d.p !== 'string' || typeof d.o !== 'string') return null;
-    return { projectId: d.p, origin: d.o };
+    return { projectId: d.p, origin: d.o, ret: safeRet(d.r) };
   } catch { return null; }
 }
+
+/** Ruta a la que vuelve el visitante: solo una ruta del propio sitio (empieza con una sola /), sin saltos de línea ni \. Otra cosa → '/'. */
+export const safeRet = (r) => (typeof r === 'string' && r.length <= 300 && /^\/(?![/\\])[^\\\u0000-\u001f]*$/.test(r) ? r : '/');
 
 /** Origin exacto (esquema + host + puerto) o null. Una URL con ruta, usuario o algo extra no es un origin. */
 export function exactOrigin(value) {
@@ -89,15 +92,8 @@ export async function passFor({ url, serviceKey, email, signupOpen = true }, fet
   return hash;
 }
 
-const esc = (s) => String(s).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-
-/** Página mínima del callback: sin recursos externos; manda el mensaje al origin exacto y se cierra. */
-export function resultPage({ origin, message }) {
-  const data = esc(JSON.stringify(message));
-  const target = esc(JSON.stringify(origin));
-  const ok = message.wyrd === 'google-pass';
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Entrar con Google</title><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="font-family:system-ui,sans-serif;text-align:center;padding:3rem 1rem"><p>${ok ? 'Listo. Puedes cerrar esta ventana.' : 'No se pudo entrar con Google. Cierra esta ventana e inténtalo de nuevo.'}</p><script>(function(){var o=${target};if(window.opener){window.opener.postMessage(${data},o);window.close();}else{document.body.firstChild.textContent='Cierra esta ventana.';}})();</script></body></html>`;
-}
+/** Vuelta al sitio: redirección al origin exacto + ruta, con el resultado en el fragmento (#), que ningún servidor recibe. */
+export const backTo = (origin, ret, fragment) => `${origin}${safeRet(ret)}#${fragment}`;
 
 const plainPage = (text) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Entrar con Google</title></head><body style="font-family:system-ui,sans-serif;text-align:center;padding:3rem 1rem"><p>${text}</p></body></html>`;
 
@@ -123,6 +119,7 @@ export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, orig
     return list.length > limit;
   };
   const html = (res, status, body) => { res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'" }); res.status(status).send(body); };
+  const back = (res, to) => { res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); res.redirect(302, to); };
   const redirectUri = () => `${String(appUrl()).replace(/\/+$/, '')}/api/public/site-google/callback`;
   const on = () => Boolean(clientId() && clientSecret());
 
@@ -135,7 +132,7 @@ export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, orig
       if (!UUID_RE.test(projectId) || !origin) return html(res, 400, plainPage('Dirección no válida.'));
       if (!(await origins(projectId)).includes(origin)) return html(res, 403, plainPage('Este sitio no puede usar Entrar con Google desde esa dirección.'));
       if (!(await accountsOn(projectId))) return html(res, 409, plainPage('Este sitio no tiene cuentas encendidas.'));
-      const q = new URLSearchParams({ client_id: clientId(), redirect_uri: redirectUri(), response_type: 'code', scope: 'openid email profile', state: signState(clientSecret(), { projectId, origin }, now()), prompt: 'select_account' });
+      const q = new URLSearchParams({ client_id: clientId(), redirect_uri: redirectUri(), response_type: 'code', scope: 'openid email profile', state: signState(clientSecret(), { projectId, origin, ret: safeRet(req.query.ret) }, now()), prompt: 'select_account' });
       res.set('Cache-Control', 'no-store');
       res.redirect(302, `${GOOGLE_AUTH}?${q}`);
     } catch (err) {
@@ -145,14 +142,14 @@ export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, orig
   });
 
   app.get('/api/public/site-google/callback', async (req, res) => {
-    let origin = null;
+    let origin = null; let ret = '/';
     try {
       if (limited(req)) return html(res, 429, plainPage('Demasiados intentos. Espera unos minutos.'));
       if (!on()) return html(res, 503, plainPage('Entrar con Google no está disponible.'));
       const st = verifyState(clientSecret(), req.query.state, now());
       if (!st) return html(res, 400, plainPage('El intento caducó o no es válido. Cierra esta ventana e inténtalo de nuevo.'));
-      origin = st.origin;
-      const fail = () => html(res, 400, resultPage({ origin, message: { wyrd: 'google-error' } }));
+      origin = st.origin; ret = st.ret;
+      const fail = () => back(res, backTo(origin, ret, 'wyrd_error=1'));
       if (typeof req.query.code !== 'string' || req.query.error) return fail();
       // El origin se vuelve a comprobar: pudo dejar de ser del proyecto en esos 10 minutos.
       if (!(await origins(st.projectId)).includes(origin) || !(await accountsOn(st.projectId))) return fail();
@@ -166,11 +163,11 @@ export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, orig
       const site = await target(st.projectId);
       if (!site) return fail();
       const token_hash = await passFor({ url: site.url, serviceKey: site.serviceKey, email, signupOpen: await signupOpen(st.projectId) }, fetchImpl);
-      html(res, 200, resultPage({ origin, message: { wyrd: 'google-pass', token_hash } }));
+      back(res, backTo(origin, ret, `wyrd_pass=${encodeURIComponent(token_hash)}`));
     } catch (err) {
       console.warn('[site-google] callback failed:', err?.message ?? err);
       if (res.headersSent) return;
-      html(res, 400, origin ? resultPage({ origin, message: { wyrd: 'google-error' } }) : plainPage('No se pudo entrar con Google.'));
+      origin ? back(res, backTo(origin, ret, 'wyrd_error=1')) : html(res, 400, plainPage('No se pudo entrar con Google.'));
     }
   });
 }

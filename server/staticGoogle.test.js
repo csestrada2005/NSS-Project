@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import express from 'express';
-import { STATE_TTL_MS, exactOrigin, passFor, registerStaticGoogle, resultPage, signState, verifyIdToken, verifyState } from './staticGoogle.js';
+import { STATE_TTL_MS, exactOrigin, passFor, registerStaticGoogle, safeRet, signState, verifyIdToken, verifyState } from './staticGoogle.js';
 
 const SECRET = 'secreto-del-cliente-de-google';
 const CLIENT = 'cliente.apps.googleusercontent.com';
@@ -23,7 +23,7 @@ function idToken(claims = {}, { kid = 'k1', key = privateKey } = {}) {
 test('state: firma buena pasa; firma alterada, vencido o sin forma no', () => {
   const now = 1_000_000;
   const st = signState(SECRET, { projectId: PID, origin: ORIGIN }, now);
-  assert.deepEqual(verifyState(SECRET, st, now + 1000), { projectId: PID, origin: ORIGIN });
+  assert.deepEqual(verifyState(SECRET, st, now + 1000), { projectId: PID, origin: ORIGIN, ret: '/' });
   assert.equal(verifyState(SECRET, st, now + STATE_TTL_MS + 1), null);                 // vencido
   assert.equal(verifyState('otro-secreto', st, now + 1000), null);                     // firma de otra clave
   const [body, sig] = st.split('.');
@@ -76,12 +76,9 @@ test('pase: cuenta que ya existe entra a ESA cuenta; con el registro cerrado, un
   assert.ok(!calls.some((c) => c.includes('generate_link')));
 });
 
-test('página del callback: el destino es el origin exacto, nunca *; el token no rompe el script', () => {
-  const page = resultPage({ origin: ORIGIN, message: { wyrd: 'google-pass', token_hash: '</script><b>' } });
-  assert.ok(page.includes(`postMessage({"wyrd":"google-pass","token_hash":"\\u003c/script\\u003e\\u003cb\\u003e"},o)`) || page.includes('\\u003c/script'));
-  assert.ok(page.includes(`var o="${ORIGIN}"`));
-  assert.ok(!page.includes("'*'") && !page.includes('"*"'));
-  assert.ok(!/src=|href=|https?:\/\/(?!tienda)/.test(page.replace(ORIGIN, '')), 'sin recursos externos');
+test('ruta de vuelta: solo rutas del propio sitio; lo demás vuelve a /', () => {
+  assert.equal(safeRet('/pedido?x=1'), '/pedido?x=1');
+  for (const bad of ['//evil.com', 'https://evil.com', '/\\evil', '/a\nb', 'a', '', undefined, '/' + 'x'.repeat(400)]) assert.equal(safeRet(bad), '/', String(bad).slice(0, 20));
 });
 
 // ---- las rutas ----
@@ -117,7 +114,9 @@ test('start: origin del proyecto → redirige a Google con state firmado y redir
   assert.equal(loc.origin + loc.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
   assert.equal(loc.searchParams.get('redirect_uri'), 'https://wyrd.example.com/api/public/site-google/callback');
   assert.equal(loc.searchParams.get('scope'), 'openid email profile');
-  assert.deepEqual(verifyState(SECRET, loc.searchParams.get('state')), { projectId: PID, origin: ORIGIN });
+  assert.deepEqual(verifyState(SECRET, loc.searchParams.get('state')), { projectId: PID, origin: ORIGIN, ret: '/' });
+  const r2 = await w.get(`${startUrl()}&ret=${encodeURIComponent('/mi/cuenta')}`);
+  assert.equal(verifyState(SECRET, new URL(r2.headers.location).searchParams.get('state')).ret, '/mi/cuenta');
   assert.ok(!('set-cookie' in r.headers), 'ninguna cookie');
   w.close();
 });
@@ -146,14 +145,14 @@ test('start: límite por IP', async () => {
   w.close();
 });
 
-test('callback: flujo bueno → página con el pase y el origin exacto; sin cookies; la llave del sitio no aparece', async () => {
+test('callback: flujo bueno → redirige al origin exacto y la ruta, con el pase en el #; sin cookies; la llave del sitio no aparece', async () => {
   const w = await start();
-  const state = signState(SECRET, { projectId: PID, origin: ORIGIN });
+  const state = signState(SECRET, { projectId: PID, origin: ORIGIN, ret: '/pedido' });
   const r = await w.get(`/api/public/site-google/callback?code=abc&state=${encodeURIComponent(state)}`);
-  assert.equal(r.status, 200);
-  assert.ok(r.text.includes('pase-1') && r.text.includes(`var o="${ORIGIN}"`));
-  assert.ok(!r.text.includes(SERVICE) && !('set-cookie' in r.headers));
-  assert.match(r.headers['content-security-policy'], /default-src 'none'/);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.location, `${ORIGIN}/pedido#wyrd_pass=pase-1`);
+  assert.ok(!r.text.includes(SERVICE) && !r.headers.location.includes(SERVICE) && !('set-cookie' in r.headers));
+  assert.equal(r.headers['referrer-policy'], 'no-referrer');
   w.close();
 });
 
@@ -164,15 +163,15 @@ test('callback: state alterado o vencido, correo sin verificar, origin que ya no
   const w = await start();
   for (const st of [bad, old, 'x.y']) {
     const r = await w.get(`/api/public/site-google/callback?code=abc&state=${encodeURIComponent(st)}`);
-    assert.equal(r.status, 400); assert.ok(!r.text.includes('pase-1') && !r.text.includes('postMessage'));
+    assert.equal(r.status, 400); assert.ok(!r.text.includes('pase-1') && !r.headers.location);
   }
   assert.ok(!w.seen.fetches.some((u) => u.includes('oauth2.googleapis.com')), 'ni siquiera se canjea el código');
   w.close();
   for (const opts of [{ claims: { email_verified: false } }, { claims: { aud: 'otro' } }, { tokenOk: false }, { origins: [] }, { accounts: false }, { signup: false }]) {
     const x = await start(opts);
     const r = await x.get(`/api/public/site-google/callback?code=abc&state=${encodeURIComponent(good())}`);
-    assert.ok(!r.text.includes('pase-1'), JSON.stringify(opts));
-    assert.ok(r.text.includes('google-error') || r.status === 400, JSON.stringify(opts));
+    assert.ok(!String(r.headers.location).includes('pase-1'), JSON.stringify(opts));
+    assert.equal(r.headers.location, `${ORIGIN}/#wyrd_error=1`, JSON.stringify(opts));
     x.close();
   }
 });

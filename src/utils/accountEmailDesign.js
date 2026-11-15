@@ -71,19 +71,19 @@ const marker = (d) => `<!--${MARK}${btoa(unescape(encodeURIComponent(JSON.string
 /** Dibuja el correo (HTML para la plantilla de Auth: el enlace va como {{ .ConfirmationURL }}). `d` debe venir de normalizeDesign/defaultDesign. */
 export function renderDesign(d) {
   const header = d.logo
-    ? `<img src="${esc(d.logo)}" alt="" height="48" style="display:inline-block;height:48px;border:0">`
-    : `<span style="font-size:18px;font-weight:bold;letter-spacing:1px;color:${onColor(d.band)}">NEBU STUDIO</span>`;
+    ? `<img src="${esc(d.logo)}" alt="" height="40" style="display:inline-block;height:40px;border:0;vertical-align:middle">`
+    : `<span style="font-size:18px;font-weight:bold;color:${onColor(d.band)}">Nebu Studio</span>`;
   return `${marker(d)}
-<div style="background:#f4f4f5;padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Arial,Helvetica,sans-serif">
-<tr><td align="center" bgcolor="${d.band}" style="background:${d.band};padding:22px 24px">${header}</td></tr>
-<tr><td style="padding:32px 32px 12px">
-<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#111111">${toAuth(d.title)}</h1>
-<p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#333333">${toAuth(d.message)}</p>
-<a href="{{ .ConfirmationURL }}" style="display:inline-block;background:${d.accent};color:${onColor(d.accent)};padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:15px">${toAuth(d.button)}</a>
-${d.note ? `<p style="margin:24px 0 0;font-size:12px;line-height:1.5;color:#777777">${toAuth(d.note)}</p>` : ''}
+<div style="background:#f4f4f4;padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:6px;overflow:hidden;font-family:Arial,sans-serif;color:#111111">
+<tr><td bgcolor="${d.band}" style="background:${d.band};padding:16px 28px">${header}</td></tr>
+<tr><td style="padding:28px">
+<h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;color:#111111">${toAuth(d.title)}</h1>
+<p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:#111111">${toAuth(d.message)}</p>
+<p style="margin:0 0 24px"><a href="{{ .ConfirmationURL }}" style="display:inline-block;background:${d.accent};color:${onColor(d.accent)};padding:12px 22px;border-radius:4px;text-decoration:none;font-weight:bold;font-size:15px">${toAuth(d.button)}</a></p>
+${d.note ? `<p style="margin:0;font-size:12px;line-height:1.5;color:#777777">${toAuth(d.note)}</p>` : ''}
 </td></tr>
-${d.footer ? `<tr><td align="center" style="padding:16px 32px 24px;font-size:12px;color:#999999">${toAuth(d.footer)}</td></tr>` : ''}
+${d.footer ? `<tr><td style="padding:14px 28px;background:#fafafa;font-size:11px;color:#999999">${toAuth(d.footer)}</td></tr>` : ''}
 </table>
 </div>`;
 }

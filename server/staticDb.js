@@ -43,28 +43,24 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
   // En un marco aislado (la vista previa) el navegador niega Web Locks y CADA consulta fallaba antes de salir a la red: candado sin bloqueo.
   var lock = function (name, timeout, fn) { return fn(); };
   window.wyrdDb = window.supabase.createClient(c.url, c.key, { auth: { storage: storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, lock: lock } });
-  // D3b: Entrar con Google vía Wyrd. Solo desde un clic y solo en el sitio publicado (nunca en un marco: vista previa o copia del cliente).
+  // D3b: Entrar con Google vía Wyrd, por REDIRECCIÓN (una ventana emergente no sirve: Google corta el window.opener). Solo desde un clic y solo
+  // en el sitio publicado (nunca en un marco: vista previa o copia del cliente). Al volver, el pase viene en el # (ningún servidor lo recibe).
   window.wyrdAuth = {
     google: function () {
-      return new Promise(function (resolve, reject) {
-        if (sandboxed || window.self !== window.top || !c.app || !c.project) return reject(new Error('Entrar con Google funciona en el sitio publicado'));
-        var wyrd = new URL(c.app).origin;
-        var win = window.open(wyrd + '/api/public/site/' + encodeURIComponent(c.project) + '/google/start?origin=' + encodeURIComponent(window.location.origin), 'wyrd-google', 'width=500,height=650');
-        if (!win) return reject(new Error('El navegador bloqueó la ventana de Google'));
-        var done = function () { window.removeEventListener('message', onMsg); clearInterval(timer); };
-        var onMsg = function (ev) {
-          var d = ev.data;
-          if (ev.origin !== wyrd || ev.source !== win || !d || typeof d !== 'object') return;
-          if (d.wyrd === 'google-pass' && typeof d.token_hash === 'string') {
-            done();
-            window.wyrdDb.auth.verifyOtp({ token_hash: d.token_hash, type: 'magiclink' }).then(function (r) { return r.error ? reject(r.error) : resolve(r); }, reject);
-          } else if (d.wyrd === 'google-error') { done(); reject(new Error('No se pudo entrar con Google')); }
-        };
-        var timer = setInterval(function () { if (win.closed) { done(); reject(new Error('Se cerró la ventana de Google')); } }, 700);
-        window.addEventListener('message', onMsg);
-      });
+      if (sandboxed || window.self !== window.top || !c.app || !c.project) return Promise.reject(new Error('Entrar con Google funciona en el sitio publicado'));
+      var wyrd = new URL(c.app).origin;
+      window.location.assign(wyrd + '/api/public/site/' + encodeURIComponent(c.project) + '/google/start?origin=' + encodeURIComponent(window.location.origin) + '&ret=' + encodeURIComponent(window.location.pathname + window.location.search));
+      return new Promise(function () {});
     },
   };
+  var back = new URLSearchParams(String((window.location || {}).hash || '').replace(/^#/, ''));
+  var pass = back.get('wyrd_pass');
+  if (pass || back.get('wyrd_error')) {
+    try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* sin historial */ }
+    var failed = function () { try { window.dispatchEvent(new CustomEvent('wyrd:google-error')); } catch (e) { /* sin eventos */ } };
+    if (pass) window.wyrdDb.auth.verifyOtp({ token_hash: pass, type: 'magiclink' }).then(function (r) { if (r && r.error) failed(); }, failed);
+    else failed();
+  }
 })();
 `;
 

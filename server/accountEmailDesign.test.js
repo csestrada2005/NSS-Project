@@ -15,7 +15,7 @@ test('diseño por defecto: estilo Nebu (banda oscura, botón rojo, pie) y el log
   assert.match(h, /href="\{\{ \.ConfirmationURL \}\}"/);
   assert.match(h, /Enviado con Nebu Studio/);
   // sin dirección pública (o sin https) no hay imagen: sale el nombre en texto
-  for (const base of ['', 'http://localhost:3000']) assert.match(renderDesign(defaultDesign('recovery', 'P', base)), /NEBU STUDIO/);
+  for (const base of ['', 'http://localhost:3000']) assert.match(renderDesign(defaultDesign('recovery', 'P', base)), />Nebu Studio</);
 });
 
 test('la configuración viaja en la plantilla y se reconoce al leerla; si el HTML se edita a mano, pasa a avanzado', () => {

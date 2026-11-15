@@ -320,22 +320,50 @@ test('B: dueño ajeno, proyecto generado y sitio sin base se rechazan', async ()
   n.close();
 });
 
-test('D3b: wyrdAuth.google solo en el sitio publicado: en un marco, sin localStorage o sin config de Wyrd rechaza sin abrir ventana', async () => {
+test('D3b: wyrdAuth.google solo en el sitio publicado: en un marco, sin localStorage o sin config de Wyrd rechaza sin salir; publicado redirige a Wyrd', async () => {
+  const gone = [];
+  const loc = { origin: 'https://sitio.test', pathname: '/pedido', search: '?a=1', hash: '', assign: (u) => gone.push(u) };
   const run = (win) => { new Function('window', DB_HELPER_JS)(win); return win; };
   const supabase = { createClient: () => ({ auth: {} }) };
   const ls = { setItem() {}, removeItem() {}, getItem: () => null };
-  const base = { WYRD_DB: { url: URL_DB, key: ANON, app: 'https://wyrd.test', project: 'p1' }, supabase, localStorage: ls, location: { origin: 'https://sitio.test' } };
-  let opened = 0;
-  const open = () => { opened += 1; return null; };
+  const base = { WYRD_DB: { url: URL_DB, key: ANON, app: 'https://wyrd.test', project: 'p1' }, supabase, localStorage: ls, location: loc };
   const self = {};
   for (const [name, extra] of [['en un marco', { self: {}, top: {} }], ['sin localStorage', { localStorage: null }], ['sin config de Wyrd', { WYRD_DB: { url: URL_DB, key: ANON } }]]) {
-    const win = run({ ...base, open, ...extra, ...(extra.self ? {} : { self, top: self }) });
+    const win = run({ ...base, ...extra, ...(extra.self ? {} : { self, top: self }) });
     await assert.rejects(() => win.wyrdAuth.google(), /funciona en el sitio publicado/, name);
   }
-  assert.equal(opened, 0);
-  const win = run({ ...base, open, self, top: self });                // publicado: intenta abrir la ventana; bloqueada → mensaje claro
-  await assert.rejects(() => win.wyrdAuth.google(), /bloque/);
-  assert.equal(opened, 1);
+  assert.equal(gone.length, 0);
+  const win = run({ ...base, self, top: self });                       // publicado: va a Wyrd con el origin y la ruta de vuelta
+  void win.wyrdAuth.google();
+  assert.equal(gone.length, 1);
+  const u = new URL(gone[0]);
+  assert.equal(u.origin + u.pathname, 'https://wyrd.test/api/public/site/p1/google/start');
+  assert.equal(u.searchParams.get('origin'), 'https://sitio.test');
+  assert.equal(u.searchParams.get('ret'), '/pedido?a=1');
+});
+
+test('D3b: al volver de Google el pase del # se canjea una vez y se borra de la dirección; un error avisa con un evento', async () => {
+  const self = {};
+  const calls = []; const events = []; const urls = [];
+  const mk = (hash, otp) => ({
+    WYRD_DB: { url: URL_DB, key: ANON, app: 'https://wyrd.test', project: 'p1' }, localStorage: { setItem() {}, removeItem() {}, getItem: () => null }, self, top: self,
+    supabase: { createClient: () => ({ auth: { verifyOtp: async (a) => { calls.push(a); return otp; } } }) },
+    location: { origin: 'https://sitio.test', pathname: '/pedido', search: '?a=1', hash, assign() {} },
+    history: { replaceState: (_s, _t, u) => urls.push(u) },
+    dispatchEvent: (e) => events.push(e.type), CustomEvent: class { constructor(type) { this.type = type; } },
+  });
+  const run = (win) => { new Function('window', 'CustomEvent', DB_HELPER_JS)(win, win.CustomEvent); };
+  run(mk('#wyrd_pass=abc123', { error: null }));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls, [{ token_hash: 'abc123', type: 'magiclink' }]);
+  assert.deepEqual(urls, ['/pedido?a=1']);
+  assert.deepEqual(events, []);
+  run(mk('#wyrd_pass=malo', { error: { message: 'x' } }));
+  run(mk('#wyrd_error=1', null));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(events, ['wyrd:google-error', 'wyrd:google-error']);
+  calls.length = 0; run(mk('', { error: null }));                       // sin # no se canjea nada
+  assert.equal(calls.length, 0);
 });
 
 test('D3b: la config lleva la dirección de Wyrd y el id del proyecto; un sitio sin ellos se reconecta (pero solo si Wyrd conoce su dirección)', async () => {
