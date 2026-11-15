@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { GOOGLE_SCOPES, signState, verifyState, safeReturnTo, buildAuthUrl, missingScopes, exchangeCode, checkRefreshToken, returnUrl } from './googleConnector.js';
+import { GOOGLE_SCOPES, signState, verifyState, safeReturnTo, buildAuthUrl, missingScopes, exchangeCode, checkRefreshToken, returnUrl, sendGmail } from './googleConnector.js';
 
 const idToken = (email) => `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.y`;
 const fake = (status, body) => async () => ({ ok: status < 400, json: async () => body });
@@ -51,4 +51,22 @@ test('checkRefreshToken: ok, revocado, error de red', async () => {
   assert.equal(await checkRefreshToken({ ...a, fetchFn: fake(400, { error: 'invalid_grant' }) }), 'revoked');
   assert.equal(await checkRefreshToken({ ...a, fetchFn: fake(500, {}) }), 'error');
   assert.equal(await checkRefreshToken({ ...a, fetchFn: async () => { throw new Error('red'); } }), 'error');
+});
+
+test('sendGmail: si Google rechaza el envío, el log trae el código y el motivo (sin el correo, el destinatario ni el token)', async () => {
+  const logs = [];
+  const spy = mock.method(console, 'error', (...a) => { logs.push(a.join(' ')); });
+  try {
+    const bad = await sendGmail({ fetchFn: async () => ({ ok: false, status: 400, json: async () => ({ error: { status: 'FAILED_PRECONDITION', message: 'Mail service not enabled' } }) }), accessToken: 'ya29.SECRETO', to: 'dueno@outlook.com', subject: 'asunto privado', html: '<p>cuerpo privado</p>' });
+    assert.equal(bad, false);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /\[gmail\] envío rechazado: HTTP 400 FAILED_PRECONDITION Mail service not enabled/);
+    for (const secret of ['ya29', 'SECRETO', 'dueno@outlook.com', 'privado']) assert.ok(!logs[0].includes(secret), secret);
+    const throws = await sendGmail({ fetchFn: async () => { throw new Error('red caída'); }, accessToken: 't', to: 'a@b.com', subject: 's', html: 'h' });
+    assert.equal(throws, false);
+    assert.match(logs[1], /sin respuesta: red caída/);
+    logs.length = 0;
+    assert.equal(await sendGmail({ fetchFn: fake(200, {}), accessToken: 't', to: 'a@b.com', subject: 's', html: 'h' }), true);
+    assert.equal(logs.length, 0);                                               // un envío bueno no deja nada en el log
+  } finally { spy.mock.restore(); }
 });

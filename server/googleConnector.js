@@ -174,8 +174,14 @@ export async function sendGmail({ fetchFn = fetch, accessToken, to, subject, htm
       headers: authJson(accessToken),
       body: JSON.stringify({ raw: gmailRaw({ to, subject, html, replyTo }) }),
     });
+    if (!r.ok) {
+      // Solo el código y el motivo que da Google (p. ej. «Mail service not enabled» si la cuenta no tiene Gmail): nunca el correo ni el token.
+      const e = (await r.json().catch(() => null))?.error;
+      console.error(`[gmail] envío rechazado: HTTP ${r.status} ${String(e?.status ?? '').slice(0, 40)} ${String(e?.message ?? '').replace(/\s+/g, ' ').slice(0, 160)}`.trim());
+    }
     return r.ok;
-  } catch {
+  } catch (err) {
+    console.error('[gmail] envío falló sin respuesta:', String(err?.message ?? err).slice(0, 120));
     return false;
   }
 }
