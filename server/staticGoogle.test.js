@@ -53,22 +53,56 @@ test('id_token: bueno pasa; audiencia, emisor, vencido, correo sin verificar o f
   await bad({}, { kid: 'desconocida' });
 });
 
-test('pase: crea la cuenta confirmada, genera el enlace y devuelve solo el token_hash; la llave va en la cabecera', async () => {
+test('pase: crea la cuenta confirmada y marcada, genera el enlace y devuelve el token_hash sin reiniciar nada; la llave va en la cabecera', async () => {
   const calls = [];
   const f = async (url, o = {}) => {
     calls.push({ url, method: o.method, body: o.body, auth: o.headers?.Authorization });
     if (url.endsWith('/auth/v1/admin/users')) return { ok: true, status: 200, json: async () => ({ id: 'u1' }) };
     return { ok: true, status: 200, json: async () => ({ hashed_token: 'hash-1', action_link: 'https://x/verify?token=abc' }) };
   };
-  assert.equal(await passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test' }, f), 'hash-1');
-  assert.deepEqual(JSON.parse(calls[0].body), { email: 'a@b.test', email_confirm: true });
+  assert.deepEqual(await passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test' }, f), { hash: 'hash-1', reset: false });
+  assert.deepEqual(JSON.parse(calls[0].body), { email: 'a@b.test', email_confirm: true, app_metadata: { wyrd_google_verified: true } });
   assert.deepEqual(JSON.parse(calls[1].body), { type: 'magiclink', email: 'a@b.test' });
+  assert.equal(calls.length, 2);
   assert.ok(calls.every((c) => c.auth === `Bearer ${SERVICE}` && !c.body.includes(SERVICE)));
 });
 
-test('pase: cuenta que ya existe entra a ESA cuenta; con el registro cerrado, una cuenta nueva se deshace', async () => {
-  const existing = async (url) => (url.endsWith('/auth/v1/admin/users') ? { ok: false, status: 422, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ hashed_token: 'h' }) });
-  assert.equal(await passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test', signupOpen: false }, existing), 'h');
+// Cuenta que ya existe (422) y generate_link devuelve el usuario con su app_metadata.
+function existingUser(appMeta, { putOk = true } = {}) {
+  const calls = [];
+  const f = async (url, o = {}) => {
+    calls.push({ method: o.method, url: String(url), body: o.body ? JSON.parse(o.body) : null });
+    if (url.endsWith('/auth/v1/admin/users')) return { ok: false, status: 422, json: async () => ({}) };
+    if (o.method === 'PUT') return { ok: putOk, status: putOk ? 200 : 500, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ id: 'u9', app_metadata: appMeta, hashed_token: 'h' }) };
+  };
+  return { f, calls };
+}
+
+test('pase: cuenta existente SIN marca → contraseña aleatoria, sesiones cerradas y marca (en ese orden) antes del pase', async () => {
+  const { f, calls } = existingUser({ provider: 'email' });
+  const order = [];
+  const r = await passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test', endSessions: async (id) => { order.push(`sesiones:${id}`); } }, f);
+  assert.deepEqual(r, { hash: 'h', reset: true });
+  const puts = calls.filter((c) => c.method === 'PUT');
+  assert.equal(puts.length, 2);
+  assert.ok(puts[0].url.endsWith('/admin/users/u9') && typeof puts[0].body.password === 'string' && puts[0].body.password.length >= 32);
+  assert.deepEqual(puts[1].body, { app_metadata: { provider: 'email', wyrd_google_verified: true } });
+  assert.deepEqual(order, ['sesiones:u9']);
+});
+
+test('pase: cuenta existente CON marca → intacta; si falla cerrar sesiones o poner la marca, NO hay pase', async () => {
+  const marked = existingUser({ wyrd_google_verified: true });
+  assert.deepEqual(await passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test', endSessions: async () => { throw new Error('no debe llamarse'); } }, marked.f), { hash: 'h', reset: false });
+  assert.ok(!marked.calls.some((c) => c.method === 'PUT'));
+  await assert.rejects(() => passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test', endSessions: async () => { throw new Error('sin sesiones'); } }, existingUser({}).f), /sin sesiones/);
+  await assert.rejects(() => passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test', endSessions: async () => {} }, existingUser({}, { putOk: false }).f), /contraseña/);
+  await assert.rejects(() => passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test' }, existingUser({}).f), /sin usuario/);   // sin cómo cerrar sesiones: no se arriesga
+});
+
+test('pase: con el registro cerrado, una cuenta nueva se deshace; una que ya existía entra', async () => {
+  const { f } = existingUser({ wyrd_google_verified: true });
+  assert.deepEqual(await passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test', signupOpen: false }, f), { hash: 'h', reset: false });
   const calls = [];
   const fresh = async (url, o = {}) => { calls.push(`${o.method} ${url}`); return { ok: true, status: 200, json: async () => ({ id: 'nuevo', hashed_token: 'h' }) }; };
   await assert.rejects(() => passFor({ url: SITE_URL, serviceKey: SERVICE, email: 'a@b.test', signupOpen: false }, fresh), /registro cerrado/);

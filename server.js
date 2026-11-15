@@ -597,6 +597,16 @@ registerStaticGoogle(app, {
     try { return [new URL(/^https?:\/\//.test(url) ? url : `https://${url}`).origin]; } catch { return []; }
   },
   target: siteAuthTarget,
+  // Cierra todas las sesiones de un usuario del sitio (la API de administración no tiene «cerrar sesiones por usuario»): borra sus filas de auth.sessions, y sus refresh tokens se van en cascada.
+  endSessions: async (projectId, userId) => {
+    const t = await siteAuthTarget(projectId);
+    if (!t || !SUPABASE_MANAGEMENT_TOKEN || !/^[0-9a-f-]{36}$/i.test(userId)) throw new Error('no se pueden cerrar las sesiones');
+    const r = await fetch(`https://api.supabase.com/v1/projects/${t.ref}/database/query`, {
+      method: 'POST', headers: { Authorization: `Bearer ${SUPABASE_MANAGEMENT_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: `delete from auth.sessions where user_id = '${userId}'` }),
+    });
+    if (!r.ok) throw new Error(`cerrar sesiones ${r.status}`);
+  },
   accountsOn: async (projectId) => {
     const t = await siteAuthTarget(projectId);
     return Boolean(t && SUPABASE_MANAGEMENT_TOKEN && (await readAccountsState(t.ref, SUPABASE_MANAGEMENT_TOKEN)).enabled);

@@ -74,9 +74,17 @@ export async function verifyIdToken(idToken, { clientId, fetchImpl = fetch, now 
  * Crea el usuario del sitio si no existe (correo ya confirmado) y genera un enlace mágico; devuelve su token_hash.
  * Si ya hay una cuenta con ese correo, se entra a ESA cuenta (Google ya verificó el correo).
  */
-export async function passFor({ url, serviceKey, email, signupOpen = true }, fetchImpl = fetch) {
+export const GOOGLE_MARK = 'wyrd_google_verified';
+
+/**
+ * Devuelve { hash, reset }. Cuenta que ya existía y Google aún no la había verificado (sin la marca en app_metadata): alguien pudo
+ * registrar ese correo con una contraseña sin confirmarlo, así que antes del pase se le pone una contraseña aleatoria, se cierran sus
+ * sesiones (endSessions) y se marca. Orden pensado para reintentar: la marca va al final; si algo falla no hay pase. No hay dato de
+ * cuándo se puso la contraseña: sin la marca siempre se trata como no verificada (el usuario recupera con «olvidé mi contraseña»).
+ */
+export async function passFor({ url, serviceKey, email, signupOpen = true, endSessions }, fetchImpl = fetch) {
   const h = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' };
-  const made = await fetchImpl(`${url}/auth/v1/admin/users`, { method: 'POST', headers: h, body: JSON.stringify({ email, email_confirm: true }) });
+  const made = await fetchImpl(`${url}/auth/v1/admin/users`, { method: 'POST', headers: h, body: JSON.stringify({ email, email_confirm: true, app_metadata: { [GOOGLE_MARK]: true } }) });
   if (!made.ok && made.status !== 422) throw new Error(`admin/users ${made.status}`);   // 422 = ya existe
   if (made.ok && !signupOpen) {
     // El registro está cerrado y esa cuenta no existía: Google no es una puerta trasera. Se deshace lo que se acaba de crear.
@@ -89,7 +97,14 @@ export async function passFor({ url, serviceKey, email, signupOpen = true }, fet
   const body = await link.json();
   const hash = body?.hashed_token ?? body?.properties?.hashed_token;
   if (typeof hash !== 'string' || !hash) throw new Error('generate_link: sin token');
-  return hash;
+  if (made.ok || body?.app_metadata?.[GOOGLE_MARK] === true) return { hash, reset: false };
+  const id = body?.id;
+  if (typeof id !== 'string' || !id || typeof endSessions !== 'function') throw new Error('generate_link: sin usuario');
+  const put = (data) => fetchImpl(`${url}/auth/v1/admin/users/${id}`, { method: 'PUT', headers: h, body: JSON.stringify(data) });
+  if (!(await put({ password: crypto.randomBytes(32).toString('base64url') })).ok) throw new Error('admin/users: contraseña');
+  await endSessions(id);
+  if (!(await put({ app_metadata: { ...(body.app_metadata ?? {}), [GOOGLE_MARK]: true } })).ok) throw new Error('admin/users: marca');
+  return { hash, reset: true };
 }
 
 /** Vuelta al sitio: redirección al origin exacto + ruta, con el resultado en el fragmento (#), que ningún servidor recibe. */
@@ -107,7 +122,7 @@ const plainPage = (text) => `<!doctype html><html lang="es"><head><meta charset=
  *   fetchImpl?: typeof fetch, now?: () => number, certs?: object[], limit?: number,
  * }} deps
  */
-export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, origins, target, accountsOn, signupOpen = async () => true, fetchImpl = fetch, now = Date.now, certs, limit = 30 }) {
+export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, origins, target, accountsOn, signupOpen = async () => true, endSessions, fetchImpl = fetch, now = Date.now, certs, limit = 30 }) {
   const hits = new Map();   // ip → [marcas de tiempo]; simple y en memoria (una sola instancia)
   const limited = (req) => {
     const ip = String(req.ip ?? req.socket?.remoteAddress ?? '?');
@@ -162,7 +177,8 @@ export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, orig
       const { email } = await verifyIdToken(idToken, { clientId: clientId(), fetchImpl, now: now(), certs });
       const site = await target(st.projectId);
       if (!site) return fail();
-      const token_hash = await passFor({ url: site.url, serviceKey: site.serviceKey, email, signupOpen: await signupOpen(st.projectId) }, fetchImpl);
+      const { hash: token_hash, reset } = await passFor({ url: site.url, serviceKey: site.serviceKey, email, signupOpen: await signupOpen(st.projectId), endSessions: (userId) => endSessions(st.projectId, userId) }, fetchImpl);
+      console.log(`[site-auth] google-link project=${st.projectId} reset=${reset ? 1 : 0}`);
       back(res, backTo(origin, ret, `wyrd_pass=${encodeURIComponent(token_hash)}`));
     } catch (err) {
       console.warn('[site-google] callback failed:', err?.message ?? err);
