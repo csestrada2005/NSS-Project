@@ -412,21 +412,31 @@ app.post('/api/public/form/:projectId', async (req, res) => {
 
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
-async function siteGoogleFor(projectId) {
-  try {
-    if (!googleConfigured()) return { ok: false };
-    const { data: link } = await supabaseAdmin.from('crm_project_links').select('group_id').eq('forge_project_id', projectId).maybeSingle();
-    let groupId = link?.group_id;
-    if (!groupId) groupId = (await supabaseAdmin.from('crm_client_previews').select('group_id').eq('forge_project_id', projectId).maybeSingle()).data?.group_id;
-    if (!groupId) return { ok: false };
+// Quién pone su Google. Con grupo del CRM: los clientes del grupo (interruptor del dev prendido). Brief G: un sitio importado ('static') SIN grupo usa
+// el Google de SU dueño en Wyrd (si esa persona puede conectar). Los demás proyectos sin grupo siguen sin Google, como siempre.
+async function siteGoogleCandidates(projectId) {
+  const { data: link } = await supabaseAdmin.from('crm_project_links').select('group_id').eq('forge_project_id', projectId).maybeSingle();
+  let groupId = link?.group_id;
+  if (!groupId) groupId = (await supabaseAdmin.from('crm_client_previews').select('group_id').eq('forge_project_id', projectId).maybeSingle()).data?.group_id;
+  if (groupId) {
     const [{ data: flag }, { data: members }] = await Promise.all([
       supabaseAdmin.from('crm_group_connectors').select('google_enabled').eq('group_id', groupId).maybeSingle(),
       supabaseAdmin.from('crm_group_members').select('profile_id').eq('group_id', groupId),
     ]);
-    if (!flag?.google_enabled || !members?.length) return { ok: false };
-    const ids = members.map((m) => m.profile_id);
-    const { data: owners } = await supabaseAdmin.from('profiles').select('id, full_name').in('id', ids).eq('role', 'cliente');
-    for (const owner of owners ?? []) {
+    if (!flag?.google_enabled || !members?.length) return [];
+    const { data: owners } = await supabaseAdmin.from('profiles').select('id, full_name').in('id', members.map((m) => m.profile_id)).eq('role', 'cliente');
+    return owners ?? [];
+  }
+  const { data: p } = await supabaseAdmin.from('forge_projects').select('user_id, kind').eq('id', projectId).maybeSingle();
+  if (p?.kind !== 'static' || !p.user_id || !(await canConnectGoogleNow(p.user_id))) return [];
+  const { data: prof } = await supabaseAdmin.from('profiles').select('id, full_name').eq('id', p.user_id).maybeSingle();
+  return prof ? [prof] : [];
+}
+async function siteGoogleFor(projectId) {
+  try {
+    if (!googleConfigured()) return { ok: false };
+    const owners = await siteGoogleCandidates(projectId);
+    for (const owner of owners) {
       const { data: conn } = await supabaseAdmin.from('google_connections').select('email, refresh_token_enc, status').eq('user_id', owner.id).maybeSingle();
       if (conn?.status !== 'connected') continue;
       const tok = await accessTokenFor({ clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, refreshToken: decryptAES256(conn.refresh_token_enc) });
@@ -438,6 +448,24 @@ async function siteGoogleFor(projectId) {
     console.error('[site-google] resolve error:', err?.message);
     return { ok: false };
   }
+}
+// Brief G: estado REAL de los servicios de Google de un sitio, para el editor. Sin pedir token a Google ni devolver nada secreto:
+// solo si hay una conexión viva, su correo, el correo de destino de los formularios y qué piezas ya existen.
+async function siteServicesState(projectId) {
+  const out = { googleOn: false, googleEmail: null, dest: null, sheets: { forms: false, bookings: false }, folder: false };
+  const [{ data: dest }, { data: ids }] = await Promise.all([
+    supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle(),
+    supabaseAdmin.from('forge_site_google').select('forms_sheet_id, bookings_sheet_id, folder_id').eq('project_id', projectId).maybeSingle(),
+  ]);
+  out.dest = dest?.email || null;
+  if (googleConfigured()) {
+    for (const owner of await siteGoogleCandidates(projectId)) {
+      const { data: conn } = await supabaseAdmin.from('google_connections').select('email, status').eq('user_id', owner.id).maybeSingle();
+      if (conn?.status === 'connected') { out.googleOn = true; out.googleEmail = conn.email ?? null; break; }
+    }
+  }
+  if (out.googleOn) { out.sheets = { forms: Boolean(ids?.forms_sheet_id), bookings: Boolean(ids?.bookings_sheet_id) }; out.folder = Boolean(ids?.folder_id); }
+  return out;
 }
 // La hoja/carpeta se crea la primera vez; dos envíos a la vez comparten la misma creación (shortcut: un solo servidor; con varios, subir a un candado en la tabla).
 const siteGoogleCreating = new Map();
@@ -3774,6 +3802,8 @@ registerStaticEdit(app, {
   // B3: la vista previa avisa errores, el modelo declara pruebas y el estudio las corre. APAGADO por defecto (STATIC_EDIT_CHECKS=1).
   checks: staticChecksOn,
   testing: staticTestOn,
+  // Brief G: servicios de Google del dueño (formularios, agenda, archivos, avisos): el editor los conoce con el estado real.
+  services: { state: siteServicesState, appUrl: () => APP_URL },
   // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
   siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },
   // D2: tablas desde el chat. Solo con la base activa del sitio (D1); el modelo no escribe SQL, lo arma server/staticDbChange.js.

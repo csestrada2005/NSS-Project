@@ -24,6 +24,7 @@ import { STATIC_LIMITS, classifyPath, contentTypeFor, normalizePath } from '../s
 import { supabaseSiteRepo } from './staticImport.js';
 import { injectDbTags } from './staticDb.js';
 import { parseFn, SITE_AI_LIMITS } from './siteAi.js';
+import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from './staticServices.js';
 import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 
 export const MAX_IMAGES = 6;
@@ -35,12 +36,13 @@ MSG.aiOff = 'La IA para sitios no está activada todavía.';
 const FINE_TUNE = 'Puedes afinarla en Ajustes → IA.';
 
 // Negativas (cannot): UNA sola lista con todo lo que el editor no hace. Cada línea es [mensaje fijo | null, situación].
-function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn }) {
+function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn, services }) {
   const items = [];
   if (!hasImages) items.push([null, 'a photo or file the user did not attach (message: tell the user, in their language, to attach the photo in the chat and say where to put it)']);
-  if (!dbOn) items.push([null, 'a database, Google forms/sheets or payments']);
+  if (!dbOn) items.push([SERVICES_MSG.notAvailable, 'a database, any Google service (forms, booking, file upload) or payments']);
   else {
-    items.push([null, 'Google forms/sheets or payments']);
+    // Brief G: formularios, agenda, archivos y avisos existen; lo que se niega depende del estado REAL (Google conectado, correo de destino).
+    items.push(...servicesCannot(services));
     if (!dbReady) items.push([NO_BASE_MESSAGE, 'saving or showing data, orders, bookings or forms that must be stored (the site has NO database yet)']);
     else {
       items.push(['Eso todavía se hace desde Ajustes → Base de datos.', 'deleting rows, or deleting, renaming or changing the type or access of a table or column, or changing rows of a table that holds data from visitors (inbox, user, members)']);
@@ -57,7 +59,7 @@ ${items.map(([m, s]) => `- ${s}${m ? ` → message: ${m}` : ''}`).join('\n')}`;
 }
 
 /** Prompt de sistema, corto. Con fotos adjuntas desaparece la negativa por «foto sin adjuntar» (B2). */
-export function systemPrompt(hasImages, { dbOn = false, dbReady = true, aiOn = false, mailOn = false } = {}) {
+export function systemPrompt(hasImages, { dbOn = false, dbReady = true, aiOn = false, mailOn = false, services = {} } = {}) {
   const photos = hasImages
     ? `\n- The user attached new images. They are ALREADY saved in the site at the paths listed in the message: use those exact relative paths (for example src="assets/photo.webp"); never invent other image files. Favicon: add or replace <link rel="icon" href="assets/…"> in <head>. Share image: set og:image, twitter:image and twitter:card (summary_large_image) in <head>; og:image must be an absolute URL when the message gives the published address.`
     : '';
@@ -81,7 +83,7 @@ Sites with several pages:
 - Internal links are always relative and point to files that exist.
 - When the message says which page the user has open, "this page" means that one.
 
-${cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn })}`;
+${cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn, services })}`;
 }
 const EXT_BY_MIME = { 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg' };
 const VISIBLE_MIME = new Set(['image/webp', 'image/png', 'image/jpeg', 'image/gif']);   // los que el modelo puede ver
@@ -502,7 +504,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' } }) {
   const busy = new Set();   // un solo retoque a la vez por proyecto (en memoria: un solo servidor)
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
   const runs = new Map();
@@ -621,17 +623,30 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           return fail(res, 502, 'DB_UNREADABLE', 'No se pudo leer la base de datos del sitio. Intenta de nuevo en un momento.');
         }
       }
+      // Brief G: estado REAL de los servicios de Google del sitio (conectado o no, correo de destino). Nunca llaves ni tokens.
+      let svc = { googleOn: false, hasDest: false };
+      let svcState = null;
+      if (dbOk && services.state) {
+        try {
+          svcState = (await services.state(projectId)) ?? {};
+          svc = { googleOn: Boolean(svcState.googleOn), hasDest: Boolean(svcState.dest) };
+        } catch (e) {
+          console.error('[staticEdit] servicios de Google no legibles:', e?.message ?? e);
+          return fail(res, 502, 'SERVICES_UNREADABLE', 'No se pudo leer el estado de Google del sitio. Intenta de nuevo en un momento.');
+        }
+      }
       const checksOn = Boolean(checks());
       const testOn = checksOn && Boolean(testing());   // B4: «prueba el flujo» pedido por chat
       const aiText = aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting });
       const system = [
-        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email }) },
+        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email, services: svc }) },
         { type: 'text', text: big
           ? `SITE MAP (the site is large: you only see this map, read what you need with view_file and search_files):\n\n${siteMap(originals, siteRows)}`
           : `SITE FILES:\n\n${fileBlock}${otherFiles(originals, siteRows)}`, cache_control: { type: 'ephemeral' } },
       ];
       if (aiText) system.push({ type: 'text', text: aiText });
       if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail, roles: Boolean(dbSchema.rolesOn) }) });
+      if (svcState) system.push({ type: 'text', text: servicesSystemText({ base: services.appUrl(), projectId, state: svcState, firstTime: ![...originals.values()].some((c) => USES_SERVICES.test(c)) }) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       const rowsOn = dbOk && dbReady && typeof db.query === 'function';

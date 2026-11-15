@@ -7,22 +7,24 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 export const SITE_LIMITS = { bookingSiteHour: 20, bookingIpHour: 4, mailPerRecipientHour: 2, uploadSiteHour: 20, uploadIpHour: 3, availSiteHour: 300, availIpHour: 60, maxUploadBytes: 3 * 1024 * 1024 };
 export const UPLOAD_TYPES = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'text/plain': 'txt' };
-const DURATIONS = [15, 30, 45, 60];
+// Reglas de la agenda: las lee el validador y también el prompt del editor (server/staticServices.js), para que no se separen.
+export const DURATIONS = [15, 30, 45, 60];
+export const SITE_RULES = { bookingMinLeadMin: 30, bookingMaxDays: 180, availMaxHours: 48, availMaxDays: 180, nameMax: 120, topicMax: 200 };
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const oneLine = (s) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim();
 
 /** @returns {{ ok: true, trap: boolean, name: string, email: string, topic: string, startIso: string, durationMin: number } | { ok: false, error: string }} */
 export function parseBooking(body, now = Date.now()) {
   if (typeof body?.website === 'string' && body.website.trim()) return { ok: true, trap: true };
-  const name = oneLine(body?.name).slice(0, 120);
+  const name = oneLine(body?.name).slice(0, SITE_RULES.nameMax);
   const email = oneLine(body?.email);
-  const topic = oneLine(body?.topic).slice(0, 200);
+  const topic = oneLine(body?.topic).slice(0, SITE_RULES.topicMax);
   const start = new Date(body?.startIso);
   const durationMin = Number(body?.durationMin ?? 30);
   if (!name) return { ok: false, error: 'name is required' };
   if (email.length > 254 || !EMAIL.test(email)) return { ok: false, error: 'invalid email' };
   if (Number.isNaN(start.getTime())) return { ok: false, error: 'invalid date' };
-  if (start.getTime() < now + 30 * 60000 || start.getTime() > now + 180 * 86400000) return { ok: false, error: 'date out of range' };
+  if (start.getTime() < now + SITE_RULES.bookingMinLeadMin * 60000 || start.getTime() > now + SITE_RULES.bookingMaxDays * 86400000) return { ok: false, error: 'date out of range' };
   if (!DURATIONS.includes(durationMin)) return { ok: false, error: 'invalid length' };
   return { ok: true, trap: false, name, email, topic, startIso: start.toISOString(), durationMin };
 }
@@ -68,7 +70,7 @@ export function parseAvailability(body, now = Date.now()) {
   const from = Date.parse(body?.fromIso);
   const to = Date.parse(body?.toIso);
   if (Number.isNaN(from) || Number.isNaN(to) || to <= from) return { ok: false, error: 'invalid range' };
-  if (to - from > 48 * 3600_000 || to < now || from > now + 180 * 86400000) return { ok: false, error: 'range out of bounds' };
+  if (to - from > SITE_RULES.availMaxHours * 3600_000 || to < now || from > now + SITE_RULES.availMaxDays * 86400000) return { ok: false, error: 'range out of bounds' };
   return { ok: true, fromIso: new Date(from).toISOString(), toIso: new Date(to).toISOString() };
 }
 

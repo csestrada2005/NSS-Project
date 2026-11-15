@@ -14,7 +14,7 @@ const LI = '<li>Juul 600 · $600</li>';
 const dbc = (obj) => call('db_change', obj);
 const CREATE = { create_tables: [{ name: 'productos', access: 'catalog', columns: [{ name: 'nombre', type: 'text', required: true }, { name: 'precio', type: 'numeric' }] }], insert_rows: [{ table: 'productos', rows: [{ nombre: 'Juul 600', precio: 600 }] }] };
 
-async function start({ replies = [], ready = true, schema = [], failRun = [], failFiles = false, readFails = false, accounts = false, failEnable = false } = {}) {
+async function start({ replies = [], ready = true, schema = [], failRun = [], failFiles = false, readFails = false, accounts = false, failEnable = false, services = undefined } = {}) {
   const s = { files: new Map([['index.html', HTML]]), calls: [], logs: [], replies: [...replies], sqls: [], runs: 0, enables: 0, order: [], accounts };
   const repo = {
     async getProject(id) { return id === 'p1' ? { id, user_id: 'u1', kind: 'static' } : null; },
@@ -36,6 +36,7 @@ async function start({ replies = [], ready = true, schema = [], failRun = [], fa
   app.use((req, _res, next) => { req.userId = 'u1'; next(); });
   registerStaticEdit(app, {
     repo: () => repo, enabled: () => true, transform, db, log: (l) => s.logs.push(l), requireOwner: async () => true,
+    ...(services ? { services } : {}),
     callModel: async (req) => { s.calls.push(req); return { content: s.replies.shift() ?? [], usage: { input_tokens: 1, output_tokens: 1 } }; },
     accumulate: () => {},
   });
@@ -76,9 +77,9 @@ test('el modelo recibe el esquema actual con el modo de cada tabla y las reglas;
     assert.match(t, /window\.wyrdDb already exists/);
     assert.match(t, /db_change tool ONCE/);
     assert.doesNotMatch(t, /service_role|SERVICE_ROLE|eyJ|DB_CHANGE|SEARCH|NO_PUEDO|SUMMARY/);
-    assert.match(systemPrompt(false, { dbOn: false }), /a database, Google forms/);
-    assert.doesNotMatch(systemPrompt(false, { dbOn: true }), /a database, Google forms/);
-    assert.match(systemPrompt(true, { dbOn: true }), /Google forms/);
+    assert.match(systemPrompt(false, { dbOn: false }), /a database, any Google service/);
+    assert.doesNotMatch(systemPrompt(false, { dbOn: true }), /a database, any Google service/);
+    assert.match(systemPrompt(true, { dbOn: true }), /reading the owner's Gmail/);
   } finally { w.close(); }
 });
 
@@ -199,7 +200,7 @@ test('una petición que viola reglas del brief (borrar, cambiar acceso) se recha
 
 test('la lista de cannot lleva todo lo que el editor no hace, una sola vez', () => {
   const p = systemPrompt(false, { dbOn: true, dbReady: true, aiOn: false });
-  for (const frag of ['did not attach', 'Google forms/sheets or payments', 'Eso todavía se hace desde Ajustes → Base de datos.', 'Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio.', 'Los administradores se asignan en Ajustes → Base de datos → Usuarios.', 'La IA para sitios no está activada todavía.']) {
+  for (const frag of ['did not attach', 'Conecta tu Google en Ajustes → Conectores y vuelve a pedírmelo.', 'Configura a qué correo llegan los mensajes en Ajustes → Correo.', 'Eso todavía no está disponible para sitios.', 'Eso todavía se hace desde Ajustes → Base de datos.', 'Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio.', 'Los administradores se asignan en Ajustes → Base de datos → Usuarios.', 'La IA para sitios no está activada todavía.']) {
     assert.equal(p.split(frag).length - 1, 1, frag);
   }
 });
@@ -345,5 +346,54 @@ test('D4: las tablas wyrd_* no existen para el modelo: insert_rows a wyrd_roles 
     assert.match(JSON.stringify(w.s.calls[0].system), /Roles are currently ON/);
     assert.doesNotMatch(sysText(w.s.calls[0]), /- wyrd_roles/);                   // ni siquiera se lista
     assert.equal(w.s.sqls.length, 0);
+  } finally { w.close(); }
+});
+
+// ============================ Brief G: servicios de Google en el retoque ============================
+const GSTATE = { googleOn: true, googleEmail: 'dueno@gmail.com', dest: null, sheets: { forms: false, bookings: false }, folder: false };
+
+test('G: con servicios, el modelo recibe el bloque con las direcciones absolutas del proyecto y el aviso de «probar manda correos de verdad» la primera vez', async () => {
+  const w = await start({ services: { state: async () => GSTATE, appUrl: () => 'https://wyrd.test/' }, replies: [turn(fin('Listo.'))] });
+  try {
+    assert.equal((await w.send('agrega un formulario')).status, 200);
+    const t = sysText(w.s.calls[0]);
+    assert.match(t, /SITE SERVICES/);
+    assert.match(t, /POST https:\/\/wyrd\.test\/api\/public\/form\/p1/);
+    assert.match(t, /POST https:\/\/wyrd\.test\/api\/public\/site\/p1\/booking/);
+    assert.match(t, /Google is CONNECTED/);
+    assert.match(t, /Ojo: probarlo aquí manda correos de verdad\./);
+    assert.doesNotMatch(t, /ya29|refresh|access_token|service_role/i);
+    assert.doesNotMatch(w.s.calls[0].system[0].text, /Conecta tu Google en Ajustes → Conectores y vuelve a pedírmelo\./);   // conectado: no se niega la agenda
+  } finally { w.close(); }
+});
+
+test('G: sin Google conectado el modelo recibe las negativas con la frase exacta y sin contratos de agenda ni archivos', async () => {
+  const w = await start({ services: { state: async () => ({ googleOn: false, dest: null }), appUrl: () => 'https://wyrd.test' }, replies: [turn(fin('x'))] });
+  try {
+    await w.send('agrega una agenda');
+    const t = sysText(w.s.calls[0]);
+    assert.match(t, /Google is NOT connected/);
+    assert.doesNotMatch(t, /\/booking|\/upload|\/availability/);
+    assert.match(w.s.calls[0].system[0].text, /Conecta tu Google en Ajustes → Conectores y vuelve a pedírmelo\./);
+    assert.match(w.s.calls[0].system[0].text, /Configura a qué correo llegan los mensajes en Ajustes → Correo\./);
+  } finally { w.close(); }
+});
+
+test('G: si el estado de Google no se puede leer, el retoque no se inventa uno: 502 y nada se guarda', async () => {
+  const w = await start({ services: { state: async () => { throw new Error('crm caído'); }, appUrl: () => 'x' }, replies: [turn(fin('x'))] });
+  try {
+    const r = await w.send('agrega un formulario');
+    assert.equal(r.status, 502);
+    assert.equal(w.s.calls.length, 0);
+    assert.equal(w.s.files.get('index.html'), HTML);
+  } finally { w.close(); }
+});
+
+test('G: si el sitio ya llama un servicio, no repite el aviso de correos de verdad', async () => {
+  const w = await start({ services: { state: async () => GSTATE, appUrl: () => 'https://wyrd.test' }, replies: [turn(fin('x'))] });
+  w.s.files.set('index.html', HTML.replace('<ul', "<script>fetch('https://wyrd.test/api/public/form/p1')</script><ul"));
+  try {
+    await w.send('cambia el texto');
+    assert.doesNotMatch(sysText(w.s.calls[0]), /FIRST time/);
   } finally { w.close(); }
 });
