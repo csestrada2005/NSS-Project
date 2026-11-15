@@ -827,7 +827,7 @@ export const es: Record<ForgeKey, string> = {
   'staticAuth.mailOn': 'Correo de cuentas activo',
   'staticAuth.mailOff': 'Correo de cuentas apagado',
   'staticAuth.confirm': 'Pedir confirmación de correo al registrarse',
-  'staticAuth.confirmHint': 'Apagado: la cuenta queda activa al registrarse. Encendido: no entra hasta confirmar por correo. «Olvidé mi contraseña» ya funciona en el sitio publicado.',
+  'staticAuth.confirmHint': 'Apagado: la cuenta queda activa al registrarse. Encendido: no entra hasta confirmar por correo.',
   'staticAuth.mailOffHint': 'Sin correo, «olvidé mi contraseña» y la confirmación no están disponibles. Se activa solo cuando Wyrd puede enviar correos.',
   'staticAuth.confirmFailed': 'No se pudo cambiar la confirmación de correo. Inténtalo de nuevo.',
   'staticAuth.colEmail': 'Correo',

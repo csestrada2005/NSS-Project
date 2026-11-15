@@ -832,7 +832,7 @@ export const en = {
   'staticAuth.mailOn': 'Account email is on',
   'staticAuth.mailOff': 'Account email is off',
   'staticAuth.confirm': 'Require email confirmation on sign-up',
-  'staticAuth.confirmHint': 'Off: the account is active right after sign-up. On: it cannot sign in until the email is confirmed. "Forgot my password" already works on the published site.',
+  'staticAuth.confirmHint': 'Off: the account is active right after sign-up. On: it cannot sign in until the email is confirmed.',
   'staticAuth.mailOffHint': 'Without email, "forgot my password" and confirmation are unavailable. It turns on by itself when Wyrd can send email.',
   'staticAuth.confirmFailed': 'Could not change email confirmation. Try again.',
   'staticAuth.colEmail': 'Email',

@@ -4,6 +4,7 @@ import LoadingSquares from '../../brand/LoadingSquares';
 import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
 type Status = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthStatus>>>;
@@ -82,7 +83,7 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
             <h3 className="text-sm font-medium text-foreground">{t('staticAuth.total', { count: total })}</h3>
           </div>
           <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
-            <input type="checkbox" role="switch" checked={status.signupOpen} onChange={() => void toggle()} disabled={busy} aria-label={t('staticAuth.signup')} />
+            <Switch checked={status.signupOpen} onCheckedChange={() => void toggle()} disabled={busy} aria-label={t('staticAuth.signup')} />
             {t('staticAuth.signup')}
           </label>
         </div>
@@ -93,7 +94,7 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-sm font-medium text-foreground">{t(status.email.active ? 'staticAuth.mailOn' : 'staticAuth.mailOff')}</h3>
           <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
-            <input type="checkbox" role="switch" checked={status.confirmEmail} onChange={() => void toggleConfirm()} disabled={busy || !status.email.active} aria-label={t('staticAuth.confirm')} />
+            <Switch checked={status.confirmEmail} onCheckedChange={() => void toggleConfirm()} disabled={busy || !status.email.active} aria-label={t('staticAuth.confirm')} />
             {t('staticAuth.confirm')}
           </label>
         </div>

@@ -610,7 +610,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           if (dbReady) dbSchema = await db.schema(projectId);
           if (dbReady && db.accountsOn) accountsOn = Boolean(await db.accountsOn(projectId).catch((e) => { console.error('[staticEdit] estado de cuentas no legible:', e?.message ?? e); return false; }));
           st.accounts = accountsOn ? 1 : 0;
-          if (accountsOn && db.authInfo) {
+          if (dbReady && db.authInfo) {
             const info = await db.authInfo(projectId).catch((e) => { console.error('[staticEdit] correo de cuentas no legible:', e?.message ?? e); return null; });
             if (info) mail = { email: Boolean(info.email), confirm: Boolean(info.confirm), published: Boolean(await Promise.resolve(publishedUrl(projectId)).catch(() => null)) };
           }

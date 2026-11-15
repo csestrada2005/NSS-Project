@@ -3772,7 +3772,8 @@ registerStaticEdit(app, {
       const ref = await projectRefOf(projectId);
       if (!ref || !SUPABASE_MANAGEMENT_TOKEN) return { email: false, confirm: false };
       const [mail, state] = await Promise.all([staticSiteEmail.available() ? staticSiteEmail.status(ref) : { active: false }, readAccountsState(ref, SUPABASE_MANAGEMENT_TOKEN)]);
-      return { email: Boolean(mail.active), confirm: Boolean(state.confirmEmail) };
+      // Con las cuentas apagadas, encenderlas activa el correo en el mismo retoque: se cuenta como disponible si Wyrd puede enviar.
+      return { email: Boolean(mail.active) || (!state.enabled && staticSiteEmail.available()), confirm: Boolean(state.confirmEmail) };
     },
     // B5.1: leer filas (read_rows) y comprobar que existen (update_rows). Solo SQL que arma el servidor; las filas no salen en ningún registro.
     query: async (projectId, sql) => {
@@ -4344,13 +4345,17 @@ app.delete('/api/projects/:projectId/secrets/:name', async (req, res) => {
 // Dominio: el que el dueño ya verificó en el panel Correo; si no, el de Nebu. Nada se guarda en Wyrd: el estado se lee de Auth.
 async function accountEmailContext(projectId) {
   const [{ data: project }, { data: manifestRow }, { data: doms }, { data: grants }] = await Promise.all([
-    supabaseAdmin.from('forge_projects').select('name, supabase_project_ref').eq('id', projectId).single(),
+    supabaseAdmin.from('forge_projects').select('name, supabase_project_ref, kind').eq('id', projectId).single(),
     supabaseAdmin.from('forge_files').select('content').eq('project_id', projectId).eq('path', 'src/modules/manifest.json').maybeSingle(),
     supabaseAdmin.from('forge_domains').select('domain, status').eq('project_id', projectId).eq('status', 'active'),
     supabaseAdmin.from('forge_domain_grants').select('domain, zone_id').eq('project_id', projectId),
   ]);
   let accounts = null;
   try { accounts = JSON.parse(manifestRow?.content ?? '').modules?.accounts ?? null; } catch { /* sin manifiesto */ }
+  // Sitio importado (sin manifiesto): «tiene cuentas» se lee del Auth del sitio (D3).
+  if (!accounts && project?.kind === 'static' && project.supabase_project_ref && SUPABASE_MANAGEMENT_TOKEN) {
+    accounts = (await readAccountsState(project.supabase_project_ref, SUPABASE_MANAGEMENT_TOKEN).catch(() => null))?.enabled || null;
+  }
   // Dominios desde los que se puede enviar (F3): la ZONA de cada dominio propio ya conectado y activo en este proyecto.
   const zones = (grants ?? []).filter((g) => g.zone_id && (doms ?? []).some((d) => grantCovering([g], d.domain))).map((g) => ({ name: g.domain, id: g.zone_id }));
   return {

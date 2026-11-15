@@ -50,14 +50,14 @@ describe('StaticUsersPanel (D3)', () => {
   it('el interruptor de registro cambia con lo que Supabase confirmó; si falla avisa y el interruptor se queda como estaba', async () => {
     render(<StaticUsersPanel projectId="p1" />);
     const sw = (await screen.findByRole('switch', { name: 'staticAuth.signup' })) as HTMLInputElement;
-    expect(sw.checked).toBe(true);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(sw);
     await waitFor(() => expect(plat.staticAuthSetSignup).toHaveBeenCalledWith('p1', false));
-    await waitFor(() => expect((screen.getByRole('switch', { name: 'staticAuth.signup' }) as HTMLInputElement).checked).toBe(false));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'staticAuth.signup' }).getAttribute("aria-checked")).toBe("false"));
     plat.staticAuthSetSignup.mockResolvedValue(null);
     fireEvent.click(screen.getByRole('switch', { name: 'staticAuth.signup' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.signupFailed'));
-    expect((screen.getByRole('switch', { name: 'staticAuth.signup' }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByRole('switch', { name: 'staticAuth.signup' }).getAttribute("aria-checked")).toBe("false");
   });
 
   it('si no se puede leer el estado no adivina', async () => {
@@ -79,10 +79,10 @@ describe('StaticUsersPanel (D3)', () => {
     plat.staticAuthSetConfirmation.mockResolvedValue(true);
     render(<StaticUsersPanel projectId="p1" />);
     const sw = (await screen.findByRole('switch', { name: 'staticAuth.confirm' })) as HTMLInputElement;
-    expect(sw.checked).toBe(false);
+    expect(sw.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(sw);
     await waitFor(() => expect(plat.staticAuthSetConfirmation).toHaveBeenCalledWith('p1', true));
-    await waitFor(() => expect((screen.getByRole('switch', { name: 'staticAuth.confirm' }) as HTMLInputElement).checked).toBe(true));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'staticAuth.confirm' }).getAttribute("aria-checked")).toBe("true"));
     plat.staticAuthSetConfirmation.mockResolvedValue(null);
     fireEvent.click(screen.getByRole('switch', { name: 'staticAuth.confirm' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('staticAuth.confirmFailed'));
