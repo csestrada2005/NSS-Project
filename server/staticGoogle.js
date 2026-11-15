@@ -92,11 +92,15 @@ export async function passFor({ url, serviceKey, email, signupOpen = true, endSe
     if (id) await fetchImpl(`${url}/auth/v1/admin/users/${id}`, { method: 'DELETE', headers: h }).catch(() => null);
     throw new Error('registro cerrado');
   }
-  const link = await fetchImpl(`${url}/auth/v1/admin/generate_link`, { method: 'POST', headers: h, body: JSON.stringify({ type: 'magiclink', email }) });
-  if (!link.ok) throw new Error(`generate_link ${link.status}`);
-  const body = await link.json();
-  const hash = body?.hashed_token ?? body?.properties?.hashed_token;
-  if (typeof hash !== 'string' || !hash) throw new Error('generate_link: sin token');
+  const gen = async () => {
+    const link = await fetchImpl(`${url}/auth/v1/admin/generate_link`, { method: 'POST', headers: h, body: JSON.stringify({ type: 'magiclink', email }) });
+    if (!link.ok) throw new Error(`generate_link ${link.status}`);
+    const body = await link.json();
+    const hash = body?.hashed_token ?? body?.properties?.hashed_token;
+    if (typeof hash !== 'string' || !hash) throw new Error('generate_link: sin token');
+    return { body, hash };
+  };
+  let { body, hash } = await gen();
   if (made.ok || body?.app_metadata?.[GOOGLE_MARK] === true) return { hash, reset: false };
   const id = body?.id;
   if (typeof id !== 'string' || !id || typeof endSessions !== 'function') throw new Error('generate_link: sin usuario');
@@ -104,6 +108,8 @@ export async function passFor({ url, serviceKey, email, signupOpen = true, endSe
   if (!(await put({ password: crypto.randomBytes(32).toString('base64url') })).ok) throw new Error('admin/users: contraseña');
   await endSessions(id);
   if (!(await put({ app_metadata: { ...(body.app_metadata ?? {}), [GOOGLE_MARK]: true } })).ok) throw new Error('admin/users: marca');
+  // Modificar al usuario invalida el pase anterior: el que se entrega se genera DESPUÉS de reiniciar.
+  ({ hash } = await gen());
   return { hash, reset: true };
 }
 
