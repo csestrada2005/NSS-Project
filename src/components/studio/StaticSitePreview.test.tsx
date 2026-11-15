@@ -118,4 +118,25 @@ describe('StaticSitePreview', () => {
     expect(tab.getAttribute('rel')).toContain('noopener');
     expect(screen.queryByRole('button', { name: /código|code/i })).toBeNull();
   });
+
+  it('menú de páginas: sale con 2 o más páginas, abre la elegida en el marco y no sale con una sola', async () => {
+    vi.spyOn(platformService, 'staticPreview').mockResolvedValue({ available: true, url: URL_OK, isolated: true });
+    const pages = vi.spyOn(platformService, 'staticPages').mockResolvedValue(['index.html', 'admin.html', 'tienda/index.html']);
+    render(<StaticSitePreview {...props()} />);
+    const frame = await screen.findByTestId('static-frame');
+    expect(screen.queryByTestId('static-pages')).toBeNull();            // aún no cargó el sitio
+    fireEvent.load(frame);
+    const menu = (await screen.findByTestId('static-pages')) as HTMLSelectElement;
+    expect([...menu.options].map((o) => o.value)).toEqual(['/', '/admin.html', '/tienda/']);
+    expect(menu.value).toBe('/');
+    fireEvent.change(menu, { target: { value: '/admin.html' } });
+    expect(screen.getByTestId('static-frame')).toHaveAttribute('src', `${URL_OK}admin.html`);
+    expect((screen.getByTestId('static-pages') as HTMLSelectElement).value).toBe('/admin.html');
+    fireEvent.load(screen.getByTestId('static-frame'));
+    expect(pages).toHaveBeenCalledWith('p1');
+    pages.mockResolvedValue(['index.html']);
+    fireEvent.load(screen.getByTestId('static-frame'));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('static-pages')).toBeNull();            // con una sola página no hay a dónde ir
+  });
 });

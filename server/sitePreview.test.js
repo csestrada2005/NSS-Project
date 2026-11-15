@@ -292,6 +292,25 @@ test('GET /api/projects/:id/static-preview: dueño, mismo token cada vez, 409 si
   } finally { s1.close(); s2.close(); s3.close(); }
 });
 
+test('GET /api/projects/:id/static-pages: solo el dueño, solo páginas .html (sin vendor/ ni wyrd/), ordenadas; 409 si no es static', async () => {
+  const state = { kind: 'static' };
+  const files = [{ path: 'wyrd/db.js' }, { path: 'vendor/supabase.js' }, { path: 'admin/panel.html' }, { path: 'index.html' }, { path: 'style.css' }, { path: 'admin.html' }, { path: 'logo.png' }];
+  const ensureHost = async (id) => (id === 'nope' ? null : { projectKind: state.kind, token: TOKEN });
+  const requireOwner = async (req, res) => { if (req.headers['x-user'] !== 'dueño') { res.status(403).json({ error: 'Forbidden' }); return false; } return true; };
+  const sp = createSitePreview({ env: ENV, log: () => {}, resolveTarget: async () => null, makeSource: () => fakeSite() });
+  const app = express();
+  sp.registerApi(app, { requireOwner, ensureHost, listFiles: async () => files });
+  const server = http.createServer(app).listen(0);
+  const get = (path, headers = { 'x-user': 'dueño' }) => new Promise((resolve) => http.get({ port: server.address().port, path, headers }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ s: res.statusCode, j: JSON.parse(b) })); }));
+  try {
+    assert.deepEqual((await get('/api/projects/p1/static-pages')).j, { pages: ['admin.html', 'index.html', 'admin/panel.html'] });
+    assert.equal((await get('/api/projects/p1/static-pages', { 'x-user': 'otro' })).s, 403);
+    assert.equal((await get('/api/projects/nope/static-pages')).s, 404);
+    state.kind = 'generated';
+    assert.equal((await get('/api/projects/p1/static-pages')).s, 409);
+  } finally { server.close(); }
+});
+
 // ---------------------------------------------------------------------------
 // La parte que habla con Supabase, con una base y un fetch falsos (la base real se prueba en el check).
 // ---------------------------------------------------------------------------

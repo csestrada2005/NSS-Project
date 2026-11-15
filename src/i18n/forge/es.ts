@@ -68,6 +68,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.static.preparing': 'Preparando vista previa…',
   'studio.static.openTab': 'Abrir en una pestaña nueva',
   'studio.static.reload': 'Recargar vista previa',
+  'studio.static.pages': 'Página del sitio',
   'studio.static.retry': 'Reintentar',
   'studio.static.failed': 'No se pudo preparar la vista previa.',
   'studio.static.noHost': 'Las vistas previas aún no están configuradas en este servidor (PREVIEW_HOST).',

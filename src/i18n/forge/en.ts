@@ -73,6 +73,7 @@ export const en = {
   'studio.static.preparing': 'Preparing preview…',
   'studio.static.openTab': 'Open in a new tab',
   'studio.static.reload': 'Reload preview',
+  'studio.static.pages': 'Site page',
   'studio.static.retry': 'Retry',
   'studio.static.failed': 'The preview could not be prepared.',
   'studio.static.noHost': 'Previews are not configured on this server yet (PREVIEW_HOST).',

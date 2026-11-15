@@ -195,7 +195,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
    * GET /api/projects/:projectId/static-preview → la dirección que el estudio pone en su marco (crea el token la primera vez).
    * `ensureHost(projectId)` devuelve { kind } del proyecto y el token vivo (lo crea si falta).
    */
-  function registerApi(app, { requireOwner, ensureHost }) {
+  function registerApi(app, { requireOwner, ensureHost, listFiles = null }) {
     app.get('/api/projects/:projectId/static-preview', async (req, res) => {
       try {
         const c = config();
@@ -209,6 +209,23 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
       } catch (err) {
         console.error('[preview] static-preview failed:', err?.message ?? err);
         res.status(502).json({ error: 'No se pudo preparar la vista previa.', code: 'PREVIEW_FAILED' });
+      }
+    });
+
+    // Las páginas (.html) del sitio, para el menú de la vista previa. Solo el dueño; nada de archivos de apoyo (vendor/, wyrd/) ni de otros tipos.
+    app.get('/api/projects/:projectId/static-pages', async (req, res) => {
+      try {
+        const { projectId } = req.params;
+        if (!listFiles) return res.json({ pages: [] });
+        if (!(await requireOwner(req, res, projectId))) return;
+        const r = await ensureHost(projectId);
+        if (!r) return res.status(404).json({ error: 'Proyecto no encontrado.', code: 'NOT_FOUND' });
+        if (r.projectKind !== 'static') return res.status(409).json({ error: 'Este proyecto no es un sitio importado.', code: 'NOT_STATIC' });
+        const pages = (await listFiles(projectId)).map((f) => String(f.path)).filter((p) => /\.html?$/i.test(p) && !/^(vendor|wyrd)\//.test(p)).sort((x, y) => x.length - y.length || x.localeCompare(y)).slice(0, 200);
+        res.json({ pages });
+      } catch (err) {
+        console.error('[preview] static-pages failed:', err?.message ?? err);
+        res.status(502).json({ error: 'No se pudo leer la lista de páginas.', code: 'PAGES_FAILED' });
       }
     });
   }

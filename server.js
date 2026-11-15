@@ -3840,7 +3840,7 @@ registerStaticTest(app, {
   accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
 });
 // La dirección de vista previa que el estudio pone en su marco (A2a): crea el token la primera vez.
-sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost: sitePreviewStore.ensureHost });
+sitePreview.registerApi(app, { requireOwner: requireProjectOwnership, ensureHost: sitePreviewStore.ensureHost, listFiles: sitePreviewStore.listSiteFiles });
 // D1: base de datos para un sitio importado (crearla con runEnsure y enchufar el sitio). Sin bandera: la base solo se crea cuando el dueño pulsa «Activar».
 registerStaticDb(app, {
   repo: () => supabaseStaticDbRepo(supabaseAdmin),

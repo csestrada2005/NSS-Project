@@ -16,6 +16,11 @@ import './previewNavbar.css';
 const FRAME_SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 const WIDTH: Record<ViewportMode, string> = { desktop: '100%', tablet: '768px', mobile: '390px' };
 
+/** Archivo del sitio → dirección que abre el marco: index.html es «/» (también dentro de carpetas). */
+export const pagePath = (file: string) => `/${file.replace(/(^|\/)index\.html?$/i, '$1')}`;
+/** La dirección abierta sin ?consulta ni #ancla, para compararla con la lista. */
+const bare = (p: string) => p.replace(/[?#].*$/, '');
+
 type State =
   | { phase: 'loading' }
   | { phase: 'ready'; url: string; isolated: boolean }
@@ -45,6 +50,8 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
   const [nonce, setNonce] = useState(0);       // «Recargar»: vuelve a montar el marco
   const [frameSrc, setFrameSrc] = useState('');   // dirección con la que se monta el marco (una recarga se queda en la página abierta)
   const [frameLoaded, setFrameLoaded] = useState(false);
+  const [pages, setPages] = useState<string[]>([]);   // páginas .html del sitio (menú de la barra)
+  const [curPath, setCurPath] = useState('/');          // página abierta en el marco
   const opened = useRef(0);                    // instante en que se abrió el proyecto (mundo 10: segundos de «abrí» a «lo veo»)
   const addressAt = useRef(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -64,6 +71,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
     setState({ phase: 'loading' });
     setFrameLoaded(false);
     pathRef.current = '/';
+    setCurPath('/');
     platformService.staticPreview(projectId)
       .then((r) => {
         if (!alive) return;
@@ -96,7 +104,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         reportWaiters.current.forEach((f) => f());
         reportWaiters.current.clear();
       } else if (m.kind === 'ready') {
-        if (m.path) pathRef.current = m.path;
+        if (m.path) { pathRef.current = m.path; setCurPath(m.path); }
         readyCount.current++;
         readyWaiters.current.forEach((f) => f());
         readyWaiters.current.clear();
@@ -174,9 +182,16 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
       console.info(`[static-preview] abrir→cargado ${Math.round(now - opened.current)} ms (dirección lista a los ${Math.round(addressAt.current - opened.current)} ms)`);
     }
     setFrameLoaded(true);
+    void platformService.staticPages(projectId).then((l) => setPages(l));   // el chat pudo crear páginas nuevas: se vuelve a leer en cada carga
   };
 
   const reload = () => { setFrameLoaded(false); setFrameSrc(pageUrl(urlRef.current, pathRef.current)); setNonce((n) => n + 1); };
+
+  // El menú de páginas: abre la elegida en el marco (mismo origen, lo valida pageUrl). Si la página abierta no está en la lista (otra ruta), se agrega.
+  const go = (path: string) => { pathRef.current = path; setCurPath(path); reload(); };
+  const options = pages.map((f) => ({ file: f, path: pagePath(f) }));
+  const shown = bare(curPath);
+  const known = options.some((o) => o.path === shown);
 
   return (
     <div className="relative flex h-full w-full flex-col" data-testid="static-site-preview">
@@ -186,7 +201,21 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
             <Menu size={16} />
           </button>
         </div>
-        <div className="wf-zone wf-center" />
+        <div className="wf-zone wf-center">
+          {state.phase === 'ready' && options.length > 1 && (
+            <select
+              value={shown}
+              onChange={(e) => go(e.target.value)}
+              aria-label={t('studio.static.pages')}
+              title={t('studio.static.pages')}
+              className="wf-btn max-w-[min(60vw,320px)] truncate font-mono text-xs"
+              data-testid="static-pages"
+            >
+              {!known && <option value={shown}>{shown}</option>}
+              {options.map((o) => <option key={o.file} value={o.path}>{o.path}</option>)}
+            </select>
+          )}
+        </div>
         <div className="wf-zone wf-right">
           {state.phase === 'ready' && (
             <a href={state.url} target="_blank" rel="noopener noreferrer" className="wf-btn wf-icon-only" title={t('studio.static.openTab')} aria-label={t('studio.static.openTab')} data-testid="static-open-tab">

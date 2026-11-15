@@ -547,6 +547,18 @@ class PlatformService {
     return body;
   }
 
+  /** Páginas (.html) de un sitio importado, para el menú de la vista previa. Si falla, lista vacía (el menú no sale). */
+  async staticPages(projectId: string): Promise<string[]> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-pages`, { headers: await this.getHeaders() });
+      if (!response.ok) return [];
+      const body = await response.json();
+      return Array.isArray(body?.pages) ? body.pages.filter((p: unknown): p is string => typeof p === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
   /** Importar un sitio estático (zip). Si la función está apagada o la consulta falla, es «no» (el modal se ve como siempre). */
   private staticImportFlag: boolean | null = null;
 
