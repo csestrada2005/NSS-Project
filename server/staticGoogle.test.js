@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import express from 'express';
-import { STATE_TTL_MS, exactOrigin, passFor, registerStaticGoogle, safeRet, signState, verifyIdToken, verifyState } from './staticGoogle.js';
+import { forgetMode, STATE_TTL_MS, exactOrigin, passFor, registerStaticGoogle, safeRet, signState, verifyIdToken, verifyState } from './staticGoogle.js';
 
 const SECRET = 'secreto-del-cliente-de-google';
 const CLIENT = 'cliente.apps.googleusercontent.com';
@@ -116,7 +116,7 @@ test('ruta de vuelta: solo rutas del propio sitio; lo demás vuelve a /', () => 
 });
 
 // ---- las rutas ----
-async function start({ accounts = true, signup = true, origins = [ORIGIN], googleOk = true, tokenOk = true, claims = {}, limit } = {}) {
+async function start({ accounts = true, signup = true, origins = [ORIGIN], googleOk = true, tokenOk = true, claims = {}, limit, own } = {}) {
   const seen = { fetches: [], cookiesIn: [] };
   const fetchImpl = async (url, o = {}) => {
     seen.fetches.push(String(url));
@@ -130,7 +130,7 @@ async function start({ accounts = true, signup = true, origins = [ORIGIN], googl
   registerStaticGoogle(app, {
     clientId: () => (googleOk ? CLIENT : undefined), clientSecret: () => SECRET, appUrl: () => 'https://wyrd.example.com',
     origins: async (id) => (id === PID ? origins : []), target: async () => ({ url: SITE_URL, serviceKey: SERVICE }),
-    accountsOn: async () => accounts, signupOpen: async () => signup, fetchImpl, certs: [jwk], ...(limit ? { limit } : {}),
+    accountsOn: async () => accounts, ownOn: async () => (typeof own === 'function' ? own() : Boolean(own)), signupOpen: async () => signup, fetchImpl, certs: [jwk], ...(limit ? { limit } : {}),
   });
   const server = http.createServer(app).listen(0);
   const get = (path) => new Promise((resolve, reject) => {
@@ -208,4 +208,28 @@ test('callback: state alterado o vencido, correo sin verificar, origin que ya no
     assert.equal(r.headers.location, `${ORIGIN}/#wyrd_error=1`, JSON.stringify(opts));
     x.close();
   }
+});
+
+test('modo: off sin cuentas o sin Google de Wyrd, wyrd por defecto, own con el Google del negocio; caché de 60 s que se borra; público con CORS y sin cookies', async () => {
+  const url = (id = PID) => `/api/public/site/${id}/google/mode`;
+  const off = await start({ accounts: false });
+  assert.deepEqual(JSON.parse((await off.get(url())).text), { mode: 'off' });
+  off.close(); forgetMode(PID);
+  const nog = await start({ googleOk: false });
+  assert.deepEqual(JSON.parse((await nog.get(url())).text), { mode: 'off' });
+  nog.close(); forgetMode(PID);
+  let own = false; let reads = 0;
+  const w = await start({ own: () => { reads += 1; return own; } });
+  const r = await w.get(url());
+  assert.deepEqual(JSON.parse(r.text), { mode: 'wyrd' });
+  assert.equal(r.headers['access-control-allow-origin'], '*');
+  assert.ok(!('set-cookie' in r.headers));
+  own = true;
+  assert.deepEqual(JSON.parse((await w.get(url())).text), { mode: 'wyrd' });   // dentro de los 60 s sale del caché
+  assert.equal(reads, 1);
+  forgetMode(PID);                                                              // PUT/DELETE de Google propio y el interruptor de cuentas lo borran
+  assert.deepEqual(JSON.parse((await w.get(url())).text), { mode: 'own' });
+  assert.equal((await w.get(url('no-es-uuid'))).status, 400);
+  assert.deepEqual(JSON.parse((await w.get(url('223e4567-e89b-12d3-a456-426614174000'))).text), { mode: 'off' });   // proyecto sin origen publicado
+  w.close(); forgetMode(PID);
 });

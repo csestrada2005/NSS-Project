@@ -49,8 +49,16 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
     google: function () {
       if (sandboxed || window.self !== window.top || !c.app || !c.project) return Promise.reject(new Error('Entrar con Google funciona en el sitio publicado'));
       var wyrd = new URL(c.app).origin;
-      window.location.assign(wyrd + '/api/public/site/' + encodeURIComponent(c.project) + '/google/start?origin=' + encodeURIComponent(window.location.origin) + '&ret=' + encodeURIComponent(window.location.pathname + window.location.search));
-      return new Promise(function () {});
+      var here = window.location.origin + window.location.pathname + window.location.search;
+      // Camino según el estado real del Auth del sitio: 'wyrd' (Google de Wyrd), 'own' (Google del negocio, lo hace Supabase) u 'off'.
+      return window.fetch(wyrd + '/api/public/site/' + encodeURIComponent(c.project) + '/google/mode').then(function (r) { return r.json(); }).then(function (m) {
+        if (m && m.mode === 'own') return window.wyrdDb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here } }).then(function (r) { if (r && r.error) throw r.error; return new Promise(function () {}); });
+        if (m && m.mode === 'wyrd') {
+          window.location.assign(wyrd + '/api/public/site/' + encodeURIComponent(c.project) + '/google/start?origin=' + encodeURIComponent(window.location.origin) + '&ret=' + encodeURIComponent(window.location.pathname + window.location.search));
+          return new Promise(function () {});
+        }
+        throw new Error('Entrar con Google no está activado');
+      }, function () { throw new Error('No se pudo conectar con Google. Inténtalo de nuevo.'); });
     },
   };
   var back = new URLSearchParams(String((window.location || {}).hash || '').replace(/^#/, ''));

@@ -74,6 +74,10 @@ export async function verifyIdToken(idToken, { clientId, fetchImpl = fetch, now 
  * Crea el usuario del sitio si no existe (correo ya confirmado) y genera un enlace mágico; devuelve su token_hash.
  * Si ya hay una cuenta con ese correo, se entra a ESA cuenta (Google ya verificó el correo).
  */
+// Modo de Google de cada sitio, en memoria 60 s; lo borran el interruptor propio (PUT/DELETE de «Google de este negocio») y las cuentas.
+const modes = new Map();
+export const forgetMode = (projectId) => { modes.delete(projectId); };
+
 export const GOOGLE_MARK = 'wyrd_google_verified';
 
 /**
@@ -128,7 +132,7 @@ const plainPage = (text) => `<!doctype html><html lang="es"><head><meta charset=
  *   fetchImpl?: typeof fetch, now?: () => number, certs?: object[], limit?: number,
  * }} deps
  */
-export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, origins, target, accountsOn, signupOpen = async () => true, endSessions, fetchImpl = fetch, now = Date.now, certs, limit = 30 }) {
+export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, origins, target, accountsOn, signupOpen = async () => true, endSessions, ownOn = async () => false, fetchImpl = fetch, now = Date.now, certs, limit = 30 }) {
   const hits = new Map();   // ip → [marcas de tiempo]; simple y en memoria (una sola instancia)
   const limited = (req) => {
     const ip = String(req.ip ?? req.socket?.remoteAddress ?? '?');
@@ -190,6 +194,26 @@ export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, orig
       console.warn('[site-google] callback failed:', err?.message ?? err);
       if (res.headersSent) return;
       origin ? back(res, backTo(origin, ret, 'wyrd_error=1')) : html(res, 400, plainPage('No se pudo entrar con Google.'));
+    }
+  });
+
+  /** Camino de «Continuar con Google» para ese sitio, deducido del estado real del Auth. Público (lo llama el sitio desde su origen): sin cookies, sin datos. */
+  app.get('/api/public/site/:projectId/google/mode', async (req, res) => {
+    res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+    try {
+      if (limited(req)) return res.status(429).json({ error: 'Demasiados intentos.' });
+      const { projectId } = req.params;
+      if (!UUID_RE.test(projectId)) return res.status(400).json({ error: 'Dirección no válida.' });
+      const hit = modes.get(projectId);
+      if (hit && hit.until > now()) return res.json({ mode: hit.mode });
+      let mode = 'off';
+      if ((await origins(projectId)).length && (await accountsOn(projectId))) mode = (await ownOn(projectId)) ? 'own' : on() ? 'wyrd' : 'off';
+      if (modes.size > 2000) modes.clear();
+      modes.set(projectId, { mode, until: now() + 60000 });
+      res.json({ mode });
+    } catch (err) {
+      console.error('[site-google] mode failed:', err?.message ?? err);
+      if (!res.headersSent) res.status(502).json({ error: 'No se pudo leer.' });
     }
   });
 }

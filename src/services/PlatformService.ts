@@ -684,6 +684,46 @@ class PlatformService {
     }
   }
 
+  /** D3c: «Usar el Google de este negocio»: estado, valores para copiar en Google Cloud y condiciones. null si no se pudo leer. */
+  async staticGoogleOwn(projectId: string): Promise<{ configured: boolean; clientIdHint: string | null; values: { authorizedDomains: string[]; jsOrigins: string[]; redirectUri: string }; conditions: { confirmEmail: boolean; unverified: number } } | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/google-own`, { headers: await this.getHeaders() });
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** El secreto pasa una vez hacia el servidor y de ahí a Supabase; nada se guarda. */
+  async staticGoogleOwnSave(projectId: string, clientId: string, clientSecret: string): Promise<boolean> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/google-own`, { method: 'PUT', headers: await this.getHeaders(), body: JSON.stringify({ clientId, clientSecret }) });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** «Exigirles nueva contraseña». Devuelve cuántos usuarios, o null si no se pudo. */
+  async staticGoogleOwnRequireReset(projectId: string): Promise<number | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/google-own/require-reset`, { method: 'POST', headers: await this.getHeaders() });
+      return response.ok ? Number((await response.json())?.count ?? 0) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** «Volver al de Wyrd». */
+  async staticGoogleOwnOff(projectId: string): Promise<boolean> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-auth/google-own`, { method: 'DELETE', headers: await this.getHeaders() });
+      return response.ok && (await response.json())?.configured === false;
+    } catch {
+      return false;
+    }
+  }
+
   /** D3: correos de los user_id de una tabla «user» (hasta 50). {} si no se pudo. */
   async staticAuthEmails(projectId: string, ids: string[]): Promise<Record<string, string | null>> {
     try {

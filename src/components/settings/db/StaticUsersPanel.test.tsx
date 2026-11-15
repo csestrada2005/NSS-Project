@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const plat = vi.hoisted(() => ({ staticAuthStatus: vi.fn(), staticAuthUsers: vi.fn(), staticAuthSetSignup: vi.fn(), staticAuthSetupEmail: vi.fn(), staticAuthSetConfirmation: vi.fn() }));
+const plat = vi.hoisted(() => ({ staticAuthStatus: vi.fn(), staticAuthUsers: vi.fn(), staticAuthSetSignup: vi.fn(), staticAuthSetupEmail: vi.fn(), staticAuthSetConfirmation: vi.fn(), staticGoogleOwn: vi.fn(async () => null) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/PlatformService', () => ({ platformService: plat }));
 vi.mock('@/utils/wyrdToast', () => ({ wyrdToast: toast }));

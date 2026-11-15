@@ -5,6 +5,7 @@ import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { StaticGoogleOwn } from './StaticGoogleOwn';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
 type Status = NonNullable<Awaited<ReturnType<typeof platformService.staticAuthStatus>>>;
@@ -100,6 +101,8 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
         </div>
         <p className="text-xs text-muted-foreground">{t(status.email.active ? 'staticAuth.confirmHint' : 'staticAuth.mailOffHint')}</p>
       </div>
+
+      <StaticGoogleOwn key={String(status.confirmEmail)} projectId={projectId as string} emailActive={status.email.active} onChanged={() => void load()} />
 
       {data && data.users.length === 0 && <p className="text-sm text-muted-foreground">{t('staticAuth.empty')}</p>}
       {data && data.users.length > 0 && (

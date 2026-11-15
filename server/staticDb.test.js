@@ -333,13 +333,24 @@ test('D3b: wyrdAuth.google solo en el sitio publicado: en un marco, sin localSto
     await assert.rejects(() => win.wyrdAuth.google(), /funciona en el sitio publicado/, name);
   }
   assert.equal(gone.length, 0);
-  const win = run({ ...base, self, top: self });                       // publicado: va a Wyrd con el origin y la ruta de vuelta
-  void win.wyrdAuth.google();
+  const fetched = [];
+  const withMode = (mode, oauth = []) => run({ ...base, self, top: self, fetch: async (u) => { fetched.push(u); return { json: async () => ({ mode }) }; },
+    supabase: { createClient: () => ({ auth: { signInWithOAuth: async (a) => { oauth.push(a); return { error: null }; } } }) } });
+  void withMode('wyrd').wyrdAuth.google();                             // modo wyrd: va a Wyrd con el origin y la ruta de vuelta
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(fetched[0], 'https://wyrd.test/api/public/site/p1/google/mode');
   assert.equal(gone.length, 1);
   const u = new URL(gone[0]);
   assert.equal(u.origin + u.pathname, 'https://wyrd.test/api/public/site/p1/google/start');
   assert.equal(u.searchParams.get('origin'), 'https://sitio.test');
   assert.equal(u.searchParams.get('ret'), '/pedido?a=1');
+  const oauth = [];                                                     // modo own: Supabase hace el OAuth y vuelve a esta misma página (sin fragmento)
+  void withMode('own', oauth).wyrdAuth.google();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(oauth, [{ provider: 'google', options: { redirectTo: 'https://sitio.test/pedido?a=1' } }]);
+  assert.equal(gone.length, 1);
+  await assert.rejects(() => withMode('off').wyrdAuth.google(), /no está activado/);
+  await assert.rejects(() => run({ ...base, self, top: self, fetch: async () => { throw new Error('red'); } }).wyrdAuth.google(), /No se pudo conectar/);
 });
 
 test('D3b: al volver de Google el pase del # se canjea una vez y se borra de la dirección; un error avisa con un evento', async () => {

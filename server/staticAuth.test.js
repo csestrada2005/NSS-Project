@@ -33,7 +33,11 @@ function fakeSupabase({ config = {}, users = [], patchStatus = 200, ignorePatch 
       return json(200, { users: s.users.slice((page - 1) * per, page * per), aud: 'authenticated' }, { 'x-total-count': String(s.users.length) });
     }
     const m = /^\/auth\/v1\/admin\/users\/(.+)$/.exec(u.pathname);
-    if (m) { const f = s.users.find((x) => x.id === m[1]); return f ? json(200, f) : json(404, {}); }
+    if (m) {
+      const f = s.users.find((x) => x.id === m[1]);
+      if (f && method === 'PUT') Object.assign(f, JSON.parse(opts.body));
+      return f ? json(200, f) : json(404, {});
+    }
     return json(404, {});
   };
   return { s, fetchImpl };
@@ -85,7 +89,7 @@ test('correos por id', async () => {
 });
 
 // ---- el endpoint ----
-async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKEN, email, ...fake } = {}) {
+async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKEN, email, google, ...fake } = {}) {
   const f = fakeSupabase(fake);
   const app = express();
   app.use(express.json());
@@ -96,6 +100,7 @@ async function start({ kind = 'static', owner = 'u1', hasDb = true, token = TOKE
     mgmtToken: () => token,
     target: async () => (hasDb ? { ref: REF, url: URL_DB, serviceKey: SERVICE } : null),
     ...(email ? { email } : {}),
+    ...(google ? { google } : {}),
     fetchImpl: f.fetchImpl,
   });
   const server = http.createServer(app).listen(0);
@@ -193,4 +198,59 @@ test('D3b: activar el correo: sin llave de Wyrd responde apagado; con ella llama
   const other = await start({ owner: 'otro', email: mail(false) });
   assert.equal((await other.call('POST', `${P}/email/setup`)).status, 404);
   other.close();
+});
+
+// ---- D3c parte 1: «Usar el Google de este negocio» ----
+const OWN_ID = 'abcdefghjklmnop-1234.apps.googleusercontent.com';
+const OWN_SECRET = 'GOCSPX-secreto-del-negocio';
+const ownDeps = () => { const d = { ended: [], forgot: [] }; d.google = { origins: async () => ['https://tienda.example.com'], endSessions: async (_p, id) => { d.ended.push(id); }, forget: (id) => { d.forgot.push(id); } }; return d; };
+const emailUser = (id, meta = {}) => ({ id, email: `${id.slice(0, 4)}@x.test`, app_metadata: { providers: ['email'], ...meta } });
+
+test('Google propio: formas inválidas se rechazan sin tocar a Supabase; el secreto nunca vuelve ni se registra', async () => {
+  const d = ownDeps();
+  const w = await start({ ...d, config: { mailer_autoconfirm: false, password_min_length: 8 } });
+  for (const body of [{}, { clientId: 'x.apps.googleusercontent.com', clientSecret: 'corto' }, { clientId: 'sin-sufijo', clientSecret: OWN_SECRET }, { clientId: OWN_ID, clientSecret: 'con espacio aqui' }, { clientId: OWN_ID, clientSecret: 'x'.repeat(201) }]) {
+    assert.equal((await w.call('PUT', `${P}/google-own`, body)).status, 400, JSON.stringify(body));
+  }
+  assert.ok(!w.s.calls.some((c) => c.method === 'PATCH'));
+  w.close();
+});
+
+test('Google propio: sin confirmación de correo o con usuarios sin verificar NO se enciende; «exigir nueva contraseña» los deja listos', async () => {
+  const d = ownDeps();
+  const uA = '123e4567-e89b-12d3-a456-426614174000'; const uB = '223e4567-e89b-12d3-a456-426614174000'; const uC = '323e4567-e89b-12d3-a456-426614174000';
+  const w = await start({ ...d, users: [emailUser(uA), emailUser(uB, { wyrd_google_verified: true }), { id: uC, app_metadata: { providers: ['google'] } }], config: { mailer_autoconfirm: true, password_min_length: 8 } });
+  const body = { clientId: OWN_ID, clientSecret: OWN_SECRET };
+  assert.equal((await w.call('PUT', `${P}/google-own`, body)).body.code, 'NEEDS_CONFIRMATION');
+  w.s.config.mailer_autoconfirm = false;
+  const blocked = await w.call('PUT', `${P}/google-own`, body);
+  assert.deepEqual([blocked.status, blocked.body.code, blocked.body.count], [409, 'UNVERIFIED_USERS', 1]);   // solo uA: uB marcado, uC sin contraseña
+  assert.ok(!w.s.calls.some((c) => c.method === 'PATCH' && c.body.includes('external_google')));
+  assert.deepEqual((await w.call('POST', `${P}/google-own/require-reset`, {})).body, { count: 1 });
+  assert.deepEqual(d.ended, [uA]);
+  assert.equal(w.s.users[0].app_metadata.wyrd_google_verified, true);
+  assert.ok(w.s.users[0].password.length >= 32);
+  const ok = await w.call('PUT', `${P}/google-own`, body);
+  assert.deepEqual(ok.body, { configured: true, clientIdHint: 'jklmnop-1234' });
+  assert.deepEqual(d.forgot, ['p1']);
+  assert.deepEqual([w.s.config.external_google_enabled, w.s.config.external_google_client_id], [true, OWN_ID]);
+  assert.ok(!ok.text.includes(OWN_SECRET));
+  w.close();
+});
+
+test('Google propio: lectura de vuelta distinta → error; el estado muestra valores para copiar y nunca el secreto; DELETE vuelve a Wyrd', async () => {
+  const d = ownDeps();
+  const silent = await start({ ...d, ignorePatch: true, config: { mailer_autoconfirm: false, password_min_length: 8 } });
+  const bad = await silent.call('PUT', `${P}/google-own`, { clientId: OWN_ID, clientSecret: OWN_SECRET });
+  assert.equal(bad.status, 502); assert.ok(!bad.text.includes(OWN_SECRET));
+  silent.close();
+  const w = await start({ ...d, config: { mailer_autoconfirm: false, password_min_length: 8, external_google_enabled: true, external_google_client_id: OWN_ID, external_google_secret: OWN_SECRET } });
+  const st = await w.call('GET', `${P}/google-own`);
+  assert.deepEqual(st.body, { configured: true, clientIdHint: 'jklmnop-1234', values: { authorizedDomains: ['example.com', 'supabase.co'], jsOrigins: ['https://tienda.example.com'], redirectUri: `${URL_DB}/auth/v1/callback` }, conditions: { confirmEmail: true, unverified: 0 } });
+  assert.ok(!st.text.includes(OWN_SECRET));
+  assert.deepEqual((await w.call('DELETE', `${P}/google-own`)).body, { configured: false });
+  assert.equal(w.s.config.external_google_enabled, false);
+  assert.deepEqual(d.forgot, ['p1']);
+  assert.equal((await w.call('GET', `${P}/google-own`, undefined, { 'x-user': 'otro' })).status, 404);
+  w.close();
 });

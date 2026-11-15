@@ -72,7 +72,8 @@ import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './
 import { registerStaticDb, supabaseStaticDbRepo } from './server/staticDb.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
-import { registerStaticGoogle } from './server/staticGoogle.js';
+import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
+import { readOwnGoogle } from './server/staticGoogleOwn.js';
 import { createStaticDeploy } from './server/staticPublish.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
@@ -585,27 +586,36 @@ async function siteAuthTarget(projectId) {
   if (data?.kind !== 'static' || !data?.supabase_project_ref || !data?.supabase_project_url || !data?.supabase_service_role_key_enc) return null;
   return { ref: data.supabase_project_ref, url: data.supabase_project_url, serviceKey: decryptAES256(data.supabase_service_role_key_enc) };
 }
+// Orígenes publicados de un sitio importado (los únicos que pueden usar Entrar con Google y a los que se vuelve).
+async function siteOriginsOf(projectId) {
+  if (!supabaseAdmin) return [];
+  const { data } = await supabaseAdmin.from('forge_projects').select('kind, deployment_url').eq('id', projectId).maybeSingle();
+  if (data?.kind !== 'static' || !data?.deployment_url) return [];
+  const url = await siteUrlFor(projectId, data.deployment_url);
+  try { return [new URL(/^https?:\/\//.test(url) ? url : `https://${url}`).origin]; } catch { return []; }
+}
+
+// Cierra todas las sesiones de un usuario del sitio (la API de administración no tiene «cerrar sesiones por usuario»): borra sus filas de auth.sessions, y sus refresh tokens se van en cascada.
+async function endSiteSessions(projectId, userId) {
+  const t = await siteAuthTarget(projectId);
+  if (!t || !SUPABASE_MANAGEMENT_TOKEN || !/^[0-9a-f-]{36}$/i.test(userId)) throw new Error('no se pueden cerrar las sesiones');
+  const r = await fetch(`https://api.supabase.com/v1/projects/${t.ref}/database/query`, {
+    method: 'POST', headers: { Authorization: `Bearer ${SUPABASE_MANAGEMENT_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: `delete from auth.sessions where user_id = '${userId}'` }),
+  });
+  if (!r.ok) throw new Error(`cerrar sesiones ${r.status}`);
+}
+
 registerStaticGoogle(app, {
   clientId: googleClientId,
   clientSecret: () => process.env.GOOGLE_CLIENT_SECRET,
   appUrl: () => APP_URL,
-  origins: async (projectId) => {
-    if (!supabaseAdmin) return [];
-    const { data } = await supabaseAdmin.from('forge_projects').select('kind, deployment_url').eq('id', projectId).maybeSingle();
-    if (data?.kind !== 'static' || !data?.deployment_url) return [];
-    const url = await siteUrlFor(projectId, data.deployment_url);
-    try { return [new URL(/^https?:\/\//.test(url) ? url : `https://${url}`).origin]; } catch { return []; }
-  },
+  origins: siteOriginsOf,
   target: siteAuthTarget,
-  // Cierra todas las sesiones de un usuario del sitio (la API de administración no tiene «cerrar sesiones por usuario»): borra sus filas de auth.sessions, y sus refresh tokens se van en cascada.
-  endSessions: async (projectId, userId) => {
+  endSessions: endSiteSessions,
+  ownOn: async (projectId) => {
     const t = await siteAuthTarget(projectId);
-    if (!t || !SUPABASE_MANAGEMENT_TOKEN || !/^[0-9a-f-]{36}$/i.test(userId)) throw new Error('no se pueden cerrar las sesiones');
-    const r = await fetch(`https://api.supabase.com/v1/projects/${t.ref}/database/query`, {
-      method: 'POST', headers: { Authorization: `Bearer ${SUPABASE_MANAGEMENT_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: `delete from auth.sessions where user_id = '${userId}'` }),
-    });
-    if (!r.ok) throw new Error(`cerrar sesiones ${r.status}`);
+    return Boolean(t && SUPABASE_MANAGEMENT_TOKEN && (await readOwnGoogle(t.ref, SUPABASE_MANAGEMENT_TOKEN)).enabled);
   },
   accountsOn: async (projectId) => {
     const t = await siteAuthTarget(projectId);
@@ -3774,6 +3784,7 @@ registerStaticEdit(app, {
       const ref = await projectRefOf(projectId);
       if (!ref || !SUPABASE_MANAGEMENT_TOKEN) throw new Error('la administración de cuentas no está configurada');
       await enableAccounts(ref, SUPABASE_MANAGEMENT_TOKEN);
+      forgetMode(projectId);
       // D3b: al encender las cuentas también se activa el correo (si Wyrd puede enviar). Si falla, las cuentas siguen: el correo se reintenta al abrir Usuarios.
       if (staticSiteEmail.available()) await staticSiteEmail.setup(projectId, ref).catch((e) => console.warn(`[correo] ${projectId} · no se activó junto con las cuentas:`, e?.message ?? e));
     },
@@ -3857,6 +3868,7 @@ registerStaticAuth(app, {
   requireOwner: requireProjectOwnership,
   mgmtToken: () => SUPABASE_MANAGEMENT_TOKEN,
   email: staticSiteEmail,
+  google: { origins: siteOriginsOf, endSessions: endSiteSessions, forget: forgetMode },
   target: async (projectId) => {
     if (!supabaseAdmin) return null;
     const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_ref, supabase_project_url, supabase_service_role_key_enc').eq('id', projectId).maybeSingle();

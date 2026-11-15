@@ -5,6 +5,7 @@
 // Condiciones de seguridad (las de authSignup.js): el token y la llave de servicio del sitio SOLO se usan aquí como cabecera; ningún mensaje de
 // error ni respuesta los lleva (solo códigos HTTP); el que llama verifica ANTES que el usuario es dueño del proyecto.
 import { configureAuthSignup } from './authSignup.js';
+import { badCredentials, clientIdHint, disableOwnGoogle, enableOwnGoogle, googleValues, readOwnGoogle, requireNewPasswords, unverifiedUsers } from './staticGoogleOwn.js';
 
 export const ACCOUNTS_MIN_PASSWORD = 8;
 export const USERS_PER_PAGE = 50;
@@ -73,10 +74,11 @@ export async function emailsFor(url, serviceKey, ids, fetchImpl = fetch) {
  *   mgmtToken: () => string|undefined,
  *   target: (projectId: string) => Promise<{ ref: string, url: string, serviceKey: string }|null>,
  *   email?: { available: () => boolean, status: (ref: string) => Promise<{ active: boolean, sender: string|null }>, setup: (projectId: string, ref: string) => Promise<void> },
+ *   google?: { origins: (projectId: string) => Promise<string[]>, endSessions: (projectId: string, userId: string) => Promise<void>, forget: (projectId: string) => void },
  *   fetchImpl?: typeof fetch,
  * }} deps
  */
-export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target, email = { available: () => false, status: async () => ({ active: false, sender: null }), setup: async () => {} }, fetchImpl = fetch }) {
+export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target, email = { available: () => false, status: async () => ({ active: false, sender: null }), setup: async () => {} }, google = { origins: async () => [], endSessions: async () => { throw new Error('sin sesiones'); }, forget: () => {} }, fetchImpl = fetch }) {
   async function owned(req, res) {
     const { projectId } = req.params;
     if (!(await requireOwner(req, res, projectId))) return null;
@@ -164,6 +166,66 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
     } catch (err) {
       console.error('[static-auth] signup failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'SIGNUP_FAILED', 'No se pudo cambiar el registro.');
+    }
+  });
+
+  /** «Usar el Google de este negocio» (D3c): estado, valores a copiar en Google Cloud y condiciones. El secreto jamás sale. */
+  app.get('/api/projects/:projectId/static-auth/google-own', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      if (!token()) return fail(res, 503, 'NOT_CONFIGURED', 'La administración de cuentas no está configurada.');
+      const [own, state, bad, origins] = await Promise.all([readOwnGoogle(t.ref, token(), fetchImpl), readAccountsState(t.ref, token(), fetchImpl), unverifiedUsers(t.url, t.serviceKey, fetchImpl), google.origins(req.params.projectId)]);
+      res.json({ configured: own.enabled, clientIdHint: own.enabled ? clientIdHint(own.clientId) : null, values: googleValues({ origins, siteUrl: t.url }), conditions: { confirmEmail: state.confirmEmail, unverified: bad.length } });
+    } catch (err) {
+      console.error('[static-auth] google-own status failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'GOOGLE_OWN_FAILED', 'No se pudo leer el estado de Google.');
+    }
+  });
+
+  app.put('/api/projects/:projectId/static-auth/google-own', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      if (!token()) return fail(res, 503, 'NOT_CONFIGURED', 'La administración de cuentas no está configurada.');
+      const { clientId, clientSecret } = req.body ?? {};
+      const why = badCredentials(clientId, clientSecret);
+      if (why) return fail(res, 400, 'BAD_BODY', why === 'clientId' ? 'El ID de cliente debe terminar en .apps.googleusercontent.com.' : 'El secreto debe tener entre 10 y 200 caracteres, sin espacios.');
+      if (!(await readAccountsState(t.ref, token(), fetchImpl)).confirmEmail) return fail(res, 409, 'NEEDS_CONFIRMATION', 'Primero enciende «Pedir confirmación de correo al registrarse».');
+      const bad = await unverifiedUsers(t.url, t.serviceKey, fetchImpl);
+      if (bad.length) return res.status(409).json({ error: 'Hay usuarios con contraseña sin verificar.', code: 'UNVERIFIED_USERS', count: bad.length });
+      await enableOwnGoogle(t.ref, token(), clientId, clientSecret, fetchImpl);
+      google.forget(req.params.projectId);
+      res.json({ configured: true, clientIdHint: clientIdHint(clientId) });
+    } catch (err) {
+      console.error('[static-auth] google-own save failed:', err?.message ?? err);   // sin el cuerpo: ahí va el secreto
+      if (!res.headersSent) fail(res, 502, 'GOOGLE_OWN_FAILED', 'No se pudo configurar Google.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/static-auth/google-own/require-reset', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      const count = await requireNewPasswords(t.url, t.serviceKey, await unverifiedUsers(t.url, t.serviceKey, fetchImpl), (id) => google.endSessions(req.params.projectId, id), fetchImpl);
+      res.json({ count });
+    } catch (err) {
+      console.error('[static-auth] require-reset failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'RESET_FAILED', 'No se pudo exigir la nueva contraseña.');
+    }
+  });
+
+  app.delete('/api/projects/:projectId/static-auth/google-own', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      if (!token()) return fail(res, 503, 'NOT_CONFIGURED', 'La administración de cuentas no está configurada.');
+      await disableOwnGoogle(t.ref, token(), fetchImpl);
+      google.forget(req.params.projectId);
+      res.json({ configured: false });
+    } catch (err) {
+      console.error('[static-auth] google-own off failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'GOOGLE_OWN_FAILED', 'No se pudo volver al Google de Wyrd.');
     }
   });
 
