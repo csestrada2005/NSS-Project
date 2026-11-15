@@ -124,19 +124,20 @@ describe('StaticSitePreview', () => {
     const pages = vi.spyOn(platformService, 'staticPages').mockResolvedValue(['index.html', 'admin.html', 'tienda/index.html']);
     render(<StaticSitePreview {...props()} />);
     const frame = await screen.findByTestId('static-frame');
-    expect(screen.queryByTestId('static-pages')).toBeNull();            // aún no cargó el sitio
+    expect(screen.queryByRole('button', { name: 'Página del sitio' })).toBeNull();            // aún no cargó el sitio
     fireEvent.load(frame);
-    const menu = (await screen.findByTestId('static-pages')) as HTMLSelectElement;
-    expect([...menu.options].map((o) => o.value)).toEqual(['/', '/admin.html', '/tienda/']);
-    expect(menu.value).toBe('/');
-    fireEvent.change(menu, { target: { value: '/admin.html' } });
+    const menu = await screen.findByRole('button', { name: 'Página del sitio' });
+    expect(menu).toHaveTextContent('/');
+    fireEvent.click(menu);
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('data-value'))).toEqual(['/', '/admin.html', '/tienda/']);
+    fireEvent.click(screen.getByRole('option', { name: '/admin.html' }));
     expect(screen.getByTestId('static-frame')).toHaveAttribute('src', `${URL_OK}admin.html`);
-    expect((screen.getByTestId('static-pages') as HTMLSelectElement).value).toBe('/admin.html');
+    expect(screen.getByRole('button', { name: 'Página del sitio' })).toHaveTextContent('/admin.html');
     fireEvent.load(screen.getByTestId('static-frame'));
     expect(pages).toHaveBeenCalledWith('p1');
     pages.mockResolvedValue(['index.html']);
     fireEvent.load(screen.getByTestId('static-frame'));
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByTestId('static-pages')).toBeNull();            // con una sola página no hay a dónde ir
+    expect(screen.queryByRole('button', { name: 'Página del sitio' })).toBeNull();            // con una sola página no hay a dónde ir
   });
 });

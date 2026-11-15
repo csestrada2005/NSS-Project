@@ -4,6 +4,7 @@ import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { ViewportToggle } from './ViewportToggle';
 import { LangToggle } from '../forge/LangToggle';
+import { WyrdSelect } from '../ui/WyrdSelect';
 import { ThemeToggle } from '../ThemeToggle';
 import LoadingSquares from '../brand/LoadingSquares';
 import type { ViewportMode } from './types';
@@ -195,7 +196,7 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
 
   return (
     <div className="relative flex h-full w-full flex-col" data-testid="static-site-preview">
-      <div className="wf-navbar wf-pages">
+      <div className="wf-navbar">
         <div className="wf-zone wf-left">
           <button type="button" className="wf-btn wf-icon-only" aria-label={t('studio.nav.menu')} onClick={onOpenMenu}>
             <Menu size={16} />
@@ -203,17 +204,14 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         </div>
         <div className="wf-zone wf-center">
           {state.phase === 'ready' && options.length > 1 && (
-            <select
+            <WyrdSelect
               value={shown}
-              onChange={(e) => go(e.target.value)}
-              aria-label={t('studio.static.pages')}
-              title={t('studio.static.pages')}
-              className="wf-pages-select"
-              data-testid="static-pages"
-            >
-              {!known && <option value={shown}>{shown}</option>}
-              {options.map((o) => <option key={o.file} value={o.path}>{o.path}</option>)}
-            </select>
+              options={[...(known ? [] : [{ value: shown, label: shown }]), ...options.map((o) => ({ value: o.path, label: o.path }))]}
+              onChange={go}
+              ariaLabel={t('studio.static.pages')}
+              size="sm"
+              className="w-[300px] !h-[34px] !bg-[#17171C] !text-white !border-white/10 hover:!border-white/30 font-mono"
+            />
           )}
         </div>
         <div className="wf-zone wf-right">
