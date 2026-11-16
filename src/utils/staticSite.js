@@ -48,12 +48,17 @@ export function normalizePath(raw) {
   return { path };
 }
 
+/** A5: Wyrd escribe estas rutas él mismo al conectar la base; las del zip no entran. */
+export const isReservedPath = (path) => path.toLowerCase() === 'vendor/supabase.js' || path.toLowerCase().startsWith('wyrd/');
+const RESERVED_REASON = 'nombre reservado por Wyrd';
+
 /** 'silent' (se ignora), 'warn' (se descarta y se avisa), 'reject' (rechaza el zip) o 'ok' (con 'text' o 'binary'). */
 export function classifyPath(path) {
   const segments = path.split('/');
   const base = segments[segments.length - 1];
   if (segments.includes('__MACOSX') || base === '.DS_Store') return { action: 'silent' };
   if (segments.some((s) => s.startsWith('.'))) return { action: 'warn', reason: 'archivo oculto' };
+  if (isReservedPath(path)) return { action: 'warn', reason: RESERVED_REASON };
   const ext = extOf(path);
   if (DANGEROUS_EXT.has(ext)) return { action: 'warn', reason: 'programa o script que Wyrd no guarda' };
   if (BARE_TEXT_NAMES.has(base)) return { action: 'ok', type: 'text' };
@@ -107,6 +112,11 @@ export function planZip(entries) {
     const cut = (p) => p.slice(p.indexOf('/') + 1);
     for (const f of all) f.path = cut(f.path);
     for (const d of discarded) if (d.path.startsWith(`${root}/`)) d.path = cut(d.path);
+  }
+
+  // Con la carpeta raíz ya quitada: lo reservado por Wyrd se descarta con aviso (Wyrd escribe esos archivos al conectar la base).
+  for (let i = kept.length - 1; i >= 0; i--) {
+    if (isReservedPath(kept[i].path)) { discarded.push({ path: kept[i].path, reason: RESERVED_REASON }); kept.splice(i, 1); }
   }
 
   if (kept.some((f) => f.path === 'package.json')) {

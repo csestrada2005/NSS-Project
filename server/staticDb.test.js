@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
-import { DB_CONFIG_PATH, DB_HELPER_JS, DB_HELPER_PATH, DB_VENDOR_PATH, configJs, dbTags, injectDbTags, readSupabaseUmd, registerStaticDb } from './staticDb.js';
+import { DB_CONFIG_PATH, DB_HELPER_JS, DB_HELPER_PATH, DB_VENDOR_PATH, configJs, dbTags, injectDbTags, readSupabaseUmd, refreshVendorIfConnected, registerStaticDb } from './staticDb.js';
 import { scanSecrets } from './staticPublish.js';
 
 // D1 (2026-11-13): inyección de etiquetas (pura) y el endpoint con un repositorio EN MEMORIA y un runEnsure falso.
@@ -99,7 +99,7 @@ function world({ owner = 'u1', kind = 'static', dbRow = null, files } = {}) {
       { path: 'app.js', size_bytes: 5, stored_in: 'files' },
     ],
     text: new Map([['index.html', '<html><head></head><body>a</body></html>'], ['about/index.html', '<html><head></head><body>b</body></html>'], ['app.js', 'x']]),
-    bin: new Map(), ensureCalls: [], sqlRuns: [], rowExists: true,
+    bin: new Map(), bytes: new Map(), ensureCalls: [], sqlRuns: [], rowExists: true,
   };
   const repo = {
     async getProject(id) { return id === 'p1' ? s.project : null; },
@@ -107,7 +107,11 @@ function world({ owner = 'u1', kind = 'static', dbRow = null, files } = {}) {
     async listSiteFiles() { return s.site.map((f) => ({ ...f })); },
     async readTexts(_p, paths) { return new Map(paths.map((p) => [p, s.text.get(p) ?? ''])); },
     async writeTexts(_p, map) { for (const [p, c] of map) s.text.set(p, c); },
-    async putBinary(_p, path, buf, ct) { s.bin.set(path, { size: buf.length, ct }); },
+    async putBinary(_p, path, buf, ct) { s.bin.set(path, { size: buf.length, ct }); s.bytes.set(path, Buffer.from(buf)); },
+    async readBinary(_p, path) { return s.bytes.get(path) ?? null; },
+    async removeBinary(_p, paths) { for (const p of paths) { s.bin.delete(p); s.bytes.delete(p); } },
+    async removeText(_p, paths) { for (const p of paths) s.text.delete(p); },
+    async removeSiteFilesByPath(_p, paths) { s.site = s.site.filter((f) => !paths.includes(f.path)); },
     async addSiteFile(row) { s.site.push({ path: row.path, size_bytes: row.size_bytes, stored_in: row.stored_in, content_type: row.content_type }); },
     async setSizes(_p, list) { for (const { path, size } of list) s.site.find((f) => f.path === path).size_bytes = size; },
   };
@@ -173,6 +177,48 @@ test('connect: escribe los tres archivos, etiqueta cada .html editable, y deja e
   assert.equal(row(DB_CONFIG_PATH).stored_in, 'files');
   assert.equal(row('index.html').size_bytes, Buffer.byteLength(w.s.text.get('index.html')));
   w.close();
+});
+
+test('A5: connect escribe SIEMPRE la librería de Wyrd aunque el sitio traiga un vendor/supabase.js (en texto o en el almacén)', async () => {
+  for (const stored_in of ['files', 'bucket']) {
+    const w = await start({ files: [
+      { path: 'index.html', size_bytes: 10, stored_in: 'files' },
+      { path: DB_VENDOR_PATH, size_bytes: 4, stored_in },
+    ] });
+    w.s.text.set('index.html', '<html><head></head></html>');
+    if (stored_in === 'files') w.s.text.set(DB_VENDOR_PATH, 'FAKE'); else w.s.bytes.set(DB_VENDOR_PATH, Buffer.from('FAKE'));
+    assert.equal((await w.connect()).status, 200);
+    assert.equal(w.s.bytes.get(DB_VENDOR_PATH).toString(), '/* umd */', stored_in);
+    assert.equal(w.s.text.has(DB_VENDOR_PATH), false);
+    const rows = w.s.site.filter((x) => x.path === DB_VENDOR_PATH);
+    assert.deepEqual(rows.map((x) => [x.stored_in, x.size_bytes]), [['bucket', 9]]);
+    w.close();
+  }
+});
+
+test('A5: el estado dice «no al día» si la librería guardada no es la vigente, y reconectar la repone', async () => {
+  const w = await start();
+  await w.connect();
+  assert.equal((await w.status()).body.connected, true);
+  w.s.bytes.set(DB_VENDOR_PATH, Buffer.from('FAKE'));
+  assert.equal((await w.status()).body.connected, false);
+  await w.connect();
+  assert.equal((await w.status()).body.connected, true);
+  w.close();
+});
+
+test('A5: al publicar, un sitio ya conectado recupera la librería vigente; uno sin conectar no se toca', async () => {
+  const w = await start();
+  await w.connect();
+  w.s.bytes.set(DB_VENDOR_PATH, Buffer.from('FAKE'));
+  assert.equal(await refreshVendorIfConnected(w.repo, 'p1', async () => Buffer.from('/* umd */')), true);
+  assert.equal(w.s.bytes.get(DB_VENDOR_PATH).toString(), '/* umd */');
+  assert.equal(await refreshVendorIfConnected(w.repo, 'p1', async () => Buffer.from('/* umd */')), false);   // ya vigente: no escribe
+  w.close();
+  const n = await start();
+  assert.equal(await refreshVendorIfConnected(n.repo, 'p1', async () => Buffer.from('/* umd */')), false);
+  assert.equal(n.s.bytes.size, 0);
+  n.close();
 });
 
 test('connect es idempotente: dos veces no duplican archivos, etiquetas ni crean otra base', async () => {

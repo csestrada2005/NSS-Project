@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { STATIC_LIMITS } from '../src/utils/staticSite.js';
 import { supabaseEditRepo } from './staticEdit.js';
+import { SITE_BUCKET } from './staticImport.js';
 import { planCellUpdate, adminSql, ADMIN_LEVELS, ROLES_SQL } from './staticDbChange.js';
 
 export const DB_VENDOR_PATH = 'vendor/supabase.js';
@@ -147,6 +148,36 @@ export async function readSupabaseUmd() {
   return fs.readFile(path.join(path.dirname(pkg), 'dist', 'umd', 'supabase.js'));
 }
 
+/**
+ * A5: vendor/supabase.js es SIEMPRE la librería de Wyrd, aunque el sitio traiga un archivo con ese nombre. Compara el contenido guardado
+ * con el vigente y, si difiere o falta, lo reemplaza (en el almacén). dryRun solo dice si haría falta. → true si hizo (o haría) falta.
+ */
+export async function syncVendor(r, projectId, site, readUmd, { dryRun = false } = {}) {
+  const umd = await readUmd();
+  const row = site.find((s) => s.path === DB_VENDOR_PATH);
+  if (row?.stored_in === 'bucket') {
+    const cur = await r.readBinary(projectId, DB_VENDOR_PATH);
+    if (cur && cur.equals(umd)) return false;
+  }
+  if (dryRun) return true;
+  if (umd.length > 10 * 1024 * 1024) throw new Error('la librería de la base pesa demasiado');
+  if (row) {
+    if (row.stored_in === 'bucket') await r.removeBinary(projectId, [DB_VENDOR_PATH]);
+    else await r.removeText(projectId, [DB_VENDOR_PATH]);
+    await r.removeSiteFilesByPath(projectId, [DB_VENDOR_PATH]);
+  }
+  await r.putBinary(projectId, DB_VENDOR_PATH, umd, JS);
+  await r.addSiteFile({ project_id: projectId, path: DB_VENDOR_PATH, size_bytes: umd.length, content_type: JS, stored_in: 'bucket' });
+  return true;
+}
+
+/** Al publicar: si el sitio ya está conectado a su base, la librería vigente se reescribe antes de subir. */
+export async function refreshVendorIfConnected(r, projectId, readUmd = readSupabaseUmd) {
+  const site = await r.listSiteFiles(projectId);
+  if (!site.some((s) => s.path === DB_CONFIG_PATH)) return false;
+  return syncVendor(r, projectId, site, readUmd);
+}
+
 const isHtml = (p) => /\.html?$/i.test(p);
 
 /**
@@ -184,7 +215,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       if (state === 'ready' && site.some((f) => f.path === DB_CONFIG_PATH)) {
         const t = await r.readTexts(projectId, [DB_HELPER_PATH, DB_CONFIG_PATH]);
         // D3b: el ayudante vigente Y la config con la dirección de Wyrd y el id del proyecto (Entrar con Google). Si no, el panel reconecta al abrirse.
-        current = t.get(DB_HELPER_PATH) === DB_HELPER_JS && (!appUrl() || (t.get(DB_CONFIG_PATH) ?? '').includes('"project"'));
+        current = t.get(DB_HELPER_PATH) === DB_HELPER_JS && (!appUrl() || (t.get(DB_CONFIG_PATH) ?? '').includes('"project"')) && !(await syncVendor(r, projectId, site, readUmd, { dryRun: true }));
       }
       res.json({ state, connected: state === 'ready' && current });
     } catch (err) {
@@ -276,19 +307,15 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
 
       const site = await r.listSiteFiles(projectId);
       const have = new Map(site.map((f) => [f.path, f]));
-      const adding = [DB_VENDOR_PATH, DB_CONFIG_PATH, DB_HELPER_PATH].filter((p) => !have.has(p)).length;
+      const adding = [DB_VENDOR_PATH, DB_CONFIG_PATH, DB_HELPER_PATH].filter((p) => !have.has(p)).length;   // el vendor, si existe, se reemplaza: no suma
       if (site.length + adding > STATIC_LIMITS.files) return fail(res, 413, 'TOO_MANY_FILES', 'El sitio ya tiene el máximo de archivos; no caben los de la base.');
 
       const config = Buffer.from(configJs({ url: ensured.url, key: ensured.anonKey, app: appUrl() || undefined, project: projectId }), 'utf8');
       const helper = Buffer.from(DB_HELPER_JS, 'utf8');
-      const umd = have.has(DB_VENDOR_PATH) ? null : await readUmd();
-      if (umd && umd.length > 10 * 1024 * 1024) return fail(res, 500, 'VENDOR_TOO_BIG', 'La librería de la base pesa demasiado.');
+      if ((await readUmd()).length > 10 * 1024 * 1024) return fail(res, 500, 'VENDOR_TOO_BIG', 'La librería de la base pesa demasiado.');
 
-      // 1) librería (una sola vez, al almacén) 2) config y ayudante (texto, se reescriben) 3) etiquetas en cada .html editable
-      if (umd) {
-        await r.putBinary(projectId, DB_VENDOR_PATH, umd, JS);
-        await r.addSiteFile({ project_id: projectId, path: DB_VENDOR_PATH, size_bytes: umd.length, content_type: JS, stored_in: 'bucket' });
-      }
+      // 1) librería de Wyrd (siempre la vigente, en el almacén) 2) config y ayudante (texto, se reescriben) 3) etiquetas en cada .html editable
+      await syncVendor(r, projectId, site, readUmd);
       await r.writeTexts(projectId, new Map([[DB_CONFIG_PATH, config.toString('utf8')], [DB_HELPER_PATH, helper.toString('utf8')]]));
       for (const [p, bytes] of [[DB_CONFIG_PATH, config], [DB_HELPER_PATH, helper]]) {
         if (have.has(p)) await r.setSizes(projectId, [{ path: p, size: bytes.length }]);
@@ -323,6 +350,11 @@ export function supabaseStaticDbRepo(db) {
   if (!db) return null;
   return {
     ...supabaseEditRepo(db),
+    async readBinary(projectId, path) {
+      const { data, error } = await db.storage.from(SITE_BUCKET).download(`${projectId}/${path}`);
+      if (error || !data) return null;
+      return Buffer.from(await data.arrayBuffer());
+    },
     async getDbRow(projectId) {
       const r = await db.from('forge_projects').select('supabase_project_ref, supabase_anon_key').eq('id', projectId).maybeSingle();
       if (r.error) throw new Error(r.error.message);

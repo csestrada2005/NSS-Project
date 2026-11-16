@@ -93,3 +93,12 @@ test('tipos de contenido por extensión', () => {
   assert.equal(contentTypeFor('x.mjs'), 'text/javascript');
   assert.equal(contentTypeFor('vendor/three/LICENSE'), 'text/plain');
 });
+
+test('A5: vendor/supabase.js y todo wyrd/ del zip se descartan con aviso «nombre reservado por Wyrd» (también dentro de la carpeta raíz)', () => {
+  for (const root of ['', 'tienda/']) {
+    const r = planZip([e(`${root}index.html`), e(`${root}vendor/supabase.js`), e(`${root}wyrd/db.js`), e(`${root}wyrd/config.js`), e(`${root}vendor/otra.js`)]);
+    assert.equal(r.ok, true, root);
+    assert.deepEqual(r.files.map((f) => f.path).sort(), ['index.html', 'vendor/otra.js']);
+    assert.deepEqual(r.discarded.map((d) => [d.path, d.reason]).sort(), [['vendor/supabase.js', 'nombre reservado por Wyrd'], ['wyrd/config.js', 'nombre reservado por Wyrd'], ['wyrd/db.js', 'nombre reservado por Wyrd']]);
+  }
+});

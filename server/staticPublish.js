@@ -163,7 +163,7 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
  *   sleep?: (ms: number) => Promise<void>,
  * }} deps
  */
-export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep }) {
+export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep, beforeDeploy = null }) {
   return async function staticDeploy(req, res, next) {
     const { projectId } = req.params;
     let kind = null;
@@ -174,6 +174,8 @@ export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFile
       if (!v) return res.status(503).json({ error: 'Deployment service not configured' });
       if (!(await requireOwner(req, res, projectId))) return;
       const started = Date.now();
+      // A5: la librería de la base siempre es la de Wyrd. Si no se pudo reescribir, se avisa en el registro y se sigue (publicar no se rompe).
+      if (beforeDeploy) await beforeDeploy(projectId).catch((e) => console.error('[deploy] static: no se pudo actualizar la librería de la base:', e?.message ?? e));
       const rows = await listSiteFiles(projectId);
       const r = await deployStaticSite({ projectId, rows, readBytes: (row) => readBytes(projectId, row), vercel: v, sleep });
       if (!r.ok) {

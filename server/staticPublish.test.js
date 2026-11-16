@@ -169,7 +169,7 @@ test('sin alias todavía espera una vez más; si nunca hay alias entrega la dire
 // ---------------------------------------------------------------------------
 // El middleware de POST /api/deploy/:projectId
 // ---------------------------------------------------------------------------
-async function startRoute({ kind = 'static', owner = true, token = 'T', kindThrows = false, w = vercelWorld(), site = SITE } = {}) {
+async function startRoute({ beforeDeploy = null, kind = 'static', owner = true, token = 'T', kindThrows = false, w = vercelWorld(), site = SITE } = {}) {
   const saved = [];
   let ownerCalls = 0;
   const mw = createStaticDeploy({
@@ -181,6 +181,7 @@ async function startRoute({ kind = 'static', owner = true, token = 'T', kindThro
     saveDeployment: async (id, url) => { saved.push([id, url]); },
     siteUrlFor: async (_id, url) => (url.includes('nebu-p1.') ? 'https://mi-dominio.test' : url),
     sleep: async () => {},
+    beforeDeploy,
   });
   const app = express();
   app.post('/api/deploy/:projectId', mw);
@@ -194,6 +195,19 @@ async function startRoute({ kind = 'static', owner = true, token = 'T', kindThro
   });
   return { post, saved, w, ownerCalls: () => ownerCalls, close: () => server.close() };
 }
+
+test('A5: antes de publicar corre beforeDeploy (librería de la base); si falla, publicar sigue', async () => {
+  const calls = [];
+  const a = await startRoute({ beforeDeploy: async (id) => { calls.push(id); } });
+  const b = await startRoute({ beforeDeploy: async () => { throw new Error('storage caído'); } });
+  const g = await startRoute({ kind: 'generated', beforeDeploy: async (id) => { calls.push('generado'); } });
+  try {
+    assert.equal((await a.post()).s, 200);
+    assert.equal((await b.post()).s, 200);
+    await g.post();
+    assert.deepEqual(calls, ['p1']);   // un proyecto generado no pasa por aquí
+  } finally { a.close(); b.close(); g.close(); }
+});
 
 test('ruta: un proyecto generado (o sin poder saber el tipo) pasa al endpoint de siempre, sin tocar Vercel ni al dueño', async () => {
   for (const opts of [{ kind: 'generated' }, { kind: null }, { kindThrows: true }]) {

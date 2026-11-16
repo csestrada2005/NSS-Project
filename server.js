@@ -69,7 +69,7 @@ import { transform as esbuildTransform } from 'esbuild';
 import { registerStaticTest, anthropicStepModel } from './server/staticTest.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './server/siteVersions.js';
-import { registerStaticDb, supabaseStaticDbRepo } from './server/staticDb.js';
+import { registerStaticDb, supabaseStaticDbRepo, refreshVendorIfConnected } from './server/staticDb.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
 import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
@@ -2374,6 +2374,7 @@ app.post('/api/deploy/:projectId', createStaticDeploy({
   requireOwner: requireProjectOwnership,
   vercel: () => (VERCEL_TOKEN ? { token: VERCEL_TOKEN, apiUrl: vercelApiUrl } : null),
   listSiteFiles: sitePreviewStore.listSiteFiles,
+  beforeDeploy: async (projectId) => { const r = supabaseStaticDbRepo(supabaseAdmin); if (r) await refreshVendorIfConnected(r, projectId); },
   readBytes: async (projectId, row) => {
     const src = sitePreviewStore.makeSource({ projectId, versionId: null });
     if (row.stored_in === 'files') return src.openText(row.path);
