@@ -105,12 +105,15 @@ export function planZip(entries) {
     kept.push({ path: n.path, zipName: e.name, size: e.size });
   }
 
-  // Una sola carpeta raíz ("tienda-juul/") se quita: index.html debe quedar en la raíz.
+  // Una sola carpeta raíz ("tienda-juul/") se quita: index.html debe quedar en la raíz. A5: junto a ella se toleran archivos sueltos
+  // de tipo .md, .txt o LICENSE (el README que deja quien comprime): se conservan en la raíz del sitio.
   const all = [...kept, ...rejects];
-  if (all.length > 0 && all.every((f) => f.path.includes('/')) && new Set(all.map((f) => f.path.split('/')[0])).size === 1) {
-    const root = all[0].path.split('/')[0];
+  const nested = all.filter((f) => f.path.includes('/'));
+  const looseOk = (p) => /\.(md|txt)$/i.test(p) || p === 'LICENSE';
+  if (nested.length > 0 && all.every((f) => f.path.includes('/') || looseOk(f.path)) && new Set(nested.map((f) => f.path.split('/')[0])).size === 1) {
+    const root = nested[0].path.split('/')[0];
     const cut = (p) => p.slice(p.indexOf('/') + 1);
-    for (const f of all) f.path = cut(f.path);
+    for (const f of nested) f.path = cut(f.path);
     for (const d of discarded) if (d.path.startsWith(`${root}/`)) d.path = cut(d.path);
   }
 

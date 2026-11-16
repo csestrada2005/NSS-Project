@@ -113,3 +113,17 @@ test('A5: sitemap.xml, feeds y .webmanifest entran como texto (editable por chat
   assert.equal(r.ok, true);
   assert.equal(r.files.length, 4);
 });
+
+test('A5: una carpeta raíz con un README.md / .txt / LICENSE suelto al lado: se quita la carpeta y los sueltos se quedan en la raíz', () => {
+  const r = planZip([e('tienda/index.html'), e('tienda/assets/a.png'), e('README.md'), e('LEEME.txt'), e('LICENSE')]);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.files.map((f) => f.path).sort(), ['LEEME.txt', 'LICENSE', 'README.md', 'assets/a.png', 'index.html']);
+  // un suelto de otro tipo (o un index.html suelto) sigue sin quitar la carpeta
+  const bad = planZip([e('tienda/index.html'), e('extra.css')]);
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /index\.html/);
+  const two = planZip([e('a/index.html'), e('b/x.css'), e('README.md')]);
+  assert.equal(two.ok, false);
+  // sin sueltos, igual que antes
+  assert.deepEqual(planZip([e('tienda/index.html')]).files.map((f) => f.path), ['index.html']);
+});
