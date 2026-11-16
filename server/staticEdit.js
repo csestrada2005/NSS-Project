@@ -23,7 +23,7 @@ export const MSG = {
 import { STATIC_LIMITS, classifyPath, contentTypeFor, normalizePath } from '../src/utils/staticSite.js';
 import { supabaseSiteRepo } from './staticImport.js';
 import { injectDbTags } from './staticDb.js';
-import { parseFn, SITE_AI_LIMITS } from './siteAi.js';
+import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
 import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from './staticServices.js';
 import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 
@@ -144,7 +144,7 @@ export const AI_CHAT_LIMITS = { newPerMessage: 2, knowledge: 6000 };
  * Valida las operaciones ({action:'save'|'delete', name, raw?}) contra las funciones que ya existen. → { errors, saves: [{name, value, prev}], deletes: [{name, prev}] }
  * Una función con el mismo nombre se ACTUALIZA: lo que el modelo no manda se queda como estaba.
  */
-export function planAiOps(ops, existing) {
+export function planAiOps(ops, existing, dbCtx = null) {
   const errors = [];
   const byName = new Map(existing.map((f) => [f.name, f]));
   const seen = new Set();
@@ -163,7 +163,10 @@ export function planAiOps(ops, existing) {
     const parsed = parseFn(op.name, merged);
     if (!parsed.ok) { errors.push('AI function "' + op.name + '": ' + parsed.error); continue; }
     if ((parsed.value.knowledge?.length ?? 0) > AI_CHAT_LIMITS.knowledge) { errors.push('AI function "' + op.name + '": knowledge from the chat is limited to ' + AI_CHAT_LIMITS.knowledge + ' characters.'); continue; }
-    saves.push({ name: op.name, value: parsed.value, prev });
+    // IA-3: quién la usa y qué tablas lee, contra la base REAL del sitio (las tablas que crea este mismo mensaje todavía no existen: se guarda en el siguiente).
+    const checked = checkFnData(parsed.value, dbCtx);
+    if (!checked.ok) { errors.push('AI function "' + op.name + '": ' + checked.error); continue; }
+    saves.push({ name: op.name, value: checked.value, prev });
   }
   const fresh = saves.filter((x) => !x.prev).length;
   if (fresh > AI_CHAT_LIMITS.newPerMessage) errors.push('At most ' + AI_CHAT_LIMITS.newPerMessage + ' new AI functions per message.');
@@ -177,14 +180,22 @@ export function aiSystemText({ on, base, existing }) {
   const list = existing.length
     ? existing.map((f) => '- ' + f.name + ' (kind ' + f.kind + ', model ' + f.model + '): ' + String(f.instructions).slice(0, 200)).join('\n')
     : '(none yet)';
-  return `AI FUNCTIONS. Besides editing files you may call ai_function { name, kind, instructions, knowledge, model, accepts_images, max_output_tokens, output_schema } and ai_function_delete { name }. Both are validated at once and saved only when finish is accepted.
+  return `AI FUNCTIONS. Besides editing files you may call ai_function { name, kind, instructions, knowledge, model, accepts_images, max_output_tokens, output_schema, requires, data } and ai_function_delete { name }. Both are validated at once and saved only when finish is accepted.
 The same name as an existing function UPDATES it (send only the fields that change). At most ${AI_CHAT_LIMITS.newPerMessage} new functions per message.
 A function stays on Wyrd's server; the site only calls it. Existing functions of this project:
 ${list}
 
 Gateway contract (do not invent anything else). Address of function NAME: ${base}/NAME
-POST JSON { input (string, max 4000), history? (chat only: up to 12 turns {role:'user'|'assistant', content}), image? (data URL, max 1.5 MB, only if accepts_images) }.
+POST JSON { input (string, max 4000), history? (chat only: up to 12 turns {role:'user'|'assistant', content}), image? (data URL, max 1.5 MB, only if accepts_images), row_ids? ({ table: uuid }, for data sources with by_id) }.
 Answer: { text } for chat/generate, { data } for extract; on error { error } with a message to show the visitor.
+In new site code call the helper window.wyrdAi.call(name, { input, history?, rowIds?, image? }) (file wyrd/db.js; it adds the visitor's session token and resolves { text } or { data }, or rejects with Error(message) to show). Use it instead of fetch when the function has requires 'user' or 'admin'; it needs the database to be connected.
+DATA FROM THE DATABASE. A function may declare who can call it and which tables it reads; Wyrd reads them WITH THE CALLER'S OWN PERMISSION (never more than that person can read) and hands the rows to the model with the input:
+- requires: 'anyone' (default; only 'catalog' tables) | 'user' (needs a signed-in visitor; tables catalog, members or user; accounts must be on) | 'admin' (needs an administrator; also tables with administrator access read/manage; roles must be on). Pick the MOST restrictive that fits: admin panel stuff → 'admin'; "my" data → 'user'; public info only → 'anyone'.
+- data: up to 3 sources { table, columns? (only the ones needed; never contact or payment columns unless required), limit (1-200, default 50), order_by? { column, dir: 'asc'|'desc' }, by_id? (true = ONE row whose id the site sends in row_ids) }. The tables must already exist (create them in an earlier message). Never wyrd_* tables.
+- For "one row at a time" (answer a review, summarize an order) use by_id and pass the id from the site. To process many rows, the site loops a few at a time with a button and shows progress; never one giant call.
+- The function only returns text/data; it NEVER writes to the database. If a result must be saved (e.g. a message classification), the SITE saves it with wyrdDb after receiving the answer, with the user's permission.
+- Not available (call cannot with "Eso todavía no está disponible para sitios."): AI that runs by itself or on a schedule, that sends emails or messages, that charges, or that reads data without someone with permission calling it.
+- The finish summary says, in simple words, who can use the function and what data it reads.
 
 Function rules:
 - kind: 'chat' to converse, 'generate' for a text made from given data, 'extract' for ordered data (output_schema required, "type":"object", small).
@@ -421,7 +432,7 @@ export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksO
     tools.push(tool('update_rows', `Change values of rows that already exist in a catalog or private table (max ${ROW_LIMITS.update} rows per task; never id, created_at or user_id). Validated now, executed when finish is accepted.`, { table: { type: 'string' }, changes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, set: { type: 'object' } }, required: ['id', 'set'] } } }, ['table', 'changes']));
   }
   if (aiOn) {
-    tools.push(tool('ai_function', 'Create or update an AI function of the project. Validated now, saved when finish is accepted.', { name: { type: 'string' }, kind: { type: 'string' }, instructions: { type: 'string' }, knowledge: { type: 'string' }, model: { type: 'string' }, accepts_images: { type: 'boolean' }, max_output_tokens: { type: 'integer' }, output_schema: { type: 'object' } }, ['name']));
+    tools.push(tool('ai_function', 'Create or update an AI function of the project. Validated now, saved when finish is accepted.', { name: { type: 'string' }, kind: { type: 'string' }, instructions: { type: 'string' }, knowledge: { type: 'string' }, model: { type: 'string' }, accepts_images: { type: 'boolean' }, max_output_tokens: { type: 'integer' }, output_schema: { type: 'object' }, requires: { type: 'string', enum: ['anyone', 'user', 'admin'] }, data: { type: 'array', items: { type: 'object', properties: { table: { type: 'string' }, columns: { type: 'array', items: { type: 'string' } }, limit: { type: 'integer' }, order_by: { type: 'object', properties: { column: { type: 'string' }, dir: { type: 'string', enum: ['asc', 'desc'] } } }, by_id: { type: 'boolean' } }, required: ['table'] } } }, ['name']));
     tools.push(tool('ai_function_delete', 'Delete an AI function of the project (when finish is accepted).', { name: { type: 'string' } }, ['name']));
   }
   if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
@@ -697,6 +708,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       });
       const allHtml = siteRows.map((x) => x.path).filter((p) => /\.html?$/i.test(p));
       let aiOps = [];          // operaciones de IA ya validadas (la última con el mismo nombre gana)
+      // IA-3: contexto de la base para validar quién usa una función y qué lee (cuentas/roles que este mismo retoque enciende cuentan).
+      const aiDbCtx = () => (dbReady ? { schema: dbSchema, accountsOn: accountsOn || Boolean(dbPlan?.accounts), rolesOn: Boolean(dbSchema.rolesOn) || Boolean(dbPlan?.roles) } : null);
       let dbPlan = null;       // plan de db_change ya validado
       let setChecks = [];
       const rowPlans = [];     // update_rows ya validados
@@ -718,7 +731,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         }
         if (dbOk && !accountsOn && !dbPlan?.accounts && [...changed.values()].some((c) => AUTH_USE.test(c))) errors.push('The site code uses wyrdDb.auth but accounts are OFF: call db_change with "accounts": true.');
         if (dbOk && !dbSchema.rolesOn && !dbPlan?.roles && [...changed.values()].some((c) => ADMIN_USE.test(c))) errors.push('The site code uses wyrdAuth.isAdmin but administrator roles are OFF: call db_change with "roles": true (and "accounts": true if accounts are off).');
-        const plan = planAiOps(aiOps, aiExisting);
+        const plan = planAiOps(aiOps, aiExisting, aiDbCtx());
         errors.push(...plan.errors);
         if (errors.length) return { errors };
         // Orden todo-o-nada: cuentas → base → IA → archivos. Todo lo anterior ya está validado: ahora SÍ se toca lo de afuera.
@@ -796,7 +809,7 @@ ${JSON.stringify(shown)}` };
             const { name: fnName, ...raw } = i;
             const op = name === 'ai_function' ? { action: 'save', name: fnName.trim(), raw } : { action: 'delete', name: fnName.trim() };
             const next = [...aiOps.filter((o) => o.name !== op.name), op];
-            const p = planAiOps(next, aiExisting);
+            const p = planAiOps(next, aiExisting, aiDbCtx());
             if (p.errors.length) return bad(`${name} rejected:\n- ${p.errors.join('\n- ')}`);
             aiOps = next;
             return { text: 'ok (saved when finish is accepted)' };

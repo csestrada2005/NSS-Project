@@ -576,9 +576,23 @@ const siteAiDeps = {
   repo: () => supabaseSiteAiRepo(supabaseAdmin),
   flag: () => process.env.SITE_AI_ENABLED === '1',
   apiKey: () => process.env.SITE_AI_ANTHROPIC_KEY,
-  limits: () => ({ dailyCalls: Number(process.env.SITE_AI_DAILY_CALLS) || 300, globalDailyCalls: Number(process.env.SITE_AI_GLOBAL_DAILY_CALLS) || 3000 }),
+  limits: () => ({ dailyCalls: Number(process.env.SITE_AI_DAILY_CALLS) || 300, globalDailyCalls: Number(process.env.SITE_AI_GLOBAL_DAILY_CALLS) || 3000, dailyInputTokens: Number(process.env.SITE_AI_DAILY_INPUT_TOKENS) || 1500000 }),
 };
-registerSiteAiPublic(app, { ...siteAiDeps, callModel: anthropicSiteModel(), clientIp });
+// IA-3: dirección y llave PÚBLICA (anon) de la base del sitio. Nunca se lee ni se usa aquí la llave de servicio.
+const siteAiPublicDb = async (projectId) => {
+  if (!supabaseAdmin) return null;
+  const { data } = await supabaseAdmin.from('forge_projects').select('supabase_project_url, supabase_anon_key').eq('id', projectId).maybeSingle();
+  return data?.supabase_project_url && data?.supabase_anon_key ? { url: String(data.supabase_project_url).replace(/\/+$/, ''), anonKey: data.supabase_anon_key } : null;
+};
+// IA-3: esquema real del sitio + si tiene cuentas, para validar al guardar una función. null = base no lista.
+const siteAiDbContext = async (projectId) => {
+  if (!supabaseAdmin || !(await siteAiPublicDb(projectId))) return null;
+  const schema = await readSiteDbSchema(projectId);
+  const ref = await projectRefOf(projectId);
+  const accountsOn = Boolean(ref && SUPABASE_MANAGEMENT_TOKEN && (await readAccountsState(ref, SUPABASE_MANAGEMENT_TOKEN)).enabled);
+  return { schema, accountsOn, rolesOn: Boolean(schema.rolesOn) };
+};
+registerSiteAiPublic(app, { ...siteAiDeps, callModel: anthropicSiteModel(), clientIp, siteDb: siteAiPublicDb });
 
 // Conectores de Google (bloque 1). El regreso de Google NO trae sesión: va antes de requireAuth y la identidad sale del `state` firmado.
 // Misma llave del login (VITE_GOOGLE_CLIENT_ID) + GOOGLE_CLIENT_SECRET. Hoy sólo admins conectan; el permiso se guarda cifrado.
@@ -3879,7 +3893,7 @@ registerStaticEdit(app, {
   accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
   transform: esbuildTransform,
 });
-registerSiteAiOwner(app, { ...siteAiDeps, requireOwner: requireProjectOwnership });
+registerSiteAiOwner(app, { ...siteAiDeps, requireOwner: requireProjectOwnership, dbContext: siteAiDbContext });
 // B4: el servidor contesta UN paso por llamada; el ciclo lo lleva el estudio. Llave del constructor (no la de sitios). STATIC_TEST_MODEL opcional.
 registerStaticTest(app, {
   repo: () => supabaseEditRepo(supabaseAdmin),

@@ -3,8 +3,9 @@ import { SupabaseService } from '@/services/SupabaseService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
 // Pestaña «IA» de un sitio importado (IA-1): crear/editar funciones de IA, probarlas contra la dirección pública real y copiar el código.
-interface Fn { name: string; kind: 'chat' | 'generate' | 'extract'; instructions: string; knowledge: string | null; model: 'fast' | 'smart'; output_schema: unknown; accepts_images: boolean; enabled: boolean }
-const BLANK: Fn = { name: '', kind: 'chat', instructions: '', knowledge: '', model: 'fast', output_schema: null, accepts_images: false, enabled: true };
+interface Src { table: string; columns: string[] | null; limit: number; order_by: { column: string; dir: 'asc' | 'desc' } | null; by_id: boolean }
+interface Fn { requires: 'anyone' | 'user' | 'admin'; data: Src[]; name: string; kind: 'chat' | 'generate' | 'extract'; instructions: string; knowledge: string | null; model: 'fast' | 'smart'; output_schema: unknown; accepts_images: boolean; enabled: boolean }
+const BLANK: Fn = { requires: 'anyone', data: [], name: '', kind: 'chat', instructions: '', knowledge: '', model: 'fast', output_schema: null, accepts_images: false, enabled: true };
 
 async function api(path: string, method = 'GET', body?: unknown) {
   const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
@@ -42,7 +43,7 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
     return () => window.removeEventListener('wyrd:site-ai-changed', on);
   }, [load]);
 
-  const pick = (f: Fn) => { setForm({ ...f, knowledge: f.knowledge ?? '' }); setSchemaText(f.output_schema ? JSON.stringify(f.output_schema, null, 2) : ''); setError(null); setTestOut(null); };
+  const pick = (f: Fn) => { setForm({ ...f, requires: f.requires ?? 'anyone', data: f.data ?? [], knowledge: f.knowledge ?? '' }); setSchemaText(f.output_schema ? JSON.stringify(f.output_schema, null, 2) : ''); setError(null); setTestOut(null); };
   const set = <K extends keyof Fn>(k: K, v: Fn[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = async () => {
@@ -55,6 +56,7 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
   };
   const remove = async () => { await api(`/api/projects/${projectId}/site-ai/${form.name}`, 'DELETE'); pick(BLANK); await load(); };
 
+  const setSrc = (i: number, p: Partial<Src>) => setForm((f) => ({ ...f, data: f.data.map((x, j) => (j === i ? { ...x, ...p } : x)) }));
   const url = `${window.location.origin}/api/public/site/${projectId}/ai/${form.name || 'nombre'}`;
   const test = async () => {
     setTestOut('…');
@@ -101,6 +103,23 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
           <div><label className={label}>{t('siteai.schema')}</label>
             <textarea className={`${field} font-mono`} rows={5} value={schemaText} onChange={(e) => setSchemaText(e.target.value)} /></div>
         )}
+        <div><label className={label}>{t('siteai.requires')}</label>
+          <select className={field} value={form.requires} onChange={(e) => set('requires', e.target.value as Fn['requires'])}>
+            {(['anyone', 'user', 'admin'] as const).map((k) => <option key={k} value={k}>{t(`siteai.requires.${k}`)}</option>)}
+          </select></div>
+        <div className="space-y-2"><label className={label}>{t('siteai.data')}</label>
+          {form.data.length === 0 && <p className="text-xs text-muted-foreground">{t('siteai.data.none')}</p>}
+          {form.data.map((d, i) => (
+            <div key={i} className="grid grid-cols-6 gap-2 items-center">
+              <input className={`${field} col-span-2`} placeholder={t('siteai.data.table')} value={d.table} onChange={(e) => setSrc(i, { table: e.target.value })} />
+              <input className={`${field} col-span-2`} placeholder={t('siteai.data.columns')} key={`${form.name}-${i}`} defaultValue={(d.columns ?? []).join(', ')} onBlur={(e) => { const c = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); setSrc(i, { columns: c.length ? c : null }); }} />
+              <input className={field} type="number" min={1} max={200} title={t('siteai.data.limit')} value={d.limit} onChange={(e) => setSrc(i, { limit: Number(e.target.value) || 1 })} />
+              <button type="button" onClick={() => set('data', form.data.filter((_, j) => j !== i))} className="text-xs text-muted-foreground">{t('siteai.data.remove')}</button>
+              <label className="col-span-6 flex items-center gap-2 text-xs text-foreground"><input type="checkbox" checked={d.by_id} onChange={(e) => setSrc(i, { by_id: e.target.checked })} />{t('siteai.data.byId')}</label>
+            </div>
+          ))}
+          {form.data.length < 3 && <button type="button" onClick={() => set('data', [...form.data, { table: '', columns: null, limit: 50, order_by: null, by_id: false }])} className="text-xs text-muted-foreground">{t('siteai.data.add')}</button>}
+        </div>
         <div className="flex gap-4 text-sm text-foreground">
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.accepts_images} onChange={(e) => set('accepts_images', e.target.checked)} />{t('siteai.images')}</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />{t('siteai.enabled')}</label>
@@ -114,10 +133,10 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
       {fns.some((f) => f.name === form.name) && (
         <div className="space-y-3 bg-background/50 rounded-lg p-4 border border-border">
           <h3 className="text-sm font-semibold text-foreground">{t('siteai.test')}</h3>
-          <div className="flex gap-2">
+          {form.requires !== 'anyone' || form.data.length > 0 ? <p className="text-sm text-muted-foreground">{t('siteai.testRestricted')}</p> : <div className="flex gap-2">
             <input className={field} placeholder={t('siteai.testPlaceholder')} value={testInput} onChange={(e) => setTestInput(e.target.value)} />
             <button onClick={test} disabled={!testInput.trim()} className="px-4 py-2 text-sm rounded-lg border border-border disabled:opacity-50">{t('siteai.testRun')}</button>
-          </div>
+          </div>}
           {testOut && <pre className="text-sm whitespace-pre-wrap text-foreground">{testOut}</pre>}
           <h3 className="text-sm font-semibold text-foreground">{t('siteai.snippet')}</h3>
           <pre className="text-xs bg-muted rounded p-3 overflow-x-auto text-foreground">{snippet}</pre>

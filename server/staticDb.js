@@ -70,6 +70,27 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
       }).then(function (v) { return v === true; }, function () { return false; });
     },
   };
+  // IA-3: llama a una función de IA de Wyrd con la sesión de quien está en el sitio (si la hay). Devuelve { text } o { data }; rechaza con el mensaje del servidor.
+  window.wyrdAi = {
+    call: function (name, opts) {
+      opts = opts || {};
+      if (!c.app || !c.project) return Promise.reject(new Error('La IA no está conectada a este sitio'));
+      var body = { input: opts.input };
+      if (opts.history) body.history = opts.history;
+      if (opts.image) body.image = opts.image;
+      if (opts.rowIds) body.row_ids = opts.rowIds;
+      return window.wyrdDb.auth.getSession().then(function (r) { return r && r.data && r.data.session ? r.data.session.access_token : null; }, function () { return null; }).then(function (token) {
+        var headers = { 'Content-Type': 'application/json' };
+        if (token) headers.Authorization = 'Bearer ' + token;
+        return window.fetch(new URL(c.app).origin + '/api/public/site/' + encodeURIComponent(c.project) + '/ai/' + encodeURIComponent(name), { method: 'POST', headers: headers, body: JSON.stringify(body) });
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (j) {
+          if (!res.ok || j.error) throw new Error(j.error || 'No se pudo completar la consulta');
+          return j.data !== undefined ? { data: j.data } : { text: j.text };
+        });
+      });
+    },
+  };
   var back = new URLSearchParams(String((window.location || {}).hash || '').replace(/^#/, ''));
   var pass = back.get('wyrd_pass');
   if (pass || back.get('wyrd_error')) {
