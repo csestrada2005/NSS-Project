@@ -62,6 +62,9 @@ export function classifyPath(path) {
   return { action: 'reject' };
 }
 
+/** A5: notas y documentos internos (.md, p. ej. NOTAS.md) no se publican ni van en la copia del cliente; .txt sí (robots.txt, licencias). */
+export const isPublishable = (path) => extOf(path) !== 'md';
+
 export const contentTypeFor = (path) => MIME[extOf(path)] ?? (BARE_TEXT_NAMES.has(path.split('/').pop()) ? 'text/plain' : 'application/octet-stream');
 
 /** Dónde se guarda: 'files' (texto editable, tabla forge_files) o 'bucket' (almacén de archivos del sitio, sin transformar). */

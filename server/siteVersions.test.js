@@ -100,6 +100,17 @@ test('congela texto y binarios con la ruta exacta y un manifest correcto (un man
   w.close();
 });
 
+test('A5: la copia del cliente deja fuera los .md y conserva los .txt', async () => {
+  const w = await start();
+  w.s.text.set('NOTAS.md', 'interno'); w.s.text.set('robots.txt', 'User-agent: *');
+  w.s.site.push({ path: 'NOTAS.md', size_bytes: 7, content_type: 'text/markdown', stored_in: 'files' }, { path: 'robots.txt', size_bytes: 13, content_type: 'text/plain', stored_in: 'files' });
+  const vid = w.s.hosts.get((await w.freeze()).body.token).version_id;
+  assert.equal(w.s.bucket.has(`versions/${vid}/NOTAS.md`), false);
+  assert.ok(w.s.bucket.has(`versions/${vid}/robots.txt`));
+  assert.equal(JSON.parse(w.s.bucket.get(`versions/${vid}.json`).toString()).files.some((f) => f.path === 'NOTAS.md'), false);
+  w.close();
+});
+
 test('editar el sitio después NO cambia la copia congelada', async () => {
   const w = await start();
   const { body } = await w.freeze();

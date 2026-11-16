@@ -12,6 +12,7 @@
 // en el cuerpo de una sola petición.
 import crypto from 'node:crypto';
 import { pickProjectUrl } from './vercelDeployUrl.js';
+import { isPublishable } from '../src/utils/staticSite.js';
 
 export const PUBLISH_DIR = 'public';
 
@@ -86,8 +87,9 @@ const fail = (status, body) => ({ ok: false, status, body });
  * }} a
  * @returns {Promise<{ ok: true, deploymentUrl: string, deploymentId: string, files: number } | { ok: false, status: number, body: object }>}
  */
-export async function deployStaticSite({ projectId, rows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+export async function deployStaticSite({ projectId, rows: allRows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   const fetchImpl = vercel.fetchImpl ?? fetch;
+  const rows = allRows.filter((r) => isPublishable(r.path));
   if (!rows.some((r) => r.path === 'index.html')) return fail(400, { error: 'El sitio importado no tiene index.html.', code: 'NO_INDEX' });
 
   // 1. Leer todo (≤ 25 MB por las reglas de la importación) y revisar secretos ANTES de hablar con Vercel.

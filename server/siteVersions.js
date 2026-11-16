@@ -5,7 +5,7 @@
 // El manifest va fuera de la carpeta para que un sitio con su propio `manifest.json` no choque con él.
 // Una dirección = una fila de forge_site_hosts (kind='client', version_id). UNA copia viva por proyecto (índice único parcial).
 import crypto from 'node:crypto';
-import { STATIC_LIMITS } from '../src/utils/staticSite.js';
+import { STATIC_LIMITS, isPublishable } from '../src/utils/staticSite.js';
 import { SITE_BUCKET } from './staticImport.js';
 import { newToken } from './sitePreview.js';
 
@@ -45,7 +45,7 @@ export function registerSiteVersions(app, { repo, requireOwner, enabled, preview
       if (busy.has(projectId)) return fail(res, 409, 'BUSY', 'Ya se está publicando este proyecto. Espera un momento.');
       busy.add(projectId); locked = true;
 
-      const site = await r.listSiteFiles(projectId);
+      const site = (await r.listSiteFiles(projectId)).filter((f) => isPublishable(f.path));
       const total = site.reduce((n, f) => n + (f.size_bytes ?? 0), 0);
       if (site.length === 0) return fail(res, 409, 'EMPTY', 'El sitio no tiene archivos.');
       if (site.length > STATIC_LIMITS.files || total > STATIC_LIMITS.totalBytes) return fail(res, 413, 'TOO_BIG', 'El sitio excede el tamaño permitido.');

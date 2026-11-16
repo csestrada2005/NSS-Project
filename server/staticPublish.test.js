@@ -80,9 +80,9 @@ test('planStaticFiles: TODO bajo public/ (vercel.json y api/ del zip quedan como
 test('publicar: sube cada archivo por huella ANTES del despliegue; el despliegue no lleva buildCommand ni toca la raíz', async () => {
   const w = vercelWorld();
   const r = await run(SITE, w);
-  assert.deepEqual([r.ok, r.deploymentUrl, r.deploymentId, r.files], [true, 'https://nebu-p1.vercel.app', 'dpl1', 6]);   // 5 + el 404 de Wyrd
+  assert.deepEqual([r.ok, r.deploymentUrl, r.deploymentId, r.files], [true, 'https://nebu-p1.vercel.app', 'dpl1', 5]);   // 4 (LEEME.md no se publica) + el 404 de Wyrd
   const order = w.calls.map((c) => `${c.method} ${c.path}`);
-  assert.equal(order.filter((o) => o === 'POST /v2/files').length, 6);
+  assert.equal(order.filter((o) => o === 'POST /v2/files').length, 5);
   assert.ok(order.lastIndexOf('POST /v2/files') < order.indexOf('POST /v13/deployments'));
   const up = w.calls.find((c) => c.path === '/v2/files');
   assert.match(up.headers['x-vercel-digest'], /^[0-9a-f]{40}$/);
@@ -95,6 +95,16 @@ test('publicar: sube cada archivo por huella ANTES del despliegue; el despliegue
   assert.equal(dep.files.some((f) => f.data !== undefined), false);                                    // nada dentro del cuerpo
   assert.equal(JSON.stringify(dep).includes('vite'), false);                                           // ni rastro del build de Vite
   assert.equal(dep.files.some((f) => /^(package\.json|vercel\.json|api\/)/.test(f.file)), false);       // nada en la raíz
+});
+
+test('A5: los .md (NOTAS.md) NO se publican; los .txt (robots.txt) sí', async () => {
+  const site = { ...SITE, 'NOTAS.md': Buffer.from('interno'), 'docs/Guia.MD': Buffer.from('x'), 'robots.txt': Buffer.from('User-agent: *') };
+  const w = vercelWorld();
+  const r = await run(site, w);
+  assert.equal(r.ok, true);
+  const files = JSON.parse(w.calls.find((c) => c.path === '/v13/deployments').body).files.map((f) => f.file);
+  assert.ok(files.includes('public/robots.txt') && files.includes('public/index.html'));
+  assert.equal(files.some((n) => /.md$/i.test(n)), false, files.join());
 });
 
 test('un secreto en el sitio BLOQUEA antes de hablar con Vercel (cero llamadas)', async () => {
