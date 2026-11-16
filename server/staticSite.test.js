@@ -102,3 +102,14 @@ test('A5: vendor/supabase.js y todo wyrd/ del zip se descartan con aviso «nombr
     assert.deepEqual(r.discarded.map((d) => [d.path, d.reason]).sort(), [['vendor/supabase.js', 'nombre reservado por Wyrd'], ['wyrd/config.js', 'nombre reservado por Wyrd'], ['wyrd/db.js', 'nombre reservado por Wyrd']]);
   }
 });
+
+test('A5: sitemap.xml, feeds y .webmanifest entran como texto (editable por chat NO: no cambia ningún tope)', () => {
+  for (const p of ['sitemap.xml', 'feed/rss.XML', 'site.webmanifest']) assert.deepEqual(classifyPath(p), { action: 'ok', type: 'text' }, p);
+  assert.equal(contentTypeFor('sitemap.xml'), 'application/xml');
+  assert.equal(contentTypeFor('site.webmanifest'), 'application/manifest+json');
+  assert.equal(chooseStore('sitemap.xml', 2000), 'files');
+  assert.equal(chooseStore('sitemap.xml', STATIC_LIMITS.textBytes + 1), 'bucket');
+  const r = planZip([e('index.html'), e('sitemap.xml'), e('site.webmanifest'), e('robots.txt')]);
+  assert.equal(r.ok, true);
+  assert.equal(r.files.length, 4);
+});

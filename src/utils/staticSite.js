@@ -11,14 +11,14 @@ export const STATIC_LIMITS = {
   dailyImports: 10,
 };
 
-const TEXT_EXT = new Set(['html', 'css', 'js', 'mjs', 'json', 'svg', 'txt', 'md']);
+const TEXT_EXT = new Set(['html', 'css', 'js', 'mjs', 'json', 'svg', 'txt', 'md', 'xml', 'webmanifest']);
 const BINARY_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'ico', 'woff', 'woff2', 'ttf', 'otf', 'mp4', 'webm', 'mp3', 'glb', 'gltf', 'fbx', 'obj', 'bin', 'pdf']);
 const DANGEROUS_EXT = new Set(['command', 'bat', 'sh', 'exe', 'app', 'dmg', 'msi']);
 const BARE_TEXT_NAMES = new Set(['LICENSE']);
 
 const MIME = {
   html: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', svg: 'image/svg+xml',
-  txt: 'text/plain', md: 'text/markdown', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
+  txt: 'text/plain', md: 'text/markdown', xml: 'application/xml', webmanifest: 'application/manifest+json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
   avif: 'image/avif', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp4: 'video/mp4',
   webm: 'video/webm', mp3: 'audio/mpeg', glb: 'model/gltf-binary', gltf: 'model/gltf+json', fbx: 'application/octet-stream',
   obj: 'text/plain', bin: 'application/octet-stream', pdf: 'application/pdf',

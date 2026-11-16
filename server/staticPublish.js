@@ -33,7 +33,7 @@ const SECRET_PATTERNS = [
   { id: 'private_key', re: re('-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIV', 'ATE KEY-----') },
 ];
 const JWT_RE = /eyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{10,}/g;
-const TEXTUAL = /^(text\/|application\/(json|javascript)|image\/svg\+xml)/;
+const TEXTUAL = /^(text\/|application\/(json|javascript|xml|manifest\+json)|image\/svg\+xml)/;
 export const isTextual = (contentType) => TEXTUAL.test(String(contentType ?? ''));
 
 function jwtRole(payloadB64) {

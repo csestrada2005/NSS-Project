@@ -248,3 +248,13 @@ test('ruta: static ajeno 403 sin tocar Vercel; sin token de Vercel 503; secreto 
     assert.deepEqual(secret.saved, []);
   } finally { secret.close(); }
 });
+
+test('A5: el escaneo de secretos también mira .xml y .webmanifest', async () => {
+  const site = { ...SITE, 'sitemap.xml': Buffer.from('<k>' + fake.stripe() + '</k>') };
+  const rows = [...rowsOf(site).filter((r) => r.path !== 'sitemap.xml'), row('sitemap.xml', 'application/xml')];
+  const w = vercelWorld();
+  const r = await deployStaticSite({ projectId: 'p1', rows, readBytes: async (x) => site[x.path] ?? null, vercel: w.vercel, sleep: async () => {} });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 422);
+  assert.equal(w.calls.length, 0);
+});
