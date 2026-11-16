@@ -302,6 +302,22 @@ test('fallo al guardar: vuelve a escribir lo anterior y responde 500', async () 
   } finally { w.close(); }
 });
 
+test('A5: un archivo pesado NO bloquea a los demás: sale de los editables, se ve en el mapa y el resto se edita normal', async () => {
+  const heavy = 'a'.repeat(EDIT_LIMITS.fileBytes + 1);
+  const w = await start({ files: { 'index.html': HTML, 'pesado.html': heavy }, replies: [good] });
+  try {
+    const r = await w.send();
+    assert.deepEqual([r.status, r.body.changed], [200, ['index.html']]);
+    assert.match(w.s.files.get('index.html'), /Juul 700/);
+    assert.equal(w.s.files.get('pesado.html'), heavy);                                   // intacto
+    const sys = JSON.stringify(w.s.calls[0].system);
+    assert.ok(sys.includes('pesado.html (too heavy to edit)'));
+    assert.match(sys, /HEAVY FILES/);
+    assert.ok(sys.includes(MSG.tooHeavy));                                                // el «cannot» usa el mensaje de hoy
+    assert.ok(!sys.includes(heavy.slice(0, 50)));                                         // su contenido no va al modelo
+  } finally { w.close(); }
+});
+
 test('un archivo editable de más de 400 KB: no se llama al modelo', async () => {
   const w = await start({ files: { 'index.html': 'a'.repeat(EDIT_LIMITS.fileBytes + 1) } });
   try {

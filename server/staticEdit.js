@@ -473,7 +473,7 @@ export function internalLinks(html, path) {
 const countLines = (t) => t.split(/\r?\n/).length;
 
 /** Texto del mapa: cada editable con tamaño y líneas; de cada .html su <title> y enlaces internos; y el resto de archivos del sitio. */
-export function siteMap(texts, siteRows) {
+export function siteMap(texts, siteRows, heavy = []) {
   const lines = [];
   for (const [path, text] of texts) {
     lines.push(`- ${path} (${bytes(text)} bytes, ${countLines(text)} lines)`);
@@ -483,14 +483,14 @@ export function siteMap(texts, siteRows) {
       lines.push(`    title: ${title ? `"${title}"` : '(none)'}; links: ${links.length ? links.join(', ') : '(none)'}`);
     }
   }
-  return `${lines.join('\n')}${otherFiles(texts, siteRows)}`;
+  return `${lines.join('\n')}${otherFiles(texts, siteRows, heavy)}`;
 }
 
 /** Archivos del sitio que no se editan (imágenes, vendor…): el modelo puede enlazarlos pero no tocarlos. */
-function otherFiles(texts, siteRows) {
-  const rest = siteRows.map((r) => r.path).filter((p) => !texts.has(p));
+function otherFiles(texts, siteRows, heavy = []) {
+  const rest = siteRows.map((r) => r.path).filter((p) => !texts.has(p)).sort((a, b) => heavy.includes(b) - heavy.includes(a));   // los pesados primero: el modelo debe verlos
   if (rest.length === 0) return '';
-  const shown = rest.slice(0, 200).join(', ');
+  const shown = rest.slice(0, 200).map((p) => (heavy.includes(p) ? `${p} (too heavy to edit)` : p)).join(', ');
   return `\n\nOTHER SITE FILES (not editable; they can be linked or used as src): ${shown.slice(0, 6000)}${rest.length > 200 || shown.length > 6000 ? ' …' : ''}`;
 }
 
@@ -576,7 +576,10 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       originals = await r.readTexts(projectId, paths);
       let total = 0;
       for (const c of originals.values()) total += bytes(c);
-      for (const c of originals.values()) if (bytes(c) > EDIT_LIMITS.fileBytes) return fail(res, 413, 'TOO_HEAVY', MSG.tooHeavy);
+      // A5: un archivo de más de 400 KB sale de los editables (queda en el mapa como «too heavy to edit»); el resto del sitio se edita normal.
+      const heavy = [...originals].filter(([, c]) => bytes(c) > EDIT_LIMITS.fileBytes).map(([p]) => p);
+      for (const p of heavy) { total -= bytes(originals.get(p)); originals.delete(p); }
+      if (originals.size === 0) return fail(res, 413, 'TOO_HEAVY', MSG.tooHeavy);
       const big = total > EDIT_LIMITS.fullBytes;   // sitio grande: el modelo recibe sólo el mapa y lee con herramientas
       const loop = big ? LOOP_LIMITS.big : LOOP_LIMITS;
 
@@ -657,9 +660,10 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const system = [
         { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email, services: svc }) },
         { type: 'text', text: big
-          ? `SITE MAP (the site is large: you only see this map, read what you need with view_file and search_files):\n\n${siteMap(originals, siteRows)}`
-          : `SITE FILES:\n\n${fileBlock}${otherFiles(originals, siteRows)}`, cache_control: { type: 'ephemeral' } },
+          ? `SITE MAP (the site is large: you only see this map, read what you need with view_file and search_files):\n\n${siteMap(originals, siteRows, heavy)}`
+          : `SITE FILES:\n\n${fileBlock}${otherFiles(originals, siteRows, heavy)}`, cache_control: { type: 'ephemeral' } },
       ];
+      if (heavy.length) system.push({ type: 'text', text: `HEAVY FILES (not editable by chat: ${heavy.join(', ')}). The rest of the site is edited normally. If the request needs changing one of them, call cannot with exactly this message: ${MSG.tooHeavy}` });
       if (aiText) system.push({ type: 'text', text: aiText });
       if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail, roles: Boolean(dbSchema.rolesOn) }) });
       if (svcState) system.push({ type: 'text', text: servicesSystemText({ base: services.appUrl(), projectId, state: svcState, firstTime: ![...originals.values()].some((c) => USES_SERVICES.test(c)) }) });
