@@ -87,7 +87,7 @@ test('el progreso es solo del dueño del retoque, y se borra poco después de te
     assert.equal(other.status, 404);
     assert.equal(JSON.stringify(other.body).includes('Revisando'), false);
     await new Promise((r) => setTimeout(r, 400));
-    assert.deepEqual((await w.progress()).body, { steps: [], done: false });
+    assert.deepEqual((await w.progress()).body, { steps: [], kinds: [], done: false });
   } finally { w.close(); }
 });
 
@@ -95,7 +95,7 @@ test('un runId inválido se ignora; uno ajeno no se pisa y el retoque funciona i
   const w = await start({ replies: [turn(doing(view('index.html', 1, 1), 'Uno'), fin('a')), turn(doing(view('index.html', 1, 1), 'Dos'), fin('b')), turn(fin('c')), turn(fin('d'))], ttl: 60000 });
   try {
     assert.equal((await w.send('corto')).status, 200);                       // menos de 8 caracteres
-    assert.deepEqual((await w.progress('corto')).body, { steps: [], done: false });
+    assert.deepEqual((await w.progress('corto')).body, { steps: [], kinds: [], done: false });
     assert.equal((await w.send(RUN)).status, 200);
     assert.deepEqual((await w.progress()).body.steps, ['Leyendo tu sitio', 'Dos']);
     assert.equal((await w.send(RUN)).status, 200);                           // mismo runId otra vez: no se pisa
@@ -117,4 +117,28 @@ test('los pasos reales del servidor salen en el idioma del estudio (lang en) y n
     await es.send(RUN, 'cambia el precio', undefined, { lang: 'xx' });          // idioma desconocido: español
     assert.equal((await es.progress()).body.steps[0], 'Leyendo tu sitio');
   } finally { es.close(); }
+});
+
+test('E4: cada paso trae su tipo (leer, cambiar, comprobar, guardar) en el mismo orden que el texto', async () => {
+  const w = await start({ replies: [turn(doing(view('index.html', 1, 1), 'Mirando el precio'), doing(rep('index.html', 'Juul 600', 'Juul 700'), 'Cambiando el precio'), fin('Listo.'))] });
+  try {
+    await w.send();
+    const p = (await w.progress()).body;
+    assert.equal(p.kinds.length, p.steps.length);
+    assert.deepEqual(p.kinds, ['read', 'read', 'change', 'check', 'save']);
+  } finally { w.close(); }
+});
+
+test('E4: finish.changes llega recortado (máx. 8 renglones, 140 letras, sin vacíos ni basura)', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ where: `Pág ${i}`, what: 'x'.repeat(300) }));
+  const w = await start({ replies: [turn(rep('index.html', 'Juul 600', 'Juul 700'), call('finish', { summary: 'Listo.', changes: [{ where: 'Inicio', what: 'El botón ahora dice Pide ya' }, { where: 'x', what: '' }, 'basura', null, ...many] }))] });
+  try {
+    const r = await w.send();
+    assert.equal(r.status, 200);
+    assert.equal(r.body.changes.length, 8);
+    assert.deepEqual(r.body.changes[0], { where: 'Inicio', what: 'El botón ahora dice Pide ya' });
+    assert.ok(r.body.changes.every((c) => c.what.length <= 140 && c.what.length > 0));
+  } finally { w.close(); }
+  const none = await start({ replies: [turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('Listo.'))] });
+  try { assert.equal('changes' in (await none.send()).body, false); } finally { none.close(); }
 });

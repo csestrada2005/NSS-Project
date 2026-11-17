@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { StepIcon } from './stepKinds';
 
 /**
  * StepsCollapse — el bloque colapsable de pasos al pie de toda tarjeta de
@@ -16,11 +17,17 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 export function StepsCollapse({
   steps,
   completedCount,
+  kinds,
+  label: labelOverride,
   open: controlledOpen,
   onToggle,
 }: {
   steps: string[];
   completedCount: number;
+  /** E4: tipo de cada paso (ícono). */
+  kinds?: string[];
+  /** E4: línea ya redactada («8 pasos · 41 s»); sin ella, el conteo de siempre. */
+  label?: string;
   /** Modo controlado (abrir el bloque desde fuera). Si se omite, el estado es propio. */
   open?: boolean;
   onToggle?: (next: boolean) => void;
@@ -32,10 +39,10 @@ export function StepsCollapse({
     if (onToggle) onToggle(next);
     else setLocalOpen(next);
   };
-  const label =
-    completedCount >= steps.length
+  const label = labelOverride ??
+    (completedCount >= steps.length
       ? tn('chat.steps.done', steps.length)
-      : t('chat.steps.partial', { done: completedCount, total: steps.length });
+      : t('chat.steps.partial', { done: completedCount, total: steps.length }));
 
   return (
     <div>
@@ -54,7 +61,7 @@ export function StepsCollapse({
           {steps.map((text, i) => (
             <li key={i} className={`fc-paso ${i < completedCount ? 'fc-listo' : 'fc-fallo'}`}>
               <span className="fc-marca" />
-              <span>{text}</span>
+              <span><StepIcon kind={kinds?.[i]} />{text}</span>
             </li>
           ))}
         </ul>

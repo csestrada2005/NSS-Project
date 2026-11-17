@@ -1,5 +1,5 @@
 // B5.1: mientras el servidor edita, el estudio le pregunta cada segundo qué paso lleva (el `doing` de cada herramienta) y lo muestra en el chat.
-export interface ProgressReport { steps: string[]; done: boolean }
+export interface ProgressReport { steps: string[]; /** E4: tipo de cada paso (mismo orden). */ kinds?: string[]; done: boolean }
 
 /** Un id corto y seguro por mensaje (el servidor solo acepta letras, números, _ y -; de 8 a 64). */
 export function newRunId(): string {
@@ -14,7 +14,7 @@ export function newRunId(): string {
 export async function withProgress<T>(
   run: (runId: string) => Promise<T>,
   poll: (runId: string) => Promise<ProgressReport | null>,
-  onStep: (text: string, n: number) => void,
+  onStep: (text: string, n: number, kind?: string) => void,
   everyMs = 1000,
 ): Promise<T> {
   const runId = newRunId();
@@ -25,7 +25,7 @@ export async function withProgress<T>(
     busy = true;
     try {
       const p = await poll(runId).catch(() => null);
-      if (p) for (; seen < p.steps.length; seen++) onStep(p.steps[seen], seen + 1);
+      if (p) for (; seen < p.steps.length; seen++) onStep(p.steps[seen], seen + 1, p.kinds?.[seen]);
     } finally { busy = false; }
   };
   const timer = setInterval(() => { void tick(); }, everyMs);

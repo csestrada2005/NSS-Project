@@ -59,6 +59,8 @@ import { TestOwlOverlay } from '../components/studio/TestOwlOverlay';
 import { staticVerbKey } from '../utils/staticVerb';
 import { withProgress } from '../utils/staticProgress';
 import type { PickedTarget, TestBridge } from '../utils/previewBridge';
+import { buildCloseCard, failedCloseCard } from '../utils/staticCloseCard';
+import type { CloseCard } from '../components/chat/types';
 import { StaticSiteStage } from '../components/studio/StaticSiteStage';
 import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
@@ -1541,7 +1543,7 @@ export function StudioEngine() {
     }
   };
 
-  const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string) => void, attachments: ProjectAsset[] = []): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string }> => {
+  const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string, kind?: string) => void, attachments: ProjectAsset[] = []): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string; closeCard?: CloseCard }> => {
     if (isReadOnly || !projectId) return { success: false, modifiedFiles: [] };
     persistChatMessage('user', message);
     // B2: en un sitio importado solo sirven imágenes; un documento adjunto se contesta aquí, sin llamar al servidor ni cobrar.
@@ -1565,12 +1567,12 @@ export function StudioEngine() {
         pendingFix.current = null;
         // Una llamada al servidor + sus efectos locales (archivos, instantánea). Con las pruebas encendidas puede haber una segunda: el arreglo.
         const applyOne = async (msg: string, diagnostics: string[], repair: boolean) => {
-          if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })));   // el arreglo automático de B3
+          if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })), 'change');   // el arreglo automático de B3
           // B5.1: mientras el servidor trabaja, el chat muestra el paso real (no un texto fijo).
           const r = await withProgress(
             (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.filter((a) => !a.reference).map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets, repair ? [] : attachments.filter((a) => a.reference).map((a) => a.id)),
             (runId) => platformService.staticEditProgress(projectId, runId),
-            (text, n) => onProgress?.(n, n, 'index.html', text),
+            (text, n, kind) => onProgress?.(n, n, 'index.html', text, kind),
           );
           if (r.aiChanged?.length) window.dispatchEvent(new Event('wyrd:site-ai-changed'));   // Ajustes → IA recarga su lista
           if (r.dbChanged?.length || r.accountsEnabled) window.dispatchEvent(new Event('wyrd:site-db-changed'));   // Ajustes → Base de datos → Tablas recarga
@@ -1591,7 +1593,7 @@ export function StudioEngine() {
           edit: applyOne,
           canRepair: async () => (await CreditService.canMakeCall(projectId)).allowed,
           extraDiagnostics: fix?.errors,
-          onLint: () => onProgress?.(1, 1, 'index.html', t('studio.lint.checking')),
+          onLint: () => onProgress?.(1, 1, 'index.html', t('studio.lint.checking'), 'check'),
         });
         // B4: el carril de edición entendió «solo probar»: arranca la prueba (sin tocar archivos).
         if (staticTestOn && flow.result.test) return await runStaticTest(flow.result.test, onProgress, true);
@@ -1606,9 +1608,15 @@ export function StudioEngine() {
           // «Deshacer» abre el historial: ahí se elige la versión anterior.
           toast.error(t('studio.checks.undoToast'), { duration: 20000, action: { label: t('studio.checks.undo'), onClick: () => setIsHistoryOpen(true) } });
         }
-        return { success: true, modifiedFiles: flow.changed, chatResponse };
+        // E4: tarjeta de cierre (se guarda con el mensaje). El acomodo que quedó mal va en palabras simples; «Probar el flujo» solo si hubo pruebas.
+        const closeCard = buildCloseCard(flow, (k, v) => t(k as ForgeKey, v), {
+          layoutLines: flow.problems.layout.map((f) => t(`studio.lint.${f.type}` as ForgeKey, { where: t(f.width <= 420 ? 'studio.lint.mobile' : 'studio.lint.desktop'), el: f.text || f.tag })),
+          canProbe: staticTestOn,
+        });
+        return { success: true, modifiedFiles: flow.changed, chatResponse, closeCard };
       } catch (e) {
-        return { success: true, modifiedFiles: [], chatResponse: e instanceof Error && e.message ? e.message : t('studio.static.editFailed') };
+        const failed = e instanceof Error && e.message ? e.message : t('studio.static.editFailed');
+        return { success: true, modifiedFiles: [], chatResponse: failed, closeCard: failedCloseCard(failed, (k, v) => t(k as ForgeKey, v)) };
       } finally {
         void platformService.closeIntent();
       }
@@ -3286,6 +3294,7 @@ export function StudioEngine() {
               onPersistMessage={persistChatMessage}
               onCancel={handleCancelAny}
               canProbe={isStaticSite && staticTestOn}
+              onUndo={isStaticSite && staticEditOn ? () => setIsHistoryOpen(true) : undefined}
               pointer={isStaticSite && staticEditOn ? { active: pointing, targets: pointed, onToggle: togglePointing, onRemove: (i) => setPointed((cur) => cur.filter((_, k) => k !== i)) } : undefined}
               plainProgress={isStaticSite}
               isCancelling={isCancelling}

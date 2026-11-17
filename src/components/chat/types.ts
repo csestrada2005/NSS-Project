@@ -31,6 +31,21 @@ export interface ChatPlanStep {
 // Los detalles de la tarjeta de resultado (warning, typeErrors, pasos,
 // cancelado, error…) se guardan en forge_chat_messages.meta y vuelven al
 // recargar: lista exacta en ChatPersistenceService (META_KEYS). planSteps no.
+/** E4: lo que muestra la tarjeta de cierre de un retoque de sitio importado (se guarda con el mensaje y sobrevive a recargar). */
+export interface CloseCard {
+  /** Renglones «dónde · qué» (los del editor o, si no vinieron, las páginas tocadas). */
+  changes: { where: string; what: string }[];
+  /** Un renglón por cambio en la base, en la IA o en las cuentas. */
+  extras: string[];
+  /** Lo que la revisión de acomodo dejó mal, en palabras simples. */
+  layout: string[];
+  /** El retoque falló: una frase con lo que pasó; nada se guardó. */
+  failed?: string;
+  canUndo?: boolean;
+  /** Hay pruebas declaradas: lo que probará «Probar el flujo». */
+  testGoal?: string;
+}
+
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
@@ -104,6 +119,10 @@ export interface Message {
    * Se guarda en `meta` y sobrevive a recargar (2026-10-12).
    */
   stepsSnapshot?: string[];
+  /** E4: tipo de cada paso de `stepsSnapshot` (mismo orden). */
+  stepKinds?: string[];
+  /** E4: tarjeta de cierre de un retoque de sitio importado. */
+  closeCard?: CloseCard;
   /** Cuántas de `stepsSnapshot` llegaron a 'done'. */
   stepsCompletedSnapshot?: number;
 }

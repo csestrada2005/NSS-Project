@@ -6,7 +6,12 @@ import { lintLine, newFindings, type LintFinding } from './layoutLint';
 export const REPAIR_HEADER = 'Arreglo automático: lo que acabas de cambiar no pasa estas pruebas';
 const REPAIR_MAX = 1900;   // el servidor acepta mensajes de hasta 2000 caracteres
 
-export interface EditResult { summary: string; changed: string[]; aiChanged?: unknown[]; checks?: PreviewCheck[]; test?: string }
+export interface EditResult {
+  summary: string; changed: string[]; aiChanged?: { name: string; action: string }[]; checks?: PreviewCheck[]; test?: string;
+  /** E4: renglones «dónde / qué» que declaró el editor en finish. */
+  changes?: { where: string; what: string }[];
+  dbChanged?: { table: string; action: string }[]; accountsEnabled?: boolean; notes?: string[];
+}
 export type Outcome = 'plain' | 'passed' | 'repaired' | 'failing';
 export interface FlowResult {
   result: EditResult;
@@ -17,6 +22,8 @@ export interface FlowResult {
   problems: { failed: PreviewCheck[]; newErrors: string[]; /** E2a: acomodo que quedó peor que antes (solo hallazgos nuevos). */ layout: LintFinding[] };
   /** Todos los archivos que cambiaron en el mensaje (retoque + arreglo). */
   changed: string[];
+  /** E4: las respuestas del servidor de este mensaje, en orden (retoque y, si hubo, arreglo). */
+  edits: EditResult[];
 }
 
 interface Deps {
@@ -82,7 +89,7 @@ export async function editWithChecks(message: string, deps: Deps): Promise<FlowR
   const first = await deps.edit(message, [...(deps.extraDiagnostics ?? []), ...baseline].slice(0, 10), false);
   const hasChecks = Boolean(first.checks?.length);
   const doLint = Boolean(live?.lint) && lintBefore !== null && first.changed.length > 0;
-  if (!live || (!hasChecks && !doLint)) return { firstSummary: first.summary, result: first, outcome: 'plain', problems: none, changed: first.changed };
+  if (!live || (!hasChecks && !doLint)) return { firstSummary: first.summary, result: first, outcome: 'plain', problems: none, changed: first.changed, edits: [first] };
 
   // Revisión completa de lo que hay en la vista previa: pruebas del modelo (si las hay) + acomodo nuevo.
   const review = async (checks: PreviewCheck[] | undefined) => {
@@ -91,13 +98,13 @@ export async function editWithChecks(message: string, deps: Deps): Promise<FlowR
     return { ok: v.ok && layout.length === 0, problems: { failed: v.failed, newErrors: v.newErrors, layout } };
   };
   const a = await review(first.checks);
-  if (a.ok) return { firstSummary: first.summary, result: first, outcome: 'passed', problems: none, changed: first.changed };
-  if (!(await deps.canRepair())) return { firstSummary: first.summary, result: first, outcome: 'failing', problems: a.problems, changed: first.changed };
+  if (a.ok) return { firstSummary: first.summary, result: first, outcome: 'passed', problems: none, changed: first.changed, edits: [first] };
+  if (!(await deps.canRepair())) return { firstSummary: first.summary, result: first, outcome: 'failing', problems: a.problems, changed: first.changed, edits: [first] };
 
   const second = await deps.edit(repairMessage(a.problems.failed, a.problems.layout), a.problems.newErrors, true);   // el único arreglo
   const changed = [...new Set([...first.changed, ...second.changed])];
   const b = await review(second.checks?.length ? second.checks : first.checks);
   return b.ok
-    ? { firstSummary: first.summary, result: second, outcome: 'repaired', problems: a.problems, changed }
-    : { firstSummary: first.summary, result: second, outcome: 'failing', problems: b.problems, changed };
+    ? { firstSummary: first.summary, result: second, outcome: 'repaired', problems: a.problems, changed, edits: [first, second] }
+    : { firstSummary: first.summary, result: second, outcome: 'failing', problems: b.problems, changed, edits: [first, second] };
 }

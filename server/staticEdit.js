@@ -471,6 +471,18 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 // ---- Herramientas que ve el modelo ----
 // B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
 export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'ai_function', 'ai_function_delete']);
+// E4: tipo de cada paso visible (el estudio le pone ícono): leer, cambiar, base, IA, revisar, guardar.
+export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
+const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', ai_function: 'ai', ai_function_delete: 'ai' };
+export const CHANGES_LIMITS = { max: 8, text: 140 };
+/** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
+export function cleanChanges(raw) {
+  const one = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, CHANGES_LIMITS.text) : '');
+  return (Array.isArray(raw) ? raw : []).slice(0, 50).flatMap((x) => {
+    const where = one(x?.where), what = one(x?.what);
+    return what ? [{ where, what }] : [];
+  }).slice(0, CHANGES_LIMITS.max);
+}
 const DOING_PROP = { type: 'string', description: "One short phrase in the user's language, gerund, plain words, no file paths or function names: what you are doing now." };
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
 export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksOn = false, testOn = false } = {}) {
@@ -496,7 +508,7 @@ export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksO
   for (const t of tools) {
     if (DOING_TOOLS.has(t.name)) { t.input_schema.properties = { ...t.input_schema.properties, doing: DOING_PROP }; t.input_schema.required = [...t.input_schema.required, 'doing']; }
   }
-  tools.push(tool('finish', 'End the task. The server checks the whole files; if it lists errors, fix them and call finish again.', { summary: { type: 'string' } }, ['summary']));
+  tools.push(tool('finish', 'End the task. The server checks the whole files; if it lists errors, fix them and call finish again. Optional `changes`: up to 8 lines { where, what } in the user language and plain words, one per thing that changed (where = page or section, e.g. "Inicio"; what = what the user will notice, e.g. "El botón ahora dice Pide ya").', { summary: { type: 'string' }, changes: { type: 'array', items: { type: 'object', properties: { where: { type: 'string' }, what: { type: 'string' } }, required: ['what'] } } }, ['summary']));
   return tools;
 }
 
@@ -573,7 +585,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
 export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set() }) {
   // busy: un solo retoque a la vez por proyecto (en memoria: un solo servidor). «Reemplazar diseño» comparte este mismo conjunto.
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
-  const runs = new Map();
+  const runs = new Map();   // runId → { userId, projectId, steps: string[], kinds: string[], done }
   const cleanStep = (t) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 160) : '');
 
   /** Pasos del retoque en curso. Solo el dueño de ESE retoque los ve. */
@@ -583,7 +595,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     if (!(await requireOwner(req, res, projectId))) return;
     const run = runs.get(runId);
     if (run && (run.userId !== req.userId || run.projectId !== projectId)) return fail(res, 404, 'NOT_FOUND', 'No encontrado.');
-    res.json({ steps: run ? [...run.steps] : [], done: run ? run.done : false });
+    res.json({ steps: run ? [...run.steps] : [], kinds: run ? [...run.kinds] : [], done: run ? run.done : false });
   });
 
   app.get('/api/static-edit/config', (_req, res) => res.json({ enabled: Boolean(enabled()), checks: Boolean(enabled() && checks()) }));
@@ -601,11 +613,11 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     // runId: lo genera el estudio por mensaje; si ya es de otro usuario o de otro proyecto, se ignora.
     const rawRun = typeof req.body?.runId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(req.body.runId) ? req.body.runId : null;
     const taken = rawRun ? runs.get(rawRun) : null;
-    const run = rawRun && !taken ? { userId: req.userId, projectId, steps: [], done: false } : null;
+    const run = rawRun && !taken ? { userId: req.userId, projectId, steps: [], kinds: [], done: false } : null;
     if (run) runs.set(rawRun, run);
-    const addStep = (text) => {
+    const addStep = (text, kind = 'read') => {
       const t = cleanStep(text);
-      if (run && t && run.steps[run.steps.length - 1] !== t && run.steps.length < 200) run.steps.push(t);
+      if (run && t && run.steps[run.steps.length - 1] !== t && run.steps.length < 200) { run.steps.push(t); run.kinds.push(STEP_KINDS.includes(kind) ? kind : 'read'); }
     };
     // Pasos del proceso que el servidor conoce de verdad (leer, revisar, cambiar la base, guardar): se redactan en el idioma del estudio.
     const en = req.body?.lang === 'en';
@@ -627,7 +639,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const siteRows = await r.listSiteFiles(projectId);
       const paths = pickEditable(siteRows);
       if (paths.length === 0) return fail(res, 422, 'NO_FILES', 'Este sitio no tiene archivos que se puedan editar por chat.');
-      addStep(L('Leyendo tu sitio', 'Reading your site'));
+      addStep(L('Leyendo tu sitio', 'Reading your site'), 'read');
       originals = await r.readTexts(projectId, paths);
       // E3: NOTAS.md (no es editable por el modelo: solo se lee aquí y se le agregan líneas con la herramienta note).
       const notesRow = siteRows.some((x) => x.path === NOTES_FILE);
@@ -707,7 +719,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           return fail(res, 502, 'DB_UNREADABLE', 'No se pudo leer la base de datos del sitio. Intenta de nuevo en un momento.');
         }
       }
-      if (dbOk && dbReady) addStep(L('Revisando tu base de datos y tu Google', 'Checking your database and your Google'));
+      if (dbOk && dbReady) addStep(L('Revisando tu base de datos y tu Google', 'Checking your database and your Google'), 'db');
       // Brief G: estado REAL de los servicios de Google del sitio (conectado o no, correo de destino). Nunca llaves ni tokens.
       let svc = { googleOn: false, hasDest: false };
       let svcState = null;
@@ -798,7 +810,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         // Con la base conectada, un .html nuevo recibe las mismas etiquetas que los demás (idempotente: si ya las trae, no cambia).
         if (dbReady) for (const p of ws.created) if (/\.html?$/i.test(p) && changed.has(p)) changed.set(p, injectDbTags(changed.get(p), p).html);
         const errors = [];
-        if (changed.size > 0) addStep(L('Comprobando los archivos', 'Checking the files'));
+        if (changed.size > 0) addStep(L('Comprobando los archivos', 'Checking the files'), 'check');
         for (const [path, content] of changed) {
           const bad = truncationError(path, originals.get(path) ?? '', content);
           if (bad) { errors.push(bad); continue; }
@@ -811,14 +823,14 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         if (errors.length) return { errors };
         // Orden todo-o-nada: cuentas → base → IA → archivos. Todo lo anterior ya está validado: ahora SÍ se toca lo de afuera.
         if (dbPlan?.accounts && !accountsOn && db.enableAccounts) {
-          addStep(L('Encendiendo las cuentas de usuarios', 'Turning on user accounts'));
+          addStep(L('Encendiendo las cuentas de usuarios', 'Turning on user accounts'), 'db');
           try { await db.enableAccounts(projectId); accountsOn = true; accountsNew = true; st.accounts = 1; }
           catch (e) { return { errors: [`Accounts could not be turned on (nothing was saved): ${String(e?.message ?? e).slice(0, 200)}`] }; }
         }
         // db_change y update_rows van en UNA sola ejecución (una transacción), antes de guardar archivos.
         const dbSql = [dbPlan?.sql, ...rowPlans.map((p) => p.sql)].filter(Boolean).join('\n');
         if (dbSql) {
-          addStep(L('Cambiando la base de datos', 'Changing the database'));
+          addStep(L('Cambiando la base de datos', 'Changing the database'), 'db');
           try { await db.run(projectId, dbSql); dbDone = dbPlan?.changed ?? []; st.rows = rowIds.size; if (dbPlan?.roles) st.roles = 1; }
           catch (e) { return { errors: [`The database rejected the change (nothing was saved): ${String(e?.message ?? e).slice(0, 300)}`] }; }
         }
@@ -831,7 +843,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const runTool = async (name, input) => {
         const i = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
         const bad = (text) => ({ error: true, text });
-        if (DOING_TOOLS.has(name)) addStep(i.doing);
+        if (DOING_TOOLS.has(name)) addStep(i.doing, TOOL_KIND[name]);
         switch (name) {
           case 'view_file': { const v = ws.view(i.path, i.from_line, i.to_line); return v.ok ? { text: v.text } : bad(v.text); }
           case 'replace_in_file': { const v = ws.replace(i.path, i.old, i.new); return v.ok ? { text: v.text } : bad(v.text); }
@@ -903,7 +915,7 @@ ${JSON.stringify(shown)}` };
             if (notes.length >= NOTES_LIMITS.perTask) return bad(`At most ${NOTES_LIMITS.perTask} notes per task.`);
             if (bytes(notesText) + bytes(t) + 20 > NOTES_LIMITS.file) return bad('The project notes are full: do not add more.');
             notes.push(t);
-            addStep(L('Anotando esta regla para después', 'Writing this rule down for later'));
+            addStep(L('Anotando esta regla para después', 'Writing this rule down for later'), 'save');
             return { text: 'ok (saved when finish is accepted)' };
           }
           case 'cannot': {
@@ -918,6 +930,7 @@ ${JSON.stringify(shown)}` };
           case 'finish': {
             if (typeof i.summary !== 'string' || !i.summary.trim()) return bad('finish needs a "summary" (one or two sentences, in the user\'s language).');
             const s = await settle(i.summary.trim().slice(0, 1500));
+            if (s.result) s.result.changes = cleanChanges(i.changes);
             return s.errors ? bad(`finish rejected, nothing was saved:\n- ${s.errors.join('\n- ')}\nFix it and call finish again.`) : { terminal: { kind: 'finish', result: s.result } };
           }
           default: return bad(`Unknown tool "${name}".`);
@@ -988,7 +1001,7 @@ ${JSON.stringify(shown)}` };
         // Archivos nuevos: forge_files + índice (forge_site_files). Si algo falla, los nuevos se borran y los que ya existían vuelven a su texto.
         const fresh = [...changed.keys()].filter((p) => !originals.has(p));
         const existing = [...changed].filter(([p]) => originals.has(p));
-        addStep(L('Guardando los cambios', 'Saving the changes'));
+        addStep(L('Guardando los cambios', 'Saving the changes'), 'save');
         try {
           await r.writeTexts(projectId, changed);
           for (const p of fresh) await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes(changed.get(p)), content_type: contentTypeFor(p), stored_in: 'files' });
@@ -1027,7 +1040,7 @@ ${JSON.stringify(shown)}` };
       st.ai = aiChanged.length;
       st.db = dbDone.length;
       st.checks = result.checks.length;
-      res.json({ summary: `${result.summary || 'Listo.'}${notesSaved.length ? ` ${notesSaved.length > 1 ? L('Anoté estas reglas para después.', 'I noted these rules for later.') : L('Anoté esta regla para después.', 'I noted this rule for later.')}` : ''}`, ...(notesSaved.length ? { notes: notesSaved } : {}), changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
+      res.json({ ...(result.changes?.length ? { changes: result.changes } : {}), summary: `${result.summary || 'Listo.'}${notesSaved.length ? ` ${notesSaved.length > 1 ? L('Anoté estas reglas para después.', 'I noted these rules for later.') : L('Anoté esta regla para después.', 'I noted this rule for later.')}` : ''}`, ...(notesSaved.length ? { notes: notesSaved } : {}), changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
     } catch (err) {
       console.error('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');

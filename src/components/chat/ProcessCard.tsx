@@ -1,5 +1,6 @@
 import type { ProgressLine } from './progressSummary';
 import { TypewriterText } from './useTypewriter';
+import { StepIcon } from './stepKinds';
 
 /**
  * ProcessCard — Bloque 2 del rediseño: la tarjeta de proceso, con la lista de
@@ -40,7 +41,7 @@ export function ProcessCard({
           return (
             <li key={i} className={`fc-paso ${cls}`}>
               <span className="fc-marca" />
-              <span><TypewriterText text={line.text} /></span>
+              <span><StepIcon kind={line.stepKind} /><TypewriterText text={line.text} /></span>
             </li>
           );
         })}

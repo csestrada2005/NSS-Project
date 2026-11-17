@@ -1,6 +1,6 @@
 // `kind: 'planning'` marca la línea inicial sin depender de su texto (que
 // ahora sale traducido). `text === 'Planning...'` se conserva por compatibilidad.
-export type ProgressLine = { text: string; status: 'pending' | 'done' | 'error'; kind?: 'planning' | 'phase' };
+export type ProgressLine = { text: string; status: 'pending' | 'done' | 'error'; kind?: 'planning' | 'phase'; /** E4: tipo del paso (leer, cambiar, base, IA, revisar, guardar) → ícono. */ stepKind?: string };
 
 export const isLastDone = (lines: ProgressLine[]): boolean =>
   lines.length > 0 && lines[lines.length - 1].status === 'done';

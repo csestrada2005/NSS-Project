@@ -32,7 +32,8 @@ import {
   RespuestaCard,
   SiteFactsCard,
 } from './chat/ResultCards';
-import type { ChatPlanStep, Message } from './chat/types';
+import type { ChatPlanStep, CloseCard, Message } from './chat/types';
+import { RetoqueCard } from './chat/RetoqueCard';
 import type { SavedFact } from '../utils/siteData.js';
 import { shortReply } from '../utils/catalogChat.js';
 import { resolveAnswers, questionsText } from '../utils/questionQueue.js';
@@ -82,7 +83,7 @@ interface ChatInterfaceProps {
   isLoading: boolean;
   onSendMessage: (
     message: string,
-    onProgress?: (step: number, total: number, file: string, description?: string) => void,
+    onProgress?: (step: number, total: number, file: string, description?: string, kind?: string) => void,
     onRetry?: (attempt: number, error: string) => void,
     onPlanReady?: (steps: ChatPlanStep[]) => void,
     /** Bloque 3: fotos/PDFs adjuntos a este mensaje (ya subidos al almacén). */
@@ -111,6 +112,8 @@ interface ChatInterfaceProps {
     /** Cola de preguntas que siguen abiertas (al final del mensaje). */
     questions?: Message['questions'];
     warningKind?: Message['warningKind'];
+    /** E4: tarjeta de cierre de un retoque de sitio importado. */
+    closeCard?: CloseCard;
   }>;
   selectedElement: { tagName: string; className?: string } | null;
   chatHistory?: Message[];
@@ -123,6 +126,8 @@ interface ChatInterfaceProps {
   onInjectedConsumed?: () => void;
   /** B4: muestra el botón «Probar» junto a enviar (sitio importado con «Prueba el flujo» encendida). */
   canProbe?: boolean;
+  /** E4: «Deshacer» de la tarjeta de cierre (abre el historial de versiones). */
+  onUndo?: () => void;
   /** E1: «Señalar» elementos de la vista previa (sitio importado con edición por chat). */
   pointer?: { active: boolean; targets: PickedTarget[]; onToggle: () => void; onRemove: (index: number) => void };
   /** Sitio importado: la línea de progreso trae su propio verbo («Aplicando el cambio…», «Probando…», «Arreglando…»); no se le antepone «Creando». */
@@ -169,6 +174,7 @@ export function ChatInterface({
   injectedMessage,
   onInjectedConsumed,
   canProbe = false,
+  onUndo,
   pointer,
   plainProgress = false,
   projectId,
@@ -461,7 +467,7 @@ export function ChatInterface({
     try {
       const result = await onSendMessage(
         userMessage,
-        (_step, _total, file, description) => {
+        (_step, _total, file, description, kind) => {
           setOwlPhase('flying');
           // Sitio importado: el paso llega ya redactado por el servidor y se muestra completo (progressLabel lo cortaba a 60 letras).
           const label = plainProgress && description ? description : progressLabel(description, file);
@@ -478,7 +484,7 @@ export function ChatInterface({
             if (next.length > 0 && next[next.length - 1].status === 'pending') {
               next[next.length - 1].status = 'done';
             }
-            next.push({ text: plainProgress ? label : `${actionVerb('create')} ${label}`, status: 'pending' });
+            next.push({ text: plainProgress ? label : `${actionVerb('create')} ${label}`, status: 'pending', ...(kind ? { stepKind: kind } : {}) });
             return next;
           });
         },
@@ -529,6 +535,7 @@ export function ChatInterface({
       // Las líneas de etapa ("Revisando que todo funcione…") tampoco son pasos.
       const finalLines = progressLinesSnapshotRef.current.filter(l => l.kind !== 'planning' && l.kind !== 'phase');
       const stepsSnapshot = finalLines.map(l => l.text);
+      const stepKinds = finalLines.some(l => l.stepKind) ? finalLines.map(l => l.stepKind ?? '') : undefined;
       const stepsCompletedSnapshot = result.success
         ? finalLines.length
         : finalLines.filter(l => l.status === 'done').length;
@@ -586,6 +593,8 @@ export function ChatInterface({
         reply: result.success && !!result.chatResponse,
         stepsSnapshot,
         stepsCompletedSnapshot,
+        ...(stepKinds ? { stepKinds } : {}),
+        ...(result.closeCard ? { closeCard: result.closeCard } : {}),
       });
     } catch (error) {
       planLineIndexRef.current = new Map();
@@ -991,6 +1000,18 @@ export function ChatInterface({
                 text={lastAssistant.content}
                 errorDetail={lastAssistant.errorDetail}
               />
+            ) : lastAssistant?.closeCard ? (
+              <RetoqueCard
+                key={lastAssistantIndex}
+                text={lastAssistant.closeCard.failed ? '' : stripDdlMarks(lastAssistant.content)}
+                card={lastAssistant.closeCard}
+                steps={lastAssistant.stepsSnapshot ?? []}
+                kinds={lastAssistant.stepKinds}
+                seconds={lastAssistant.durationSeconds}
+                disabled={isReadOnly || isLoading}
+                onUndo={onUndo}
+                onProbe={(goal) => sendMessage(`${TEST_PROBE_PREFIX}${goal}`)}
+              />
             ) : lastAssistant?.reply ? (
               <RespuestaCard
                 text={lastAssistant.content}
@@ -1022,6 +1043,18 @@ export function ChatInterface({
             // K3: el cierre de la primera generación cae aquí (no trae conteo de
             // archivos): los pendientes van debajo.
             <>
+              {lastAssistant.closeCard ? (
+                <RetoqueCard
+                  text={lastAssistant.closeCard.failed ? '' : stripDdlMarks(lastAssistant.content)}
+                  card={lastAssistant.closeCard}
+                  steps={lastAssistant.stepsSnapshot ?? []}
+                  kinds={lastAssistant.stepKinds}
+                  seconds={lastAssistant.durationSeconds}
+                  disabled={isReadOnly || isLoading}
+                  onUndo={onUndo}
+                  onProbe={(goal) => sendMessage(`${TEST_PROBE_PREFIX}${goal}`)}
+                />
+              ) : (
               <UltimoMensajeCard
                 text={stripDdlMarks(lastAssistant.content)}
                 onOpenHistory={() => setHistoryOpen(true)}
@@ -1031,6 +1064,7 @@ export function ChatInterface({
                 onOffer={action => sendToBuild(action)}
                 isLoading={isLoading}
               />
+              )}
               {siteFactsCard}
             </>
           ) : null}
