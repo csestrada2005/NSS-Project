@@ -568,6 +568,30 @@ class PlatformService {
     return this.staticImportFlag;
   }
 
+  /** C2: Reemplazar diseño. Un paso del servidor (start/files/analyze/apply/restore/abort). Lanza con el mensaje ya listo para mostrar. */
+  async staticReplaceStep<T = Record<string, unknown>>(projectId: string, step: 'start' | 'files' | 'analyze' | 'apply' | 'restore' | 'abort', payload?: { path: string; data: string }): Promise<T> {
+    const response = await fetch(`/api/projects/${projectId}/static-replace/${step}`, {
+      method: 'POST',
+      headers: await this.getHeaders(),
+      body: payload ? JSON.stringify(payload) : undefined,
+    });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
+    return body as T;
+  }
+
+  /** C2: el respaldo del diseño anterior (null = no hay, o no se pudo leer). */
+  async staticReplaceBackup(projectId: string): Promise<{ created_at: string; files: number } | null> {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/static-replace/status`, { headers: await this.getHeaders() });
+      if (!response.ok) return null;
+      return (await response.json())?.backup ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async staticImportEnabled(): Promise<boolean> {
     try {
       const response = await fetch('/api/static-import/config', { headers: await this.getHeaders() });

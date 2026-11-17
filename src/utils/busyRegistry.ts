@@ -25,6 +25,7 @@ export const BUSY_REASONS = [
   'email',
   'github',
   'lighthouse',
+  'design',
 ] as const;
 
 export type BusyReason = (typeof BUSY_REASONS)[number];

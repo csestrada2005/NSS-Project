@@ -52,6 +52,8 @@ export interface Message {
    * aclaración), no con cambios: la tarjeta final muestra ese texto.
    */
   reply?: boolean;
+  /** C2: texto que el botón «Reconectar» deja escrito en la caja del chat (no se envía solo). Solo de esta sesión. */
+  reconnect?: string;
   errorType?: 'insufficient_credits' | 'compile_error' | 'generic';
   /**
    * Botón de la tarjeta de error (2026-10-16): 'chat' reenvía el mismo pedido;

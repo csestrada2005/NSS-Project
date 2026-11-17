@@ -18,6 +18,8 @@ import type { ForgeKey } from '@/i18n/forge/en';
 import { firstBusy, useBusy } from '@/utils/busyRegistry';
 import { generationBand } from '@/utils/generationBand.js';
 import { useProjectFiles } from '../hooks/useProjectFiles';
+import { reconnectText } from '../services/StaticReplaceService';
+import type { DesignChange } from '../components/settings/StaticDesignPanel';
 import '../App.css';
 import { ChatInterface, EMPTY_CHAT_LIVE, type ChatLiveProgress, type ChatPlanStep, type Message } from '../components/ChatInterface';
 import { PropertyPanel } from '../components/studio/PropertyPanel';
@@ -2149,6 +2151,21 @@ export function StudioEngine() {
     });
   }, [runExclusive, applyPreviewHtml, updateLocalFile, saveFile, saveSnapshot, projectId]);
 
+  // C2: el diseño del sitio importado se reemplazó (o se restauró) en Ajustes → Diseño. Se vuelven a leer los archivos, el marco se recarga
+  // y Wyrd lo cuenta en el chat; con conexiones perdidas deja el botón «Reconectar» (escribe el mensaje en la caja, no lo envía).
+  const handleDesignChanged = useCallback(async (c: DesignChange) => {
+    if (!projectId) return;
+    await loadFromSupabase(projectId);
+    window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));
+    window.dispatchEvent(new Event('wyrd:site-db-changed'));
+    const reconnect = c.kind === 'replaced' ? reconnectText(c.report) : '';
+    const content = c.kind === 'restored'
+      ? t('design.chat.restored')
+      : t('design.chat.done') + (reconnect ? `\n\n${t('design.chat.reconnect', { list: c.report.lost.map((l) => l.label).join('; ') })}` : '');
+    setChatHistory((prev) => [...prev, { role: 'assistant', content, ...(reconnect ? { reconnect } : {}) } as Message].slice(-30));
+    persistChatMessage('assistant', content);
+  }, [projectId, loadFromSupabase, t, persistChatMessage]);
+
   // (d) Descartar: soltar el buffer y re-renderizar el DOM desde el último
   // estado compilado (remonta el iframe → srcdoc del compiledHtml vigente).
   const discardVisualChanges = useCallback(() => {
@@ -2902,6 +2919,7 @@ export function StudioEngine() {
                       isStatic
                       onFixTypeErrors={runSettingsFix}
                       onFixSecurity={runSettingsFix}
+                      onDesignChanged={(c) => { void handleDesignChanged(c); }}
                       onSaveSiteData={saveSiteDataFromForm}
                       securityDdl={{
                         proposal: findExecutableProposal(chatHistory),

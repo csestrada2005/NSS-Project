@@ -1024,6 +1024,14 @@ export function ChatInterface({
               {siteFactsCard}
             </>
           ) : null}
+          {lastAssistant?.reconnect && !isLoading && (
+            <div className="fc-pieza" data-testid="reconnect-card" style={{ padding: '10px 14px' }}>
+              <button type="button" className="fc-btn" style={{ color: 'inherit', fontWeight: 600, textDecoration: 'underline' }}
+                onClick={() => { const text = lastAssistant.reconnect ?? ''; setInput(text); try { sessionStorage.setItem('forge_chat_input', text); } catch { /* ignore */ } inputRef.current?.focus(); }}>
+                {t('design.reconnect')}
+              </button>
+            </div>
+          )}
         </div>
 
         {pickerOpen && projectId && (
