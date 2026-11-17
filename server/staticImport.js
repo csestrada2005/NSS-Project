@@ -10,6 +10,31 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
 
 /**
+ * Las validaciones de UN archivo subido (ruta, tipo, package.json, vacío, tamaños, duplicado, topes del sitio). La usan la importación
+ * y «Reemplazar diseño»: una sola fuente de reglas. `site` = archivos ya subidos. → { error, status, code } o { n, buffer, text, stored_in, content_type }.
+ */
+export function checkUpload(body, site) {
+  const bad = (status, code, error) => ({ status, code, error });
+  const { path: rawPath, data } = body ?? {};
+  if (typeof rawPath !== 'string' || typeof data !== 'string') return bad(400, 'BAD_REQUEST', 'path y data (base64) son obligatorios.');
+  const n = normalizePath(rawPath);
+  if (n.error) return bad(400, 'BAD_PATH', `Ruta no permitida: ${n.error}.`);
+  const c = classifyPath(n.path);
+  if (c.action !== 'ok') return bad(400, 'BAD_TYPE', `«${n.path}» no es un archivo que Wyrd acepte en un sitio.`);
+  if (n.path === 'package.json') return bad(400, 'PACKAGE_JSON', 'Este zip es un proyecto con código por compilar, no un sitio listo.');
+  const buffer = Buffer.from(data, 'base64');
+  if (buffer.length === 0) return bad(400, 'EMPTY', `«${n.path}» está vacío.`);
+  if (buffer.length > STATIC_LIMITS.fileBytes) return bad(413, 'TOO_LARGE', `«${n.path}» pesa más de ${STATIC_LIMITS.fileBytes / (1024 * 1024)} MB.`);
+  if (site.some((s) => s.path === n.path)) return bad(409, 'DUPLICATE', `«${n.path}» ya se subió.`);
+  const total = site.reduce((s, f) => s + Number(f.size_bytes), 0);
+  if (site.length + 1 > STATIC_LIMITS.files) return bad(413, 'TOO_MANY', `El sitio pasa de ${STATIC_LIMITS.files} archivos.`);
+  if (total + buffer.length > STATIC_LIMITS.totalBytes) return bad(413, 'TOO_LARGE', `El sitio pasa de ${STATIC_LIMITS.totalBytes / (1024 * 1024)} MB.`);
+  let text = null;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buffer); } catch { /* no es texto válido: va al almacén */ }
+  return { n, buffer, text, stored_in: chooseStore(n.path, buffer.length, { utf8: text !== null }), content_type: contentTypeFor(n.path) };
+}
+
+/**
  * @param {import('express').Express} app
  * @param {{ repo: () => object|null, requireOwner: (req, res, projectId) => Promise<boolean>, enabled: () => boolean, now?: () => number }} deps
  * `repo()`: acceso a la base y al almacén (supabaseSiteRepo en producción; uno en memoria en las pruebas).
@@ -46,25 +71,9 @@ export function registerStaticImport(app, { repo, requireOwner, enabled, now = D
       if (!g) return;
       const { r, site } = g;
       const { projectId } = req.params;
-      const { path: rawPath, data } = req.body ?? {};
-      if (typeof rawPath !== 'string' || typeof data !== 'string') return fail(res, 400, 'BAD_REQUEST', 'path y data (base64) son obligatorios.');
-      const n = normalizePath(rawPath);
-      if (n.error) return fail(res, 400, 'BAD_PATH', `Ruta no permitida: ${n.error}.`);
-      const c = classifyPath(n.path);
-      if (c.action !== 'ok') return fail(res, 400, 'BAD_TYPE', `«${n.path}» no es un archivo que Wyrd acepte en un sitio.`);
-      if (n.path === 'package.json') return fail(res, 400, 'PACKAGE_JSON', 'Este zip es un proyecto con código por compilar, no un sitio listo.');
-      const buffer = Buffer.from(data, 'base64');
-      if (buffer.length === 0) return fail(res, 400, 'EMPTY', `«${n.path}» está vacío.`);
-      if (buffer.length > STATIC_LIMITS.fileBytes) return fail(res, 413, 'TOO_LARGE', `«${n.path}» pesa más de ${STATIC_LIMITS.fileBytes / (1024 * 1024)} MB.`);
-      if (site.some((s) => s.path === n.path)) return fail(res, 409, 'DUPLICATE', `«${n.path}» ya se subió.`);
-      const total = site.reduce((s, f) => s + Number(f.size_bytes), 0);
-      if (site.length + 1 > STATIC_LIMITS.files) return fail(res, 413, 'TOO_MANY', `El sitio pasa de ${STATIC_LIMITS.files} archivos.`);
-      if (total + buffer.length > STATIC_LIMITS.totalBytes) return fail(res, 413, 'TOO_LARGE', `El sitio pasa de ${STATIC_LIMITS.totalBytes / (1024 * 1024)} MB.`);
-
-      let text = null;
-      try { text = new TextDecoder('utf-8', { fatal: true }).decode(buffer); } catch { /* no es texto válido: va al almacén */ }
-      const stored_in = chooseStore(n.path, buffer.length, { utf8: text !== null });
-      const content_type = contentTypeFor(n.path);
+      const v = checkUpload(req.body, site);
+      if (v.error) return fail(res, v.status, v.code, v.error);
+      const { n, buffer, text, stored_in, content_type } = v;
       if (stored_in === 'files') await r.putText(projectId, n.path, text);
       else await r.putBinary(projectId, n.path, buffer, content_type);
       try {

@@ -181,6 +181,33 @@ export async function refreshVendorIfConnected(r, projectId, readUmd = readSupab
 const isHtml = (p) => /\.html?$/i.test(p);
 
 /**
+ * Enchufa el sitio a su base: 1) librería de Wyrd (siempre la vigente, en el almacén) 2) config y ayudante (texto, se reescriben)
+ * 3) etiquetas en cada .html editable. `site` = lo que hay ahora en forge_site_files. Lo usan «conectar» y «Reemplazar diseño».
+ * → { tagged, skipped } (skipped = .html grandes del almacén, que no se pueden editar).
+ */
+export async function plugDb(r, projectId, site, config, readUmd = readSupabaseUmd) {
+  const have = new Map(site.map((f) => [f.path, f]));
+  await syncVendor(r, projectId, site, readUmd);
+  await r.writeTexts(projectId, new Map([[DB_CONFIG_PATH, config], [DB_HELPER_PATH, DB_HELPER_JS]]));
+  for (const [p, text] of [[DB_CONFIG_PATH, config], [DB_HELPER_PATH, DB_HELPER_JS]]) {
+    const size = Buffer.byteLength(text, 'utf8');
+    if (have.has(p)) await r.setSizes(projectId, [{ path: p, size }]);
+    else await r.addSiteFile({ project_id: projectId, path: p, size_bytes: size, content_type: JS, stored_in: 'files' });
+  }
+  const htmlRows = site.filter((f) => isHtml(f.path));
+  const editable = htmlRows.filter((f) => f.stored_in === 'files').map((f) => f.path);
+  const texts = await r.readTexts(projectId, editable);
+  const changed = new Map();
+  for (const p of editable) {
+    const out = injectDbTags(texts.get(p) ?? '', p);
+    if (out.changed) changed.set(p, out.html);
+  }
+  await r.writeTexts(projectId, changed);
+  await r.setSizes(projectId, [...changed].map(([p, h]) => ({ path: p, size: Buffer.byteLength(h, 'utf8') })));
+  return { tagged: changed.size, skipped: htmlRows.length - editable.length };
+}
+
+/**
  * @param {{
  *   repo: () => object|null,
  *   requireOwner: Function,
@@ -310,32 +337,11 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       const adding = [DB_VENDOR_PATH, DB_CONFIG_PATH, DB_HELPER_PATH].filter((p) => !have.has(p)).length;   // el vendor, si existe, se reemplaza: no suma
       if (site.length + adding > STATIC_LIMITS.files) return fail(res, 413, 'TOO_MANY_FILES', 'El sitio ya tiene el máximo de archivos; no caben los de la base.');
 
-      const config = Buffer.from(configJs({ url: ensured.url, key: ensured.anonKey, app: appUrl() || undefined, project: projectId }), 'utf8');
-      const helper = Buffer.from(DB_HELPER_JS, 'utf8');
+      const config = configJs({ url: ensured.url, key: ensured.anonKey, app: appUrl() || undefined, project: projectId });
       if ((await readUmd()).length > 10 * 1024 * 1024) return fail(res, 500, 'VENDOR_TOO_BIG', 'La librería de la base pesa demasiado.');
-
-      // 1) librería de Wyrd (siempre la vigente, en el almacén) 2) config y ayudante (texto, se reescriben) 3) etiquetas en cada .html editable
-      await syncVendor(r, projectId, site, readUmd);
-      await r.writeTexts(projectId, new Map([[DB_CONFIG_PATH, config.toString('utf8')], [DB_HELPER_PATH, helper.toString('utf8')]]));
-      for (const [p, bytes] of [[DB_CONFIG_PATH, config], [DB_HELPER_PATH, helper]]) {
-        if (have.has(p)) await r.setSizes(projectId, [{ path: p, size: bytes.length }]);
-        else await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes.length, content_type: JS, stored_in: 'files' });
-      }
-
-      const htmlRows = site.filter((f) => isHtml(f.path));
-      const editable = htmlRows.filter((f) => f.stored_in === 'files').map((f) => f.path);
-      const texts = await r.readTexts(projectId, editable);
-      const changed = new Map();
-      for (const p of editable) {
-        const out = injectDbTags(texts.get(p) ?? '', p);
-        if (out.changed) changed.set(p, out.html);
-      }
-      await r.writeTexts(projectId, changed);
-      await r.setSizes(projectId, [...changed].map(([p, h]) => ({ path: p, size: Buffer.byteLength(h, 'utf8') })));
-
-      const skipped = htmlRows.length - editable.length;                // .html grandes del almacén: no se pueden editar
-      console.log(`[static-db] ${projectId} conectado · etiquetas en ${changed.size} .html${skipped ? `, ${skipped} sin tocar (almacén)` : ''}`);
-      res.json({ state: 'ready', connected: true, tagged: changed.size, skipped });
+      const { tagged, skipped } = await plugDb(r, projectId, site, config, readUmd);
+      console.log(`[static-db] ${projectId} conectado · etiquetas en ${tagged} .html${skipped ? `, ${skipped} sin tocar (almacén)` : ''}`);
+      res.json({ state: 'ready', connected: true, tagged, skipped });
     } catch (err) {
       console.error('[static-db] connect failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'CONNECT_FAILED', 'No se pudo conectar el sitio a la base.');

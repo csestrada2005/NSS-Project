@@ -1,0 +1,238 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import express from 'express';
+import { registerStaticReplace, scanConnections } from './staticReplace.js';
+
+// «Reemplazar diseño» (C1): el endpoint con un repositorio EN MEMORIA que imita el almacén real:
+// sitio vivo = forge_files (texto) + bucket (binarios) + forge_site_files (filas); zonas incoming/backup = carpetas con manifest.
+const CFG = 'window.WYRD_DB = {"url":"https://x.supabase.co","key":"anon"};\n';
+const UMD = Buffer.from('/* umd */');
+
+function world({ kind = 'static', owner = 'u1', live = {}, bin = {} } = {}) {
+  const s = {
+    project: { id: 'p1', user_id: owner, kind },
+    text: new Map(Object.entries(live)), bin: new Map(Object.entries(bin).map(([k, v]) => [k, Buffer.from(v)])),
+    rows: new Map(), zones: new Map(), failOn: null, putCalls: 0,
+  };
+  for (const [p, t] of s.text) s.rows.set(p, { path: p, size_bytes: t.length, content_type: 'text/plain', stored_in: 'files' });
+  for (const [p, b] of s.bin) s.rows.set(p, { path: p, size_bytes: b.length, content_type: 'image/png', stored_in: 'bucket' });
+  const zk = (z, id) => `${z}/${id}`;
+  const repo = {
+    async getProject(id) { return id === 'p1' ? s.project : null; },
+    async listSiteFilesFull() { return [...s.rows.values()]; },
+    async listSiteFiles() { return [...s.rows.values()]; },
+    async readTexts(_p, paths) { return new Map(paths.filter((p) => s.text.has(p)).map((p) => [p, s.text.get(p)])); },
+    async writeTexts(_p, map) { for (const [k, v] of map) s.text.set(k, v); },
+    async setSizes(_p, list) { for (const { path, size } of list) s.rows.get(path).size_bytes = size; },
+    async readBinary(_p, path) { return s.bin.get(path) ?? null; },
+    async putText(_p, path, c) { s.putCalls += 1; if (s.failOn && path === s.failOn) throw new Error('boom'); s.text.set(path, c); },
+    async removeText(_p, paths) { paths.forEach((p) => s.text.delete(p)); },
+    async putBinary(_p, path, buf) { s.bin.set(path, buf); },
+    async removeBinary(_p, paths) { paths.forEach((p) => s.bin.delete(p)); },
+    async addSiteFile(row) { s.rows.set(row.path, row); },
+    async removeSiteFiles() { s.rows.clear(); },
+    async removeSiteFilesByPath(_p, paths) { paths.forEach((p) => s.rows.delete(p)); },
+    async getZone(z, id) { return s.zones.get(zk(z, id))?.manifest ?? null; },
+    async putZoneManifest(z, id, m) { const e = s.zones.get(zk(z, id)) ?? { files: new Map() }; e.manifest = JSON.parse(JSON.stringify(m)); s.zones.set(zk(z, id), e); },
+    async putZoneFile(z, id, path, buf) { const e = s.zones.get(zk(z, id)) ?? { files: new Map() }; e.files.set(path, Buffer.from(buf)); s.zones.set(zk(z, id), e); },
+    async readZoneFile(z, id, path) { return s.zones.get(zk(z, id))?.files.get(path) ?? null; },
+    async removeZoneFile(z, id, path) { s.zones.get(zk(z, id))?.files.delete(path); },
+    async clearZone(z, id) { s.zones.delete(zk(z, id)); },
+  };
+  return { s, repo };
+}
+
+async function start({ enabled = true, kept, busy = new Set(), ...opts } = {}) {
+  const w = world(opts);
+  const app = express();
+  app.use(express.json({ limit: '50mb' }));
+  app.use((req, _res, next) => { req.userId = req.headers['x-user'] ?? 'u1'; next(); });
+  const logs = [];
+  registerStaticReplace(app, {
+    repo: () => w.repo, enabled: () => enabled, busy, keptInfo: kept, readUmd: async () => UMD, log: (l) => logs.push(l),
+    requireOwner: async (req, res, id) => {
+      if (id !== 'p1') { res.status(404).json({ error: 'Project not found' }); return false; }
+      if (req.userId !== w.s.project.user_id) { res.status(403).json({ error: 'Forbidden' }); return false; }
+      return true;
+    },
+  });
+  const server = http.createServer(app).listen(0);
+  const port = server.address().port;
+  const call = (method, path, body, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ port, method, path, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => resolve({ status: res.statusCode, body: data ? JSON.parse(data) : null }));
+    });
+    req.on('error', reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const base = '/api/projects/p1/static-replace';
+  const api = {
+    start: () => call('POST', `${base}/start`),
+    put: (path, content, h) => call('POST', `${base}/files`, { path, data: Buffer.from(content).toString('base64') }, h),
+    analyze: () => call('POST', `${base}/analyze`),
+    apply: () => call('POST', `${base}/apply`),
+    restore: () => call('POST', `${base}/restore`),
+    status: () => call('GET', `${base}/status`),
+    abort: () => call('POST', `${base}/abort`),
+  };
+  return { ...w, call, api, logs, busy, close: () => server.close() };
+}
+
+const upload = async (w, files) => { await w.api.start(); for (const [p, c] of Object.entries(files)) assert.equal((await w.api.put(p, c)).status, 200, p); };
+
+// Un sitio con residuos reales: base conectada, formulario, IA y una tabla; una foto en el almacén.
+const OLD = {
+  'index.html': '<html><head></head><body><script>wyrdDb.from("mensajes").insert({a:1}); wyrdAi.call("dudas",{input:"x"});</script></body></html>',
+  'sobre.html': '<html><head></head><body>sobre</body></html>',
+  'README.md': '# nota',
+  'wyrd/config.js': CFG, 'wyrd/db.js': '// helper viejo',
+};
+const connectedSite = () => ({ live: OLD, bin: { 'img/a.png': 'PNG', 'vendor/supabase.js': 'viejo' } });
+
+test('scanConnections cuenta archivos, tablas y funciones de IA', () => {
+  const m = scanConnections(new Map([['a.html', 'wyrdDb.from("t1"); wyrdAuth.google(); fetch("/api/public/site/x/ai/bot")'], ['b.html', "wyrdAi.call('bot'); fetch('/api/public/form/x')"]]));
+  assert.equal(m.get('db').files, 1);
+  assert.equal(m.get('table:t1').files, 1);
+  assert.equal(m.get('auth').files, 1);
+  assert.equal(m.get('ai:bot').files, 2);
+  assert.equal(m.get('form').files, 1);
+});
+
+test('informe SIN conexiones: páginas que cambian y nada que perder', async () => {
+  const w = await start({ live: { 'index.html': '<h1>a</h1>', 'viejo.html': 'v' } });
+  try {
+    await upload(w, { 'index.html': '<h1>b</h1>', 'nuevo.html': 'n' });
+    const rep = (await w.api.analyze()).body;
+    assert.deepEqual(rep.pages, { removed: ['viejo.html'], added: ['nuevo.html'], kept: ['index.html'] });
+    assert.deepEqual(rep.lost, []);
+    assert.deepEqual(rep.markers, { envio: 0, cuentas: 0 });
+    assert.equal(rep.kept.db, false);
+    assert.equal(w.s.text.get('index.html'), '<h1>a</h1>');   // analizar no cambia nada
+  } finally { w.close(); }
+});
+
+test('informe CON conexiones: lo que se pierde lleva nombre; lo que se conserva viene del servidor; marcas y descartados', async () => {
+  const w = await start({ ...connectedSite(), kept: async () => ({ tables: ['mensajes'], ai: ['dudas'], google: true, domain: 'a.com' }) });
+  try {
+    await upload(w, { 'index.html': '<form></form>\n// WYRD: conectar envío\n// WYRD: conectar cuentas', });
+    assert.equal((await w.api.put('wyrd/config.js', 'x')).body.code, 'BAD_TYPE');   // reservado: ni entra a la zona de espera
+    assert.equal((await w.api.put('vendor/supabase.js', 'y')).body.code, 'BAD_TYPE');
+    const rep = (await w.api.analyze()).body;
+    assert.deepEqual(rep.lost.map((l) => l.key).sort(), ['ai:dudas', 'db', 'table:mensajes']);
+    assert.equal(rep.lost.find((l) => l.key === 'table:mensajes').filesNow, 1);
+    assert.deepEqual(rep.kept, { db: true, tables: ['mensajes'], ai: ['dudas'], google: true, domain: 'a.com', preview: true, clientCopy: true });
+    assert.deepEqual(rep.markers, { envio: 1, cuentas: 1 });
+    assert.equal(rep.files, 1);
+  } finally { w.close(); }
+});
+
+test('cambio correcto: todo reemplazado, wyrd/ y vendor/ son los de Wyrd, la base se vuelve a enchufar, respaldo disponible', async () => {
+  const w = await start(connectedSite());
+  try {
+    await upload(w, { 'index.html': '<html><head></head><body>NUEVO</body></html>', 'css/a.css': 'a{}' });
+    const r = await w.api.apply();
+    assert.deepEqual([r.status, r.body.ok, r.body.files], [200, true, 2]);
+    assert.ok(!w.s.text.has('sobre.html') && !w.s.text.has('README.md'));                 // nada de lo viejo sobrevive
+    assert.ok(!w.s.bin.has('img/a.png'));
+    assert.equal(w.s.text.get('wyrd/config.js'), CFG);                                    // la config de Wyrd, no la del ZIP
+    assert.ok(w.s.text.get('wyrd/db.js').includes('wyrdDb'));
+    assert.deepEqual(w.s.bin.get('vendor/supabase.js'), UMD);                             // la librería de Wyrd
+    assert.ok(w.s.text.get('index.html').includes('data-wyrd-db'));                       // etiquetas puestas
+    assert.ok(w.s.text.get('index.html').includes('NUEVO'));
+    assert.equal(w.s.zones.has('incoming/p1'), false);                                    // zona de espera limpia
+    assert.equal((await w.api.status()).body.backup.files, 7);                            // respaldo del sitio viejo (con .md y binarios)
+    assert.match(w.logs[0], /^\[static-replace\] project=p1 files_old=7 files_new=2 ms=\d+ result=ok$/);
+  } finally { w.close(); }
+});
+
+test('sin base conectada el cambio no agrega archivos de Wyrd', async () => {
+  const w = await start({ live: { 'index.html': 'a' } });
+  try {
+    await upload(w, { 'index.html': 'b' });
+    assert.equal((await w.api.apply()).status, 200);
+    assert.deepEqual([...w.s.text.keys()], ['index.html']);
+    assert.equal(w.s.text.get('index.html'), 'b');
+  } finally { w.close(); }
+});
+
+test('FALLO a medias: se restaura desde el respaldo y el sitio queda igual que antes', async () => {
+  const w = await start(connectedSite());
+  try {
+    await upload(w, { 'index.html': 'NUEVO', 'otra.html': 'otra' });
+    const before = JSON.stringify([...w.s.text].sort());
+    w.s.failOn = 'otra.html';                                                             // falla al poner el segundo archivo nuevo
+    const r = await w.api.apply();
+    w.s.failOn = null;
+    assert.deepEqual([r.status, r.body.code], [502, 'APPLY_FAILED']);
+    assert.equal(JSON.stringify([...w.s.text].sort()), before);
+    assert.deepEqual(w.s.bin.get('img/a.png'), Buffer.from('PNG'));
+    assert.equal(w.s.rows.size, 7);
+    assert.match(w.logs[0], /result=restored$/);
+    assert.equal(w.busy.size, 0);                                                         // el candado se suelta
+  } finally { w.close(); }
+});
+
+test('restaurar vuelve al sitio viejo y consume el respaldo', async () => {
+  const w = await start(connectedSite());
+  try {
+    await upload(w, { 'index.html': 'NUEVO' });
+    await w.api.apply();
+    assert.equal(w.s.text.get('index.html').includes('NUEVO'), true);
+    const r = await w.api.restore();
+    assert.deepEqual([r.status, r.body.ok], [200, true]);
+    assert.ok(w.s.text.get('index.html').includes('wyrdDb.from("mensajes")') && !w.s.text.get('index.html').includes('NUEVO'));
+    assert.ok(w.s.text.get('sobre.html') && w.s.text.get('README.md') && w.s.bin.has('img/a.png'));
+    assert.equal((await w.api.status()).body.backup, null);
+    assert.equal((await w.api.restore()).body.code, 'NO_BACKUP');
+  } finally { w.close(); }
+});
+
+test('rechazos: ZIP sin index.html, con package.json, sin subida; proyecto generated; no dueño; función apagada', async () => {
+  const w = await start({ live: { 'index.html': 'a' } });
+  try {
+    await w.api.start();
+    assert.equal((await w.api.put('package.json', '{}')).body.code, 'PACKAGE_JSON');
+    assert.equal((await w.api.put('../x.js', 'a')).body.code, 'BAD_PATH');
+    assert.equal((await w.api.put('a.css', 'a')).status, 200);
+    assert.equal((await w.api.put('a.css', 'b')).body.code, 'DUPLICATE');
+    assert.equal((await w.api.apply()).body.code, 'NO_INDEX');
+    assert.equal(w.s.text.get('index.html'), 'a');                                        // el sitio vivo no cambió
+    await w.api.abort();
+    assert.equal((await w.api.apply()).body.code, 'NO_UPLOAD');
+    assert.equal(w.s.zones.size, 0);
+  } finally { w.close(); }
+  const gen = await start({ kind: 'generated' });
+  try { assert.equal((await gen.api.start()).body.code, 'NOT_STATIC'); } finally { gen.close(); }
+  const other = await start({ live: { 'index.html': 'a' } });
+  try { assert.equal((await other.call('POST', '/api/projects/p1/static-replace/start', undefined, { 'x-user': 'u2' })).status, 403); } finally { other.close(); }
+  const off = await start({ enabled: false });
+  try { assert.equal((await off.api.start()).status, 404); } finally { off.close(); }
+});
+
+test('una edición del chat en curso rechaza el cambio sin tocar nada; el reemplazo en curso rechaza a un segundo', async () => {
+  const w = await start({ live: { 'index.html': 'a' } });
+  try {
+    await upload(w, { 'index.html': 'b' });
+    w.busy.add('p1');                                                                     // el chat está editando
+    const r = await w.api.apply();
+    assert.deepEqual([r.status, r.body.code], [409, 'EDIT_IN_PROGRESS']);
+    assert.equal(w.s.text.get('index.html'), 'a');
+    w.busy.delete('p1');
+    const [a, b] = await Promise.all([w.api.apply(), w.api.apply()]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+    assert.equal(w.s.text.get('index.html'), 'b');
+  } finally { w.close(); }
+});
+
+test('una subida a medias se descarta al empezar otra, sin tocar el sitio vivo', async () => {
+  const w = await start({ live: { 'index.html': 'a' } });
+  try {
+    await upload(w, { 'index.html': 'viejo-zip', 'x.css': 'x' });
+    await upload(w, { 'index.html': 'segundo-zip' });
+    assert.equal((await w.api.analyze()).body.files, 1);
+    assert.equal(w.s.text.get('index.html'), 'a');
+  } finally { w.close(); }
+});

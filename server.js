@@ -70,6 +70,7 @@ import { registerStaticTest, anthropicStepModel } from './server/staticTest.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './server/siteVersions.js';
 import { registerStaticDb, supabaseStaticDbRepo, refreshVendorIfConnected } from './server/staticDb.js';
+import { registerStaticReplace, supabaseReplaceRepo } from './server/staticReplace.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
 import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
@@ -3825,6 +3826,7 @@ registerStaticImport(app, {
   requireOwner: requireProjectOwnership,
   enabled: () => process.env.STATIC_IMPORT_ENABLED === '1',
 });
+const siteEditLocks = new Set();   // un cambio a la vez por proyecto importado: retoque del chat O reemplazo de diseño
 // Editar por chat un sitio importado (B1, 2026-11-12): carril propio del servidor, APAGADO por defecto (STATIC_EDIT_ENABLED=1).
 // Cobra con el mismo acumulador de intents que /api/chat-forge.
 registerStaticEdit(app, {
@@ -3838,6 +3840,7 @@ registerStaticEdit(app, {
   testing: staticTestOn,
   // Brief G: servicios de Google del dueño (formularios, agenda, archivos, avisos): el editor los conoce con el estado real.
   services: { state: siteServicesState, appUrl: () => APP_URL },
+  busy: siteEditLocks,   // C1: «Reemplazar diseño» comparte este candado
   // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
   siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },
   // D2: tablas desde el chat. Solo con la base activa del sitio (D1); el modelo no escribe SQL, lo arma server/staticDbChange.js.
@@ -3921,6 +3924,23 @@ registerStaticDb(app, {
     if (out.notProvisioned) throw new Error('la base del sitio no está lista');
     if (out.error) throw new Error(out.error.message ?? String(out.error));
     return out.data;
+  },
+});
+// C1: reemplazar el diseño de un sitio importado con un ZIP nuevo (zona de espera → informe → respaldo → cambio). Mismo interruptor que la importación.
+registerStaticReplace(app, {
+  repo: () => supabaseReplaceRepo(supabaseAdmin),
+  requireOwner: requireProjectOwnership,
+  enabled: () => process.env.STATIC_IMPORT_ENABLED === '1',
+  busy: siteEditLocks,
+  // Lo que el reemplazo NO toca, con nombres, para el aviso. Cada dato que falla se omite: el informe sale igual.
+  keptInfo: async (projectId) => {
+    const [tables, ai, svc, domain] = await Promise.all([
+      readSiteDbSchema(projectId).then((t) => t.map((x) => x.name)).catch(() => []),
+      Promise.resolve(siteAiDeps.repo()?.listFns(projectId)).then((l) => (l ?? []).map((f) => f.name)).catch(() => []),
+      siteServicesState(projectId).catch(() => null),
+      siteCustomDomainOf(projectId),
+    ]);
+    return { tables, ai, google: Boolean(svc?.googleOn), domain };
   },
 });
 // D3b: correo de cuenta (confirmar, recuperar) de un sitio importado: el MISMO sistema de E1 (llave de solo envío propia del proyecto creada con
