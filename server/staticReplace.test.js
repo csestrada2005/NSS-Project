@@ -236,3 +236,33 @@ test('una subida a medias se descarta al empezar otra, sin tocar el sitio vivo',
     assert.equal(w.s.text.get('index.html'), 'a');
   } finally { w.close(); }
 });
+
+// E3: las «Notas de Wyrd» sobreviven al cambio de diseño.
+const NOTES_OLD = '# Del viejo\nregla vieja del diseñador\n\n## Notas de Wyrd\n- 2026-11-01: precios con MXN\n';
+test('E3: las Notas de Wyrd pasan al NOTAS.md nuevo (con o sin NOTAS.md en el ZIP); el respaldo conserva el viejo', async () => {
+  const w = await start({ live: { 'index.html': 'a', 'NOTAS.md': NOTES_OLD } });
+  try {
+    await upload(w, { 'index.html': 'b', 'NOTAS.md': '# Del nuevo\n' });
+    assert.equal((await w.api.apply()).status, 200);
+    assert.equal(w.s.text.get('NOTAS.md'), '# Del nuevo\n\n## Notas de Wyrd\n- 2026-11-01: precios con MXN\n');
+    assert.equal(w.s.rows.get('NOTAS.md').size_bytes, Buffer.byteLength(w.s.text.get('NOTAS.md')));
+    assert.equal((await w.api.restore()).status, 200);
+    assert.equal(w.s.text.get('NOTAS.md'), NOTES_OLD);
+  } finally { w.close(); }
+  const w2 = await start({ live: { 'index.html': 'a', 'NOTAS.md': NOTES_OLD } });
+  try {
+    await upload(w2, { 'index.html': 'b' });
+    assert.equal((await w2.api.apply()).status, 200);
+    assert.equal(w2.s.text.get('NOTAS.md'), '## Notas de Wyrd\n- 2026-11-01: precios con MXN\n');
+    assert.equal(w2.s.rows.get('NOTAS.md').stored_in, 'files');
+  } finally { w2.close(); }
+});
+
+test('E3: un sitio viejo sin Notas de Wyrd no agrega ningún NOTAS.md', async () => {
+  const w = await start({ live: { 'index.html': 'a', 'NOTAS.md': '# solo del diseñador\n' } });
+  try {
+    await upload(w, { 'index.html': 'b' });
+    assert.equal((await w.api.apply()).status, 200);
+    assert.equal(w.s.text.has('NOTAS.md'), false);
+  } finally { w.close(); }
+});

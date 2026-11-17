@@ -25,6 +25,7 @@ import { supabaseSiteRepo } from './staticImport.js';
 import { injectDbTags } from './staticDb.js';
 import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
 import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from './staticServices.js';
+import { NOTES_FILE, NOTES_LIMITS, cleanNote, notesPrompt, appendNotes } from './staticNotes.js';
 import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 
 export const MAX_IMAGES = 6;
@@ -490,6 +491,7 @@ export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksO
   }
   if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
+  tools.push(tool('note', `Write down ONE standing rule the site owner just gave for the future (for example "prices always with MXN", "never use exclamation marks"), up to ${NOTES_LIMITS.line} characters, in the owner's language. Use it ONLY for a rule that applies from now on, never to log what you did or for a one-time request. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { text: { type: 'string' } }, ['text']));
   tools.push(tool('cannot', 'The request cannot be done here. One short sentence for the user; nothing is changed.', { message: { type: 'string' } }, ['message']));
   for (const t of tools) {
     if (DOING_TOOLS.has(t.name)) { t.input_schema.properties = { ...t.input_schema.properties, doing: DOING_PROP }; t.input_schema.required = [...t.input_schema.required, 'doing']; }
@@ -627,6 +629,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (paths.length === 0) return fail(res, 422, 'NO_FILES', 'Este sitio no tiene archivos que se puedan editar por chat.');
       addStep(L('Leyendo tu sitio', 'Reading your site'));
       originals = await r.readTexts(projectId, paths);
+      // E3: NOTAS.md (no es editable por el modelo: solo se lee aquí y se le agregan líneas con la herramienta note).
+      const notesRow = siteRows.some((x) => x.path === NOTES_FILE);
+      const notesText = notesRow ? ((await r.readTexts(projectId, [NOTES_FILE]).catch((e) => { console.error('[staticEdit] NOTAS.md no legible:', e?.message ?? e); return new Map(); })).get(NOTES_FILE) ?? '') : '';
       let total = 0;
       for (const c of originals.values()) total += bytes(c);
       // A5: un archivo de más de 400 KB sale de los editables (queda en el mapa como «too heavy to edit»); el resto del sitio se edita normal.
@@ -726,6 +731,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       ];
       if (heavy.length) system.push({ type: 'text', text: `HEAVY FILES (not editable by chat: ${heavy.join(', ')}). The rest of the site is edited normally. If the request needs changing one of them, call cannot with exactly this message: ${MSG.tooHeavy}` });
       if (aiText) system.push({ type: 'text', text: aiText });
+      if (notesPrompt(notesText)) system.push({ type: 'text', text: notesPrompt(notesText) });
       if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail, roles: Boolean(dbSchema.rolesOn) }) });
       if (svcState) system.push({ type: 'text', text: servicesSystemText({ base: services.appUrl(), projectId, state: svcState, firstTime: ![...originals.values()].some((c) => USES_SERVICES.test(c)) }) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
@@ -784,6 +790,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const rowIds = new Set();
       let dbDone = [];         // lo que ya quedó en la base (solo agrega: no se deshace si algo falla después)
       let result = null;
+      const notes = [];         // E3: reglas que el dueño dio para adelante (se guardan en NOTAS.md al aceptar finish)
 
       /** finish: revisiones de archivo completo y, sólo si pasan, cuentas → base. → { errors } | { result } */
       const settle = async (summary) => {
@@ -889,6 +896,16 @@ ${JSON.stringify(shown)}` };
             setChecks = c.checks;
             return { text: 'ok' };
           }
+          case 'note': {
+            const t = cleanNote(i.text);
+            if (!t) return bad('note needs a "text" (one short rule, in the owner\'s language).');
+            if (notes.includes(t)) return { text: 'ok (already noted)' };
+            if (notes.length >= NOTES_LIMITS.perTask) return bad(`At most ${NOTES_LIMITS.perTask} notes per task.`);
+            if (bytes(notesText) + bytes(t) + 20 > NOTES_LIMITS.file) return bad('The project notes are full: do not add more.');
+            notes.push(t);
+            addStep(L('Anotando esta regla para después', 'Writing this rule down for later'));
+            return { text: 'ok (saved when finish is accepted)' };
+          }
           case 'cannot': {
             const m = typeof i.message === 'string' ? i.message.trim().slice(0, 500) : '';
             return m ? { terminal: { kind: 'cannot', message: m } } : bad('cannot needs a "message".');
@@ -990,6 +1007,17 @@ ${JSON.stringify(shown)}` };
           return fail(res, 500, 'SAVE_FAILED', saveFailed());
         }
       }
+      // E3: las notas se guardan con lo demás (si algo de arriba falló ya salimos sin guardarlas). Un fallo aquí no deshace el retoque.
+      let notesSaved = [];
+      if (notes.length > 0) {
+        try {
+          const next = appendNotes(notesText, notes, new Date(now()).toISOString().slice(0, 10));
+          await r.writeTexts(projectId, new Map([[NOTES_FILE, next]]));
+          if (notesRow) await r.setSizes(projectId, [{ path: NOTES_FILE, size: bytes(next) }]);
+          else await r.addSiteFile({ project_id: projectId, path: NOTES_FILE, size_bytes: bytes(next), content_type: 'text/markdown', stored_in: 'files' });
+          notesSaved = notes;
+        } catch (e) { console.error('[staticEdit] no se pudieron guardar las notas:', e?.message ?? e); }
+      }
       st.outcome = 'ok';
       keep = true;
       const aiChanged = [
@@ -999,7 +1027,7 @@ ${JSON.stringify(shown)}` };
       st.ai = aiChanged.length;
       st.db = dbDone.length;
       st.checks = result.checks.length;
-      res.json({ summary: result.summary || 'Listo.', changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
+      res.json({ summary: `${result.summary || 'Listo.'}${notesSaved.length ? ` ${notesSaved.length > 1 ? L('Anoté estas reglas para después.', 'I noted these rules for later.') : L('Anoté esta regla para después.', 'I noted this rule for later.')}` : ''}`, ...(notesSaved.length ? { notes: notesSaved } : {}), changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
     } catch (err) {
       console.error('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
@@ -1011,6 +1039,46 @@ ${JSON.stringify(shown)}` };
         log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} tools=${st.tools} turns=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db} accounts=${st.accounts} roles=${st.roles} rows=${st.rows}` : ''}`);
       }
     }
+  });
+
+  // E3: Ajustes → «Notas del proyecto»: leer y editar NOTAS.md completo (tope 40 KB). Mismo candado que el chat: no se edita a la vez.
+  const notesGate = async (req, res) => {
+    const { projectId } = req.params;
+    if (!enabled()) { fail(res, 404, 'DISABLED', 'Esta función no está disponible.'); return null; }
+    if (!(await requireOwner(req, res, projectId))) return null;
+    const r = repo();
+    if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
+    const project = await r.getProject(projectId);
+    if (!project || project.user_id !== req.userId || project.kind !== 'static') { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    return r;
+  };
+  app.get('/api/projects/:projectId/static-notes', async (req, res) => {
+    try {
+      const r = await notesGate(req, res);
+      if (!r) return;
+      const has = (await r.listSiteFiles(req.params.projectId)).some((x) => x.path === NOTES_FILE);
+      res.json({ text: has ? (await r.readTexts(req.params.projectId, [NOTES_FILE])).get(NOTES_FILE) ?? '' : '', max: NOTES_LIMITS.file });
+    } catch (err) { console.error('[staticEdit] notas no legibles:', err?.message ?? err); fail(res, 502, 'NOTES_FAILED', 'No se pudieron leer las notas.'); }
+  });
+  app.put('/api/projects/:projectId/static-notes', async (req, res) => {
+    const { projectId } = req.params;
+    try {
+      const r = await notesGate(req, res);
+      if (!r) return;
+      const text = typeof req.body?.text === 'string' ? req.body.text : null;
+      if (text === null) return fail(res, 400, 'BAD_TEXT', 'Falta el texto de las notas.');
+      if (bytes(text) > NOTES_LIMITS.file) return fail(res, 413, 'TOO_LARGE', `Las notas pueden pesar hasta ${NOTES_LIMITS.file / 1024} KB.`);
+      if (busy.has(projectId)) return fail(res, 409, 'BUSY', MSG.busy);
+      busy.add(projectId);
+      try {
+        const has = (await r.listSiteFiles(projectId)).some((x) => x.path === NOTES_FILE);
+        if (!has && !text.trim()) return res.json({ ok: true });
+        await r.writeTexts(projectId, new Map([[NOTES_FILE, text]]));
+        if (has) await r.setSizes(projectId, [{ path: NOTES_FILE, size: bytes(text) }]);
+        else await r.addSiteFile({ project_id: projectId, path: NOTES_FILE, size_bytes: bytes(text), content_type: 'text/markdown', stored_in: 'files' });
+        res.json({ ok: true });
+      } finally { busy.delete(projectId); }
+    } catch (err) { console.error('[staticEdit] notas no guardadas:', err?.message ?? err); fail(res, 502, 'NOTES_FAILED', 'No se pudieron guardar las notas.'); }
   });
 
   // Tras «Deshacer» el navegador reescribe forge_files; aquí se vuelve a calcular el tamaño que dice el índice.

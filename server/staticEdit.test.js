@@ -83,8 +83,8 @@ test('view_file: tramo con números, máximo 200 líneas, fuera de rango y prote
 test('syntaxErrors y herramientas: set de herramientas según lo que el sitio tiene', async () => {
   assert.equal((await syntaxErrors('a.js', 'let a = (', transform)).length, 1);
   const names = (o) => buildTools(o).map((t) => t.name);
-  assert.deepEqual(names({}), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'cannot', 'finish']);
-  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'cannot', 'finish']);
+  assert.deepEqual(names({}), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'note', 'cannot', 'finish']);
+  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'note', 'cannot', 'finish']);
 });
 
 test('el prompt: una sola sección «When to use cannot» y nada del formato viejo', () => {
@@ -144,7 +144,7 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
     rq.on('error', reject); rq.end(JSON.stringify(body ?? {}));
   });
   const send = (message = 'el juul cuesta 700', h = { 'x-forge-intent-id': 'i1' }, assetIds) => post('/api/projects/p1/static-edit', { message, assetIds }, h);
-  return { s, send, post, close: () => server.close(), setHold: (p) => { s.hold = p; } };
+  return { s, send, post, port, close: () => server.close(), setHold: (p) => { s.hold = p; } };
 }
 
 const good = turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('Listo, 700.'));
@@ -158,7 +158,7 @@ test('éxito: guarda, actualiza tamaño y cobra tokens con intentType static_edi
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(w.s.files.get('index.html')));
     assert.deepEqual(w.s.acc, [{ id: 'i1', userId: 'u1', projectId: 'p1', intentType: 'static_edit', tokensInput: 100, tokensOutput: 10 }]);
     assert.ok(w.s.calls[0].system[1].cache_control);
-    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'cannot', 'finish']);
+    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'note', 'cannot', 'finish']);
   } finally { w.close(); }
 });
 
@@ -488,6 +488,41 @@ test('E2b: referencias inválidas se rechazan sin llamar al modelo (4ª captura,
   } finally { w.close(); }
 });
 
+const note = (text) => call('note', { text });
+
+test('E3: NOTAS.md va al modelo como preferencias y la herramienta note la crece (con fecha, máx. 3, se menciona en el resumen)', async () => {
+  const w = await start({ files: { 'index.html': HTML, 'NOTAS.md': '# Reglas\nUsar rojo.\n' }, replies: [turn(note('los precios siempre con MXN'), note('- nunca signos de exclamación'), note('los precios siempre con MXN'), note('tercera'), note('cuarta'), rep('index.html', 'Juul 600', 'Juul 700'), fin('Listo.'))] });
+  try {
+    const r = await w.send('de ahora en adelante los precios llevan MXN');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.summary, 'Listo. Anoté estas reglas para después.');
+    assert.deepEqual(r.body.notes, ['los precios siempre con MXN', 'nunca signos de exclamación', 'tercera']);   // la repetida no cuenta; la 4ª se rechazó
+    const saved = w.s.files.get('NOTAS.md');
+    assert.match(saved, /^# Reglas\nUsar rojo\.\n\n## Notas de Wyrd\n- \d{4}-\d\d-\d\d: los precios siempre con MXN\n- \d{4}-\d\d-\d\d: nunca signos de exclamación\n- \d{4}-\d\d-\d\d: tercera\n$/);
+    assert.equal(w.s.sizes.get('NOTAS.md'), Buffer.byteLength(saved));
+    assert.deepEqual(r.body.changed, ['index.html']);   // NOTAS.md no es un archivo cambiado por el modelo
+    const sys = JSON.stringify(w.s.calls[0].system);
+    assert.match(sys, /follow them as preferences/); assert.match(sys, /Usar rojo/);
+    assert.match(JSON.stringify(w.s.calls[0].tools.find((t) => t.name === 'note')), /standing rule/);
+  } finally { w.close(); }
+});
+
+test('E3: sin NOTAS.md se crea al guardar la primera nota (también si el retoque solo anota); si se rechaza, no se guarda', async () => {
+  const w = await start({ replies: [turn(note('tono formal'), fin('Anotado.'))] });
+  try {
+    const r = await w.send('de ahora en adelante tono formal');
+    assert.equal(r.status, 200); assert.deepEqual(r.body.changed, []);
+    assert.match(w.s.files.get('NOTAS.md'), /^## Notas de Wyrd\n- \d{4}-\d\d-\d\d: tono formal\n$/);
+    assert.deepEqual(w.s.extra.map((x) => [x.path, x.stored_in]), [['NOTAS.md', 'files']]);
+    assert.doesNotMatch(JSON.stringify(w.s.calls[0].system), /Project notes/);   // sin notas no hay bloque
+  } finally { w.close(); }
+  const bad = await start({ replies: [turn(note('regla'), cannot('No puedo.'))] });
+  try {
+    await bad.send('x');
+    assert.equal(bad.s.files.has('NOTAS.md'), false);
+  } finally { bad.close(); }
+});
+
 test('resync recalcula size_bytes desde forge_files', async () => {
   const w = await start();
   try {
@@ -495,4 +530,27 @@ test('resync recalcula size_bytes desde forge_files', async () => {
     assert.deepEqual(r.body, { ok: true, updated: 1 });
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(HTML));
   } finally { w.close(); }
+});
+
+test('E3: Ajustes lee y guarda NOTAS.md (tope 40 KB; vacío sin archivo no crea nada; no mientras hay un retoque)', async () => {
+  const w = await start({ files: { 'index.html': HTML, 'NOTAS.md': '# Reglas\n' } });
+  const url = `http://127.0.0.1:${w.port}/api/projects/p1/static-notes`;
+  const put = (text) => fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+  try {
+    assert.deepEqual(await (await fetch(url)).json(), { text: '# Reglas\n', max: 40960 });
+    assert.equal((await put('# Nuevo\nñ')).status, 200);
+    assert.equal(w.s.files.get('NOTAS.md'), '# Nuevo\nñ');
+    assert.equal(w.s.sizes.get('NOTAS.md'), Buffer.byteLength('# Nuevo\nñ'));
+    assert.equal((await put('x'.repeat(40961))).status, 413);
+    assert.equal((await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 400);
+  } finally { w.close(); }
+  const e = await start();
+  const eurl = `http://127.0.0.1:${e.port}/api/projects/p1/static-notes`;
+  try {
+    assert.equal((await (await fetch(eurl)).json()).text, '');
+    assert.equal((await fetch(eurl, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '  ' }) })).status, 200);
+    assert.equal(e.s.files.has('NOTAS.md'), false);
+    assert.equal((await fetch(eurl, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'hola' }) })).status, 200);
+    assert.deepEqual(e.s.extra.map((x) => x.path), ['NOTAS.md']);
+  } finally { e.close(); }
 });

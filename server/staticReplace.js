@@ -8,6 +8,7 @@
 // zona de espera son carpetas del almacén con su manifest .json al lado.
 import { SITE_BUCKET, checkUpload } from './staticImport.js';
 import { isReservedPath } from '../src/utils/staticSite.js';
+import { NOTES_FILE, notesSection, mergeNotes } from './staticNotes.js';
 import { DB_CONFIG_PATH, plugDb, readSupabaseUmd, supabaseStaticDbRepo } from './staticDb.js';
 
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
@@ -207,6 +208,27 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
     return files;
   }
 
+  /**
+   * E3: las «Notas de Wyrd» del sitio viejo pasan al final del NOTAS.md del diseño nuevo (el archivo de la zona de espera se reescribe ANTES
+   * del cambio; el respaldo conserva el viejo tal cual). Un fallo aquí no frena el cambio de diseño: se registra y se sigue.
+   */
+  async function carryNotes(r, projectId, site, keep) {
+    try {
+      if (!site.some((f) => f.path === NOTES_FILE)) return keep;
+      const section = notesSection((await r.readTexts(projectId, [NOTES_FILE])).get(NOTES_FILE) ?? '');
+      if (!section) return keep;
+      const had = keep.some((f) => f.path === NOTES_FILE);
+      const cur = had ? (await r.readZoneFile('incoming', projectId, NOTES_FILE))?.toString('utf8') ?? '' : '';
+      const buf = Buffer.from(mergeNotes(cur, section), 'utf8');
+      await r.putZoneFile('incoming', projectId, NOTES_FILE, buf, 'text/markdown');
+      const entry = { path: NOTES_FILE, size_bytes: buf.length, content_type: 'text/markdown', stored_in: 'files' };
+      return had ? keep.map((f) => (f.path === NOTES_FILE ? entry : f)) : [...keep, entry];
+    } catch (err) {
+      console.error('[static-replace] no se pudieron pasar las notas:', err?.message ?? err);
+      return keep;
+    }
+  }
+
   const liveConfig = async (r, projectId, site) => (site.some((f) => f.path === DB_CONFIG_PATH) ? (await r.readTexts(projectId, [DB_CONFIG_PATH])).get(DB_CONFIG_PATH) ?? null : null);
 
   /** El candado de edición por chat es el mismo conjunto `busy`. */
@@ -231,7 +253,7 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
       const cfg = await liveConfig(r, projectId, site);
       const backup = await snapshotLive(r, projectId, 'backup');
       try {
-        await loadLive(r, projectId, 'incoming', inc.keep);
+        await loadLive(r, projectId, 'incoming', await carryNotes(r, projectId, site, inc.keep));
         if (cfg) await plugDb(r, projectId, await r.listSiteFilesFull(projectId), cfg, readUmd);
       } catch (err) {
         console.error('[static-replace] cambio a medias, restaurando:', err?.message ?? err);

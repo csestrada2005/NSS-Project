@@ -48,7 +48,7 @@ test('las herramientas que leen o cambian algo exigen `doing`; cannot, finish y 
     const has = t.input_schema.required.includes('doing') && 'doing' in t.input_schema.properties;
     assert.equal(has, DOING_TOOLS.has(t.name), t.name);
   }
-  assert.deepEqual(tools.filter((t) => !DOING_TOOLS.has(t.name)).map((t) => t.name), ['set_checks', 'start_test', 'cannot', 'finish']);
+  assert.deepEqual(tools.filter((t) => !DOING_TOOLS.has(t.name)).map((t) => t.name), ['set_checks', 'start_test', 'note', 'cannot', 'finish']);
 });
 
 test('los pasos salen en orden, sin repetir el mismo seguido, saneados y sin valores raros; se ven MIENTRAS el modelo trabaja', async () => {
