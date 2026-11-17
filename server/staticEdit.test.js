@@ -462,6 +462,32 @@ test('adjuntos inválidos se rechazan sin copiar ni llamar al modelo', async () 
   } finally { w.close(); }
 });
 
+test('E2b: captura de referencia → el modelo la ve y NO se guarda en el sitio ni en su almacén ni en la lista de archivos', async () => {
+  const w = await start({ assets: [img('r1', 'captura.png', { mime_type: 'image/png' })], replies: [good] });
+  try {
+    const r = await w.post('/api/projects/p1/static-edit', { message: 'que se parezca a esto', refIds: ['r1'] }, { 'x-forge-intent-id': 'i1' });
+    assert.equal(r.status, 200);
+    assert.equal(w.s.bin.size, 0);
+    assert.deepEqual(w.s.extra, []);
+    const content = w.s.calls[0].messages.at(-1).content;
+    assert.deepEqual(content.map((b) => b.type), ['image', 'text']);
+    assert.match(content[1].text, /Reference screenshots \(look only; they are NOT site files, never link to them\)/);
+    assert.doesNotMatch(JSON.stringify(w.s.calls[0].system), /captura/);
+  } finally { w.close(); }
+});
+
+test('E2b: referencias inválidas se rechazan sin llamar al modelo (4ª captura, documento, ajena, repetida como del sitio)', async () => {
+  const w = await start({ assets: [...Array.from({ length: 4 }, (_, i) => img(`r${i}`, `r${i}.png`, { mime_type: 'image/png' })), img('d', 'x.pdf', { kind: 'document', mime_type: 'application/pdf' }), img('o', 'o.png', { mime_type: 'image/png', project_id: 'otro' })] });
+  try {
+    const go = (refIds, assetIds) => w.post('/api/projects/p1/static-edit', { message: 'x', refIds, assetIds });
+    assert.equal((await go(['r0', 'r1', 'r2', 'r3'])).body.code, 'TOO_MANY_REFS');
+    assert.equal((await go(['d'])).body.code, 'NOT_IMAGE');
+    assert.equal((await go(['o'])).body.code, 'FOREIGN_ASSET');
+    assert.equal((await go(['r0'], ['r0'])).body.code, 'BAD_REF');
+    assert.equal(w.s.calls.length + w.s.bin.size, 0);
+  } finally { w.close(); }
+});
+
 test('resync recalcula size_bytes desde forge_files', async () => {
   const w = await start();
   try {

@@ -8,6 +8,7 @@ import { WyrdSelect } from '../ui/WyrdSelect';
 import { ThemeToggle } from '../ThemeToggle';
 import LoadingSquares from '../brand/LoadingSquares';
 import type { ViewportMode } from './types';
+import type { LintFinding } from '@/utils/layoutLint';
 import { acceptPreviewMessage, pageUrl, type CheckResult, type PickedTarget, type PreviewCheck, type PreviewMessage, type TestAction, type TestBridge } from '@/utils/previewBridge';
 import './previewNavbar.css';
 
@@ -16,6 +17,26 @@ import './previewNavbar.css';
 // Con el aislamiento encendido el marco NO lleva allow-same-origin (como la cabecera del servidor); si el servidor lo apaga, sí.
 const FRAME_SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 const WIDTH: Record<ViewportMode, string> = { desktop: '100%', tablet: '768px', mobile: '390px' };
+
+/** E2a: abre la misma página en un marco oculto de 390 px, le pide la revisión de acomodo y lo destruye. null = no contestó a tiempo. */
+function lintHidden(url: string, sandbox: string): Promise<LintFinding[] | null> {
+  return new Promise((resolve) => {
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox', sandbox);
+    f.setAttribute('aria-hidden', 'true');
+    f.tabIndex = -1;
+    f.style.cssText = 'position:fixed;left:-10000px;top:0;width:390px;height:844px;border:0;opacity:0;pointer-events:none';
+    const id = Math.random().toString(36).slice(2);
+    let over = false;
+    const end = (v: LintFinding[] | null) => { if (over) return; over = true; clearTimeout(timer); window.removeEventListener('message', onMsg); f.remove(); resolve(v); };
+    const onMsg = (e: MessageEvent) => { const m = acceptPreviewMessage(e, f.contentWindow); if (m?.kind === 'lint' && m.id === id) end(m.findings); };
+    const timer = setTimeout(() => end(null), 9_000);
+    window.addEventListener('message', onMsg);
+    f.onload = () => f.contentWindow?.postMessage({ wyrd: 'lint', id }, '*');
+    f.src = url;
+    document.body.appendChild(f);
+  });
+}
 
 /** Archivo del sitio → dirección que abre el marco: index.html es «/» (también dentro de carpetas). */
 export const pagePath = (file: string) => `/${file.replace(/(^|\/)index\.html?$/i, '$1')}`;
@@ -54,7 +75,9 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
   onPickRef.current = onPick;
   onPickEndRef.current = onPickEnd;
   const [state, setState] = useState<State>({ phase: 'loading' });
-  const [attempt, setAttempt] = useState(0);   // «Reintentar»: vuelve a pedir la dirección
+  const sandboxRef = useRef(FRAME_SANDBOX);   // E2a: el marco oculto de 390 px lleva el mismo aislamiento que el visible
+  sandboxRef.current = state.phase === 'ready' && !state.isolated ? `${FRAME_SANDBOX} allow-same-origin` : FRAME_SANDBOX;
+  const [attempt, setAttempt] = useState(0);  // «Reintentar»: vuelve a pedir la dirección
   const [nonce, setNonce] = useState(0);       // «Recargar»: vuelve a montar el marco
   const [frameSrc, setFrameSrc] = useState('');   // dirección con la que se monta el marco (una recarga se queda en la página abierta)
   const [frameLoaded, setFrameLoaded] = useState(false);
@@ -170,6 +193,14 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
           runChecks: (checks: PreviewCheck[]) => ask<CheckResult[]>({ wyrd: 'run-checks', checks }, (m) => (m.kind === 'results' ? m.results : null), 12_000),
           testStart: () => tell('test-start'),
           testEnd: () => tell('test-end'),
+          lint: async () => {
+            const main = await ask<LintFinding[]>({ wyrd: 'lint' }, (m) => (m.kind === 'lint' ? m.findings : null), 8_000);
+            if (main === null) return null;
+            const frame = frameRef.current;
+            if (!frame || frame.clientWidth <= 420) return main;   // la vista previa ya es de celular: no hay segundo ancho
+            const mobile = await lintHidden(pageUrl(urlRef.current, pathRef.current), sandboxRef.current);
+            return mobile === null ? null : [...main, ...mobile];
+          },
           selectStart: () => tell('select-start'),
           selectEnd: () => tell('select-end'),
           snapshot: () => ask({ wyrd: 'snapshot' }, (m) => (m.kind === 'snapshot' ? m.snapshot : null), 5_000),

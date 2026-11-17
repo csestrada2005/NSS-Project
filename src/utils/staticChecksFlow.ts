@@ -1,6 +1,7 @@
 // Retoque con pruebas (B3): editar → recargar la vista previa → correr las pruebas del modelo → UN arreglo automático si algo falla.
 // Pura y probada con un puente falso. Nunca hay más de un arreglo por mensaje del usuario.
 import type { CheckResult, PreviewBridge, PreviewCheck } from './previewBridge';
+import { lintLine, newFindings, type LintFinding } from './layoutLint';
 
 export const REPAIR_HEADER = 'Arreglo automático: lo que acabas de cambiar no pasa estas pruebas';
 const REPAIR_MAX = 1900;   // el servidor acepta mensajes de hasta 2000 caracteres
@@ -13,7 +14,7 @@ export interface FlowResult {
   firstSummary: string;
   outcome: Outcome;
   /** repaired: lo que fallaba antes del arreglo · failing: lo que sigue fallando. */
-  problems: { failed: PreviewCheck[]; newErrors: string[] };
+  problems: { failed: PreviewCheck[]; newErrors: string[]; /** E2a: acomodo que quedó peor que antes (solo hallazgos nuevos). */ layout: LintFinding[] };
   /** Todos los archivos que cambiaron en el mensaje (retoque + arreglo). */
   changed: string[];
 }
@@ -26,11 +27,13 @@ interface Deps {
   canRepair: () => Promise<boolean>;
   /** B4: errores de una prueba que viajan con el primer retoque (botón «Arreglar»). */
   extraDiagnostics?: string[];
+  /** E2a: avisa que empieza la revisión de acomodo (el chat muestra «Revisando cómo quedó…»). */
+  onLint?: () => void;
   sleep?: (ms: number) => Promise<void>;
 }
 
-export function repairMessage(failed: PreviewCheck[]): string {
-  return [REPAIR_HEADER, ...failed.map((c) => `- ${c.type} ${c.selector}${c.page ? ` (página ${c.page})` : ''}`)].join('\n').slice(0, REPAIR_MAX);
+export function repairMessage(failed: PreviewCheck[], layout: LintFinding[] = []): string {
+  return [REPAIR_HEADER, ...failed.map((c) => `- ${c.type} ${c.selector}${c.page ? ` (página ${c.page})` : ''}`), ...layout.map(lintLine)].join('\n').slice(0, REPAIR_MAX);
 }
 
 /** «/contacto.html» y «contacto.html» son la misma página; «/» y «/tienda/» son su index.html. */
@@ -73,18 +76,28 @@ export async function editWithChecks(message: string, deps: Deps): Promise<FlowR
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const live = deps.enabled && deps.bridge ? deps.bridge : null;
   const baseline = live ? live.report() : [];
-  const none = { failed: [], newErrors: [] };
+  const none = { failed: [], newErrors: [], layout: [] };
+  // E2a: el acomodo se mide ANTES de mandar el cambio (null = la sonda no contestó: no se revisa y no se molesta).
+  const lintBefore = live?.lint ? await (deps.onLint?.(), live.lint()) : null;
   const first = await deps.edit(message, [...(deps.extraDiagnostics ?? []), ...baseline].slice(0, 10), false);
-  if (!live || !first.checks?.length) return { firstSummary: first.summary, result: first, outcome: 'plain', problems: none, changed: first.changed };
+  const hasChecks = Boolean(first.checks?.length);
+  const doLint = Boolean(live?.lint) && lintBefore !== null && first.changed.length > 0;
+  if (!live || (!hasChecks && !doLint)) return { firstSummary: first.summary, result: first, outcome: 'plain', problems: none, changed: first.changed };
 
-  const a = await verify(live, first.checks, baseline, sleep);
+  // Revisión completa de lo que hay en la vista previa: pruebas del modelo (si las hay) + acomodo nuevo.
+  const review = async (checks: PreviewCheck[] | undefined) => {
+    const v = checks?.length ? await verify(live, checks, baseline, sleep) : (await live.reload(), { ok: true, failed: [] as PreviewCheck[], newErrors: [] as string[] });
+    const layout = doLint ? newFindings(lintBefore ?? [], (await live.lint?.()) ?? []) : [];
+    return { ok: v.ok && layout.length === 0, problems: { failed: v.failed, newErrors: v.newErrors, layout } };
+  };
+  const a = await review(first.checks);
   if (a.ok) return { firstSummary: first.summary, result: first, outcome: 'passed', problems: none, changed: first.changed };
-  if (!(await deps.canRepair())) return { firstSummary: first.summary, result: first, outcome: 'failing', problems: a, changed: first.changed };
+  if (!(await deps.canRepair())) return { firstSummary: first.summary, result: first, outcome: 'failing', problems: a.problems, changed: first.changed };
 
-  const second = await deps.edit(repairMessage(a.failed), a.newErrors, true);   // el único arreglo
+  const second = await deps.edit(repairMessage(a.problems.failed, a.problems.layout), a.problems.newErrors, true);   // el único arreglo
   const changed = [...new Set([...first.changed, ...second.changed])];
-  const b = await verify(live, second.checks?.length ? second.checks : first.checks, baseline, sleep);
+  const b = await review(second.checks?.length ? second.checks : first.checks);
   return b.ok
-    ? { firstSummary: first.summary, result: second, outcome: 'repaired', problems: a, changed }
-    : { firstSummary: first.summary, result: second, outcome: 'failing', problems: b, changed };
+    ? { firstSummary: first.summary, result: second, outcome: 'repaired', problems: a.problems, changed }
+    : { firstSummary: first.summary, result: second, outcome: 'failing', problems: b.problems, changed };
 }

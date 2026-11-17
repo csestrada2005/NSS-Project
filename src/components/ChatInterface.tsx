@@ -373,7 +373,7 @@ export function ChatInterface({
   const sendMessage = async (text: string, sentChips: AttachmentChip[] = [], modeOverride?: ChatSendMode) => {
     const sentMode = modeOverride ?? mode;
     if (!text.trim() || isLoading || hasPendingPlan) return;
-    const sentAssets = sentChips.flatMap((c) => (c.asset ? [c.asset] : []));
+    const sentAssets = sentChips.flatMap((c) => (c.asset ? [c.reference ? { ...c.asset, reference: true } : c.asset] : []));
 
     const userMessage = text.trim();
     // La marca de modo va en el ECO local (y por eso también en lo persistido
@@ -658,12 +658,14 @@ export function ChatInterface({
     appendMessage({ role: 'assistant', content: answer, reply: true, ...(questions && questions.length > 0 ? { questions } : {}) });
   };
 
-  const handleAttach = async (files: FileList | null) => {
+  const handleAttach = async (files: FileList | File[] | null, opts?: { pasted?: boolean }) => {
     if (!projectId || !files || files.length === 0) return;
     for (const file of Array.from(files)) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const kind: AttachmentChip['kind'] = file.type === 'application/pdf' ? 'document' : 'image';
-      setAttachments((prev) => [...prev, { key, name: file.name, kind, mime: file.type, status: 'uploading' }]);
+      // E2b: en un sitio importado una imagen PEGADA nace como «solo mostrársela al editor»; una subida de archivo, como «usar en el sitio».
+      const reference = Boolean(pointer) && Boolean(opts?.pasted) && kind === 'image';
+      setAttachments((prev) => [...prev, { key, name: file.name, kind, mime: file.type, status: 'uploading', ...(reference ? { reference } : {}) }]);
       try {
         const asset = await platformService.uploadAsset(projectId, { name: file.name, type: file.type, data: await readAsBase64(file) });
         setAttachments((prev) => prev.map((a) => (a.key === key ? { ...a, status: 'ready', asset, mime: asset.mime_type } : a)));
@@ -689,6 +691,10 @@ export function ChatInterface({
       })),
     ]);
     inputRef.current?.focus();
+  };
+
+  const handleToggleReference = (key: string) => {
+    setAttachments((prev) => prev.map((a) => (a.key === key ? { ...a, reference: !a.reference } : a)));
   };
 
   const handleRemoveAttachment = (key: string) => {
@@ -1061,6 +1067,7 @@ export function ChatInterface({
           inputRef={inputRef}
           attachments={attachments}
           onAttach={projectId && !isReadOnly ? handleAttach : undefined}
+          onToggleReference={pointer && !isReadOnly ? handleToggleReference : undefined}
           onRemoveAttachment={handleRemoveAttachment}
           onPickExisting={projectId && !isReadOnly ? () => setPickerOpen(true) : undefined}
           onProbe={canProbe && !isReadOnly ? handleProbe : undefined}

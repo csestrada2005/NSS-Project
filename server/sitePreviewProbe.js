@@ -277,6 +277,70 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     return done(false, 'unknown action');
   }
 
+  // E2a: revisión de acomodo. Hasta 10 hallazgos; máx. 400 elementos y 300 ms. Solo mide: no cambia nada de la página.
+  function rgba(s) { var m = /^rgba?\(([^)]+)\)$/.exec(String(s).trim()); if (!m) return null; var p = m[1].split(/[ ,\/]+/).filter(Boolean).map(parseFloat); if (p.length < 3 || p.some(isNaN)) return null; return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; }
+  function lum(c) { function f(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); } return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); }
+  function solidBg(el) {   // color liso detrás del texto; null si hay imagen, degradado o transparencia parcial
+    for (var n = el, i = 0; n && n.nodeType === 1 && i < 12; n = n.parentNode, i++) {
+      var cs = getComputedStyle(n);
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+      var c = rgba(cs.backgroundColor);
+      if (!c) return null;
+      if (c.a >= 1) return c;
+      if (c.a > 0) return null;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  }
+  function clippedByParent(el) { for (var n = el.parentNode, i = 0; n && n.nodeType === 1 && i < 8; n = n.parentNode, i++) { var o = getComputedStyle(n).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') return true; } return false; }
+  function lintNow() {
+    var t0 = Date.now(), out = [], boxes = [], seen = {};
+    function add(type, el, text, measure) {
+      if (out.length >= 10) return;
+      var k = type + '|' + el.tagName + '|' + text; if (seen[k]) return; seen[k] = 1;
+      out.push({ type: type, tag: el.tagName.toLowerCase(), text: squash(text, 60), selector: shortSel(el), measure: squash(measure, 60) });
+    }
+    if (document.documentElement.scrollWidth > innerWidth + 1) add('pageOverflow', document.documentElement, '', document.documentElement.scrollWidth + ' > ' + innerWidth);
+    var all = document.body ? document.body.querySelectorAll('*') : [], n = Math.min(all.length, 400);
+    for (var i = 0; i < n && out.length < 10; i++) {
+      if (Date.now() - t0 > 300) break;
+      var el = all[i];
+      if (/^(SCRIPT|STYLE|NOSCRIPT|PATH|BR|HR|HEAD|META|LINK)$/i.test(el.tagName) || (el.closest && el.closest('[data-wyrd-cursor]')) || !visible(el)) continue;
+      var r = el.getBoundingClientRect(), cs = getComputedStyle(el), own = ownText(el);
+      if (el.tagName === 'IMG') {
+        var nm = squash(el.getAttribute('alt') || String(el.currentSrc || el.src || '').split('/').pop(), 60);
+        if (el.complete && el.naturalWidth === 0 && (el.currentSrc || el.src)) add('brokenImage', el, nm, 'no carga');
+        else if (el.naturalWidth > 0 && r.width >= 40 && !/\.svg(\?|$)/i.test(el.currentSrc || el.src) && r.width > el.naturalWidth * 1.15) add('blurry', el, nm, Math.round(r.width) + ' vs ' + el.naturalWidth);
+      }
+      if (!own && el.tagName !== 'IMG') continue;
+      var label = own || el.getAttribute('alt') || '';
+      if ((r.right > innerWidth + 1 || r.left < -1) && cs.position !== 'fixed' && !clippedByParent(el)) add('offscreen', el, label, Math.round(r.left) + '..' + Math.round(r.right) + ' / ' + innerWidth);
+      if (!own) continue;
+      boxes.push({ el: el, r: r, t: label });
+      var hid = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.overflowY === 'hidden' || cs.overflowY === 'clip';
+      if (hid && cs.textOverflow !== 'ellipsis' && el.clientHeight > 0 && (el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2)) add('clipped', el, label, el.scrollWidth + 'x' + el.scrollHeight + ' in ' + el.clientWidth + 'x' + el.clientHeight);
+      var fg = rgba(cs.color), bg = fg && fg.a >= 1 ? solidBg(el) : null;
+      if (fg && bg && parseFloat(cs.opacity) >= 1) { var L1 = lum(fg), L2 = lum(bg), ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05); if (ratio < 3) add('contrast', el, label, ratio.toFixed(1) + ':1'); }
+    }
+    for (var a = 0; a < boxes.length && out.length < 10; a++) {
+      if (Date.now() - t0 > 300) break;
+      for (var b = a + 1; b < boxes.length && out.length < 10; b++) {
+        var A = boxes[a], B = boxes[b];
+        if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
+        var w = Math.min(A.r.right, B.r.right) - Math.max(A.r.left, B.r.left), h = Math.min(A.r.bottom, B.r.bottom) - Math.max(A.r.top, B.r.top);
+        if (w <= 0 || h <= 0) continue;
+        var small = Math.min(A.r.width * A.r.height, B.r.width * B.r.height);
+        if (small > 0 && (w * h) / small > 0.2) add('overlap', A.el, A.t + ' / ' + B.t, Math.round((w * h) / small * 100) + '%');
+      }
+    }
+    return out;
+  }
+  function lint(id) {   // espera a que cargue (máx. 3 s) para no confundir una imagen sin terminar con una rota
+    var done = false;
+    function go() { if (done) return; done = true; var f = []; try { f = lintNow(); } catch (e) {} post({ wyrd: 'lint-result', id: id, width: innerWidth, findings: f }); }
+    if (document.readyState === 'complete') return setTimeout(go, 100);
+    window.addEventListener('load', function () { setTimeout(go, 100); }); setTimeout(go, 3000);
+  }
+
   // E1: modo señalar. Los clics se atrapan en captura (el sitio no los recibe) y el elegido se manda al estudio. Nunca el valor de un campo.
   var picking = false, hl = null, hot = null;
   function shortSel(el) {
@@ -342,6 +406,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
   window.addEventListener('message', function (e) { try {
     var d = e.data;
     if (e.source !== parent || !d || typeof d !== 'object') return;
+    if (d.wyrd === 'lint') return lint(String(d.id).slice(0, 64));
     if (d.wyrd === 'select-start') return pickStart();
     if (d.wyrd === 'select-end') return pickEnd();
     if (d.wyrd === 'run-checks' && Array.isArray(d.checks)) {

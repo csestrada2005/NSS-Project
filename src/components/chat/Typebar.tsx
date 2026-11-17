@@ -33,6 +33,8 @@ export interface AttachmentChip {
   kind: 'image' | 'document';
   mime: string;
   status: 'uploading' | 'ready' | 'error';
+  /** E2b (sitio importado): true = solo se la muestra al editor, no se guarda en el sitio. */
+  reference?: boolean;
   asset?: ProjectAsset;
   error?: string;
 }
@@ -48,6 +50,7 @@ export function Typebar({
   inputRef,
   attachments = [],
   onAttach,
+  onToggleReference,
   onRemoveAttachment,
   onPickExisting,
   onProbe,
@@ -68,7 +71,9 @@ export function Typebar({
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   attachments?: AttachmentChip[];
   /** Sin él (sin proyecto o sólo lectura) el clip queda inerte. */
-  onAttach?: (files: FileList | null) => void;
+  onAttach?: (files: FileList | File[] | null, opts?: { pasted?: boolean }) => void;
+  /** E2b: cambia una imagen entre «Usar en el sitio» y «Solo mostrársela al editor». Solo en sitios importados. */
+  onToggleReference?: (key: string) => void;
   onRemoveAttachment?: (key: string) => void;
   /** Abre "Elegir de Archivos" (reusar lo ya subido). */
   onPickExisting?: () => void;
@@ -132,7 +137,12 @@ export function Typebar({
                 ? <LoadingSquares size={12} />
                 : a.kind === 'document' ? <FileText size={13} /> : <ImageIcon size={13} />}
               <span className="fc-adjunto-nombre" title={a.name}>{a.name}</span>
-              <span className="fc-adjunto-nota">{chipNote(a)}</span>
+              <span className="fc-adjunto-nota">{a.reference ? t('chat.attach.refNote') : chipNote(a)}</span>
+              {onToggleReference && a.kind === 'image' && a.status === 'ready' && (
+                <button type="button" className="fc-adjunto-quitar" style={{ width: 'auto', padding: '0 6px', fontSize: 11 }} disabled={isBusy} data-testid="ref-toggle" onClick={() => onToggleReference(a.key)}>
+                  {a.reference ? t('chat.attach.useInSite') : t('chat.attach.lookOnly')}
+                </button>
+              )}
               <button
                 type="button"
                 className="fc-adjunto-quitar"
@@ -159,6 +169,14 @@ export function Typebar({
           placeholder={t('chat.input.placeholder')}
           autoComplete="off"
           onChange={(e) => onChange(e.target.value)}
+          onPaste={(e) => {
+            // Ctrl+V con una imagen en el portapapeles la adjunta (si además trae texto, gana el texto).
+            if (!onAttach || e.clipboardData.getData('text/plain')) return;
+            const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
+            if (imgs.length === 0) return;
+            e.preventDefault();
+            onAttach(imgs, { pasted: true });
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();

@@ -28,6 +28,7 @@ import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from 
 import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 
 export const MAX_IMAGES = 6;
+export const MAX_REFS = 3;   // E2b: capturas de referencia («solo mostrársela al editor») por mensaje
 // D3: el código del sitio que usa wyrdDb.auth exige cuentas encendidas (o que vengan en el mismo cambio). Detección por texto: la protección REAL son los modos de tabla.
 const AUTH_USE = /\bwyrdDb\s*\.\s*auth\b/;
 const ADMIN_USE = /\bwyrdAuth\s*\.\s*isAdmin\b/;
@@ -127,6 +128,31 @@ export function planAssets(ids, rows, siteRows) {
   if (siteRows.length + items.length > STATIC_LIMITS.files) return bad(413, 'TOO_MANY', `El sitio pasaría de ${STATIC_LIMITS.files} archivos.`);
   return { items };
 }
+
+/**
+ * E2b: capturas de referencia. Se validan igual que las imágenes de hoy (mismo tipo visible y mismo peso), pero NO se copian al sitio.
+ * → { items: [row] } | { error }
+ */
+export function planRefs(ids, rows, siteIds = []) {
+  const bad = (status, code, message) => ({ error: { status, code, message } });
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return { items: [] };
+  if (unique.length > MAX_REFS) return bad(400, 'TOO_MANY_REFS', `Puedes mostrar hasta ${MAX_REFS} capturas de referencia por mensaje.`);
+  if (unique.some((id) => siteIds.includes(id))) return bad(400, 'BAD_REF', 'Una imagen no puede ser a la vez del sitio y de referencia.');
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  if (unique.some((id) => typeof id !== 'string' || !byId.has(id))) return bad(400, 'FOREIGN_ASSET', 'Uno de los adjuntos no es de este proyecto.');
+  const items = [];
+  for (const id of unique) {
+    const row = byId.get(id);
+    if (row.kind !== 'image' || !VISIBLE_MIME.has(row.mime_type)) return bad(400, 'NOT_IMAGE', 'Como referencia solo puedo ver imágenes JPG, PNG, WebP o GIF.');
+    if (row.size_bytes > STATIC_LIMITS.fileBytes) return bad(413, 'TOO_LARGE', 'Una de las imágenes pesa más de 10 MB.');
+    items.push(row);
+  }
+  return { items };
+}
+
+/** E2b: aviso al modelo de cuáles son las capturas de referencia (van al final de las imágenes del mensaje). */
+export const refsNote = (n) => `Reference screenshots (look only; they are NOT site files, never link to them): the LAST ${n} image${n > 1 ? 's' : ''} attached to this message ${n > 1 ? 'are' : 'is'} for you to look at, as a reference of what the user means. Do not copy ${n > 1 ? 'them' : 'it'} into the site and do not use ${n > 1 ? 'them' : 'it'} as src.`;
 
 /** Texto que acompaña al pedido: qué archivo nuevo es cuál y a qué dirección apuntar para compartir. */
 export function attachmentsNote(attachments, publishedUrl) {
@@ -639,6 +665,14 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         }
       }
       const withImages = attachments.length > 0;
+      // E2b: capturas de referencia. Solo se le muestran al modelo: no se copian al sitio ni a su almacén ni entran a la lista de archivos.
+      const refIds = Array.isArray(req.body?.refIds) ? req.body.refIds.filter((x) => typeof x === 'string') : [];
+      const refs = [];
+      if (refIds.length > 0) {
+        const planR = planRefs(refIds, await r.getAssets(projectId, refIds), assetIds);
+        if (planR.error) return fail(res, planR.error.status, planR.error.code, planR.error.message);
+        for (const row of planR.items) refs.push({ mime: row.mime_type, buf: await r.downloadAsset(row) });
+      }
       const fileBlock = [...originals].map(([p, c]) => `=== ${p} ===\n${c}`).join('\n\n');
       // IA-2: con la pasarela encendida el modelo ve las funciones que ya existen y el contrato. Va DESPUÉS del bloque con caché.
       const aiRepo = siteAi.on() ? siteAi.repo() : null;
@@ -712,10 +746,13 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       };
 
       let userContent = message;
-      if (withImages) {
-        const note = attachmentsNote(attachments, await Promise.resolve(publishedUrl(projectId)).catch(() => null));
+      if (withImages || refs.length > 0) {
+        const note = [
+          withImages ? attachmentsNote(attachments, await Promise.resolve(publishedUrl(projectId)).catch(() => null)) : '',
+          refs.length ? refsNote(refs.length) : '',
+        ].filter(Boolean).join('\n\n');
         userContent = [
-          ...attachments.filter((a) => VISIBLE_MIME.has(a.mime))
+          ...[...attachments, ...refs].filter((a) => VISIBLE_MIME.has(a.mime))
             .map((a) => ({ type: 'image', source: { type: 'base64', media_type: a.mime, data: a.buf.toString('base64') } })),
           { type: 'text', text: `${message}\n\n${note}` },
         ];

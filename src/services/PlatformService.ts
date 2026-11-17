@@ -55,6 +55,8 @@ export interface ProjectAsset {
   created_at: string;
   /** Ya hay una lectura guardada (adjuntarlo de nuevo no gasta créditos). */
   has_reading?: boolean;
+  /** Solo del estudio (nunca viene del servidor): E2b, captura «solo mostrársela al editor»; no se guarda en el sitio. */
+  reference?: boolean;
 }
 
 /** Una llave del proyecto (server/projectSecrets.js): sólo nombre y estado. */
@@ -638,11 +640,11 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = [], currentPage = '', runId = '', targets: object[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string; page?: string }[]; test?: string }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = [], currentPage = '', runId = '', targets: object[] = [], refIds: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string; page?: string }[]; test?: string }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
-      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}), ...(currentPage ? { currentPage } : {}), ...(runId ? { runId } : {}), ...(targets.length ? { targets } : {}), lang: getForgeLang() }),
+      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}), ...(currentPage ? { currentPage } : {}), ...(runId ? { runId } : {}), ...(targets.length ? { targets } : {}), ...(refIds.length ? { refIds } : {}), lang: getForgeLang() }),
     });
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));

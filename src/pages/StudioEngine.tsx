@@ -1568,7 +1568,7 @@ export function StudioEngine() {
           if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })));   // el arreglo automático de B3
           // B5.1: mientras el servidor trabaja, el chat muestra el paso real (no un texto fijo).
           const r = await withProgress(
-            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets),
+            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.filter((a) => !a.reference).map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets, repair ? [] : attachments.filter((a) => a.reference).map((a) => a.id)),
             (runId) => platformService.staticEditProgress(projectId, runId),
             (text, n) => onProgress?.(n, n, 'index.html', text),
           );
@@ -1591,12 +1591,14 @@ export function StudioEngine() {
           edit: applyOne,
           canRepair: async () => (await CreditService.canMakeCall(projectId)).allowed,
           extraDiagnostics: fix?.errors,
+          onLint: () => onProgress?.(1, 1, 'index.html', t('studio.lint.checking')),
         });
         // B4: el carril de edición entendió «solo probar»: arranca la prueba (sin tocar archivos).
         if (staticTestOn && flow.result.test) return await runStaticTest(flow.result.test, onProgress, true);
         // Lo que falló, en palabras simples (las pruebas y los errores vienen del navegador: se muestran como texto).
         const what = flow.problems.failed.map((c) => t(`studio.checks.${c.type}` as ForgeKey, { selector: c.selector }))
-          .concat(flow.problems.newErrors.slice(0, 2).map((e) => t('studio.checks.error', { error: e.slice(0, 120) }))).join('; ');
+          .concat(flow.problems.newErrors.slice(0, 2).map((e) => t('studio.checks.error', { error: e.slice(0, 120) })))
+          .concat(flow.problems.layout.map((f) => t(`studio.lint.${f.type}` as ForgeKey, { where: t(f.width <= 420 ? 'studio.lint.mobile' : 'studio.lint.desktop'), el: f.text || f.tag }))).join('; ');
         let chatResponse = flow.result.summary;
         if (flow.outcome === 'repaired') chatResponse = `${flow.firstSummary}\n\n${t('studio.checks.fixed', { what })}`;
         if (flow.outcome === 'failing') {
