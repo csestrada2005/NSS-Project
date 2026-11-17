@@ -277,9 +277,73 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     return done(false, 'unknown action');
   }
 
+  // E1: modo señalar. Los clics se atrapan en captura (el sitio no los recibe) y el elegido se manda al estudio. Nunca el valor de un campo.
+  var picking = false, hl = null, hot = null;
+  function shortSel(el) {
+    var parts = [];
+    for (var n = el; n && n.nodeType === 1 && parts.length < 3 && n !== document.body; n = n.parentNode) {
+      var s = n.tagName.toLowerCase();
+      if (n.id && /^[A-Za-z][\w-]*$/.test(n.id)) { parts.unshift(s + '#' + n.id); break; }
+      var i = 1;
+      for (var q = n.previousElementSibling; q; q = q.previousElementSibling) if (q.tagName === n.tagName) i++;
+      parts.unshift(s + ':nth-of-type(' + i + ')');
+    }
+    return parts.join('>').slice(0, 160);
+  }
+  function pickInfo(el) {
+    var tag = el.tagName.toLowerCase(), field = /^(input|textarea|select)$/.test(tag), c = el.cloneNode(true);
+    var inner = c.querySelectorAll ? c.querySelectorAll('input,textarea,select') : [];
+    var all = [c].concat(Array.prototype.slice.call(inner));
+    for (var i = 0; i < all.length; i++) { if (all[i].removeAttribute) all[i].removeAttribute('value'); if (all[i].tagName === 'TEXTAREA') all[i].textContent = ''; }
+    var r = el.getBoundingClientRect(), cls = [];
+    String(el.getAttribute('class') || '').split(/\s+/).forEach(function (k) { if (k && cls.length < 6) cls.push(k.slice(0, 40)); });
+    return {
+      tag: tag, id: squash(el.id, 60), classes: cls, text: field ? labelOf(el) : (squash(ownText(el), 120) || squash(el.innerText, 120)),
+      path: location.pathname, selector: shortSel(el), html: String(c.outerHTML || '').slice(0, 300),
+      box: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }
+    };
+  }
+  function pickMove(e) {
+    var el = e.target;
+    if (!el || el.nodeType !== 1 || (el.closest && el.closest('[data-wyrd-cursor]')) || el === document.documentElement || el === document.body) return;
+    hot = el;
+    if (!hl) {
+      hl = document.createElement('div'); hl.setAttribute('data-wyrd-cursor', '');
+      hl.style.cssText = 'position:fixed;box-sizing:border-box;border:2px solid #D62828;background:rgba(214,40,40,.12);margin:0;padding:0;pointer-events:none;z-index:2147483647';
+      (document.documentElement || document.body).appendChild(hl);
+    }
+    var r = el.getBoundingClientRect();
+    hl.style.left = r.left + 'px'; hl.style.top = r.top + 'px'; hl.style.width = r.width + 'px'; hl.style.height = r.height + 'px';
+  }
+  function pickBlock(e) { e.preventDefault(); e.stopImmediatePropagation(); }
+  function pickClick(e) {
+    pickBlock(e);
+    var el = e.target;
+    if (!el || el.nodeType !== 1 || (el.closest && el.closest('[data-wyrd-cursor]'))) return;
+    post({ wyrd: 'select-result', target: pickInfo(el) });
+  }
+  function pickKey(e) { if (e.key === 'Escape') { pickEnd(); post({ wyrd: 'select-end' }); } }
+  var PICK_BLOCK = ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'submit', 'dblclick', 'contextmenu'];
+  function pickStart() {
+    if (picking) return; picking = true;
+    document.addEventListener('mouseover', pickMove, true); document.addEventListener('touchstart', pickMove, true);
+    document.addEventListener('click', pickClick, true); document.addEventListener('keydown', pickKey, true);
+    PICK_BLOCK.forEach(function (n) { document.addEventListener(n, pickBlock, true); });
+  }
+  function pickEnd() {
+    if (!picking) return; picking = false;
+    document.removeEventListener('mouseover', pickMove, true); document.removeEventListener('touchstart', pickMove, true);
+    document.removeEventListener('click', pickClick, true); document.removeEventListener('keydown', pickKey, true);
+    PICK_BLOCK.forEach(function (n) { document.removeEventListener(n, pickBlock, true); });
+    if (hl && hl.parentNode) hl.parentNode.removeChild(hl);
+    hl = null; hot = null;
+  }
+
   window.addEventListener('message', function (e) { try {
     var d = e.data;
     if (e.source !== parent || !d || typeof d !== 'object') return;
+    if (d.wyrd === 'select-start') return pickStart();
+    if (d.wyrd === 'select-end') return pickEnd();
     if (d.wyrd === 'run-checks' && Array.isArray(d.checks)) {
       run(d.checks.slice(0, 5)).then(function (results) { post({ wyrd: 'check-results', id: d.id, results: results }); });
     } else if (d.wyrd === 'test-start') startTest();

@@ -24,6 +24,9 @@ export interface TestAction { kind: string; ref?: number; text?: string; value?:
 export interface TestBridge extends PreviewBridge {
   testStart(): void;
   testEnd(): void;
+  /** E1: enciende o apaga el modo «señalar» de la sonda. */
+  selectStart(): void;
+  selectEnd(): void;
   /** Descripción de la pantalla; null si el marco no contestó. */
   snapshot(): Promise<PageSnapshot | null>;
   act(action: TestAction): Promise<{ ok: boolean; note: string; layout?: Record<string, unknown> } | null>;
@@ -42,6 +45,37 @@ export function pageUrl(base: string, path: string): string {
   } catch { return base; }
 }
 
+/** E1: un elemento señalado por el dueño en la vista previa (texto NO confiable, ya recortado). */
+export interface PickedTarget { tag: string; id: string; classes: string[]; text: string; path: string; selector: string; html: string; box: { x: number; y: number; w: number; h: number } }
+
+const str = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : 0);
+
+/** Recorta y valida un elemento señalado; null si no tiene la forma esperada. Lo usan el estudio (al recibirlo) y las pruebas. */
+export function cleanTarget(raw: unknown): PickedTarget | null {
+  const d = raw as Record<string, unknown> | null;
+  if (!d || typeof d !== 'object' || typeof d.tag !== 'string' || !/^[a-z][a-z0-9-]{0,30}$/.test(d.tag)) return null;
+  const b = (d.box && typeof d.box === 'object' ? d.box : {}) as Record<string, unknown>;
+  return {
+    tag: d.tag, id: str(d.id, 60), classes: Array.isArray(d.classes) ? d.classes.filter((c): c is string => typeof c === 'string').slice(0, 6).map((c) => c.slice(0, 40)) : [],
+    text: str(d.text, 120), path: typeof d.path === 'string' && d.path.startsWith('/') ? d.path.slice(0, 300) : '/', selector: str(d.selector, 160),
+    html: typeof d.html === 'string' ? d.html.slice(0, 300) : '', box: { x: num(b.x), y: num(b.y), w: num(b.w), h: num(b.h) },
+  };
+}
+
+/** Clase de palabra para la ficha («Botón», «Imagen»…): la clave es la de i18n `chat.point.<kind>`. */
+export function targetKind(tag: string): 'button' | 'link' | 'image' | 'title' | 'text' | 'field' | 'element' {
+  if (tag === 'button') return 'button';
+  if (tag === 'a') return 'link';
+  if (tag === 'img' || tag === 'picture' || tag === 'svg') return 'image';
+  if (/^h[1-6]$/.test(tag)) return 'title';
+  if (/^(p|span|li|label|blockquote)$/.test(tag)) return 'text';
+  if (/^(input|textarea|select)$/.test(tag)) return 'field';
+  return 'element';
+}
+/** El archivo .html que corresponde a la ruta de la página («/» → index.html). */
+export const targetFile = (path: string) => { const p = path.replace(/^\/+/, ''); return !p ? 'index.html' : p.endsWith('/') ? `${p}index.html` : p; };
+
 const MAX_ERRORS = 10;
 const MAX_TEXT = 300;
 const MAX_RESULTS = 5;
@@ -50,6 +84,8 @@ export type PreviewMessage =
   | { kind: 'report'; errors: string[] }
   | { kind: 'results'; id: string; results: CheckResult[] }
   | { kind: 'ready'; path?: string }
+  | { kind: 'select'; target: PickedTarget }
+  | { kind: 'selectEnd' }
   | { kind: 'snapshot'; id: string; snapshot: PageSnapshot }
   | { kind: 'act'; id: string; ok: boolean; note: string; layout?: Record<string, unknown> };
 
@@ -76,6 +112,8 @@ export function acceptPreviewMessage(event: { source: unknown; data: unknown }, 
     const path = typeof d.path === 'string' && d.path.startsWith('/') && !d.path.startsWith('//') && d.path.length <= 300 ? d.path : undefined;
     return { kind: 'ready', ...(path ? { path } : {}) };
   }
+  if (d.wyrd === 'select-result') { const target = cleanTarget(d.target); return target ? { kind: 'select', target } : null; }
+  if (d.wyrd === 'select-end') return { kind: 'selectEnd' };
   if (d.wyrd === 'snapshot-result') {
     if (typeof d.id !== 'string' || !d.snapshot || typeof d.snapshot !== 'object' || Array.isArray(d.snapshot)) return null;
     if (JSON.stringify(d.snapshot).length > 20 * 1024) return null;

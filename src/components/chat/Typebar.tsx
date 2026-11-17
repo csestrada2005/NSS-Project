@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Upload, FolderOpen, FlaskConical } from 'lucide-react';
+import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Upload, FolderOpen, FlaskConical, Crosshair } from 'lucide-react';
 import type { ProjectAsset } from '@/services/PlatformService';
+import { targetFile, targetKind, type PickedTarget } from '@/utils/previewBridge';
+import type { ForgeKey } from '@/i18n/forge/en';
 import LoadingSquares from '../brand/LoadingSquares';
 import { ModeSelector } from './ModeSelector';
 import type { ChatSendMode } from '@/utils/chatModeMark.js';
@@ -49,7 +51,10 @@ export function Typebar({
   onRemoveAttachment,
   onPickExisting,
   onProbe,
+  pointer,
 }: {
+  /** E1: «Señalar» (sitio importado con edición por chat): modo activo, fichas elegidas (máx. 3) y sus acciones. */
+  pointer?: { active: boolean; targets: PickedTarget[]; onToggle: () => void; onRemove: (index: number) => void };
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
@@ -103,6 +108,22 @@ export function Typebar({
   };
   return (
     <div className="fc-stack fc-stack-barra">
+      {pointer && pointer.targets.length > 0 && (
+        <ul className="fc-adjuntos" aria-label={t('chat.point.list')} data-testid="point-chips">
+          {pointer.targets.map((tg, i) => {
+            const label = `${t(`chat.point.k.${targetKind(tg.tag)}` as ForgeKey)}${tg.text ? ` "${tg.text}"` : ''} · ${targetFile(tg.path)}`;
+            return (
+              <li key={`${tg.path}|${tg.selector}`} className="fc-adjunto">
+                <Crosshair size={13} />
+                <span className="fc-adjunto-nombre" title={label}>{label}</span>
+                <button type="button" className="fc-adjunto-quitar" aria-label={t('chat.point.remove')} disabled={isBusy} onClick={() => pointer.onRemove(i)}>
+                  <X size={12} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {attachments.length > 0 && (
         <ul className="fc-adjuntos" aria-label={t('chat.input.attach')}>
           {attachments.map((a) => (
@@ -204,6 +225,11 @@ export function Typebar({
         <button type="button" className="fc-icon-btn" aria-label={t('chat.input.dictate')} disabled title={t('common.comingSoon')}>
           <Mic size={14} />
         </button>
+        {pointer && (
+          <button type="button" className="fc-icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4, ...(pointer.active ? { background: '#D62828', color: '#fff' } : {}) }} aria-pressed={pointer.active} aria-label={t('chat.point.toggle')} title={t('chat.point.hint')} disabled={isBusy} onClick={pointer.onToggle} data-testid="point-toggle">
+            <Crosshair size={14} /><span style={{ fontSize: 12 }}>{t('chat.point.toggle')}</span>
+          </button>
+        )}
         {onProbe && (
           <button type="button" className="fc-icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4 }} aria-label={t('chat.input.probe')} title={value.trim() ? t('chat.input.probe') : t('chat.input.probeHelp')} disabled={isBusy || !value.trim()} onClick={onProbe}>
             <FlaskConical size={14} /><span style={{ fontSize: 12 }}>{t('chat.input.probe')}</span>

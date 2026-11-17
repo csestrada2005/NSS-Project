@@ -40,6 +40,7 @@ import './chat/forgeChat.css';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow, tn as tnNow } from '@/i18n/forge/lang';
 import { platformService, type TypeIssue, type ProjectAsset } from '../services/PlatformService';
+import type { PickedTarget } from '../utils/previewBridge';
 import { readAsBase64 } from './studio/AssetsPanel';
 import type { AttachmentChip } from './chat/Typebar';
 import { MissingSecretsCard } from './chat/MissingSecretsCard';
@@ -122,6 +123,8 @@ interface ChatInterfaceProps {
   onInjectedConsumed?: () => void;
   /** B4: muestra el botón «Probar» junto a enviar (sitio importado con «Prueba el flujo» encendida). */
   canProbe?: boolean;
+  /** E1: «Señalar» elementos de la vista previa (sitio importado con edición por chat). */
+  pointer?: { active: boolean; targets: PickedTarget[]; onToggle: () => void; onRemove: (index: number) => void };
   /** Sitio importado: la línea de progreso trae su propio verbo («Aplicando el cambio…», «Probando…», «Arreglando…»); no se le antepone «Creando». */
   plainProgress?: boolean;
   projectId?: string | null;
@@ -166,6 +169,7 @@ export function ChatInterface({
   injectedMessage,
   onInjectedConsumed,
   canProbe = false,
+  pointer,
   plainProgress = false,
   projectId,
   isReadOnly = false,
@@ -1060,6 +1064,7 @@ export function ChatInterface({
           onRemoveAttachment={handleRemoveAttachment}
           onPickExisting={projectId && !isReadOnly ? () => setPickerOpen(true) : undefined}
           onProbe={canProbe && !isReadOnly ? handleProbe : undefined}
+          pointer={isReadOnly ? undefined : pointer}
         />
       </div>
 

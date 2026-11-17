@@ -58,7 +58,7 @@ import { runTest, reportText, TEST_PROBE_PREFIX, TEST_MAX_STEPS } from '../utils
 import { TestOwlOverlay } from '../components/studio/TestOwlOverlay';
 import { staticVerbKey } from '../utils/staticVerb';
 import { withProgress } from '../utils/staticProgress';
-import type { TestBridge } from '../utils/previewBridge';
+import type { PickedTarget, TestBridge } from '../utils/previewBridge';
 import { StaticSiteStage } from '../components/studio/StaticSiteStage';
 import { HistoryDrawer } from '../components/HistoryDrawer';
 import { ProjectMemoryService } from '../services/ProjectMemoryService';
@@ -418,6 +418,24 @@ export function StudioEngine() {
   // B3: pruebas con la vista previa (interruptor del servidor) y el puente al marco.
   const [staticChecksOn, setStaticChecksOn] = useState(false);
   const previewBridge = useRef<TestBridge | null>(null);
+  // E1: «Señalar». Hasta 3 elementos de la vista previa viajan con el próximo mensaje.
+  const [pointing, setPointing] = useState(false);
+  const [pointed, setPointed] = useState<PickedTarget[]>([]);
+  const pointedRef = useRef<PickedTarget[]>([]);
+  pointedRef.current = pointed;
+  const togglePointing = useCallback(() => {
+    setPointing((on) => { if (on) previewBridge.current?.selectEnd(); else previewBridge.current?.selectStart(); return !on; });
+  }, []);
+  const stopPointing = useCallback(() => { previewBridge.current?.selectEnd(); setPointing(false); }, []);
+  const addPointed = useCallback((tg: PickedTarget) => {
+    setPointed((cur) => (cur.length >= 3 || cur.some((c) => c.selector === tg.selector && c.path === tg.path) ? cur : [...cur, tg]));
+  }, []);
+  useEffect(() => {
+    if (!pointing) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') stopPointing(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pointing, stopPointing]);
   // B4: «Prueba el flujo» (interruptor del servidor), «Detener» y los errores que viajan con el botón «Arreglar».
   const [staticTestOn, setStaticTestOn] = useState(false);
   const staticTestStop = useRef(false);
@@ -1528,6 +1546,8 @@ export function StudioEngine() {
     persistChatMessage('user', message);
     // B2: en un sitio importado solo sirven imágenes; un documento adjunto se contesta aquí, sin llamar al servidor ni cobrar.
     if (attachments.some((a) => a.kind !== 'image')) return { success: true, modifiedFiles: [], chatResponse: t('studio.static.onlyImages') };
+    const sentTargets = pointedRef.current;   // E1: las fichas viajan con ESTE mensaje y se vacían
+    if (sentTargets.length > 0 || pointing) { setPointed([]); stopPointing(); }
     setStaticEditing(true);
     try {
       const credit = await CreditService.canMakeCall(projectId);
@@ -1548,7 +1568,7 @@ export function StudioEngine() {
           if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })));   // el arreglo automático de B3
           // B5.1: mientras el servidor trabaja, el chat muestra el paso real (no un texto fijo).
           const r = await withProgress(
-            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId),
+            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets),
             (runId) => platformService.staticEditProgress(projectId, runId),
             (text, n) => onProgress?.(n, n, 'index.html', text),
           );
@@ -2907,6 +2927,8 @@ export function StudioEngine() {
                       onPublish={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('deploy'); setPanelMode('settings'); })}
                       onOpenSettings={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('secrets'); setPanelMode('settings'); })}
                       bridgeRef={previewBridge}
+                      onPick={addPointed}
+                      onPickEnd={() => setPointing(false)}
                     />
                   }
                   settings={
@@ -3262,6 +3284,7 @@ export function StudioEngine() {
               onPersistMessage={persistChatMessage}
               onCancel={handleCancelAny}
               canProbe={isStaticSite && staticTestOn}
+              pointer={isStaticSite && staticEditOn ? { active: pointing, targets: pointed, onToggle: togglePointing, onRemove: (i) => setPointed((cur) => cur.filter((_, k) => k !== i)) } : undefined}
               plainProgress={isStaticSite}
               isCancelling={isCancelling}
               injectedMessage={pendingChatSend}

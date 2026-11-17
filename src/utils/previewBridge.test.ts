@@ -44,3 +44,22 @@ describe('acceptPreviewMessage', () => {
     expect(acceptPreviewMessage({ source: {}, data: { wyrd: 'probe-ready' } }, frame)).toBeNull();
   });
 });
+
+describe('E1: elemento señalado', () => {
+  const frame = {};
+  const ok = { tag: 'button', id: 'a', classes: ['x', 'y', 'c', 'd', 'e', 'f', 'g', 'h'], text: 'Arma tu pedido '.repeat(20), path: '/', selector: 'button', html: 'h'.repeat(500), box: { x: 1.4, y: 2, w: 3, h: 4 } };
+  it('recorta texto, clases y html, y redondea la caja', () => {
+    const m = acceptPreviewMessage({ source: frame, data: { wyrd: 'select-result', target: ok } }, frame);
+    expect(m?.kind).toBe('select');
+    if (m?.kind !== 'select') return;
+    expect(m.target.text.length).toBe(120);
+    expect(m.target.classes).toHaveLength(6);
+    expect(m.target.html).toHaveLength(300);
+    expect(m.target.box.x).toBe(1);
+  });
+  it('rechaza etiquetas raras y mensajes de otra ventana', () => {
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'select-result', target: { ...ok, tag: '<img onerror>' } } }, frame)).toBeNull();
+    expect(acceptPreviewMessage({ source: {}, data: { wyrd: 'select-result', target: ok } }, frame)).toBeNull();
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'select-end' } }, frame)).toEqual({ kind: 'selectEnd' });
+  });
+});

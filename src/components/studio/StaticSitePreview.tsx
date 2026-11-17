@@ -8,7 +8,7 @@ import { WyrdSelect } from '../ui/WyrdSelect';
 import { ThemeToggle } from '../ThemeToggle';
 import LoadingSquares from '../brand/LoadingSquares';
 import type { ViewportMode } from './types';
-import { acceptPreviewMessage, pageUrl, type CheckResult, type PreviewCheck, type PreviewMessage, type TestAction, type TestBridge } from '@/utils/previewBridge';
+import { acceptPreviewMessage, pageUrl, type CheckResult, type PickedTarget, type PreviewCheck, type PreviewMessage, type TestAction, type TestBridge } from '@/utils/previewBridge';
 import './previewNavbar.css';
 
 // Vista previa de un sitio importado (kind 'static', A2b). El sitio vive en su propia dirección (<token>.<PREVIEW_HOST>, la sirve el
@@ -42,10 +42,17 @@ interface Props {
   onOpenSettings: () => void;
   /** B3: el estudio pide aquí recargar el marco, leer sus errores y correr pruebas (solo con la sonda activa en el servidor). */
   bridgeRef?: MutableRefObject<TestBridge | null>;
+  /** E1: el dueño tocó un elemento en modo «señalar» / apagó el modo desde la sonda (Escape). */
+  onPick?: (target: PickedTarget) => void;
+  onPickEnd?: () => void;
 }
 
-export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish, onOpenSettings, bridgeRef }: Props) {
+export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish, onOpenSettings, bridgeRef, onPick, onPickEnd }: Props) {
   const { t } = useForgeLang();
+  const onPickRef = useRef(onPick);
+  const onPickEndRef = useRef(onPickEnd);
+  onPickRef.current = onPick;
+  onPickEndRef.current = onPickEnd;
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);   // «Reintentar»: vuelve a pedir la dirección
   const [nonce, setNonce] = useState(0);       // «Recargar»: vuelve a montar el marco
@@ -104,6 +111,10 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         reportRef.current = m.errors;
         reportWaiters.current.forEach((f) => f());
         reportWaiters.current.clear();
+      } else if (m.kind === 'select') {
+        onPickRef.current?.(m.target);
+      } else if (m.kind === 'selectEnd') {
+        onPickEndRef.current?.();
       } else if (m.kind === 'ready') {
         if (m.path) { pathRef.current = m.path; setCurPath(m.path); }
         readyCount.current++;
@@ -159,6 +170,8 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
           runChecks: (checks: PreviewCheck[]) => ask<CheckResult[]>({ wyrd: 'run-checks', checks }, (m) => (m.kind === 'results' ? m.results : null), 12_000),
           testStart: () => tell('test-start'),
           testEnd: () => tell('test-end'),
+          selectStart: () => tell('select-start'),
+          selectEnd: () => tell('select-end'),
           snapshot: () => ask({ wyrd: 'snapshot' }, (m) => (m.kind === 'snapshot' ? m.snapshot : null), 5_000),
           // Solo viajan los campos de la acción; el texto «say» es para el usuario, no para la página.
           act: (a: TestAction) => ask({ wyrd: 'act', action: { kind: a.kind, ref: a.ref, text: a.text, value: a.value, key: a.key, ms: a.ms } },
