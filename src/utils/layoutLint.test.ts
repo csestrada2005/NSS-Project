@@ -58,3 +58,13 @@ describe('editWithChecks + acomodo', () => {
     expect(r.outcome).toBe('plain'); expect(e).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('pasos del acomodo (nombres distintos antes y después)', () => {
+  it('avisa «before» al medir y «after» al revisar el resultado', async () => {
+    const phases: string[] = [];
+    const bridge: PreviewBridge = { report: () => [], reload: vi.fn(async () => {}), runChecks: vi.fn(async () => []), lint: vi.fn(async () => []) };
+    const edit = vi.fn(async () => ({ summary: 'A', changed: ['index.html'] }));
+    await editWithChecks('x', { enabled: true, bridge, edit, canRepair: async () => true, sleep: async () => {}, onLint: (p) => phases.push(p) });
+    expect(phases).toEqual(['before', 'after']);
+  });
+});

@@ -1593,7 +1593,7 @@ export function StudioEngine() {
           edit: applyOne,
           canRepair: async () => (await CreditService.canMakeCall(projectId)).allowed,
           extraDiagnostics: fix?.errors,
-          onLint: () => onProgress?.(1, 1, 'index.html', t('studio.lint.checking'), 'check'),
+          onLint: (phase) => onProgress?.(1, 1, 'index.html', t(phase === 'before' ? 'studio.lint.before' : 'studio.lint.checking'), 'check'),
         });
         // B4: el carril de edición entendió «solo probar»: arranca la prueba (sin tocar archivos).
         if (staticTestOn && flow.result.test) return await runStaticTest(flow.result.test, onProgress, true);
@@ -2934,10 +2934,9 @@ export function StudioEngine() {
                       onOpenMenu={() => setIsMenuPanelOpen(true)}
                       onOpenChat={handleOpenChat}
                       onOpenHistory={staticEditOn ? () => setIsHistoryOpen(true) : undefined}
-                      onPublish={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('deploy'); setPanelMode('settings'); })}
                       onOpenSettings={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('secrets'); setPanelMode('settings'); })}
                       bridgeRef={previewBridge}
-                      onPick={addPointed}
+                      onPick={(tg) => { addPointed(tg); stopPointing(); }}
                       onPickEnd={() => setPointing(false)}
                     />
                   }
@@ -3269,6 +3268,13 @@ export function StudioEngine() {
           )}
         </AnimatePresence>
 
+        {pointing && (
+          // E1: mientras se señala el chat se esconde; esta pastilla es la salida en pantalla táctil (sin Escape).
+          <div className="fixed left-1/2 top-4 z-[90] flex -translate-x-1/2 items-center gap-3 rounded-full border border-[#D62828] bg-black px-4 py-2 text-sm text-white shadow-lg" role="status" data-testid="point-banner">
+            <span>{t('chat.point.banner')}</span>
+            <button type="button" className="font-semibold underline" onClick={stopPointing}>{t('common.cancel')}</button>
+          </div>
+        )}
         <AnimatePresence>
         {isCommandModalOpen && (
           <CommandModal hidden={Boolean(testNarration)}>
@@ -3293,7 +3299,6 @@ export function StudioEngine() {
               onHistoryUpdate={(history) => setChatHistory(history.slice(-30))}
               onPersistMessage={persistChatMessage}
               onCancel={handleCancelAny}
-              canProbe={isStaticSite && staticTestOn}
               onUndo={isStaticSite && staticEditOn ? () => setIsHistoryOpen(true) : undefined}
               pointer={isStaticSite && staticEditOn ? { active: pointing, targets: pointed, onToggle: togglePointing, onRemove: (i) => setPointed((cur) => cur.filter((_, k) => k !== i)) } : undefined}
               plainProgress={isStaticSite}
@@ -3309,7 +3314,7 @@ export function StudioEngine() {
               sendMode={sendMode}
               onSendModeChange={handleSendModeChange}
               projectName={currentProjectName}
-              typebarHidden={chatPeeking || Boolean(testNarration)}
+              typebarHidden={chatPeeking || Boolean(testNarration) || pointing}
               liveProgress={chatLive}
               onLiveProgressChange={setChatLive}
             />

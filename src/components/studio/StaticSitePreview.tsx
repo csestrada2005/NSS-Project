@@ -57,8 +57,6 @@ interface Props {
   onOpenChat: () => void;
   /** Abre el historial (B1, sólo con la edición por chat encendida). */
   onOpenHistory?: () => void;
-  /** Abre Ajustes en la pestaña Publicar (A3): el botón rojo «Publicar». */
-  onPublish: () => void;
   /** Abre Ajustes (el botón con la ruedita, como en el navbar de un proyecto generado). */
   onOpenSettings: () => void;
   /** B3: el estudio pide aquí recargar el marco, leer sus errores y correr pruebas (solo con la sonda activa en el servidor). */
@@ -68,7 +66,7 @@ interface Props {
   onPickEnd?: () => void;
 }
 
-export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onPublish, onOpenSettings, bridgeRef, onPick, onPickEnd }: Props) {
+export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onOpenSettings, bridgeRef, onPick, onPickEnd }: Props) {
   const { t } = useForgeLang();
   const onPickRef = useRef(onPick);
   const onPickEndRef = useRef(onPickEnd);
@@ -285,9 +283,6 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
           <button type="button" className="wf-btn" onClick={onOpenSettings}>
             <Settings size={15} />
             <span>{t('studio.nav.settings')}</span>
-          </button>
-          <button type="button" className="wf-publish" onClick={onPublish}>
-            {t('studio.nav.publish')}
           </button>
         </div>
       </div>

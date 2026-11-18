@@ -7,7 +7,7 @@ import { setForgeLang } from '@/i18n/forge/lang';
 
 // Vista previa de un sitio importado (A2b, 2026-11-10): el estudio sólo pone la dirección del servidor en un marco.
 const URL_OK = 'https://abcdefghijklmnopqrstuvwxyz.preview.test/';
-const props = () => ({ projectId: 'p1', viewportMode: 'desktop' as const, onViewportChange: vi.fn(), onOpenMenu: vi.fn(), onOpenChat: vi.fn(), onPublish: vi.fn(), onOpenSettings: vi.fn() });
+const props = () => ({ projectId: 'p1', viewportMode: 'desktop' as const, onViewportChange: vi.fn(), onOpenMenu: vi.fn(), onOpenChat: vi.fn(), onOpenSettings: vi.fn() });
 
 describe('StaticSitePreview', () => {
   beforeEach(() => setForgeLang('es'));
@@ -98,7 +98,7 @@ describe('StaticSitePreview', () => {
     expect(info).toHaveBeenCalledTimes(1);                           // sólo la primera carga
   });
 
-  it('abrir en pestaña nueva apunta a la misma dirección, sin opener; menú, chat y Publicar llaman a sus manejadores; no hay botón de código', async () => {
+  it('abrir en pestaña nueva apunta a la misma dirección, sin opener; menú y chat llaman a sus manejadores; no hay botón de código ni de Publicar (Publicar vive en Ajustes)', async () => {
     vi.spyOn(platformService, 'staticPreview').mockResolvedValue({ available: true, url: URL_OK, isolated: true });
     const p = props();
     render(<StaticSitePreview {...p} />);
@@ -109,9 +109,7 @@ describe('StaticSitePreview', () => {
     expect(p.onOpenChat).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: /ajustes|settings/i }));
     expect(p.onOpenSettings).toHaveBeenCalledTimes(1);   // la ruedita «Ajustes» abre Ajustes
-    expect(p.onPublish).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: /publicar|publish/i }));
-    expect(p.onPublish).toHaveBeenCalledTimes(1);        // el recuadro rojo es «Publicar»
+    expect(screen.queryByRole('button', { name: /publicar|publish/i })).toBeNull();
     const tab = screen.getByTestId('static-open-tab');
     expect(tab).toHaveAttribute('href', URL_OK);
     expect(tab).toHaveAttribute('target', '_blank');

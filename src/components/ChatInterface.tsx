@@ -124,8 +124,6 @@ interface ChatInterfaceProps {
   isCancelling?: boolean;
   injectedMessage?: string | null;
   onInjectedConsumed?: () => void;
-  /** B4: muestra el botón «Probar» junto a enviar (sitio importado con «Prueba el flujo» encendida). */
-  canProbe?: boolean;
   /** E4: «Deshacer» de la tarjeta de cierre (abre el historial de versiones). */
   onUndo?: () => void;
   /** E1: «Señalar» elementos de la vista previa (sitio importado con edición por chat). */
@@ -173,7 +171,6 @@ export function ChatInterface({
   isCancelling = false,
   injectedMessage,
   onInjectedConsumed,
-  canProbe = false,
   onUndo,
   pointer,
   plainProgress = false,
@@ -650,16 +647,6 @@ export function ChatInterface({
     sendMessage(text, chips);
   };
 
-  /** B4: «Probar» — el texto escrito es el objetivo. Sale como «Probar: …». */
-  const handleProbe = () => {
-    if (isLoading || hasPendingPlan) return;
-    const goal = input.trim();
-    if (!goal) return;   // sin objetivo no hay prueba genérica: el botón está deshabilitado
-    setInput('');
-    try { sessionStorage.removeItem('forge_chat_input'); } catch { /* ignore */ }
-    sendMessage(`${TEST_PROBE_PREFIX}${goal}`);
-  };
-
   /** Respuesta de Wyrd sin IA (decir que no a la pregunta, "¿Sí a qué?"). */
   const answerLocally = (userText: string, answer: string, questions?: Message['questions']) => {
     appendMessage({ role: 'user', content: userText });
@@ -1104,7 +1091,6 @@ export function ChatInterface({
           onToggleReference={pointer && !isReadOnly ? handleToggleReference : undefined}
           onRemoveAttachment={handleRemoveAttachment}
           onPickExisting={projectId && !isReadOnly ? () => setPickerOpen(true) : undefined}
-          onProbe={canProbe && !isReadOnly ? handleProbe : undefined}
           pointer={isReadOnly ? undefined : pointer}
         />
       </div>

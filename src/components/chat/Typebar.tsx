@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Upload, FolderOpen, FlaskConical, Crosshair } from 'lucide-react';
+import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Upload, FolderOpen, Crosshair } from 'lucide-react';
 import type { ProjectAsset } from '@/services/PlatformService';
 import { targetFile, targetKind, type PickedTarget } from '@/utils/previewBridge';
 import type { ForgeKey } from '@/i18n/forge/en';
@@ -53,7 +53,6 @@ export function Typebar({
   onToggleReference,
   onRemoveAttachment,
   onPickExisting,
-  onProbe,
   pointer,
 }: {
   /** E1: «Señalar» (sitio importado con edición por chat): modo activo, fichas elegidas (máx. 3) y sus acciones. */
@@ -77,8 +76,6 @@ export function Typebar({
   onRemoveAttachment?: (key: string) => void;
   /** Abre "Elegir de Archivos" (reusar lo ya subido). */
   onPickExisting?: () => void;
-  /** B4: «Probar» (sitio importado con la prueba encendida): usa el texto escrito como objetivo. */
-  onProbe?: () => void;
 }) {
   const { t } = useForgeLang();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -244,13 +241,8 @@ export function Typebar({
           <Mic size={14} />
         </button>
         {pointer && (
-          <button type="button" className="fc-icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4, ...(pointer.active ? { background: '#D62828', color: '#fff' } : {}) }} aria-pressed={pointer.active} aria-label={t('chat.point.toggle')} title={t('chat.point.hint')} disabled={isBusy} onClick={pointer.onToggle} data-testid="point-toggle">
-            <Crosshair size={14} /><span style={{ fontSize: 12 }}>{t('chat.point.toggle')}</span>
-          </button>
-        )}
-        {onProbe && (
-          <button type="button" className="fc-icon-btn" style={{ width: 'auto', padding: '0 8px', gap: 4 }} aria-label={t('chat.input.probe')} title={value.trim() ? t('chat.input.probe') : t('chat.input.probeHelp')} disabled={isBusy || !value.trim()} onClick={onProbe}>
-            <FlaskConical size={14} /><span style={{ fontSize: 12 }}>{t('chat.input.probe')}</span>
+          <button type="button" className="fc-icon-btn" style={pointer.active ? { background: '#D62828', color: '#fff' } : undefined} aria-pressed={pointer.active} aria-label={t('chat.point.toggle')} title={t('chat.point.hint')} disabled={isBusy} onClick={pointer.onToggle} data-testid="point-toggle">
+            <Crosshair size={14} />
           </button>
         )}
         <button

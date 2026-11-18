@@ -40,6 +40,7 @@ const FINE_TUNE = 'Puedes afinarla en Ajustes → IA.';
 // Negativas (cannot): UNA sola lista con todo lo que el editor no hace. Cada línea es [mensaje fijo | null, situación].
 function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn, services }) {
   const items = [];
+  items.push(['Para cambiar todo el diseño con un ZIP ve a Ajustes → Diseño → Reemplazar diseño.', 'redoing or replacing the whole design with a ZIP file, or the user offering a ZIP (the chat cannot receive ZIP files: the place is Settings → Design → Replace design)']);
   if (!hasImages) items.push([null, 'a photo or file the user did not attach (message: tell the user, in their language, to attach the photo in the chat and say where to put it)']);
   if (!dbOn) items.push([SERVICES_MSG.notAvailable, 'a database, any Google service (forms, booking, file upload) or payments']);
   else {
@@ -719,7 +720,6 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           return fail(res, 502, 'DB_UNREADABLE', 'No se pudo leer la base de datos del sitio. Intenta de nuevo en un momento.');
         }
       }
-      if (dbOk && dbReady) addStep(L('Revisando tu base de datos y tu Google', 'Checking your database and your Google'), 'db');
       // Brief G: estado REAL de los servicios de Google del sitio (conectado o no, correo de destino). Nunca llaves ni tokens.
       let svc = { googleOn: false, hasDest: false };
       let svcState = null;

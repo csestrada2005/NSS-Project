@@ -79,14 +79,18 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
   const { t } = useForgeLang();
   // IA-1: la pestaña existe sólo en sitios importados y con la pasarela encendida (interruptor + llave propia en el servidor).
-  const [aiOn, setAiOn] = useState(false);
+  const [aiOn, setAiOn] = useState<boolean | null>(null);   // null = todavía no se sabe: la pestaña se ve y su contenido dice «cargando»
   useEffect(() => { if (isStatic) void siteAiEnabled().then(setAiOn); }, [isStatic]);
   // C2: «Diseño» (reemplazar el zip) cuelga del mismo interruptor que la importación.
-  const [designOn, setDesignOn] = useState(false);
+  const [designOn, setDesignOn] = useState<boolean | null>(null);
   useEffect(() => { if (isStatic) void platformService.staticImportEnabled().then(setDesignOn); }, [isStatic]);
   // E3: «Notas del proyecto» (NOTAS.md) cuelga de la edición por chat.
-  const [notesOn, setNotesOn] = useState(false);
+  const [notesOn, setNotesOn] = useState<boolean | null>(null);
   useEffect(() => { if (isStatic) void platformService.staticEditEnabled().then(setNotesOn); }, [isStatic]);
+  // Si el servidor dice que una función está apagada, su pestaña se va y no se queda una vista vacía.
+  useEffect(() => {
+    if ((activeTab === 'ai' && aiOn === false) || (activeTab === 'design' && designOn === false) || (activeTab === 'notes' && notesOn === false)) setActiveTab('secrets');
+  }, [activeTab, aiOn, designOn, notesOn]);
   const [dbSubTab, setDbSubTab] = useState<DbSubTab>('schema');
 
   const projectId = propProjectId ?? sessionStorage.getItem('forge_project_id');
@@ -136,10 +140,11 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
     change();
   };
 
+  const TAB_LOADING = <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoadingSquares size={14} />{t('common.loading')}</div>;
   const TAB_BUTTON = (id: MainTab, label: string, Icon: React.ComponentType<any>) => (
     <button
       onClick={() => { if (id !== activeTab) guardedSwitch(() => setActiveTab(id)); }}
-      className={`px-3 py-2 text-sm font-medium rounded-t-lg transition-colors flex items-center gap-2 ${activeTab === id ? 'bg-accent text-foreground border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'}`}
+      className={`px-3 py-2 text-sm font-medium rounded-t-lg transition-colors flex items-center gap-2 shrink-0 whitespace-nowrap ${activeTab === id ? 'bg-accent text-foreground border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'}`}
     >
       <Icon size={15} />
       {label}
@@ -172,9 +177,9 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {TAB_BUTTON('database', t('hub.tab.database'), Database)}
           {TAB_BUTTON('email', t('hub.tab.email'), Mail)}
           {TAB_BUTTON('analytics', t('hub.tab.analytics'), BarChart3)}
-          {isStatic && aiOn && TAB_BUTTON('ai', t('siteai.tab'), Sparkles)}
-          {isStatic && designOn && TAB_BUTTON('design', t('design.tab'), Layers)}
-          {isStatic && notesOn && TAB_BUTTON('notes', t('notes.tab'), StickyNote)}
+          {isStatic && aiOn !== false && TAB_BUTTON('ai', t('siteai.tab'), Sparkles)}
+          {isStatic && designOn !== false && TAB_BUTTON('design', t('design.tab'), Layers)}
+          {isStatic && notesOn !== false && TAB_BUTTON('notes', t('notes.tab'), StickyNote)}
         </div>
 
         <div className="flex-1 overflow-y-auto min-h-0 pr-2 custom-scrollbar">
@@ -258,10 +263,10 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
             <EmailPanel projectId={projectId} />
           )}
 
-          {activeTab === 'ai' && isStatic && aiOn && <SiteAiPanel projectId={projectId} />}
+          {activeTab === 'ai' && isStatic && aiOn !== false && (aiOn === null ? TAB_LOADING : <div className="max-w-2xl"><SiteAiPanel projectId={projectId} /></div>)}
 
-          {activeTab === 'notes' && isStatic && notesOn && <StaticNotesPanel projectId={projectId} />}
-          {activeTab === 'design' && isStatic && designOn && <StaticDesignPanel projectId={projectId} onChanged={(c) => onDesignChanged?.(c)} />}
+          {activeTab === 'notes' && isStatic && notesOn !== false && (notesOn === null ? TAB_LOADING : <div className="max-w-2xl"><StaticNotesPanel projectId={projectId} /></div>)}
+          {activeTab === 'design' && isStatic && designOn !== false && (designOn === null ? TAB_LOADING : <div className="max-w-2xl"><StaticDesignPanel projectId={projectId} onChanged={(c) => onDesignChanged?.(c)} /></div>)}
 
           {/* Analytics tab */}
           {activeTab === 'analytics' && (

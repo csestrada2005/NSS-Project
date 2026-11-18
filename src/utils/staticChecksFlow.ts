@@ -35,7 +35,7 @@ interface Deps {
   /** B4: errores de una prueba que viajan con el primer retoque (botón «Arreglar»). */
   extraDiagnostics?: string[];
   /** E2a: avisa que empieza la revisión de acomodo (el chat muestra «Revisando cómo quedó…»). */
-  onLint?: () => void;
+  onLint?: (phase: 'before' | 'after') => void;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -85,7 +85,7 @@ export async function editWithChecks(message: string, deps: Deps): Promise<FlowR
   const baseline = live ? live.report() : [];
   const none = { failed: [], newErrors: [], layout: [] };
   // E2a: el acomodo se mide ANTES de mandar el cambio (null = la sonda no contestó: no se revisa y no se molesta).
-  const lintBefore = live?.lint ? await (deps.onLint?.(), live.lint()) : null;
+  const lintBefore = live?.lint ? await (deps.onLint?.('before'), live.lint()) : null;
   const first = await deps.edit(message, [...(deps.extraDiagnostics ?? []), ...baseline].slice(0, 10), false);
   const hasChecks = Boolean(first.checks?.length);
   const doLint = Boolean(live?.lint) && lintBefore !== null && first.changed.length > 0;
@@ -94,6 +94,7 @@ export async function editWithChecks(message: string, deps: Deps): Promise<FlowR
   // Revisión completa de lo que hay en la vista previa: pruebas del modelo (si las hay) + acomodo nuevo.
   const review = async (checks: PreviewCheck[] | undefined) => {
     const v = checks?.length ? await verify(live, checks, baseline, sleep) : (await live.reload(), { ok: true, failed: [] as PreviewCheck[], newErrors: [] as string[] });
+    if (doLint) deps.onLint?.('after');
     const layout = doLint ? newFindings(lintBefore ?? [], (await live.lint?.()) ?? []) : [];
     return { ok: v.ok && layout.length === 0, problems: { failed: v.failed, newErrors: v.newErrors, layout } };
   };

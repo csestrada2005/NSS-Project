@@ -164,7 +164,7 @@ test('el cursor nace con test-start (centro de la ventana, fijo, sin puntero) y 
   assert.match(c[0].style.transform, /translate\(509px,\s?382px\)/);   // el centro de 1024x768, con la punta de la flecha en el centro
   const arrow = c[0].querySelector('svg path');
   assert.ok(arrow);
-  assert.deepEqual([arrow.getAttribute('fill'), arrow.getAttribute('stroke')], ['#000', '#000']);   // flecha negra sólida con borde negro (pedido de Samuel)
+  assert.deepEqual([arrow.getAttribute('fill'), arrow.getAttribute('stroke')], ['#000', '#D62828']);   // flecha negra sólida con contorno rojo (pedido de Samuel)
   t.send({ wyrd: 'test-start' });   // un segundo test-start no duplica
   assert.equal(cursors(t).length, 1);
   t.send({ wyrd: 'test-end' });
@@ -181,7 +181,7 @@ test('clic con cursor: se desliza al centro del elemento, hay pulso, el resultad
   await sleep(60);
   assert.match(cursors(t)[0].style.transform, /translate\(127px,\s?218px\)/);   // centro (130,220)
   assert.equal(clicks, 0);   // todavía se está deslizando
-  await sleep(420);          // ~480 ms: terminó de llegar y empieza el pulso
+  await sleep(760);          // ~820 ms: terminó de llegar (680 ms) y empieza el pulso
   assert.ok(cursors(t).length >= 2, 'hay un pulso');
   assert.equal(clicks, 0);
   while (!t.out.some((m) => m.id === 'k' && m.wyrd === 'act-result')) await sleep(20);
@@ -219,7 +219,7 @@ test('reduced-motion: el cursor salta sin animación y no se espera (ni transici
   const refS = slow.snapshot().elements[0].ref, refF = fast.snapshot().elements[0].ref;
   const a = await actTimed(slow, { kind: 'click', ref: refS });
   const b = await actTimed(fast, { kind: 'click', ref: refF });
-  assert.ok(a.ms >= 650, 'con animación: 350 + 250 + 150 → ' + a.ms);
+  assert.ok(a.ms >= 1000, 'con animación: 680 + 250 + 150 → ' + a.ms);
   assert.ok(b.ms < 400, 'sin animación solo el respiro de 150 ms → ' + b.ms);
   assert.equal(cursors(fast)[0].style.transition, 'none');
   assert.match(cursors(fast)[0].style.transform, /translate\(127px,\s?218px\)/);
