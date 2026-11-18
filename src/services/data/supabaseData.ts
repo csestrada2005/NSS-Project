@@ -1666,6 +1666,27 @@ export const subscribeGroupMessages = (groupId: string, onInsert: (m: GroupMessa
   return () => { supabase.removeChannel(channel); };
 };
 
+/** Alta rápida (admin): un contacto + un deal que nace «Ganado». El trigger de la base crea el grupo del proyecto. Sin deal no se deja contacto suelto. */
+export const createDirectClient = async (input: { name: string; wants?: string; phone?: string }): Promise<'ok' | 'bad_name' | 'error'> => {
+  const name = input.name.trim();
+  if (!name) return 'bad_name';
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return 'error';
+  const { data: contact, error } = await supabase.from('contacts')
+    .insert({ name, phone: input.phone?.trim() || null, project_summary: input.wants?.trim() || null, type: 'client', status: 'active', user_id: user.id, in_pool: false })
+    .select('id').single();
+  if (error || !contact) { console.error('Error creating direct client contact:', error); return 'error'; }
+  const { error: dErr } = await supabase.from('deals').insert({
+    user_id: user.id, contact_id: contact.id, title: name, value: 0, stage: 'closed_won', probability: 100, status: 'draft', scope_description: input.wants?.trim() || null,
+  });
+  if (dErr) {
+    console.error('Error creating direct client deal:', dErr);
+    await supabase.from('contacts').delete().eq('id', contact.id);
+    return 'error';
+  }
+  return 'ok';
+};
+
 /** Un deal ganado y su cliente (pestaña «Clientes», sólo admin). `client_*` null = aún sin cliente. `contact_*` = de dónde sugerir el correo. */
 export interface WonDealClient {
   id: string; title: string; contact_name: string | null; contact_email: string | null; company: string | null;

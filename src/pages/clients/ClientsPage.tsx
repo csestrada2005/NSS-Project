@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { AdminService } from '@/services/AdminService';
-import { getWonDealsForClients, type WonDealClient } from '@/services/data/supabaseData';
+import { createDirectClient, getWonDealsForClients, type WonDealClient } from '@/services/data/supabaseData';
 
 type Lang = 'en' | 'es';
 
@@ -29,6 +29,16 @@ const t = {
   failed: { en: 'Could not send the invitation.', es: 'No se pudo enviar la invitación.' },
   loadFail: { en: 'Could not load the clients.', es: 'No se pudieron cargar los clientes.' },
   empty: { en: 'No won deals yet. When a seller marks a deal as won, it shows up here.', es: 'Aún no hay deals ganados. Cuando un vendedor marque uno como ganado, aparece aquí.' },
+
+  newClient: { en: 'New client', es: 'Nuevo cliente' },
+  newHint: { en: 'Quick add: a client that did not come from a lead (WhatsApp, family, migration). Price and monthly fee can be filled in later.', es: 'Alta rápida: un cliente que no vino de un lead (WhatsApp, familia, migración). El precio y la mensualidad se llenan después.' },
+  newName: { en: 'Name or project', es: 'Nombre o proyecto' },
+  newWants: { en: 'What they want', es: 'Qué quiere' },
+  newPhone: { en: 'Phone (optional)', es: 'Teléfono (opcional)' },
+  create: { en: 'Create client', es: 'Crear cliente' },
+  nameRequired: { en: 'Write a name.', es: 'Escribe un nombre.' },
+  created: { en: 'Client created. Its project group is ready.', es: 'Cliente creado. Su grupo de proyecto ya existe.' },
+  createFail: { en: 'Could not create the client.', es: 'No se pudo crear el cliente.' },
 };
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
@@ -38,6 +48,7 @@ const ClientsPage = () => {
   const [deals, setDeals] = useCachedState<WonDealClient[] | null>('clients:deals', null);
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const load = () => getWonDealsForClients().then((rows) => (rows === null ? setFailed(true) : (setFailed(false), setDeals(rows))));
   useEffect(() => { load(); }, []);
@@ -47,10 +58,14 @@ const ClientsPage = () => {
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+          <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+        </div>
+        {!adding && <Button onClick={() => setAdding(true)}>{t.newClient[lang]}</Button>}
       </div>
+      {adding && <NewClientForm lang={lang} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
       {deals.length === 0 ? (
         <p className="text-sm text-muted-foreground py-10 text-center">{t.empty[lang]}</p>
       ) : (
@@ -60,6 +75,34 @@ const ClientsPage = () => {
           ))}
         </div>
       )}
+    </div>
+  );
+};
+
+const NewClientForm = ({ lang, onClose, onDone }: { lang: Lang; onClose: () => void; onDone: () => void }) => {
+  const [name, setName] = useState('');
+  const [wants, setWants] = useState('');
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    if (!name.trim()) return void toast.error(t.nameRequired[lang]);
+    setBusy(true);
+    const r = await createDirectClient({ name, wants, phone });
+    setBusy(false);
+    if (r === 'ok') { toast.success(t.created[lang]); onDone(); } else toast.error(r === 'bad_name' ? t.nameRequired[lang] : t.createFail[lang]);
+  };
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 space-y-3 max-w-md">
+      <p className="text-xs text-muted-foreground">{t.newHint[lang]}</p>
+      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.newName[lang]} aria-label={t.newName[lang]} disabled={busy} />
+      <Input value={wants} onChange={(e) => setWants(e.target.value)} placeholder={t.newWants[lang]} aria-label={t.newWants[lang]} disabled={busy} />
+      <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t.newPhone[lang]} aria-label={t.newPhone[lang]} disabled={busy} />
+      <div className="flex gap-2">
+        <Button onClick={save} loading={busy}>{t.create[lang]}</Button>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel[lang]}</Button>
+      </div>
     </div>
   );
 };

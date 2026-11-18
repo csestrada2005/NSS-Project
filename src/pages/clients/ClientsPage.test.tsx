@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getWonDealsForClients: vi.fn() }));
+const svc = vi.hoisted(() => ({ getWonDealsForClients: vi.fn(), createDirectClient: vi.fn() }));
 const admin = vi.hoisted(() => ({ inviteClient: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   svc.getWonDealsForClients.mockResolvedValue([deal({}), deal({ id: 'd2', title: 'Panadería', client_profile_id: 'c9', client_email: 'beto@pan.com', client_name: 'Beto' })]);
   admin.inviteClient.mockResolvedValue(undefined);
+  svc.createDirectClient.mockResolvedValue('ok');
 });
 
 describe('ClientsPage', () => {
@@ -68,5 +69,28 @@ describe('ClientsPage', () => {
     svc.getWonDealsForClients.mockResolvedValue(null);
     render(<ClientsPage />);
     expect(await screen.findByText('No se pudieron cargar los clientes.')).toBeTruthy();
+  });
+
+  it('alta rápida (M1): crea el cliente con lo que se escribió y recarga la lista', async () => {
+    render(<ClientsPage />);
+    fireEvent.click(await screen.findByText('Nuevo cliente'));
+    fireEvent.change(screen.getByLabelText('Nombre o proyecto'), { target: { value: 'Mamá' } });
+    fireEvent.change(screen.getByLabelText('Qué quiere'), { target: { value: 'sitio de recetas' } });
+    fireEvent.click(screen.getByText('Crear cliente'));
+    await waitFor(() => expect(svc.createDirectClient).toHaveBeenCalledWith({ name: 'Mamá', wants: 'sitio de recetas', phone: '' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Cliente creado. Su grupo de proyecto ya existe.'));
+    expect(svc.getWonDealsForClients).toHaveBeenCalledTimes(2);
+  });
+
+  it('alta rápida sin nombre (M4) no crea nada; si la base falla (M5) lo dice', async () => {
+    render(<ClientsPage />);
+    fireEvent.click(await screen.findByText('Nuevo cliente'));
+    fireEvent.click(screen.getByText('Crear cliente'));
+    expect(toast.error).toHaveBeenCalledWith('Escribe un nombre.');
+    expect(svc.createDirectClient).not.toHaveBeenCalled();
+    svc.createDirectClient.mockResolvedValue('error');
+    fireEvent.change(screen.getByLabelText('Nombre o proyecto'), { target: { value: 'X' } });
+    fireEvent.click(screen.getByText('Crear cliente'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudo crear el cliente.'));
   });
 });
