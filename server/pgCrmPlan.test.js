@@ -31,7 +31,7 @@ alter table deals enable row level security;
 create policy "Users manage own deals" on deals for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 `;
 const CHAIN = ['20240116000000_crm_core', '20240117000000_crm_deals', '20240119000000_crm_groups', '20240121000000_crm_project_updates', '20240122000000_crm_client_panel',
-  '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240136000000_crm_proposals', '20240137000000_crm_plan'];
+  '20240124000000_crm_finance', '20240125000000_crm_finance_projects', '20240126000000_crm_finance_credit_types_fix', '20240136000000_crm_proposals', '20240137000000_crm_plan', '20240155000000_crm_other_services'];
 
 async function world({ components } = {}) {
   const db = await newDb();
@@ -68,12 +68,12 @@ test('PL1 ven el plan: admin, el dev y el vendedor del grupo, y el cliente del d
   for (const who of [w.U.dev2, w.U.v2, w.U.c2]) assert.equal(await w.get(who, gid), null);
 });
 
-test('PL2 el plan nace de la propuesta: lo que no se vendió queda NO incluido; sin propuesta, todo incluido', async () => {
+test('PL2 el plan nace de la propuesta: lo que no se vendió queda NO incluido; sin propuesta, todo APAGADO (20240155)', async () => {
   const w = await world({ components: { web: true, sistema: true, anuncios: false, mejoras: false, capacitacion: true } });
   const p = await w.get(w.U.admin, await w.mk());
   assert.deepEqual(p.items.map((i) => [i.component, i.included]), [['web', true], ['sistema', true], ['anuncios', false], ['mejoras', false], ['capacitacion', true]]);
   const w2 = await world();
-  assert.ok((await w2.get(w2.U.admin, await w2.mk())).items.every((i) => i.included));
+  assert.ok((await w2.get(w2.U.admin, await w2.mk())).items.every((i) => !i.included));
 });
 
 test('PL3 el CLIENTE sólo ve lo vendido y NADA interno: sin proveedor, sin notas, sin ids, sin el proyecto de Wyrd; con sus fechas de sesiones y juntas', async () => {
@@ -97,7 +97,7 @@ test('PL3 el CLIENTE sólo ve lo vendido y NADA interno: sin proveedor, sin nota
 });
 
 test('PL4 el estado de web y sistema sale de Wyrd: por_iniciar → en_forge → publicado → listo (entregado, a mano)', async () => {
-  const w = await world();
+  const w = await world({ components: { web: true, sistema: true, anuncios: true, mejoras: true, capacitacion: true } });
   const gid = await w.mk();
   assert.equal(item(await w.get(w.U.admin, gid), 'web').state, 'por_iniciar');
   const fp = (await w.db.query(`insert into forge_projects (user_id, name) values ($1, 'Oribela') returning id`, [w.U.dev1.id])).rows[0].id;
@@ -168,7 +168,7 @@ test('PL7 la lista: el admin ve todos los proyectos, el dev y el vendedor sólo 
 });
 
 test('PL8 las tablas NO se leen ni se escriben directo (sólo por las funciones)', async () => {
-  const w = await world();
+  const w = await world({ components: { web: true, sistema: true, anuncios: true, mejoras: true, capacitacion: true } });
   const gid = await w.mk();
   await w.get(w.U.admin, gid);                                   // crea el plan
   for (const who of [w.U.admin, w.U.dev1, w.U.c1]) {
@@ -181,4 +181,16 @@ test('PL8 las tablas NO se leen ni se escriben directo (sólo por las funciones)
   }
   assert.equal((await w.db.query('select count(*)::int as n from crm_plan_items where included')).rows[0].n, 5);
   assert.equal((await w.db.query('select count(*)::int as n from crm_plan_entries')).rows[0].n, 0);
+});
+
+test('PL9 «otros servicios» (20240155): columnas opcionales, no aceptan montos negativos y no tocan la mensualidad', async () => {
+  const w = await world();
+  await w.mk();
+  const d = (await w.db.query('select id from deals limit 1')).rows[0]?.id;
+  assert.ok(d);
+  const r = (await w.db.query('select other_services, other_quoted, other_monthly, monthly_amount from deals where id = $1', [d])).rows[0];
+  assert.deepEqual([r.other_services, r.other_quoted, r.other_monthly], [null, null, null]);
+  await w.db.query(`update deals set other_services = 'Branding', other_quoted = 30000, other_monthly = 10000 where id = $1`, [d]);
+  assert.equal((await w.db.query('select monthly_amount from deals where id = $1', [d])).rows[0].monthly_amount, r.monthly_amount);
+  await assert.rejects(w.db.query(`update deals set other_monthly = -1 where id = $1`, [d]));
 });

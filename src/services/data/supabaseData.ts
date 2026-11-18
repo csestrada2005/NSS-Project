@@ -1667,7 +1667,7 @@ export const subscribeGroupMessages = (groupId: string, onInsert: (m: GroupMessa
 };
 
 /** Alta rápida (admin): un contacto + un deal que nace «Ganado». El trigger de la base crea el grupo del proyecto. Sin deal no se deja contacto suelto. */
-export const createDirectClient = async (input: { name: string; wants?: string; phone?: string }): Promise<'ok' | 'bad_name' | 'error'> => {
+export const createDirectClient = async (input: { name: string; wants?: string; phone?: string; otherServices?: string; otherQuoted?: number | null; otherMonthly?: number | null }): Promise<'ok' | 'bad_name' | 'error'> => {
   const name = input.name.trim();
   if (!name) return 'bad_name';
   const { data: { user } } = await supabase.auth.getUser();
@@ -1678,6 +1678,7 @@ export const createDirectClient = async (input: { name: string; wants?: string; 
   if (error || !contact) { console.error('Error creating direct client contact:', error); return 'error'; }
   const { error: dErr } = await supabase.from('deals').insert({
     user_id: user.id, contact_id: contact.id, title: name, value: 0, stage: 'closed_won', probability: 100, status: 'draft', scope_description: input.wants?.trim() || null,
+    ...(input.otherServices?.trim() ? { other_services: input.otherServices.trim(), other_quoted: input.otherQuoted ?? null, other_monthly: input.otherMonthly ?? null } : {}),
   });
   if (dErr) {
     console.error('Error creating direct client deal:', dErr);
@@ -1691,12 +1692,13 @@ export const createDirectClient = async (input: { name: string; wants?: string; 
 export interface WonDealClient {
   id: string; title: string; contact_name: string | null; contact_email: string | null; company: string | null;
   client_profile_id: string | null; client_email: string | null; client_name: string | null;
+  other_services: string | null; other_quoted: number | null; other_monthly: number | null;
 }
 
 export const getWonDealsForClients = async (): Promise<WonDealClient[] | null> => {
-  const { data, error } = await supabase.from('deals').select('id, title, client_profile_id, contacts(name, email, company)').eq('stage', 'closed_won').order('created_at', { ascending: false }).limit(500);
+  const { data, error } = await supabase.from('deals').select('id, title, client_profile_id, other_services, other_quoted, other_monthly, contacts(name, email, company)').eq('stage', 'closed_won').order('created_at', { ascending: false }).limit(500);
   if (error) { console.error('Error fetching won deals:', error); return null; }
-  const rows = (data ?? []) as unknown as { id: string; title: string; client_profile_id: string | null; contacts: { name: string | null; email: string | null; company: string | null } | null }[];
+  const rows = (data ?? []) as unknown as { id: string; title: string; client_profile_id: string | null; other_services: string | null; other_quoted: number | null; other_monthly: number | null; contacts: { name: string | null; email: string | null; company: string | null } | null }[];
   const ids = [...new Set(rows.map((r) => r.client_profile_id).filter((v): v is string => !!v))];
   const people = new Map<string, { email: string | null; full_name: string | null }>();
   if (ids.length) {
@@ -1705,7 +1707,7 @@ export const getWonDealsForClients = async (): Promise<WonDealClient[] | null> =
     for (const p of (ps ?? []) as { id: string; email: string | null; full_name: string | null }[]) people.set(p.id, p);
   }
   return rows.map((r) => ({
-    id: r.id, title: r.title, contact_name: r.contacts?.name ?? null, contact_email: r.contacts?.email ?? null, company: r.contacts?.company ?? null,
+    id: r.id, title: r.title, other_services: r.other_services ?? null, other_quoted: r.other_quoted ?? null, other_monthly: r.other_monthly ?? null, contact_name: r.contacts?.name ?? null, contact_email: r.contacts?.email ?? null, company: r.contacts?.company ?? null,
     client_profile_id: r.client_profile_id, client_email: r.client_profile_id ? people.get(r.client_profile_id)?.email ?? null : null,
     client_name: r.client_profile_id ? people.get(r.client_profile_id)?.full_name ?? null : null,
   }));

@@ -115,6 +115,10 @@ export interface Deal {
   deadline?: string | null;
   closed_at?: string | null;
   lost_reason?: string | null;
+  // Migración 20240155: «Otros servicios» (informativo; no entra a la mensualidad ni a la comisión).
+  other_services?: string | null;
+  other_quoted?: number | null;
+  other_monthly?: number | null;
 }
 
 export interface DealStageChange {

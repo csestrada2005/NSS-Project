@@ -31,6 +31,10 @@ const stageLabel: Record<Stage, Record<Lang, string>> = {
 const stageOf = (d: Deal): Stage => (STAGES as string[]).includes(d.stage) ? (d.stage as Stage) : 'proposal';
 
 const t = {
+  other: { en: 'Other services (anything beyond site, system and ads)', es: 'Otros servicios (algo más que página, sistema y ads)' },
+  otherQuoted: { en: 'Quoted to the client ($)', es: 'Cotizado al cliente ($)' },
+  otherMonthly: { en: 'Nebu keeps per month ($)', es: 'Nebu se queda al mes ($)' },
+  otherNote: { en: 'Informational: it does not add to the monthly fee or the commission. If there is a real payment, create it in Finance.', es: 'Informativo: no suma a la mensualidad ni a la comisión. Si hay un pago real, créalo en Finanzas.' },
   title: { en: 'Deals', es: 'Deals' },
   subtitle: { en: 'Every deal comes from a lead. Open one to build its proposal, send it, and mark it won or lost.', es: 'Cada deal nace de un lead. Ábrelo para armar su propuesta, enviarla y marcarlo ganado o perdido.' },
   open: { en: 'Open pipeline', es: 'Pipeline abierto' },
@@ -204,6 +208,9 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
     scope: deal.scope_description ?? '',
     timeline: deal.timeline ?? '',
     lost: deal.lost_reason ?? '',
+    other: deal.other_services ?? '',
+    otherQuoted: deal.other_quoted != null ? String(deal.other_quoted) : '',
+    otherMonthly: deal.other_monthly != null ? String(deal.other_monthly) : '',
     stage: stageOf(deal),
   });
   const [saving, setSaving] = useState(false);
@@ -216,12 +223,18 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
     const value = Number(f.value);
     const monthly = f.monthly.trim() === '' ? null : Number(f.monthly);
     if (!f.title.trim() || !Number.isFinite(value) || value < 0 || (monthly !== null && (!Number.isFinite(monthly) || monthly < 0))) return void toast.error(t.error[lang]);
+    const oq = f.otherQuoted.trim() === '' ? null : Number(f.otherQuoted);
+    const om = f.otherMonthly.trim() === '' ? null : Number(f.otherMonthly);
+    if ((oq !== null && (!Number.isFinite(oq) || oq < 0)) || (om !== null && (!Number.isFinite(om) || om < 0))) return void toast.error(t.error[lang]);
     setSaving(true);
     const saved = await patchDeal(deal.id, {
       title: f.title.trim(),
       value,
       monthly_amount: monthly,
       deadline: f.deadline || null,
+      other_services: f.other.trim() || null,
+      other_quoted: f.other.trim() ? oq : null,
+      other_monthly: f.other.trim() ? om : null,
       scope_description: f.scope.trim() || null,
       timeline: f.timeline.trim() || null,
       lost_reason: f.stage === 'closed_lost' ? f.lost.trim() || null : null,
@@ -235,7 +248,7 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
     getDealStageHistory(deal.id).then(setHistory);
   };
 
-  const field = (k: 'title' | 'value' | 'monthly' | 'deadline', label: string, type = 'text') => (
+  const field = (k: 'title' | 'value' | 'monthly' | 'deadline' | 'otherQuoted' | 'otherMonthly', label: string, type = 'text') => (
     <div className="space-y-1">
       <label className="text-sm font-medium text-foreground">{label}</label>
       <Input type={type} value={f[k]} onChange={set(k)} disabled={saving} />
@@ -267,6 +280,18 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
             <textarea value={f[k]} onChange={set(k)} disabled={saving} rows={3} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
           </div>
         ))}
+
+        <div className="space-y-1">
+          <label className="text-sm font-medium text-foreground">{t.other[lang]}</label>
+          <textarea value={f.other} onChange={set('other')} disabled={saving} rows={2} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+          {f.other.trim() && (
+            <>
+              {field('otherQuoted', t.otherQuoted[lang], 'number')}
+              {field('otherMonthly', t.otherMonthly[lang], 'number')}
+              <p className="text-xs text-muted-foreground">{t.otherNote[lang]}</p>
+            </>
+          )}
+        </div>
 
         {f.stage === 'closed_lost' && (
           <div className="space-y-1">

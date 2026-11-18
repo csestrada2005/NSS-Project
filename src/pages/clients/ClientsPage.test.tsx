@@ -24,7 +24,7 @@ describe('ClientsPage', () => {
   it('lista los deals ganados: sin cliente avisa, con cliente muestra su correo', async () => {
     render(<ClientsPage />);
     expect(await screen.findByText('Sitio Luna')).toBeTruthy();
-    expect(screen.getByText('Sin cliente')).toBeTruthy();
+    expect(screen.getByText('Sin panel')).toBeTruthy();
     expect(screen.getByText(/beto@pan\.com/)).toBeTruthy();
   });
 
@@ -77,7 +77,7 @@ describe('ClientsPage', () => {
     fireEvent.change(screen.getByLabelText('Nombre o proyecto'), { target: { value: 'Mamá' } });
     fireEvent.change(screen.getByLabelText('Qué quiere'), { target: { value: 'sitio de recetas' } });
     fireEvent.click(screen.getByText('Crear cliente'));
-    await waitFor(() => expect(svc.createDirectClient).toHaveBeenCalledWith({ name: 'Mamá', wants: 'sitio de recetas', phone: '' }));
+    await waitFor(() => expect(svc.createDirectClient).toHaveBeenCalledWith({ name: 'Mamá', wants: 'sitio de recetas', phone: '', otherServices: '', otherQuoted: null, otherMonthly: null }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Cliente creado. Su grupo de proyecto ya existe.'));
     expect(svc.getWonDealsForClients).toHaveBeenCalledTimes(2);
   });
@@ -92,5 +92,17 @@ describe('ClientsPage', () => {
     fireEvent.change(screen.getByLabelText('Nombre o proyecto'), { target: { value: 'X' } });
     fireEvent.click(screen.getByText('Crear cliente'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudo crear el cliente.'));
+  });
+
+  it('otros servicios: los montos solo aparecen al escribir el servicio y viajan aparte', async () => {
+    render(<ClientsPage />);
+    fireEvent.click(await screen.findByText('Nuevo cliente'));
+    expect(screen.queryByLabelText('Nebu se queda al mes ($)')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Nombre o proyecto'), { target: { value: 'Marca Z' } });
+    fireEvent.change(screen.getByLabelText('Otros servicios (algo más que página, sistema y ads)'), { target: { value: 'Branding' } });
+    fireEvent.change(screen.getByLabelText('Cotizado al cliente ($)'), { target: { value: '30000' } });
+    fireEvent.change(screen.getByLabelText('Nebu se queda al mes ($)'), { target: { value: '10000' } });
+    fireEvent.click(screen.getByText('Crear cliente'));
+    await waitFor(() => expect(svc.createDirectClient).toHaveBeenCalledWith({ name: 'Marca Z', wants: '', phone: '', otherServices: 'Branding', otherQuoted: 30000, otherMonthly: 10000 }));
   });
 });

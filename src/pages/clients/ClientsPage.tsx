@@ -16,7 +16,7 @@ const t = {
   deal: { en: 'Deal', es: 'Deal' },
   contact: { en: 'Contact', es: 'Contacto' },
   client: { en: 'Client panel', es: 'Panel del cliente' },
-  none: { en: 'No client yet', es: 'Sin cliente' },
+  none: { en: 'No panel yet', es: 'Sin panel' },
   invite: { en: 'Invite client', es: 'Invitar cliente' },
   resend: { en: 'Resend access', es: 'Reenviar acceso' },
   email: { en: 'Client email', es: 'Correo del cliente' },
@@ -35,6 +35,10 @@ const t = {
   newName: { en: 'Name or project', es: 'Nombre o proyecto' },
   newWants: { en: 'What they want', es: 'Qué quiere' },
   newPhone: { en: 'Phone (optional)', es: 'Teléfono (opcional)' },
+  other: { en: 'Other services (anything beyond site, system and ads)', es: 'Otros servicios (algo más que página, sistema y ads)' },
+  otherQuoted: { en: 'Quoted to the client ($)', es: 'Cotizado al cliente ($)' },
+  otherMonthly: { en: 'Nebu keeps per month ($)', es: 'Nebu se queda al mes ($)' },
+  otherNote: { en: 'Informational: it does not add to the monthly fee or the commission. If there is a real payment, create it in Finance.', es: 'Informativo: no suma a la mensualidad ni a la comisión. Si hay un pago real, créalo en Finanzas.' },
   create: { en: 'Create client', es: 'Crear cliente' },
   nameRequired: { en: 'Write a name.', es: 'Escribe un nombre.' },
   created: { en: 'Client created. Its project group is ready.', es: 'Cliente creado. Su grupo de proyecto ya existe.' },
@@ -83,12 +87,16 @@ const NewClientForm = ({ lang, onClose, onDone }: { lang: Lang; onClose: () => v
   const [name, setName] = useState('');
   const [wants, setWants] = useState('');
   const [phone, setPhone] = useState('');
+  const [other, setOther] = useState('');
+  const [quoted, setQuoted] = useState('');
+  const [keeps, setKeeps] = useState('');
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
     if (!name.trim()) return void toast.error(t.nameRequired[lang]);
     setBusy(true);
-    const r = await createDirectClient({ name, wants, phone });
+    const num = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
+    const r = await createDirectClient({ name, wants, phone, otherServices: other, otherQuoted: num(quoted), otherMonthly: num(keeps) });
     setBusy(false);
     if (r === 'ok') { toast.success(t.created[lang]); onDone(); } else toast.error(r === 'bad_name' ? t.nameRequired[lang] : t.createFail[lang]);
   };
@@ -99,6 +107,14 @@ const NewClientForm = ({ lang, onClose, onDone }: { lang: Lang; onClose: () => v
       <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.newName[lang]} aria-label={t.newName[lang]} disabled={busy} />
       <Input value={wants} onChange={(e) => setWants(e.target.value)} placeholder={t.newWants[lang]} aria-label={t.newWants[lang]} disabled={busy} />
       <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t.newPhone[lang]} aria-label={t.newPhone[lang]} disabled={busy} />
+      <Input value={other} onChange={(e) => setOther(e.target.value)} placeholder={t.other[lang]} aria-label={t.other[lang]} disabled={busy} />
+      {other.trim() && (
+        <>
+          <Input type="number" min="0" value={quoted} onChange={(e) => setQuoted(e.target.value)} placeholder={t.otherQuoted[lang]} aria-label={t.otherQuoted[lang]} disabled={busy} />
+          <Input type="number" min="0" value={keeps} onChange={(e) => setKeeps(e.target.value)} placeholder={t.otherMonthly[lang]} aria-label={t.otherMonthly[lang]} disabled={busy} />
+          <p className="text-xs text-muted-foreground">{t.otherNote[lang]}</p>
+        </>
+      )}
       <div className="flex gap-2">
         <Button onClick={save} loading={busy}>{t.create[lang]}</Button>
         <Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel[lang]}</Button>
@@ -134,6 +150,7 @@ const DealRow = ({ deal, lang, open, onOpen, onClose, onDone }: { deal: WonDealC
         <div className="min-w-0">
           <p className="font-semibold text-foreground truncate">{deal.title}</p>
           <p className="text-xs text-muted-foreground truncate">{t.contact[lang]}: {deal.company || deal.contact_name || '—'}</p>
+          {deal.other_services && <p className="text-xs text-muted-foreground">{deal.other_services}{deal.other_quoted != null ? ` · ${t.otherQuoted[lang]} ${deal.other_quoted}` : ''}{deal.other_monthly != null ? ` · ${t.otherMonthly[lang]} ${deal.other_monthly}` : ''}</p>}
         </div>
         <div className="flex items-center gap-3">
           <span className={`text-xs ${linked ? 'text-foreground' : 'text-amber-500'}`}>
