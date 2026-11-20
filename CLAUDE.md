@@ -9,7 +9,7 @@ Stack: React/TS (Vite), Express (`server.js` en raíz), Supabase, compilador bas
 El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`). Deben seguir arquitectónicamente separados.
 
 ## Reglas de comunicación (permanentes)
-- Tengo conocimiento técnico bajo. Toda explicación técnica lleva primero una versión "peras y manzanas": qué cambia y por qué.
+- Tengo conocimiento técnico bajo. Toda explicación técnica lleva primero una versión simple: qué cambia y por qué.
 - Toda decisión se presenta con opciones con nombre, el costo real de cada una en lo que ve el usuario final, y una recomendación explícita.
 - Nunca presentar decisiones en términos puramente técnicos.
 - Idioma: español.
@@ -18,11 +18,16 @@ El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`)
 1. **Diseño en frío** primero dime lo que se va a hacer en términos simples y luego después de mi ok, actuas.
 2. **Mundos pre-registrados** antes de cada ejecución, incluidos los mundos de fallo. Deben reflejar el estado REAL de los fixtures (con sus residuos conocidos), no uno idealizado.
 3. **Bloques atómicos**: un bloque/PR a la vez, re-verificación antes de abrir el siguiente.
-4. **CHECKS MANUALES**: una vez hecho modificaciones en el código y estemos listos para checar los mundos pre-registrados detente, hago checks en el software deployed con los cambios que hagas y comparamos mundos pre-registrados y lo que en verdad paso.
+4. **CHECKS CON AGENTE EN RENDER**: una vez hechas las modificaciones, subidas a `main` y desplegadas, el agente corre los mundos pre-registrados en el sitio deployed (navegador), y comparamos mundos pre-registrados vs lo que en verdad pasó.
+   - Antes de medir, confirmar que el `index-*.js` es el nuevo; si no, el mundo es «no medible».
+   - Es la base real: el agente solo toca datos de prueba (los marcados como tal), nunca crea, edita ni borra datos de clientes, y se detiene antes de cualquier acción destructiva o que gaste dinero.
+   - Lo que es de juicio (si se ve bien, si es cómodo) y lo que Samuel pida lo revisa Samuel.
+   - **Pendiente de migrar a localhost con base de pruebas separada (opción A)**: cuando el producto esté al 100% y limpio para arrancar, este punto cambia a localhost + base de pruebas, y Render queda solo para un check corto del deploy. Ver `QUEUE.md`.
 5. **STOP ante cualquier mundo inesperado.** Sin remediación en caliente, sin hotfixes. Devolver el control.
 6. **Evidencia cruda antes de interpretación.** Mostrar la salida literal del terminal y SEPARADA de tu lectura de ella.
 7. Si la evidencia contradice la premisa del brief, reencuadra la sesión sin pedir permiso, y dilo explícitamente.
 8. **Cierre**: actualizar `QUEUE.md`, declarar qué evidencia se borró en la higiene, y dejar un resumen de cierre.
+9. Sin banderas nuevas, salvo que el brief lo pida (solo para cosas que gastan dinero o abren una puerta pública).
 
 ## Límites duros
 - **DDL destructivo**: exige frase de confirmación tecleada por Samuel. El SQL no se muestra hasta que llegue la frase.
@@ -33,13 +38,6 @@ El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`)
 - No unificar los dos `fetch` a `/api/chat-forge` (PlatformService.ts y Implementer.ts): la bifurcación es intencional.
 - Nunca pegar secretos ni prefijos de tokens en archivos, commits ni chat.
 - **Cookies:** Wyrd nunca pone cookies con `Domain=` (ni de la app ni de `PREVIEW_HOST`). La sesión vive en localStorage y las vistas previas jamás reciben `Set-Cookie`.
-
-## Fixtures
-- `087ddaf3-6236-47ae-ba72-bc96887a9691` = Vertigo Expedition ↔ Supabase ref `ksjpiuajgjujsijbspig`. ("nebu-087ddaf3" es el display name, NO el ref.)
-- `510afe69-dd55-4fd2-a89c-87b1fc44c8c3` = Bakery NUEVO (sin DB real, `supabase_project_ref` NULL).
-- `ecd7929b` = Crumb and Hearth (fixture de regresión).
-- `bf056358` = control intocable. No modificar ni experimentar.
-- Un mundo "cero" en Supabase incluye 6 event triggers instalados por la plataforma.
 
 ## Comandos
 - Tests server: `node --test "server/*.test.js"` · UI: `npx vitest` · todo: `npm test`

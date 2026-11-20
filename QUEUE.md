@@ -74,7 +74,7 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - Videos por rol (sustituyen las instrucciones por rol, ya quitadas) — L37.
 - Archivos y enlaces aún con `supabase.co`: login con Google, avatares y subidas — L853.
 - Pantalla negra «Cuenta en configuración»: espera check — L865.
-
+- Checks hoy: agente sobre Render (CLAUDE.md punto 4). Al tener el producto al 100% y limpio para arrancar, pasar a opción A: localhost + Supabase de pruebas separado + comando que lo deja siempre igual + guion por rol; Render solo para un check corto del deploy. Bloque propio, con mundos pre-registrados.
 - CRM bloque 3 (2026-11-20), espera check en Render: Mejoras tecnológicas y Capacitación en IA ya no se venden. Propuesta nueva, PDF, alcance y texto de IA llevan 3 piezas; las propuestas ya enviadas con las 5 se quedan igual. Panel del plan, Plan de clientes y portal del cliente ocultan las dos piezas. Sin migración: las filas y horas viejas siguen en la base (limpiarlas = bloque aparte, DDL destructivo).
 
 ## Conectores (Google, formularios, GitHub)
