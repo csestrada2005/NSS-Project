@@ -18,7 +18,6 @@ const t = {
 };
 const SHORT: Record<string, Record<Lang, string>> = {
   web: { en: 'Web', es: 'Web' }, sistema: { en: 'System', es: 'Sistema' }, anuncios: { en: 'Ads', es: 'Anuncios' },
-  mejoras: { en: 'Improv.', es: 'Mejoras' }, capacitacion: { en: 'Training', es: 'Capac.' },
 };
 
 const PlansPage = () => {
@@ -49,7 +48,7 @@ const PlansPage = () => {
                   <span className="block text-xs text-muted-foreground">{t.month[lang]} {r.month}</span>
                 </span>
                 <span className="flex flex-wrap items-center gap-1.5">
-                  {r.items.map((i) => (
+                  {r.items.filter((i) => SHORT[i.component] && !['mejoras', 'capacitacion'].includes(i.component)).map((i) => (
                     <span key={i.component} title={`${SHORT[i.component][lang]}: ${i.included ? STATE_LABEL[i.state]?.[lang] ?? i.state : t.notIncluded[lang]}`}
                       className={`rounded-full px-2 py-0.5 text-[11px] ${i.included ? stateClass(i.state) : 'border border-dashed border-border text-muted-foreground/60'}`}>
                       {SHORT[i.component][lang]}

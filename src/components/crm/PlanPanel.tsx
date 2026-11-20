@@ -74,7 +74,7 @@ const STATE_CLASS: Record<string, string> = {
 };
 export const stateClass = (s: string) => STATE_CLASS[s] ?? STATE_CLASS.pendiente;
 
-const ORDER: PlanComponent[] = ['web', 'sistema', 'anuncios', 'mejoras', 'capacitacion'];
+const ORDER: PlanComponent[] = ['web', 'sistema', 'anuncios'];   // mejoras y capacitación ya no se venden (bloque 3); sus filas viejas quedan en la base, ocultas
 const today = () => new Date().toISOString().slice(0, 10);
 const day = (iso: string, lang: Lang) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -92,7 +92,6 @@ export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject }: 
   if (!plan) return null;
   const isAdmin = plan.access === 'admin';
   const isClient = plan.access === 'client';
-  const canLogHours = isAdmin || plan.access === 'dev';
   const run = async (ok: Promise<boolean>) => { const done = await ok; if (done) { toast.success(t.saved[lang]); await load(); } else toast.error(t.error[lang]); return done; };
   const byComponent = new Map(plan.items.map((i) => [i.component, i]));
 
@@ -112,13 +111,6 @@ export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject }: 
                 onSave={(v) => run(setPlanItem(groupId, c, v))} />
             ) : null;
           })}
-          {item2(plan, 'mejoras') && (
-            <Hours plan={plan} lang={lang} canLog={canLogHours} isAdmin={isAdmin} isClient={isClient} onAdd={(d, h, n) => run(addPlanEntry(groupId, 'mejoras', d, h, n))} onRemove={(id) => run(deletePlanEntry(id))} onEdit={(id, d, h, n) => run(updatePlanEntry(id, d, h, n))} />
-          )}
-          {item2(plan, 'capacitacion') && (
-            <Log plan={plan} lang={lang} component="capacitacion" title={t.sessions[lang]} action={t.logSession[lang]} canLog={isAdmin} isAdmin={isAdmin}
-              onAdd={(d, n) => run(addPlanEntry(groupId, 'capacitacion', d, null, n))} onRemove={(id) => run(deletePlanEntry(id))} onEdit={(id, d, h, n) => run(updatePlanEntry(id, d, h, n))} />
-          )}
           <div className="rounded-md border border-border p-2.5">
             <p className="text-sm font-medium text-foreground">{PLAN_NAME.reporte[lang]}</p>
             <Log plan={plan} lang={lang} component="reporte" title={t.meetings[lang]} action={t.logMeeting[lang]} canLog={isAdmin} isAdmin={isAdmin}
@@ -135,8 +127,6 @@ const investText = (detail: string, lang: Lang) => {
   const m = detail.trim().match(/^\$?\s*(\d[\d,]*(?:\.\d+)?)$/);
   return m ? `$${m[1]} ${lang === 'es' ? 'de inversión' : 'invested'}` : detail;
 };
-
-const item2 = (plan: PlanView, c: PlanComponent): PlanItem | undefined => plan.items.find((i) => i.component === c && i.included);
 
 const StartDate = ({ plan, lang, onSave }: { plan: PlanView; lang: Lang; onSave: (d: string) => Promise<boolean> }) => {
   const [d, setD] = useState(plan.start_date);
@@ -190,45 +180,6 @@ const ItemRow = ({ item, plan, lang, isAdmin, isClient, onOpenProject, onSave }:
         </div>
       )}
       {item.included && item.component === 'anuncios' && !isAdmin && !isClient && item.provider && <p className="text-xs text-muted-foreground">{t.provider[lang]}: {item.provider}</p>}
-    </div>
-  );
-};
-
-const Hours = ({ plan, lang, canLog, isAdmin, isClient, onAdd, onRemove, onEdit }: {
-  plan: PlanView; lang: Lang; canLog: boolean; isAdmin: boolean; isClient: boolean;
-  onAdd: (date: string, hours: number, note: string) => Promise<boolean>; onRemove: (id: string) => Promise<boolean>;
-  onEdit: (id: string, date: string, hours: number | null, note: string) => Promise<boolean>;
-}) => {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [h, setH] = useState('');
-  const [n, setN] = useState('');
-  const used = Number(plan.hours_month);
-  const entries = plan.entries.filter((e) => e.component === 'mejoras');
-  const hours = Number(h);
-  const add = async () => { if (await onAdd(today(), hours, n)) { setH(''); setN(''); } };
-  return (
-    <div className="rounded-md border border-border p-2.5 space-y-2">
-      <p className="text-sm text-foreground">{isClient ? t.clientHours[lang] : t.hoursMonth[lang]}: <b>{used}</b> {t.of[lang]} {plan.hours_bag}</p>
-      {used > plan.hours_bag && !isClient && <p className="text-xs text-amber-600">{t.over[lang]}</p>}
-      {canLog && (
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1"><label className="text-xs text-muted-foreground" htmlFor="plan-hours">{t.hours[lang]}</label><Input id="plan-hours" type="number" step="0.5" min="0" value={h} onChange={(e) => setH(e.target.value)} className="h-9 w-24" /></div>
-          <div className="min-w-[10rem] flex-1 space-y-1"><label className="text-xs text-muted-foreground" htmlFor="plan-hours-note">{t.what[lang]}</label><Input id="plan-hours-note" value={n} onChange={(e) => setN(e.target.value)} maxLength={500} /></div>
-          <Button size="sm" disabled={!(hours > 0)} onClick={add}>{t.logHours[lang]}</Button>
-        </div>
-      )}
-      {!isClient && (entries.length === 0 ? <p className="text-xs text-muted-foreground">{t.none[lang]}</p> : (
-        <ul className="space-y-1">
-          {entries.slice(0, 10).map((e) => editingId === e.id ? (
-            <li key={e.id}><InlineEdit lang={lang} fields={[{ key: 'date', label: t.date[lang], type: 'date' }, { key: 'hours', label: t.hours[lang], type: 'number' }, { key: 'note', label: t.what[lang], optional: true, max: 500 }]} values={{ date: e.on_date.slice(0, 10), hours: String(e.hours ?? ''), note: e.note ?? '' }} onSave={(v) => onEdit(e.id as string, v.date, Number(v.hours) > 0 ? Number(v.hours) : null, v.note)} onCancel={() => setEditingId(null)} /></li>
-          ) : (
-            <li key={e.id} className="flex items-center justify-between gap-2 text-xs text-foreground">
-              <span>{day(e.on_date, lang)} · {e.hours} h{e.note ? ` · ${e.note}` : ''}</span>
-              {e.id && (isAdmin || e.mine) && <span className="flex gap-1"><Button size="sm" variant="outline" onClick={() => setEditingId(e.id as string)}>{t.editEntry[lang]}</Button><Button size="sm" variant="outline" onClick={() => onRemove(e.id as string)}>{t.remove[lang]}</Button></span>}
-            </li>
-          ))}
-        </ul>
-      ))}
     </div>
   );
 };

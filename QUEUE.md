@@ -75,6 +75,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - Archivos y enlaces aún con `supabase.co`: login con Google, avatares y subidas — L853.
 - Pantalla negra «Cuenta en configuración»: espera check — L865.
 
+- CRM bloque 3 (2026-11-20), espera check en Render: Mejoras tecnológicas y Capacitación en IA ya no se venden. Propuesta nueva, PDF, alcance y texto de IA llevan 3 piezas; las propuestas ya enviadas con las 5 se quedan igual. Panel del plan, Plan de clientes y portal del cliente ocultan las dos piezas. Sin migración: las filas y horas viejas siguen en la base (limpiarlas = bloque aparte, DDL destructivo).
+
 ## Conectores (Google, formularios, GitHub)
 - Aplicar y confirmar migraciones 20240145 a 20240149 (formularios, conexiones Google, juntas, conectores por grupo, hojas) — L859, L864, L866, L867, L869.
 - Esperan check conjunto: bloque 1 (pestaña Conectores), bloque 2 (Juntas), bloque 3 (Google del cliente) — L864-867.

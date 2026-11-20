@@ -53,19 +53,22 @@ export function addMonths(from, n) {
   return new Date(Date.UTC(y, m, Math.min(from.getDate(), last))).toISOString().slice(0, 10);
 }
 
-/** Las cinco piezas del Plan NEBU (manual de ventas, sección 02). Reporte, junta y hosting van siempre. */
+/** Las piezas del Plan NEBU. `legacy` = ya no se venden (bloque 3, 2026-11-20): sólo salen en propuestas que las traen en true. Reporte, junta y hosting van siempre. */
 export const COMPONENTS = [
   { key: 'web', es: 'Página web', detail: 'Web nueva o rediseño; queda terminada al cierre del mes 1.', benefit: 'Quien llega entiende en segundos qué ofreces y qué hacer.' },
   { key: 'sistema', es: 'Sistema NEBU con IA', detail: 'Plataforma configurada a tu negocio; las funciones exactas se validan con el equipo técnico en el diagnóstico.', benefit: 'Tu equipo trabaja en un solo sistema y deja de depender de herramientas separadas.' },
   { key: 'anuncios', es: 'Anuncios', detail: 'Estrategia, creación, lanzamiento, gestión y optimización en Google, Meta y ChatGPT Ads (si tu giro es elegible). Incluye pixel, analítica y conversiones.', benefit: 'Sabes de dónde viene cada cliente y cuánto cuesta.' },
-  { key: 'mejoras', es: 'Mejoras tecnológicas', detail: 'Bolsa de 8 horas al mes para integraciones, automatizaciones y cambios. No acumulables.', benefit: 'El sistema crece con tu operación.' },
-  { key: 'capacitacion', es: 'Capacitación en IA', detail: '1 sesión de 2 horas al mes para tu equipo, presencial en Puebla o en línea.', benefit: 'Tu equipo usa IA en el día a día.' },
+  { key: 'mejoras', legacy: true, es: 'Mejoras tecnológicas', detail: 'Bolsa de 8 horas al mes para integraciones, automatizaciones y cambios. No acumulables.', benefit: 'El sistema crece con tu operación.' },
+  { key: 'capacitacion', legacy: true, es: 'Capacitación en IA', detail: '1 sesión de 2 horas al mes para tu equipo, presencial en Puebla o en línea.', benefit: 'Tu equipo usa IA en el día a día.' },
 ];
 
-export const DEFAULT_COMPONENTS = Object.fromEntries(COMPONENTS.map((c) => [c.key, true]));
+export const DEFAULT_COMPONENTS = Object.fromEntries(COMPONENTS.map((c) => [c.key, !c.legacy]));
+
+/** ¿La pieza va en esta propuesta? Las normales salen salvo que estén en false; las legacy sólo si están en true (las propuestas ya enviadas las conservan). */
+export const pieceOn = (components, key) => (COMPONENTS.find((c) => c.key === key)?.legacy ? components?.[key] === true : components?.[key] !== false);
 
 /** Texto del alcance del deal a partir de las piezas incluidas (es lo que ve el dev en su brief). */
 export function scopeText(components) {
-  const on = COMPONENTS.filter((c) => components?.[c.key] !== false).map((c) => c.es);
+  const on = COMPONENTS.filter((c) => pieceOn(components, c.key)).map((c) => c.es);
   return `Plan NEBU, contrato de ${MONTHS} meses. Incluye: ${on.length ? on.join(', ') : 'sin piezas marcadas'}. Más reporte y junta mensual, hosting y mantenimiento de uso normal.`;
 }

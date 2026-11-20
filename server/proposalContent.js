@@ -4,7 +4,7 @@
 // Decisiones de Samuel: la «garantía de devolución» de la cotización de Oribela NO va (no es estándar); la mensualidad después de los
 // 3 meses se renegocia; el cronograma de anuncios es el de la cotización (lanzamiento en la semana 4 del mes 2).
 
-import { COMPONENTS } from '../src/utils/proposalPricing.js';
+import { COMPONENTS, pieceOn } from '../src/utils/proposalPricing.js';
 
 export const PAYMENT_NOTE = 'Los pagos son por transferencia bancaria o tarjeta a cuentas de NEBU. Se emite factura por cada pago. La inversión en anuncios no está incluida: la pagas directo a cada plataforma.';
 export const HOSTING_NOTE = 'Incluye hosting y mantenimiento de uso normal. Tus datos, dominio, cuentas de anuncios y redes son tuyos siempre.';
@@ -24,11 +24,11 @@ export const weekdayEs = (iso) => { const [y, m, d] = String(iso).slice(0, 10).s
 export const shortDateUpper = (iso) => { const [, m, d] = String(iso).slice(0, 10).split('-').map(Number); return `${d} DE ${MONTH_ES[m - 1].slice(0, 3).toUpperCase()}.`; };
 
 /** Las piezas que SÍ se vendieron, en el orden del plan. */
-export const includedComponents = (components) => COMPONENTS.filter((c) => components?.[c.key] !== false);
+export const includedComponents = (components) => COMPONENTS.filter((c) => pieceOn(components, c.key));
 
 // Cronograma: 12 semanas (mes 1 a 3, 4 semanas cada uno) y «Fin» = índice 12. kind: work (negro), hito (rojo), continuo (gris).
 export function ganttRows(components) {
-  const on = (k) => components?.[k] !== false;
+  const on = (k) => pieceOn(components, k);
   const rows = [{ label: 'Diagnóstico y plan de acción', kind: 'work', cells: [0, 1, 2] }];
   if (on('web')) rows.push({ label: 'Página web', kind: 'work', cells: [0, 1, 2, 3] });
   if (on('sistema')) rows.push({ label: 'Sistema NEBU', kind: 'work', cells: [3, 4, 5, 6, 7] });
@@ -45,7 +45,7 @@ export function ganttRows(components) {
 
 /** «Qué recibes y cuándo»: sólo lo que de verdad se vendió. [cuándo, qué]. */
 export function deliverables(components) {
-  const on = (k) => components?.[k] !== false;
+  const on = (k) => pieceOn(components, k);
   const join = (...parts) => parts.filter(Boolean).join(' ');
   return [
     ['Mes 1, semana 1', 'Sesión de arranque, diagnóstico, definición de indicadores y plan de acción modificable.'],

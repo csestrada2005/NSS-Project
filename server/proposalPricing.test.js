@@ -38,8 +38,10 @@ test('P5 meses: el 31 de enero + 1 mes = fin de febrero; 3 meses desde el 3 de n
 });
 
 test('P6 el alcance lista sólo lo incluido', () => {
-  assert.match(scopeText(DEFAULT_COMPONENTS), /Página web, Sistema NEBU con IA, Anuncios, Mejoras tecnológicas, Capacitación en IA/);
-  const t = scopeText({ ...DEFAULT_COMPONENTS, anuncios: false, capacitacion: false });
+  assert.match(scopeText(DEFAULT_COMPONENTS), /Página web, Sistema NEBU con IA, Anuncios\./);
+  assert.doesNotMatch(scopeText(DEFAULT_COMPONENTS), /Mejoras|Capacitación/);
+  // propuesta ya enviada con las 5: se conserva
+  const t = scopeText({ ...DEFAULT_COMPONENTS, anuncios: false, mejoras: true, capacitacion: false });
   assert.doesNotMatch(t, /Anuncios|Capacitación/);
   assert.match(t, /Mejoras tecnológicas/);
 });

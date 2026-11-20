@@ -31,7 +31,7 @@ const t = {
   started: { en: 'Started on', es: 'Arrancó el' },
 };
 
-const ORDER = ['web', 'sistema', 'anuncios', 'mejoras', 'capacitacion'] as const;
+const ORDER = ['web', 'sistema', 'anuncios'] as const;
 const money = (n: number, lang: Lang) => new Intl.NumberFormat(lang === 'es' ? 'es-MX' : 'en-US', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(n);
 const day = (iso: string, lang: Lang) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 

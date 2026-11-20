@@ -3,15 +3,23 @@ import assert from 'node:assert/strict';
 import { ganttRows, deliverables, sectionNumbers, longDate, shortDateUpper, PAYMENT_NOTE, NEXT_STEPS, includedComponents } from './proposalContent.js';
 import { DEFAULT_COMPONENTS, COMPONENTS } from '../src/utils/proposalPricing.js';
 
-const ALL = DEFAULT_COMPONENTS;
+const ALL = DEFAULT_COMPONENTS;                                     // propuesta NUEVA: 3 piezas
+const SENT = { ...ALL, mejoras: true, capacitacion: true };         // propuesta ya enviada con las 5 (se queda igual)
 const NONE_EXTRA = { ...ALL, anuncios: false, mejoras: false, capacitacion: false };
 
-test('C1 cronograma con todo el plan = las filas de la cotización de Oribela (menos las que sólo eran de ese cliente)', () => {
-  const rows = ganttRows(ALL);
+test('C1 cronograma de una propuesta ya enviada con las 5 piezas = las filas de la cotización de Oribela', () => {
+  const rows = ganttRows(SENT);
   assert.deepEqual(rows.map((r) => r.label), ['Diagnóstico y plan de acción', 'Página web', 'Sistema NEBU', 'Anuncios: lanzamiento', 'Anuncios: entrenamiento Meta', 'Mejoras, pruebas y medición', 'Capacitación en IA', 'Reporte y junta mensual', 'Entrega completa y decisión']);
   assert.deepEqual(rows.find((r) => r.label === 'Anuncios: lanzamiento'), { label: 'Anuncios: lanzamiento', kind: 'hito', cells: [7] });
   assert.deepEqual(rows.find((r) => r.label === 'Capacitación en IA').cells, [1, 5, 9]);
   assert.deepEqual(rows.at(-1).cells, [12]);
+});
+
+test('C1b propuesta nueva: cronograma y «qué recibes» sin mejoras ni capacitación', () => {
+  assert.deepEqual(ganttRows(ALL).map((r) => r.label), ['Diagnóstico y plan de acción', 'Página web', 'Sistema NEBU', 'Anuncios: lanzamiento', 'Anuncios: entrenamiento Meta', 'Reporte y junta mensual', 'Entrega completa y decisión']);
+  assert.ok(!/Mejoras|Capacitación/.test(JSON.stringify(deliverables(ALL))));
+  assert.ok(/Mejoras, pruebas y medición/.test(JSON.stringify(deliverables(SENT))));
+  assert.equal(includedComponents({ web: true }).map((c) => c.key).join(), 'web,sistema,anuncios');
 });
 
 test('C2 lo que no se vendió NO sale en el cronograma ni en «qué recibes»; lo fijo siempre sale', () => {
@@ -50,6 +58,6 @@ test('C5 las secciones se numeran sólo si existen, de corrido', () => {
 test('C6 fechas en español y piezas incluidas', () => {
   assert.equal(longDate('2026-10-28'), '28 de octubre de 2026');
   assert.equal(shortDateUpper('2026-10-28'), '28 DE OCT.');
-  assert.equal(includedComponents({ web: true, anuncios: false }).map((c) => c.key).join(), 'web,sistema,mejoras,capacitacion');
+  assert.equal(includedComponents({ web: true, anuncios: false, mejoras: true, capacitacion: true }).map((c) => c.key).join(), 'web,sistema,mejoras,capacitacion');
   assert.ok(/^Confirmas la forma de pago antes del 28 de octubre de 2026\.$/.test(NEXT_STEPS('28 de octubre de 2026')[0]));
 });

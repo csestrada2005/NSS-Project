@@ -239,7 +239,7 @@ const ProposalPage = () => {
         <h2 className="text-sm font-semibold text-foreground">{t.pieces[lang]}</h2>
         <p className="text-xs text-muted-foreground">{t.piecesHint[lang]}</p>
         <div className="grid gap-2 sm:grid-cols-2">
-          {COMPONENTS.map((c) => (
+          {COMPONENTS.filter((c) => !c.legacy).map((c) => (
             <label key={c.key} className="np-check text-sm" data-on={f.components[c.key] !== false} data-disabled={closed || busy !== null}>
               <input type="checkbox" checked={f.components[c.key] !== false} disabled={closed || busy !== null} onChange={(e) => setF((p) => (p ? { ...p, components: { ...p.components, [c.key]: e.target.checked } } : p))} />
               {c.es}

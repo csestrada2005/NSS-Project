@@ -130,7 +130,7 @@ describe('ClientPortalPage', () => {
     await waitFor(() => expect(svc.uploadClientFile).toHaveBeenCalledWith('g1', 'cli', expect.any(File)));
   });
 
-  it('muestra su plan: sólo lo que se le vendió (sin anuncios), con horas y sin datos internos', async () => {
+  it('muestra su plan: sólo lo que se le vendió (sin anuncios), sin bolsa de horas y sin datos internos', async () => {
     svc.getPlan.mockResolvedValue({
       access: 'client', start_date: '2026-11-03', month: 2, hours_month: 3, hours_bag: 8, forge_project_id: null,
       items: [
@@ -145,7 +145,7 @@ describe('ClientPortalPage', () => {
     expect(screen.getByText('Publicado')).toBeTruthy();
     expect(screen.getByText('En Forge')).toBeTruthy();
     expect(screen.queryByText('Anuncios')).toBeNull();
-    expect(screen.getByText(/Horas usadas este mes/).textContent).toContain('3');
+    expect(screen.queryByText(/Horas usadas este mes/)).toBeNull();   // mejoras ya no se vende (bloque 3): su fila vieja no se muestra
     expect(screen.queryByText('Registrar horas')).toBeNull();
     expect(screen.queryByText(/Proveedor/)).toBeNull();
   });
