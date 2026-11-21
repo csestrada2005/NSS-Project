@@ -67,6 +67,7 @@ import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { jsonBody } from './server/bodyLimits.js';
 import { clientIp, trustedHops } from './server/clientIp.js';
+import { AI_ACTION_MODEL, AI_LIMITS, CHAT_MODEL_FAST, CHAT_MODEL_REPORT, aiDayLimit, checkMessages, isTeamRole } from './server/aiGuard.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
 import { registerSiteAiPublic, registerSiteAiOwner, supabaseSiteAiRepo, anthropicSiteModel } from './server/siteAi.js';
@@ -1319,12 +1320,24 @@ app.post('/api/admin/clients/invite', async (req, res) => {
 // Phase 1: Existing AI routes
 // ---------------------------------------------------------------------------
 
+// /api/chat y /api/ai-action gastan la llave de Anthropic del servidor: sólo equipo (no cliente ni sin rol) y con tope diario por usuario.
+async function guardAi(req, res) {
+  if (!supabaseAdmin) { res.status(503).json({ error: 'Auth unavailable' }); return false; }
+  const { data: p, error } = await supabaseAdmin.from('profiles').select('role').eq('id', req.userId).maybeSingle();
+  if (error) { res.status(500).json({ error: 'Could not verify caller' }); return false; }
+  if (!isTeamRole(p?.role)) { res.status(403).json({ error: 'Forbidden' }); return false; }
+  if (!aiDayLimit(req.userId)) { res.status(429).json({ error: 'Daily AI limit reached. Try again tomorrow.' }); return false; }
+  return true;
+}
+
 app.post('/api/ai-action', async (req, res) => {
+  if (!(await guardAi(req, res))) return;
   try {
-    const { userPrompt, selectedElementContext } = req.body;
+    const { userPrompt, selectedElementContext } = req.body ?? {};
+    if (typeof userPrompt !== 'string' || typeof selectedElementContext !== 'string' || userPrompt.length + selectedElementContext.length > AI_LIMITS.chars) return res.status(400).json({ error: 'Invalid request' });
     const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
     const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-4-6',
+      model: AI_ACTION_MODEL,
       max_tokens: 1024,
       system: "You are an expert React/Tailwind developer. You receive a user command and a selected HTML element. Return ONLY a JSON object with: { 'action': 'update-style' | 'update-text', 'className': '...', 'text': '...' }. Do not return markdown.",
       messages: [{ role: 'user', content: `Context: ${selectedElementContext}. Command: ${userPrompt}` }],
@@ -1383,14 +1396,17 @@ app.post('/api/chat', async (req, res) => {
   if (!ANTHROPIC_API_KEY) {
     return res.status(500).json({ error: 'Server misconfigured: API Key missing.' });
   }
+  if (!(await guardAi(req, res))) return;
   try {
-    const { messages } = req.body;
+    const { messages } = req.body ?? {};
+    const checked = checkMessages(messages);
+    if (!checked.ok) return res.status(400).json({ error: checked.error });
 
     const latestUserMessage = [...(messages || [])].reverse().find(m => m.role === 'user');
     const latestContent = (latestUserMessage?.content ?? '').toLowerCase();
     const isReport = REPORT_KEYWORDS.some(kw => latestContent.includes(kw));
 
-    const model = isReport ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001';
+    const model = isReport ? CHAT_MODEL_REPORT : CHAT_MODEL_FAST;
     const max_tokens = isReport ? 4096 : 2048;
 
     const response = await fetch('https://api.anthropic.com/v1/messages', {
