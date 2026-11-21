@@ -60,3 +60,32 @@ Decisión de Samuel: quien tiene portal ya aceptó (el deal está ganado); solo 
 - C3-2 como admin: `/proposals` vuelve al inicio.
 - Observado, sin decisión: tras guardar o tomar un lead la app salta a la pestaña donde queda el lead; Notificaciones salió una vez en inglés.
 - Datos «PRUEBA-» (27 leads, 44 tareas) creados y borrados; Pool 0, Míos 3.
+
+### C3 — Alertas diarias · commit `c18d5a8` · 2026-11-21 · migración `20240156` aplicada
+Alcance: solo sesión admin (la única disponible al agente). La corrida se fuerza con `POST /api/admin/alerts/run` desde la página, usando la sesión abierta (nunca imprimir el token). Ojo: la corrida forzada manda notificaciones y correos reales a las personas del equipo que tengan alertas (aceptado por Samuel: base de pruebas, sin datos reales).
+Residuo conocido: hay leads, tareas y deals viejos que ya generan alertas; el conteo exacto no se conoce de antemano.
+- Mundo 1 — crear una tarea «PRUEBA-vencida» con fecha pasada asignada al admin; forzar la corrida → la respuesta trae `notifications` ≥ 1 y `emails` ≥ 1 (el admin tiene correo) y en la campana aparece «Resumen diario del CRM: N alertas». Samuel confirma después en su bandeja que llegó UN correo con ese pendiente → (fallo) `error` que menciona la migración, `emails: 0` con `errors` de Resend, o ninguna notificación.
+- Mundo 2 — forzar la corrida otra vez, el mismo día → `notifications: 0` y `emails: 0`; la campana no sube → (fallo) notificación o correo duplicado.
+- Mundo 3 — un vendedor no recibe alertas de leads de otro → NO MEDIBLE por el agente (sin sesión de vendedor); cubierto por prueba automática. Samuel lo mira desde una cuenta de vendedor.
+- Mundo 4 — Ajustes → Notificaciones: aparece «Correo diario del CRM»; apagarlo, recargar → sigue apagado; volver a encenderlo y dejarlo encendido. El efecto «al día siguiente solo notificación» no es medible hoy → (fallo) no aparece, o se enciende solo al recargar.
+- Mundo 5 — el admin recibe el resumen del equipo: el «N alertas» de la notificación incluye la tarea de prueba y las alertas de otras personas del equipo (si las hay) → (fallo) N = 0 teniendo la tarea vencida.
+- Limpieza: borrar la tarea «PRUEBA-vencida».
+
+### C4 — Historial de cambios · commit `c18d5a8` · 2026-11-21 · migración `20240157` aplicada
+Alcance: sesión admin. Residuo: los renglones del historial no se pueden borrar; los que creen estos mundos se quedan para siempre (aceptado, es base de pruebas).
+- Mundo 1 — crear el lead «PRUEBA-reasignar» (tomarlo como admin), reasignarlo con motivo «PRUEBA motivo» a otra persona del equipo que pueda recibir (vendedor o admin distinto) → en el «Historial» de ese lead sale «<admin> lo pasó de <admin> a <otra persona>» con «Motivo: PRUEBA motivo» → (fallo) historial vacío, sin motivo, o error al reasignar.
+- Mundo 2 — crear el deal «PRUEBA-deal» (desde un lead de prueba «Interesado»), ponerle mensualidad 500, guardar; luego cambiarla a 700 y guardar → en el Historial del deal salen la mensualidad $500 → $700 (y el monto si se cambió) y las etapas juntas, lo más nuevo arriba → (fallo) solo etapas, o sin valor anterior. Si no se puede crear un deal de prueba sin tocar datos reales, queda «no ejecutado».
+- Mundo 3 — un vendedor ve el historial de su lead y no el de otro → NO MEDIBLE por el agente (sin sesión de vendedor); cubierto por la prueba contra Postgres real. Samuel lo mira desde una cuenta de vendedor.
+- Mundo 4 — en la página «Historial» del menú (admin) no hay botones de editar ni borrar; filtrar por persona y por fecha cambia la lista. Con la sesión abierta, intentar desde la consola leer la tabla `crm_audit_log` directo y borrar con un id que no existe (`00000000-0000-0000-0000-000000000000`) → ambas son rechazadas por permisos; nada se borra → (fallo) la lectura directa devuelve filas, o el borrado no da error de permisos. Si no se puede hacer sin imprimir el token, «no ejecutado».
+- Mundo 5 — control: Resumen, Leads, Deals y Ajustes cargan como antes; el menú del admin tiene «Historial» → (fallo) pantalla en blanco o un rol ve de más.
+- Limpieza: borrar lead y deal «PRUEBA-» (su historial permanece).
+
+### Resultado del check en Render · 2026-11-21 (agente + Samuel, `index-JDdjbYDL.js`, commit `c18d5a8`)
+- C3-1: OK. Corrida forzada por Samuel desde la consola (el agente no pudo: sin tarea vencida y la consola con token está bloqueada): `alerts 7, notifications 5, emails 3, errors []`. Llegó UN correo a Samuel. Mundo mal escrito: Pendientes no deja poner fecha pasada; se midió con las alertas ya existentes.
+- C3-2: OK. Segunda corrida el mismo día: `notifications 0, emails 0`.
+- C3-3: no medido (sin sesión de vendedor). C3-5: correo de resumen del admin llegó; la campana no se confirmó.
+- C3-4: OK (agente): el interruptor aparece, apagado sobrevive a recargar. «Al día siguiente solo notificación» no medido.
+- C4-1: OK. Reasignar con motivo queda con quién, de quién a quién y motivo. C4-2: OK, mensualidad — → $500 → $700 con las etapas; el monto no se probó. C4-5: OK.
+- C4-3: no medido (sin vendedor). C4-4: OK en pantalla (sin editar ni borrar, filtros); la lectura/borrado directo desde consola quedó bloqueada y no se midió (cubierto por PGlite).
+- Observado, sin decisión: tras reasignar, la tarjeta muestra el dueño viejo hasta recargar; «Notificaciones en la Aplicación» se vio apagado y luego encendido al recargar.
+- Datos tocados: lead y deal «PRUEBA-reasignar» (borrados); 3 renglones del historial quedan para siempre; Josep recibió el lead de prueba y su aviso.
