@@ -26,12 +26,12 @@ beforeEach(() => {
 });
 
 describe('RolesPage', () => {
-  it('uno mismo no tiene selector; por ahora cualquier correo sí (dominio sin exigir); se ve qué rol pidió quien lo pidió', async () => {
+  it('uno mismo no tiene selector; un correo ajeno al dominio tampoco; se ve qué rol pidió quien lo pidió', async () => {
     render(<RolesPage />);
     expect(await screen.findByText('Tú')).toBeTruthy();
-    expect(screen.queryByText('Necesita correo @nebustudio.com')).toBeNull();
+    expect(screen.getByText('Necesita correo @nebustudio.com')).toBeTruthy();
     expect(screen.getByText(/Pidió: Vendedor/)).toBeTruthy();
-    expect(screen.getAllByRole('combobox')).toHaveLength(2);
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 
   it('elegir un rol pide confirmar y sólo entonces llama al servidor; el panel se recarga', async () => {
