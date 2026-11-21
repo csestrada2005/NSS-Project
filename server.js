@@ -13,7 +13,7 @@ import { computeCreditsFromTokens } from './server/credits.js';
 import { cleanProjectId, isProjectBilled, projectPreflight, projectChargeResult } from './server/projectCredits.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from './server/projectRoles.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
-import { bootstrapProject, bootstrapProjectWithRetry } from './server/bootstrapProject.js';
+import { bootstrapProjectWithRetry } from './server/bootstrapProject.js';
 import { deleteProjectWithDatabase, refFromSupabaseUrl } from './server/projectDelete.js';
 import { ensureProjectDb, findOrphanDatabases } from './server/ensureProjectDb.js';
 import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } from './server/edgeFunctionDeploy.js';
@@ -140,9 +140,6 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 // Unsplash access key — used ONLY here on the server to build a per-project pool
 // of real, described photos. It must never reach the repo or the client.
 const UNSPLASH_ACCESS_KEY = process.env.UNSPLASH_ACCESS_KEY;
-// TEMPORAL — eliminar tras validación H (junto con POST /api/admin/bootstrap-db/:projectRef).
-// Secreto compartido que autoriza el rebootstrap manual de un proyecto generado.
-const ADMIN_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
 
 // Add static serving for vendor directory (e.g. for iframe preview dependencies)
 app.use('/vendor', (req, res, next) => {
@@ -333,42 +330,6 @@ async function requireProjectOwnership(req, res, projectId, adminClient = supaba
 // ---------------------------------------------------------------------------
 app.get('/api/health', (req, res) => {
   res.json({ commit: process.env.RENDER_GIT_COMMIT || null });
-});
-
-// ---------------------------------------------------------------------------
-// TEMPORAL — eliminar tras validación H.
-//
-// Reinstala el contrato SQL (exec_sql) en un proyecto YA generado cuyo bootstrap
-// falló durante /api/db/provision. Existe porque un bootstrap fallido no borra el
-// proyecto: lo deja vivo y reintentable.
-//
-// Se registra ANTES de app.use('/api/', requireAuth) a propósito: no lo invoca un
-// usuario con sesión, lo invoca un operador con el secreto compartido. Esa es
-// justamente la razón por la que es temporal.
-// ---------------------------------------------------------------------------
-app.post('/api/admin/bootstrap-db/:projectRef', async (req, res) => {
-  if (!ADMIN_BOOTSTRAP_SECRET) {
-    return res.status(503).json({ error: 'Admin bootstrap not configured' });
-  }
-  const provided = req.headers['x-admin-secret'];
-  const expected = Buffer.from(ADMIN_BOOTSTRAP_SECRET);
-  const given = Buffer.from(typeof provided === 'string' ? provided : '');
-  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-  if (!SUPABASE_MANAGEMENT_TOKEN) {
-    return res.status(503).json({ error: 'Database provisioning not configured' });
-  }
-
-  const { projectRef } = req.params;
-  try {
-    await bootstrapProject(projectRef, SUPABASE_MANAGEMENT_TOKEN);
-    return res.json({ ok: true, ref: projectRef });
-  } catch (bootErr) {
-    // Mensaje COMPLETO de la Management API solo en el log server-side.
-    console.error(`[Admin Bootstrap] [BOOTSTRAP_FAILED:${projectRef}]`, bootErr.message);
-    return res.status(502).json({ error: 'Bootstrap failed', ref: projectRef });
-  }
 });
 
 // Buzón de formularios de los sitios publicados (Bloque 3, destino «correo»). PÚBLICO a propósito: lo llama el navegador

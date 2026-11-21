@@ -165,7 +165,7 @@ async function sendManagementQuery(ref, managementToken, sql) {
  *                          se loguea y bootstrapProject resuelve normal.
  *
  * Nunca borra el proyecto: un bootstrap fallido deja el proyecto vivo y
- * reintentable (ver POST /api/admin/bootstrap-db/:projectRef).
+ * reintentable.
  *
  * @param {string} ref             Ref del proyecto Supabase generado.
  * @param {string} managementToken Token de la Supabase Management API.
