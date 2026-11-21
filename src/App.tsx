@@ -28,6 +28,8 @@ import CreditsPage from './pages/credits/CreditsPage';
 import OfficePage from './pages/office/OfficePage';
 import AnalystPage from './pages/analyst/AnalystPage';
 import AuditPage from './pages/audit/AuditPage';
+import FoldersPage from './pages/folders/FoldersPage';
+import RulesPage from './pages/developer/RulesPage';
 import { WorkPing } from './components/WorkPing';
 import RolesPage from './pages/team/RolesPage';
 import ClientsPage from './pages/clients/ClientsPage';
@@ -64,6 +66,8 @@ function App() {
           <Route path="office" element={<OfficePage />} />
           <Route path="analyst" element={<AnalystPage />} />
           <Route path="audit" element={<AuditPage />} />
+          <Route path="folders" element={<FoldersPage />} />
+          <Route path="rules" element={<RulesPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="roles" element={<RolesPage />} />
           <Route path="clients" element={<ClientsPage />} />

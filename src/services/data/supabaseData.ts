@@ -965,7 +965,7 @@ export const deleteTask = async (id: string): Promise<boolean> => {
 // ── Grupos y chat (CRM bloque 3b) ───────────────────────────────────────────────────────────────────────────────
 // RLS: cada quien ve sólo sus grupos (el admin, todos). Los nombres vienen de crm_group_people (un vendedor no lee perfiles).
 export interface CrmGroup { id: string; name: string; kind: 'project' | 'team'; deal_id: string | null; created_by: string; created_at: string }
-export interface GroupMessage { id: string; group_id: string; author_id: string | null; kind: 'user' | 'system'; body: string; created_at: string; deleted_at?: string | null }
+export interface GroupMessage { id: string; group_id: string; author_id: string | null; kind: 'user' | 'system'; body: string; created_at: string; deleted_at?: string | null; file_path?: string | null; file_name?: string | null; file_type?: string | null }
 export interface GroupPerson { profile_id: string; full_name: string | null; email: string | null; role: string | null }
 
 export const getMyGroups = async (): Promise<CrmGroup[] | null> => {
@@ -1055,10 +1055,58 @@ export const deletePlanEntry = async (id: string): Promise<boolean> => {
   return !error;
 };
 
+export const GROUP_PAGE = 50;
+
+/** Los 200 más recientes (carga inicial y refresco). */
 export const getGroupMessages = async (groupId: string): Promise<GroupMessage[] | null> => {
   const { data, error } = await supabase.from('crm_group_messages').select('*').eq('group_id', groupId).order('created_at', { ascending: false }).limit(200);
   if (error) { console.error('Error fetching messages:', error); return null; }
   return ((data ?? []) as GroupMessage[]).reverse();
+};
+
+/** «Ver anteriores»: hasta 50 con fecha igual o anterior a `before` (el borde se repite a propósito: el chat quita duplicados por id). */
+export const getOlderGroupMessages = async (groupId: string, before: string, limit = GROUP_PAGE): Promise<GroupMessage[] | null> => {
+  const { data, error } = await supabase.from('crm_group_messages').select('*').eq('group_id', groupId).lte('created_at', before).order('created_at', { ascending: false }).limit(limit + 1);
+  if (error) { console.error('Error fetching older messages:', error); return null; }
+  return ((data ?? []) as GroupMessage[]).reverse();
+};
+
+/** Salto desde la búsqueda: todo lo que hay entre `from` y `before` (lo ya cargado), para que no queden huecos. Tope 1000. */
+export const getGroupMessagesBetween = async (groupId: string, from: string, before: string): Promise<GroupMessage[] | null> => {
+  const { data, error } = await supabase.from('crm_group_messages').select('*').eq('group_id', groupId).gte('created_at', from).lte('created_at', before).order('created_at', { ascending: true }).limit(1000);
+  if (error) { console.error('Error fetching messages range:', error); return null; }
+  return (data ?? []) as GroupMessage[];
+};
+
+export const getGroupMessageById = async (id: string): Promise<GroupMessage | null> => {
+  const { data, error } = await supabase.from('crm_group_messages').select('*').eq('id', id).maybeSingle();
+  if (error) console.error('Error fetching message:', error);
+  return (data as GroupMessage | null) ?? null;
+};
+
+export interface GroupSearchHit { id: string; author_id: string | null; body: string; created_at: string }
+export const searchGroupMessages = async (groupId: string, q: string): Promise<GroupSearchHit[] | null> => {
+  const { data, error } = await supabase.rpc('crm_group_search', { p_group: groupId, p_q: q });
+  if (error) { console.error('Error searching messages:', error); return null; }
+  return (data ?? []) as GroupSearchHit[];
+};
+
+export const GROUP_FILE_MAX_BYTES = 10 * 1024 * 1024;
+export const GROUP_FILE_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'];   // los mismos del panel del cliente
+
+/** Sube un archivo al almacén del chat (sólo miembros). Devuelve su ruta, o null si pesa de más, es de otro tipo o falló. */
+export const uploadGroupChatFile = async (groupId: string, file: File): Promise<string | null> => {
+  if (file.size > GROUP_FILE_MAX_BYTES || !GROUP_FILE_TYPES.includes(file.type)) return null;
+  const path = `${groupId}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g, '_').slice(-120)}`;
+  const up = await supabase.storage.from('group-chat-files').upload(path, file, { contentType: file.type });
+  if (up.error) { console.error('Error uploading chat file:', up.error); return null; }
+  return path;
+};
+
+export const getGroupChatFileUrl = async (path: string): Promise<string | null> => {
+  const { data, error } = await supabase.storage.from('group-chat-files').createSignedUrl(path, 300);
+  if (error) console.error('Error signing chat file url:', error);
+  return data?.signedUrl ? ownFileUrl(data.signedUrl, window.location.origin) : null;
 };
 
 /** Borra un mensaje propio (el admin, cualquiera): queda «eliminado», sin su texto. */
@@ -1068,8 +1116,12 @@ export const deleteGroupMessage = async (id: string): Promise<boolean> => {
   return !error;
 };
 
-export const sendGroupMessage = async (groupId: string, authorId: string, body: string): Promise<boolean> => {
-  const { error } = await supabase.from('crm_group_messages').insert({ group_id: groupId, author_id: authorId, body });
+export interface GroupSendExtra { mentions?: string[]; file?: { path: string; name: string; type: string } }
+/** Sin adjunto ni menciones: el insert de siempre. Con alguno de los dos va por la función de la base (ella avisa sólo a miembros). */
+export const sendGroupMessage = async (groupId: string, authorId: string, body: string, extra?: GroupSendExtra): Promise<boolean> => {
+  const { error } = extra
+    ? await supabase.rpc('crm_group_send', { p_group: groupId, p_body: body, p_mentions: extra.mentions ?? [], p_file_path: extra.file?.path ?? null, p_file_name: extra.file?.name ?? null, p_file_type: extra.file?.type ?? null })
+    : await supabase.from('crm_group_messages').insert({ group_id: groupId, author_id: authorId, body });
   if (error) console.error('Error sending message:', error);
   return !error;
 };
@@ -1823,5 +1875,40 @@ export const recordPaidCharge = async (groupId: string, amount: number, concept:
   const { error } = await supabase.rpc('crm_charge_record_paid', { gid: groupId, p_amount: amount, p_concept: concept });
   if (error) console.error('Error recording paid charge:', error);
   if (error?.message === 'NO_CLIENT') return 'NO_CLIENT';      // el deal aún no tiene cliente invitado
+  return !error;
+};
+
+// ── CN4: carpetas del admin, «Qué me toca» y Reglas de Wyrd ─────────────────────────────────────────────────────────
+// Las tres lecturas pasan por funciones de la base que deciden por rol (admin / desarrollador); la pantalla no filtra nada por su cuenta.
+export interface FolderPerson { id: string; name: string | null }
+export interface FolderProject {
+  group_id: string; name: string; seller: FolderPerson | null; developers: FolderPerson[]; plan_month: number; last_update_at: string | null;
+  open_requests: number; pending_charges: number; pending_amount: number | string; credits_units: number | string;
+}
+export const getAdminFolders = async (): Promise<FolderProject[] | null> => {
+  const { data, error } = await supabase.rpc('crm_admin_folders');
+  if (error) { console.error('Error fetching folders:', error); return null; }
+  return (data ?? []) as FolderProject[];
+};
+
+export interface DevTodayProject {
+  group_id: string; name: string; open_requests: { id: string; body: string; created_at: string }[]; plan_pending: string[];
+  hours_left: number | string; last_update_at: string | null; no_update_7d: boolean;
+}
+export const getDevToday = async (): Promise<DevTodayProject[] | null> => {
+  const { data, error } = await supabase.rpc('crm_dev_today');
+  if (error) { console.error('Error fetching dev today:', error); return null; }
+  return (data ?? []) as DevTodayProject[];
+};
+
+/** null = no se pudo leer (sin permiso o error); '' = el admin aún no escribió nada. */
+export const getWyrdRules = async (): Promise<string | null> => {
+  const { data, error } = await supabase.from('crm_wyrd_rules').select('body').maybeSingle();
+  if (error) { console.error('Error fetching Wyrd rules:', error); return null; }
+  return (data as { body: string } | null)?.body ?? null;
+};
+export const saveWyrdRules = async (body: string): Promise<boolean> => {
+  const { error } = await supabase.rpc('crm_wyrd_rules_save', { p_body: body });
+  if (error) console.error('Error saving Wyrd rules:', error);
   return !error;
 };

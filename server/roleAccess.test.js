@@ -97,3 +97,10 @@ test('Plan de clientes: entran el admin y el vendedor; los demás no, ni por URL
   for (const r of ['admin', 'vendedor']) assert.equal(canAccess(r, '/plans'), true, r);
   for (const r of ['marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/plans'), false, r);
 });
+
+test('Carpetas: sólo el admin, ni por URL directa; Reglas de Wyrd: sólo admin y dev', () => {
+  assert.equal(canAccess('admin', '/folders'), true);
+  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'dev', 'cliente']) assert.equal(canAccess(r, '/folders'), false, r);
+  for (const r of ['admin', 'dev']) assert.equal(canAccess(r, '/rules'), true, r);
+  for (const r of ['vendedor', 'marketing', 'disenadora', 'finanzas', 'socio', 'cliente']) assert.equal(canAccess(r, '/rules'), false, r);
+});

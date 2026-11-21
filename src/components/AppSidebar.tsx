@@ -40,6 +40,8 @@ export type Page =
   | "meetings"
   | "groups"
   | "my-projects"
+  | "folders"
+  | "rules"
   | "portal"
   | "content"
   | "finanzas"
@@ -94,6 +96,16 @@ const navItems: NavItem[] = [
   {
     id: "my-projects",
     label: { es: "Mis proyectos", en: "My projects" },
+    icon: Code2,
+  },
+  {
+    id: "folders",
+    label: { es: "Carpetas", en: "Folders" },
+    icon: FolderOpen,
+  },
+  {
+    id: "rules",
+    label: { es: "Reglas de Wyrd", en: "Wyrd rules" },
     icon: Code2,
   },
   {
@@ -211,6 +223,8 @@ const routeMapping: Record<Page, string> = {
   meetings: "/meetings",
   groups: "/groups",
   "my-projects": "/my-projects",
+  folders: "/folders",
+  rules: "/rules",
   portal: "/portal",
   content: "/content",
   finanzas: "/finanzas",
@@ -316,6 +330,8 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "forge" && !canUseForge(profile?.role)) return null;
             if ((item.id === "team" || item.id === "roles" || item.id === "clients") && !isAdmin) return null;
             if (item.id === "my-projects" && profile?.role !== "dev") return null;
+            if (item.id === "folders" && !isAdmin) return null;
+            if (item.id === "rules" && !(isAdmin || profile?.role === "dev")) return null;
             if (item.id === "plans" && !(isAdmin || profile?.role === "vendedor")) return null;
             if (item.id === "portal" && !isCliente) return null;
             if (item.id === "credits" && !isAdmin) return null;

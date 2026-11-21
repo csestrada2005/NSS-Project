@@ -1,18 +1,19 @@
 import { useCachedState } from '@/utils/dataCache';
 import { Select } from '@/components/ui/Select';
 import PageLoading from '@/components/brand/PageLoading';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ChevronLeft, Send, UserPlus, Users } from 'lucide-react';
+import { ChevronLeft, FileText, Paperclip, Search, Send, UserPlus, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
 import {
-  getMyGroups, getGroupMessages, sendGroupMessage, deleteGroupMessage, getGroupPeople, getOfficeNow, markGroupRead, addGroupMember, subscribeGroupMessages,
-  type CrmGroup, type GroupMessage, type GroupPerson,
+  getMyGroups, getGroupMessages, getOlderGroupMessages, getGroupMessagesBetween, getGroupMessageById, searchGroupMessages, uploadGroupChatFile, getGroupChatFileUrl,
+  GROUP_FILE_MAX_BYTES, GROUP_FILE_TYPES, GROUP_PAGE, sendGroupMessage, deleteGroupMessage, getGroupPeople, getOfficeNow, markGroupRead, addGroupMember, subscribeGroupMessages,
+  type CrmGroup, type GroupMessage, type GroupPerson, type GroupSearchHit,
 } from '@/services/data/supabaseData';
 import { useGroupUnread, GROUPS_READ_EVENT } from '@/hooks/useGroupUnread';
 import { linkify } from '@/utils/linkify';
@@ -46,6 +47,40 @@ const t = {
   team: { en: 'Team', es: 'Equipo' },
   project: { en: 'Project', es: 'Proyecto' },
   transcripts: { en: 'Transcripts', es: 'Transcripts' },
+  older: { en: 'See earlier messages', es: 'Ver anteriores' },
+  search: { en: 'Search in this group', es: 'Buscar en este grupo' },
+  searchGo: { en: 'Search', es: 'Buscar' },
+  noHits: { en: 'No messages found.', es: 'No se encontró ningún mensaje.' },
+  attach: { en: 'Attach a file', es: 'Adjuntar archivo' },
+  removeFile: { en: 'Remove file', es: 'Quitar archivo' },
+  fileBad: { en: 'Only images, PDF or text files up to 10 MB.', es: 'Solo imágenes, PDF o texto de hasta 10 MB.' },
+  notFound: { en: 'That message is no longer available.', es: 'Ese mensaje ya no está disponible.' },
+  openFile: { en: 'Open file', es: 'Abrir archivo' },
+};
+
+/** Parte un texto en trozos y marca los @Nombre de gente del grupo (el nombre más largo primero). */
+const mentionPieces = (text: string, names: string[]): { text: string; mention: boolean }[] => {
+  const list = names.filter(Boolean).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!list.length) return [{ text, mention: false }];
+  const out: { text: string; mention: boolean }[] = [];
+  let last = 0;
+  for (const m of text.matchAll(new RegExp(`@(?:${list.join('|')})`, 'gi'))) {
+    if (m.index! > last) out.push({ text: text.slice(last, m.index), mention: false });
+    out.push({ text: m[0], mention: true });
+    last = m.index! + m[0].length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last), mention: false });
+  return out;
+};
+
+const Attachment = ({ m, lang }: { m: GroupMessage; lang: Lang }) => {
+  const isImage = !!m.file_type?.startsWith('image/');
+  const [thumb, setThumb] = useState<string | null>(null);
+  useEffect(() => { if (isImage && m.file_path) getGroupChatFileUrl(m.file_path).then(setThumb); }, [isImage, m.file_path]);
+  const openIt = async () => { const url = m.file_path ? await getGroupChatFileUrl(m.file_path) : null; if (url) window.open(url, '_blank', 'noopener'); else toast.error(t.error[lang]); };
+  return isImage
+    ? <button type="button" onClick={openIt} aria-label={`${t.openFile[lang]}: ${m.file_name}`} className="block max-w-[240px] overflow-hidden rounded-lg border border-border">{thumb ? <img src={thumb} alt={m.file_name ?? ''} className="max-h-48 w-full object-cover" /> : <span className="block h-24 w-40 bg-muted" />}</button>
+    : <button type="button" onClick={openIt} className="flex max-w-[85%] items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground underline"><FileText size={14} className="shrink-0" /><span className="truncate">{m.file_name}</span></button>;
 };
 
 const hour = (iso: string, lang: Lang) => new Date(iso).toLocaleString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -59,6 +94,7 @@ const GroupsPage = () => {
   const [groups, setGroups] = useCachedState<CrmGroup[] | null>('groups:groups', null);
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(new URLSearchParams(location.search).get('open'));
+  const [initialMsg, setInitialMsg] = useState<string | null>(new URLSearchParams(location.search).get('msg'));
   const { counts, refresh } = useGroupUnread();
   // Estable a propósito: si cambia en cada render, el chat vuelve a pedir todo cada vez (ciclo infinito de peticiones).
   const onRead = useCallback(() => { window.dispatchEvent(new Event(GROUPS_READ_EVENT)); refresh(); }, [refresh]);
@@ -71,7 +107,7 @@ const GroupsPage = () => {
   useEffect(() => { loadGroups(); }, [loadGroups]);
 
   // /groups?open=<id> viene de una notificación; al abrir otro grupo se limpia la URL.
-  const open = (id: string | null) => { setOpenId(id); if (location.search) navigate('/groups', { replace: true }); };
+  const open = (id: string | null) => { setOpenId(id); setInitialMsg(null); if (location.search) navigate('/groups', { replace: true }); };
 
   if (failed) return <p className="text-sm text-muted-foreground py-10 text-center">{t.loadFail[lang]}</p>;
   if (!groups || !user) return <PageLoading />;
@@ -98,7 +134,7 @@ const GroupsPage = () => {
           </div>
           <div className={`${current ? '' : 'hidden md:flex'} md:flex flex-col rounded-lg border border-border bg-card min-h-[24rem] overflow-hidden`}>
             {current ? (
-              <Chat key={current.id} group={current} userId={user.id} isAdmin={isAdmin} lang={lang} onBack={() => open(null)} onRead={onRead} />
+              <Chat key={current.id} group={current} initialMsg={initialMsg} userId={user.id} isAdmin={isAdmin} lang={lang} onBack={() => open(null)} onRead={onRead} />
             ) : (
               <p className="m-auto text-sm text-muted-foreground">{t.pick[lang]}</p>
             )}
@@ -109,7 +145,7 @@ const GroupsPage = () => {
   );
 };
 
-const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGroup; userId: string; isAdmin: boolean; lang: Lang; onBack: () => void; onRead: () => void }) => {
+const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { group: CrmGroup; initialMsg: string | null; userId: string; isAdmin: boolean; lang: Lang; onBack: () => void; onRead: () => void }) => {
   // Guardados por grupo: al volver a un grupo se ven al instante sus mensajes y miembros (antes salía vacío / «0 miembros» hasta que llegaba la respuesta).
   const [messages, setMessages] = useCachedState<GroupMessage[]>(`groups:msgs:${group.id}`, []);
   const [peopleRaw, setPeople] = useCachedState<GroupPerson[] | null>(`groups:people:${group.id}`, null);
@@ -120,19 +156,75 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
   const [showMembers, setShowMembers] = useState(false);
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
   const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const keepFrom = useRef<number | null>(null);          // altura antes de cargar anteriores: para no perder la posición de lectura
+  const msgsRef = useRef(messages);
+  msgsRef.current = messages;
+  const firstPull = useRef(true);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<GroupSearchHit[] | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [mentionIds, setMentionIds] = useState<string[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const reloadPeople = useCallback(() => { getGroupPeople(group.id).then(setPeople); }, [group.id]);
   const markRead = useCallback(() => { markGroupRead(group.id).then(onRead); }, [group.id, onRead]);
 
+  // Une mensajes con los ya cargados (sin duplicar por id, en orden): así «Ver anteriores» y el tiempo real conviven.
+  const merge = (incoming: GroupMessage[]) => setMessages((prev) => {
+    const byId = new Map(prev.map((m) => [m.id, m]));
+    incoming.forEach((m) => byId.set(m.id, m));
+    return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  });
+
+  const loadOlder = async () => {
+    const oldest = msgsRef.current[0]?.created_at;
+    if (!oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    const rows = await getOlderGroupMessages(group.id, oldest);
+    setLoadingOlder(false);
+    if (!rows) return void toast.error(t.error[lang]);
+    keepFrom.current = scroller.current?.scrollHeight ?? null;
+    merge(rows);
+    setHasMore(rows.length > GROUP_PAGE);
+  };
+
+  // Salto a un mensaje (desde la búsqueda o una notificación): si es más viejo que lo cargado, se trae todo lo que hay en medio (tope 1000).
+  const jumpTo = async (id: string, createdAt?: string) => {
+    if (!msgsRef.current.some((m) => m.id === id)) {
+      const at = createdAt ?? (await getGroupMessageById(id))?.created_at;
+      if (!at) return void toast.error(t.notFound[lang]);
+      const oldest = msgsRef.current[0]?.created_at ?? new Date().toISOString();
+      if (at < oldest) {
+        const rows = await getGroupMessagesBetween(group.id, at, oldest);
+        if (!rows) return void toast.error(t.error[lang]);
+        keepFrom.current = null;
+        merge(rows);
+        setHasMore(true);
+      }
+    }
+    setHighlightId(id);
+  };
+
+  const runSearch = async () => {
+    if (query.trim().length < 2) return;
+    const found = await searchGroupMessages(group.id, query.trim());
+    if (!found) toast.error(t.error[lang]);
+    setHits(found ?? []);
+  };
+
   // Mensajes: carga inicial + tiempo real; cada 20 s se vuelve a pedir por si el canal se cayó (sin duplicar por id).
   useEffect(() => {
     let alive = true;
-    const merge = (incoming: GroupMessage[]) => setMessages((prev) => {
-      const byId = new Map(prev.map((m) => [m.id, m]));
-      incoming.forEach((m) => byId.set(m.id, m));
-      return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const pull = () => getGroupMessages(group.id).then((rows) => {
+      if (!alive || !rows) return;
+      merge(rows);
+      if (firstPull.current) { firstPull.current = false; setHasMore(rows.length >= 200); if (initialMsg) jumpTo(initialMsg); }
     });
-    const pull = () => getGroupMessages(group.id).then((rows) => { if (alive && rows) merge(rows); });
     pull();
     reloadPeople();
     markRead();
@@ -150,7 +242,19 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
     return () => { alive = false; clearInterval(timer); };
   }, [group.id]);
 
-  useEffect(() => { bottom.current?.scrollIntoView?.({ block: 'end' }); }, [messages.length]);
+  // Abajo sólo cuando llega un mensaje nuevo (cambia el último); al cargar anteriores se conserva dónde estaba leyendo.
+  const lastId = messages[messages.length - 1]?.id;
+  useEffect(() => { bottom.current?.scrollIntoView?.({ block: 'end' }); }, [lastId]);
+  useLayoutEffect(() => {
+    if (keepFrom.current !== null && scroller.current) scroller.current.scrollTop += scroller.current.scrollHeight - keepFrom.current;
+    keepFrom.current = null;
+  }, [messages]);
+  useEffect(() => {
+    if (!highlightId) return;
+    document.getElementById(`msg-${highlightId}`)?.scrollIntoView?.({ block: 'center' });
+    const timer = setTimeout(() => setHighlightId(null), 3000);
+    return () => clearTimeout(timer);
+  }, [highlightId]);
 
   const nameOf = useMemo(() => {
     const byId = new Map(people.map((p) => [p.profile_id, p.full_name || p.email || '—']));
@@ -159,6 +263,15 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
 
   const activeCount = people.filter((p) => onlineIds.has(p.profile_id)).length;
 
+  // @: se detecta al final del texto (donde se escribe); se ofrecen los demás miembros del grupo que coinciden.
+  const mention = /(?:^|\s)@([^\s@]{0,30})$/.exec(text);
+  const mentionOptions = mention ? people.filter((p) => p.profile_id !== userId && (p.full_name || p.email || '').toLowerCase().includes(mention[1].toLowerCase())).slice(0, 5) : [];
+  const pickMention = (p: GroupPerson) => {
+    if (!mention) return;
+    setText(text.slice(0, text.length - mention[1].length - 1) + `@${p.full_name || p.email} `);
+    setMentionIds((ids) => [...ids, p.profile_id]);
+  };
+
   const removeMessage = async (m: GroupMessage) => {
     if (!(await wyrdConfirm({ message: t.deleteMsgConfirm[lang], confirmLabel: t.deleteMsg[lang], cancelLabel: t.cancel[lang], danger: true }))) return;
     if (!(await deleteGroupMessage(m.id))) return void toast.error(t.error[lang]);
@@ -166,14 +279,18 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
   };
 
   const send = async () => {
-    const body = text.trim();
+    const body = text.trim() || (file ? file.name.slice(0, 200) : '');
     if (!body || sending) return;
     setSending(true);
-    const ok = await sendGroupMessage(group.id, userId, body);
+    const path = file ? await uploadGroupChatFile(group.id, file) : null;
+    if (file && !path) { setSending(false); return void toast.error(t.fileBad[lang]); }
+    const mentions = mentionIds.filter((id) => text.includes(`@${nameOf(id)}`));
+    const extra = file && path ? { mentions, file: { path, name: file.name.slice(0, 200), type: file.type } } : mentions.length ? { mentions } : null;
+    const ok = extra ? await sendGroupMessage(group.id, userId, body, extra) : await sendGroupMessage(group.id, userId, body);
     setSending(false);
     if (!ok) return void toast.error(t.error[lang]);
-    setText('');
-    getGroupMessages(group.id).then((rows) => rows && setMessages(rows));
+    setText(''); setFile(null); setMentionIds([]);
+    getGroupMessages(group.id).then((rows) => rows && merge(rows));
   };
 
   return (
@@ -187,10 +304,30 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <Button size="sm" variant="outline" aria-pressed={searchOpen} aria-label={t.search[lang]} onClick={() => setSearchOpen((v) => !v)}><Search size={14} /></Button>
           {group.kind === 'project' && <Button size="sm" variant="outline" aria-pressed={showTranscripts} onClick={() => setShowTranscripts((v) => !v)}>{t.transcripts[lang]}</Button>}
           <Button size="sm" variant="outline" aria-pressed={showMembers} onClick={() => setShowMembers((v) => !v)}>{t.members[lang]} ({peopleRaw ? people.length : '…'})</Button>
         </div>
       </div>
+
+      {searchOpen && (
+        <div className="border-b border-border px-4 py-3 max-h-[45%] overflow-y-auto space-y-2" data-testid="search-panel">
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); runSearch(); }}>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search[lang]} aria-label={t.search[lang]} maxLength={100} className="flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+            <Button size="sm" type="submit" disabled={query.trim().length < 2}>{t.searchGo[lang]}</Button>
+          </form>
+          {hits && (hits.length === 0 ? <p className="text-xs text-muted-foreground">{t.noHits[lang]}</p> : (
+            <ul className="space-y-1">
+              {hits.map((h) => (
+                <li key={h.id}><button type="button" onClick={() => jumpTo(h.id, h.created_at)} className="w-full rounded-md border border-border px-3 py-1.5 text-left text-sm hover:border-primary/50">
+                  <span className="block text-[11px] text-muted-foreground">{nameOf(h.author_id) || '—'} · {hour(h.created_at, lang)}</span>
+                  <span className="block truncate text-foreground">{h.body}</span>
+                </button></li>
+              ))}
+            </ul>
+          ))}
+        </div>
+      )}
 
       {showMembers && (
         <div className="border-b border-border px-4 py-3 max-h-[50%] overflow-y-auto space-y-2" data-testid="members-panel">
@@ -218,16 +355,18 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
         <DevSuggestion key={people.length} groupId={group.id} sellerId={group.created_by} adminId={userId} lang={lang} onAdded={reloadPeople} />
       )}
 
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
+      <div ref={scroller} className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
+        {hasMore && <div className="text-center"><Button size="sm" variant="outline" disabled={loadingOlder} onClick={loadOlder}>{t.older[lang]}</Button></div>}
         {messages.map((m) => m.kind === 'system' ? (
           <p key={m.id} className="text-center text-xs text-muted-foreground">{m.body}</p>
         ) : (
-          <div key={m.id} className={`group/msg flex flex-col ${m.author_id === userId ? 'items-end' : 'items-start'}`}>
+          <div key={m.id} id={`msg-${m.id}`} className={`group/msg flex flex-col rounded-lg ${m.author_id === userId ? 'items-end' : 'items-start'} ${m.id === highlightId ? 'ring-2 ring-primary' : ''}`}>
             <span className="text-[11px] text-muted-foreground mb-0.5">{nameOf(m.author_id)} · {hour(m.created_at, lang)}</span>
-            {m.deleted_at ? <p className="text-xs italic text-muted-foreground">{t.msgDeleted[lang]}</p> : <p className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words ${m.author_id === userId ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
+            {!m.deleted_at && m.file_path && <Attachment m={m} lang={lang} />}
+            {m.deleted_at ? <p className="text-xs italic text-muted-foreground">{t.msgDeleted[lang]}</p> : m.file_path && m.body === m.file_name ? null : <p className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words ${m.author_id === userId ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
               {linkify(m.body).map((piece, i) => piece.type === 'link'
                 ? <a key={i} href={piece.href} target="_blank" rel="noopener noreferrer" className="underline">{piece.text}</a>
-                : <span key={i}>{piece.text}</span>)}
+                : mentionPieces(piece.text, people.map((p) => p.full_name || p.email || '')).map((mp, j) => mp.mention ? <strong key={`${i}-${j}`}>{mp.text}</strong> : <span key={`${i}-${j}`}>{mp.text}</span>))}
             </p>}
             {!m.deleted_at && (isAdmin || m.author_id === userId) && (
               <button type="button" aria-label={`${t.deleteMsg[lang]}: ${m.body.slice(0, 30)}`} onClick={() => removeMessage(m)} className="mt-0.5 text-[11px] text-muted-foreground underline opacity-0 focus:opacity-100 group-hover/msg:opacity-100">{t.deleteMsg[lang]}</button>
@@ -237,7 +376,18 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
         <div ref={bottom} />
       </div>
 
+      {mention && mentionOptions.length > 0 && (
+        <ul className="border-t border-border px-3 py-1" data-testid="mention-list">
+          {mentionOptions.map((p) => <li key={p.profile_id}><button type="button" onClick={() => pickMention(p)} className="w-full rounded px-2 py-1 text-left text-sm text-foreground hover:bg-muted">@{p.full_name || p.email}</button></li>)}
+        </ul>
+      )}
+      {file && (
+        <div className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground"><Paperclip size={12} /><span className="truncate">{file.name}</span>
+          <button type="button" aria-label={t.removeFile[lang]} onClick={() => setFile(null)}><X size={12} /></button></div>
+      )}
       <div className="flex items-end gap-2 border-t border-border p-3">
+        <input ref={fileInput} type="file" accept={GROUP_FILE_TYPES.join(',')} className="hidden" aria-label={t.attach[lang]} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; if (f.size > GROUP_FILE_MAX_BYTES || !GROUP_FILE_TYPES.includes(f.type)) return void toast.error(t.fileBad[lang]); setFile(f); }} />
+        <Button type="button" variant="outline" aria-label={t.attach[lang]} onClick={() => fileInput.current?.click()} disabled={sending}><Paperclip size={14} /></Button>
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -249,7 +399,7 @@ const Chat = ({ group, userId, isAdmin, lang, onBack, onRead }: { group: CrmGrou
           disabled={sending}
           className="flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary max-h-32"
         />
-        <Button onClick={send} disabled={sending || !text.trim()} aria-label={t.send[lang]} className="gap-1.5"><Send size={14} /></Button>
+        <Button onClick={send} disabled={sending || (!text.trim() && !file)} aria-label={t.send[lang]} className="gap-1.5"><Send size={14} /></Button>
       </div>
     </>
   );

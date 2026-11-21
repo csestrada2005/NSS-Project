@@ -16,6 +16,7 @@ import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 import { PlanPanel } from '@/components/crm/PlanPanel';
 import { GoogleProjectToggle } from '@/components/crm/GoogleProject';
+import { DevToday } from '@/components/crm/DevToday';
 
 type Lang = 'en' | 'es';
 
@@ -60,6 +61,7 @@ const when = (iso: string, lang: Lang) => new Date(iso).toLocaleString(lang === 
 
 const MyProjectsPage = () => {
   const { lang } = useLanguage();
+  const role = useAuth().profile?.role;
   const [projects, setProjects] = useCachedState<CrmGroup[] | null>('myprojects:projects', null);
   const [failed, setFailed] = useState(false);
 
@@ -76,6 +78,7 @@ const MyProjectsPage = () => {
         <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
         <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
       </div>
+      {role === 'dev' && <DevToday lang={lang} />}
       {projects.length === 0 && <p className="text-sm text-muted-foreground py-8 text-center">{t.empty[lang]}</p>}
       {projects.map((g) => <ProjectCard key={g.id} group={g} lang={lang} />)}
     </div>

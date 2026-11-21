@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 
 const nav = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', () => ({ useNavigate: () => nav }));
-const svc = vi.hoisted(() => ({ getPlan: vi.fn(), getGroupBrief: vi.fn(), getMyGroups: vi.fn(),getGroupPeople: vi.fn(), getProjectUpdates: vi.fn(), addProjectUpdate: vi.fn(), updateProjectUpdate: vi.fn(), deleteProjectUpdate: vi.fn(), getChangeRequests: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn() }));
+const svc = vi.hoisted(() => ({ getDevToday: vi.fn(), getPlan: vi.fn(), getGroupBrief: vi.fn(), getMyGroups: vi.fn(),getGroupPeople: vi.fn(), getProjectUpdates: vi.fn(), addProjectUpdate: vi.fn(), updateProjectUpdate: vi.fn(), deleteProjectUpdate: vi.fn(), getChangeRequests: vi.fn(), getClientFiles: vi.fn(), getClientFileUrl: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const confirm = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
@@ -20,6 +20,7 @@ const grp = (o: object) => ({ id: 'g1', name: 'Sitio Luna', kind: 'project', dea
 beforeEach(() => {
   vi.clearAllMocks();
   svc.getPlan.mockResolvedValue(null);
+  svc.getDevToday.mockResolvedValue([]);
   svc.getGroupBrief.mockResolvedValue({ company: 'Luna SA', scope: 'Web con reservas', timeline: '6 semanas', deadline: '2026-12-15', forge_project_id: null });
   svc.getMyGroups.mockResolvedValue([grp({}), grp({ id: 'g2', name: 'General', kind: 'team' })]);
   svc.getGroupPeople.mockResolvedValue([{ profile_id: 'v1', full_name: 'Vera', email: null, role: 'vendedor' }, { profile_id: 'dev1', full_name: 'Dani', email: null, role: 'dev' }]);
@@ -141,5 +142,35 @@ describe('MyProjectsPage: corregir un avance', () => {
     const row = (await screen.findByText('Del admin')).parentElement as HTMLElement;
     expect(within(row).queryByText('Editar')).toBeNull();
     expect(within(row).queryByText('Borrar')).toBeNull();
+  });
+});
+
+describe('MyProjectsPage: «Qué me toca»', () => {
+  const today = (o: object) => ({ group_id: 'g1', name: 'Sitio Luna', open_requests: [], plan_pending: [], hours_left: 8, last_update_at: null, no_update_7d: false, ...o });
+
+  it('muestra pedidos sin atender, piezas del plan que faltan, horas de la bolsa y proyectos sin aviso en 7 días', async () => {
+    svc.getDevToday.mockResolvedValue([today({ open_requests: [{ id: 'r9', body: 'Cambiar el botón', created_at: '2026-11-20T10:00:00Z' }], plan_pending: ['web', 'mejoras'], hours_left: 5, no_update_7d: true })]);
+    render(<MyProjectsPage />);
+    const box = await screen.findByTestId('dev-today');
+    expect(await within(box).findByText('Cambiar el botón')).toBeTruthy();
+    expect(within(box).getByText(/Web, Mejoras/)).toBeTruthy();
+    expect(within(box).getByText(/5 horas por usar/)).toBeTruthy();
+    expect(within(box).getByText('Sin aviso al cliente en 7 días')).toBeTruthy();
+  });
+
+  it('un proyecto sin nada pendiente no aparece; si no hay nada, dice «Estás al día»', async () => {
+    svc.getDevToday.mockResolvedValue([today({})]);
+    render(<MyProjectsPage />);
+    const box = await screen.findByTestId('dev-today');
+    expect(await within(box).findByText('Estás al día.')).toBeTruthy();
+    expect(within(box).queryByText('Sitio Luna')).toBeNull();
+  });
+
+  it('si no se puede leer, lo dice en vez de mostrar «Estás al día»', async () => {
+    svc.getDevToday.mockResolvedValue(null);
+    render(<MyProjectsPage />);
+    const box = await screen.findByTestId('dev-today');
+    expect(await within(box).findByText('No se pudieron cargar tus pendientes.')).toBeTruthy();
+    expect(within(box).queryByText('Estás al día.')).toBeNull();
   });
 });

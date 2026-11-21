@@ -1,5 +1,5 @@
 // Enlaces de archivos del CRM con NUESTRO dominio (los usan el navegador y server/fileProxy.js). Ver server/fileProxy.js.
-export const FILE_BUCKETS = new Set(['client-files', 'transcripts', 'content-files', 'payment-proofs']);
+export const FILE_BUCKETS = new Set(['client-files', 'transcripts', 'content-files', 'payment-proofs', 'group-chat-files']);
 
 /** De una URL firmada de Supabase al enlace de nuestro dominio. Si no tiene la forma esperada se devuelve igual (nunca se rompe). */
 export function ownFileUrl(signedUrl, origin) {

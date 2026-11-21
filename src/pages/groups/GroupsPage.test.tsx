@@ -6,6 +6,8 @@ const svc = vi.hoisted(() => ({
   getMyGroups: vi.fn(), getGroupMessages: vi.fn(), sendGroupMessage: vi.fn(), deleteGroupMessage: vi.fn(), getGroupPeople: vi.fn(), markGroupRead: vi.fn(),
   addGroupMember: vi.fn(), subscribeGroupMessages: vi.fn(), getUnreadCounts: vi.fn(), getAllMemberProfiles: vi.fn(), getProjectGroupLoad: vi.fn(),
   getOfficeNow: vi.fn(), getTranscripts: vi.fn(), createTranscript: vi.fn(), updateTranscript: vi.fn(), deleteTranscript: vi.fn(), getTranscriptFileUrl: vi.fn(),
+  getOlderGroupMessages: vi.fn(), getGroupMessagesBetween: vi.fn(), getGroupMessageById: vi.fn(), searchGroupMessages: vi.fn(), uploadGroupChatFile: vi.fn(), getGroupChatFileUrl: vi.fn(),
+  GROUP_FILE_MAX_BYTES: 10 * 1024 * 1024, GROUP_FILE_TYPES: ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'], GROUP_PAGE: 50,
 }));
 const admin = vi.hoisted(() => ({ getTeam: vi.fn() }));
 const auth = vi.hoisted(() => ({ role: 'vendedor' }));
@@ -193,5 +195,88 @@ describe('GroupsPage: borrar mensajes', () => {
     render(<GroupsPage />);
     fireEvent.click(await screen.findByText('Sitio Luna'));
     expect(await screen.findByText('Mensaje eliminado')).toBeTruthy();
+  });
+});
+
+describe('GroupsPage · C6 (anteriores, búsqueda, archivos, menciones)', () => {
+  const many = (n: number, fromDay: number) => Array.from({ length: n }, (_, i) => msg({ id: `o${fromDay}-${i}`, body: `viejo ${fromDay}-${i}`, created_at: `2026-10-${String(fromDay).padStart(2, '0')}T10:${String(i).padStart(2, '0')}:00Z` }));
+
+  it('«Ver anteriores» sólo aparece con 200 cargados, trae 50 más, y desaparece al llegar al primero', async () => {
+    const first = Array.from({ length: 200 }, (_, i) => msg({ id: `r${i}`, body: `reciente ${i}`, created_at: `2026-11-02T${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00Z` }));
+    svc.getGroupMessages.mockResolvedValue(first);
+    svc.getOlderGroupMessages.mockResolvedValue([...many(49, 20), first[0]]);       // 49 nuevos + el borde repetido = 50 (<51: ya no hay más)
+    render(<GroupsPage />);
+    fireEvent.click(await screen.findByText('Sitio Luna'));
+    fireEvent.click(await screen.findByText('Ver anteriores'));
+    expect(await screen.findByText('viejo 20-0')).toBeTruthy();
+    expect(svc.getOlderGroupMessages).toHaveBeenCalledWith('g1', first[0].created_at);
+    expect(screen.getAllByText(/^reciente 0$/).length).toBe(1);                      // el borde no se duplica
+    await waitFor(() => expect(screen.queryByText('Ver anteriores')).toBeNull());
+  });
+
+  it('con menos de 200 mensajes no hay «Ver anteriores»', async () => {
+    await openChat();
+    expect(screen.queryByText('Ver anteriores')).toBeNull();
+  });
+
+  it('buscar: pide al servidor y al elegir un resultado más viejo trae lo de en medio y lo marca', async () => {
+    await openChat();
+    svc.searchGroupMessages.mockResolvedValue([{ id: 'vieja', author_id: 'fin', body: 'el logo nuevo', created_at: '2026-10-01T10:00:00Z' }]);
+    svc.getGroupMessagesBetween.mockResolvedValue([msg({ id: 'vieja', body: 'el logo nuevo', created_at: '2026-10-01T10:00:00Z' })]);
+    fireEvent.click(screen.getByLabelText('Buscar en este grupo'));
+    fireEvent.change(screen.getAllByLabelText('Buscar en este grupo').find((e) => e.tagName === 'INPUT')!, { target: { value: 'logo' } });
+    fireEvent.click(screen.getByText('Buscar'));
+    fireEvent.click(await screen.findByText('el logo nuevo'));
+    await waitFor(() => expect(svc.getGroupMessagesBetween).toHaveBeenCalledWith('g1', '2026-10-01T10:00:00Z', '2026-11-02T10:00:00Z'));
+    expect(svc.searchGroupMessages).toHaveBeenCalledWith('g1', 'logo');
+    await waitFor(() => expect(document.getElementById('msg-vieja')?.className).toContain('ring-2'));
+  });
+
+  it('adjuntar: sube al almacén y manda el mensaje con el archivo (el nombre hace de texto si no se escribe nada)', async () => {
+    await openChat();
+    svc.uploadGroupChatFile.mockResolvedValue('g1/1-foto.png');
+    const f = new File(['x'], 'foto.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Adjuntar archivo', { selector: 'input' }), { target: { files: [f] } });
+    fireEvent.click(screen.getByLabelText('Enviar'));
+    await waitFor(() => expect(svc.sendGroupMessage).toHaveBeenCalledWith('g1', 'me', 'foto.png', { mentions: [], file: { path: 'g1/1-foto.png', name: 'foto.png', type: 'image/png' } }));
+  });
+
+  it('adjuntar: un archivo de tipo no permitido se rechaza con aviso y no se sube nada', async () => {
+    await openChat();
+    fireEvent.change(screen.getByLabelText('Adjuntar archivo', { selector: 'input' }), { target: { files: [new File(['x'], 'virus.exe', { type: 'application/x-msdownload' })] } });
+    expect(toast.error).toHaveBeenCalledWith('Solo imágenes, PDF o texto de hasta 10 MB.');
+    expect(svc.uploadGroupChatFile).not.toHaveBeenCalled();
+  });
+
+  it('si la subida falla, el mensaje NO se manda a medias', async () => {
+    await openChat();
+    svc.uploadGroupChatFile.mockResolvedValue(null);
+    fireEvent.change(screen.getByLabelText('Adjuntar archivo', { selector: 'input' }), { target: { files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] } });
+    fireEvent.click(screen.getByLabelText('Enviar'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(svc.sendGroupMessage).not.toHaveBeenCalled();
+  });
+
+  it('mencionar: @ ofrece a los demás miembros, al elegir queda @Nombre y el envío lleva su id; sin mención va el envío de siempre', async () => {
+    await openChat();
+    const box = screen.getByLabelText('Escribe un mensaje…');
+    fireEvent.change(box, { target: { value: 'hola @Fi' } });
+    fireEvent.click(await screen.findByText('@Fina'));
+    expect((box as HTMLTextAreaElement).value).toBe('hola @Fina ');
+    fireEvent.click(screen.getByLabelText('Enviar'));
+    await waitFor(() => expect(svc.sendGroupMessage).toHaveBeenCalledWith('g1', 'me', 'hola @Fina', { mentions: ['fin'] }));
+    fireEvent.change(box, { target: { value: 'sin mención' } });
+    fireEvent.click(screen.getByLabelText('Enviar'));
+    await waitFor(() => expect(svc.sendGroupMessage).toHaveBeenLastCalledWith('g1', 'me', 'sin mención'));
+  });
+
+  it('una mención que se borró del texto antes de enviar ya no avisa', async () => {
+    await openChat();
+    const box = screen.getByLabelText('Escribe un mensaje…');
+    fireEvent.change(box, { target: { value: '@Fi' } });
+    fireEvent.click(await screen.findByText('@Fina'));
+    fireEvent.change(box, { target: { value: 'mejor no' } });
+    fireEvent.click(screen.getByLabelText('Enviar'));
+    await waitFor(() => expect(svc.sendGroupMessage).toHaveBeenCalledWith('g1', 'me', 'mejor no'));
   });
 });
