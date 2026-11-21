@@ -89,3 +89,31 @@ Alcance: sesión admin. Residuo: los renglones del historial no se pueden borrar
 - C4-3: no medido (sin vendedor). C4-4: OK en pantalla (sin editar ni borrar, filtros); la lectura/borrado directo desde consola quedó bloqueada y no se midió (cubierto por PGlite).
 - Observado, sin decisión: tras reasignar, la tarjeta muestra el dueño viejo hasta recargar; «Notificaciones en la Aplicación» se vio apagado y luego encendido al recargar.
 - Datos tocados: lead y deal «PRUEBA-reasignar» (borrados); 3 renglones del historial quedan para siempre; Josep recibió el lead de prueba y su aviso.
+
+### C6 — Chat de grupos: anteriores, búsqueda, archivos y menciones · 2026-11-21 · commit `3fa869d` (migración `20240158`)
+Residuo conocido: el grupo General tiene pocos mensajes (menos de 200). Solo hay sesión admin. Dato de prueba permitido (Samuel, 2026-11-21): mensajes que empiecen con «PRUEBA-C6» en el grupo General y UNA imagen pequeña; el agente puede borrar con «Eliminar» solo esos mensajes. El archivo subido se queda en el almacén (residuo). NO mandar menciones a personas reales.
+- Mundo 1 — abrir Grupos → General → el chat carga, NO hay botón «Ver anteriores» (menos de 200), hay lupa (Buscar) y clip (Adjuntar) → (fallo) botón «Ver anteriores» sin 200 mensajes, o faltan la lupa o el clip.
+- Mundo 2 — enviar «PRUEBA-C6 texto» → aparece al instante, sin duplicarse → (fallo) duplicado, o error.
+- Mundo 3 — lupa → buscar «PRUEBA-C6» → sale el mensaje; tocarlo lo resalta y lo deja a la vista; con una sola letra el botón Buscar está apagado → (fallo) no encuentra, no salta, o deja buscar 1 letra.
+- Mundo 4 — clip → imagen PNG pequeña → aparece su nombre sobre el cuadro de texto; con el cuadro vacío «Enviar» está encendido; enviar → mensaje con miniatura; tocar la miniatura abre la imagen → (fallo) «Solo imágenes, PDF o texto…» (almacén/migración sin aplicar), miniatura rota, o Enviar apagado.
+- Mundo 5 — clip → un archivo .zip → aviso «Solo imágenes, PDF o texto de hasta 10 MB.» y no se manda nada → (fallo) se manda, o se queda cargando.
+- Mundo 6 — escribir «@» en el cuadro → la lista trae a los demás miembros y NO a la persona que escribe; NO enviar; borrar el texto → (fallo) se ofrece a uno mismo, o la lista sale vacía con miembros en el grupo.
+- Mundo 7 — pedir `/api/file/group-chat-files/<ruta de la imagen>` SIN token → «Enlace no válido» (400); con un token inventado de 30 letras → 404; no pegar el token real en el reporte → (fallo) devuelve la imagen.
+- Mundo 8 — «Eliminar» el mensaje con imagen y los de texto de prueba → quedan como «Mensaje eliminado» y la miniatura desaparece → (fallo) la miniatura sigue visible.
+Para el check grande (no medibles solo con admin): C6-1 grupo con más de 200 mensajes llega al primero · C6-2 palabra de hace un mes · C6-3 alguien fuera del grupo no abre el enlace · C6-4 la mención llega como notificación a otra cuenta y abre el mensaje.
+
+### CN4 — Carpetas, «Qué me toca» y Reglas de Wyrd · 2026-11-21 · commit `3fa869d` (migración `20240159`)
+Residuo conocido: Reglas de Wyrd vacías a propósito (el contenido viene con los tutoriales). Solo hay sesión admin.
+- Mundo 1 — el menú del admin trae «Carpetas» y «Reglas de Wyrd»; abrir Carpetas → vista «Por desarrollador» con una carpeta por persona; cada proyecto con Mes N, último aviso (o «Sin avisos todavía»), pedidos abiertos, cobros pendientes y créditos; lo que tiene pendientes primero; los proyectos sin persona en «Sin desarrollador» al final → (fallo) «No se pudieron cargar las carpetas» (migración sin aplicar) o pantalla en blanco.
+- Mundo 2 — Carpetas → «Por vendedor» → agrupa por vendedor; sin vendedor va al final → (fallo) igual que la vista anterior o vacío.
+- Mundo 3 — Reglas de Wyrd como admin → aviso «El admin aún no escribió las reglas.» y un cuadro para escribir; «Guardar» apagado mientras no cambie nada → (fallo) «No se pudieron cargar las reglas».
+- Mundo 4 — escribir «PRUEBA-CN4» → Guardar → aviso de guardado; recargar → el texto sigue; borrarlo → Guardar → vuelve el aviso de vacío (dejar las Reglas VACÍAS al terminar) → (fallo) error al guardar, o el texto no sobrevive a la recarga.
+- Mundo 5 (control) — abrir `/my-projects` como admin → NO aparece «Qué me toca» (es solo para el rol desarrollador) → (fallo) aparece el bloque.
+Para el check grande: CN4-2 un desarrollador ve «Qué me toca» solo con lo suyo · CN4-3 un vendedor no puede abrir Carpetas ni escribiendo la ruta · CN4-4 que el desarrollador vea el texto de las Reglas.
+
+### Resultado del check en Render de C6 y CN4 · 2026-11-21 (agente, solo sesión admin, `index-BqbgW4th.js`, anterior `index-ARSvNQey.js`)
+- CN4 1-5: OK (Carpetas por desarrollador y por vendedor, Reglas vacías, guardar y recargar, sin «Qué me toca» para el admin). Reglas quedaron VACÍAS.
+- C6 1, 2, 5, 8: OK. C6-3: OK, resalte visual sin confirmar (lo mira Samuel).
+- C6-4 y C6-7 DIFIEREN: la imagen sube y se manda, pero la miniatura sale rota; `/api/file/group-chat-files/...` responde 401 `Unauthorized` (sin token y con token inventado). Causa en el código (sin tocar): `app.use("/api/", requireAuth)` (server.js:703) va ANTES de `app.get('/api/file/...')` (server.js:5197) y exige cabecera Bearer; un `<img>` o una pestaña nueva no la mandan. Es así desde el primer commit del proxy (`0e828a0`, 2026-11-05), así que probablemente afecta también a comprobantes, transcripts, archivos del cliente e imágenes de contenido (sin medir). Las pruebas no lo vieron: prueban el proxy solo, sin `requireAuth` delante.
+- C6-6 DIFIERE en apariencia: la lista de `@` mostró 4 personas y el grupo tiene 5 miembros (la propia queda fuera por código); entre las 4 hay un «Samuel Estrada». Probable segunda cuenta con el mismo nombre; falta que Samuel lo confirme.
+- Residuo: 2 mensajes «Mensaje eliminado» en General; imagen PNG de 16 px sigue en el almacén `group-chat-files`.

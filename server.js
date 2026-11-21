@@ -699,6 +699,11 @@ registerStaticGoogle(app, {
   },
 });
 
+// Archivos del CRM (comprobantes, transcripts, archivos del cliente, chat, imágenes de contenido) desde nuestro dominio. Ver server/fileProxy.js.
+// Va ANTES de requireAuth a propósito: un <img> o una pestaña nueva no mandan cabecera Bearer. La autorización es el token firmado de Supabase
+// del enlace (vence en minutos; sólo lo emite Supabase a quien las reglas de la base dejan leer el archivo). Antes iba después y todo daba 401.
+app.get('/api/file/:bucket/*', fileProxy({ supabaseUrl: SUPABASE_URL }));
+
 // Apply auth middleware to all /api/* routes
 app.use("/api/", requireAuth);
 
@@ -5193,8 +5198,6 @@ app.post('/api/embed-and-search', requireAuth, async (req, res) => {
   }
 });
 
-// Archivos del CRM (comprobantes, transcripts, archivos del cliente, imágenes de contenido) desde nuestro dominio. Ver server/fileProxy.js.
-app.get('/api/file/:bucket/*', fileProxy({ supabaseUrl: SUPABASE_URL }));
 
 // ---------------------------------------------------------------------------
 // Static files + SPA fallback
