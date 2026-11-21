@@ -2,7 +2,7 @@ import { pick, optionLabels } from '@/test/pickOption';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getTasks: vi.fn(), createTask: vi.fn(), updateTask: vi.fn(), deleteTask: vi.fn() }));
+const svc = vi.hoisted(() => ({ getTasksPage: vi.fn(), TASKS_PAGE_SIZE: 25, createTask: vi.fn(), updateTask: vi.fn(), deleteTask: vi.fn() }));
 const admin = vi.hoisted(() => ({ getTeam: vi.fn() }));
 const auth = vi.hoisted(() => ({ role: 'vendedor' }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -20,7 +20,7 @@ const task = (o: object) => ({ id: 't1', title: 'Llamar a Luna', detail: null, c
 beforeEach(() => {
   vi.clearAllMocks();
   auth.role = 'vendedor';
-  svc.getTasks.mockResolvedValue([task({})]);
+  svc.getTasksPage.mockResolvedValue({ rows: [task({})], total: 1 });
   svc.createTask.mockResolvedValue(true);
   svc.updateTask.mockResolvedValue(true);
   svc.deleteTask.mockResolvedValue(true);
@@ -31,7 +31,7 @@ describe('TasksPage (vendedor)', () => {
   it('pide sólo sus tareas, no ofrece asignar a otros ni la pestaña «Todos»', async () => {
     render(<TasksPage />);
     expect(await screen.findByText('Llamar a Luna')).toBeTruthy();
-    expect(svc.getTasks).toHaveBeenCalledWith('me');
+    expect(svc.getTasksPage).toHaveBeenCalledWith({ page: 1, search: "", assignedTo: "me" });
     expect(screen.queryByText('Todos')).toBeNull();
     expect(screen.queryByText('Asignar a')).toBeNull();
   });
@@ -55,27 +55,40 @@ describe('TasksPage (vendedor)', () => {
     svc.updateTask.mockResolvedValue(false);
     fireEvent.click(screen.getByText('En curso'));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(svc.getTasks.mock.calls.length).toBeGreaterThan(1);
+    expect(svc.getTasksPage.mock.calls.length).toBeGreaterThan(1);
   });
 
   it('una tarea que mandó un admin dice quién la mandó y no se puede borrar', async () => {
-    svc.getTasks.mockResolvedValue([task({ created_by: 'admin-id', title: 'Del admin' })]);
+    svc.getTasksPage.mockResolvedValue({ rows: [task({ created_by: "admin-id", title: "Del admin" })], total: 1 });
     render(<TasksPage />);
     expect(await screen.findByText('Enviada por un admin')).toBeTruthy();
     expect(screen.queryByLabelText('Borrar')).toBeNull();
   });
 });
 
+describe('TasksPage: páginas y búsqueda en el servidor', () => {
+  it('pasa de página y la búsqueda pide al servidor (con espera) desde la página 1', async () => {
+    svc.getTasksPage.mockResolvedValue({ rows: [task({})], total: 60 });
+    render(<TasksPage />);
+    expect(await screen.findByText('Página 1 de 3')).toBeTruthy();
+    fireEvent.click(screen.getByText('Siguiente'));
+    await waitFor(() => expect(svc.getTasksPage).toHaveBeenCalledWith({ page: 2, search: '', assignedTo: 'me' }));
+    fireEvent.change(screen.getByLabelText('Buscar por título o detalle'), { target: { value: 'carrusel' } });
+    await waitFor(() => expect(svc.getTasksPage).toHaveBeenCalledWith({ page: 1, search: 'carrusel', assignedTo: 'me' }));
+  });
+});
+
 describe('TasksPage (admin)', () => {
   it('ve todas, puede asignar a cualquiera del equipo y la tarea sale con su nombre en «Todos»', async () => {
     auth.role = 'admin';
-    svc.getTasks.mockResolvedValue([task({}), task({ id: 't2', title: 'Subir carrusel', assigned_to: 'mk', created_by: 'me' })]);
+    const t2 = task({ id: 't2', title: 'Subir carrusel', assigned_to: 'mk', created_by: 'me' });
+    svc.getTasksPage.mockImplementation(async ({ assignedTo }: { assignedTo?: string }) => ({ rows: assignedTo ? [task({})] : [task({}), t2], total: 2 }));
     render(<TasksPage />);
     await screen.findByText('Llamar a Luna');
-    expect(svc.getTasks).toHaveBeenCalledWith(undefined);
+    expect(svc.getTasksPage).toHaveBeenCalledWith({ page: 1, search: "", assignedTo: "me" });
     expect(screen.queryByText('Subir carrusel')).toBeNull();   // «Mis pendientes» sólo muestra las suyas
     fireEvent.click(screen.getByText('Todos'));
-    expect(screen.getByText('Subir carrusel')).toBeTruthy();
+    await screen.findByText("Subir carrusel");
     expect(screen.getByText('Marta', { selector: 'span' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('¿Qué hay que hacer?'), { target: { value: 'Revisar métricas' } });
     pick(screen.getByLabelText('Asignar a'), 'mk');

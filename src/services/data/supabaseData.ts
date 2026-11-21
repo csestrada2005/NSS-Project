@@ -2,39 +2,13 @@ import { SupabaseService } from '../SupabaseService';
 import type { CostRow, ProjectRow } from '@/utils/finance';
 import type { HourRow } from '@/utils/office';
 import type { AnalystFinding } from '@/utils/analyst';
-import type { Item, Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Report, Deal, DealStageChange } from '../../types';
+import type { Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Deal, DealStageChange } from '../../types';
 import { ownFileUrl } from '../../utils/fileUrl.js';   // enlaces de archivos con nuestro dominio, no supabase.co
 import type { SellerRaw } from '../../utils/sellerDashboard';
 import type { TeamBusiness } from '../../utils/teamStats';
 import type { CrmTask } from '../../utils/tasks';
 
 const supabase = SupabaseService.getInstance().client;
-
-export const fetchItems = async (): Promise<Item[]> => {
-  const { data, error } = await supabase
-    .from('items')
-    .select('*');
-
-  if (error) {
-    console.error('Error fetching items:', error);
-    return [];
-  }
-  return data as Item[];
-};
-
-export const fetchProfile = async (id: string): Promise<Profile | null> => {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', id)
-    .single();
-
-  if (error) {
-    console.error('Error fetching profile:', error);
-    return null;
-  }
-  return data as Profile;
-};
 
 export const getRecentProjects = async (): Promise<Project[]> => {
   const { data: { user } } = await supabase.auth.getUser();
@@ -265,20 +239,6 @@ export const getContacts = async (
   return { data: (data ?? []) as Contact[], count: count ?? 0 };
 };
 
-export const getMyContactRecord = async (email: string): Promise<Contact | null> => {
-  const { data, error } = await supabase
-    .from('contacts')
-    .select('*')
-    .eq('email', email)
-    .single();
-
-  if (error) {
-    console.error('Error fetching contact record:', error);
-    return null;
-  }
-  return data as Contact;
-};
-
 export const createContact = async (data: {
   name: string;
   email?: string;
@@ -361,23 +321,6 @@ export const getProjects = async (
   return { data: (data ?? []) as ProjectWithClient[], count: count ?? 0 };
 };
 
-export const getProjectsForClient = async (): Promise<ProjectWithClient[]> => {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return [];
-
-  const { data, error } = await supabase
-    .from('projects')
-    .select('*, contacts(name)')
-    .eq('client_profile_id', user.id)
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    console.error('Error fetching client projects:', error);
-    return [];
-  }
-  return (data ?? []) as ProjectWithClient[];
-};
-
 export const getContactsForDropdown = async (): Promise<{ id: string; name: string }[]> => {
   const { data, error } = await supabase
     .from('contacts')
@@ -410,37 +353,6 @@ export const createProject = async (data: {
     return null;
   }
   return created as ProjectWithClient;
-};
-
-export const updateProject = async (
-  id: string,
-  data: Partial<Pick<Project, 'title' | 'description' | 'status'> & { client_id?: string | null }>
-): Promise<ProjectWithClient | null> => {
-  const { data: updated, error } = await supabase
-    .from('projects')
-    .update(data)
-    .eq('id', id)
-    .select('*, contacts(name)')
-    .single();
-
-  if (error) {
-    console.error('Error updating project:', error);
-    return null;
-  }
-  return updated as ProjectWithClient;
-};
-
-export const deleteProject = async (id: string): Promise<boolean> => {
-  const { error } = await supabase
-    .from('projects')
-    .delete()
-    .eq('id', id);
-
-  if (error) {
-    console.error('Error deleting project:', error);
-    return false;
-  }
-  return true;
 };
 
 // ─── Finance / Payments ───────────────────────────────────────────────────────
@@ -628,54 +540,6 @@ export const deletePayment = async (id: string): Promise<boolean> => {
   return true;
 };
 
-// ─── Reports ──────────────────────────────────────────────────────────────────
-
-export const getReports = async (userId: string): Promise<Report[]> => {
-  const { data, error } = await supabase
-    .from('reports')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    console.error('Error fetching reports:', error);
-    return [];
-  }
-  return (data ?? []) as Report[];
-};
-
-export const createReport = async (data: {
-  user_id: string;
-  title: string;
-  prompt: string;
-}): Promise<Report | null> => {
-  const { data: created, error } = await supabase
-    .from('reports')
-    .insert({ ...data, status: 'pending' })
-    .select()
-    .single();
-
-  if (error) {
-    console.error('Error creating report:', error);
-    return null;
-  }
-  return created as Report;
-};
-
-export const getReportById = async (id: string): Promise<Report | null> => {
-  const { data, error } = await supabase
-    .from('reports')
-    .select('*')
-    .eq('id', id)
-    .single();
-
-  if (error) {
-    console.error('Error fetching report:', error);
-    return null;
-  }
-  return data as Report;
-};
-
 // ─── Deals ────────────────────────────────────────────────────────────────────
 
 type DealWithContact = Deal & { contacts: { name: string } | null };
@@ -767,26 +631,44 @@ const leadFail = (error: { code?: string; message?: string }): { ok: false; reas
   return { ok: false, reason: 'error' };
 };
 
-export const getPoolLeads = async (): Promise<LeadResult<Contact[]>> => {
-  const { data, error } = await supabase
-    .from('contacts')
-    .select('*')
-    .eq('in_pool', true)
-    .is('owner_id', null)
-    .order('created_at', { ascending: false });
-  if (error) return leadFail(error);
-  return { ok: true, data: (data ?? []) as Contact[] };
+export const LEADS_PAGE_SIZE = 25;
+// Lo que pintan las tarjetas y el formulario de editar (sin claimed_at: nadie lo muestra).
+const LEAD_LIST_COLS = 'id,user_id,name,email,phone,type,status,created_at,company,project_summary,source,in_pool,owner_id';
+export interface LeadsPage { rows: Contact[]; total: number }
+export interface LeadsQuery { page: number; search?: string }
+
+// Quita lo que rompería el filtro `or` de PostgREST: comas, paréntesis, comodines y comillas.
+const cleanSearch = (s: string) => s.replace(/[,()*%"\\]/g, ' ').trim();
+
+type LeadFilter = (q: any) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const poolFilter: LeadFilter = (q) => q.eq('in_pool', true).is('owner_id', null);
+const ownedFilter = (ownerId?: string): LeadFilter => (q) => {
+  const f = q.eq('type', 'lead').eq('in_pool', false).not('owner_id', 'is', null);
+  return ownerId ? f.eq('owner_id', ownerId) : f;
 };
 
-/** Leads con dueño. Sin `ownerId` (admin) trae los de todos; la base ya limita lo que cada rol puede ver. */
-export const getOwnedLeads = async (ownerId?: string): Promise<LeadResult<Contact[]>> => {
-  let query = supabase.from('contacts').select('*').eq('type', 'lead').eq('in_pool', false).not('owner_id', 'is', null)
-    .order('created_at', { ascending: false });
-  if (ownerId) query = query.eq('owner_id', ownerId);
-  const { data, error } = await query;
+const pageOf = async (filter: LeadFilter, { page, search }: LeadsQuery): Promise<LeadResult<LeadsPage>> => {
+  const from = (Math.max(1, page) - 1) * LEADS_PAGE_SIZE;
+  let q = filter(supabase.from('contacts').select(LEAD_LIST_COLS, { count: 'exact' }));
+  const term = cleanSearch(search ?? '');
+  if (term) q = q.or(['name', 'company', 'phone', 'email'].map((c) => `${c}.ilike.*${term}*`).join(','));
+  const { data, error, count } = await q.order('created_at', { ascending: false }).order('id').range(from, from + LEADS_PAGE_SIZE - 1);
   if (error) return leadFail(error);
-  return { ok: true, data: (data ?? []) as Contact[] };
+  return { ok: true, data: { rows: (data ?? []) as Contact[], total: count ?? 0 } };
 };
+
+const countOf = async (filter: LeadFilter): Promise<LeadResult<number>> => {
+  const { count, error } = await filter(supabase.from('contacts').select('id', { count: 'exact', head: true }));
+  if (error) return leadFail(error);
+  return { ok: true, data: count ?? 0 };
+};
+
+export const getPoolLeadsPage = (q: LeadsQuery) => pageOf(poolFilter, q);
+/** Leads con dueño. Sin `ownerId` (admin) trae los de todos; la base ya limita lo que cada rol puede ver. */
+export const getOwnedLeadsPage = (q: LeadsQuery, ownerId?: string) => pageOf(ownedFilter(ownerId), q);
+/** Solo cuentan: el Resumen no necesita las filas. */
+export const countPoolLeads = () => countOf(poolFilter);
+export const countOwnedLeads = (ownerId?: string) => countOf(ownedFilter(ownerId));
 
 export const claimLead = async (id: string): Promise<LeadResult<Contact>> => {
   const { data, error } = await supabase.rpc('claim_lead', { p_id: id });
@@ -1021,12 +903,32 @@ export const setMonthlyTarget = async (userId: string, target: number, now: Date
 
 // ── Pendientes (CRM bloque 2c-3) ────────────────────────────────────────────────────────────────────────────────
 // RLS: cada quien ve las suyas (asignadas a él o creadas por él); el admin ve todas.
-export const getTasks = async (assignedTo?: string): Promise<CrmTask[] | null> => {
-  let query = supabase.from('crm_tasks').select('*').neq('status', 'cancelada').order('created_at', { ascending: false });
+export const TASKS_PAGE_SIZE = 25;
+export interface TasksPage { rows: CrmTask[]; total: number }
+
+/** Una página de pendientes, ya en el orden de `sortTasks`: abiertas primero (done_at vacío; fecha más próxima arriba), luego hechas (la más reciente arriba). */
+export const getTasksPage = async ({ page, search, assignedTo }: { page: number; search?: string; assignedTo?: string }): Promise<TasksPage | null> => {
+  const from = (Math.max(1, page) - 1) * TASKS_PAGE_SIZE;
+  let query = supabase.from('crm_tasks').select('*', { count: 'exact' }).neq('status', 'cancelada');
   if (assignedTo) query = query.eq('assigned_to', assignedTo);
-  const { data, error } = await query;
+  const term = cleanSearch(search ?? '');
+  if (term) query = query.or(`title.ilike.*${term}*,detail.ilike.*${term}*`);
+  const { data, error, count } = await query
+    .order('done_at', { ascending: false, nullsFirst: true })
+    .order('due_date', { ascending: true, nullsFirst: false })
+    .order('created_at', { ascending: true })
+    .order('id')
+    .range(from, from + TASKS_PAGE_SIZE - 1);
   if (error) { console.error('Error fetching tasks:', error); return null; }
-  return (data ?? []) as CrmTask[];
+  return { rows: (data ?? []) as CrmTask[], total: count ?? 0 };
+};
+
+/** Para el Resumen: solo cuenta las abiertas y las vencidas (`today` = AAAA-MM-DD local). */
+export const getOpenTaskCounts = async (assignedTo: string, today: string): Promise<{ open: number; overdue: number } | null> => {
+  const base = () => supabase.from('crm_tasks').select('id', { count: 'exact', head: true }).eq('assigned_to', assignedTo).in('status', ['pendiente', 'en_curso']);
+  const [open, overdue] = await Promise.all([base(), base().lt('due_date', today)]);
+  if (open.error || overdue.error) { console.error('Error counting tasks:', open.error ?? overdue.error); return null; }
+  return { open: open.count ?? 0, overdue: overdue.count ?? 0 };
 };
 
 export const createTask = async (task: { title: string; detail: string | null; due_date: string | null; assigned_to: string; created_by: string }): Promise<boolean> => {

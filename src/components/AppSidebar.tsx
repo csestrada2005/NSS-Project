@@ -10,7 +10,6 @@ import {
   TrendingUp,
   Bell,
   Code2,
-  FileText,
   Users,
   UsersRound,
   ShieldCheck,
@@ -55,8 +54,7 @@ export type Page =
   | "deals"
   | "forge"
   | "notifications"
-  | "settings"
-  | "proposals";
+  | "settings";
 
 interface AppSidebarProps {
   open: boolean;
@@ -182,11 +180,6 @@ const navItems: NavItem[] = [
     icon: Bell,
   },
   {
-    id: "proposals",
-    label: { es: "Propuestas", en: "Proposals" },
-    icon: FileText,
-  },
-  {
     id: "settings",
     label: { es: "Ajustes", en: "Settings" },
     icon: Settings,
@@ -226,7 +219,6 @@ const routeMapping: Record<Page, string> = {
   deals: "/deals",
   forge: "/forge",
   notifications: "/notifications",
-  proposals: "/proposals",
   settings: "/settings",
 };
 
@@ -311,7 +303,6 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
         {/* Nav */}
         <nav className="flex-1 overflow-y-auto py-4 px-2.5 space-y-1">
           {[...navItems].sort((x, y) => (x.id === "settings" ? 1 : 0) - (y.id === "settings" ? 1 : 0) || x.label[lang].localeCompare(y.label[lang], lang)).map((item) => {   // alfabético en el idioma de la persona; Ajustes siempre al final
-            if (item.id === "proposals" && !isCliente) return null;
             if (item.id === "proyectos" && !isAdmin) return null; // los demás ven «Mis proyectos» / «Mi proyecto»
             if (item.id === "pagos" && (isAdmin || profile?.role === "finanzas")) return null; // para ellos Pagos vive dentro de Finanzas
             if (item.id === "forge" && !canUseForge(profile?.role)) return null;

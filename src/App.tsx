@@ -11,7 +11,6 @@ import LegacyDealsPage from './pages/DealsPage';
 import DealsPage from './pages/deals/DealsPage';
 import NotificationsPage from './pages/NotificationsPage';
 import ClientProjectPage from './pages/ClientProjectPage';
-import ProposalsPage from './pages/ProposalsPage';
 import { Login } from './components/auth/Login';
 import ForgeDashboard from './pages/ForgeDashboard';
 import ProjectHubPage from './pages/ProjectHubPage';
@@ -77,7 +76,7 @@ function App() {
           <Route path="deals/:dealId/proposal" element={<ProposalPage />} />
           <Route path="deals/legacy" element={<LegacyDealsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
-          <Route path="proposals" element={<ProposalsPage />} />
+          <Route path="proposals" element={<Navigate to="/" replace />} /> {/* el cliente ya no acepta propuestas en la app: pide cambios en Mi proyecto */}
           <Route path="project/:projectId/status" element={<ClientProjectPage />} />
         </Route>
 

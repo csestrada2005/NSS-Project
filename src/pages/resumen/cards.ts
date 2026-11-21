@@ -1,10 +1,9 @@
 import {
-  getPoolLeads, getOwnedLeads, getMyDeals, getProjects, getPayments, getTasks, getFinanceOverview, getCreditsOverview,
+  countPoolLeads, countOwnedLeads, getMyDeals, getProjects, getPayments, getOpenTaskCounts, getFinanceOverview, getCreditsOverview,
   getOfficeNow, getAnalystReports, getRecentProjects, getMyGroups, getContentItems, getSellerRaw,
 } from '@/services/data/supabaseData';
 import { AdminService } from '@/services/AdminService';
 import { buildSellerView } from '@/utils/sellerDashboard';
-import { daysLeft } from '@/utils/tasks';
 import { monthKey } from '@/utils/finance';
 import { canAccess } from '@/utils/roleAccess';
 
@@ -37,8 +36,8 @@ export const RESUMEN_CARDS: ResumenCardDef[] = [
   {
     id: 'leads', title: { es: 'Leads', en: 'Leads' }, route: '/leads', roles: ['admin', 'vendedor', 'marketing'],
     load: async ({ userId }) => {
-      const [pool, mine] = await Promise.all([getPoolLeads(), getOwnedLeads(userId)]);
-      return [{ label: { es: 'En el Pool', en: 'In the Pool' }, value: String(ok(pool).length) }, { label: { es: 'Míos', en: 'Mine' }, value: String(ok(mine).length) }];
+      const [pool, mine] = await Promise.all([countPoolLeads(), countOwnedLeads(userId)]);
+      return [{ label: { es: 'En el Pool', en: 'In the Pool' }, value: String(ok(pool)) }, { label: { es: 'Míos', en: 'Mine' }, value: String(ok(mine)) }];
     },
   },
   {
@@ -102,8 +101,9 @@ export const RESUMEN_CARDS: ResumenCardDef[] = [
   {
     id: 'tasks', title: { es: 'Tareas', en: 'Tasks' }, route: '/tasks', roles: TEAM,
     load: async ({ userId, now }) => {
-      const open = need(await getTasks(userId)).filter((t) => t.status === 'pendiente' || t.status === 'en_curso');
-      return [{ label: { es: 'Pendientes', en: 'Open' }, value: String(open.length) }, { label: { es: 'Vencidas', en: 'Overdue' }, value: String(open.filter((t) => (daysLeft(t.due_date, now) ?? 0) < 0).length) }];
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const c = need(await getOpenTaskCounts(userId, today));
+      return [{ label: { es: 'Pendientes', en: 'Open' }, value: String(c.open) }, { label: { es: 'Vencidas', en: 'Overdue' }, value: String(c.overdue) }];
     },
   },
   {

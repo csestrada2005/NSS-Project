@@ -1,6 +1,6 @@
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import StaffContacts from './contacts/StaffContacts';
-import ClientContactView from './contacts/ClientContactView';
 import LoadingSquares from '../components/brand/LoadingSquares';
 
 const ContactsPage = () => {
@@ -14,9 +14,7 @@ const ContactsPage = () => {
     );
   }
 
-  if (isCliente) {
-    return <ClientContactView />;
-  }
+  if (isCliente) return <Navigate to="/" replace />; // el cliente no abre /contacts (roleAccess)
 
   return <StaffContacts />;
 };

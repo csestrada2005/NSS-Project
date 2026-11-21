@@ -1,6 +1,5 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import StaffFinance from './finance/StaffFinance';
 import ClientFinance from './finance/ClientFinance';
 import TeamPayouts from './finance/TeamPayouts';
 import LoadingSquares from '../components/brand/LoadingSquares';
@@ -24,7 +23,7 @@ const FinancePage = () => {
 
   if (isDev || isVendedor) return <TeamPayouts manage={false} canRequest={isDev} />; // cada quien ve sólo lo que se le paga a él
 
-  return <StaffFinance />;
+  return <Navigate to="/" replace />; // marketing, diseñadora, finanzas y socio no abren /finance (roleAccess); finanzas ve Pagos dentro de Finanzas
 };
 
 export default FinancePage;

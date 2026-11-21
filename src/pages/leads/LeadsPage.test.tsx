@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
-  getPoolLeads: vi.fn(), getOwnedLeads: vi.fn(), claimLead: vi.fn(), releaseLead: vi.fn(), createLead: vi.fn(), updateLeadStatus: vi.fn(),
+  getPoolLeadsPage: vi.fn(), getOwnedLeadsPage: vi.fn(), LEADS_PAGE_SIZE: 25, claimLead: vi.fn(), releaseLead: vi.fn(), createLead: vi.fn(), updateLeadStatus: vi.fn(),
   getDealIdsByContact: vi.fn(), createDealFromLead: vi.fn(), updateLead: vi.fn(), deleteLead: vi.fn(),
 }));
 const confirm = vi.hoisted(() => vi.fn());
@@ -22,8 +22,8 @@ const lead = { id: 'l1', user_id: 'a', name: 'Cafe Luna', company: 'Luna SA', pr
 
 beforeEach(() => {
   vi.clearAllMocks();
-  svc.getPoolLeads.mockResolvedValue({ ok: true, data: [lead] });
-  svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [] });
+  svc.getPoolLeadsPage.mockResolvedValue({ ok: true, data: { rows: [lead], total: 1 } });
+  svc.getOwnedLeadsPage.mockResolvedValue({ ok: true, data: { rows: [], total: 1 } });
   svc.getDealIdsByContact.mockResolvedValue({});
 });
 
@@ -43,13 +43,26 @@ describe('LeadsPage (vendedor)', () => {
     render(<LeadsPage />);
     fireEvent.click(await screen.findByText('Tomar'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Otro vendedor ya tomó este lead.'));
-    expect(svc.getPoolLeads.mock.calls.length).toBeGreaterThan(1);
+    expect(svc.getPoolLeadsPage.mock.calls.length).toBeGreaterThan(1);
   });
 
   it('sin la migración aplicada: dice qué falta en vez de romperse', async () => {
-    svc.getPoolLeads.mockResolvedValue({ ok: false, reason: 'missing_migration' });
+    svc.getPoolLeadsPage.mockResolvedValue({ ok: false, reason: 'missing_migration' });
     render(<LeadsPage />);
     expect(await screen.findByText(/Falta aplicar la actualización de la base del CRM/)).toBeTruthy();
+  });
+});
+
+describe('LeadsPage: páginas y búsqueda en el servidor', () => {
+  it('muestra el total real, pasa de página y la búsqueda pide al servidor (con espera) desde la página 1', async () => {
+    svc.getPoolLeadsPage.mockResolvedValue({ ok: true, data: { rows: [lead], total: 60 } });
+    render(<LeadsPage />);
+    expect(await screen.findByText('Pool (60)')).toBeTruthy();
+    expect(screen.getByText('Página 1 de 3')).toBeTruthy();
+    fireEvent.click(screen.getByText('Siguiente'));
+    await waitFor(() => expect(svc.getPoolLeadsPage).toHaveBeenCalledWith({ page: 2, search: '' }));
+    fireEvent.change(screen.getByLabelText(/Buscar por nombre/), { target: { value: '555' } });
+    await waitFor(() => expect(svc.getPoolLeadsPage).toHaveBeenCalledWith({ page: 1, search: '555' }));
   });
 });
 
@@ -57,7 +70,7 @@ describe('LeadsPage: de lead a deal', () => {
   const mineLead = (status: string) => ({ ...lead, in_pool: false, owner_id: 'v1', status });
 
   it('«Crear deal» sólo aparece con el lead en Interesado; crea el deal y abre su ficha', async () => {
-    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mineLead('contacted'), { ...mineLead('interested'), id: 'l2', name: 'Taller Z' }] });
+    svc.getOwnedLeadsPage.mockResolvedValue({ ok: true, data: { rows: [mineLead('contacted'), { ...mineLead('interested'), id: 'l2', name: 'Taller Z' }], total: 1 } });
     svc.createDealFromLead.mockResolvedValue({ id: 'd1' });
     render(<LeadsPage />);
     fireEvent.click(await screen.findByText(/Mis leads/));
@@ -69,7 +82,7 @@ describe('LeadsPage: de lead a deal', () => {
   });
 
   it('si el lead ya tiene deal, el botón dice «Ver deal» y no crea otro', async () => {
-    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mineLead('interested')] });
+    svc.getOwnedLeadsPage.mockResolvedValue({ ok: true, data: { rows: [mineLead('interested')], total: 1 } });
     svc.getDealIdsByContact.mockResolvedValue({ l1: 'd9' });
     render(<LeadsPage />);
     fireEvent.click(await screen.findByText(/Mis leads/));
@@ -83,7 +96,7 @@ describe('LeadsPage: corregir un lead', () => {
   const mine = { ...lead, in_pool: false, owner_id: 'v1', status: 'new', email: 'mal@x.com' };
 
   it('Editar abre el formulario con los datos, guarda lo corregido y recarga', async () => {
-    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mine] });
+    svc.getOwnedLeadsPage.mockResolvedValue({ ok: true, data: { rows: [mine], total: 1 } });
     svc.updateLead.mockResolvedValue({ ok: true, data: mine });
     render(<LeadsPage />);
     fireEvent.click(await screen.findByText(/Mis leads/));
@@ -96,7 +109,7 @@ describe('LeadsPage: corregir un lead', () => {
   });
 
   it('el nombre sigue siendo obligatorio al editar', async () => {
-    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mine] });
+    svc.getOwnedLeadsPage.mockResolvedValue({ ok: true, data: { rows: [mine], total: 1 } });
     render(<LeadsPage />);
     fireEvent.click(await screen.findByText(/Mis leads/));
     fireEvent.click(await screen.findByText('Editar'));
@@ -107,7 +120,7 @@ describe('LeadsPage: corregir un lead', () => {
   });
 
   it('Borrar pide confirmación; si dices que no, no borra; si dices que sí, borra', async () => {
-    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mine] });
+    svc.getOwnedLeadsPage.mockResolvedValue({ ok: true, data: { rows: [mine], total: 1 } });
     svc.deleteLead.mockResolvedValue('ok');
     render(<LeadsPage />);
     fireEvent.click(await screen.findByText(/Mis leads/));
@@ -122,7 +135,7 @@ describe('LeadsPage: corregir un lead', () => {
   });
 
   it('un lead que ya tiene deal NO se borra: avisa y ni siquiera pregunta', async () => {
-    svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [mine] });
+    svc.getOwnedLeadsPage.mockResolvedValue({ ok: true, data: { rows: [mine], total: 1 } });
     svc.getDealIdsByContact.mockResolvedValue({ l1: 'd9' });
     render(<LeadsPage />);
     fireEvent.click(await screen.findByText(/Mis leads/));

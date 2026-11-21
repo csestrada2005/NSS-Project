@@ -1,11 +1,4 @@
 
-export interface Item {
-  id: string;
-  name: string;
-  description: string;
-  created_at: string;
-}
-
 export interface Profile {
   id: string;
   full_name: string | null;
@@ -18,11 +11,6 @@ export interface Profile {
   push_notifications?: boolean;
   pending_role?: 'dev' | 'vendedor' | 'marketing' | 'disenadora' | 'finanzas' | null;
   role_approved?: boolean | null;
-}
-
-export interface DataInterface {
-  fetchItems: () => Promise<Item[]>;
-  fetchProfile: (id: string) => Promise<Profile | null>;
 }
 
 export interface Project {
@@ -77,17 +65,6 @@ export interface AdminKPIs {
   activeProjects: number;
   monthlyRevenue: number;
   pendingPayments: number;
-}
-
-export interface Report {
-  id: string;
-  user_id: string;
-  title: string;
-  prompt: string;
-  content: string | null;
-  status: 'pending' | 'generating' | 'done' | 'error';
-  error_msg: string | null;
-  created_at: string;
 }
 
 export type DealStatus = 'draft' | 'sent_to_client' | 'client_revised' | 'developer_reviewing' | 'accepted' | 'closed_won';

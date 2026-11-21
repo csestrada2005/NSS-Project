@@ -1,11 +1,11 @@
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import StaffProjects from './projects/StaffProjects';
-import ClientProjects from './projects/ClientProjects';
 import AdminProjects from './projects/AdminProjects';
 import LoadingSquares from '../components/brand/LoadingSquares';
 
+// Solo el admin abre /projects (roleAccess la niega a los demás roles); la red de seguridad manda a los demás al inicio.
 const ProjectsPage = () => {
-  const { loading, isCliente, isAdmin } = useAuth();
+  const { loading, isAdmin } = useAuth();
 
   if (loading) {
     return (
@@ -15,15 +15,7 @@ const ProjectsPage = () => {
     );
   }
 
-  if (isCliente) {
-    return <ClientProjects />;
-  }
-
-  if (isAdmin) {
-    return <AdminProjects />;
-  }
-
-  return <StaffProjects />;
+  return isAdmin ? <AdminProjects /> : <Navigate to="/" replace />;
 };
 
 export default ProjectsPage;

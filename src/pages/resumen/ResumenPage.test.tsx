@@ -5,7 +5,7 @@ import { LanguageProvider } from '@/contexts/LanguageContext';
 
 const auth = vi.hoisted(() => ({ role: 'admin' as string | null }));
 const svc = vi.hoisted(() => ({
-  getPoolLeads: vi.fn(), getOwnedLeads: vi.fn(), getMyDeals: vi.fn(), getProjects: vi.fn(), getPayments: vi.fn(), getTasks: vi.fn(),
+  countPoolLeads: vi.fn(), countOwnedLeads: vi.fn(), getMyDeals: vi.fn(), getProjects: vi.fn(), getPayments: vi.fn(), getOpenTaskCounts: vi.fn(),
   getFinanceOverview: vi.fn(), getCreditsOverview: vi.fn(), getOfficeNow: vi.fn(), getAnalystReports: vi.fn(), getRecentProjects: vi.fn(),
   getMyGroups: vi.fn(), getContentItems: vi.fn(), getSellerRaw: vi.fn(),
 }));
@@ -25,12 +25,12 @@ const setup = () => render(
 beforeEach(() => {
   vi.clearAllMocks();
   auth.role = 'admin';
-  svc.getPoolLeads.mockResolvedValue({ ok: true, data: [1, 2, 3] });
-  svc.getOwnedLeads.mockResolvedValue({ ok: true, data: [1] });
+  svc.countPoolLeads.mockResolvedValue({ ok: true, data: 3 });
+  svc.countOwnedLeads.mockResolvedValue({ ok: true, data: 1 });
   svc.getMyDeals.mockResolvedValue([{ stage: 'proposal' }, { stage: 'closed_won' }, { stage: 'closed_lost' }]);
   svc.getProjects.mockResolvedValue({ data: [], count: 7 });
   svc.getPayments.mockResolvedValue({ data: [{ status: 'pending' }, { status: 'overdue' }, { status: 'overdue' }], count: 3 });
-  svc.getTasks.mockResolvedValue([{ status: 'pendiente', due_date: '2000-01-01' }, { status: 'hecha', due_date: null }]);
+  svc.getOpenTaskCounts.mockResolvedValue({ open: 1, overdue: 1 });
   svc.getFinanceOverview.mockResolvedValue({ pending_total: 1000, overdue_total: 250, mrr: 3000 });
   svc.getCreditsOverview.mockResolvedValue({ rows: [1, 2], requests: [1], developers: [], projects: [] });
   svc.getOfficeNow.mockResolvedValue([1, 2]);
@@ -104,7 +104,7 @@ describe('memoria de datos y botón Actualizar', () => {
     await waitFor(() => expect(within(screen.getByLabelText('Leads')).getByText('3')).toBeTruthy());
     first.unmount();
     // la carga siguiente tarda: lo guardado ya está a la vista
-    svc.getPoolLeads.mockReturnValue(new Promise(() => {}));
+    svc.countPoolLeads.mockReturnValue(new Promise(() => {}));
     setup();
     expect(within(screen.getByLabelText('Leads')).getByText('3')).toBeTruthy();
     expect(within(screen.getByLabelText('Leads')).queryByRole('status')).toBeNull();

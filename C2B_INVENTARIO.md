@@ -1,0 +1,23 @@
+# C2b — Inventario de pantallas viejas que siguen vivas (2026-11-21). Solo lectura: no se borró nada.
+
+Cómo leer «quién entra»: ruta + rol que llega de verdad (menú, barra de abajo o enlace), según `AppSidebar.tsx`, `BottomNav.tsx` y `roleAccess.js`.
+
+| Pantalla vieja | Qué hace que la nueva todavía no hace | Quién enlaza / quién entra de verdad |
+|---|---|---|
+| `/deals/legacy` (`pages/DealsPage.tsx`, 754 líneas) | Crear un deal a mano eligiendo cliente (buscador por correo) y colaboradores del proyecto de Forge; revisar un deal con historial de revisiones (`/api/deals/:id/revise`); «Enviar al cliente» el deal viejo (`/api/deals/:id/send-to-client`); abrir el proyecto de Forge del deal. La nueva crea el deal desde un lead y manda la propuesta nueva (`/api/crm/proposals/.../send`), pero no tiene alta manual con cliente, ni colaboradores, ni historial de revisiones. | Un solo enlace: texto chico al final de la ficha de un deal en `DealsPage` nueva (:316). Entra quien abra `/deals`: admin y vendedor (dev está bloqueado). |
+| `/proposals` (`pages/ProposalsPage.tsx`, 432 líneas) | Es la pantalla del CLIENTE: ve los deals que se le enviaron, los acepta (`/api/deals/:id/accept`) y pide cambios con valor, alcance, plazo y nota (`/api/deals/:id/revise`), y ve las revisiones. La propuesta nueva (`ProposalPage`) solo la arma y envía el vendedor; **no hay pantalla nueva donde el cliente la acepte o pida cambios**. | Menú lateral «Propuestas» (solo cliente). El rol cliente tiene la ruta en su lista. Es el «enviar al cliente y revisiones» del comentario de `App.tsx`. |
+| `/projects` (`pages/ProjectsPage.tsx`) | Es un selector por rol. Admin ya ve la versión nueva (`AdminProjects`: proyectos vendidos por grupo). `StaffProjects` (227 líneas, tabla `projects` vieja, detalle y formulario) y `ClientProjects` (113) ya no las abre nadie: vendedor, marketing y demás no tienen `/projects` en su lista, dev está bloqueado y el cliente tampoco la tiene (`/project` ≠ `/projects`). | Menú lateral «Proyectos» (solo admin) y barra de abajo del celular. Admin entra a la versión nueva. |
+| `/finance` (`pages/FinancePage.tsx`) | Selector por rol. Admin se redirige a `/finanzas` (la nueva). Dev y vendedor ven `TeamPayouts` (nueva: lo que se les paga). Cliente ve `ClientFinance` (340 líneas, sus pagos; **no tiene equivalente nuevo**). `StaffFinance` (441 líneas) lo vería marketing, diseñadora, finanzas o socio, pero `roleAccess` les niega `/finance`: no la abre nadie. | Menú «Pagos» (todos menos admin y finanzas), barra de abajo, botón «Ver pagos» del panel del cliente, tarjeta «Pagos» del Resumen (admin; redirige). |
+| `/contacts` (`pages/ContactsPage.tsx`) | Lista de contactos, alta, edición y borrado (`StaffContacts`, 228 líneas + detalle y formulario). Los leads y deals nuevos hicieron que los contactos ya no tengan pantalla propia; `Clientes` (`/clients`) cubre clientes pero no «partners» ni contactos sueltos. `ClientContactView` (110) no la abre nadie (el cliente no tiene la ruta). | **Nadie la enlaza**: no está en el menú ni en la barra. Solo se abre escribiendo la dirección (admin o dev). |
+
+## Lo que se ve de este inventario
+- **Ya inalcanzables en la práctica** (candidatas a borrar sin cambiar lo que ve el equipo): `StaffProjects`, `ClientProjects`, `StaffFinance`, `ClientContactView` y sus piezas (`ProjectDetailPanel`, `ProjectForm`, `PaymentForm`, `PaymentDetailPanel`, `ContactForm`, `ContactDetailPanel` si nadie más las usa).
+- **Siguen vivas y sin reemplazo**: `/proposals` (el cliente acepta o pide cambios ahí) y `ClientFinance` (el cliente ve sus pagos).
+- **Vivas con reemplazo parcial**: `/deals/legacy` (falta alta manual con cliente y colaboradores, historial de revisiones).
+- **`/contacts`**: sin enlace; decidir si se quita o se le da lugar en el menú.
+
+## Actualización C2c (2026-11-21): se borró lo inalcanzable
+- Borrados: `ClientProjects`, `StaffProjects`, `ProjectDetailPanel`, `ProjectForm`, `ClientContactView` (775 líneas) y de `supabaseData.ts` `getProjectsForClient`, `updateProject`, `deleteProject` (de la tabla vieja `projects`) y `getMyContactRecord`. `ProjectsPage`, `FinancePage` y `ContactsPage` mandan al inicio a quien ya no tenía pantalla.
+- **Corrección a la tabla de arriba:** `StaffFinance` NO era inalcanzable: la usa `FinanzasPage` (Pagos dentro de Finanzas, admin y finanzas). Se conserva con `PaymentForm` y `PaymentDetailPanel`. Solo se quitó su salida suelta en `/finance`.
+- Se conserva `StaffContacts` (con `ContactForm` y `ContactDetailPanel`): `/contacts` sigue abriendo para admin y dev por dirección. Pendiente: decidir si se quita o se enlaza.
+- Código huérfano que ya estaba antes y NO se tocó: `createProject` en `supabaseData.ts`.

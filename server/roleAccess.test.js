@@ -7,9 +7,9 @@ test('Deals: admin y vendedor entran; dev y cliente no, ni por URL directa', () 
   for (const r of ['dev', 'cliente']) assert.equal(canAccess(r, '/deals'), false, r);
 });
 
-test('Cliente: sólo Resumen, Mi proyecto, Pagos, Notificaciones y Propuesta', () => {
-  for (const p of ['/', '/portal', '/finance', '/notifications', '/proposals']) assert.equal(canAccess('cliente', p), true, p);
-  for (const p of ['/projects', '/my-projects', '/deals', '/forge', '/finanzas']) assert.equal(canAccess('cliente', p), false, p);
+test('Cliente: sólo Resumen, Mi proyecto, Pagos y Notificaciones (ya no acepta propuestas en la app)', () => {
+  for (const p of ['/', '/portal', '/finance', '/notifications']) assert.equal(canAccess('cliente', p), true, p);
+  for (const p of ['/projects', '/my-projects', '/deals', '/forge', '/finanzas', '/proposals']) assert.equal(canAccess('cliente', p), false, p);
 });
 
 test('Proyectos: sólo admin; Forge: sólo admin y dev', () => {

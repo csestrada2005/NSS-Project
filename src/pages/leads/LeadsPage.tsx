@@ -1,6 +1,7 @@
 import { useCachedState, hasCached } from '@/utils/dataCache';
 import PageLoading from '@/components/brand/PageLoading';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Pagination from '@/components/Pagination';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { Building2, Plus, RotateCcw, Hand, Handshake, Pencil, Trash2, X } from 'lucide-react';
@@ -10,8 +11,10 @@ import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  getPoolLeads,
-  getOwnedLeads,
+  getPoolLeadsPage,
+  getOwnedLeadsPage,
+  LEADS_PAGE_SIZE,
+  type LeadsPage as LeadsPageData,
   claimLead,
   releaseLead,
   createLead,
@@ -45,6 +48,8 @@ const t = {
   take: { en: 'Take', es: 'Tomar' },
   release: { en: 'Return to pool', es: 'Devolver al Pool' },
   emptyPool: { en: 'No free leads right now.', es: 'No hay leads libres por ahora.' },
+  search: { en: 'Search by name, company, phone or email', es: 'Buscar por nombre, empresa, teléfono o correo' },
+  noMatches: { en: 'No leads match your search.', es: 'Ningún lead coincide con la búsqueda.' },
   emptyMine: { en: 'You have no leads yet. Take one from the pool.', es: 'Aún no tienes leads. Toma uno del Pool.' },
   taken: { en: 'Another seller already took this lead.', es: 'Otro vendedor ya tomó este lead.' },
   took: { en: 'Lead is yours now.', es: 'Ahora el lead es tuyo.' },
@@ -101,10 +106,21 @@ const LeadsPage = () => {
   const tabs: Tab[] = role === 'marketing' ? ['add'] : ['pool', 'mine', 'add'];
 
   const [tab, setTab] = useState<Tab>(tabs[0]);
-  const [pool, setPool] = useCachedState<Contact[]>('leads:pool', []);
-  const [mine, setMine] = useCachedState<Contact[]>('leads:mine', []);
+  const [poolPage, setPoolPage] = useState(1);
+  const [minePage, setMinePage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [dq, setDq] = useState(''); // la búsqueda ya con la espera de 300 ms
+  const poolKey = `leads:pool:${poolPage}:${dq}`;
+  const mineKey = `leads:mine:${minePage}:${dq}`;
+  const [poolData, setPool] = useCachedState<LeadsPageData>(poolKey, { rows: [], total: 0 });
+  const [mineData, setMine] = useCachedState<LeadsPageData>(mineKey, { rows: [], total: 0 });
+  const pool = poolData.rows;
+  const mine = mineData.rows;
+  const [fetching, setFetching] = useState(false);
+  const seq = useRef(0);
+  const lastQ = useRef('');
   const [team, setTeam] = useState<TeamProfile[]>([]);
-  const [loading, setLoading] = useState(() => !hasCached('leads:mine') && !hasCached('leads:pool'));
+  const [loading, setLoading] = useState(() => !hasCached(mineKey) && !hasCached(poolKey));
   const [blocked, setBlocked] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Contact | null>(null);
@@ -113,22 +129,50 @@ const LeadsPage = () => {
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [p, m] = await Promise.all([canSeePool ? getPoolLeads() : null, role === 'marketing' ? null : getOwnedLeads(isAdmin ? undefined : user.id)]);
+    const mySeq = ++seq.current; // si cambió la página o la búsqueda mientras tanto, esta respuesta ya no vale
+    const [p, m] = await Promise.all([
+      canSeePool ? getPoolLeadsPage({ page: poolPage, search: dq }) : null,
+      role === 'marketing' ? null : getOwnedLeadsPage({ page: minePage, search: dq }, isAdmin ? undefined : user.id),
+    ]);
+    if (mySeq !== seq.current) return;
     for (const r of [p, m]) {
       if (r && !r.ok) {
         setBlocked(failMessage(r, lang));
         setLoading(false);
+        setFetching(false);
         return;
       }
     }
     setBlocked(null);
-    if (p?.ok) setPool(p.data);
+    const lastOf = (d: LeadsPageData) => Math.max(1, Math.ceil(d.total / LEADS_PAGE_SIZE));
+    // Si la página se quedó vacía (tomaste o borraste el último de ella), retrocede a la última que exista.
+    if (p?.ok) { if (poolPage > lastOf(p.data)) setPoolPage(lastOf(p.data)); else setPool(p.data); }
     if (m?.ok) {
-      setMine(m.data);
-      setDealOf(await getDealIdsByContact(m.data.filter((c) => c.status === 'interested').map((c) => c.id)));
+      if (minePage > lastOf(m.data)) setMinePage(lastOf(m.data));
+      else {
+        setMine(m.data);
+        setDealOf(await getDealIdsByContact(m.data.rows.filter((c) => c.status === 'interested').map((c) => c.id)));
+      }
     }
     setLoading(false);
-  }, [user, canSeePool, isAdmin, role, lang]);
+    setFetching(false);
+  }, [user, canSeePool, isAdmin, role, lang, poolPage, minePage, dq]);
+
+  // Espera de 300 ms al teclear; una búsqueda nueva vuelve a la página 1 de las dos listas.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const v = search.trim();
+      if (v === lastQ.current) return;
+      lastQ.current = v;
+      setDq(v);
+      setPoolPage(1);
+      setMinePage(1);
+    }, 300);
+    return () => clearTimeout(id);
+  }, [search]);
+
+  // Al cambiar de página o de búsqueda se muestra «cargando» en la lista (no «no hay leads»).
+  useEffect(() => { setFetching(true); }, [poolPage, minePage, dq]);
 
   // Sólo el admin puede leer a todo el equipo (nombres de los dueños para reasignar).
   useEffect(() => { if (isAdmin) AdminService.getTeam().then(setTeam).catch(() => setTeam([])); }, [isAdmin]);
@@ -185,7 +229,7 @@ const LeadsPage = () => {
   };
 
   const setStatus = async (id: string, status: string) => {
-    setMine((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
+    setMine((prev) => ({ ...prev, rows: prev.rows.map((c) => (c.id === id ? { ...c, status } : c)) }));
     const r = await updateLeadStatus(id, status);
     if (!r.ok) {
       toast.error(failMessage(r, lang));
@@ -199,7 +243,7 @@ const LeadsPage = () => {
     );
   }
 
-  const tabLabel = (k: Tab) => (k === 'pool' ? `${t.pool[lang]} (${pool.length})` : k === 'mine' ? `${(isAdmin ? t.all : t.mine)[lang]} (${mine.length})` : t.add[lang]);
+  const tabLabel = (k: Tab) => (k === 'pool' ? `${t.pool[lang]} (${poolData.total})` : k === 'mine' ? `${(isAdmin ? t.all : t.mine)[lang]} (${mineData.total})` : t.add[lang]);
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -222,8 +266,12 @@ const LeadsPage = () => {
         ))}
       </div>
 
+      {(tab === 'pool' || tab === 'mine') && (
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t.search[lang]} aria-label={t.search[lang]} className="max-w-md" />
+      )}
+
       {tab === 'pool' && (
-        <Grid empty={pool.length === 0 ? t.emptyPool[lang] : null}>
+        <Grid empty={pool.length === 0 && !fetching ? (dq ? t.noMatches[lang] : t.emptyPool[lang]) : null}>
           {pool.map((c) => (
             <LeadCard key={c.id} lead={c} lang={lang}>
               {isAdmin && <div className="basis-full"><ReassignControl kind="lead" id={c.id} currentOwnerId={null} team={team} lang={lang} onDone={load} /></div>}
@@ -236,9 +284,10 @@ const LeadsPage = () => {
           ))}
         </Grid>
       )}
+      {tab === 'pool' && <Pagination currentPage={poolPage} totalPages={Math.ceil(poolData.total / LEADS_PAGE_SIZE)} onPageChange={setPoolPage} />}
 
       {tab === 'mine' && (
-        <Grid empty={mine.length === 0 ? t.emptyMine[lang] : null}>
+        <Grid empty={mine.length === 0 && !fetching ? (dq ? t.noMatches[lang] : t.emptyMine[lang]) : null}>
           {mine.map((c) => (
             <LeadCard key={c.id} lead={c} lang={lang}>
               {isAdmin && <div className="basis-full"><ReassignControl kind="lead" id={c.id} currentOwnerId={c.owner_id ?? null} team={team} lang={lang} onDone={load} /></div>}
@@ -268,6 +317,7 @@ const LeadsPage = () => {
           ))}
         </Grid>
       )}
+      {tab === 'mine' && <Pagination currentPage={minePage} totalPages={Math.ceil(mineData.total / LEADS_PAGE_SIZE)} onPageChange={setMinePage} />}
 
       {editing && (
         <EditLead
