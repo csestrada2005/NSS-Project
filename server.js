@@ -223,6 +223,11 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   // same-origin-allow-popups (2026-11-04): con same-origin el popup de Google pierde la ventana madre y se queda en blanco en accounts.google.com/gsi/transform.
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  // B1: cabeceras de la app (la vista previa termina antes, en sitePreview.middleware). CSP sólo con frame-ancestors; no se toca COOP.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
   next();
 });
 
