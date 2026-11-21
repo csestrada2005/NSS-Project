@@ -81,11 +81,11 @@ export const AdminService = {
     }
   },
 
-  async reassign(kind: 'lead' | 'deal', id: string, toUserId: string): Promise<void> {
+  async reassign(kind: 'lead' | 'deal', id: string, toUserId: string, reason?: string): Promise<void> {
     const response = await fetch('/api/admin/reassign', {
       method: 'POST',
       headers: await authHeaders(),
-      body: JSON.stringify({ kind, id, toUserId }),
+      body: JSON.stringify({ kind, id, toUserId, reason: reason?.trim() || undefined }),
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));

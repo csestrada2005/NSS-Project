@@ -9,7 +9,9 @@ import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
-import { getMyDeals, patchDeal, deleteDeal, getDealStageHistory, getProposal, markDealWon, type DealRow, type ProposalRow } from '@/services/data/supabaseData';
+import { AuditList } from '@/components/crm/AuditHistory';
+import type { AuditEntry } from '@/utils/auditFormat';
+import { getMyDeals, patchDeal, deleteDeal, getDealStageHistory, getAuditFor, getProposal, markDealWon, type DealRow, type ProposalRow } from '@/services/data/supabaseData';
 import { proposalPricing, SCHEME_KEYS, type SchemeKey } from '@/utils/proposalPricing.js';
 import type { Deal, DealStageChange } from '@/types';
 import ReassignControl, { personName } from '@/components/crm/ReassignControl';
@@ -53,8 +55,7 @@ const t = {
   save: { en: 'Save', es: 'Guardar' },
   saved: { en: 'Deal saved.', es: 'Deal guardado.' },
   error: { en: 'Could not save. Try again.', es: 'No se pudo guardar. Intenta de nuevo.' },
-  history: { en: 'Stage history', es: 'Historial de etapas' },
-  by: { en: 'server', es: 'servidor' },
+  history: { en: 'History', es: 'Historial' },
   depositNote: { en: 'The deposit is 50% of the price and is charged when the client accepts.', es: 'El anticipo es el 50% del precio y se cobra cuando el cliente acepta.' },
   legacy: { en: 'Send to client / revisions (previous version)', es: 'Enviar al cliente / revisiones (versión anterior)' },
   loadFail: { en: 'Could not load deals.', es: 'No se pudieron cargar los deals.' },
@@ -214,8 +215,11 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
     stage: stageOf(deal),
   });
   const [saving, setSaving] = useState(false);
-  const [history, setHistory] = useState<DealStageChange[]>([]);
-  useEffect(() => { getDealStageHistory(deal.id).then(setHistory); }, [deal.id, deal.stage]);
+  const [history, setHistory] = useState<AuditEntry[]>([]);
+  // Historial del deal = cambios registrados + etapas, juntos (lo arma la base). Si no se puede leer, quedan sólo las etapas de antes.
+  const loadHistory = () => getAuditFor('deal', deal.id).then(async (rows) => setHistory(rows ?? (await getDealStageHistory(deal.id)).map((h: DealStageChange) => (
+    { id: h.id, at: h.created_at, actor_id: h.changed_by, actor_name: null, action: 'stage_changed', old_value: { stage: h.from_stage }, new_value: { stage: h.to_stage }, reason: null }))));
+  useEffect(() => { loadHistory(); }, [deal.id, deal.stage]);
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
 
@@ -245,7 +249,7 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
     if (!saved) return void toast.error(t.error[lang]);
     toast.success(t.saved[lang]);
     onSaved(saved);
-    getDealStageHistory(deal.id).then(setHistory);
+    loadHistory();
   };
 
   const field = (k: 'title' | 'value' | 'monthly' | 'deadline' | 'otherQuoted' | 'otherMonthly', label: string, type = 'text') => (
@@ -305,11 +309,7 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
         {history.length > 0 && (
           <div className="space-y-1 pt-2 border-t border-border">
             <p className="text-sm font-medium text-foreground">{t.history[lang]}</p>
-            {history.map((h) => (
-              <p key={h.id} className="text-xs text-muted-foreground">
-                {day(h.created_at, lang)} · {h.from_stage ? `${stageLabel[(h.from_stage as Stage)]?.[lang] ?? h.from_stage} → ` : ''}{stageLabel[(h.to_stage as Stage)]?.[lang] ?? h.to_stage}{h.changed_by ? '' : ` (${t.by[lang]})`}
-              </p>
-            ))}
+            <AuditList entries={history} lang={lang} />
           </div>
         )}
 

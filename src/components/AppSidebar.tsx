@@ -23,6 +23,7 @@ import {
   Sparkles,
   UserCheck,
   ClipboardList,
+  History,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -45,6 +46,7 @@ export type Page =
   | "credits"
   | "office"
   | "analyst"
+  | "audit"
   | "team"
   | "roles"
   | "clients"
@@ -123,6 +125,11 @@ const navItems: NavItem[] = [
     id: "analyst",
     label: { es: "Analista", en: "Analyst" },
     icon: Sparkles,
+  },
+  {
+    id: "audit",
+    label: { es: "Historial", en: "History" },
+    icon: History,
   },
   {
     id: "tasks",
@@ -210,6 +217,7 @@ const routeMapping: Record<Page, string> = {
   credits: "/credits",
   office: "/office",
   analyst: "/analyst",
+  audit: "/audit",
   team: "/team",
   roles: "/roles",
   clients: "/clients",
@@ -312,7 +320,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "portal" && !isCliente) return null;
             if (item.id === "credits" && !isAdmin) return null;
             if (item.id === "office" && isCliente) return null;
-            if (item.id === "analyst" && !isAdmin) return null;
+            if ((item.id === "analyst" || item.id === "audit") && !isAdmin) return null;
             if (item.id === "content" && !["admin", "marketing", "disenadora"].includes(profile?.role ?? "")) return null;
 
             const path = routeMapping[item.id];

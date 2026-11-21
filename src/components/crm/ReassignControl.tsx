@@ -10,6 +10,7 @@ const t = {
   reassign: { en: 'Reassign', es: 'Reasignar' },
   assign: { en: 'Assign to…', es: 'Asignar a…' },
   pick: { en: 'Choose a seller…', es: 'Elige un vendedor…' },
+  reason: { en: 'Reason (optional)', es: 'Motivo (opcional)' },
   confirm: { en: 'Confirm', es: 'Confirmar' },
   cancel: { en: 'Cancel', es: 'Cancelar' },
   done: { en: 'Reassigned. Both sellers were notified.', es: 'Reasignado. Se avisó a los vendedores.' },
@@ -40,15 +41,17 @@ interface Props {
 const ReassignControl = ({ kind, id, currentOwnerId, team, lang, onDone }: Props) => {
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState('');
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
   const apply = async () => {
     setBusy(true);
     try {
-      await AdminService.reassign(kind, id, pick);
+      await AdminService.reassign(kind, id, pick, reason);
       toast.success(t.done[lang]);
       setOpen(false);
       setPick('');
+      setReason('');
       onDone();
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t.failed[lang]);
@@ -68,6 +71,7 @@ const ReassignControl = ({ kind, id, currentOwnerId, team, lang, onDone }: Props
             <option value="">{t.pick[lang]}</option>
             {team.filter((p) => canReceive(p) && p.id !== currentOwnerId).map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email}</option>)}
           </Select>
+          {pick && <input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 300))} disabled={busy} placeholder={t.reason[lang]} aria-label={t.reason[lang]} className="h-7 w-48 rounded-md border border-border bg-background px-2 text-xs text-foreground" />}
           {pick && <Button size="sm" onClick={apply} loading={busy}>{t.confirm[lang]}</Button>}
           <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setPick(''); }} disabled={busy}>{t.cancel[lang]}</Button>
         </>

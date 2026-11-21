@@ -40,7 +40,7 @@ describe('ReassignControl', () => {
     pick(screen.getByRole('combobox'), 'v2');
     expect(admin.reassign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Confirmar'));
-    await waitFor(() => expect(admin.reassign).toHaveBeenCalledWith('lead', 'l1', 'v2'));
+    await waitFor(() => expect(admin.reassign).toHaveBeenCalledWith('lead', 'l1', 'v2', ''));      // sin motivo escrito: cadena vacía (el servidor lo guarda como nulo)
     expect(toast.success).toHaveBeenCalled();
     expect(onDone).toHaveBeenCalled();
   });

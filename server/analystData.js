@@ -34,7 +34,7 @@ export async function gatherAnalystData(db, now = new Date()) {
     rows('crm_client_previews', db.from('crm_client_previews').select('group_id, forge_project_id')),
     rows('forge_credit_transactions', db.from('forge_credit_transactions').select('project_id, type, amount_credits, cost_usd').in('type', ['deduction', 'spend', 'admin_usage']).limit(50000)),
     rows('crm_project_costs', db.from('crm_project_costs').select('group_id, amount')),
-    rows('contacts', db.from('contacts').select('id, name, status, created_at, owner_id, in_pool, type').eq('type', 'lead').limit(3000)),
+    rows('contacts', db.from('contacts').select('id, name, status, created_at, claimed_at, owner_id, in_pool, type').eq('type', 'lead').limit(3000)),
     rows('deal_stage_history', db.from('deal_stage_history').select('deal_id, created_at').order('created_at', { ascending: false }).limit(10000)),
     rows('revenue_targets', db.from('revenue_targets').select('user_id, target, year, month').eq('year', now.getFullYear()).eq('month', now.getMonth() + 1)),
     rows('crm_tasks', db.from('crm_tasks').select('id, title, due_date, assigned_to, status').in('status', ['pendiente', 'en_curso']).limit(1000)),
@@ -76,7 +76,7 @@ export async function gatherAnalystData(db, now = new Date()) {
   const projects = groups.map((g) => {
     const d = dealById.get(g.deal_id);
     const fid = forgeOf.get(g.id) ?? null;
-    return { group_id: g.id, name: g.name, seller: d ? name.get(d.user_id) ?? null : null, monthly_amount: num(d?.monthly_amount), closed_at: d?.closed_at ?? null,
+    return { group_id: g.id, name: g.name, seller: d ? name.get(d.user_id) ?? null : null, monthly_amount: num(d?.monthly_amount), closed_at: d?.closed_at ?? null, seller_id: d?.user_id ?? null, dev_ids: members.filter((m) => m.group_id === g.id && roleOf.get(m.profile_id) === 'dev').map((m) => m.profile_id),
       forge_project_id: fid, collected: collectedBy.get(g.id) ?? 0, credits_usd: fid ? usdBy.get(fid) ?? 0 : 0, extras: extrasBy.get(g.id) ?? 0,
       has_dev: hasDev.has(g.id), last_update_at: lastUpdate.get(g.id) ?? null,
       has_month_charge: charges.some((c) => c.group_id === g.id && c.kind === 'mensualidad' && String(c.period).slice(0, 7) === monthKey) };
@@ -89,7 +89,7 @@ export async function gatherAnalystData(db, now = new Date()) {
   const lastMove = new Map();
   for (const h of history) if (!lastMove.has(h.deal_id) || h.created_at > lastMove.get(h.deal_id)) lastMove.set(h.deal_id, h.created_at);
   const openDeals = deals.filter((d) => OPEN_STAGES.includes(d.stage)).map((d) => ({ id: d.id, title: d.title, stage: d.stage, value: num(d.value), deadline: d.deadline ?? null,
-    last_move_at: lastMove.get(d.id) ?? d.created_at, seller: name.get(d.user_id) ?? null }));
+    last_move_at: lastMove.get(d.id) ?? d.created_at, seller: name.get(d.user_id) ?? null, seller_id: d.user_id ?? null }));
 
   const wonThisMonth = new Map();
   for (const d of deals) if (d.stage === 'closed_won' && d.closed_at && monthStr(new Date(d.closed_at)) === monthKey) wonThisMonth.set(d.user_id, (wonThisMonth.get(d.user_id) ?? 0) + num(d.value));
@@ -110,12 +110,12 @@ export async function gatherAnalystData(db, now = new Date()) {
     month: { key: monthKey, income: incomeMonth, fijos, variables, mrr },
     payments: pendingPay.map((p) => ({ id: p.id, amount: num(p.amount), status: p.status, due_date: p.due_date, description: p.description })),
     unlinkedPaid, projects, changeRequests,
-    leads: contacts.map((l) => ({ id: l.id, name: l.name, status: l.status, created_at: l.created_at, owner_name: name.get(l.owner_id) ?? null, in_pool: !!l.in_pool })),
+    leads: contacts.map((l) => ({ id: l.id, name: l.name, status: l.status, created_at: l.created_at, claimed_at: l.claimed_at ?? null, owner_id: l.owner_id ?? null, owner_name: name.get(l.owner_id) ?? null, in_pool: !!l.in_pool })),
     openDeals, sellers,
-    tasks: tasks.map((t) => ({ id: t.id, title: t.title, due_date: t.due_date, assignee: name.get(t.assigned_to) ?? null })),
+    tasks: tasks.map((t) => ({ id: t.id, title: t.title, due_date: t.due_date, assignee: name.get(t.assigned_to) ?? null, assignee_id: t.assigned_to ?? null })),
     creditRequests: creditReqs.map((r) => ({ id: r.id, project_name: forgeName.get(r.project_id) ?? 'un proyecto', developer_name: name.get(r.developer_id) ?? null, created_at: r.created_at })),
     zeroCredits: credits.filter((c) => num(c.balance) === 0 && num(c.granted) > 0).map((c) => ({ project_id: c.project_id, project_name: forgeName.get(c.project_id) ?? 'un proyecto', developer_id: c.developer_id, developer_name: name.get(c.developer_id) ?? null })),
-    people: team.map((p) => ({ id: p.id, name: p.full_name || p.email, role: p.role, last_seen: p.last_seen })),
+    people: team.map((p) => ({ id: p.id, name: p.full_name || p.email, email: p.email ?? null, role: p.role, last_seen: p.last_seen })),
     pendingRoles: profiles.filter((p) => !p.role && p.pending_role).map((p) => ({ id: p.id, name: p.full_name || p.email, pending_role: p.pending_role })),
   };
   return { data, warnings: [...new Set(warnings)] };

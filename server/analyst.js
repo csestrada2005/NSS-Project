@@ -12,7 +12,7 @@
 //   projects       [{ group_id, name, seller, monthly_amount, closed_at, forge_project_id, collected, credits_usd, extras,
 //                     has_dev, last_update_at, has_month_charge }]           proyectos ganados (has_month_charge: ya hay cobro de la mensualidad del mes)
 //   changeRequests [{ id, group_id, project_name, created_at, answered }]    pedidos de cambio del cliente
-//   leads          [{ id, name, status, created_at, owner_name, in_pool }]
+//   leads          [{ id, name, status, created_at, claimed_at, owner_name, in_pool }]   (claimed_at: cuándo lo tomó su dueño; sin él cuenta created_at)
 //   openDeals      [{ id, title, stage, value, deadline, last_move_at, seller }]
 //   sellers        [{ user_id, name, target, closed }]                       mes actual
 //   tasks          [{ id, title, due_date, assignee }]                       abiertas
@@ -48,13 +48,14 @@ export function projectMargin(p, usdMxn) {
 }
 
 /** Pasa de muchos hallazgos de una misma regla a los primeros N y uno que resume el resto. */
-function cap(list, rule, section, severity, noun) {
-  if (list.length <= LIMITS.CAP) return list;
-  const rest = list.length - LIMITS.CAP;
-  return [...list.slice(0, LIMITS.CAP), { key: `${rule}:resto:${list.length}`, section, severity, title: `Y ${rest} ${noun} más`, detail: `Hay ${list.length} en total; se muestran los ${LIMITS.CAP} más urgentes.`, ref: { type: rule } }];
+function cap(list, rule, section, severity, noun, max = LIMITS.CAP) {
+  if (list.length <= max) return list;
+  const rest = list.length - max;
+  return [...list.slice(0, max), { key: `${rule}:resto:${list.length}`, section, severity, title: `Y ${rest} ${noun} más`, detail: `Hay ${list.length} en total; se muestran los ${max} más urgentes.`, ref: { type: rule } }];
 }
 
-export function buildFindings(data) {
+export function buildFindings(data, limits = {}) {
+  const L = { ...LIMITS, ...limits };   // las alertas diarias usan ventanas más cortas (server/dailyAlerts.js)
   const now = data.now instanceof Date ? data.now : new Date();
   const today0 = dayStart(now);
   const usdMxn = data.settings?.usd_mxn ?? 18;
@@ -94,18 +95,18 @@ export function buildFindings(data) {
         f.spentPct === null ? 'Ya hay costos y todavía no se cobra nada.' : `Los costos son el ${Math.round(f.spentPct)}% de lo cobrado.`, { type: 'project', id: p.group_id, name: p.name });
     }
     // Cobro con Stripe en modo mes a mes: si nadie genera la mensualidad, el cliente no tiene nada que pagar. Sólo con la señal explícita (false).
-    if ((Number(p.monthly_amount) || 0) > 0 && p.has_month_charge === false && (daysSince(p.closed_at, now) ?? 0) >= LIMITS.MONTHLY_AFTER_DAYS && data.month?.key) {
+    if ((Number(p.monthly_amount) || 0) > 0 && p.has_month_charge === false && (daysSince(p.closed_at, now) ?? 0) >= L.MONTHLY_AFTER_DAYS && data.month?.key) {
       const label = `${MONTHS[Number(data.month.key.slice(5, 7)) - 1]} ${data.month.key.slice(0, 4)}`;
       add(`monthly_missing:${p.group_id}:${data.month.key}`, 'escapando', 2, `${p.name}: falta generar la mensualidad de ${label}`, `Su mensualidad es ${mx(p.monthly_amount)} y aún no hay cobro de este mes: el cliente no tiene qué pagar. Créalo en Finanzas > Proyectos.`, { type: 'project', id: p.group_id, name: p.name });
     }
     if (!p.forge_project_id) add(`project_no_forge:${p.group_id}`, 'datos', 1, `${p.name}: sin proyecto de Wyrd ligado`, 'Sus créditos de Forge salen en 0 en Finanzas.', { type: 'project', id: p.group_id, name: p.name });
     const age = daysSince(p.closed_at, now);
-    if (!p.has_dev && age !== null && age >= LIMITS.NO_DEV_DAYS) {
+    if (!p.has_dev && age !== null && age >= L.NO_DEV_DAYS) {
       add(`project_no_dev:${p.group_id}`, 'urgente', 2, `${p.name}: sin desarrollador`, `Se ganó hace ${age} día(s) y nadie del equipo de desarrollo está en su grupo.`, { type: 'project', id: p.group_id, name: p.name });
     }
     if (p.has_dev) {
       const since = daysSince(p.last_update_at ?? p.closed_at, now);
-      if (since !== null && since >= LIMITS.NO_UPDATE_DAYS) {
+      if (since !== null && since >= L.NO_UPDATE_DAYS) {
         add(`project_no_update:${p.group_id}`, 'escapando', 2, `${p.name}: ${since} días sin update al cliente`, p.last_update_at ? 'El último avance del desarrollador fue hace ese tiempo.' : 'Nunca se ha escrito un avance.', { type: 'project', id: p.group_id, name: p.name });
       }
     }
@@ -114,28 +115,28 @@ export function buildFindings(data) {
   // ── Clientes ──
   for (const r of arr(data.changeRequests)) {
     const d = daysSince(r.created_at, now);
-    if (!r.answered && d !== null && d >= LIMITS.CLIENT_REQUEST_DAYS) {
+    if (!r.answered && d !== null && d >= L.CLIENT_REQUEST_DAYS) {
       add(`client_request:${r.id}`, 'urgente', 2, `${r.project_name}: el cliente pidió un cambio hace ${d} días y nadie ha respondido`, 'No hay ningún update del desarrollador después del pedido.', { type: 'change_request', id: r.id, name: r.project_name });
     }
   }
 
   // ── Ventas ──
   const staleLeads = arr(data.leads)
-    .filter((l) => !l.in_pool && l.owner_name && (l.status ?? 'new') === 'new' && daysSince(l.created_at, now) > LIMITS.STALE_LEAD_DAYS)
-    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
-    .map((l) => ({ key: `lead_stale:${l.id}`, section: 'escapando', severity: 1, title: `Lead sin tocar: ${l.name}`, detail: `${l.owner_name} lo tiene hace ${daysSince(l.created_at, now)} días como «Nuevo».`, ref: { type: 'lead', id: l.id, name: l.name } }));
-  out.push(...cap(staleLeads, 'lead_stale', 'escapando', 1, 'leads sin tocar'));
+    .filter((l) => !l.in_pool && l.owner_name && (l.status ?? 'new') === 'new' && daysSince(l.claimed_at ?? l.created_at, now) > L.STALE_LEAD_DAYS)
+    .sort((a, b) => new Date(a.claimed_at ?? a.created_at) - new Date(b.claimed_at ?? b.created_at))
+    .map((l) => ({ key: `lead_stale:${l.id}`, section: 'escapando', severity: 1, title: `Lead sin tocar: ${l.name}`, detail: `${l.owner_name} lo tiene hace ${daysSince(l.claimed_at ?? l.created_at, now)} días como «Nuevo».`, ref: { type: 'lead', id: l.id, name: l.name } }));
+  out.push(...cap(staleLeads, 'lead_stale', 'escapando', 1, 'leads sin tocar', L.CAP));
   for (const d of arr(data.openDeals)) {
     if (d.deadline) {
       const days = Math.round((localDay(d.deadline) - today0) / DAY);
-      if (days <= LIMITS.DEADLINE_WINDOW_DAYS) add(`deal_deadline:${d.id}`, 'urgente', days < 0 ? 3 : 2, `${d.title}: ${days < 0 ? `fecha límite vencida hace ${-days} día(s)` : days === 0 ? 'la fecha límite es hoy' : `la fecha límite es en ${days} día(s)`}`, `Deal de ${d.seller ?? '—'} por ${mx(d.value)}.`, { type: 'deal', id: d.id, name: d.title });
+      if (days <= L.DEADLINE_WINDOW_DAYS) add(`deal_deadline:${d.id}`, 'urgente', days < 0 ? 3 : 2, `${d.title}: ${days < 0 ? `fecha límite vencida hace ${-days} día(s)` : days === 0 ? 'la fecha límite es hoy' : `la fecha límite es en ${days} día(s)`}`, `Deal de ${d.seller ?? '—'} por ${mx(d.value)}.`, { type: 'deal', id: d.id, name: d.title });
     }
     const idle = daysSince(d.last_move_at, now);
-    if (idle !== null && idle >= LIMITS.STALE_DEAL_DAYS) add(`deal_stale:${d.id}`, 'escapando', 2, `${d.title}: ${idle} días sin moverse`, `Deal de ${d.seller ?? '—'} por ${mx(d.value)} en «${d.stage}».`, { type: 'deal', id: d.id, name: d.title });
+    if (idle !== null && idle >= L.STALE_DEAL_DAYS) add(`deal_stale:${d.id}`, 'escapando', 2, `${d.title}: ${idle} días sin moverse`, `Deal de ${d.seller ?? '—'} por ${mx(d.value)} en «${d.stage}».`, { type: 'deal', id: d.id, name: d.title });
   }
-  if (now.getDate() >= LIMITS.TARGET_CHECK_DAY) {
+  if (now.getDate() >= L.TARGET_CHECK_DAY) {
     for (const s of arr(data.sellers)) {
-      if (s.target > 0 && s.closed / s.target < LIMITS.TARGET_PACE) {
+      if (s.target > 0 && s.closed / s.target < L.TARGET_PACE) {
         add(`seller_pace:${s.user_id}:${data.month?.key ?? ''}`, 'mejorar', 2, `${s.name}: va al ${Math.round((s.closed / s.target) * 100)}% de su meta`, `Lleva ${mx(s.closed)} de ${mx(s.target)} y ya pasó la mitad del mes.`, { type: 'seller', id: s.user_id, name: s.name });
       }
     }
@@ -144,7 +145,7 @@ export function buildFindings(data) {
   // ── Créditos ──
   for (const r of arr(data.creditRequests)) {
     const d = daysSince(r.created_at, now);
-    if (d !== null && d >= LIMITS.CREDIT_REQUEST_DAYS) add(`credit_request:${r.id}`, 'urgente', 2, `${r.developer_name ?? 'Un desarrollador'} espera créditos para ${r.project_name}`, `Los pidió hace ${d} día(s); mientras tanto no puede trabajar ahí.`, { type: 'credit_request', id: r.id });
+    if (d !== null && d >= L.CREDIT_REQUEST_DAYS) add(`credit_request:${r.id}`, 'urgente', 2, `${r.developer_name ?? 'Un desarrollador'} espera créditos para ${r.project_name}`, `Los pidió hace ${d} día(s); mientras tanto no puede trabajar ahí.`, { type: 'credit_request', id: r.id });
   }
   for (const z of arr(data.zeroCredits)) add(`credits_zero:${z.project_id}:${z.developer_id}`, 'escapando', 1, `${z.developer_name ?? 'Un desarrollador'} sin créditos en ${z.project_name}`, 'Su saldo en ese proyecto es cero.', { type: 'credits', id: z.project_id });
 
@@ -153,11 +154,11 @@ export function buildFindings(data) {
     .filter((t) => t.due_date && localDay(t.due_date) < today0)
     .sort((a, b) => localDay(a.due_date) - localDay(b.due_date))
     .map((t) => ({ key: `task_overdue:${t.id}`, section: 'escapando', severity: 2, title: `Pendiente vencido: ${t.title}`, detail: `${t.assignee ?? 'Alguien'} debía cerrarlo hace ${Math.round((today0 - localDay(t.due_date)) / DAY)} día(s).`, ref: { type: 'task', id: t.id } }));
-  out.push(...cap(overdueTasks, 'task_overdue', 'escapando', 2, 'pendientes vencidos'));
+  out.push(...cap(overdueTasks, 'task_overdue', 'escapando', 2, 'pendientes vencidos', L.CAP));
   const inactive = arr(data.people)
-    .filter((p) => { const d = daysSince(p.last_seen, now); return d === null || d >= LIMITS.INACTIVE_PERSON_DAYS; })
+    .filter((p) => { const d = daysSince(p.last_seen, now); return d === null || d >= L.INACTIVE_PERSON_DAYS; })
     .map((p) => ({ key: `person_inactive:${p.id}`, section: 'escapando', severity: 1, title: `${p.name ?? 'Alguien'} no entra hace tiempo`, detail: p.last_seen ? `Última conexión hace ${daysSince(p.last_seen, now)} días.` : 'Nunca se ha conectado.', ref: { type: 'person', id: p.id } }));
-  out.push(...cap(inactive, 'person_inactive', 'escapando', 1, 'personas sin conectarse'));
+  out.push(...cap(inactive, 'person_inactive', 'escapando', 1, 'personas sin conectarse', L.CAP));
   for (const p of arr(data.pendingRoles)) add(`pending_role:${p.id}`, 'urgente', 1, `${p.name ?? 'Alguien'} espera aprobación de rol (${p.pending_role})`, 'No puede usar el CRM hasta que se apruebe.', { type: 'person', id: p.id });
 
   return sortFindings(out);

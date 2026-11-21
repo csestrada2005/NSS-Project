@@ -9,6 +9,7 @@ export interface Profile {
   created_at: string;
   email_alerts?: boolean;
   push_notifications?: boolean;
+  crm_daily_email?: boolean;
   pending_role?: 'dev' | 'vendedor' | 'marketing' | 'disenadora' | 'finanzas' | null;
   role_approved?: boolean | null;
 }

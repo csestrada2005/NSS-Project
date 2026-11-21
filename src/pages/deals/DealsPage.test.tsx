@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-const svc = vi.hoisted(() => ({ getMyDeals: vi.fn(), patchDeal: vi.fn(), getDealStageHistory: vi.fn(), getProposal: vi.fn(), markDealWon: vi.fn(), deleteDeal: vi.fn() }));
+const svc = vi.hoisted(() => ({ getMyDeals: vi.fn(), patchDeal: vi.fn(), getDealStageHistory: vi.fn(), getAuditFor: vi.fn(), getProposal: vi.fn(), markDealWon: vi.fn(), deleteDeal: vi.fn() }));
 const confirm = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.role = 'vendedor';
   svc.getDealStageHistory.mockResolvedValue([]);
+  svc.getAuditFor.mockResolvedValue([]);
   svc.getProposal.mockResolvedValue({ ok: true, row: proposal() });
   svc.markDealWon.mockResolvedValue(true);
 });

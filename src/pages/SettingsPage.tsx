@@ -33,6 +33,8 @@ const labels = {
   notifPrefs: { en: 'Notification Preferences', es: 'Preferencias de Notificación' },
   notifDesc: { en: 'Choose how and when you want to be notified.', es: 'Elige cómo y cuándo quieres recibir notificaciones.' },
   emailAlerts: { en: 'Email Alerts', es: 'Alertas por Correo' },
+  dailyEmail: { en: 'Daily CRM email', es: 'Correo diario del CRM' },
+  dailyEmailDesc: { en: 'One email each morning with what needs your attention. In-app notifications stay on.', es: 'Un correo cada mañana con lo que necesita tu atención. Las notificaciones dentro del sistema siguen.' },
   emailAlertsDesc: { en: 'Receive daily summaries and critical alerts via email.', es: 'Recibe resúmenes diarios y alertas críticas por correo.' },
   inAppNotifs: { en: 'In-App Notifications', es: 'Notificaciones en la Aplicación' },
   inAppNotifsDesc: { en: 'Receive real-time notifications for project updates, payments, and milestones.', es: 'Recibe notificaciones en tiempo real sobre proyectos, pagos e hitos.' },
@@ -151,6 +153,7 @@ const SettingsPage = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [emailAlerts, setEmailAlerts] = useState<boolean>(true);
   const [pushNotifications, setPushNotifications] = useState<boolean>(false);
+  const [dailyEmail, setDailyEmail] = useState<boolean>(true);
 
   // Seed fields from loaded profile
   useEffect(() => {
@@ -159,12 +162,14 @@ const SettingsPage = () => {
       setAvatarUrl(profile.avatar_url ?? '');
       setEmailAlerts(profile.email_alerts ?? true);
       setPushNotifications(profile.push_notifications ?? false);
+      setDailyEmail(profile.crm_daily_email ?? true);
     }
   }, [profile]);
 
-  const handleNotifChange = async (field: 'email_alerts' | 'push_notifications', value: boolean) => {
+  const handleNotifChange = async (field: 'email_alerts' | 'push_notifications' | 'crm_daily_email', value: boolean) => {
     if (!user) return;
     if (field === 'email_alerts') setEmailAlerts(value);
+    else if (field === 'crm_daily_email') setDailyEmail(value);
     else setPushNotifications(value);
     const { error } = await supabase.from('profiles').update({ [field]: value }).eq('id', user.id);
     if (error) toast.error(labels.saveError[lang]);
@@ -298,6 +303,22 @@ const SettingsPage = () => {
                   </div>
                   <Switch checked={emailAlerts} onCheckedChange={(v) => handleNotifChange('email_alerts', v)} id="email-alerts" />
                 </div>
+
+                {profile?.role && profile.role !== 'cliente' && (
+                  <>
+                    <div className="h-px bg-border" />
+                    <div className="flex items-center justify-between space-x-2">
+                      <div className="flex flex-col space-y-1">
+                        <span className="flex items-center gap-2 font-medium">
+                          <Mail className="h-4 w-4 text-muted-foreground" />
+                          {labels.dailyEmail[lang]}
+                        </span>
+                        <span className="text-sm text-muted-foreground">{labels.dailyEmailDesc[lang]}</span>
+                      </div>
+                      <Switch checked={dailyEmail} onCheckedChange={(v) => handleNotifChange('crm_daily_email', v)} id="crm-daily-email" />
+                    </div>
+                  </>
+                )}
 
                 <div className="h-px bg-border" />
 

@@ -24,6 +24,8 @@ import { planRoleGrant, planRoleRevoke } from './server/roleGrant.js';
 import { planUserDelete, isForeignKeyError } from './server/userDelete.js';
 import { planReassign } from './server/reassign.js';
 import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
+import { reassignEntry, roleEntry, writeAudit } from './server/audit.js';
+import { runDailyAlerts, startDailyAlerts, resendSender } from './server/dailyAlerts.js';
 import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
 import { fileProxy } from './server/fileProxy.js';
 import { planClientInvite, planDealInvite, inviteEmail, normalizeEmail } from './server/clientInvite.js';
@@ -1032,6 +1034,8 @@ app.post('/api/admin/users/:userId/role-decision', async (req, res) => {
     .from('notifications')
     .insert({ user_id: userId, ...plan.notification, read: false });
   if (notifyError) console.error('[admin] role-decision notification error:', notifyError);
+  await writeAudit(supabaseAdmin, roleEntry({ actorId: req.userId, userId, action: req.body?.decision === 'approve' ? 'role_approved' : 'role_rejected',
+    before: null, after: plan.update.role ?? null, extra: { old: { pending_role: target.pending_role } } }));
 
   res.json({ ok: true, role: plan.update.role ?? null });
 });
@@ -1074,6 +1078,7 @@ app.post('/api/admin/users/:userId/role', async (req, res) => {
   }
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
   if (notifyError) console.error('[admin] role grant notification error:', notifyError);
+  await writeAudit(supabaseAdmin, roleEntry({ actorId: req.userId, userId, action: 'role_granted', before: target.role, after: plan.update.role }));
   res.json({ ok: true, role: plan.update.role });
 });
 
@@ -1094,6 +1099,7 @@ app.post('/api/admin/users/:userId/revoke', async (req, res) => {
   }
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
   if (notifyError) console.error('[admin] role revoke notification error:', notifyError);
+  await writeAudit(supabaseAdmin, roleEntry({ actorId: req.userId, userId, action: 'role_revoked', before: target.role, after: null }));
   res.json({ ok: true });
 });
 
@@ -1163,18 +1169,32 @@ app.post('/api/admin/analyst/run', async (req, res) => {
   }
 });
 
+// CRM C3: alertas diarias. Las manda solo el reloj a las 8:00 de CDMX (abajo, al arrancar); esta ruta (sólo admin) fuerza una corrida
+// a mano. Correrla dos veces el mismo día no duplica nada (registro crm_alert_log). Lógica en server/dailyAlerts.js.
+const crmMailer = () => (process.env.CRM_RESEND_API_KEY ? resendSender({ apiKey: process.env.CRM_RESEND_API_KEY, from: process.env.CRM_MAIL_FROM || undefined }) : null);
+app.post('/api/admin/alerts/run', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  try {
+    const out = await runDailyAlerts({ db: supabaseAdmin, sendMail: crmMailer(), force: true });
+    res.status(out.error ? 500 : 200).json(out);
+  } catch (err) {
+    console.error('[daily-alerts] forced run failed:', err);
+    res.status(500).json({ error: 'No se pudieron correr las alertas.' });
+  }
+});
+
 // CRM 2c-2: el admin pasa un lead o un deal a otro vendedor. La regla vive en server/reassign.js; aquí se escribe con la
 // llave de servidor (el candado de contacts deja pasar al servidor) y se avisa a los dos vendedores.
 app.post('/api/admin/reassign', async (req, res) => {
   if (!(await requirePlatformAdmin(req, res))) return;
-  const { kind, id, toUserId } = req.body ?? {};
+  const { kind, id, toUserId, reason } = req.body ?? {};
   const table = kind === 'lead' ? 'contacts' : kind === 'deal' ? 'deals' : null;
   if (!table || typeof id !== 'string' || typeof toUserId !== 'string') return res.status(400).json({ error: 'kind, id and toUserId are required' });
 
   const columns = kind === 'lead' ? 'id, name, type, owner_id' : 'id, title, user_id';
   const [rowRes, profRes] = await Promise.all([
     supabaseAdmin.from(table).select(columns).eq('id', id).maybeSingle(),
-    supabaseAdmin.from('profiles').select('id, role').eq('id', toUserId).maybeSingle(),
+    supabaseAdmin.from('profiles').select('id, role, full_name, email').eq('id', toUserId).maybeSingle(),
   ]);
   if (rowRes.error || profRes.error) {
     console.error('[admin] reassign read error:', rowRes.error || profRes.error);
@@ -1190,6 +1210,11 @@ app.post('/api/admin/reassign', async (req, res) => {
   }
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert(plan.notifications);
   if (notifyError) console.error('[admin] reassign notification error:', notifyError);
+  const prevId = kind === 'lead' ? rowRes.data.owner_id : rowRes.data.user_id;
+  const { data: prev } = prevId ? await supabaseAdmin.from('profiles').select('full_name, email').eq('id', prevId).maybeSingle() : { data: null };
+  await writeAudit(supabaseAdmin, reassignEntry({ actorId: req.userId, kind, id,
+    from: prevId ? { id: prevId, name: prev?.full_name || prev?.email || null } : null,
+    to: { id: toUserId, name: profRes.data.full_name || profRes.data.email || null }, reason }));
   res.json({ ok: true });
 });
 
@@ -5197,6 +5222,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     } else {
       console.warn('[Auth] AUTH DISABLED (dev) — no Supabase admin client; /api/* auth checks are skipped in local dev only.');
     }
+    // CRM C3: el reloj de alertas diarias sólo corre en producción (en local no se avisa a gente real).
+    if (supabaseAdmin && IS_PRODUCTION) startDailyAlerts({ db: supabaseAdmin, sendMail: crmMailer() });
     // Patrones del catálogo → forge_patterns (sólo añade; server/patternSync.js).
     void syncPatternsOnBoot({ sb: supabaseAdmin, geminiApiKey: GEMINI_API_KEY });
   });

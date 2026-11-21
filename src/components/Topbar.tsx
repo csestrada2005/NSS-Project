@@ -20,6 +20,7 @@ const PAGE_NAMES: Record<string, Record<"en" | "es", string>> = {
   "/credits":       { en: "Credits",       es: "Créditos" },
   "/office":        { en: "Virtual Office", es: "Oficina Virtual" },
   "/analyst":       { en: "Analyst",       es: "Analista" },
+  "/audit":         { en: "Change history", es: "Historial de cambios" },
   "/content":       { en: "Content",       es: "Contenido" },
   "/team":          { en: "Team",          es: "Equipo" },
   "/roles":         { en: "Roles",         es: "Roles" },

@@ -28,6 +28,7 @@ import {
 } from '@/services/data/supabaseData';
 import type { Contact } from '@/types';
 import ReassignControl from '@/components/crm/ReassignControl';
+import AuditHistory from '@/components/crm/AuditHistory';
 import { AdminService, type TeamProfile } from '@/services/AdminService';
 
 type Lang = 'en' | 'es';
@@ -313,6 +314,7 @@ const LeadsPage = () => {
                 {t.release[lang]}
               </Button>
               <EditDelete lang={lang} busy={busyId === c.id} onEdit={() => setEditing(c)} onDelete={() => removeLead(c)} />
+              <AuditHistory kind="lead" id={c.id} lang={lang} />
             </LeadCard>
           ))}
         </Grid>

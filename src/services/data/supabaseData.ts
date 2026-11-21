@@ -2,6 +2,7 @@ import { SupabaseService } from '../SupabaseService';
 import type { CostRow, ProjectRow } from '@/utils/finance';
 import type { HourRow } from '@/utils/office';
 import type { AnalystFinding } from '@/utils/analyst';
+import type { AuditEntry } from '@/utils/auditFormat';
 import type { Profile, Project, Payment, DashboardKPIs, AdminKPIs, Contact, Deal, DealStageChange } from '../../types';
 import { ownFileUrl } from '../../utils/fileUrl.js';   // enlaces de archivos con nuestro dominio, no supabase.co
 import type { SellerRaw } from '../../utils/sellerDashboard';
@@ -850,6 +851,18 @@ export const getDealStageHistory = async (dealId: string): Promise<DealStageChan
   const { data, error } = await supabase.from('deal_stage_history').select('*').eq('deal_id', dealId).order('created_at', { ascending: true });
   if (error) return [];
   return (data ?? []) as DealStageChange[];
+};
+
+// ── Historial de cambios (C4): la base decide quién ve qué; null = sin acceso o falló. ──
+export const getAuditFor = async (kind: 'lead' | 'deal', id: string): Promise<AuditEntry[] | null> => {
+  const { data, error } = await supabase.rpc('crm_audit_for', { p_type: kind, p_id: id });
+  if (error || !Array.isArray(data)) return null;
+  return data as AuditEntry[];
+};
+export const getAuditList = async (f: { person?: string; from?: string; to?: string } = {}): Promise<AuditEntry[] | null> => {
+  const { data, error } = await supabase.rpc('crm_audit_list', { p_person: f.person || null, p_from: f.from || null, p_to: f.to || null, p_limit: 200 });
+  if (error || !Array.isArray(data)) return null;
+  return data as AuditEntry[];
 };
 
 // ── Dashboard del vendedor (CRM bloque 2b-3) ────────────────────────────────────────────────────────────────────
