@@ -65,6 +65,7 @@ import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccou
 import { readProjectOverview } from './server/dbOverview.js';
 import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
+import { jsonBody } from './server/bodyLimits.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
 import { registerSiteAiPublic, registerSiteAiOwner, supabaseSiteAiRepo, anthropicSiteModel } from './server/siteAi.js';
@@ -204,7 +205,7 @@ async function getCrmStripe() {
 }
 registerCrmStripeWebhook(app, express, { getDb: () => supabaseAdmin, getStripe: getCrmStripe, getSecret: () => process.env.CRM_STRIPE_WEBHOOK_SECRET });
 
-app.use(express.json({ limit: '50mb' }));
+app.use(jsonBody); // 1 MB por defecto; las rutas de archivos llevan el suyo (server/bodyLimits.js)
 
 // 1. Force HTTPS
 app.use((req, res, next) => {
