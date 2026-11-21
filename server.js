@@ -66,6 +66,7 @@ import { readProjectOverview } from './server/dbOverview.js';
 import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { jsonBody } from './server/bodyLimits.js';
+import { clientIp, trustedHops } from './server/clientIp.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
 import { registerSiteAiPublic, registerSiteAiOwner, supabaseSiteAiRepo, anthropicSiteModel } from './server/siteAi.js';
@@ -350,8 +351,7 @@ app.post('/api/public/form/:projectId', async (req, res) => {
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
   if (parsed.trap) return res.json({ ok: true }); // bot: parece éxito, no se envía nada
   if (!supabaseAdmin) return res.status(503).json({ error: 'Form email is not configured' });
-  // shortcut: la IP es la última de X-Forwarded-For (la que agrega Render); subir si se pone otro proxy delante.
-  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',').pop().trim();
+  const ip = clientIp(req);
   if (!formSiteLimit(projectId) || !formIpLimit(`${projectId}|${ip}`)) return res.status(429).json({ error: 'Too many submissions. Try again later.' });
   const [{ data: dest, error: destErr }, { data: project }] = await Promise.all([
     supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle(),
@@ -476,7 +476,7 @@ const siteBookingIp = createLimiter(SITE_LIMITS.bookingIpHour);
 const siteMailRecipient = createLimiter(SITE_LIMITS.mailPerRecipientHour);
 const siteUploadSite = createLimiter(SITE_LIMITS.uploadSiteHour);
 const siteUploadIp = createLimiter(SITE_LIMITS.uploadIpHour);
-const clientIp = (req) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',').pop().trim();
+// clientIp: ver server/clientIp.js (TRUSTED_PROXY_HOPS).
 const siteAvailSite = createLimiter(SITE_LIMITS.availSiteHour);
 const siteAvailIp = createLimiter(SITE_LIMITS.availIpHour);
 for (const kind of ['booking', 'upload', 'availability']) {
@@ -1027,6 +1027,12 @@ app.get('/api/admin/team', async (req, res) => {
     return res.status(500).json({ error: 'Could not load team' });
   }
   res.json({ users: data ?? [] });
+});
+
+// Para medir TRUSTED_PROXY_HOPS en vivo: la cabecera cruda y la IP que sale con la configuración actual.
+app.get('/api/admin/whoami-ip', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  res.json({ xForwardedFor: req.headers['x-forwarded-for'] ?? null, socket: req.socket.remoteAddress ?? null, hops: trustedHops(), ip: clientIp(req) });
 });
 
 app.post('/api/admin/users/:userId/role', async (req, res) => {
