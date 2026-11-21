@@ -61,7 +61,7 @@ test('quitar acceso: deja al usuario sin rol ni petición; no a uno mismo, ni a 
   assert.equal(planRoleRevoke({ actorId: 'u1', target: null }).status, 404);
 });
 
-test('por ahora (dominio sin exigir, pedido de Samuel): un correo de cualquier dominio recibe rol; sin correo, no', () => {
-  assert.equal(plan({ target: target({ email: 'x@gmail.com' }) }).ok, true);
+test('dominio exigido: un correo ajeno no recibe rol; sin correo, tampoco', () => {
+  assert.equal(plan({ target: target({ email: 'x@gmail.com' }) }).status, 400);
   assert.equal(plan({ target: target({ email: null }) }).status, 400);
 });

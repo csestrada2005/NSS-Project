@@ -55,8 +55,8 @@ test('con el dominio exigido: sólo se aprueban roles de equipo con correo @nebu
   assert.equal(planRoleDecision(pending('vendedor', 'ana@gmail.com'), 'reject', strict).ok, true);
 });
 
-test('por ahora (dominio sin exigir, pedido de Samuel): cualquier correo con rol pedido se puede aprobar; sin correo, no', () => {
-  assert.equal(planRoleDecision(pending('vendedor', 'ana@gmail.com'), 'approve').ok, true);
+test('dominio exigido: un correo ajeno no se puede aprobar; sin correo, tampoco', () => {
+  assert.equal(planRoleDecision(pending('vendedor', 'ana@gmail.com'), 'approve').status, 400);
   assert.equal(planRoleDecision(pending('vendedor', null), 'approve').status, 400);
 });
 
