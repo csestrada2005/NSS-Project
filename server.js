@@ -25,6 +25,7 @@ import { planUserDelete, isForeignKeyError } from './server/userDelete.js';
 import { planReassign } from './server/reassign.js';
 import { runAnalyst, anthropicAnalystAI } from './server/analystRun.js';
 import { reassignEntry, roleEntry, writeAudit } from './server/audit.js';
+import { impersonation } from './server/impersonate.js';
 import { runDailyAlerts, startDailyAlerts, resendSender } from './server/dailyAlerts.js';
 import { createCharge, startCheckout, registerCrmStripeWebhook } from './server/crmCharges.js';
 import { fileProxy } from './server/fileProxy.js';
@@ -706,6 +707,11 @@ app.get('/api/file/:bucket/*', fileProxy({ supabaseUrl: SUPABASE_URL }));
 
 // Apply auth middleware to all /api/* routes
 app.use("/api/", requireAuth);
+
+// «Ver como» (puerta temporal para los checks del CRM; apagada salvo IMPERSONATION_ENABLED=1 + IMPERSONATION_EMAILS). Ver server/impersonate.js.
+const imp = impersonation({ db: supabaseAdmin, enabled: process.env.IMPERSONATION_ENABLED === '1', allowedRaw: process.env.IMPERSONATION_EMAILS, writeAudit });
+app.get('/api/impersonate/options', imp.options);
+app.post('/api/impersonate', imp.start);
 
 // Estado de MI conexión (nunca devuelve el permiso). Si Google dice que ya no vale, la marca «revoked».
 app.get('/api/google/status', async (req, res) => {

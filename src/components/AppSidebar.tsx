@@ -66,6 +66,7 @@ interface AppSidebarProps {
 }
 
 import { canAccess, canUseForge } from "@/utils/roleAccess";
+import { ImpersonationSwitch } from "@/components/ImpersonationSwitch";
 
 interface NavItem {
   id: Page;
@@ -415,6 +416,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
                   </span>
                 </div>
               </div>
+              <ImpersonationSwitch />
               <button
                 onClick={signOut}
                 className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"

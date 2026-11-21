@@ -41,6 +41,7 @@ export function describeAudit(e: AuditEntry, lang: Lang): string {
     case 'role_granted': return `${who}: ${es ? 'rol' : 'role'} ${str(o.role, es ? 'sin rol' : 'no role')} → ${str(n.role)}`;
     case 'role_revoked': return `${who}: ${es ? 'quitó el acceso' : 'removed access'} (${str(o.role)})`;
     case 'role_approved': return `${who}: ${es ? 'aprobó el rol' : 'approved role'} ${str(n.role)}`;
+    case 'impersonate_start': return `${who}: ${es ? 'entró como la cuenta de prueba' : 'entered as test account'} ${str(n.email)} (${str(n.role)})`;
     case 'role_rejected': return `${who}: ${es ? 'rechazó el rol pedido' : 'rejected requested role'} ${str(o.pending_role)}`;
     default: return `${who}: ${e.action}`;
   }

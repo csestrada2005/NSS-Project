@@ -118,3 +118,14 @@ Para el check grande: CN4-2 un desarrollador ve «Qué me toca» solo con lo suy
 - C6-6 OK (confirmado por Samuel): hay 2 cuentas llamadas «Samuel Estrada»; la lista de `@` mostró 4 de los 5 miembros porque la propia queda fuera.
 - Residuo: 2 mensajes «Mensaje eliminado» en General; imagen PNG de 16 px sigue en el almacén `group-chat-files`.
 - Repetición tras el arreglo `6c102a1` (agente, 2026-11-21, mismo bundle `index-BqbgW4th.js`; el cambio es de servidor): C6-4 OK (miniatura 16×16 se ve, al tocarla abre la imagen) y C6-7 OK (sin token 400 «Enlace no válido», token inventado 404, token real 200 `image/png`). Residuo: General con 3 «Mensaje eliminado»; 2 PNG de 16 px en `group-chat-files`.
+
+### SW — «Ver como»: entrar a cuentas de prueba reales (puerta TEMPORAL) · 2026-11-21 · sin migración
+Estado previo: puerta apagada en Render. Samuel la enciende: `node scripts/createTestAccounts.mjs <correo-base>` en el Shell de Render (crea `+prueba-vendedor`, `+prueba-dev`, `+prueba-cliente`), luego en Render `IMPERSONATION_ENABLED=1` y `IMPERSONATION_EMAILS=<la línea que imprime el script>`. Residuo conocido: las cuentas de equipo entran solas al grupo General (aparecen en Miembros y en la lista de `@`).
+- Mundo 1 — como admin, junto al nombre (menú lateral) hay «Ver como» con «Yo (admin)», «PRUEBA vendedor · vendedor», «PRUEBA dev · dev», «PRUEBA cliente · cliente» → (fallo) no aparece, o aparece con la puerta apagada.
+- Mundo 2 — elegir «PRUEBA vendedor» → recarga, franja roja «Estás dentro de la cuenta de prueba …» con «Volver a Admin», menú de vendedor; escribir `/folders` lo manda al inicio → (fallo) sigue con menú de admin o abre Carpetas.
+- Mundo 3 — «PRUEBA dev» → `/my-projects` muestra «Qué me toca» solo con lo suyo; `/folders` bloqueado → (fallo) ve proyectos ajenos.
+- Mundo 4 — «Volver a Admin» → de nuevo admin con su menú y sin franja → (fallo) se queda en la cuenta de prueba, o pide entrar otra vez.
+- Mundo 5 — dentro de la cuenta de prueba NO hay selector «Ver como»; pedir otra entrada a mano devuelve 403 → (fallo) hay selector o entra.
+- Mundo 6 — `/audit` (admin) muestra «entró como la cuenta de prueba …» por cada entrada → (fallo) sin renglón.
+- Mundo 7 — con las variables borradas el selector desaparece y `/api/impersonate/options` da 404 → (fallo) sigue apareciendo.
+Con las cuentas de prueba se podrán medir los mundos pendientes del check grande: CN4-2 (dev), CN4-3 (vendedor no abre Carpetas), CN4-4 (dev ve las Reglas), C6-3 (alguien fuera del grupo no abre el enlace), C6-4 (la mención llega a otra cuenta).

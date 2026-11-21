@@ -20,3 +20,9 @@ describe('describeAudit', () => {
     expect(describeAudit(e({ action: 'role_granted', old_value: { role: null }, new_value: { role: 'finanzas' } }), 'es')).toBe('Ada: rol sin rol → finanzas');
   });
 });
+
+describe('impersonate_start', () => {
+  it('se lee como «entró como la cuenta de prueba»', () => {
+    expect(describeAudit(e({ action: 'impersonate_start', old_value: null, new_value: { email: 'p+dev@x.com', role: 'dev' } }), 'es')).toBe('Ada: entró como la cuenta de prueba p+dev@x.com (dev)');
+  });
+});

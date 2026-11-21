@@ -7,6 +7,7 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 import SurveyGate from '@/components/onboarding/SurveyGate';
 import { useAuth } from '@/contexts/AuthContext';
 import AppSidebar from '@/components/AppSidebar';
+import { ImpersonationBanner } from '@/components/ImpersonationSwitch';
 import { Topbar } from '@/components/Topbar';
 import SetupPage from '@/pages/SetupPage';
 import RoleSelectionPage from '@/pages/RoleSelectionPage';
@@ -93,6 +94,7 @@ export function WorkspaceLayout() {
         <div className="nebu-crm h-screen flex overflow-hidden bg-background">
           <AppSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
           <div className="flex-1 flex flex-col overflow-hidden">
+            <ImpersonationBanner />
             <Topbar onToggleSidebar={() => setSidebarOpen((p) => !p)} onRefresh={() => setRefreshKey((k) => k + 1)} />
             <main className="nebu-crm-main flex-1 overflow-y-auto p-6 md:p-8 pb-20 lg:pb-8">
               <div className="animate-fade-in">
