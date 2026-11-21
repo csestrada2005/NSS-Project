@@ -129,3 +129,9 @@ Estado previo: puerta apagada en Render. Samuel la enciende: `node scripts/creat
 - Mundo 6 — `/audit` (admin) muestra «entró como la cuenta de prueba …» por cada entrada → (fallo) sin renglón.
 - Mundo 7 — con las variables borradas el selector desaparece y `/api/impersonate/options` da 404 → (fallo) sigue apareciendo.
 Con las cuentas de prueba se podrán medir los mundos pendientes del check grande: CN4-2 (dev), CN4-3 (vendedor no abre Carpetas), CN4-4 (dev ve las Reglas), C6-3 (alguien fuera del grupo no abre el enlace), C6-4 (la mención llega a otra cuenta).
+
+### Resultado del check de SW en Render · 2026-11-21 (agente, `index-DUfYT9MG.js`; 1.ª pasada con `IMPERSONATION_EMAILS=1` mal puesto = lista vacía, no medible; 2.ª pasada con los correos correctos)
+- SW 1-6: OK. Selector con «Yo (admin)» + 3 cuentas PRUEBA; vendedor ve su menú (sin Carpetas, Reglas, Créditos, Equipo, Roles) y `/folders` lo manda al inicio; dev ve «Qué me toca» («Estás al día.», no está en ningún proyecto) y `/folders` lo manda al inicio; «Volver a Admin» restaura sin pedir login (2 veces); dentro de la cuenta de prueba no hay selector y el POST a `/api/impersonate` da 403; `/audit` tiene un renglón por entrada.
+- Residuo: la primera entrada a vendedor y a dev pide el cuestionario «Bienvenido a Nebu» (bloquea); el agente lo contestó con datos de prueba (nombre «PRUEBA …», edad 30). SW-7 (cerrar la puerta) sin correr.
+- Aparte: en `/audit` hay un renglón «entró como … (cliente)» de las 9:36 p.m. que el agente no hizo; lo más probable es una prueba de Samuel antes del check. El «Motivo: PRUEBA motivo» que se ve junto a él probablemente es de un renglón viejo de C4 (reasignación), porque este código escribe `reason` vacío.
+- Cubre ya del check grande: CN4-3 (un vendedor no abre Carpetas) y parte de CN4-2 (el dev ve «Qué me toca» sin proyectos ajenos). Siguen: CN4-2 con un proyecto real del dev, CN4-4, C6-3 y C6-4.
