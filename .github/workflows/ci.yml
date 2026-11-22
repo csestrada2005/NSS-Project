@@ -1,26 +1,40 @@
-name: CI
+  name: CI
 
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  on:
+    push:
+      branches: [main]
+    pull_request:
+      branches: [main]
 
-# Si subes otra vez encima, la corrida vieja se cancela (ahorra minutos).
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Si subes otra vez encima, la corrida vieja se cancela (ahorra minutos).
+  concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
 
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22 # shortcut: Render no fija su versión de Node; alinear (y fijar `engines`) cuando se sepa cuál usa.
-          cache: npm
-      - run: npm ci
-      - run: npx tsc -b --force
-      - run: npm test
+  jobs:
+    # Dos trabajos en máquinas distintas, a la vez: el total es lo que tarde el más lento, no la suma.
+    server:
+      runs-on: ubuntu-latest
+      timeout-minutes: 15
+      steps:
+        - uses: actions/checkout@v4
+        - uses: actions/setup-node@v4
+          with:
+            node-version: 22 # shortcut: Render no fija su versión de Node; alinear (y fijar `engines`) cuando se sepa cuál usa.
+            cache: npm
+        - run: npm ci
+        # Mismas pruebas que `npm run test:server`, pero usando los 2 núcleos de la máquina (por defecto Node usa 1 en un equipo de 2).  
+        - run: node --test --test-concurrency=2 "server/*.test.js"
+
+    ui:
+      runs-on: ubuntu-latest
+      timeout-minutes: 15
+      steps:
+        - uses: actions/checkout@v4
+        - uses: actions/setup-node@v4
+          with:
+            node-version: 22
+            cache: npm
+        - run: npm ci
+        - run: npx tsc -b --force
+        - run: npx vitest run
