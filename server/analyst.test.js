@@ -167,3 +167,12 @@ test('cobro con Stripe: avisa si a un proyecto con mensualidad le falta el cobro
   assert.match(f.title, /falta generar la mensualidad de noviembre 2026/);
   assert.match(f.detail, /\$2,500/);
 });
+
+test('B4: errores nuevos de hoy salen como un hallazgo urgente; sin errores, ninguno', () => {
+  const base = { now: new Date('2026-11-22T12:00:00') };
+  assert.equal(buildFindings({ ...base, errors: [] }).some((f) => f.key.startsWith('errors_new')), false);
+  const f = buildFindings({ ...base, errors: [{ area: 'sitio', route: '/api/x', message: 'boom', count: 3 }, { area: 'crm', route: '', message: 'otro', count: 1 }] }).find((x) => x.key.startsWith('errors_new'));
+  assert.equal(f.section, 'urgente');
+  assert.match(f.title, /2 error\(es\) nuevo\(s\) hoy \(4 vez/);
+  assert.match(f.detail, /sitio \/api\/x: boom/);
+});

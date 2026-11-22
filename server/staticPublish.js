@@ -13,6 +13,8 @@
 import crypto from 'node:crypto';
 import { pickProjectUrl } from './vercelDeployUrl.js';
 import { isPublishable } from '../src/utils/staticSite.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 export const PUBLISH_DIR = 'public';
 
@@ -111,7 +113,7 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
       body: f.bytes,
     });
     if (!up.ok) {
-      console.error(`[deploy] static ${projectId} · Vercel rechazó ${f.file}: ${up.status}`);
+      logError(`[deploy] static ${projectId} · Vercel rechazó ${f.file}: ${up.status}`);
       return fail(502, { error: `No se pudo subir «${f.file.slice(PUBLISH_DIR.length + 1)}» a Vercel.`, code: 'UPLOAD_FAILED' });
     }
   }
@@ -175,7 +177,7 @@ export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFile
       if (!(await requireOwner(req, res, projectId))) return;
       const started = Date.now();
       // A5: la librería de la base siempre es la de Wyrd. Si no se pudo reescribir, se avisa en el registro y se sigue (publicar no se rompe).
-      if (beforeDeploy) await beforeDeploy(projectId).catch((e) => console.error('[deploy] static: no se pudo actualizar la librería de la base:', e?.message ?? e));
+      if (beforeDeploy) await beforeDeploy(projectId).catch((e) => logError('[deploy] static: no se pudo actualizar la librería de la base:', e?.message ?? e));
       const rows = await listSiteFiles(projectId);
       const r = await deployStaticSite({ projectId, rows, readBytes: (row) => readBytes(projectId, row), vercel: v, sleep });
       if (!r.ok) {
@@ -186,7 +188,7 @@ export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFile
       console.log(`[deploy] static ${projectId} · ${r.files} archivos publicados en ${Math.round((Date.now() - started) / 1000)}s`);
       return res.json({ url: await siteUrlFor(projectId, r.deploymentUrl), deploymentId: r.deploymentId });
     } catch (err) {
-      console.error('[deploy] static error:', err?.message ?? err);
+      logError('[deploy] static error:', err?.message ?? err);
       return res.status(500).json({ error: 'Deployment failed' });
     }
   };

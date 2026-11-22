@@ -5,6 +5,9 @@ import './neoPaper.css'
 import App from './App.tsx'
 import { AuthProvider } from './contexts/AuthContext'
 import { Toaster } from 'sonner'
+import { installClientErrorReporting } from './utils/reportClientError'
+
+installClientErrorReporting()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -20,6 +20,7 @@
 //   zeroCredits    [{ project_id, project_name, developer_id, developer_name }]
 //   people         [{ id, name, role, last_seen }]                           equipo (sin clientes)
 //   pendingRoles   [{ id, name, pending_role }]
+//   errors         [{ area, route, message, count }]                         errores nuevos de hoy sin atender (app_error_log)
 // ---------------------------------------------------------------------------
 
 export const MAX_RUNS_PER_DAY = 5;
@@ -159,6 +160,12 @@ export function buildFindings(data, limits = {}) {
     .filter((p) => { const d = daysSince(p.last_seen, now); return d === null || d >= L.INACTIVE_PERSON_DAYS; })
     .map((p) => ({ key: `person_inactive:${p.id}`, section: 'escapando', severity: 1, title: `${p.name ?? 'Alguien'} no entra hace tiempo`, detail: p.last_seen ? `Última conexión hace ${daysSince(p.last_seen, now)} días.` : 'Nunca se ha conectado.', ref: { type: 'person', id: p.id } }));
   out.push(...cap(inactive, 'person_inactive', 'escapando', 1, 'personas sin conectarse', L.CAP));
+  const errs = arr(data.errors);
+  if (errs.length > 0) {
+    const times = errs.reduce((s, e) => s + (Number(e.count) || 1), 0);
+    add(`errors_new:${errs.length}`, 'urgente', 2, `${errs.length} error(es) nuevo(s) hoy (${times} vez/veces)`,
+      `${errs.slice(0, 3).map((e) => `${e.area}${e.route ? ` ${e.route}` : ''}: ${e.message}`).join(' · ')}${errs.length > 3 ? ' …' : ''}. Míralos en Errores.`, { type: 'errors' });
+  }
   for (const p of arr(data.pendingRoles)) add(`pending_role:${p.id}`, 'urgente', 1, `${p.name ?? 'Alguien'} espera aprobación de rol (${p.pending_role})`, 'No puede usar el CRM hasta que se apruebe.', { type: 'person', id: p.id });
 
   return sortFindings(out);

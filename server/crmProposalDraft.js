@@ -6,6 +6,8 @@
 // `db` y `ai` se inyectan (ai = ({ system, user }) => { text, tokensInput, tokensOutput }): se prueba sin red.
 // ---------------------------------------------------------------------------
 
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('crm');
 const MIN_TRANSCRIPT = 80;
 const MAX_POINTS = 8;
 const MAX_POINT_CHARS = 400;
@@ -81,7 +83,7 @@ export async function draftProposal({ db, ai, userId, dealId }) {
   try {
     out = await ai({ system: DRAFT_SYSTEM, user: `Prospecto: ${clean(proposal?.client_company, 200) || 'sin nombre'}\n\n<llamada>\n${transcript}\n</llamada>` });
   } catch (err) {
-    console.error('[proposal-draft] AI failed:', err?.message);
+    logError('[proposal-draft] AI failed:', err?.message);
     return fail(502, 'AI_FAILED', 'La IA no respondió. Intenta de nuevo en un momento.');
   }
   const draft = parseDraft(out?.text);

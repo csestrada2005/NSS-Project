@@ -8,6 +8,8 @@ import crypto from 'node:crypto';
 import { STATIC_LIMITS, isPublishable } from '../src/utils/staticSite.js';
 import { SITE_BUCKET } from './staticImport.js';
 import { newToken } from './sitePreview.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 const keyOf = (versionId, path) => `versions/${versionId}/${path}`;
 const manifestKey = (versionId) => `versions/${versionId}.json`;
@@ -21,7 +23,7 @@ async function dropVersion(repo, versionId) {
     const m = await repo.getManifest(versionId);
     await repo.removeVersion(versionId, (m?.files ?? []).map((f) => f.path));
   } catch (err) {
-    console.error('[siteVersions] limpieza fallida:', err?.message ?? err);
+    logError('[siteVersions] limpieza fallida:', err?.message ?? err);
   }
 }
 
@@ -83,7 +85,7 @@ export function registerSiteVersions(app, { repo, requireOwner, enabled, preview
       console.log(`[client-version] project=${projectId.slice(0, 8)} files=${site.length} bytes=${total}`);
       res.json({ token });
     } catch (err) {
-      console.error('[client-version] freeze failed:', err?.message ?? err);
+      logError('[client-version] freeze failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'FREEZE_FAILED', 'No se pudo congelar la copia del sitio.');
     } finally {
       if (locked) busy.delete(projectId);
@@ -107,7 +109,7 @@ export function registerSiteVersions(app, { repo, requireOwner, enabled, preview
       if (host.version_id) await dropVersion(r, host.version_id);
       res.json({ ok: true });
     } catch (err) {
-      console.error('[client-version] delete failed:', err?.message ?? err);
+      logError('[client-version] delete failed:', err?.message ?? err);
       fail(res, 502, 'DELETE_FAILED', 'No se pudo borrar la copia.');
     }
   });

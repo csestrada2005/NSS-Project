@@ -7,6 +7,8 @@
 import { configureAuthSignup } from './authSignup.js';
 import { ROLES_SQL } from './staticDbChange.js';
 import { badCredentials, clientIdHint, disableOwnGoogle, enableOwnGoogle, googleValues, readOwnGoogle, requireNewPasswords, unverifiedUsers } from './staticGoogleOwn.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 export const ACCOUNTS_MIN_PASSWORD = 8;
 export const USERS_PER_PAGE = 50;
@@ -105,7 +107,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       const mail = email.available() ? await email.status(t.ref).catch(() => ({ active: false, sender: null })) : { active: false, sender: null };
       res.json({ ...state, email: { available: email.available(), active: mail.active, sender: mail.sender } });
     } catch (err) {
-      console.error('[static-auth] status failed:', err?.message ?? err);
+      logError('[static-auth] status failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado de las cuentas.');
     }
   });
@@ -119,7 +121,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       await email.setup(req.params.projectId, t.ref);
       res.json({ active: true });
     } catch (err) {
-      console.error('[static-auth] email setup failed:', err?.message ?? err);
+      logError('[static-auth] email setup failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'EMAIL_FAILED', 'No se pudo activar el correo de cuentas.');
     }
   });
@@ -135,7 +137,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       const state = await setEmailConfirmation(t.ref, token(), req.body.on, fetchImpl);
       res.json({ confirmEmail: state.confirmEmail });
     } catch (err) {
-      console.error('[static-auth] confirmation failed:', err?.message ?? err);
+      logError('[static-auth] confirmation failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'CONFIRMATION_FAILED', 'No se pudo cambiar la confirmación de correo.');
     }
   });
@@ -157,7 +159,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       } catch { /* sin wyrd_roles */ }
       res.json({ ...out, users: out.users.map((u) => ({ ...u, admin: Boolean(u.id && admins.has(u.id)) })), rolesOn, page, perPage: USERS_PER_PAGE });
     } catch (err) {
-      console.error('[static-auth] users failed:', err?.message ?? err);
+      logError('[static-auth] users failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'USERS_FAILED', 'No se pudo leer la lista de usuarios.');
     }
   });
@@ -179,7 +181,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       }
       res.json({ admin: req.body.on });
     } catch (err) {
-      console.error('[static-auth] admin mark failed:', err?.message ?? err);
+      logError('[static-auth] admin mark failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'ADMIN_FAILED', 'No se pudo cambiar el administrador.');
     }
   });
@@ -205,7 +207,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       if (!r.ok) throw new Error(`PUT admin/users/id ${r.status}`);
       res.json({ ok: true });
     } catch (err) {
-      console.error('[static-auth] admin password failed:', err?.message ?? err);   // el mensaje es solo un código HTTP
+      logError('[static-auth] admin password failed:', err?.message ?? err);   // el mensaje es solo un código HTTP
       if (!res.headersSent) fail(res, 502, 'PASSWORD_FAILED', 'No se pudo cambiar la contraseña.');
     }
   });
@@ -221,7 +223,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       if (!r.verified) return fail(res, 502, 'NOT_VERIFIED', 'Supabase no confirmó el cambio.');
       res.json({ signupOpen: req.body.open });
     } catch (err) {
-      console.error('[static-auth] signup failed:', err?.message ?? err);
+      logError('[static-auth] signup failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'SIGNUP_FAILED', 'No se pudo cambiar el registro.');
     }
   });
@@ -235,7 +237,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       const [own, state, bad, origins, customDomain] = await Promise.all([readOwnGoogle(t.ref, token(), fetchImpl), readAccountsState(t.ref, token(), fetchImpl), unverifiedUsers(t.url, t.serviceKey, fetchImpl), google.origins(req.params.projectId), google.customDomain ? google.customDomain(req.params.projectId) : null]);
       res.json({ configured: own.enabled, clientIdHint: own.enabled ? clientIdHint(own.clientId) : null, customDomain: customDomain ?? null, values: googleValues({ origins, siteUrl: t.url }), conditions: { confirmEmail: state.confirmEmail, unverified: bad.length } });
     } catch (err) {
-      console.error('[static-auth] google-own status failed:', err?.message ?? err);
+      logError('[static-auth] google-own status failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'GOOGLE_OWN_FAILED', 'No se pudo leer el estado de Google.');
     }
   });
@@ -255,7 +257,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       google.forget(req.params.projectId);
       res.json({ configured: true, clientIdHint: clientIdHint(clientId) });
     } catch (err) {
-      console.error('[static-auth] google-own save failed:', err?.message ?? err);   // sin el cuerpo: ahí va el secreto
+      logError('[static-auth] google-own save failed:', err?.message ?? err);   // sin el cuerpo: ahí va el secreto
       if (!res.headersSent) fail(res, 502, 'GOOGLE_OWN_FAILED', 'No se pudo configurar Google.');
     }
   });
@@ -267,7 +269,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       const count = await requireNewPasswords(t.url, t.serviceKey, await unverifiedUsers(t.url, t.serviceKey, fetchImpl), (id) => google.endSessions(req.params.projectId, id), fetchImpl);
       res.json({ count });
     } catch (err) {
-      console.error('[static-auth] require-reset failed:', err?.message ?? err);
+      logError('[static-auth] require-reset failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'RESET_FAILED', 'No se pudo exigir la nueva contraseña.');
     }
   });
@@ -281,7 +283,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       google.forget(req.params.projectId);
       res.json({ configured: false });
     } catch (err) {
-      console.error('[static-auth] google-own off failed:', err?.message ?? err);
+      logError('[static-auth] google-own off failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'GOOGLE_OWN_FAILED', 'No se pudo volver al Google de Wyrd.');
     }
   });
@@ -295,7 +297,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       if (!ids || ids.length > 50 || ids.some((i) => typeof i !== 'string' || !UUID_RE.test(i))) return fail(res, 400, 'BAD_BODY', 'ids inválidos (hasta 50 uuid).');
       res.json({ emails: await emailsFor(t.url, t.serviceKey, ids, fetchImpl) });
     } catch (err) {
-      console.error('[static-auth] emails failed:', err?.message ?? err);
+      logError('[static-auth] emails failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'EMAILS_FAILED', 'No se pudieron leer los correos.');
     }
   });

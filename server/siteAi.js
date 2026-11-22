@@ -2,6 +2,8 @@
 // Cada proyecto tiene hasta 10 «funciones de IA» (instrucciones + conocimiento + modelo + tipo). El visitante manda SOLO su entrada.
 // Llave PROPIA (SITE_AI_ANTHROPIC_KEY): nunca cae a la del constructor. Sin ella la pasarela está apagada.
 import { createLimiter } from './formInbox.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 // Los dos únicos ids de modelo de la pasarela (los mismos que ya usa el repo: Haiku y Sonnet).
 export const SITE_MODELS = { fast: 'claude-haiku-4-5-20251001', smart: 'claude-sonnet-4-6' };
@@ -287,7 +289,7 @@ export function registerSiteAiOwner(app, { repo, flag, apiKey, requireOwner, lim
     if (!on()) return off(res);
     if (!(await requireOwner(req, res, projectId))) return;
     try { res.json({ functions: await repo().listFns(projectId), max: SITE_AI_LIMITS.maxFns }); }
-    catch (e) { console.error('[site-ai] list:', e?.message ?? e); res.status(502).json({ error: 'No se pudo leer.' }); }
+    catch (e) { logError('[site-ai] list:', e?.message ?? e); res.status(502).json({ error: 'No se pudo leer.' }); }
   });
   app.put('/api/projects/:projectId/site-ai/:name', async (req, res) => {
     const { projectId, name } = req.params;
@@ -303,14 +305,14 @@ export function registerSiteAiOwner(app, { repo, flag, apiKey, requireOwner, lim
       const existing = await r.listFns(projectId);
       if (!existing.some((f) => f.name === name) && existing.length >= SITE_AI_LIMITS.maxFns) return res.status(400).json({ error: `Máximo ${SITE_AI_LIMITS.maxFns} funciones de IA por proyecto.` });
       res.json({ function: await r.saveFn(projectId, parsed.value) });
-    } catch (e) { console.error('[site-ai] save:', e?.message ?? e); res.status(502).json({ error: 'No se pudo guardar.' }); }
+    } catch (e) { logError('[site-ai] save:', e?.message ?? e); res.status(502).json({ error: 'No se pudo guardar.' }); }
   });
   app.delete('/api/projects/:projectId/site-ai/:name', async (req, res) => {
     const { projectId, name } = req.params;
     if (!on()) return off(res);
     if (!(await requireOwner(req, res, projectId))) return;
     try { await repo().deleteFn(projectId, name); res.json({ ok: true }); }
-    catch (e) { console.error('[site-ai] delete:', e?.message ?? e); res.status(502).json({ error: 'No se pudo borrar.' }); }
+    catch (e) { logError('[site-ai] delete:', e?.message ?? e); res.status(502).json({ error: 'No se pudo borrar.' }); }
   });
   app.get('/api/projects/:projectId/site-ai-usage', async (req, res) => {
     const { projectId } = req.params;
@@ -321,7 +323,7 @@ export function registerSiteAiOwner(app, { repo, flag, apiKey, requireOwner, lim
       const days = await repo().usageSince(projectId, from);
       const t = today(now);
       res.json({ today: days.find((d) => d.day === t) ?? { day: t, calls: 0, tokens_in: 0, tokens_out: 0 }, days, dailyCap: limits().dailyCalls });
-    } catch (e) { console.error('[site-ai] usage:', e?.message ?? e); res.status(502).json({ error: 'No se pudo leer el uso.' }); }
+    } catch (e) { logError('[site-ai] usage:', e?.message ?? e); res.status(502).json({ error: 'No se pudo leer el uso.' }); }
   });
 }
 

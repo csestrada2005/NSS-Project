@@ -11,6 +11,7 @@ test('límites por ruta', () => {
   assert.equal(limitFor('/api/projects/abc/assets/xyz'), '1mb');
   assert.equal(limitFor('/api/public/site/abc/upload'), '4300kb');
   assert.equal(limitFor('/api/compile'), '10mb');
+  assert.equal(limitFor('/api/client-error'), '2kb');
 });
 
 test('5 MB a /api/chat se rechaza (413) y a una ruta de archivos pasa', async () => {

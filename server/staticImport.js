@@ -3,6 +3,8 @@
 // Nada del zip se ejecuta ni se importa. La fila del proyecto NO la crea el servidor: la crea el navegador con la sesión del usuario
 // (o crm_create_forge_project), así la regla «un dev no crea proyectos sueltos» se respeta sola.
 import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, normalizePath } from '../src/utils/staticSite.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 export const SITE_BUCKET = 'site-files';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -85,7 +87,7 @@ export function registerStaticImport(app, { repo, requireOwner, enabled, now = D
       }
       res.json({ ok: true, path: n.path, stored_in });
     } catch (err) {
-      console.error('[staticImport] file failed:', err?.message ?? err);
+      logError('[staticImport] file failed:', err?.message ?? err);
       fail(res, 502, 'UPLOAD_FAILED', 'No se pudo guardar el archivo.');
     }
   });
@@ -100,7 +102,7 @@ export function registerStaticImport(app, { repo, requireOwner, enabled, now = D
       if (!(await g.r.markStatic(req.params.projectId))) return fail(res, 409, 'NOT_EMPTY', 'Este proyecto ya es un sitio importado.');
       res.json({ ok: true, files: site.length });
     } catch (err) {
-      console.error('[staticImport] finish failed:', err?.message ?? err);
+      logError('[staticImport] finish failed:', err?.message ?? err);
       fail(res, 502, 'FINISH_FAILED', 'No se pudo terminar la importación.');
     }
   });
@@ -122,7 +124,7 @@ export function registerStaticImport(app, { repo, requireOwner, enabled, now = D
       await r.removeSiteFiles(projectId);
       res.json({ ok: true });
     } catch (err) {
-      console.error('[staticImport] abort failed:', err?.message ?? err);
+      logError('[staticImport] abort failed:', err?.message ?? err);
       fail(res, 502, 'ABORT_FAILED', 'No se pudo limpiar la importación.');
     }
   });

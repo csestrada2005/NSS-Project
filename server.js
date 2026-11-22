@@ -67,6 +67,9 @@ import { rowsSql, shapeRows } from './server/dbRows.js';
 import { syncPatternsOnBoot } from './server/patternSync.js';
 import { jsonBody } from './server/bodyLimits.js';
 import { clientIp, trustedHops } from './server/clientIp.js';
+import { reportError, setErrorDb, areaForPath, scrub, normalizeRoute, loggerFor } from './server/errorLog.js';
+const logCrm = loggerFor('crm');
+const logSitio = loggerFor('sitio');
 import { AI_ACTION_MODEL, AI_LIMITS, CHAT_MODEL_FAST, CHAT_MODEL_REPORT, aiDayLimit, checkMessages, isTeamRole } from './server/aiGuard.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
@@ -159,6 +162,10 @@ if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }
+
+// ---------------------------------------------------------------------------
+// Registro de errores (B4): usa el cliente de servicio de la base principal; sin él, sólo consola.
+setErrorDb(() => supabaseAdmin);
 
 // ---------------------------------------------------------------------------
 // Intent accumulator (CIRUGÍA: cobro dentro del pipeline servido). Every
@@ -363,7 +370,7 @@ app.post('/api/public/form/:projectId', async (req, res) => {
     supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle(),
     supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
   ]);
-  if (destErr) { console.error('[form] destination read error:', destErr.message); return res.status(500).json({ error: 'Could not send' }); }
+  if (destErr) { logSitio('[form] destination read error:', destErr.message); return res.status(500).json({ error: 'Could not send' }); }
   // Bloque 4: si el dueño del sitio conectó su Google (y su equipo lo prendió), el correo sale de SU Gmail y la respuesta queda en su hoja.
   const g = await siteGoogleFor(projectId);
   if (g.ok) {
@@ -373,14 +380,14 @@ app.post('/api/public/form/:projectId', async (req, res) => {
       saveRow(g, projectId, 'forms_sheet_id', `Formulario · ${cleanName(project?.name)}`, FORM_HEADERS, formRow(parsed.fields));
       return res.json({ ok: true });
     }
-    console.error(`[form] ${projectId} · Gmail no aceptó el correo, se usa Resend`);
+    logSitio(`[form] ${projectId} · Gmail no aceptó el correo, se usa Resend`);
   }
-  if (!g.ok) console.error(`[form] ${projectId} · sin Google utilizable (no hay conexión viva o no dio permiso), se usa Resend`);
+  if (!g.ok) logSitio(`[form] ${projectId} · sin Google utilizable (no hay conexión viva o no dio permiso), se usa Resend`);
   if (!RESEND_API_KEY) return res.status(503).json({ error: 'Form email is not configured' });
   const to = formRecipient(dest?.email, g);   // sin destino guardado, el de la cuenta de Google conectada (aunque su Gmail no haya aceptado el envío)
   if (!to) return res.status(404).json({ error: 'This form has no destination yet' });
   const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to, siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo });
-  if (!sent) { console.error(`[form] ${projectId} · Resend no aceptó el correo`); return res.status(502).json({ error: 'Could not send' }); }
+  if (!sent) { logSitio(`[form] ${projectId} · Resend no aceptó el correo`); return res.status(502).json({ error: 'Could not send' }); }
   res.json({ ok: true });
 });
 
@@ -425,7 +432,7 @@ async function siteGoogleFor(projectId) {
     }
     return { ok: false };
   } catch (err) {
-    console.error('[site-google] resolve error:', err?.message);
+    logSitio('[site-google] resolve error:', err?.message);
     return { ok: false };
   }
 }
@@ -450,7 +457,7 @@ async function siteServicesState(projectId) {
   // Conectar Google = destino automático: si no hay correo guardado, se guarda el de la cuenta conectada (nunca pisa uno ya guardado; se puede cambiar en Ajustes → Correo).
   if (out.googleOn && !out.dest && isEmail(out.googleEmail)) {
     const { error } = await supabaseAdmin.from('forge_form_destinations').upsert({ project_id: projectId, email: out.googleEmail, updated_at: new Date().toISOString() }, { onConflict: 'project_id', ignoreDuplicates: true });
-    if (error) console.error('[site-google] no se pudo guardar el destino por defecto:', error.message); else out.dest = out.googleEmail;
+    if (error) logSitio('[site-google] no se pudo guardar el destino por defecto:', error.message); else out.dest = out.googleEmail;
   }
   console.log(`[site-google] project=${projectId} google=${out.googleOn ? 1 : 0} why=${why} dest=${out.dest ? 1 : 0}`);
   if (out.googleOn) { out.sheets = { forms: Boolean(ids?.forms_sheet_id), bookings: Boolean(ids?.bookings_sheet_id) }; out.folder = Boolean(ids?.folder_id); }
@@ -475,7 +482,7 @@ async function siteGoogleId(g, projectId, column, make) {
 function saveRow(g, projectId, column, title, headers, row) {
   siteGoogleId(g, projectId, column, () => createSheet({ accessToken: g.accessToken, title, headers }))
     .then((sheetId) => sheetId && appendRow({ accessToken: g.accessToken, spreadsheetId: sheetId, row }))
-    .catch((err) => console.error('[site-google] sheet error:', err?.message));
+    .catch((err) => logSitio('[site-google] sheet error:', err?.message));
 }
 const siteBookingSite = createLimiter(SITE_LIMITS.bookingSiteHour);
 const siteBookingIp = createLimiter(SITE_LIMITS.bookingIpHour);
@@ -724,7 +731,7 @@ app.get('/api/crm/meetings', async (req, res) => {
     const byId = new Map((people ?? []).map((p) => [p.id, { name: p.full_name || p.email, email: p.email }]));
     res.json({ admin, meetings: rows.map((m) => meetingView(m, admin ? byId.get(m.requested_by) : null)) });
   } catch (err) {
-    console.error('[meetings] list error:', err?.message);
+    logCrm('[meetings] list error:', err?.message);
     res.status(500).json({ error: 'No se pudieron cargar las juntas' });
   }
 });
@@ -745,7 +752,7 @@ app.post('/api/crm/meetings', async (req, res) => {
     const name = me.full_name || me.email;
     if (admins?.length) {
       const { error: nErr } = await supabaseAdmin.from('notifications').insert(admins.map((a) => ({ user_id: a.id, type: 'meeting_request', title: 'Nueva petición de junta', body: `${name}: ${plan.topic}`, payload: { meeting_id: row.id }, read: false })));
-      if (nErr) console.error('[meetings] notify error:', nErr.message);
+      if (nErr) logCrm('[meetings] notify error:', nErr.message);
       const resendKey = process.env.CRM_RESEND_API_KEY;
       if (resendKey) {
         await fetch('https://api.resend.com/emails', {
@@ -757,7 +764,7 @@ app.post('/api/crm/meetings', async (req, res) => {
     }
     res.json({ ok: true, meeting: meetingView(row) });
   } catch (err) {
-    console.error('[meetings] create error:', err?.message);
+    logCrm('[meetings] create error:', err?.message);
     res.status(500).json({ error: 'No se pudo guardar la petición' });
   }
 });
@@ -773,7 +780,7 @@ app.post('/api/crm/meetings/:id/cancel', async (req, res) => {
     if (!data?.length) return res.status(409).json({ error: 'Esa junta ya no se puede cancelar' });
     res.json({ ok: true });
   } catch (err) {
-    console.error('[meetings] cancel error:', err?.message);
+    logCrm('[meetings] cancel error:', err?.message);
     res.status(500).json({ error: 'No se pudo cancelar' });
   }
 });
@@ -822,7 +829,7 @@ app.post('/api/crm/meetings/:id/confirm', async (req, res) => {
     if (requester?.email) {
       const mail = confirmationEmail({ name: requester.full_name, topic: meeting.topic, proposedAt: meeting.proposed_at, durationMin: meeting.duration_min, meetUrl: event.meetUrl, confirmerName: confirmer?.full_name });
       mailSent = await sendGmail({ accessToken: tok.accessToken, to: requester.email, subject: mail.subject, html: mail.html });
-      if (!mailSent) console.error('[meetings] Gmail no envió la confirmación');
+      if (!mailSent) logCrm('[meetings] Gmail no envió la confirmación');
     }
     // Si quien la pidió conectó SU Google, la junta también aparece en su calendario (con el mismo enlace de Meet). Si falla, la junta sigue confirmada.
     let clientCalendar = false;
@@ -835,11 +842,11 @@ app.post('/api/crm/meetings/:id/confirm', async (req, res) => {
       }
     }
     const { error: saveErr } = await supabaseAdmin.from('crm_meetings').update({ status: 'confirmed', meet_url: event.meetUrl, calendar_event_id: event.eventId, mail_sent: mailSent, confirmed_at: new Date().toISOString() }).eq('id', id);
-    if (saveErr) console.error('[meetings] el evento existe pero no se pudo guardar:', saveErr.message, event.eventId);
+    if (saveErr) logCrm('[meetings] el evento existe pero no se pudo guardar:', saveErr.message, event.eventId);
     await supabaseAdmin.from('notifications').insert({ user_id: meeting.requested_by, type: 'meeting_confirmed', title: 'Tu junta fue confirmada', body: meeting.topic, payload: { meeting_id: id }, read: false });
     res.json({ ok: true, meetUrl: event.meetUrl, mailSent, clientCalendar });
   } catch (err) {
-    console.error('[meetings] confirm error:', err?.message);
+    logCrm('[meetings] confirm error:', err?.message);
     // Si algo inesperado dejó la junta en «confirming» sin evento, se libera para poder reintentar.
     await supabaseAdmin.from('crm_meetings').update({ status: 'pending', confirmed_by: null }).eq('id', id).eq('status', 'confirming').is('calendar_event_id', null);
     res.status(500).json({ error: 'No se pudo confirmar la junta' });
@@ -862,7 +869,7 @@ app.get('/api/crm/connectors/:groupId', async (req, res) => {
     const { data } = await supabaseAdmin.from('crm_group_connectors').select('google_enabled').eq('group_id', req.params.groupId).maybeSingle();
     res.json({ googleEnabled: !!data?.google_enabled, canToggle: canToggleGoogle({ role, isMember }) });
   } catch (err) {
-    console.error('[connectors] read error:', err?.message);
+    logCrm('[connectors] read error:', err?.message);
     res.status(500).json({ error: 'No se pudo leer' });
   }
 });
@@ -884,7 +891,7 @@ app.post('/api/crm/connectors/:groupId', async (req, res) => {
     }
     res.json({ ok: true, googleEnabled: req.body.googleEnabled });
   } catch (err) {
-    console.error('[connectors] toggle error:', err?.message);
+    logCrm('[connectors] toggle error:', err?.message);
     res.status(500).json({ error: 'No se pudo guardar' });
   }
 });
@@ -922,7 +929,7 @@ app.put('/api/projects/:projectId/form-destination', async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
   if (!isEmail(email)) return res.status(400).json({ error: 'Invalid email' });
   const { error } = await supabaseAdmin.from('forge_form_destinations').upsert({ project_id: projectId, email, updated_at: new Date().toISOString() });
-  if (error) { console.error('[form] destination save error:', error.message); return res.status(500).json({ error: 'Could not save' }); }
+  if (error) { logSitio('[form] destination save error:', error.message); return res.status(500).json({ error: 'Could not save' }); }
   res.json({ ok: true });
 });
 
@@ -959,7 +966,7 @@ async function requirePlatformAdmin(req, res) {
     .eq('id', req.userId)
     .maybeSingle();
   if (error) {
-    console.error('[admin] caller profile error:', error);
+    logCrm('[admin] caller profile error:', error);
     res.status(500).json({ error: 'Could not verify caller' });
     return false;
   }
@@ -979,7 +986,7 @@ app.get('/api/admin/pending-users', async (req, res) => {
     .is('role', null)
     .eq('role_approved', false);
   if (error) {
-    console.error('[admin] pending-users error:', error);
+    logCrm('[admin] pending-users error:', error);
     return res.status(500).json({ error: 'Could not load pending users' });
   }
   res.json({ users: data ?? [] });
@@ -994,7 +1001,7 @@ app.post('/api/admin/users/:userId/role-decision', async (req, res) => {
     .eq('id', userId)
     .maybeSingle();
   if (readError) {
-    console.error('[admin] role-decision read error:', readError);
+    logCrm('[admin] role-decision read error:', readError);
     return res.status(500).json({ error: 'Could not load user' });
   }
   const plan = planRoleDecision(target, req.body?.decision);
@@ -1005,14 +1012,14 @@ app.post('/api/admin/users/:userId/role-decision', async (req, res) => {
     .update(plan.update)
     .eq('id', userId);
   if (writeError) {
-    console.error('[admin] role-decision write error:', writeError);
+    logCrm('[admin] role-decision write error:', writeError);
     return res.status(500).json({ error: 'Could not save decision' });
   }
   // El aviso al usuario no bloquea la decisión ya escrita.
   const { error: notifyError } = await supabaseAdmin
     .from('notifications')
     .insert({ user_id: userId, ...plan.notification, read: false });
-  if (notifyError) console.error('[admin] role-decision notification error:', notifyError);
+  if (notifyError) logCrm('[admin] role-decision notification error:', notifyError);
   await writeAudit(supabaseAdmin, roleEntry({ actorId: req.userId, userId, action: req.body?.decision === 'approve' ? 'role_approved' : 'role_rejected',
     before: null, after: plan.update.role ?? null, extra: { old: { pending_role: target.pending_role } } }));
 
@@ -1029,10 +1036,58 @@ app.get('/api/admin/team', async (req, res) => {
     .or('role.is.null,role.neq.cliente')
     .order('created_at', { ascending: true });
   if (error) {
-    console.error('[admin] team error:', error);
+    logCrm('[admin] team error:', error);
     return res.status(500).json({ error: 'Could not load team' });
   }
   res.json({ users: data ?? [] });
+});
+
+// B4: errores del navegador (window.onerror / unhandledrejection). Con sesión; 20 por persona por hora; cuerpo de 2 KB (server/bodyLimits.js).
+const clientErrorLimit = createLimiter(20);
+app.post('/api/client-error', async (req, res) => {
+  const { message, route } = req.body ?? {};
+  if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: 'message required' });
+  if (!clientErrorLimit(req.userId)) return res.status(429).json({ error: 'Too many reports' });
+  await reportError('navegador', scrub(message), { route: typeof route === 'string' ? normalizeRoute(route) : '', userId: req.userId });
+  res.json({ ok: true });
+});
+
+// B4: pantalla «Errores» (sólo admin de plataforma). Últimos 7 días agrupados por área + ruta + mensaje.
+app.get('/api/admin/errors', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data, error } = await supabaseAdmin.from('app_error_log').select('id, first_at, last_at, count, area, route, status, message, user_id, resolved_at').gte('last_at', since).order('last_at', { ascending: false }).limit(1000);
+  if (error) { console.error('[errors] read:', error.message); return res.status(500).json({ error: 'Could not load errors' }); }
+  const ids = [...new Set((data ?? []).map((r) => r.user_id).filter(Boolean))];
+  const { data: people } = ids.length ? await supabaseAdmin.from('profiles').select('id, full_name, email').in('id', ids) : { data: [] };
+  const who = new Map((people ?? []).map((p) => [p.id, p.full_name || p.email || 'Persona']));
+  const groups = new Map();
+  for (const r of data ?? []) {
+    const key = [r.area, r.route, r.message].join('|');
+    const g = groups.get(key) ?? { ids: [], area: r.area, route: r.route, status: r.status, message: r.message, count: 0, first_at: r.first_at, last_at: r.last_at, users: [], resolved: true };
+    g.ids.push(r.id); g.count += r.count;
+    if (r.first_at < g.first_at) g.first_at = r.first_at;
+    if (r.last_at > g.last_at) g.last_at = r.last_at;
+    if (r.user_id && who.has(r.user_id) && !g.users.includes(who.get(r.user_id))) g.users.push(who.get(r.user_id));
+    if (!r.resolved_at) g.resolved = false;
+    groups.set(key, g);
+  }
+  res.json({ groups: [...groups.values()].sort((a, b) => (a.resolved - b.resolved) || (b.last_at > a.last_at ? 1 : -1)) });
+});
+
+app.post('/api/admin/errors/resolve', async (req, res) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x) => typeof x === 'string').slice(0, 200) : [];
+  if (!ids.length) return res.status(400).json({ error: 'ids required' });
+  const { error } = await supabaseAdmin.from('app_error_log').update({ resolved_at: new Date().toISOString(), resolved_by: req.userId }).in('id', ids);
+  if (error) { console.error('[errors] resolve:', error.message); return res.status(500).json({ error: 'Could not save' }); }
+  res.json({ ok: true });
+});
+
+// B4: ruta de prueba, sólo admin: lanza un error a propósito para ver que llega a la pantalla (?m=texto lo pone en el mensaje).
+app.get('/api/admin/error-test', async (req, res, next) => {
+  if (!(await requirePlatformAdmin(req, res))) return;
+  next(new Error(String(req.query.m ?? 'Prueba de error B4').slice(0, 300)));
 });
 
 // Para medir TRUSTED_PROXY_HOPS en vivo: la cabecera cruda y la IP que sale con la configuración actual.
@@ -1050,7 +1105,7 @@ app.post('/api/admin/users/:userId/role', async (req, res) => {
     .eq('id', userId)
     .maybeSingle();
   if (readError) {
-    console.error('[admin] role grant read error:', readError);
+    logCrm('[admin] role grant read error:', readError);
     return res.status(500).json({ error: 'Could not load user' });
   }
   const plan = planRoleGrant({ actorId: req.userId, target, role: req.body?.role });
@@ -1058,11 +1113,11 @@ app.post('/api/admin/users/:userId/role', async (req, res) => {
 
   const { error: writeError } = await supabaseAdmin.from('profiles').update(plan.update).eq('id', userId);
   if (writeError) {
-    console.error('[admin] role grant write error:', writeError);
+    logCrm('[admin] role grant write error:', writeError);
     return res.status(500).json({ error: 'Could not save role' });
   }
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
-  if (notifyError) console.error('[admin] role grant notification error:', notifyError);
+  if (notifyError) logCrm('[admin] role grant notification error:', notifyError);
   await writeAudit(supabaseAdmin, roleEntry({ actorId: req.userId, userId, action: 'role_granted', before: target.role, after: plan.update.role }));
   res.json({ ok: true, role: plan.update.role });
 });
@@ -1072,18 +1127,18 @@ app.post('/api/admin/users/:userId/revoke', async (req, res) => {
   const { userId } = req.params;
   const { data: target, error: readError } = await supabaseAdmin.from('profiles').select('id, role').eq('id', userId).maybeSingle();
   if (readError) {
-    console.error('[admin] role revoke read error:', readError);
+    logCrm('[admin] role revoke read error:', readError);
     return res.status(500).json({ error: 'Could not load user' });
   }
   const plan = planRoleRevoke({ actorId: req.userId, target });
   if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
   const { error: writeError } = await supabaseAdmin.from('profiles').update(plan.update).eq('id', userId);
   if (writeError) {
-    console.error('[admin] role revoke write error:', writeError);
+    logCrm('[admin] role revoke write error:', writeError);
     return res.status(500).json({ error: 'Could not remove access' });
   }
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert({ user_id: userId, ...plan.notification, read: false });
-  if (notifyError) console.error('[admin] role revoke notification error:', notifyError);
+  if (notifyError) logCrm('[admin] role revoke notification error:', notifyError);
   await writeAudit(supabaseAdmin, roleEntry({ actorId: req.userId, userId, action: 'role_revoked', before: target.role, after: null }));
   res.json({ ok: true });
 });
@@ -1095,21 +1150,21 @@ app.delete('/api/admin/users/:userId', async (req, res) => {
   const { userId } = req.params;
   const { data: target, error: readError } = await supabaseAdmin.from('profiles').select('id, role').eq('id', userId).maybeSingle();
   if (readError) {
-    console.error('[admin] user delete read error:', readError);
+    logCrm('[admin] user delete read error:', readError);
     return res.status(500).json({ error: 'Could not load user' });
   }
   const plan = planUserDelete({ actorId: req.userId, target });
   if (!plan.ok) return res.status(plan.status).json({ error: plan.error, code: plan.code });
   const { count, error: countError } = await supabaseAdmin.from('forge_projects').select('id', { count: 'exact', head: true }).eq('user_id', userId);
   if (countError) {
-    console.error('[admin] user delete projects check error:', countError);
+    logCrm('[admin] user delete projects check error:', countError);
     return res.status(500).json({ error: 'Could not check the projects of this user' });
   }
   if ((count ?? 0) > 0) return res.status(409).json({ error: 'User has Wyrd projects', code: 'has_projects' });
   const { error: delError } = await supabaseAdmin.auth.admin.deleteUser(userId);
   if (delError) {
     if (isForeignKeyError(delError)) return res.status(409).json({ error: 'User has history in the CRM', code: 'has_activity' });
-    console.error('[admin] user delete error:', delError);
+    logCrm('[admin] user delete error:', delError);
     return res.status(500).json({ error: 'Could not delete user' });
   }
   console.log(`[admin] user ${userId} deleted by ${req.userId}`);
@@ -1124,7 +1179,7 @@ app.post('/api/crm/charges', async (req, res) => {
     const out = await createCharge({ db: supabaseAdmin, userId: req.userId, input: req.body });
     res.status(out.status).json(out.body);
   } catch (err) {
-    console.error('[charges] create failed:', err);
+    logCrm('[charges] create failed:', err);
     res.status(500).json({ error: 'No se pudo crear el cobro.' });
   }
 });
@@ -1135,7 +1190,7 @@ app.post('/api/crm/charges/:paymentId/checkout', async (req, res) => {
     const out = await startCheckout({ db: supabaseAdmin, stripe: await getCrmStripe(), userId: req.userId, paymentId: req.params.paymentId, appUrl: APP_URL });
     res.status(out.status).json(out.body);
   } catch (err) {
-    console.error('[charges] checkout failed:', err);
+    logCrm('[charges] checkout failed:', err);
     res.status(500).json({ error: 'No se pudo abrir el pago.' });
   }
 });
@@ -1149,7 +1204,7 @@ app.post('/api/admin/analyst/run', async (req, res) => {
     const out = await runAnalyst({ db: supabaseAdmin, ai: anthropicAnalystAI(ANTHROPIC_API_KEY), userId: req.userId });
     res.status(out.status).json(out.body);
   } catch (err) {
-    console.error('[analyst] run failed:', err);
+    logCrm('[analyst] run failed:', err);
     res.status(500).json({ error: 'No se pudo completar el análisis.' });
   }
 });
@@ -1163,7 +1218,7 @@ app.post('/api/admin/alerts/run', async (req, res) => {
     const out = await runDailyAlerts({ db: supabaseAdmin, sendMail: crmMailer(), force: true });
     res.status(out.error ? 500 : 200).json(out);
   } catch (err) {
-    console.error('[daily-alerts] forced run failed:', err);
+    logCrm('[daily-alerts] forced run failed:', err);
     res.status(500).json({ error: 'No se pudieron correr las alertas.' });
   }
 });
@@ -1182,7 +1237,7 @@ app.post('/api/admin/reassign', async (req, res) => {
     supabaseAdmin.from('profiles').select('id, role, full_name, email').eq('id', toUserId).maybeSingle(),
   ]);
   if (rowRes.error || profRes.error) {
-    console.error('[admin] reassign read error:', rowRes.error || profRes.error);
+    logCrm('[admin] reassign read error:', rowRes.error || profRes.error);
     return res.status(500).json({ error: 'Could not load data' });
   }
   const plan = planReassign({ kind, row: rowRes.data, toProfile: profRes.data });
@@ -1190,11 +1245,11 @@ app.post('/api/admin/reassign', async (req, res) => {
 
   const { error: writeError } = await supabaseAdmin.from(plan.table).update(plan.update).eq('id', id);
   if (writeError) {
-    console.error('[admin] reassign write error:', writeError);
+    logCrm('[admin] reassign write error:', writeError);
     return res.status(500).json({ error: 'Could not reassign' });
   }
   const { error: notifyError } = await supabaseAdmin.from('notifications').insert(plan.notifications);
-  if (notifyError) console.error('[admin] reassign notification error:', notifyError);
+  if (notifyError) logCrm('[admin] reassign notification error:', notifyError);
   const prevId = kind === 'lead' ? rowRes.data.owner_id : rowRes.data.user_id;
   const { data: prev } = prevId ? await supabaseAdmin.from('profiles').select('full_name, email').eq('id', prevId).maybeSingle() : { data: null };
   await writeAudit(supabaseAdmin, reassignEntry({ actorId: req.userId, kind, id,
@@ -1216,14 +1271,14 @@ app.post('/api/crm/proposals/:dealId/send', async (req, res) => {
       headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: process.env.CRM_MAIL_FROM || 'Nebu Studio <noreply@nebustudio.com>', to: [to], subject, html, ...(replyTo ? { reply_to: [replyTo] } : {}), ...(attachments?.length ? { attachments } : {}) }),
     }).catch(() => null);
-    if (!r?.ok) console.error('[proposals] email failed, status:', r?.status);
+    if (!r?.ok) logCrm('[proposals] email failed, status:', r?.status);
     return !!r?.ok;
   };
   try {
     const out = await sendProposal({ db: supabaseAdmin, mail, userId: req.userId, dealId: req.params.dealId });
     res.status(out.status).json(out.body);
   } catch (err) {
-    console.error('[proposals] send failed:', err);
+    logCrm('[proposals] send failed:', err);
     res.status(500).json({ ok: false, error: 'ERROR', message: 'No se pudo enviar la propuesta.' });
   }
 });
@@ -1237,7 +1292,7 @@ app.post('/api/crm/proposals/:dealId/pdf', async (req, res) => {
     if (!out.pdf) return res.status(out.status).json(out.body);
     res.status(200).set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${out.filename}"`, 'Cache-Control': 'no-store' }).send(out.pdf);
   } catch (err) {
-    console.error('[proposals] pdf preview failed:', err);
+    logCrm('[proposals] pdf preview failed:', err);
     res.status(500).json({ ok: false, error: 'ERROR', message: 'No se pudo armar el PDF.' });
   }
 });
@@ -1252,7 +1307,7 @@ app.post('/api/crm/proposals/:dealId/draft', async (req, res) => {
     const out = await draftProposal({ db: supabaseAdmin, ai: anthropicAnalystAI(ANTHROPIC_API_KEY, { maxTokens: 2500 }), userId: req.userId, dealId: req.params.dealId });
     res.status(out.status).json(out.body);
   } catch (err) {
-    console.error('[proposal-draft] failed:', err);
+    logCrm('[proposal-draft] failed:', err);
     res.status(500).json({ ok: false, error: 'ERROR', message: 'No se pudo redactar el borrador.' });
   }
 });
@@ -1277,7 +1332,7 @@ app.post('/api/admin/clients/invite', async (req, res) => {
     supabaseAdmin.from(target).select(dealId ? 'id, title, stage, client_profile_id' : 'id, title, client_profile_id').eq('id', projectId ?? '').maybeSingle(),
   ]);
   if (profErr || projErr) {
-    console.error('[admin] client-invite read error:', profErr || projErr);
+    logCrm('[admin] client-invite read error:', profErr || projErr);
     return res.status(500).json({ error: 'Could not load invite data' });
   }
   const plan = dealId ? planDealInvite({ email, dealId }, profile, project) : planClientInvite({ email, projectId }, profile, project);
@@ -1291,19 +1346,19 @@ app.post('/api/admin/clients/invite', async (req, res) => {
   const userId = link?.user?.id;
   const actionLink = link?.properties?.action_link;
   if (linkErr || !userId || !actionLink) {
-    console.error('[admin] client-invite link error:', linkErr?.message);
+    logCrm('[admin] client-invite link error:', linkErr?.message);
     return res.status(500).json({ error: 'Could not create the invitation' });
   }
 
   const { data: updated, error: roleErr } = await supabaseAdmin
     .from('profiles').update({ role: 'cliente', role_approved: true, pending_role: null }).eq('id', userId).select('id');
   if (roleErr || !updated?.length) {
-    console.error('[admin] client-invite role error:', roleErr);
+    logCrm('[admin] client-invite role error:', roleErr);
     return res.status(500).json({ error: 'Could not set the client role' });
   }
   const { error: linkProjErr } = await supabaseAdmin.from(target).update({ client_profile_id: userId }).eq('id', projectId);
   if (linkProjErr) {
-    console.error('[admin] client-invite project error:', linkProjErr);
+    logCrm('[admin] client-invite project error:', linkProjErr);
     return res.status(500).json({ error: 'Could not link the project' });
   }
 
@@ -1314,7 +1369,7 @@ app.post('/api/admin/clients/invite', async (req, res) => {
     body: JSON.stringify({ from: process.env.CRM_MAIL_FROM || 'Nebu Studio <noreply@nebustudio.com>', to: [plan.email], subject: mail.subject, html: mail.html }),
   }).catch(() => null);
   if (!sent?.ok) {
-    console.error('[admin] client-invite email failed, status:', sent?.status);
+    logCrm('[admin] client-invite email failed, status:', sent?.status);
     // El usuario y el vínculo ya quedaron: reintentar es seguro (ya existe, así que sale un enlace de acceso).
     return res.status(502).json({ error: 'Client linked, but the email could not be sent. Try again.' });
   }
@@ -4395,7 +4450,7 @@ app.get('/api/projects/:projectId/roles', async (req, res) => {
     if (state.status === 'error') console.warn(`[roles] ${projectId} · no se pudo leer:`, state.error);
     res.json(state.status === 'error' ? { status: 'error' } : state);
   } catch (err) {
-    console.error(`[roles] ${projectId} · error:`, err?.message ?? err);
+    logCrm(`[roles] ${projectId} · error:`, err?.message ?? err);
     res.json({ status: 'error' });
   }
 });
@@ -5203,6 +5258,22 @@ app.use(express.static(path.join(__dirname, 'dist')));
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'dist', 'index.html'));
 });
+
+// B4: manejador global de Express (va al final). Los 4xx (JSON malo, cuerpo grande) no se apuntan: son del cliente.
+app.use((err, req, res, next) => {
+  const status = Number(err?.status ?? err?.statusCode) || 500;
+  if (status >= 500) void reportError(areaForPath(req.path), err, { route: req.path, status, userId: req.userId });
+  if (res.headersSent) return next(err);
+  res.status(status).json({ error: status >= 500 ? 'Internal Server Error' : (err?.message ?? 'Bad request') });
+});
+
+// B4: errores que nadie atrapó. Se apuntan y el proceso sigue la regla de Node: se cae y Render lo levanta (sin estado dañado).
+for (const kind of ['uncaughtException', 'unhandledRejection']) {
+  process.on(kind, async (err) => {
+    await Promise.race([reportError('wyrd', err, { label: '[' + kind + ']', route: kind }), new Promise((r) => setTimeout(r, 2000))]);
+    process.exit(1);
+  });
+}
 
 // Guardado tras el entry point real (`node server.js`, que es como arrancan
 // tanto `npm start` como Render): así `server/*.test.js` puede importar `app`,

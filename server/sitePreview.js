@@ -15,6 +15,8 @@ import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { normalizePath } from '../src/utils/staticSite.js';
 import { injectProbe, PROBE_VERSION } from './sitePreviewProbe.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 export const SITE_BUCKET = 'site-files';
 export const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
@@ -91,7 +93,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
   const config = () => {
     if (!cfg) {
       cfg = readPreviewConfig(env);
-      if (cfg.problem) console.error(`[preview] vistas previas APAGADAS: ${cfg.problem}`);
+      if (cfg.problem) logError(`[preview] vistas previas APAGADAS: ${cfg.problem}`);
       else if (cfg.enabled && !cfg.isolate && cfg.sharedDomain) console.warn('[preview] AVISO: PREVIEW_ISOLATE apagado y las vistas previas comparten dominio con la app; un sitio subido podría escribir cookies del dominio. Úsalo solo con un dominio aparte.');
       else if (cfg.enabled) console.log(`[preview] activas en *.${cfg.previewHost} (aislamiento ${cfg.isolate ? 'ENCENDIDO' : 'apagado'})`);
     }
@@ -185,7 +187,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
       return res.redirect(301, `https://${hostOnly(req.headers.host)}${req.originalUrl ?? req.url}`);
     }
     handle(req, res, c, where.token).catch((err) => {
-      console.error('[preview] error:', err?.message ?? err);
+      logError('[preview] error:', err?.message ?? err);
       if (!res.headersSent) plain(res, c, 502, 'No disponible');
       else res.destroy();
     });
@@ -207,7 +209,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
         if (r.projectKind !== 'static') return res.status(409).json({ error: 'Este proyecto no es un sitio importado.', code: 'NOT_STATIC' });
         res.json({ available: true, url: `https://${r.token}.${c.previewHost}/`, isolated: c.isolate });
       } catch (err) {
-        console.error('[preview] static-preview failed:', err?.message ?? err);
+        logError('[preview] static-preview failed:', err?.message ?? err);
         res.status(502).json({ error: 'No se pudo preparar la vista previa.', code: 'PREVIEW_FAILED' });
       }
     });
@@ -224,7 +226,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
         const pages = (await listFiles(projectId)).map((f) => String(f.path)).filter((p) => /\.html?$/i.test(p) && !/^(vendor|wyrd)\//.test(p)).sort((x, y) => x.length - y.length || x.localeCompare(y)).slice(0, 200);
         res.json({ pages });
       } catch (err) {
-        console.error('[preview] static-pages failed:', err?.message ?? err);
+        logError('[preview] static-pages failed:', err?.message ?? err);
         res.status(502).json({ error: 'No se pudo leer la lista de páginas.', code: 'PAGES_FAILED' });
       }
     });

@@ -13,6 +13,8 @@ import { STATIC_LIMITS } from '../src/utils/staticSite.js';
 import { supabaseEditRepo } from './staticEdit.js';
 import { SITE_BUCKET } from './staticImport.js';
 import { planCellUpdate, adminSql, ADMIN_LEVELS, ROLES_SQL } from './staticDbChange.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 export const DB_VENDOR_PATH = 'vendor/supabase.js';
 export const DB_CONFIG_PATH = 'wyrd/config.js';
@@ -246,7 +248,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       }
       res.json({ state, connected: state === 'ready' && current });
     } catch (err) {
-      console.error('[static-db] status failed:', err?.message ?? err);
+      logError('[static-db] status failed:', err?.message ?? err);
       fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado de la base.');
     }
   });
@@ -261,7 +263,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       if (!row?.supabase_project_ref || !row?.supabase_anon_key) return res.json({ tables: [] });
       res.json({ tables: await readTables(projectId) });
     } catch (err) {
-      console.error('[static-db] tables failed:', err?.message ?? err);
+      logError('[static-db] tables failed:', err?.message ?? err);
       fail(res, 502, 'TABLES_FAILED', 'No se pudieron leer las tablas.');
     }
   });
@@ -281,7 +283,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       await runSql(projectId, [level !== 'none' && !schema.rolesOn ? ROLES_SQL : '', adminSql(table, level)].filter(Boolean).join('\n'));
       res.json({ ok: true, admin: level });
     } catch (err) {
-      console.error('[static-db] admin level failed:', err?.message ?? err);
+      logError('[static-db] admin level failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'ADMIN_LEVEL_FAILED', 'No se pudo cambiar el acceso de los administradores.');
     }
   });
@@ -307,7 +309,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       await runSql(projectId, plan.sql);
       res.json({ ok: true });
     } catch (err) {
-      console.error('[static-db] cell update failed:', err?.message ?? err);
+      logError('[static-db] cell update failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'UPDATE_FAILED', 'No se pudo guardar el cambio.');
     }
   });
@@ -328,7 +330,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       const ensured = await runEnsure(projectId, { create: !row?.supabase_project_ref });
       if (ensured.state === 'preparing') return res.status(202).json({ state: 'preparing', connected: false });
       if (ensured.state !== 'ready') {
-        console.error(`[static-db] ${projectId} no quedó lista: ${ensured.state} ${ensured.error ?? ''}`);
+        logError(`[static-db] ${projectId} no quedó lista: ${ensured.state} ${ensured.error ?? ''}`);
         return fail(res, ensured.status ?? 502, 'DB_FAILED', 'No se pudo crear la base de datos.');
       }
 
@@ -343,7 +345,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       console.log(`[static-db] ${projectId} conectado · etiquetas en ${tagged} .html${skipped ? `, ${skipped} sin tocar (almacén)` : ''}`);
       res.json({ state: 'ready', connected: true, tagged, skipped });
     } catch (err) {
-      console.error('[static-db] connect failed:', err?.message ?? err);
+      logError('[static-db] connect failed:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'CONNECT_FAILED', 'No se pudo conectar el sitio a la base.');
     } finally {
       if (locked) busy.delete(projectId);

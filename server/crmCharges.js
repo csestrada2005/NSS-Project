@@ -7,6 +7,8 @@
 // Llaves y webhook PROPIOS del CRM (CRM_STRIPE_*), separados de los de Wyrd (compra de créditos y anticipo viejo).
 // ---------------------------------------------------------------------------
 
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('crm');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_AMOUNT = 10_000_000;
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -55,7 +57,7 @@ async function notify(db, userIds, type, title, body, payload = {}) {
   if (ids.length === 0) return;
   for (const user_id of ids) {
     const { error } = await db.from('notifications').insert({ user_id, type, title, body, payload, read: false });
-    if (error) console.error('[charges] notification error:', error.message);
+    if (error) logError('[charges] notification error:', error.message);
   }
 }
 
@@ -81,7 +83,7 @@ export async function createCharge({ db, userId, input, now = new Date() }) {
     user_id: deal.user_id, project_id: null, recipient_profile_id: deal.client_profile_id, amount, status: 'pending',
     description: concept, invoice_number: invoice, deal_id: deal.id, due_date: dueDate,
   }).select('id').single();
-  if (payError || !payment) { console.error('[charges] payment insert error:', payError); return { status: 500, body: { error: 'No se pudo crear el cobro.' } }; }
+  if (payError || !payment) { logError('[charges] payment insert error:', payError); return { status: 500, body: { error: 'No se pudo crear el cobro.' } }; }
 
   const { data: charge, error: chargeError } = await db.from('crm_charges').insert({
     payment_id: payment.id, group_id: groupId, deal_id: deal.id, kind, period, concept, amount, status: 'pending', due_date: dueDate, created_by: userId,
@@ -89,14 +91,14 @@ export async function createCharge({ db, userId, input, now = new Date() }) {
   if (chargeError || !charge) {
     await db.from('payments').delete().eq('id', payment.id);                         // no deja un pago huérfano
     if (chargeError?.code === '23505') return { status: 409, body: { error: 'DUPLICATE_MONTH', message: `Ya existe la mensualidad de ${monthLabel(period)} para este proyecto.` } };
-    console.error('[charges] charge insert error:', chargeError);
+    logError('[charges] charge insert error:', chargeError);
     return { status: 500, body: { error: 'No se pudo crear el cobro.' } };
   }
 
   const { error: linkError } = await db.from('crm_payment_links').insert({ payment_id: payment.id, group_id: groupId, created_by: userId });
   if (linkError) {
     await db.from('payments').delete().eq('id', payment.id);                         // el cobro se borra en cascada
-    console.error('[charges] link insert error:', linkError);
+    logError('[charges] link insert error:', linkError);
     return { status: 500, body: { error: 'No se pudo crear el cobro.' } };
   }
 
@@ -130,7 +132,7 @@ export async function startCheckout({ db, stripe, userId, paymentId, appUrl }) {
       payment_intent_data: { metadata: meta },
     });
   } catch (err) {
-    console.error('[charges] stripe session error:', err?.message || err);
+    logError('[charges] stripe session error:', err?.message || err);
     return { status: 502, body: { error: 'STRIPE_ERROR', message: 'No se pudo abrir el pago. Intenta de nuevo.' } };
   }
   await db.from('crm_charges').update({ stripe_session_id: session.id }).eq('id', charge.id);
@@ -144,7 +146,7 @@ export async function handleStripeWebhook({ db, stripe, secret, rawBody, signatu
   try {
     event = stripe.webhooks.constructEvent(rawBody, signature, secret);
   } catch (err) {
-    console.error('[charges] webhook signature failed:', err?.message || err);
+    logError('[charges] webhook signature failed:', err?.message || err);
     return { status: 400, body: { error: 'Webhook signature invalid' } };
   }
   if (event.type !== 'checkout.session.completed') return { status: 200, body: { ignored: event.type } };
@@ -156,7 +158,7 @@ export async function handleStripeWebhook({ db, stripe, secret, rawBody, signatu
   if (session.payment_status !== 'paid') return { status: 200, body: { ignored: 'not-paid' } };
 
   const { data: charge } = await db.from('crm_charges').select('*').eq('id', session.metadata.chargeId).maybeSingle();
-  if (!charge) { console.error('[charges] webhook for unknown charge', session.metadata.chargeId); return { status: 200, body: { ignored: 'unknown-charge' } }; }
+  if (!charge) { logError('[charges] webhook for unknown charge', session.metadata.chargeId); return { status: 200, body: { ignored: 'unknown-charge' } }; }
 
   const { data: group } = await db.from('crm_groups').select('name').eq('id', charge.group_id).maybeSingle();
   const { data: deal } = charge.deal_id ? await db.from('deals').select('client_profile_id').eq('id', charge.deal_id).maybeSingle() : { data: null };
@@ -166,7 +168,7 @@ export async function handleStripeWebhook({ db, stripe, secret, rawBody, signatu
 
   // El dinero llegó, pero no coincide con lo cobrado: NO se marca pagado; se avisa para resolverlo a mano.
   if (String(session.currency).toLowerCase() !== CURRENCY || session.amount_total !== toCents(charge.amount)) {
-    console.error('[charges] amount/currency mismatch', { charge: charge.id, got: session.amount_total, currency: session.currency });
+    logError('[charges] amount/currency mismatch', { charge: charge.id, got: session.amount_total, currency: session.currency });
     await notify(db, team, 'charge_mismatch', 'Pago de Stripe con monto distinto', `${charge.concept}: Stripe recibió ${session.amount_total} ${session.currency}, el cobro era ${toCents(charge.amount)} mxn. Revísalo en Stripe.`, { charge_id: charge.id });
     await db.from('crm_stripe_events').insert({ event_id: event.id, type: event.type });
     return { status: 200, body: { ignored: 'mismatch' } };
@@ -177,9 +179,9 @@ export async function handleStripeWebhook({ db, stripe, secret, rawBody, signatu
   const { data: marked, error: markError } = await db.from('crm_charges')
     .update({ status: 'paid', paid_at: now.toISOString(), stripe_payment_intent: session.payment_intent ?? null })
     .eq('id', charge.id).eq('status', 'pending').select();
-  if (markError) { console.error('[charges] mark paid error:', markError); return { status: 500, body: { error: 'Could not record payment' } }; }
+  if (markError) { logError('[charges] mark paid error:', markError); return { status: 500, body: { error: 'Could not record payment' } }; }
   const { data: fixed, error: payError } = await db.from('payments').update({ status: 'paid' }).eq('id', charge.payment_id).neq('status', 'paid').select();
-  if (payError) { console.error('[charges] payment update error:', payError); return { status: 500, body: { error: 'Could not record payment' } }; }
+  if (payError) { logError('[charges] payment update error:', payError); return { status: 500, body: { error: 'Could not record payment' } }; }
   if ((marked?.length ?? 0) > 0 || (fixed?.length ?? 0) > 0) {
     const text = `Pago recibido: ${charge.concept} (${money(charge.amount)}).`;
     await db.from('crm_group_messages').insert({ group_id: charge.group_id, author_id: null, kind: 'system', body: text });
@@ -201,7 +203,7 @@ export function registerCrmStripeWebhook(app, express, { getDb, getStripe, getSe
       const out = await handleStripeWebhook({ db, stripe: await getStripe(), secret: getSecret(), rawBody: req.body, signature: req.headers['stripe-signature'] });
       res.status(out.status).json(out.body);
     } catch (err) {
-      console.error('[charges] webhook crashed:', err);
+      logError('[charges] webhook crashed:', err);
       res.status(500).json({ error: 'Webhook failed' });
     }
   });

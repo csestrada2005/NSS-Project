@@ -10,6 +10,8 @@ import { proposalPricing, SCHEME_KEYS, addBusinessDays, addMonths, scopeText, MO
 import { PAYMENT_NOTE, HOSTING_NOTE, NEXT_STEPS, longDate, includedComponents, sectionNumbers } from './proposalContent.js';
 import { buildProposalPdf } from './proposalPdf.js';
 import { emailBand } from './clientInvite.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('crm');
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -94,7 +96,7 @@ export async function sendProposal({ db, mail, userId, dealId, now = new Date(),
   // El PDF va ADJUNTO. Si no se puede armar, no se manda un correo a medias: se avisa y se reintenta.
   let pdf;
   try { pdf = await buildPdf({ proposal, preparedBy, sentOn, validUntil }); } catch (err) {
-    console.error('[proposals] pdf failed:', err?.message);
+    logError('[proposals] pdf failed:', err?.message);
     return fail(502, 'PDF_FAILED', 'No se pudo armar el PDF. La propuesta sigue guardada; intenta de nuevo.');
   }
 
@@ -140,7 +142,7 @@ export async function previewProposalPdf({ db, userId, dealId, now = new Date(),
     const pdf = await buildPdf({ proposal, preparedBy, sentOn: now.toISOString().slice(0, 10), validUntil: addBusinessDays(now, proposal.valid_days) });
     return { status: 200, pdf, filename: pdfFileName(proposal.client_company) };
   } catch (err) {
-    console.error('[proposals] pdf preview failed:', err?.message);
+    logError('[proposals] pdf preview failed:', err?.message);
     return fail(502, 'PDF_FAILED', 'No se pudo armar el PDF.');
   }
 }

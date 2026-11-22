@@ -28,7 +28,32 @@ async function authHeaders() {
   return { 'Content-Type': 'application/json', Authorization };
 }
 
+export interface ErrorGroup {
+  ids: string[];
+  area: 'wyrd' | 'crm' | 'sitio' | 'navegador';
+  route: string | null;
+  status: number | null;
+  message: string;
+  count: number;
+  first_at: string;
+  last_at: string;
+  users: string[];
+  resolved: boolean;
+}
+
 export const AdminService = {
+  async getErrors(): Promise<ErrorGroup[]> {
+    const response = await fetch('/api/admin/errors', { headers: await authHeaders() });
+    if (!response.ok) throw new Error(`errors ${response.status}`);
+    const data = await response.json();
+    return Array.isArray(data?.groups) ? data.groups : [];
+  },
+
+  async resolveErrors(ids: string[]): Promise<void> {
+    const response = await fetch('/api/admin/errors/resolve', { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ ids }) });
+    if (!response.ok) throw new Error(`resolve ${response.status}`);
+  },
+
   async getPendingUsers(): Promise<PendingProfile[]> {
     const response = await fetch('/api/admin/pending-users', { headers: await authHeaders() });
     if (!response.ok) throw new Error(`pending-users ${response.status}`);

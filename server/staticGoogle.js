@@ -5,6 +5,8 @@
 // id_token verificado (firma RS256 con las llaves públicas de Google, emisor, audiencia, vigencia, email_verified),
 // y el pase vuelve al sitio por redirección al origin validado, dentro del # (el fragmento no viaja a ningún servidor). Sin ventana emergente: Google corta el window.opener. La llave de servicio del sitio solo viaja como cabecera.
 import crypto from 'node:crypto';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 export const STATE_TTL_MS = 10 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -161,7 +163,7 @@ export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, orig
       res.set('Cache-Control', 'no-store');
       res.redirect(302, `${GOOGLE_AUTH}?${q}`);
     } catch (err) {
-      console.error('[site-google] start failed:', err?.message ?? err);
+      logError('[site-google] start failed:', err?.message ?? err);
       if (!res.headersSent) html(res, 502, plainPage('No se pudo iniciar. Inténtalo de nuevo.'));
     }
   });
@@ -212,7 +214,7 @@ export function registerStaticGoogle(app, { clientId, clientSecret, appUrl, orig
       modes.set(projectId, { mode, until: now() + 60000 });
       res.json({ mode });
     } catch (err) {
-      console.error('[site-google] mode failed:', err?.message ?? err);
+      logError('[site-google] mode failed:', err?.message ?? err);
       if (!res.headersSent) res.status(502).json({ error: 'No se pudo leer.' });
     }
   });

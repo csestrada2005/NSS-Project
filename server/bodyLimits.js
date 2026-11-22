@@ -4,6 +4,7 @@ import express from 'express';
 const DEFAULT = '1mb';
 const P = '/api/projects/[^/]+';
 const LIMITS = [
+  [/^\/api\/client-error$/, '2kb'], // errores del navegador (B4)
   [new RegExp(`^${P}/static-(import|replace)/files$`), '14mb'], // 1 archivo de hasta 10 MB (STATIC_LIMITS.fileBytes)
   [new RegExp(`^${P}/favicon$`), '14mb'], // imagen de hasta 10 MB (MAX_IMAGE_BYTES)
   [new RegExp(`^${P}/assets$`), '28mb'], // documento de hasta 20 MB (MAX_DOCUMENT_BYTES)

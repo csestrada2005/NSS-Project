@@ -7,6 +7,8 @@
 import { buildFindings, dismissFilter, computeStats, buildAnalystPrompt, runsLeft, sortFindings, warningFindings, MAX_RUNS_PER_DAY } from './analyst.js';
 import { gatherAnalystData } from './analystData.js';
 import { computeCreditsFromTokens } from './credits.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('crm');
 
 const NOTHING = 'No encontré nada urgente ni fuera de lugar en lo que reviso. Todo en orden por ahora.';
 
@@ -36,7 +38,7 @@ export async function runAnalyst({ db, ai, userId, now = new Date() }) {
       tokensOutput = Number(reply?.tokensOutput) || 0;
       if (reply?.text?.trim()) { summary = reply.text.trim(); aiStatus = 'ok'; }
     } catch (err) {
-      console.error('[analyst] AI call failed:', err?.message || err);
+      logError('[analyst] AI call failed:', err?.message || err);
     }
   }
 
@@ -44,7 +46,7 @@ export async function runAnalyst({ db, ai, userId, now = new Date() }) {
     cost_usd: computeCreditsFromTokens(tokensInput, tokensOutput).totalCostUsd };
   const { data: saved, error: saveError } = await db.from('crm_analyst_reports').insert(row).select().single();
   if (saveError || !saved) {
-    console.error('[analyst] could not save report:', saveError);
+    logError('[analyst] could not save report:', saveError);
     return { status: 500, body: { error: 'No se pudo guardar el reporte.' } };
   }
   return { status: 200, body: { report: saved, stats, runsLeft: limit.left - 1 } };

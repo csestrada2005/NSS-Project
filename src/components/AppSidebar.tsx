@@ -24,6 +24,7 @@ import {
   UserCheck,
   ClipboardList,
   History,
+  AlertTriangle,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -49,6 +50,7 @@ export type Page =
   | "office"
   | "analyst"
   | "audit"
+  | "errors"
   | "team"
   | "roles"
   | "clients"
@@ -145,6 +147,11 @@ const navItems: NavItem[] = [
     icon: History,
   },
   {
+    id: "errors",
+    label: { es: "Errores", en: "Errors" },
+    icon: AlertTriangle,
+  },
+  {
     id: "tasks",
     label: { es: "Pendientes", en: "Tasks" },
     icon: ListChecks,
@@ -233,6 +240,7 @@ const routeMapping: Record<Page, string> = {
   office: "/office",
   analyst: "/analyst",
   audit: "/audit",
+  errors: "/errors",
   team: "/team",
   roles: "/roles",
   clients: "/clients",
@@ -337,7 +345,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
             if (item.id === "portal" && !isCliente) return null;
             if (item.id === "credits" && !isAdmin) return null;
             if (item.id === "office" && isCliente) return null;
-            if ((item.id === "analyst" || item.id === "audit") && !isAdmin) return null;
+            if ((item.id === "analyst" || item.id === "audit" || item.id === "errors") && !isAdmin) return null;
             if (item.id === "content" && !["admin", "marketing", "disenadora"].includes(profile?.role ?? "")) return null;
 
             const path = routeMapping[item.id];

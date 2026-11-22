@@ -2,6 +2,8 @@
 // aquí el servidor solo contesta UN paso por llamada (sin estado del sitio) y cobra con el mismo acumulador de intents que un retoque.
 // Compuerta: banderas, dueño, proyecto 'static', una prueba a la vez por proyecto. Respuesta del modelo forzada con tool use.
 import { randomUUID } from 'node:crypto';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 export const TEST_LIMITS = { goal: 500, steps: 15, totalMs: 90_000, snapshotBytes: 20 * 1024, maxTokens: 800, lockIdleMs: 10_000, say: 120, line: 300, list: 10, layoutBytes: 6000 };
 export const TEST_DEFAULT_MODEL = 'claude-haiku-4-5-20251001';   // el mismo Haiku que ya usa el repo
@@ -226,7 +228,7 @@ export function registerStaticTest(app, { repo, requireOwner, enabled, callModel
       run.last = now();
       fail(res, 422, 'BAD_ACTION', 'No pude decidir el siguiente paso.');
     } catch (err) {
-      console.error('[staticTest] failed:', err?.message ?? err);
+      logError('[staticTest] failed:', err?.message ?? err);
       fail(res, 502, 'TEST_FAILED', 'No se pudo continuar la prueba.');
     } finally {
       inflight.delete(projectId);

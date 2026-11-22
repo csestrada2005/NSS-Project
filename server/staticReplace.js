@@ -10,6 +10,8 @@ import { SITE_BUCKET, checkUpload } from './staticImport.js';
 import { isReservedPath } from '../src/utils/staticSite.js';
 import { NOTES_FILE, notesSection, mergeNotes } from './staticNotes.js';
 import { DB_CONFIG_PATH, plugDb, readSupabaseUmd, supabaseStaticDbRepo } from './staticDb.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
 const isHtml = (p) => /\.html?$/i.test(p);
@@ -78,7 +80,7 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
       if (!r) return;
       await locked(req, res, () => fn(r, req, res));
     } catch (err) {
-      console.error(`[static-replace] ${code} failed:`, err?.message ?? err);
+      logError(`[static-replace] ${code} failed:`, err?.message ?? err);
       if (!res.headersSent) fail(res, 502, code, failMsg);
     }
   };
@@ -93,7 +95,7 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
       const b = await r.getZone('backup', req.params.projectId);
       res.json({ backup: b ? { created_at: b.created_at, files: b.files.length } : null });
     } catch (err) {
-      console.error('[static-replace] status failed:', err?.message ?? err);
+      logError('[static-replace] status failed:', err?.message ?? err);
       fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado.');
     }
   });
@@ -224,7 +226,7 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
       const entry = { path: NOTES_FILE, size_bytes: buf.length, content_type: 'text/markdown', stored_in: 'files' };
       return had ? keep.map((f) => (f.path === NOTES_FILE ? entry : f)) : [...keep, entry];
     } catch (err) {
-      console.error('[static-replace] no se pudieron pasar las notas:', err?.message ?? err);
+      logError('[static-replace] no se pudieron pasar las notas:', err?.message ?? err);
       return keep;
     }
   }
@@ -256,14 +258,14 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
         await loadLive(r, projectId, 'incoming', await carryNotes(r, projectId, site, inc.keep));
         if (cfg) await plugDb(r, projectId, await r.listSiteFilesFull(projectId), cfg, readUmd);
       } catch (err) {
-        console.error('[static-replace] cambio a medias, restaurando:', err?.message ?? err);
+        logError('[static-replace] cambio a medias, restaurando:', err?.message ?? err);
         try {
           await loadLive(r, projectId, 'backup', backup);
           result = 'restored';
           return fail(res, 502, 'APPLY_FAILED', 'No se pudo reemplazar el diseño. Tu sitio quedó como estaba.');
         } catch (err2) {
           result = 'restore_failed';
-          console.error('[static-replace] la restauración también falló:', err2?.message ?? err2);
+          logError('[static-replace] la restauración también falló:', err2?.message ?? err2);
           return fail(res, 500, 'RESTORE_FAILED', 'No se pudo reemplazar el diseño y el sitio quedó incompleto. Pulsa «Restaurar diseño anterior».');
         }
       }

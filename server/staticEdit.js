@@ -27,6 +27,8 @@ import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
 import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from './staticServices.js';
 import { NOTES_FILE, NOTES_LIMITS, cleanNote, notesPrompt, appendNotes } from './staticNotes.js';
 import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
+import { loggerFor } from './errorLog.js';
+const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
 export const MAX_REFS = 3;   // E2b: capturas de referencia («solo mostrársela al editor») por mensaje
@@ -625,8 +627,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     const L = (es, eng) => (en ? eng : es);
     let originals = null;
     const removeCopied = async (list) => {
-      await r.removeBinary(projectId, list).catch((e) => console.error('[staticEdit] no se pudo borrar lo copiado:', e?.message ?? e));
-      await r.removeSiteFilesByPath(projectId, list).catch((e) => console.error('[staticEdit] no se pudo borrar el índice:', e?.message ?? e));
+      await r.removeBinary(projectId, list).catch((e) => logError('[staticEdit] no se pudo borrar lo copiado:', e?.message ?? e));
+      await r.removeSiteFilesByPath(projectId, list).catch((e) => logError('[staticEdit] no se pudo borrar el índice:', e?.message ?? e));
     };
     let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
     let keep = false;
@@ -644,7 +646,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       originals = await r.readTexts(projectId, paths);
       // E3: NOTAS.md (no es editable por el modelo: solo se lee aquí y se le agregan líneas con la herramienta note).
       const notesRow = siteRows.some((x) => x.path === NOTES_FILE);
-      const notesText = notesRow ? ((await r.readTexts(projectId, [NOTES_FILE]).catch((e) => { console.error('[staticEdit] NOTAS.md no legible:', e?.message ?? e); return new Map(); })).get(NOTES_FILE) ?? '') : '';
+      const notesText = notesRow ? ((await r.readTexts(projectId, [NOTES_FILE]).catch((e) => { logError('[staticEdit] NOTAS.md no legible:', e?.message ?? e); return new Map(); })).get(NOTES_FILE) ?? '') : '';
       let total = 0;
       for (const c of originals.values()) total += bytes(c);
       // A5: un archivo de más de 400 KB sale de los editables (queda en el mapa como «too heavy to edit»); el resto del sitio se edita normal.
@@ -695,7 +697,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       // IA-2: con la pasarela encendida el modelo ve las funciones que ya existen y el contrato. Va DESPUÉS del bloque con caché.
       const aiRepo = siteAi.on() ? siteAi.repo() : null;
       let aiExisting = [];
-      if (aiRepo) await aiRepo.listFns(projectId).then((l) => { aiExisting = l; }).catch((e) => console.error('[staticEdit] funciones de IA no legibles:', e?.message ?? e));
+      if (aiRepo) await aiRepo.listFns(projectId).then((l) => { aiExisting = l; }).catch((e) => logError('[staticEdit] funciones de IA no legibles:', e?.message ?? e));
       const aiOn = Boolean(aiRepo);
       // D2: con la base disponible el modelo ve si el sitio tiene una activa y, si la tiene, su esquema (tablas, columnas y modo de acceso).
       const dbOk = Boolean(db.on());
@@ -708,15 +710,15 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         try {
           dbReady = Boolean(await db.ready(projectId));
           if (dbReady) dbSchema = await db.schema(projectId);
-          if (dbReady && db.accountsOn) accountsOn = Boolean(await db.accountsOn(projectId).catch((e) => { console.error('[staticEdit] estado de cuentas no legible:', e?.message ?? e); return false; }));
+          if (dbReady && db.accountsOn) accountsOn = Boolean(await db.accountsOn(projectId).catch((e) => { logError('[staticEdit] estado de cuentas no legible:', e?.message ?? e); return false; }));
           st.accounts = accountsOn ? 1 : 0;
           st.roles = dbSchema.rolesOn ? 1 : 0;
           if (dbReady && db.authInfo) {
-            const info = await db.authInfo(projectId).catch((e) => { console.error('[staticEdit] correo de cuentas no legible:', e?.message ?? e); return null; });
+            const info = await db.authInfo(projectId).catch((e) => { logError('[staticEdit] correo de cuentas no legible:', e?.message ?? e); return null; });
             if (info) mail = { email: Boolean(info.email), confirm: Boolean(info.confirm), published: Boolean(await Promise.resolve(publishedUrl(projectId)).catch(() => null)) };
           }
         } catch (e) {
-          console.error('[staticEdit] base de datos no legible:', e?.message ?? e);
+          logError('[staticEdit] base de datos no legible:', e?.message ?? e);
           return fail(res, 502, 'DB_UNREADABLE', 'No se pudo leer la base de datos del sitio. Intenta de nuevo en un momento.');
         }
       }
@@ -728,7 +730,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           svcState = (await services.state(projectId)) ?? {};
           svc = { googleOn: Boolean(svcState.googleOn), hasDest: Boolean(svcState.dest) };
         } catch (e) {
-          console.error('[staticEdit] servicios de Google no legibles:', e?.message ?? e);
+          logError('[staticEdit] servicios de Google no legibles:', e?.message ?? e);
           return fail(res, 502, 'SERVICES_UNREADABLE', 'No se pudo leer el estado de Google del sitio. Intenta de nuevo en un momento.');
         }
       }
@@ -872,7 +874,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
               const shown = (Array.isArray(rows) ? rows : []).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, cut(v)])));
               return { text: `${p.table} [${p.columns.join(', ')}]: ${shown.length} rows
 ${JSON.stringify(shown)}` };
-            } catch (e) { console.error('[staticEdit] read_rows failed:', e?.message ?? e); return bad('Could not read that table right now.'); }
+            } catch (e) { logError('[staticEdit] read_rows failed:', e?.message ?? e); return bad('Could not read that table right now.'); }
           }
           case 'update_rows': {
             if (!rowsOn) return bad('update_rows is not available.');
@@ -884,7 +886,7 @@ ${JSON.stringify(shown)}` };
               const found = new Set(((await db.query(projectId, p.existsSql)) ?? []).map((r) => r.id));
               const missing = p.ids.filter((x) => !found.has(x));
               if (missing.length) return bad(`update_rows rejected: these rows do not exist: ${missing.join(', ')}. Read the table first.`);
-            } catch (e) { console.error('[staticEdit] update_rows check failed:', e?.message ?? e); return bad('Could not check those rows right now.'); }
+            } catch (e) { logError('[staticEdit] update_rows check failed:', e?.message ?? e); return bad('Could not check those rows right now.'); }
             rowPlans.push(p);
             keys.forEach((k) => rowIds.add(k));
             return { text: `ok (${p.ids.length} rows; they change when finish is accepted)` };
@@ -985,14 +987,14 @@ ${JSON.stringify(shown)}` };
       const done = [];
       const undoFns = async () => {
         for (const d of done.reverse()) {
-          await (d.prev ? aiRepo.saveFn(projectId, d.prev) : aiRepo.deleteFn(projectId, d.name)).catch((e) => console.error('[staticEdit] FUNCTION RESTORE FAILED:', d.name, e?.message ?? e));
+          await (d.prev ? aiRepo.saveFn(projectId, d.prev) : aiRepo.deleteFn(projectId, d.name)).catch((e) => logError('[staticEdit] FUNCTION RESTORE FAILED:', d.name, e?.message ?? e));
         }
       };
       try {
         for (const x of plan.saves) { done.push({ name: x.name, prev: x.prev }); await aiRepo.saveFn(projectId, x.value); }
         for (const x of plan.deletes) { done.push({ name: x.name, prev: x.prev }); await aiRepo.deleteFn(projectId, x.name); }
       } catch (err) {
-        console.error('[staticEdit] AI function save failed, restoring:', err?.message ?? err);
+        logError('[staticEdit] AI function save failed, restoring:', err?.message ?? err);
         await undoFns();
         st.outcome = 'save_failed';
         return fail(res, 500, 'SAVE_FAILED', saveFailed());
@@ -1007,13 +1009,13 @@ ${JSON.stringify(shown)}` };
           for (const p of fresh) await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes(changed.get(p)), content_type: contentTypeFor(p), stored_in: 'files' });
           await r.setSizes(projectId, existing.map(([path, c]) => ({ path, size: bytes(c) })));
         } catch (err) {
-          console.error('[staticEdit] save failed, restoring:', err?.message ?? err);
+          logError('[staticEdit] save failed, restoring:', err?.message ?? err);
           await undoFns();
           const back = new Map(existing.map(([p]) => [p, originals.get(p)]));
-          if (back.size > 0) await r.writeTexts(projectId, back).catch((e) => console.error('[staticEdit] RESTORE FAILED:', e?.message ?? e));
+          if (back.size > 0) await r.writeTexts(projectId, back).catch((e) => logError('[staticEdit] RESTORE FAILED:', e?.message ?? e));
           await r.setSizes(projectId, [...back].map(([path, c]) => ({ path, size: bytes(c) }))).catch(() => {});
           if (fresh.length > 0) {
-            await r.removeText(projectId, fresh).catch((e) => console.error('[staticEdit] RESTORE FAILED (new files):', e?.message ?? e));
+            await r.removeText(projectId, fresh).catch((e) => logError('[staticEdit] RESTORE FAILED (new files):', e?.message ?? e));
             await r.removeSiteFilesByPath(projectId, fresh).catch(() => {});
           }
           st.outcome = 'save_failed';
@@ -1029,7 +1031,7 @@ ${JSON.stringify(shown)}` };
           if (notesRow) await r.setSizes(projectId, [{ path: NOTES_FILE, size: bytes(next) }]);
           else await r.addSiteFile({ project_id: projectId, path: NOTES_FILE, size_bytes: bytes(next), content_type: 'text/markdown', stored_in: 'files' });
           notesSaved = notes;
-        } catch (e) { console.error('[staticEdit] no se pudieron guardar las notas:', e?.message ?? e); }
+        } catch (e) { logError('[staticEdit] no se pudieron guardar las notas:', e?.message ?? e); }
       }
       st.outcome = 'ok';
       keep = true;
@@ -1042,7 +1044,7 @@ ${JSON.stringify(shown)}` };
       st.checks = result.checks.length;
       res.json({ ...(result.changes?.length ? { changes: result.changes } : {}), summary: `${result.summary || 'Listo.'}${notesSaved.length ? ` ${notesSaved.length > 1 ? L('Anoté estas reglas para después.', 'I noted these rules for later.') : L('Anoté esta regla para después.', 'I noted this rule for later.')}` : ''}`, ...(notesSaved.length ? { notes: notesSaved } : {}), changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
     } catch (err) {
-      console.error('[staticEdit] failed:', err?.message ?? err);
+      logError('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
     } finally {
       if (!keep && copied.length > 0) await removeCopied(copied);
@@ -1071,7 +1073,7 @@ ${JSON.stringify(shown)}` };
       if (!r) return;
       const has = (await r.listSiteFiles(req.params.projectId)).some((x) => x.path === NOTES_FILE);
       res.json({ text: has ? (await r.readTexts(req.params.projectId, [NOTES_FILE])).get(NOTES_FILE) ?? '' : '', max: NOTES_LIMITS.file });
-    } catch (err) { console.error('[staticEdit] notas no legibles:', err?.message ?? err); fail(res, 502, 'NOTES_FAILED', 'No se pudieron leer las notas.'); }
+    } catch (err) { logError('[staticEdit] notas no legibles:', err?.message ?? err); fail(res, 502, 'NOTES_FAILED', 'No se pudieron leer las notas.'); }
   });
   app.put('/api/projects/:projectId/static-notes', async (req, res) => {
     const { projectId } = req.params;
@@ -1091,7 +1093,7 @@ ${JSON.stringify(shown)}` };
         else await r.addSiteFile({ project_id: projectId, path: NOTES_FILE, size_bytes: bytes(text), content_type: 'text/markdown', stored_in: 'files' });
         res.json({ ok: true });
       } finally { busy.delete(projectId); }
-    } catch (err) { console.error('[staticEdit] notas no guardadas:', err?.message ?? err); fail(res, 502, 'NOTES_FAILED', 'No se pudieron guardar las notas.'); }
+    } catch (err) { logError('[staticEdit] notas no guardadas:', err?.message ?? err); fail(res, 502, 'NOTES_FAILED', 'No se pudieron guardar las notas.'); }
   });
 
   // Tras «Deshacer» el navegador reescribe forge_files; aquí se vuelve a calcular el tamaño que dice el índice.
@@ -1111,7 +1113,7 @@ ${JSON.stringify(shown)}` };
       await r.setSizes(projectId, diff);
       res.json({ ok: true, updated: diff.length });
     } catch (err) {
-      console.error('[staticEdit] resync failed:', err?.message ?? err);
+      logError('[staticEdit] resync failed:', err?.message ?? err);
       fail(res, 502, 'RESYNC_FAILED', 'No se pudo sincronizar.');
     }
   });
