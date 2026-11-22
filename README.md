@@ -1,5 +1,7 @@
 # 🔴 Ares Project
 
+[![CI](https://github.com/csestrada2005/NSS-Project/actions/workflows/ci.yml/badge.svg)](https://github.com/csestrada2005/NSS-Project/actions/workflows/ci.yml)
+
 > **The "Lovable-alike" for Developers.** > *Build React applications with the speed of a visual builder and the flexibility of raw code.*
 
 ![Project Status](https://img.shields.io/badge/Status-Alpha-red) ![Tech Stack](https://img.shields.io/badge/Tech-React_%7C_Vite_%7C_WebContainers-black)
