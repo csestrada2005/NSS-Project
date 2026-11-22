@@ -3,7 +3,7 @@ Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive 
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»). Una sesión por bloque; al cerrar, actualizar este archivo.
 
 ## B3/B4 — CI y errores (2026-11-22)
-- B3: CI verde en GitHub (ci.yml, Node 22), pero tarda ~13,7 min (npm test 12 min; en local: servidor 86 s + UI 106 s). Pendiente: hallar qué lo frena en GitHub; check 2 (romper una prueba a propósito) sin hacer; fijar engines cuando se sepa el Node de Render. Render con «after CI checks pass» espera esos minutos.
+- B3: CERRADO. CI en GitHub (ci.yml: trabajos server y ui en paralelo, Node 22): 6 min 25 s total, rojo y nombra la prueba rota (check 2 OK). Pendiente: --test-concurrency=2 en el servidor CUELGA en GitHub (no en local; última salida staticEditZip), por eso va con la concurrencia por defecto; fijar engines cuando se sepa el Node de Render.
 - B4: tabla app_error_log aplicada, pantalla Errores, reportError, Analista. Check en Render OK en 1, 2, 3, 4 y Atendido. Sin medir: 403 a no admin (mundo 5), uncaughtException real. Quedan 2 renglones de prueba B4-* sin atender (salen en el Analista como «errores nuevos hoy»).
 
 ## B2 — Carga por partes (2026-11-22, subido y checado en Render)
