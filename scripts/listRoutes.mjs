@@ -62,7 +62,7 @@ if (process.argv[1] && process.argv[1].endsWith('listRoutes.mjs')) {
     console.error(`total: ${cur.length} (rutas: ${cur.filter((l) => !l.startsWith('USE ')).length}, middlewares: ${cur.filter((l) => l.startsWith('USE ')).length})`);
     process.exit(0);
   }
-  const ref = fs.readFileSync(process.argv[i + 1], 'utf8').split('\n').filter(Boolean);
+  const ref = fs.readFileSync(process.argv[i + 1], 'utf8').split(/\r?\n/).filter(Boolean);
   const r = compare(ref, cur);
   console.log(`referencia: ${ref.length} · ahora: ${cur.length} · ${r.identical ? 'IDÉNTICA' : r.equivalent ? 'EQUIVALENTE (distinto orden, mismo comportamiento)' : 'DIFERENTE'}`);
   for (const p of r.problems) console.log(' - ' + p);
