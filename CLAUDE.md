@@ -49,6 +49,12 @@ El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`)
 `forge_files`, `forge_intent_log`, `forge_project_memory`, `forge_projects`, `forge_chat_messages`, `forge_snapshots`, `forge_credit_wallets`, `forge_credit_transactions`. Función `deduct_credits` (sólo service_role).
 `forge_intent_log` no tiene DDL en el repo: su forma vive sólo en la DB.
 
+## Dónde viven las rutas (B5, en curso)
+Rutas movidas de `server.js` a `server/routes/` con `register<Grupo>(app, deps)` (texto original, sin cambiar lógica; lo compartido entra por `deps`):
+- `dominios.js` — /api/domains (Cloudflare). `creditos.js` — /api/credits. `correo.js` — /api/email y /api/projects/:id/email. `publico.js` — /api/public (sin sesión, antes de requireAuth).
+- Todo lo demás sigue en `server.js` por ahora (CRM, admin, sitios, Wyrd): se muda en la sesión 2. Los módulos `register*` anteriores (staticEdit, siteVersions…) siguen en `server/`.
+- Antes y después de mudar rutas: `node scripts/listRoutes.mjs --check scripts/routes.reference.txt` (IDÉNTICA o EQUIVALENTE) y `npm test`. Para comprobar nombres no definidos en un módulo nuevo, usar ESLint con la regla `no-undef` (el ESLint del repo sólo revisa .ts/.tsx).
+
 ## Herramientas del agente
 
 Cuatro herramientas se instalan solas al arrancar la sesión, vía el hook `SessionStart` en `.claude/settings.json`, que corre `scripts/setup-agent-tools.sh`. Si alguna falla al arrancar, es ese script el que hay que revisar — no reinstales nada a mano dentro de una sesión normal.
