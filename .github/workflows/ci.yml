@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Si subes otra vez encima, la corrida vieja se cancela (ahorra minutos).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # shortcut: Render no fija su versión de Node; alinear (y fijar `engines`) cuando se sepa cuál usa.
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b --force
+      - run: npm test
