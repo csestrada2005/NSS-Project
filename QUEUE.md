@@ -2,6 +2,11 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»). Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## B2 — Carga por partes (2026-11-22, subido y checado en Render)
+- Hecho: rutas y Ajustes diferidos, three/monaco/babel aparte. Inicial 6.639 kB (1.785 comp.) → 932 kB (283 comp.). Check Render OK en los 4 mundos.
+- Samuel (juicio): cuadritos de carga al cambiar de página, chat del estudio, sub-pestaña SQL de Ajustes (monaco real).
+- Aparte, sin tocar: TopPagesTable 424 kB; el inicial importa un archivo monaco de 23 kB.
+
 ## B1 — Seguridad (2026-11-21, CERRADO; check en Render OK en 1, 3 (5 MB), 4, 5, 6)
 - Hecho: endpoint bootstrap-db borrado; ENFORCE_TEAM_DOMAIN=true; cuerpo 1 MB (archivos 14/28 MB, público 4300 KB, código de proyecto 10 MB); clientIp+TRUSTED_PROXY_HOPS+whoami-ip; /api/chat y /api/ai-action sólo equipo (30 msgs, 40.000 car., 200/día); cabeceras.
 - Samuel: TRUSTED_PROXY_HOPS=2 puesto en Render (ADMIN_BOOTSTRAP_SECRET quitado). whoami-ip pide sesión (no se abre por URL).
