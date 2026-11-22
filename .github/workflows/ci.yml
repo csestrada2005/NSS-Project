@@ -24,7 +24,7 @@
             cache: npm
         - run: npm ci
         # Mismas pruebas que `npm run test:server`, pero usando los 2 núcleos de la máquina (por defecto Node usa 1 en un equipo de 2).  
-        - run: node --test --test-concurrency=2 "server/*.test.js"
+        - run: npm run test:server
 
     ui:
       runs-on: ubuntu-latest
