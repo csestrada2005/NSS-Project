@@ -56,8 +56,8 @@ import { verifyVercelDomain, siteTargets } from './server/domainSite.js';
 import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl, accessTokenFor, createMeetEvent, createPlainEvent, sendGmail } from './server/googleConnector.js';
 import { validateMeetingRequest, planConfirm, confirmationEmail } from './server/crmMeetings.js';
 import { canConnectGoogle, canToggleGoogle } from './server/googleAccess.js';
-import { createLimiter, FORM_LIMITS, isEmail, formRecipient, parseSubmission, sendFormMail, buildMail, cleanName } from './server/formInbox.js';
-import { SITE_LIMITS, busyBlocks, slotConflicts, parseAvailability, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from './server/googleSite.js';
+import { createLimiter, isEmail } from './server/formInbox.js';
+import { busyBlocks, slotConflicts } from './server/googleSite.js';
 import { withFormEnv } from './src/utils/formDestination.js';
 import { withPrivacyFixes } from './src/utils/privacyNotice.js';
 
@@ -99,6 +99,7 @@ import {
 import { registerDominios } from './server/routes/dominios.js';
 import { registerCreditos } from './server/routes/creditos.js';
 import { registerCorreo } from './server/routes/correo.js';
+import { registerPublico } from './server/routes/publico.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -349,50 +350,7 @@ app.get('/api/health', (req, res) => {
   res.json({ commit: process.env.RENDER_GIT_COMMIT || null });
 });
 
-// Buzón de formularios de los sitios publicados (Bloque 3, destino «correo»). PÚBLICO a propósito: lo llama el navegador
-// de un visitante desde otro dominio (Vercel), sin sesión; por eso va ANTES de requireAuth y con CORS abierto sin cookies.
-// Defensas: campo trampa, tope por sitio y por IP, el destino sólo sale de la base (nunca del cuerpo) y el sitio nunca
-// recibe ok si el correo no salió. Llave de Wyrd (RESEND_API_KEY), separada de la del CRM.
-const formSiteLimit = createLimiter(FORM_LIMITS.perSiteHour);
-const formIpLimit = createLimiter(FORM_LIMITS.perIpHour);
-app.options('/api/public/form/:projectId', (req, res) => {
-  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }).sendStatus(204);
-});
-app.post('/api/public/form/:projectId', async (req, res) => {
-  res.set('Access-Control-Allow-Origin', '*');
-  const { projectId } = req.params;
-  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).json({ error: 'Invalid site' });
-  const parsed = parseSubmission(req.body);
-  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  if (parsed.trap) return res.json({ ok: true }); // bot: parece éxito, no se envía nada
-  if (!supabaseAdmin) return res.status(503).json({ error: 'Form email is not configured' });
-  const ip = clientIp(req);
-  if (!formSiteLimit(projectId) || !formIpLimit(`${projectId}|${ip}`)) return res.status(429).json({ error: 'Too many submissions. Try again later.' });
-  const [{ data: dest, error: destErr }, { data: project }] = await Promise.all([
-    supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle(),
-    supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
-  ]);
-  if (destErr) { logSitio('[form] destination read error:', destErr.message); return res.status(500).json({ error: 'Could not send' }); }
-  // Bloque 4: si el dueño del sitio conectó su Google (y su equipo lo prendió), el correo sale de SU Gmail y la respuesta queda en su hoja.
-  const g = await siteGoogleFor(projectId);
-  if (g.ok) {
-    const mail = buildMail({ siteName: project?.name, fields: parsed.fields });
-    const gSent = await sendGmail({ accessToken: g.accessToken, to: formRecipient(dest?.email, g), subject: mail.subject, html: mail.html, replyTo: parsed.replyTo });
-    if (gSent) {
-      saveRow(g, projectId, 'forms_sheet_id', `Formulario · ${cleanName(project?.name)}`, FORM_HEADERS, formRow(parsed.fields));
-      return res.json({ ok: true });
-    }
-    logSitio(`[form] ${projectId} · Gmail no aceptó el correo, se usa Resend`);
-  }
-  if (!g.ok) logSitio(`[form] ${projectId} · sin Google utilizable (no hay conexión viva o no dio permiso), se usa Resend`);
-  if (!RESEND_API_KEY) return res.status(503).json({ error: 'Form email is not configured' });
-  const to = formRecipient(dest?.email, g);   // sin destino guardado, el de la cuenta de Google conectada (aunque su Gmail no haya aceptado el envío)
-  if (!to) return res.status(404).json({ error: 'This form has no destination yet' });
-  const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to, siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo });
-  if (!sent) { logSitio(`[form] ${projectId} · Resend no aceptó el correo`); return res.status(502).json({ error: 'Could not send' }); }
-  res.json({ ok: true });
-});
-
+registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin });
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
 // Quién pone su Google. Con grupo del CRM: los clientes del grupo (interruptor del dev prendido). Brief G: un sitio importado ('static') SIN grupo usa
@@ -421,23 +379,6 @@ async function siteGoogleCandidates(projectId) {
   }
   return list;
 }
-async function siteGoogleFor(projectId) {
-  try {
-    if (!googleConfigured()) return { ok: false };
-    const owners = await siteGoogleCandidates(projectId);
-    for (const owner of owners) {
-      const { data: conn } = await supabaseAdmin.from('google_connections').select('email, refresh_token_enc, status').eq('user_id', owner.id).maybeSingle();
-      if (conn?.status !== 'connected') continue;
-      const tok = await accessTokenFor({ clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, refreshToken: decryptAES256(conn.refresh_token_enc) });
-      if (tok.ok) return { ok: true, accessToken: tok.accessToken, ownerEmail: conn.email, ownerName: owner.full_name };
-      if (tok.revoked) await supabaseAdmin.from('google_connections').update({ status: 'revoked' }).eq('user_id', owner.id);
-    }
-    return { ok: false };
-  } catch (err) {
-    logSitio('[site-google] resolve error:', err?.message);
-    return { ok: false };
-  }
-}
 // Brief G: estado REAL de los servicios de Google de un sitio, para el editor. Sin pedir token a Google ni devolver nada secreto:
 // solo si hay una conexión viva, su correo, el correo de destino de los formularios y qué piezas ya existen.
 async function siteServicesState(projectId) {
@@ -465,93 +406,11 @@ async function siteServicesState(projectId) {
   if (out.googleOn) { out.sheets = { forms: Boolean(ids?.forms_sheet_id), bookings: Boolean(ids?.bookings_sheet_id) }; out.folder = Boolean(ids?.folder_id); }
   return out;
 }
-// La hoja/carpeta se crea la primera vez; dos envíos a la vez comparten la misma creación (shortcut: un solo servidor; con varios, subir a un candado en la tabla).
-const siteGoogleCreating = new Map();
-async function siteGoogleId(g, projectId, column, make) {
-  const { data: row } = await supabaseAdmin.from('forge_site_google').select(column).eq('project_id', projectId).maybeSingle();
-  if (row?.[column]) return row[column];
-  const key = `${projectId}|${column}`;
-  if (!siteGoogleCreating.has(key)) {
-    siteGoogleCreating.set(key, (async () => {
-      const id = await make();
-      if (id) await supabaseAdmin.from('forge_site_google').upsert({ project_id: projectId, [column]: id }, { onConflict: 'project_id' });
-      return id;
-    })().finally(() => siteGoogleCreating.delete(key)));
-  }
-  return siteGoogleCreating.get(key);
-}
-/** Mejor esfuerzo: si la hoja falla, el correo ya salió y el visitante no se entera. */
-function saveRow(g, projectId, column, title, headers, row) {
-  siteGoogleId(g, projectId, column, () => createSheet({ accessToken: g.accessToken, title, headers }))
-    .then((sheetId) => sheetId && appendRow({ accessToken: g.accessToken, spreadsheetId: sheetId, row }))
-    .catch((err) => logSitio('[site-google] sheet error:', err?.message));
-}
-const siteBookingSite = createLimiter(SITE_LIMITS.bookingSiteHour);
-const siteBookingIp = createLimiter(SITE_LIMITS.bookingIpHour);
-const siteMailRecipient = createLimiter(SITE_LIMITS.mailPerRecipientHour);
-const siteUploadSite = createLimiter(SITE_LIMITS.uploadSiteHour);
-const siteUploadIp = createLimiter(SITE_LIMITS.uploadIpHour);
-// clientIp: ver server/clientIp.js (TRUSTED_PROXY_HOPS).
-const siteAvailSite = createLimiter(SITE_LIMITS.availSiteHour);
-const siteAvailIp = createLimiter(SITE_LIMITS.availIpHour);
 for (const kind of ['booking', 'upload', 'availability']) {
   app.options(`/api/public/site/:projectId/${kind}`, (req, res) => {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }).sendStatus(204);
   });
 }
-// Sólo devuelve ratos ocupados (sin títulos ni asistentes): el sitio los usa para apagar esas horas.
-app.post('/api/public/site/:projectId/availability', async (req, res) => {
-  res.set('Access-Control-Allow-Origin', '*');
-  const { projectId } = req.params;
-  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).json({ error: 'Invalid site' });
-  const parsed = parseAvailability(req.body);
-  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  if (!siteAvailSite(projectId) || !siteAvailIp(`${projectId}|${clientIp(req)}`)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
-  const g = await siteGoogleFor(projectId);
-  if (!g.ok) return res.status(503).json({ error: 'Scheduling is not set up yet', code: 'NOT_CONFIGURED' });
-  const busy = await busyBlocks({ accessToken: g.accessToken, fromIso: parsed.fromIso, toIso: parsed.toIso });
-  if (!busy) return res.status(502).json({ error: 'Could not read the calendar' });
-  res.json({ busy });
-});
-app.post('/api/public/site/:projectId/booking', async (req, res) => {
-  res.set('Access-Control-Allow-Origin', '*');
-  const { projectId } = req.params;
-  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).json({ error: 'Invalid site' });
-  const parsed = parseBooking(req.body);
-  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  if (parsed.trap) return res.json({ ok: true });
-  if (!siteBookingSite(projectId) || !siteBookingIp(`${projectId}|${clientIp(req)}`) || !siteMailRecipient(`${projectId}|${parsed.email.toLowerCase()}`)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
-  const g = await siteGoogleFor(projectId);
-  if (!g.ok) return res.status(503).json({ error: 'Scheduling is not set up yet', code: 'NOT_CONFIGURED' });
-  const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
-  // shortcut: revisar y crear no son atómicos; dos visitantes en el mismo segundo podrían chocar. Subir a un candado si pasa.
-  const busy = await busyBlocks({ accessToken: g.accessToken, fromIso: parsed.startIso, toIso: new Date(Date.parse(parsed.startIso) + parsed.durationMin * 60000).toISOString() });
-  if (!busy) return res.status(502).json({ error: 'Could not check the calendar' });
-  if (slotConflicts(busy, parsed.startIso, parsed.durationMin)) return res.status(409).json({ error: 'That time is no longer available', code: 'SLOT_BUSY' });
-  const event = await createMeetEvent({ accessToken: g.accessToken, id: crypto.randomUUID().replace(/-/g, ''), summary: `Llamada: ${parsed.name}`, description: parsed.topic || 'Agendada desde tu sitio.', startIso: parsed.startIso, durationMin: parsed.durationMin, attendeeEmail: parsed.email });
-  if (!event.ok) return res.status(502).json({ error: 'Could not schedule' });
-  const mail = visitorBookingMail({ siteName: project?.name, ownerName: g.ownerName, name: parsed.name, startIso: parsed.startIso, durationMin: parsed.durationMin, meetUrl: event.meetUrl });
-  const mailSent = await sendGmail({ accessToken: g.accessToken, to: parsed.email, subject: mail.subject, html: mail.html });
-  saveRow(g, projectId, 'bookings_sheet_id', `Llamadas · ${cleanName(project?.name)}`, BOOKING_HEADERS, bookingRow({ ...parsed, meetUrl: event.meetUrl }));
-  res.json({ ok: true, meetUrl: event.meetUrl, mailSent });
-});
-app.post('/api/public/site/:projectId/upload', async (req, res) => {
-  res.set('Access-Control-Allow-Origin', '*');
-  const { projectId } = req.params;
-  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).json({ error: 'Invalid site' });
-  if (typeof req.body?.website === 'string' && req.body.website.trim()) return res.json({ ok: true });
-  const parsed = parseUpload(req.body);
-  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  if (!siteUploadSite(projectId) || !siteUploadIp(`${projectId}|${clientIp(req)}`)) return res.status(429).json({ error: 'Too many uploads. Try again later.' });
-  const g = await siteGoogleFor(projectId);
-  if (!g.ok) return res.status(503).json({ error: 'Uploads are not set up yet', code: 'NOT_CONFIGURED' });
-  const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
-  const folderId = await siteGoogleId(g, projectId, 'folder_id', () => createFolder({ accessToken: g.accessToken, name: `Archivos · ${cleanName(project?.name)}` }));
-  if (!folderId) return res.status(502).json({ error: 'Could not save' });
-  const ok = await uploadFile({ accessToken: g.accessToken, folderId, name: `archivo-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}.${parsed.ext}`, mime: parsed.mime, bytes: parsed.bytes });
-  if (!ok) return res.status(502).json({ error: 'Could not save' });
-  res.json({ ok: true });
-});
 // IA para sitios (IA-1): APAGADA salvo SITE_AI_ENABLED=1 Y SITE_AI_ANTHROPIC_KEY (llave propia; nunca la del constructor). Va antes de requireAuth.
 const siteAiDeps = {
   repo: () => supabaseSiteAiRepo(supabaseAdmin),

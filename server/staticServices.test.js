@@ -51,7 +51,7 @@ test('el prompt nombra cada campo de los ejemplos y cada tope real (si cambian, 
 });
 
 test('las respuestas y errores del prompt existen de verdad en las rutas de server.js', () => {
-  const src = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('./routes/publico.js', import.meta.url), 'utf8'); // B5: las rutas públicas viven en routes/publico.js
   for (const frag of ["'Too many submissions. Try again later.'", "'Too many requests. Try again later.'", "'Too many uploads. Try again later.'", "code: 'SLOT_BUSY'", "code: 'NOT_CONFIGURED'", 'meetUrl: event.meetUrl, mailSent', '/api/public/form/:projectId', '/api/public/site/:projectId/booking', '/api/public/site/:projectId/upload', '/api/public/site/:projectId/availability', 'res.json({ busy })']) assert.ok(src.includes(frag), frag);
   const sheet = fs.readFileSync(new URL('./googleSite.js', import.meta.url), 'utf8');
   for (const frag of ['file type not allowed', 'file too large', 'invalid file']) assert.ok(sheet.includes(frag), frag);
