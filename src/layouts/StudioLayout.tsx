@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { Suspense } from 'react';
+import PageLoading from '@/components/brand/PageLoading';
 import { Outlet, Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -37,7 +39,7 @@ export function StudioLayout() {
   return (
     <ThemeProvider>
       <div className="wyrd-root h-screen w-screen overflow-hidden">
-        <Outlet />
+        <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
       </div>
     </ThemeProvider>
   );

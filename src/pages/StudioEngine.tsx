@@ -9,7 +9,7 @@
  * - Phase 4 fixes: stale data-oid clear, initial prompt race condition guard
  */
 
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef, useCallback, lazy, Suspense, type ComponentProps } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Panel, Group } from 'react-resizable-panels';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
@@ -50,7 +50,8 @@ import {
 } from 'lucide-react';
 import { TEMPLATES } from '../templates';
 import { ProtectedRoute } from '../components/auth/ProtectedRoute';
-import { SettingsModal, type MainTab } from '../components/settings/SettingsModal';
+import PageLoading from '../components/brand/PageLoading';
+import type { MainTab } from '../components/settings/SettingsModal';
 import { CommandModal } from '../components/CommandModal';
 import { StaticSitePreview } from '../components/studio/StaticSitePreview';
 import { editWithChecks } from '../utils/staticChecksFlow';
@@ -196,6 +197,12 @@ type PendingPlanDecision = {
   steps: ChatPlanStep[];
   resolve: (decision: PlanDecision) => void;
 };
+
+// B2: Ajustes (y Monaco, que vive dentro) sólo se descarga al abrirlo.
+const LazySettingsModal = lazy(() => import('../components/settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const SettingsModal = (props: ComponentProps<typeof LazySettingsModal>) => (
+  <Suspense fallback={<PageLoading />}><LazySettingsModal {...props} /></Suspense>
+);
 
 export function StudioEngine() {
   const { t, tn } = useForgeLang();

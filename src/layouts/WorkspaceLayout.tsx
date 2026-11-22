@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { setCacheOwner } from '@/utils/dataCache';
+import { Suspense } from 'react';
+import PageLoading from '@/components/brand/PageLoading';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { canAccess } from '@/utils/roleAccess';
 import { LanguageProvider } from '@/contexts/LanguageContext';
@@ -98,7 +100,7 @@ export function WorkspaceLayout() {
             <Topbar onToggleSidebar={() => setSidebarOpen((p) => !p)} onRefresh={() => setRefreshKey((k) => k + 1)} />
             <main className="nebu-crm-main flex-1 overflow-y-auto p-6 md:p-8 pb-20 lg:pb-8">
               <div className="animate-fade-in">
-                <Outlet key={refreshKey} />
+                <Suspense fallback={<PageLoading />}><Outlet key={refreshKey} /></Suspense>
               </div>
             </main>
           </div>

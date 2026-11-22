@@ -11,6 +11,18 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // B2: librerías pesadas que sólo usa el estudio, cada una en su archivo (se bajan al abrir el estudio o Ajustes, no en el CRM).
+        manualChunks(id) {
+          if (id.includes('node_modules/three/')) return 'three';
+          if (id.includes('node_modules/monaco-editor/') || id.includes('node_modules/@monaco-editor/')) return 'monaco';
+          if (id.includes('node_modules/@babel/standalone/')) return 'babel';
+        },
+      },
+    },
+  },
   server: {
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
