@@ -2,6 +2,11 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»). Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## B5 — Rutas fuera de server.js (2026-11-23)
+- Hecho, SIN CHECAR en Render: B5.5 `utilidades.js` y B5.6 `google.js` (lista de rutas EQUIVALENTE 196/196, `npm test` en verde). Antes: B5.1-B5.4 (dominios, créditos, correo, públicas).
+- Quedan en `server.js`: admin (+ «Ver como»), CRM, base de datos y publicar, proyectos (40+), chat de la IA (se queda). Orden previsto: B5.7 admin, B5.8 CRM, B5.9 db/deploy, B5.10 proyectos.
+- Herramientas de mudanza y de nombres sin definir: en el scratchpad de la sesión (no están en el repo).
+
 ## B3/B4 — CI y errores (2026-11-22)
 - B3: CERRADO. CI en GitHub (ci.yml: trabajos server y ui en paralelo, Node 22): 6 min 25 s total, rojo y nombra la prueba rota (check 2 OK). Pendiente: --test-concurrency=2 en el servidor CUELGA en GitHub (no en local; última salida staticEditZip), por eso va con la concurrencia por defecto; fijar engines cuando se sepa el Node de Render.
 - B4: tabla app_error_log aplicada, pantalla Errores, reportError, Analista. Check en Render OK en 1, 2, 3, 4 y Atendido. Sin medir: 403 a no admin (mundo 5), uncaughtException real. Quedan 2 renglones de prueba B4-* sin atender (salen en el Analista como «errores nuevos hoy»).

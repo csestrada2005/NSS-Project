@@ -51,7 +51,7 @@ El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`)
 
 ## Dónde viven las rutas (B5, en curso)
 Rutas movidas de `server.js` a `server/routes/` con `register<Grupo>(app, deps)` (texto original, sin cambiar lógica; lo compartido entra por `deps`):
-- `dominios.js` — /api/domains (Cloudflare). `creditos.js` — /api/credits. `correo.js` — /api/email y /api/projects/:id/email. `publico.js` — /api/public (sin sesión, antes de requireAuth).
+- `dominios.js` — /api/domains (Cloudflare). `creditos.js` — /api/credits. `correo.js` — /api/email y /api/projects/:id/email. `publico.js` — /api/public (sin sesión, antes de requireAuth). `utilidades.js` — salud de la IA, errores del navegador, fotos, proxy, estado de servicios, tipos y compilar. `google.js` — Google por persona (`registerGoogleCallback` antes de requireAuth, `registerGoogle` después).
 - Todo lo demás sigue en `server.js` por ahora (CRM, admin, sitios, Wyrd): se muda en la sesión 2. Los módulos `register*` anteriores (staticEdit, siteVersions…) siguen en `server/`.
 - Antes y después de mudar rutas: `node scripts/listRoutes.mjs --check scripts/routes.reference.txt` (IDÉNTICA o EQUIVALENTE) y `npm test`. Para comprobar nombres no definidos en un módulo nuevo, usar ESLint con la regla `no-undef` (el ESLint del repo sólo revisa .ts/.tsx).
 
