@@ -44,6 +44,7 @@ test('la IA en 529 → ok:false con su status; un fallo de red → status 0', as
 test('/api/health/ai exige sesión: se registra después de requireAuth', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   const auth = src.indexOf('app.use("/api/", requireAuth);');
-  const route = src.indexOf("app.get('/api/health/ai'");
-  assert.ok(auth > 0 && route > auth);
+  const call = src.indexOf('registerUtilidades(app,');   // B5.5: la ruta vive en server/routes/utilidades.js
+  const routes = readFileSync(new URL('./routes/utilidades.js', import.meta.url), 'utf8');
+  assert.ok(auth > 0 && call > auth && routes.includes("app.get('/api/health/ai'"));
 });
