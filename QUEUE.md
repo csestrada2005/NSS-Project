@@ -3,8 +3,9 @@ Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive 
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»). Una sesión por bloque; al cerrar, actualizar este archivo.
 
 ## B5 — Rutas fuera de server.js (2026-11-23)
-- Hecho, SIN CHECAR en Render: B5.5 `utilidades.js` y B5.6 `google.js` (lista de rutas EQUIVALENTE 196/196, `npm test` en verde). Antes: B5.1-B5.4 (dominios, créditos, correo, públicas).
-- Quedan en `server.js`: admin (+ «Ver como»), CRM, base de datos y publicar, proyectos (40+), chat de la IA (se queda). Orden previsto: B5.7 admin, B5.8 CRM, B5.9 db/deploy, B5.10 proyectos.
+- Hecho y CHECADO en Render 2026-11-23 (agente, solo lecturas, M1-M7 OK): B5.5 `utilidades.js`, B5.6 `google.js`, B5.7 `admin.js` (lista de rutas EQUIVALENTE 196/196, `npm test` en verde). Antes: B5.1-B5.4 (dominios, créditos, correo, públicas).
+- Sin medir: 403 a un no-admin; la defensa del proxy contra direcciones privadas (solo se vio «solo https»); rutas de admin que escriben o gastan (analista, alertas, reasignar, invitar, roles). Equipo mostró 5 personas y la API 7 (sin investigar).
+- Quedan en `server.js`: «Ver como» (se retira aparte), CRM, base de datos y publicar, proyectos (40+), chat de la IA (se queda). Orden previsto: B5.8 CRM, B5.9 db/deploy, B5.10 proyectos.
 - Herramientas de mudanza y de nombres sin definir: en el scratchpad de la sesión (no están en el repo).
 
 ## B3/B4 — CI y errores (2026-11-22)
