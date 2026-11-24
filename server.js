@@ -13,9 +13,7 @@ import { cleanProjectId, isProjectBilled, projectChargeResult } from './server/p
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from './server/projectRoles.js';
 import { createIntentAccumulator } from './server/intentAccumulator.js';
 import { bootstrapProjectWithRetry } from './server/bootstrapProject.js';
-import { deleteProjectWithDatabase, refFromSupabaseUrl } from './server/projectDelete.js';
 import { ensureProjectDb } from './server/ensureProjectDb.js';
-import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } from './server/edgeFunctionDeploy.js';
 import { isPlatformAdmin } from './server/roleDecision.js';
 import { writeAudit } from './server/audit.js';
 import { impersonation } from './server/impersonate.js';
@@ -62,13 +60,6 @@ import { retireVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, faviconSizes, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from './server/assets.js';
 import { withCustomFavicon } from './src/utils/deployFavicon.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from './server/projectSecrets.js';
-import {
-  validateProjectRefRequest,
-  validateLogsRequest,
-  fetchProjectEdgeFunctionsList,
-  fetchProjectLogs,
-  fetchProjectUsage,
-} from './server/projectManagementApi.js';
 import { registerDominios } from './server/routes/dominios.js';
 import { registerCreditos } from './server/routes/creditos.js';
 import { registerCorreo } from './server/routes/correo.js';
@@ -79,6 +70,7 @@ import { registerAdmin } from './server/routes/admin.js';
 import { registerCrm } from './server/routes/crm.js';
 import { registerDeploy } from './server/routes/deploy.js';
 import { registerDb } from './server/routes/db.js';
+import { registerProyectoCiclo } from './server/routes/proyectoCiclo.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1406,26 +1398,7 @@ function kickAutoEnsure(projectId) {
 }
 
 registerDb(app, { SUPABASE_MANAGEMENT_TOKEN, autoEnsureFailedAt, decryptAES256, executeProjectSql, kickAutoEnsure, provisionInFlight, requireProjectOwnership, runEnsure, supabaseAdmin });
-app.delete('/api/projects/:projectId', async (req, res) => {
-  const { projectId } = req.params;
-  if (!(await requireProjectOwnership(req, res, projectId))) return;
-  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
-  const { data: project } = await supabaseAdmin
-    .from('forge_projects')
-    .select('supabase_project_ref')
-    .eq('id', projectId)
-    .single();
-  const ref = project?.supabase_project_ref ?? null;
-  const { status, body } = await deleteProjectWithDatabase({
-    ref,
-    mainRef: refFromSupabaseUrl(SUPABASE_URL),
-    token: SUPABASE_MANAGEMENT_TOKEN,
-    fetchImpl: fetch,
-    deleteRow: () => supabaseAdmin.from('forge_projects').delete().eq('id', projectId),
-  });
-  console.log(`[projects/delete] ${projectId} ref=${ref ?? 'none'} → ${status}`);
-  res.status(status).json(body);
-});
+registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, requireProjectOwnership, supabaseAdmin });
 
 // Reparar / terminar una base a medias (2026-10-12, 2026-10-13): completa lo
 // que falte en ESA base (llaves, contrato). Nunca crea otra ni cobra más.
@@ -1564,122 +1537,6 @@ async function readSiteDbSchema(projectId) {
 }
 
 
-// ---------------------------------------------------------------------------
-// Despliegue de una Edge Function generada por la IA, contra la Supabase DEL
-// PROYECTO GENERADO — nunca la principal (ver AVISO en server/edgeFunctionDeploy.js).
-// Antes de esto, SupabaseService.deployEdgeFunction() era un mock (sólo
-// console.log): el archivo se escribía en el proyecto pero jamás llegaba a
-// existir en ninguna Supabase real.
-// ---------------------------------------------------------------------------
-app.post('/api/projects/:projectId/edge-functions/deploy', async (req, res) => {
-  const { projectId } = req.params;
-  if (!(await requireProjectOwnership(req, res, projectId))) return;
-  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
-  if (!SUPABASE_MANAGEMENT_TOKEN) {
-    return res.status(503).json({ error: 'Edge function deploy not configured' });
-  }
-
-  const { slug, code } = req.body || {};
-
-  const { data: project } = await supabaseAdmin
-    .from('forge_projects')
-    .select('supabase_project_ref')
-    .eq('id', projectId)
-    .single();
-
-  // REGLA DURA: sin `supabase_project_ref` no hay a qué desplegar. Nunca cae a
-  // VITE_SUPABASE_URL, a un ref por defecto, ni al proyecto principal — ese
-  // fallback es exactamente el bug que este endpoint existe para matar.
-  const ref = project?.supabase_project_ref;
-  const decision = validateEdgeFunctionDeployRequest({ slug, code, projectRef: ref });
-  if (!decision.ok) {
-    return res.status(decision.status).json({ error: decision.error, code: decision.code });
-  }
-
-  try {
-    await deployEdgeFunctionViaManagement(ref, SUPABASE_MANAGEMENT_TOKEN, slug, code);
-    return res.status(201).json({ ok: true, slug });
-  } catch (err) {
-    // Mensaje COMPLETO de la Management API solo en el log server-side, mismo
-    // patrón que [BOOTSTRAP_FAILED:...].
-    console.error(`[EdgeFunctionDeploy] [FUNCTION_DEPLOY_FAILED:${slug}]`, err.message);
-    const status = err.status && err.status < 500 ? err.status : 502;
-    return res.status(status).json({ error: 'Edge function deploy failed', code: 'DEPLOY_FAILED', slug });
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Panel Cloud (bucket 5, ítem 1) — lectura server-mediada de la Management API
-// de Supabase para el proyecto GENERADO, nunca el principal. Reemplaza la
-// única implementación previa de EdgeFunctionsPanel/LogsViewer/UsagePanel,
-// que sacaba SUPABASE_SERVICE_ROLE_KEY de forge_secrets al navegador y la
-// usaba ahí mismo como Authorization: Bearer contra api.supabase.com — dos
-// fallas (llave de servicio expuesta al cliente, Y era la llave equivocada:
-// la Management API pide SUPABASE_MANAGEMENT_TOKEN, no una service_role
-// key). Ver server/projectManagementApi.js para el detalle completo.
-// ---------------------------------------------------------------------------
-
-app.get('/api/projects/:projectId/edge-functions', async (req, res) => {
-  const { projectId } = req.params;
-  if (!(await requireProjectOwnership(req, res, projectId))) return;
-  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
-  if (!SUPABASE_MANAGEMENT_TOKEN) {
-    return res.status(503).json({ error: 'Edge function deploy not configured' });
-  }
-
-  const { data: project } = await supabaseAdmin
-    .from('forge_projects')
-    .select('supabase_project_ref')
-    .eq('id', projectId)
-    .single();
-
-  const ref = project?.supabase_project_ref;
-  const decision = validateProjectRefRequest({ projectRef: ref });
-  if (!decision.ok) {
-    return res.status(decision.status).json({ error: decision.error, code: decision.code });
-  }
-
-  try {
-    const functions = await fetchProjectEdgeFunctionsList(ref, SUPABASE_MANAGEMENT_TOKEN);
-    return res.json({ functions });
-  } catch (err) {
-    console.error(`[ProjectManagementApi] [FUNCTIONS_LIST_FAILED:${projectId}]`, err.message);
-    const status = err.status && err.status < 500 ? err.status : 502;
-    return res.status(status).json({ error: 'Failed to list edge functions', code: 'LIST_FAILED' });
-  }
-});
-
-app.get('/api/projects/:projectId/logs', async (req, res) => {
-  const { projectId } = req.params;
-  if (!(await requireProjectOwnership(req, res, projectId))) return;
-  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
-  if (!SUPABASE_MANAGEMENT_TOKEN) {
-    return res.status(503).json({ error: 'Edge function deploy not configured' });
-  }
-
-  const { source } = req.query;
-
-  const { data: project } = await supabaseAdmin
-    .from('forge_projects')
-    .select('supabase_project_ref')
-    .eq('id', projectId)
-    .single();
-
-  const ref = project?.supabase_project_ref;
-  const decision = validateLogsRequest({ projectRef: ref, source });
-  if (!decision.ok) {
-    return res.status(decision.status).json({ error: decision.error, code: decision.code });
-  }
-
-  try {
-    const logs = await fetchProjectLogs(ref, SUPABASE_MANAGEMENT_TOKEN, source);
-    return res.json(logs);
-  } catch (err) {
-    console.error(`[ProjectManagementApi] [LOGS_FETCH_FAILED:${projectId}]`, err.message);
-    const status = err.status && err.status < 500 ? err.status : 502;
-    return res.status(status).json({ error: 'Failed to fetch logs', code: 'LOGS_FAILED' });
-  }
-});
 
 // Agente de seguridad — S1 (2026-10-01): revisa la BASE REAL del proyecto (una
 // consulta SELECT vía Management API) y su código, con reglas fijas. Sólo lee.
@@ -2629,35 +2486,6 @@ app.delete('/api/projects/:projectId/secrets/:name', async (req, res) => {
 });
 
 registerCorreo(app, { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin });
-app.get('/api/projects/:projectId/usage', async (req, res) => {
-  const { projectId } = req.params;
-  if (!(await requireProjectOwnership(req, res, projectId))) return;
-  if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
-  if (!SUPABASE_MANAGEMENT_TOKEN) {
-    return res.status(503).json({ error: 'Edge function deploy not configured' });
-  }
-
-  const { data: project } = await supabaseAdmin
-    .from('forge_projects')
-    .select('supabase_project_ref')
-    .eq('id', projectId)
-    .single();
-
-  const ref = project?.supabase_project_ref;
-  const decision = validateProjectRefRequest({ projectRef: ref });
-  if (!decision.ok) {
-    return res.status(decision.status).json({ error: decision.error, code: decision.code });
-  }
-
-  try {
-    const usage = await fetchProjectUsage(ref, SUPABASE_MANAGEMENT_TOKEN);
-    return res.json(usage);
-  } catch (err) {
-    console.error(`[ProjectManagementApi] [USAGE_FETCH_FAILED:${projectId}]`, err.message);
-    const status = err.status && err.status < 500 ? err.status : 502;
-    return res.status(status).json({ error: 'Failed to fetch usage', code: 'USAGE_FAILED' });
-  }
-});
 
 // ---------------------------------------------------------------------------
 // Deal negotiation endpoints
