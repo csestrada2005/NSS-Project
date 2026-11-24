@@ -4,6 +4,7 @@
 // (o crm_create_forge_project), así la regla «un dev no crea proyectos sueltos» se respeta sola.
 import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, normalizePath } from '../src/utils/staticSite.js';
 import { loggerFor } from './errorLog.js';
+import { invalidateSitePreview } from './sitePreview.js';
 const logError = loggerFor('sitio');
 
 export const SITE_BUCKET = 'site-files';
@@ -170,22 +171,26 @@ export function supabaseSiteRepo(db) {
     },
     async putText(projectId, path, content) {
       ok(await db.from('forge_files').upsert({ project_id: projectId, path, content }, { onConflict: 'project_id,path' }));
+      invalidateSitePreview(projectId);
     },
     async removeText(projectId, paths) {
       if (paths.length === 0) return;
       ok(await db.from('forge_files').delete().eq('project_id', projectId).in('path', paths));
+      invalidateSitePreview(projectId);
     },
     async putBinary(projectId, path, buffer, contentType) {
       await ensureBucket();
       ok(await db.storage.from(SITE_BUCKET).upload(keyOf(projectId, path), buffer, { contentType, upsert: false, cacheControl: '3600' }));
+      invalidateSitePreview(projectId);
     },
     async removeBinary(projectId, paths) {
       if (paths.length === 0) return;
       await ensureBucket();
       ok(await db.storage.from(SITE_BUCKET).remove(paths.map((p) => keyOf(projectId, p))));
+      invalidateSitePreview(projectId);
     },
-    async addSiteFile(row) { ok(await db.from('forge_site_files').insert(row)); },
-    async removeSiteFiles(projectId) { ok(await db.from('forge_site_files').delete().eq('project_id', projectId)); },
+    async addSiteFile(row) { ok(await db.from('forge_site_files').insert(row)); invalidateSitePreview(row.project_id); },
+    async removeSiteFiles(projectId) { ok(await db.from('forge_site_files').delete().eq('project_id', projectId)); invalidateSitePreview(projectId); },
     async markStatic(projectId) {
       const r = await db.from('forge_projects').update({ kind: 'static' }).eq('id', projectId).eq('kind', 'generated').select('id');
       ok(r);

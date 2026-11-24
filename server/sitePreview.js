@@ -13,6 +13,7 @@
 // NUNCA lleva la sonda de pruebas (solo kind='preview').
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
+import zlib from 'node:zlib';
 import { normalizePath } from '../src/utils/staticSite.js';
 import { injectProbe, PROBE_VERSION } from './sitePreviewProbe.js';
 import { loggerFor } from './errorLog.js';
@@ -23,6 +24,18 @@ export const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-pop
 const TOKEN_RE = /^[a-z2-7]{26}$/;
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
 const TEXTUAL = /^(text\/|application\/(json|javascript))/;
+const COMPRESSIBLE = /^(text\/|application\/(json|javascript|xml)|image\/svg\+xml)/;
+const INDEX_TTL = 30_000;
+const TEXT_CACHE_MAX = 32 * 1024 * 1024;   // B6: tope total de la caché de textos (la instancia tiene 512 MB)
+const TEXT_FILE_MAX = 400 * 1024;          // y por archivo; uno más grande se sirve sin caché ni compresión
+
+// B6: cada escritor del sitio (editar, importar, reemplazar, subir foto) avisa aquí; se borra el índice de ese proyecto en todas las instancias.
+const invalidators = new Set();
+export function invalidateSitePreview(projectId) { for (const f of invalidators) f(projectId); }
+
+const pickEncoding = (h) => { const a = String(h ?? ''); return /\bbr\b/.test(a) ? 'br' : /\bgzip\b/.test(a) ? 'gzip' : null; };
+// shortcut: compresión síncrona (≤400 KB, una vez por archivo y codificación); pasar a async si algún día se sube el tope.
+const compress = (enc, buf) => enc === 'br' ? zlib.brotliCompressSync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }) : zlib.gzipSync(buf, { level: 6 });
 
 /** 26 caracteres base32 minúsculas (130 bits) de bytes aleatorios del sistema. */
 export function newToken() {
@@ -100,7 +113,32 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
     return cfg;
   };
 
-  // Caché corta de token → destino: positiva 60 s, negativa 10 s. Sin caché de archivos (no hay evidencia de que haga falta).
+  // B6: índice del sitio por proyecto (una consulta trae todas las filas; vive 30 s o hasta que un escritor avise) y caché de textos
+  // (clave proyecto+copia+ruta+ETag, con la sonda y la compresión ya aplicadas; se desaloja lo menos usado).
+  const indexes = new Map();
+  invalidators.add((pid) => indexes.delete(pid));
+  async function lookup(t, source, path) {
+    if (!source.list) return source.stat(path);
+    let e = indexes.get(t.projectId);
+    if (!e || e.exp <= now()) {
+      const mine = e = { exp: now() + INDEX_TTL, p: source.list() };
+      indexes.set(t.projectId, mine);
+      mine.p.catch(() => { if (indexes.get(t.projectId) === mine) indexes.delete(t.projectId); });
+    }
+    const map = await e.p;
+    return map ? (map.get(path) ?? null) : source.stat(path);
+  }
+  const texts = new Map();
+  let textBytes = 0;
+  const trim = (keep) => { for (const [k, v] of texts) { if (textBytes <= TEXT_CACHE_MAX) break; if (k !== keep) { texts.delete(k); textBytes -= v.size; } } };
+  const textGet = (k) => { const e = texts.get(k); if (e) { texts.delete(k); texts.set(k, e); } return e; };
+  function textPut(k, e) {
+    const old = texts.get(k);
+    if (old) { textBytes -= old.size; texts.delete(k); }
+    texts.set(k, e); textBytes += e.size; trim(k);
+  }
+
+  // Caché corta de token → destino: positiva 60 s, negativa 10 s.
   const memo = new Map();
   async function target(token) {
     const hit = memo.get(token);
@@ -142,7 +180,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
     if (n.error) { plain(res, c, 404, 'No encontrado'); return done(404, '(ruta rechazada)'); }
 
     const source = src = makeSource(t);
-    const row = await source.stat(n.path);
+    const row = await lookup(t, source, n.path);
     if (!row) { plain(res, c, 404, 'No encontrado'); return done(404, n.path); }
 
     // B3: con STATIC_EDIT_CHECKS la sonda se inserta SOLO aquí (respuesta HTTP de la vista previa); Publicar lee los bytes por otro camino.
@@ -154,12 +192,26 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
     res.setHeader('Cache-Control', 'no-cache');
     const type = row.content_type || 'application/octet-stream';
     res.setHeader('Content-Type', TEXTUAL.test(type) ? `${type}; charset=utf-8` : type);
+    if (COMPRESSIBLE.test(type)) res.setHeader('Vary', 'Accept-Encoding');
     if (req.headers['if-none-match'] === etag) { res.status(304).end(); return done(304, n.path); }
 
     if (row.stored_in === 'files') {
-      let body = await source.openText(n.path);
-      if (body && probed) body = Buffer.from(injectProbe(body.toString('utf8')), 'utf8');
-      if (!body) { plain(res, c, 404, 'No encontrado'); return done(404, n.path); }
+      const ck = `${t.projectId}\0${t.versionId ?? ''}\0${n.path}\0${etag}`;
+      let e = textGet(ck);
+      if (!e) {
+        let raw = await source.openText(n.path);
+        if (raw && probed) raw = Buffer.from(injectProbe(raw.toString('utf8')), 'utf8');
+        if (!raw) { plain(res, c, 404, 'No encontrado'); return done(404, n.path); }
+        e = { body: raw, size: raw.length };
+        if (raw.length <= TEXT_FILE_MAX) textPut(ck, e);
+      }
+      let body = e.body;
+      const enc = COMPRESSIBLE.test(type) && body.length >= 512 && texts.get(ck) === e ? pickEncoding(req.headers['accept-encoding']) : null;
+      if (enc) {
+        if (!e[enc]) { e[enc] = compress(enc, e.body); e.size += e[enc].length; textBytes += e[enc].length; trim(ck); }
+        body = e[enc];
+        res.setHeader('Content-Encoding', enc);
+      }
       res.setHeader('Content-Length', String(body.length));
       res.status(200).end(req.method === 'HEAD' ? undefined : body);
       return done(200, n.path);
@@ -279,6 +331,14 @@ export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fet
     let queries = 0;
     return {
       get queries() { return queries; },
+      /** B6: todo el índice del sitio en una consulta; null si pudo quedar truncado (tope de filas de la API) y se vuelve a stat por archivo. */
+      async list() {
+        queries++;
+        const r = await db().from('forge_site_files').select('path, size_bytes, content_type, stored_in, created_at').eq('project_id', pid);
+        must(r);
+        const rows = r.data ?? [];
+        return rows.length >= 1000 ? null : new Map(rows.map((x) => [x.path, x]));
+      },
       async stat(path) {
         queries++;
         const r = await db().from('forge_site_files').select('size_bytes, content_type, stored_in, created_at').eq('project_id', pid).eq('path', path).maybeSingle();

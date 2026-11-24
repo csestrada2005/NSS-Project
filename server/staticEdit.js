@@ -22,6 +22,7 @@ export const MSG = {
 
 import { STATIC_LIMITS, classifyPath, contentTypeFor, normalizePath } from '../src/utils/staticSite.js';
 import { supabaseSiteRepo } from './staticImport.js';
+import { invalidateSitePreview } from './sitePreview.js';
 import { injectDbTags } from './staticDb.js';
 import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
 import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from './staticServices.js';
@@ -1110,7 +1111,7 @@ ${JSON.stringify(shown)}` };
       const texts = await r.readTexts(projectId, rows.map((s) => s.path));
       const diff = rows.filter((s) => texts.has(s.path) && bytes(texts.get(s.path)) !== Number(s.size_bytes))
         .map((s) => ({ path: s.path, size: bytes(texts.get(s.path)) }));
-      await r.setSizes(projectId, diff);
+      await r.setSizes(projectId, rows.filter((s) => texts.has(s.path)).map((s) => ({ path: s.path, size: bytes(texts.get(s.path)) })));
       res.json({ ok: true, updated: diff.length });
     } catch (err) {
       logError('[staticEdit] resync failed:', err?.message ?? err);
@@ -1139,6 +1140,7 @@ export function supabaseEditRepo(db) {
     async removeSiteFilesByPath(projectId, paths) {
       if (paths.length === 0) return;
       ok(await db.from('forge_site_files').delete().eq('project_id', projectId).in('path', paths));
+      invalidateSitePreview(projectId);
     },
     async getProject(id) {
       const r = await db.from('forge_projects').select('id, user_id, kind').eq('id', id).maybeSingle();
@@ -1159,9 +1161,13 @@ export function supabaseEditRepo(db) {
     async writeTexts(projectId, map) {
       if (map.size === 0) return;
       ok(await db.from('forge_files').upsert([...map].map(([path, content]) => ({ project_id: projectId, path, content })), { onConflict: 'project_id,path' }));
+      invalidateSitePreview(projectId);
     },
+    // B6: created_at hace de «última modificación»: es lo que cambia el ETag de la vista previa aunque el tamaño no cambie.
     async setSizes(projectId, list) {
-      for (const { path, size } of list) ok(await db.from('forge_site_files').update({ size_bytes: size }).eq('project_id', projectId).eq('path', path));
+      const stamp = new Date().toISOString();
+      for (const { path, size } of list) ok(await db.from('forge_site_files').update({ size_bytes: size, created_at: stamp }).eq('project_id', projectId).eq('path', path));
+      invalidateSitePreview(projectId);
     },
     async recentChat(projectId, n) {
       const r = await db.from('forge_chat_messages').select('role, content').eq('project_id', projectId).order('created_at', { ascending: false }).limit(n);
