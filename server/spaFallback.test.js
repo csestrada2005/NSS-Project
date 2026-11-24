@@ -41,6 +41,6 @@ test('el viaje completo: 404.html reenvía a /?__spa=… y el script de index.ht
 });
 
 test('la publicación lo usa', () => {
-  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('./routes/deploy.js', import.meta.url), 'utf8');
   assert.match(src, /withSpaFallback\(/);
 });

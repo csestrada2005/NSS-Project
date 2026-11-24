@@ -16,10 +16,10 @@ test('el build construye primero y la revisión de tipos no puede tumbarlo', () 
 });
 
 test('server.js usa ese build y ya no devuelve 422 por la revisión del servidor', () => {
-  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const server = readFileSync(new URL('./routes/deploy.js', import.meta.url), 'utf8');
   assert.match(server, /projectSettings: \{ framework: null, buildCommand: DEPLOY_BUILD_COMMAND \}/);
   assert.match(server, /withCurrentSiteFact\(files\)/);
-  const pre = server.slice(server.indexOf('if (TYPECHECK_ENABLED) {\n      const typecheck'), server.indexOf('// Agente de seguridad'));
+  const pre = server.slice(server.indexOf('if (TYPECHECK_ENABLED) {\n        const typecheck'), server.indexOf('// Agente de seguridad'));
   assert.doesNotMatch(pre, /status\(422\)/);
 });
 
