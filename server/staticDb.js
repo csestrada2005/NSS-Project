@@ -102,6 +102,9 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
   };
   var payQuery = new URLSearchParams(String((window.location || {}).search || ''));
   var payOrder = payQuery.get('wyrd_pago');
+  // «Atrás» desde la página de pago: el navegador devuelve esta página congelada (botón en gris, «yendo a pagar»). Se recarga limpia.
+  var payLeft = false;
+  if (window.addEventListener) window.addEventListener('pageshow', function (e) { if (e && e.persisted && payLeft) window.location.reload(); });
   window.wyrdPay = {
     checkout: function (items, opts) {
       opts = opts || {};
@@ -111,6 +114,7 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
         return window.wyrdDb.functions.invoke('wyrd-pago', { body: { action: 'checkout', items: items, ok: opts.ok || here, cancel: opts.cancel || opts.ok || here } });
       }).then(function (r) {
         if (r.error || !r.data || !r.data.url) return payErr(r);
+        payLeft = true;
         window.location.assign(r.data.url);
         return new Promise(function () {});
       });

@@ -48,6 +48,21 @@ describe('Tarjeta de llaves que faltan (chat)', () => {
     expect(screen.queryByLabelText('STRIPE_SECRET_KEY')).toBeNull();
   });
 
+  it('si el servidor no pudo leer las llaves (error / unavailable) no avisa que faltan', async () => {
+    setForgeLang('es');
+    for (const server of ['error', 'unavailable'] as const) {
+      const list = vi.spyOn(platformService, 'listProjectSecrets').mockResolvedValue({
+        server,
+        secrets: [{ name: 'MERCADOPAGO_ACCESS_TOKEN', status: 'missing', usedBy: ['wyrd-pago'] }],
+      });
+      const { container, unmount } = render(<MissingSecretsCard projectId="p" checkKey={0} />);
+      await waitFor(() => expect(list).toHaveBeenCalled());
+      expect(container.textContent).toBe('');
+      unmount();
+      list.mockRestore();
+    }
+  });
+
   it('nada que falte: no aparece; "Ahora no" la oculta hasta el siguiente pedido', async () => {
     setForgeLang('es');
     const list = vi.spyOn(platformService, 'listProjectSecrets').mockResolvedValue({ server: 'ready', secrets: [] });

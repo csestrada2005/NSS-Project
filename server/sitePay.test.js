@@ -114,6 +114,30 @@ test('wyrdPay.checkout: sin sesión no llama; con sesión manda solo ids y canti
   await assert.rejects(err.win.wyrdPay.checkout([]), /Carrito inválido/);
 });
 
+test('wyrdPay: «atrás» desde la página de pago recarga la página congelada; sin haber ido a pagar, no', async () => {
+  const listen = (win) => { const h = {}; win.addEventListener = (n, f) => { h[n] = f; }; return h; };
+  const mk = () => {
+    const calls = [];
+    const win = {
+      WYRD_DB: { url: 'https://abc.supabase.co', key: 'k' },
+      location: { search: '', hash: '', pathname: '/', assign: (u) => calls.push(['assign', u]), reload: () => calls.push(['reload']) },
+      supabase: { createClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: 't' } } }) }, functions: { invoke: async () => ({ data: { url: 'https://pago.test' } }) } }) },
+    };
+    const h = listen(win);
+    new Function('window', DB_HELPER_JS)(win);
+    return { win, calls, h };
+  };
+  const stay = mk();
+  stay.h.pageshow({ persisted: true });
+  assert.deepEqual(stay.calls, []);
+  const went = mk();
+  went.win.wyrdPay.checkout([{ id: 'a', qty: 1 }]);
+  await new Promise((r) => setTimeout(r, 0));
+  went.h.pageshow({ persisted: false });
+  went.h.pageshow({ persisted: true });
+  assert.deepEqual(went.calls, [['assign', 'https://pago.test'], ['reload']]);
+});
+
 test('wyrdPay.returned: pregunta al servidor por el pedido de la dirección y limpia la dirección', async () => {
   assert.equal(await fakeWindow({ invoke: async () => ({}) }).win.wyrdPay.returned, null);
   const back = fakeWindow({ search: '?wyrd_pago=o1&collection_id=9', invoke: async (b) => ({ data: { paid: b.order_id === 'o1' } }) });

@@ -4,7 +4,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 
 ## WN2 — Cobros en sitios importados (2026-11-24)
 - Hecho: función fija `wyrd-pago` (`server/sitePay.js`) para Mercado Pago y Stripe, desplegada en el Supabase del sitio con `pay_setup` del editor. Llave en Secretos del sitio, precios de la tabla, tabla `wyrd_pedidos` (estado solo lo cambia la función), `wyrdPay.checkout/returned` en `wyrd/db.js`. Fase 1: comprador con cuenta.
-- Sin medir: check en Render con `tienda-juul` + token de prueba de Mercado Pago (Stripe hecho, no se checa). Riesgo: `payments/search` sin `collector.id`; `verify_jwt` por defecto.
+- CHECADO en Render con «Juul» (b139d785, prueba) + comprador de prueba de Mercado Pago: M1-M8 y carritos inválidos OK ($60 cobrado de la tabla, precio alterado → $60, 403 al marcar pagado, un solo pagado). Stripe hecho, sin checar. En «Juul» quedan 6 pedidos pendientes y 1 pagado de prueba.
+- WN2b (arreglo tras el check): «atrás» desde la página de pago recarga la página (antes quedaba el botón en gris); la tarjeta «Falta una llave» no avisa si el servidor no pudo leer las llaves; la IA ya no dice «se activan al aceptar». Sin checar.
 - Siguiente: fase 2 invitado (función pública: bandera + topes). Pendientes: OXXO/SPEI (webhook), ver pedidos en Ajustes. Receta `mercadopago-checkout` queda solo para proyectos generados. **WN1 en pausa.**
 
 ## B6 — Vista previa de sitios importados más rápida (2026-11-24, `657f219`)

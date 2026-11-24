@@ -35,7 +35,9 @@ export function MissingSecretsCard({
     return () => { cancelled = true; };
   }, [projectId, checkKey]);
 
-  const missing = result?.secrets.filter((s) => s.status === 'missing') ?? [];
+  // Con 'error' o 'unavailable' el servidor no pudo leer las llaves y las marca todas como faltantes: sin dato no se molesta (WN2: falso aviso).
+  const known = result?.server === 'ready' || result?.server === 'none';
+  const missing = known && result ? result.secrets.filter((s) => s.status === 'missing') : [];
   if (hidden || (missing.length === 0 && !savedName)) return null;
 
   const save = async (name: string, value: string) => {
