@@ -29,6 +29,7 @@ import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from 
 import { NOTES_FILE, NOTES_LIMITS, cleanNote, notesPrompt, appendNotes } from './staticNotes.js';
 import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 import { loggerFor } from './errorLog.js';
+import { planPaySetup, paySystemText, PAY_PROVIDERS } from './sitePay.js';
 const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
@@ -474,10 +475,10 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 
 // ---- Herramientas que ve el modelo ----
 // B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
-export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'ai_function', 'ai_function_delete']);
+export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'ai_function', 'ai_function_delete', 'pay_setup']);
 // E4: tipo de cada paso visible (el estudio le pone ícono): leer, cambiar, base, IA, revisar, guardar.
 export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
-const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', ai_function: 'ai', ai_function_delete: 'ai' };
+const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db' };
 export const CHANGES_LIMITS = { max: 8, text: 140 };
 /** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
 export function cleanChanges(raw) {
@@ -489,7 +490,7 @@ export function cleanChanges(raw) {
 }
 const DOING_PROP = { type: 'string', description: "One short phrase in the user's language, gerund, plain words, no file paths or function names: what you are doing now." };
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
-export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksOn = false, testOn = false } = {}) {
+export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -505,6 +506,7 @@ export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksO
     tools.push(tool('ai_function', 'Create or update an AI function of the project. Validated now, saved when finish is accepted.', { name: { type: 'string' }, kind: { type: 'string' }, instructions: { type: 'string' }, knowledge: { type: 'string' }, model: { type: 'string' }, accepts_images: { type: 'boolean' }, max_output_tokens: { type: 'integer' }, output_schema: { type: 'object' }, requires: { type: 'string', enum: ['anyone', 'user', 'admin'] }, data: { type: 'array', items: { type: 'object', properties: { table: { type: 'string' }, columns: { type: 'array', items: { type: 'string' } }, limit: { type: 'integer' }, order_by: { type: 'object', properties: { column: { type: 'string' }, dir: { type: 'string', enum: ['asc', 'desc'] } } }, by_id: { type: 'boolean' } }, required: ['table'] } } }, ['name']));
     tools.push(tool('ai_function_delete', 'Delete an AI function of the project (when finish is accepted).', { name: { type: 'string' } }, ['name']));
   }
+  if (payOn) tools.push(tool('pay_setup', 'Set up card payments (Mercado Pago or Stripe) with the fixed Wyrd payment function: which table has the products and which columns are id, name and price. Validated now, done when finish is accepted.', { provider: { type: 'string', enum: Object.keys(PAY_PROVIDERS) }, table: { type: 'string' }, id_column: { type: 'string' }, name_column: { type: 'string' }, price_column: { type: 'string' } }, ['provider', 'table', 'name_column', 'price_column']));
   if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
   tools.push(tool('note', `Write down ONE standing rule the site owner just gave for the future (for example "prices always with MXN", "never use exclamation marks"), up to ${NOTES_LIMITS.line} characters, in the owner's language. Use it ONLY for a rule that applies from now on, never to log what you did or for a one-time request. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { text: { type: 'string' } }, ['text']));
@@ -586,7 +588,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set() }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false } }) {
   // busy: un solo retoque a la vez por proyecto (en memoria: un solo servidor). «Reemplazar diseño» comparte este mismo conjunto.
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
   const runs = new Map();   // runId → { userId, projectId, steps: string[], kinds: string[], done }
@@ -752,7 +754,13 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       const rowsOn = dbOk && dbReady && typeof db.query === 'function';
-      const tools = buildTools({ dbOn: dbOk, rowsOn, aiOn, checksOn, testOn });
+      // WN2: cobros con la función fija wyrd-pago. El modelo ve el estado REAL (configurado o no, llave puesta o no; nunca la llave).
+      const payOn = dbOk && dbReady && Boolean(pay.on());
+      if (payOn) {
+        const payState = await pay.state(projectId).catch((e) => { logError('[staticEdit] estado de cobros no legible:', e?.message ?? e); return null; });
+        system.push({ type: 'text', text: paySystemText(payState) });
+      }
+      const tools = buildTools({ dbOn: dbOk, rowsOn, aiOn, checksOn, testOn, payOn });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
       const ask = async (msgs) => {
@@ -800,6 +808,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       // IA-3: contexto de la base para validar quién usa una función y qué lee (cuentas/roles que este mismo retoque enciende cuentan).
       const aiDbCtx = () => (dbReady ? { schema: dbSchema, accountsOn: accountsOn || Boolean(dbPlan?.accounts), rolesOn: Boolean(dbSchema.rolesOn) || Boolean(dbPlan?.roles) } : null);
       let dbPlan = null;       // plan de db_change ya validado
+      let payInput = null;     // pay_setup aceptado (se vuelve a validar con el esquema fresco después de db_change)
+      let dbRan = false;       // db_change/update_rows ya corrieron en la base
       let setChecks = [];
       const rowPlans = [];     // update_rows ya validados
       const rowIds = new Set();
@@ -823,6 +833,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         if (dbOk && !dbSchema.rolesOn && !dbPlan?.roles && [...changed.values()].some((c) => ADMIN_USE.test(c))) errors.push('The site code uses wyrdAuth.isAdmin but administrator roles are OFF: call db_change with "roles": true (and "accounts": true if accounts are off).');
         const plan = planAiOps(aiOps, aiExisting, aiDbCtx());
         errors.push(...plan.errors);
+        if (payInput && !accountsOn && !dbPlan?.accounts) errors.push('Payments need accounts (the buyer signs in): call db_change with "accounts": true.');
         if (errors.length) return { errors };
         // Orden todo-o-nada: cuentas → base → IA → archivos. Todo lo anterior ya está validado: ahora SÍ se toca lo de afuera.
         if (dbPlan?.accounts && !accountsOn && db.enableAccounts) {
@@ -834,8 +845,23 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         const dbSql = [dbPlan?.sql, ...rowPlans.map((p) => p.sql)].filter(Boolean).join('\n');
         if (dbSql) {
           addStep(L('Cambiando la base de datos', 'Changing the database'), 'db');
-          try { await db.run(projectId, dbSql); dbDone = dbPlan?.changed ?? []; st.rows = rowIds.size; if (dbPlan?.roles) st.roles = 1; }
+          try {
+            await db.run(projectId, dbSql); dbDone = dbPlan?.changed ?? []; st.rows = rowIds.size; if (dbPlan?.roles) st.roles = 1;
+            // Ya corrió: si un paso de después falla y el modelo vuelve a llamar finish, no se repite.
+            dbRan = true; if (dbPlan) dbPlan = { ...dbPlan, sql: '' }; rowPlans.length = 0;
+          }
           catch (e) { return { errors: [`The database rejected the change (nothing was saved): ${String(e?.message ?? e).slice(0, 300)}`] }; }
+        }
+        // WN2: con la base ya cambiada se valida contra el esquema fresco (la tabla pudo nacer en este mismo retoque); luego pedidos + función.
+        if (payInput) {
+          addStep(L('Preparando los cobros', 'Setting up payments'), 'db');
+          let p;
+          try { p = planPaySetup(payInput, dbRan ? await db.schema(projectId) : dbSchema, { accountsOn: true }); }
+          catch (e) { return { errors: [`Payments could not be checked: ${String(e?.message ?? e).slice(0, 200)}`] }; }
+          const already = dbDone.length || accountsNew ? ' (the database change above DID run; do not repeat it)' : '';
+          if (p.errors.length) return { errors: [...p.errors.map((x) => x + already)] };
+          try { await pay.setup(projectId, p.config); st.pay = 1; }
+          catch (e) { return { errors: [`Payments could not be set up${already}: ${String(e?.message ?? e).slice(0, 300)}`] }; }
         }
         // La frase de Ajustes → IA solo cuando una función de IA se creó o cambió.
         let text = String(summary).replace(/\s*Puedes afinarla en Ajustes\s*(→|->)\s*IA\.?/gi, '').trim();
@@ -860,6 +886,15 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
             if (p.errors.length) return bad(`db_change rejected, nothing was saved:\n- ${p.errors.join('\n- ')}`);
             dbPlan = p;
             return { text: 'ok (it runs when finish is accepted)' };
+          }
+          case 'pay_setup': {
+            if (!payOn) return bad('pay_setup is not available.');
+            // Si la tabla ya existe se valida completo ahora; si la crea db_change en este retoque, se valida al terminar.
+            const exists = dbSchema.some((t) => t.name === i.table);
+            const p = planPaySetup(i, exists ? dbSchema : [...dbSchema, { name: i.table, access: 'catalog', columns: [{ name: i.id_column ?? 'id', type: 'uuid' }, { name: i.name_column, type: 'text' }, { name: i.price_column, type: 'numeric' }] }], { accountsOn: true });
+            if (p.errors.length) return bad(`pay_setup rejected, nothing was saved:\n- ${p.errors.join('\n- ')}`);
+            payInput = { provider: i.provider, table: i.table, id_column: i.id_column, name_column: i.name_column, price_column: i.price_column };
+            return { text: exists ? 'ok (it is set up when finish is accepted)' : `ok (the table ${i.table} is not in the database yet: it must be created with db_change in this task; checked again when finish is accepted)` };
           }
           case 'read_rows': {
             if (!rowsOn) return bad('read_rows is not available.');

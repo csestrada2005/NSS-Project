@@ -44,7 +44,10 @@ import { transform as esbuildTransform } from 'esbuild';
 import { registerStaticTest, anthropicStepModel } from './server/staticTest.js';
 import { createSitePreview, supabasePreviewStore } from './server/sitePreview.js';
 import { makeFrozenSource, registerSiteVersions, supabaseVersionsRepo } from './server/siteVersions.js';
-import { registerStaticDb, supabaseStaticDbRepo } from './server/staticDb.js';
+import { registerStaticDb, supabaseStaticDbRepo, DB_HELPER_JS, DB_HELPER_PATH } from './server/staticDb.js';
+import { PAY_FN_PATH, PAY_FN_SLUG, PAY_ORDERS_SQL, payFunctionCode, payConfigFromCode } from './server/sitePay.js';
+import { deployEdgeFunctionViaManagement } from './server/edgeFunctionDeploy.js';
+import { listServerSecretNames } from './server/projectSecrets.js';
 import { registerStaticReplace, supabaseReplaceRepo } from './server/staticReplace.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
@@ -1612,6 +1615,38 @@ registerStaticEdit(app, {
       if (out.notProvisioned) throw new Error('la base del sitio no está lista');
       if (out.error) throw new Error(out.error.message ?? String(out.error));   // error de Postgres (sin llaves): entra al reintento del modelo
       if (out.rlsSweep?.error) console.error(`[static-db] ${projectId} el barrido de protección por fila falló tras el cambio:`, out.rlsSweep.error);
+    },
+  },
+  // WN2: cobros con la función fija wyrd-pago (server/sitePay.js). La llave del dueño vive en los secretos de SU Supabase: aquí solo se ve su nombre.
+  pay: {
+    on: () => Boolean(supabaseAdmin && SUPABASE_MANAGEMENT_TOKEN),
+    state: async (projectId) => {
+      const [{ data: fn }, ref] = await Promise.all([
+        supabaseAdmin.from('forge_files').select('content').eq('project_id', projectId).eq('path', PAY_FN_PATH).maybeSingle(),
+        projectRefOf(projectId),
+      ]);
+      const config = payConfigFromCode(fn?.content);
+      if (!config || !ref) return { config: null };
+      const names = await listServerSecretNames(ref, SUPABASE_MANAGEMENT_TOKEN).catch(() => []);
+      return { config, secretSet: names.includes(config.secret) };
+    },
+    // Orden: tabla de pedidos → función desplegada → copia del código (para Ajustes → Secretos) → ayudante vigente del sitio.
+    setup: async (projectId, config) => {
+      const ref = await projectRefOf(projectId);
+      if (!ref) throw new Error('el sitio no tiene base');
+      const out = await executeProjectSql(projectId, PAY_ORDERS_SQL);
+      if (out.notProvisioned) throw new Error('la base del sitio no está lista');
+      if (out.error) throw new Error(out.error.message ?? String(out.error));
+      const code = payFunctionCode(config);
+      await deployEdgeFunctionViaManagement(ref, SUPABASE_MANAGEMENT_TOKEN, PAY_FN_SLUG, code);
+      const r = supabaseEditRepo(supabaseAdmin);
+      await r.writeTexts(projectId, new Map([[PAY_FN_PATH, code]]));   // fuera del índice del sitio: no se publica
+      const cur = await r.readTexts(projectId, [DB_HELPER_PATH]);
+      if (cur.has(DB_HELPER_PATH) && cur.get(DB_HELPER_PATH) !== DB_HELPER_JS) {
+        await r.writeTexts(projectId, new Map([[DB_HELPER_PATH, DB_HELPER_JS]]));
+        await r.setSizes(projectId, [{ path: DB_HELPER_PATH, size: Buffer.byteLength(DB_HELPER_JS, 'utf8') }]);
+      }
+      console.log(`[pago] ${projectId} · wyrd-pago desplegada (${config.provider}, ${config.table})`);
     },
   },
   // Dirección publicada (dominio propio o deployment_url) para og:image absoluto; null = aún sin publicar.

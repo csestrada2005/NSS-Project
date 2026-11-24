@@ -94,6 +94,35 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
       });
     },
   };
+  // WN2: cobro con la función fija wyrd-pago del sitio (la sesión del comprador viaja sola). Precios y total los pone el servidor.
+  var payErr = function (r) {
+    var ctx = r && r.error && r.error.context;
+    if (ctx && typeof ctx.json === 'function') return ctx.json().then(function (j) { throw new Error((j && j.error) || 'No se pudo iniciar el pago'); }, function () { throw new Error('No se pudo iniciar el pago'); });
+    throw new Error('No se pudo iniciar el pago');
+  };
+  var payQuery = new URLSearchParams(String((window.location || {}).search || ''));
+  var payOrder = payQuery.get('wyrd_pago');
+  window.wyrdPay = {
+    checkout: function (items, opts) {
+      opts = opts || {};
+      var here = window.location.pathname;
+      return window.wyrdDb.auth.getSession().then(function (s) {
+        if (!(s && s.data && s.data.session)) throw new Error('Inicia sesión para pagar');
+        return window.wyrdDb.functions.invoke('wyrd-pago', { body: { action: 'checkout', items: items, ok: opts.ok || here, cancel: opts.cancel || opts.ok || here } });
+      }).then(function (r) {
+        if (r.error || !r.data || !r.data.url) return payErr(r);
+        window.location.assign(r.data.url);
+        return new Promise(function () {});
+      });
+    },
+    // Al volver del pago: { order_id, paid } (o null si esta página no es un regreso). Se pregunta al servidor, nunca a la dirección.
+    returned: !payOrder ? Promise.resolve(null) : new Promise(function (ok) {
+      try { payQuery.delete('wyrd_pago'); var qs = payQuery.toString(); window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash); } catch (e) { /* sin historial */ }
+      window.wyrdDb.functions.invoke('wyrd-pago', { body: { action: 'confirm', order_id: payOrder } }).then(function (r) {
+        ok({ order_id: payOrder, paid: Boolean(!r.error && r.data && r.data.paid) });
+      }, function () { ok({ order_id: payOrder, paid: false }); });
+    }),
+  };
   var back = new URLSearchParams(String((window.location || {}).hash || '').replace(/^#/, ''));
   var pass = back.get('wyrd_pass');
   if (pass || back.get('wyrd_error')) {
