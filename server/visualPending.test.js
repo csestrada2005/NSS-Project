@@ -65,7 +65,7 @@ test('lo que se guarda con el proyecto: validado, sin código entero, y el desen
 });
 
 test('server.js: guardar, leer, toma atómica condicionada al id y desenlace', () => {
-  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const server = readFileSync(new URL('./routes/proyectoSeguridad.js', import.meta.url), 'utf8');
   for (const route of ["app.get('/api/projects/:projectId/pending-visual-review'", "app.put('/api/projects/:projectId/pending-visual-review'",
     "app.post('/api/projects/:projectId/pending-visual-review/take'", "app.post('/api/projects/:projectId/pending-visual-review/outcome'"]) {
     assert.ok(server.includes(route), route);
