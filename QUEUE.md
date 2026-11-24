@@ -5,7 +5,7 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 ## B6 — Vista previa de sitios importados más rápida (2026-11-24, `657f219`)
 - Hecho: índice del sitio en memoria (30 s, se borra al instante al escribir), 304 sin base, caché de textos (32 MB / 400 KB por archivo), compresión br/gzip, ETag que cambia aunque el tamaño no (`setSizes` y `/resync` renuevan `created_at`). `npm test` verde.
 - Medido en Render con tienda-juul (18 archivos): consultas 26 → 9 en frío y 0 recargando; ms de servidor 9 290 → 8 036 en frío y 16 690 → 2 158 caliente. Mundos 2 (retoque por chat), 4 (una letra, mismo tamaño) y 5 (rango, 206) cumplidos; el título quedó como estaba.
-- Sin medir: mundo 3 (foto con la misma ruta, falta una imagen de reemplazo), mundo 6 (memoria de Render, la mide Samuel), Content-Encoding en vivo y el 304 de subarchivos al recargar normal. Los binarios en frío (~5 de 8 s) siguen yendo al almacén: decisión A, bloque aparte.
+- Sin medir: mundo 3 (foto con la misma ruta, falta una imagen de reemplazo), mundo 6 (memoria de Render: queda de apunte, se mide cuando haya ~10 sitios importados abiertos; tope 40 MB), Content-Encoding en vivo y el 304 de subarchivos al recargar normal. Los binarios en frío (~5 de 8 s) siguen yendo al almacén: decisión A, bloque aparte.
 - Pendiente aparte: la miniatura de /forge sale vacía en sitios importados (solo pinta `forge_projects.preview_html`); necesita diseño en frío.
 
 ## B5 — Rutas fuera de server.js (2026-11-23)
