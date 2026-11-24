@@ -15,7 +15,7 @@ const input = { provider: 'mercadopago', table: 'productos', name_column: 'nombr
 test('pay_setup: válido arma la configuración con la llave del proveedor', () => {
   assert.deepEqual(planPaySetup(input, schema, { accountsOn: true }), {
     errors: [],
-    config: { provider: 'mercadopago', secret: 'MERCADOPAGO_ACCESS_TOKEN', table: 'productos', idColumn: 'id', nameColumn: 'nombre', priceColumn: 'precio' },
+    config: { provider: 'mercadopago', secret: 'MERCADOPAGO_ACCESS_TOKEN', table: 'productos', idColumn: 'id', nameColumn: 'nombre', priceColumn: 'precio', guest: false },
   });
   assert.equal(planPaySetup({ ...input, provider: 'Stripe' }, schema, { accountsOn: true }).config.secret, 'STRIPE_SECRET_KEY');
 });
@@ -37,10 +37,11 @@ for (const provider of ['mercadopago', 'stripe']) {
     const code = payFunctionCode(config);
     await esbuild.transform(code, { loader: 'ts', format: 'esm' });   // lanza si no compila
     assert.deepEqual([...requiredSecretsFromFiles([{ path: PAY_FN_PATH, content: code }])], [[config.secret, ['wyrd-pago']]]);
-    assert.deepEqual(payConfigFromCode(code), { provider, secret: config.secret, table: 'productos', id: 'id', name: 'nombre', price: 'precio' });
+    assert.deepEqual(payConfigFromCode(code), { provider, secret: config.secret, table: 'productos', id: 'id', name: 'nombre', price: 'precio', guest: false });
     assert.match(code, /auth\.getUser\(token\)/);
-    assert.match(code, /order\.user_id !== caller\.user\.id/);
-    assert.match(code, /user_id: caller\.user\.id/);
+    assert.match(code, /if \(!user && !CONFIG\.guest\) return json\(401/);
+    assert.match(code, /order\.user_id !== null && order\.user_id !== user\?\.id/);
+    assert.match(code, /user_id: user\?\.id \?\? null/);
     assert.doesNotMatch(code, /body\.(total|price|precio|amount|monto|paid|status)/);   // nada de montos ni estados del navegador
     assert.doesNotMatch(code, /from\s+['"]https?:/);
     assert.match(code, /\.eq\('estado', 'pendiente'\)/);                                  // se marca pagado una sola vez
@@ -63,7 +64,38 @@ test('función: los ayudantes del código rechazan carritos y rutas malas', asyn
   }
 });
 
+test('invitado (WN3): solo con la bandera; no pide cuentas; la función pide correo y aplica topes', async () => {
+  const g = { ...input, guest: true };
+  assert.match(planPaySetup(g, schema, { accountsOn: true }).errors.join('\n'), /not available/);
+  assert.deepEqual(planPaySetup(g, schema, { accountsOn: false, guestOn: true }).errors, []);
+  assert.equal(planPaySetup(g, schema, { accountsOn: false, guestOn: true }).config.guest, true);
+  assert.match(planPaySetup(input, schema, { accountsOn: false, guestOn: true }).errors.join('\n'), /need accounts/);   // sin guest siguen las cuentas
+  assert.equal(planPaySetup({ ...input, guest: 'true' }, schema, { accountsOn: true, guestOn: true }).config.guest, false);  // solo true literal
+
+  const code = payFunctionCode(planPaySetup(g, schema, { guestOn: true }).config);
+  await esbuild.transform(code, { loader: 'ts', format: 'esm' });
+  assert.equal(payConfigFromCode(code).guest, true);
+  assert.match(code, /"guestPerIpHour":10,"guestPerSiteDay":300/);
+  assert.match(code, /json\(429/);
+  assert.match(code, /\.is\('user_id', null\)/);
+  assert.doesNotMatch(code, /ip: ip|ip_hash: ip\b/);   // la IP nunca se guarda tal cual
+  const pick = /^const validEmail = [\s\S]*?: null;$/m.exec(code)[0];
+  const validEmail = new Function(`${(await esbuild.transform(pick, { loader: 'ts' })).code}\nreturn validEmail;`)();
+  assert.equal(validEmail(' Ana@Correo.MX '), 'ana@correo.mx');
+  for (const bad of ['', 'ana', 'ana@', '@x.mx', 'a b@x.mx', 'ana@x', 7, null, `${'a'.repeat(250)}@x.mx`]) assert.equal(validEmail(bad), null, String(bad));
+
+  const tool = (o) => buildTools({ payOn: true, ...o }).find((x) => x.name === 'pay_setup').input_schema.properties;
+  assert.equal(tool({}).guest, undefined);
+  assert.equal(tool({ payGuestOn: true }).guest.type, 'boolean');
+  assert.match(paySystemText(null, { guestOn: true }), /OWNER's choice[\s\S]*ask them/);
+  assert.match(paySystemText(null, { guestOn: true }), /show an email field/);
+  assert.match(paySystemText(null), /buying without an account is not available/);
+  assert.match(paySystemText({ config: { ...payConfigFromCode(code) }, secretSet: true }), /ANYONE can buy/);
+});
+
 test('tabla de pedidos: el comprador solo lee lo suyo y nadie escribe desde el sitio', () => {
+  assert.match(PAY_ORDERS_SQL, /alter column user_id drop not null/);
+  assert.match(PAY_ORDERS_SQL, /check \(user_id is not null or correo is not null\)/);
   assert.match(PAY_ORDERS_SQL, /for select to authenticated using \(user_id = auth\.uid\(\)\)/);
   assert.match(PAY_ORDERS_SQL, /revoke insert, update, delete on public\.wyrd_pedidos from anon, authenticated/);
   assert.doesNotMatch(PAY_ORDERS_SQL, /for (insert|update|delete|all)\b/);
@@ -99,10 +131,13 @@ function fakeWindow({ search = '', session = true, invoke }) {
   return { win, calls };
 }
 
-test('wyrdPay.checkout: sin sesión no llama; con sesión manda solo ids y cantidades y redirige', async () => {
-  const none = fakeWindow({ session: false, invoke: async () => ({}) });
+test('wyrdPay.checkout: manda solo ids, cantidades (y correo si hay) y redirige; el «inicia sesión» lo decide la función', async () => {
+  const none = fakeWindow({ session: false, invoke: async () => ({ error: { context: { json: async () => ({ error: 'Inicia sesión para pagar' }) } } }) });
   await assert.rejects(none.win.wyrdPay.checkout([{ id: 'a', qty: 1 }]), /Inicia sesión para pagar/);
-  assert.equal(none.calls.length, 0);
+  const guest = fakeWindow({ session: false, invoke: async () => ({ data: { url: 'https://pago.test/g' } }) });
+  guest.win.wyrdPay.checkout([{ id: 'a', qty: 1 }], { email: 'ana@correo.mx' });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(guest.calls[0][2], { action: 'checkout', items: [{ id: 'a', qty: 1 }], ok: '/carrito.html', cancel: '/carrito.html', email: 'ana@correo.mx' });
   const ok = fakeWindow({ invoke: async () => ({ data: { url: 'https://pago.test/x' } }) });
   ok.win.wyrdPay.checkout([{ id: 'a', qty: 2 }], { ok: '/gracias.html' });
   await new Promise((r) => setTimeout(r, 0));

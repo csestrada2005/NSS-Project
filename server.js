@@ -1620,6 +1620,8 @@ registerStaticEdit(app, {
   // WN2: cobros con la función fija wyrd-pago (server/sitePay.js). La llave del dueño vive en los secretos de SU Supabase: aquí solo se ve su nombre.
   pay: {
     on: () => Boolean(supabaseAdmin && SUPABASE_MANAGEMENT_TOKEN),
+    // WN3: comprar sin cuenta abre una puerta pública en el sitio del cliente: apagado salvo SITE_PAY_GUEST_ENABLED=1.
+    guestOn: () => process.env.SITE_PAY_GUEST_ENABLED === '1',
     state: async (projectId) => {
       const [{ data: fn }, ref] = await Promise.all([
         supabaseAdmin.from('forge_files').select('content').eq('project_id', projectId).eq('path', PAY_FN_PATH).maybeSingle(),

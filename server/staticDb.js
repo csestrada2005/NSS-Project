@@ -109,10 +109,10 @@ export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el 
     checkout: function (items, opts) {
       opts = opts || {};
       var here = window.location.pathname;
-      return window.wyrdDb.auth.getSession().then(function (s) {
-        if (!(s && s.data && s.data.session)) throw new Error('Inicia sesión para pagar');
-        return window.wyrdDb.functions.invoke('wyrd-pago', { body: { action: 'checkout', items: items, ok: opts.ok || here, cancel: opts.cancel || opts.ok || here } });
-      }).then(function (r) {
+      // Con sesión la función ve al comprador; sin sesión decide ella (invitado con correo o «Inicia sesión para pagar»).
+      var body = { action: 'checkout', items: items, ok: opts.ok || here, cancel: opts.cancel || opts.ok || here };
+      if (opts.email) body.email = String(opts.email);
+      return window.wyrdDb.functions.invoke('wyrd-pago', { body: body }).then(function (r) {
         if (r.error || !r.data || !r.data.url) return payErr(r);
         payLeft = true;
         window.location.assign(r.data.url);
