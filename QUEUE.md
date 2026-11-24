@@ -2,6 +2,12 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»). Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## B6 — Vista previa de sitios importados más rápida (2026-11-24, `657f219`)
+- Hecho: índice del sitio en memoria (30 s, se borra al instante al escribir), 304 sin base, caché de textos (32 MB / 400 KB por archivo), compresión br/gzip, ETag que cambia aunque el tamaño no (`setSizes` y `/resync` renuevan `created_at`). `npm test` verde.
+- Medido en Render con tienda-juul (18 archivos): consultas 26 → 9 en frío y 0 recargando; ms de servidor 9 290 → 8 036 en frío y 16 690 → 2 158 caliente. Mundos 2 (retoque por chat), 4 (una letra, mismo tamaño) y 5 (rango, 206) cumplidos; el título quedó como estaba.
+- Sin medir: mundo 3 (foto con la misma ruta, falta una imagen de reemplazo), mundo 6 (memoria de Render, la mide Samuel), Content-Encoding en vivo y el 304 de subarchivos al recargar normal. Los binarios en frío (~5 de 8 s) siguen yendo al almacén: decisión A, bloque aparte.
+- Pendiente aparte: la miniatura de /forge sale vacía en sitios importados (solo pinta `forge_projects.preview_html`); necesita diseño en frío.
+
 ## B5 — Rutas fuera de server.js (2026-11-23)
 - Hecho y CHECADO en Render 2026-11-23 (agente, solo lecturas, M1-M7 OK): B5.5 `utilidades.js`, B5.6 `google.js`, B5.7 `admin.js` (lista de rutas EQUIVALENTE 196/196, `npm test` en verde). Antes: B5.1-B5.4 (dominios, créditos, correo, públicas).
 - Sin medir: 403 a un no-admin; la defensa del proxy contra direcciones privadas (solo se vio «solo https»); rutas de admin que escriben o gastan (analista, alertas, reasignar, invitar, roles). Equipo mostró 5 personas y la API 7 (sin investigar).
