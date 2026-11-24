@@ -128,7 +128,8 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
   async function handle(req, res, c, token) {
     const started = now();
     const tag = `${String(token ?? '').slice(0, 6) || '------'}…`;
-    const done = (status, path) => log(`[preview] ${tag} ${req.method} ${path} ${status} ${now() - started}ms`);
+    let src = null;   // MEDICIÓN TEMPORAL B6 (se quita con el bloque real): consultas a la base de esta petición
+    const done = (status, path) => log(`[preview] ${tag} ${req.method} ${path} ${status} ${now() - started}ms${src?.queries !== undefined ? ` q=${src.queries}` : ''}`);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.setHeader('Allow', 'GET, HEAD'); plain(res, c, 405, 'Método no permitido'); return done(405, req.path); }
     const t = token ? await target(token) : null;
     if (!t) { plain(res, c, 404, 'No encontrado'); return done(404, req.path); }
@@ -140,7 +141,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
     const n = normalizePath(rel);
     if (n.error) { plain(res, c, 404, 'No encontrado'); return done(404, '(ruta rechazada)'); }
 
-    const source = makeSource(t);
+    const source = src = makeSource(t);
     const row = await source.stat(n.path);
     if (!row) { plain(res, c, 404, 'No encontrado'); return done(404, n.path); }
 
@@ -275,13 +276,17 @@ export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fet
   function makeSource(t) {
     if (t.kind === 'client' && t.versionId && frozen) return frozen(t);
     const pid = t.projectId;
+    let queries = 0;
     return {
+      get queries() { return queries; },
       async stat(path) {
+        queries++;
         const r = await db().from('forge_site_files').select('size_bytes, content_type, stored_in, created_at').eq('project_id', pid).eq('path', path).maybeSingle();
         must(r);
         return r.data ?? null;
       },
       async openText(path) {
+        queries++;
         const r = await db().from('forge_files').select('content').eq('project_id', pid).eq('path', path).maybeSingle();
         must(r);
         return r.data ? Buffer.from(r.data.content ?? '', 'utf8') : null;
