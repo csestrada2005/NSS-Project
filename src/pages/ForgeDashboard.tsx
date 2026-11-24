@@ -37,6 +37,8 @@ interface ForgeProject {
   /** N6: la lista llega SIN el HTML compilado (pesa mucho); cada tarjeta lo pide cuando entra en pantalla. */
   preview_html?: string | null;
   supabase_project_ref?: string | null;
+  /** B6b: 'static' = sitio importado (no tiene HTML compilado; su miniatura es la vista previa viva). */
+  kind?: string | null;
 }
 
 // N6: la lista ya cargada se recuerda mientras la pestaña de Wyrd siga abierta: al volver a /forge se ve al instante y se revalida
@@ -49,11 +51,18 @@ const previewLoader = createPreviewLoader(async (projectId) => {
   return (data?.preview_html as string | null | undefined) ?? null;
 });
 
+// B6b: sitios importados: la dirección de su vista previa viva (misma cola de 3 en 3). Sin dirección (apagada o fallo) → null → icono.
+const staticLoader = createPreviewLoader(async (projectId) => {
+  const r = await platformService.staticPreview(projectId);
+  return r.available && r.url ? r.url : null;
+});
+
 /** La vista previa de una tarjeta: se pide solo cuando la tarjeta está (casi) en pantalla, y de tres en tres. */
 function ProjectPreview({ project, title }: { project: ForgeProject; title: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
-  const [html, setHtml] = useState<string | null | undefined>(undefined); // undefined = aún no se pide
+  const [html, setHtml] = useState<string | null | undefined>(undefined); // undefined = aún no se pide (en un sitio importado, `html` es su dirección)
+  const isStatic = project.kind === 'static';
   useEffect(() => {
     if (visible || !boxRef.current) return;
     const io = new IntersectionObserver((entries) => {
@@ -65,14 +74,15 @@ function ProjectPreview({ project, title }: { project: ForgeProject; title: stri
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
-    void previewLoader.load(project.id, project.updated_at).then((value) => { if (!cancelled) setHtml(value); });
+    const loader = isStatic ? staticLoader : previewLoader;
+    void loader.load(project.id, project.updated_at).then((value) => { if (!cancelled) setHtml(value); });
     return () => { cancelled = true; };
-  }, [visible, project.id, project.updated_at]);
+  }, [visible, project.id, project.updated_at, isStatic]);
   return (
     <div ref={boxRef} className="relative w-full aspect-video bg-muted overflow-hidden border-b border-border" data-testid="project-preview">
       {html ? (
         <iframe
-          srcDoc={html}
+          {...(isStatic ? { src: html } : { srcDoc: html })}
           sandbox="allow-scripts"
           tabIndex={-1}
           title={title}
@@ -130,7 +140,7 @@ const ForgeDashboard = () => {
     try {
       const { data, error: fetchError } = await supabase
         .from("forge_projects")
-        .select("id, name, description, created_at, updated_at, deployment_url, supabase_project_ref")
+        .select("id, name, description, created_at, updated_at, deployment_url, supabase_project_ref, kind")
         .eq("user_id", user.id)
         .order("updated_at", { ascending: false });
       if (fetchError) throw fetchError;
