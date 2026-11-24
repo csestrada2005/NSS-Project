@@ -2,6 +2,11 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»). Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## WN2 — Receta de Mercado Pago (2026-11-24)
+- Hecho (código, `npm test` verde): receta `mercadopago-checkout` en `registry.ts` (función del sitio, secreto `MERCADOPAGO_ACCESS_TOKEN`, MXN, monto del pedido, confirma al regresar buscando el pago de ese pedido; solo tarjeta). Conectada en `infraLock.js` y `patternRouting.js`, con pruebas.
+- Sin medir: check en Render con token de prueba de Mercado Pago (Samuel lo pone como secreto). Riesgo: la doc de `GET /v1/payments/search` marca `collector.id` y `payer.id` como requeridos pero sus ejemplos no los usan; si da 400, se ajusta.
+- Pendiente: OXXO/SPEI (necesitan webhook público: bloque aparte con bandera). **WN1 (cobros con cuenta conectada, Stripe y luego Mercado Pago) en pausa por decisión de Samuel.**
+
 ## B6 — Vista previa de sitios importados más rápida (2026-11-24, `657f219`)
 - Hecho: índice del sitio en memoria (30 s, se borra al instante al escribir), 304 sin base, caché de textos (32 MB / 400 KB por archivo), compresión br/gzip, ETag que cambia aunque el tamaño no (`setSizes` y `/resync` renuevan `created_at`). `npm test` verde.
 - Medido en Render con tienda-juul (18 archivos): consultas 26 → 9 en frío y 0 recargando; ms de servidor 9 290 → 8 036 en frío y 16 690 → 2 158 caliente. Mundos 2 (retoque por chat), 4 (una letra, mismo tamaño) y 5 (rango, 206) cumplidos; el título quedó como estaba.

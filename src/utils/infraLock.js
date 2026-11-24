@@ -38,6 +38,7 @@ export const PATTERN_KIND = {
   'shopify-storefront-cart-flow': 'payments',
   'supabase-ecommerce-subscription': 'payments',
   'stripe-checkout-webhook': 'payments',
+  'mercadopago-checkout': 'payments',
   'nebu-server-priced-order': 'payments',
   'nebu-private-files': 'files',
   'supabase-pgvector-rag-storage': 'ai',
@@ -89,7 +90,7 @@ export function existingInfra(files) {
     }
     if (/^supabase\/functions\//.test(path)) {
       have.add('data');
-      if (/stripe/i.test(raw)) have.add('payments');
+      if (/stripe|mercadopago/i.test(raw)) have.add('payments');
       if (/openai|anthropic|gemini|perplexity/i.test(raw)) have.add('ai');
       if (/resend|sendgrid|\/api\/email\//i.test(raw)) have.add('email');
     }

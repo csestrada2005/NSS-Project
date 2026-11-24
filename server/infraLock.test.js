@@ -24,7 +24,8 @@ test('I-2 / I-3: sin cita, la receta de pagos se quita; con cita, se queda', () 
     claims: [{ kind: 'payments', quote: 'tienda en línea y pagos con tarjeta' }],
     request: 'Florería con tienda en línea y pagos con tarjeta',
   });
-  assert.deepEqual(filterPatterns(['supabase-ecommerce-subscription', 'stripe-checkout-webhook'], con.allowed).removed, []);
+  assert.deepEqual(filterPatterns(['supabase-ecommerce-subscription', 'stripe-checkout-webhook', 'mercadopago-checkout'], con.allowed).removed, []);
+  assert.deepEqual(filterPatterns(['mercadopago-checkout'], sin.allowed).removed, [{ id: 'mercadopago-checkout', kind: 'payments' }]);
 });
 
 test('una cita inventada no habilita nada', () => {

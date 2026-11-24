@@ -77,6 +77,7 @@ const SCOPES = {
   'supabase-realtime-subscription': (p, t) => MIGRATION.test(p) || /^src\/hooks\//.test(p) || (p.startsWith('src/') && ADMIN_UI.test(t)),
   'supabase-ecommerce-subscription': (p, t) => p.startsWith('src/') && SHOP_UI.test(t),
   'stripe-checkout-webhook': (p, t) => (EDGE.test(p) || p.startsWith('src/')) && SHOP_UI.test(t),
+  'mercadopago-checkout': (p, t) => (EDGE.test(p) || p.startsWith('src/')) && SHOP_UI.test(t),
   'serverless-ai-integration-flow': (p, t) => (EDGE.test(p) || p.startsWith('src/')) && AI_UI.test(t),
 };
 
@@ -93,6 +94,7 @@ export const PATTERN_PRIORITY = [
   'saas-protected-dashboard-shell',
   'nebu-private-files',
   'stripe-checkout-webhook',
+  'mercadopago-checkout',
   'nebu-audit-log',
 ];
 

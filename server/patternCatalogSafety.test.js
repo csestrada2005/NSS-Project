@@ -16,7 +16,7 @@ test('el catálogo activo tiene los 17 de Nebu y no los retirados', () => {
     'nebu-public-form-function', 'nebu-server-priced-order', 'nebu-password-recovery', 'nebu-audit-log', 'nebu-private-files',
     'supabase-react-auth-context', 'saas-protected-dashboard-shell', 'react-context-rbac', 'supabase-entity-crm-pattern',
     'supabase-tanstack-query-setup', 'supabase-realtime-subscription', 'supabase-ecommerce-subscription',
-    'stripe-checkout-webhook', 'serverless-ai-integration-flow']) {
+    'stripe-checkout-webhook', 'mercadopago-checkout', 'serverless-ai-integration-flow']) {
     assert.ok(ids.has(id), `falta ${id}`);
   }
   assert.ok(!ids.has('shopify-storefront-cart-flow'));
@@ -73,6 +73,18 @@ test('el pedido calcula el total en el servidor con precios de la base', () => {
   const p = patterns.find((x) => x.id === 'nebu-server-priced-order');
   assert.match(p.codeContext, /from\('products'\)\.select\('id, precio, activo'\)/);
   assert.doesNotMatch(p.codeContext, /parsed\.data\.(total|price|precio)/);
+});
+
+test('Mercado Pago: llave sólo del entorno, monto del pedido, confirma buscando el pago de ESE pedido', () => {
+  const p = patterns.find((x) => x.id === 'mercadopago-checkout');
+  assert.match(p.codeContext, /Deno\.env\.get\('MERCADOPAGO_ACCESS_TOKEN'\)/);
+  assert.doesNotMatch(p.codeContext, /APP_USR-|TEST-[0-9]/);
+  assert.match(p.codeContext, /currency_id: 'MXN'/);
+  assert.match(p.codeContext, /unit_price: Number\(Number\(order\.total\)/);
+  assert.doesNotMatch(p.codeContext, /body\.(total|amount|price|monto|payment_id|status)/);
+  assert.match(p.codeContext, /order\.user_id !== caller\.user\.id/);
+  assert.match(p.codeContext, /p\.status === 'approved' && p\.external_reference === order\.id/);
+  assert.match(p.codeContext, /startsWith\('https:\/\/'\)/);
 });
 
 // 2026-10-13: en la clínica, "patient updates own pending appointments" dejaba
