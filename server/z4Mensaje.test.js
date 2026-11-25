@@ -4,7 +4,6 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { openDrafts, catalogNamedByUser } from '../src/utils/siteContent.js';
 import { parseSiteData } from '../src/utils/siteData.js';
-import { usedDownloadLocations, siteFileContents } from './unsplash.js';
 
 // 6D-Z/Z4 (2026-10-31): el mensaje final dice solo lo que pasó. Archivos: los del check de Priority (server/fixtures/priority).
 const ROOT = new URL('./fixtures/priority/', import.meta.url);
@@ -37,15 +36,4 @@ test('productos: nombres que el dueño no escribió siguen siendo borrador aunqu
   inventado.set('src/data/areas.ts', files.get('src/data/areas.ts').replace("title: 'Salud'", "title: 'Concha de fresa'"));
   assert.equal(catalogNamedByUser(inventado.get('src/data/areas.ts'), 'Salud Auto Vida Hogar'), false);
   assert.equal(openDrafts(inventado, data).length, 1);
-});
-
-test('stock: el pool de DESIGN.md no cuenta como «usado»; sí una foto que aparece en el sitio', () => {
-  const pool = [...files.get('DESIGN.md').matchAll(/https:\/\/images\.unsplash\.com\/[^\s|"')]+/g)]
-    .map((m, i) => ({ url: m[0], download_location: `https://api.unsplash.com/photos/p${i}/download` }));
-  assert.equal(pool.length, 4);
-  const rows = [...files].map(([path, content]) => ({ path, content }));
-  assert.equal(usedDownloadLocations(pool, siteFileContents(rows)).length, 0);
-  assert.equal(usedDownloadLocations(pool, rows.map((r) => r.content)).length, 4); // la causa: así contaba antes
-  const conUna = [...rows, { path: 'src/components/sections/Hero.tsx', content: `<img src="${pool[0].url}" />` }];
-  assert.equal(usedDownloadLocations(pool, siteFileContents(conUna)).length, 1);
 });

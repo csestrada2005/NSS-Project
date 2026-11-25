@@ -1,9 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  evaluateUnknownRoles, fixUnknownRoles, unknownRoleWarnings, isWyrdMigration, evaluateClientTables, evaluateAdminTables,
-} from '../src/utils/rlsPolicyGuard.js';
-import { tableSchemas } from '../src/utils/publicFormGuard.js';
 import { evaluateDatabase, fetchSecurityReport } from './securityCheck.js';
 import { MODULES } from '../src/services/modules/catalog.js';
 

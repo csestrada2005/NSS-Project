@@ -137,28 +137,6 @@ test('Cart.tsx y checkout.ts son de Wyrd: con cart=yes se regeneran y lo que esc
   assert.equal(JSON.parse(without.get(SITE_JSON)).cart, 'offered');
 });
 
-test('un sitio con el carrito compila con el compilador real del preview', async () => {
-  const { compileFiles } = await import('./compiler.js');
-  const main = "import React from 'react';\nimport ReactDOM from 'react-dom/client';\nimport App from './App';\n" +
-    "ReactDOM.createRoot(document.getElementById('root')).render(<App />);\n";
-  const app = [
-    "import { useCatalog } from '@/data/catalog';",
-    "import { AddToCart } from '@/components/Cart';",
-    'export default function App() {',
-    '  const { products } = useCatalog();',
-    '  return <main>{products.map((p) => <article key={p.id}><h3>{p.name}</h3><AddToCart product={p} /></article>)}</main>;',
-    '}',
-  ].join('\n');
-  const files = Object.fromEntries([
-    ...siteDataFiles(data, { withExamples: true }),
-    ['src/components/ui/button.tsx', "export const buttonVariants = (_o: { variant?: string; size?: string }) => '';\n"],
-    ['src/lib/utils.ts', 'export const cn = (...a: unknown[]) => a.filter(Boolean).join(" ");\n'],
-    ['src/main.tsx', main], ['src/App.tsx', app],
-  ]);
-  const result = await compileFiles(files);
-  assert.equal(result.error, undefined, result.error);
-});
-
 test('"Haz el sitio… vendemos conchas" no es un mensaje de sólo productos', async () => {
   const { productsOnlyMessage } = await import('../src/utils/catalogChat.js');
   assert.equal(productsOnlyMessage('Haz el sitio de mi panadería. Vendemos conchas a $15'), false);

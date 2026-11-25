@@ -1,8 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { tableSchemas } from '../src/utils/publicFormGuard.js';
-import { removeOwnRowPolicies, functionDefsOf, evaluateClientTables } from '../src/utils/rlsPolicyGuard.js';
 import { newDb, applyModules, addUser, asUser, asAnon, count, changed, rejected } from './pgHarness.js';
 
 // 2026-10-21 — el panel de cliente de punta a punta, con la migración REAL de Pilates Brisa que Postgres rechazó:

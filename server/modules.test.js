@@ -4,9 +4,7 @@ import * as esbuild from 'esbuild';
 import { MODULES, MODULE_MANIFEST_PATH, MODULES_WITH_SUPABASE, roleMigration, isModulePath } from '../src/services/modules/catalog.js';
 import { ddlProposedTelemetry } from '../src/utils/migrationPath.js';
 import { normalizeProposalPaths, migrationFilesToRemove } from '../src/utils/ddlProposalState.js';
-import { evaluateRlsPolicies } from '../src/utils/rlsPolicyGuard.js';
 import { WYRD_MIGRATION, resolveMigrationTargets } from '../src/utils/migrationPath.js';
-import { compileFiles } from './compiler.js';
 
 const accounts = MODULES.find((m) => m.id === 'accounts');
 const ALLOW_AUTH = { allowed: new Set(['auth', 'data']), init: true };

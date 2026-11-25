@@ -1,33 +1,7 @@
-// Archivos del proyecto: aviso de descargas a Unsplash, fotos y documentos (assets) y favicon. Mudado de server.js (B5.10d) sin cambiar lógica: el texto de cada ruta es el original.
-// listFaviconRows, removeFaviconRows y loadCustomFavicon se quedan en server.js (deploy.js usa loadCustomFavicon) y llegan por `deps`.
-import { triggerUnsplashDownloads, usedDownloadLocations, siteFileContents } from '../unsplash.js';
-import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, isPrivateDocument, isValidReading, processFavicon, processUpload, readingFolder, readingPath } from '../assets.js';
+import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, isPrivateDocument, processFavicon, processUpload, readingFolder, readingPath } from '../assets.js';
 
 export function registerProyectoArchivos(app, deps) {
-  const { UNSPLASH_ACCESS_KEY, listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin } = deps;
-
-  // ---------------------------------------------------------------------------
-  // "Download" de Unsplash sólo por las fotos que el sitio usa (2026-10-08). El
-  // cliente manda el grupo que se buscó al crear el proyecto; el servidor mira
-  // en los archivos GUARDADOS cuáles quedaron de verdad y avisa sólo por ésas.
-  app.post('/api/projects/:id/images/downloads', async (req, res) => {
-    try {
-      const projectId = req.params.id;
-      if (!(await requireProjectOwnership(req, res, projectId))) return;
-      if (!UNSPLASH_ACCESS_KEY) return res.json({ used: 0, triggered: 0, failed: 0 });
-      const pool = Array.isArray(req.body?.pool) ? req.body.pool.slice(0, 60) : [];
-      const { data: rows, error } = await supabaseAdmin
-        .from('forge_files').select('path, content').eq('project_id', projectId);
-      if (error) throw error;
-      const locations = usedDownloadLocations(pool, siteFileContents(rows));
-      const { triggered, failed } = await triggerUnsplashDownloads({ downloadLocations: locations, accessKey: UNSPLASH_ACCESS_KEY });
-      console.log(`[images/downloads] ${projectId} · grupo ${pool.length} · usadas ${locations.length} · triggered=${triggered} failed=${failed}`);
-      res.json({ used: locations.length, triggered, failed });
-    } catch (err) {
-      console.error('[images/downloads] Error:', err?.message ?? err);
-      res.status(500).json({ error: 'No se pudo avisar a Unsplash' });
-    }
-  });
+  const { listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin } = deps;
 
   // ---------------------------------------------------------------------------
   // Archivos del proyecto (bloque 1, 2026-10-05): fotos y documentos en el
@@ -205,42 +179,6 @@ export function registerProyectoArchivos(app, deps) {
     ]);
     if (error) return res.status(500).json({ error: error.message });
     res.json((data ?? []).map((row) => ({ ...row, has_reading: readings.has(`${row.id}.json`) })));
-  });
-
-  // Lectura guardada de un archivo (lo que la IA entendió la primera vez).
-  app.get('/api/projects/:projectId/assets/:assetId/reading', async (req, res) => {
-    const { projectId, assetId } = req.params;
-    if (!(await requireProjectOwnership(req, res, projectId))) return;
-    if (!supabaseAdmin) return res.status(503).json({ error: 'Storage not configured' });
-    if (!(await readAssetRow(projectId, assetId))) return res.status(404).json({ error: 'Not found' });
-    const { data: blob, error } = await supabaseAdmin.storage.from(DOCUMENT_BUCKET).download(readingPath(projectId, assetId));
-    if (error || !blob) return res.status(404).json({ error: 'No reading', code: 'NO_READING' });
-    try {
-      const body = JSON.parse(await blob.text());
-      if (!isValidReading(body)) throw new Error('lectura inválida');
-      res.json({ text: body.text, truncated: Boolean(body.truncated) });
-    } catch {
-      res.status(404).json({ error: 'No reading', code: 'NO_READING' });
-    }
-  });
-
-  app.put('/api/projects/:projectId/assets/:assetId/reading', async (req, res) => {
-    const { projectId, assetId } = req.params;
-    if (!(await requireProjectOwnership(req, res, projectId))) return;
-    if (!supabaseAdmin) return res.status(503).json({ error: 'Storage not configured' });
-    if (!isValidReading(req.body)) return res.status(400).json({ error: 'invalid reading', code: 'BAD_READING' });
-    const row = await readAssetRow(projectId, assetId);
-    if (!row) return res.status(404).json({ error: 'Not found' });
-    if (!(await ensureDocumentBucket())) return res.status(503).json({ error: 'No se pudo preparar el almacén privado' });
-    const payload = JSON.stringify({ text: req.body.text, truncated: Boolean(req.body.truncated), savedAt: new Date().toISOString() });
-    const { error } = await supabaseAdmin.storage.from(DOCUMENT_BUCKET)
-      .upload(readingPath(projectId, assetId), Buffer.from(payload), { contentType: READING_MIME, upsert: true });
-    if (error) {
-      console.error('[assets] no se pudo guardar la lectura:', error.message);
-      return res.status(502).json({ error: 'No se pudo guardar la lectura', code: 'SAVE_FAILED' });
-    }
-    console.log(`[assets] ${projectId} · ${row.original_name} · lectura guardada (${req.body.text.length} caracteres)`);
-    res.json({ ok: true });
   });
 
   app.delete('/api/projects/:projectId/assets/:assetId', async (req, res) => {

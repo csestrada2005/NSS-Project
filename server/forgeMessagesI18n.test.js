@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rlsPolicyWarnings } from '../src/utils/rlsPolicyGuard.js';
 import { clientCodeWarnings } from '../src/utils/clientCodeGuard.js';
 import {
   buildOutcomeMessage,
@@ -22,28 +21,6 @@ import {
 // ---------------------------------------------------------------------------
 
 const MIG = 'supabase/migrations/20260929120000_create_orders.sql';
-
-test('rlsPolicyWarnings en inglés: los tres casos de tabla y el ilegible', () => {
-  const findings = [
-    { table: 'app_users', command: 'delete', path: MIG, reason: 'public-write-policy' },
-    { table: 'app_users', command: null, path: MIG, reason: 'missing-rls', roleTable: true },
-    { table: 'roles', command: null, path: MIG, reason: 'missing-rls', roleTable: true },
-    { table: 'notes', command: null, path: MIG, reason: 'missing-rls', roleTable: false },
-    { table: null, command: null, path: 'supabase/migrations/x.sql', reason: 'unparseable' },
-  ];
-  const en = rlsPolicyWarnings(findings, 'en');
-  const es = rlsPolicyWarnings(findings);
-
-  assert.equal(en.length, es.length, 'mismo número de avisos en los dos idiomas');
-  assert.match(en[0], /^Security guard: .*app_users.*public delete polic/);
-  assert.match(en[1], /roles .*server function/);
-  assert.match(en[2], /notes; I turned it on/);
-  assert.equal(en[2].includes('server function'), false, 'tabla sin rol: no inventa la función de servidor');
-  assert.match(en[3], /couldn't check .*x\.sql/);
-  for (const w of en) assert.equal(/Guard de seguridad|No pude/.test(w), false, w);
-  // Sin `lang`: el texto histórico en español.
-  assert.match(es[0], /^Guard de seguridad/);
-});
 
 test('clientCodeWarnings en inglés: credencial escrita y escritura en tabla de rol', () => {
   const findings = [

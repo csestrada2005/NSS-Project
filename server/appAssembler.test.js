@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MODULES, MODULE_MANIFEST_PATH } from '../src/services/modules/catalog.js';
-import { compileFiles } from './compiler.js';
 
 const page = (name) => `const ${name} = () => <main>${name}</main>;\nexport default ${name};\n`;
 const base = (extra = {}) => new Map(Object.entries({

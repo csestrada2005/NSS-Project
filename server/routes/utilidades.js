@@ -1,31 +1,11 @@
 // Utilidades de Wyrd: salud de la IA, errores del navegador, buscar fotos, proxy de documentación, estado de servicios, revisión de tipos y compilar. Rutas con sesión.
 // Mudado de server.js (B5) sin cambiar lógica: el texto de cada ruta es el original. Lo que comparte con el resto de server.js llega por `deps`.
 import dns from 'dns/promises';
-import { createAiHealth, anthropicProbe } from '../aiHealth.js';
 import { createLimiter } from '../formInbox.js';
 import { reportError, scrub, normalizeRoute } from '../errorLog.js';
-import { searchUnsplash, usedPhotoBases } from '../unsplash.js';
-import { looksSpanish } from '../../src/utils/heroPhoto.js';
-import { runTypecheck } from '../typecheckPool.js';
-import { compileCacheKey, createCompileCache } from '../compileCache.js';
-import { compileFiles } from '../compiler.js';
 
 export function registerUtilidades(app, deps) {
-  const { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, TYPECHECK_ENABLED, UNSPLASH_ACCESS_KEY, VERCEL_TOKEN, getDbCredentialsForProject, requireProjectOwnership, supabaseAdmin } = deps;
-
-  // ¿Responde la IA? (2026-10-16) — lo consulta el cortacircuito de los reintentos
-  // (src/services/forgeRetry.ts) durante una pausa. Con sesión (va después de
-  // requireAuth) y una sola comprobación compartida por todos cada 5 s. El costo
-  // (1 token) es de la plataforma: no lleva intent, no se le cobra al usuario.
-  const aiHealth = createAiHealth({
-    probe: anthropicProbe({ apiKey: ANTHROPIC_API_KEY, model: 'claude-sonnet-4-6' }),
-  });
-  app.get('/api/health/ai', async (req, res) => {
-    if (!ANTHROPIC_API_KEY) return res.status(503).json({ ok: false, origin: 'ai', status: 0 });
-    const result = await aiHealth.check();
-    if (!result.cached) console.log(`[health/ai] la IA ${result.ok ? 'responde' : 'NO responde'} (status ${result.status})`);
-    res.status(result.ok ? 200 : 503).json({ ok: result.ok, origin: 'ai', status: result.status });
-  });
+  const { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, VERCEL_TOKEN } = deps;
 
   // B4: errores del navegador (window.onerror / unhandledrejection). Con sesión; 20 por persona por hora; cuerpo de 2 KB (server/bodyLimits.js).
   const clientErrorLimit = createLimiter(20);
@@ -35,41 +15,6 @@ export function registerUtilidades(app, deps) {
     if (!clientErrorLimit(req.userId)) return res.status(429).json({ error: 'Too many reports' });
     await reportError('navegador', scrub(message), { route: typeof route === 'string' ? normalizeRoute(route) : '', userId: req.userId });
     res.json({ ok: true });
-  });
-
-  app.post('/api/images/search', async (req, res) => {
-    try {
-      if (!UNSPLASH_ACCESS_KEY) {
-        return res.json({ images: [] });
-      }
-      const { keywords } = req.body || {};
-      // 6D-5: fotos que el usuario ya usó en sus otros sitios (no se repiten salvo que falten).
-      let exclude = new Set();
-      if (supabaseAdmin && req.userId) {
-        try {
-          const { data: mine } = await supabaseAdmin.from('forge_projects').select('id').eq('user_id', req.userId).limit(60);
-          const ids = (mine ?? []).map((p) => p.id);
-          if (ids.length) {
-            const { data: rows } = await supabaseAdmin.from('forge_files').select('content')
-              .in('project_id', ids).ilike('content', '%images.unsplash.com/photo-%').limit(400);
-            exclude = usedPhotoBases((rows ?? []).map((r) => r.content));
-          }
-        } catch (e) {
-          console.warn('[images/search] sin lista de fotos usadas:', e?.message ?? e);
-        }
-      }
-      const page = 1 + Math.floor(Math.random() * 3);
-      const result = await searchUnsplash({ keywords, accessKey: UNSPLASH_ACCESS_KEY, page, exclude, perPage: 6 });
-      console.log(`[images/search] página ${page} · excluidas ${exclude.size}`);
-      console.log(`[images/search] keywords=${Array.isArray(keywords) ? keywords.length : 0} → ${result.images.length} images` +
-        (Array.isArray(keywords) && keywords.some(looksSpanish) ? ` · en español (lang=es): ${keywords.filter(looksSpanish).map((k) => `"${k}"`).join(', ')}` : ''));
-      // El "download" ya NO se dispara aquí para todo el grupo (2026-10-08):
-      // Unsplash lo pide sólo para las fotos que se usan → /images/downloads.
-      res.json(result);
-    } catch (err) {
-      console.error('[images/search] Error:', err);
-      res.json({ images: [] });
-    }
   });
 
   // ---------------------------------------------------------------------------
@@ -249,90 +194,6 @@ export function registerUtilidades(app, deps) {
       resend: !!RESEND_API_KEY,
       supabase: !!(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY),
     });
-  });
-
-  app.post('/api/typecheck', async (req, res) => {
-    if (!TYPECHECK_ENABLED) {
-      return res.json({ available: false, reason: 'disabled (WYRD_TYPECHECK != on)' });
-    }
-    const { files, autoFix } = req.body ?? {};
-    if (!files || typeof files !== 'object') {
-      return res.status(400).json({ error: 'files object is required' });
-    }
-    const result = await runTypecheck(files, { autoFix: autoFix !== false });
-    if (result.available) {
-      console.log(`[typecheck] ${result.errors.length} errores, ${result.autoFixed} auto-arreglados, ` +
-        `${result.unverifiable.length} no verificables, ${result.durationMs} ms`);
-    } else {
-      console.warn('[typecheck] no disponible:', result.reason);
-    }
-    res.json(result);
-  });
-
-  // Últimas compilaciones exitosas (server/compileCache.js): el Verifier y el
-  // preview compilaban dos veces los mismos archivos tras cada cambio.
-  const compileCache = createCompileCache();
-
-  // Medición (2026-10-01): verify tardaba 13–35 s en el camino simple y ~5.5 s
-  // en el de planes. Cuántas compilaciones corren a la vez en esta instancia.
-  let compilesInFlight = 0;
-
-  app.post('/api/compile', async (req, res) => {
-    const arrivedAt = Date.now();
-    const { files, projectId } = req.body;
-    req.setTimeout(30000);
-    if (!files || typeof files !== 'object') {
-      return res.status(400).json({ error: 'files object is required' });
-    }
-    if (projectId && !(await requireProjectOwnership(req, res, projectId))) return;
-
-    let dbCredentials = null;
-    if (projectId && supabaseAdmin) {
-      dbCredentials = await getDbCredentialsForProject(projectId);
-    }
-    console.log('[compile] endpoint hit, file count:', Object.keys(req.body?.files ?? {}).length, 'projectId:', projectId || 'none', 'db:', dbCredentials ? 'yes' : 'no');
-    // CAMBIO 5 — observabilidad del compile. Los 502 del gateway (OOM/timeout de
-    // Render) NO son logueables por este proceso — mueren en la puerta de enlace —
-    // pero sí podemos loguear cada error REAL de compilación y cada compile de
-    // duración anómala (>10s), que suele preceder a esos 502 bajo carga.
-    const startedAt = Date.now();
-    const cacheKey = compileCacheKey(files, dbCredentials);
-    const cached = compileCache.get(cacheKey);
-    const fileCount = Object.keys(files).length;
-    const purpose = String(req.headers['x-compile-purpose'] ?? 'otro').slice(0, 16);
-    if (cached) {
-      console.log(`[compile] ${purpose} · cache hit · ${fileCount} archivos · preparación ${((startedAt - arrivedAt) / 1000).toFixed(1)}s`);
-      return res.json(cached);
-    }
-    compilesInFlight++;
-    const inFlightAtStart = compilesInFlight;
-    try {
-      const result = await compileFiles(files, dbCredentials);
-      const durationMs = Date.now() - startedAt;
-      console.log(`[compile] ${purpose} · ${fileCount} archivos · preparación ${((startedAt - arrivedAt) / 1000).toFixed(1)}s · esbuild ${(durationMs / 1000).toFixed(1)}s · a la vez: ${inFlightAtStart}${result.error ? ' · con error' : ''}`);
-      if (durationMs > 10000) {
-        console.warn(`[compile] SLOW: ${durationMs}ms (file count: ${Object.keys(files).length})`);
-      }
-      if (result.error) {
-        // Una línea por error real de compilación (primeras ~200 chars).
-        console.error('[compile] ERROR:', String(result.error).slice(0, 200));
-        return res.status(400).json({ error: result.error, errorDetails: result.errorDetails, errorDetail: result.errorDetail ?? null, errorDetailList: result.errorDetailList ?? null });
-      }
-      // CAMBIO 2 — oidMap (slug → path completo) viaja junto al html para que el
-      // consumidor (PR-2) pueda resolver un data-oid del DOM a su archivo real.
-      const payload = { html: result.html, oidMap: result.oidMap ?? {}, oidLines: result.oidLines ?? {} };
-      compileCache.set(cacheKey, payload);
-      res.json(payload);
-    } catch (err) {
-      const durationMs = Date.now() - startedAt;
-      if (durationMs > 10000) {
-        console.warn(`[compile] SLOW: ${durationMs}ms before throw (file count: ${Object.keys(files).length})`);
-      }
-      console.error('[compile] ERROR:', String(err?.message || err).slice(0, 200));
-      res.status(500).json({ error: err.message || 'Unexpected compile error' });
-    } finally {
-      compilesInFlight--;
-    }
   });
 
 }

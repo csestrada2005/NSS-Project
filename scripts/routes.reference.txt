@@ -56,20 +56,14 @@ POST /api/admin/alerts/run
 POST /api/admin/reassign
 POST /api/admin/clients/invite
 GET /api/admin/orphan-databases
-POST /api/ai-action
 POST /api/chat
-POST /api/chat-forge
 POST /api/credits/check
 POST /api/credits/close
 POST /api/credits/deduct
 POST /api/credits/checkout
-GET /api/health/ai
 POST /api/client-error
-POST /api/images/search
 GET /api/proxy
 POST /api/platform-check
-POST /api/typecheck
-POST /api/compile
 POST /api/deploy/:projectId
 POST /api/deploy/:projectId
 GET /api/deploy/:projectId/status
@@ -94,27 +88,11 @@ GET /api/projects/:projectId/usage
 GET /api/projects/:projectId/security-ignored
 POST /api/projects/:projectId/security-ignored
 DELETE /api/projects/:projectId/security-ignored
-GET /api/projects/:projectId/pending-visual-review
-PUT /api/projects/:projectId/pending-visual-review
-POST /api/projects/:projectId/pending-visual-review/take
-POST /api/projects/:projectId/pending-visual-review/outcome
-POST /api/projects/:projectId/lint-runs
 POST /api/projects/:projectId/security-check
-GET /api/projects/:projectId/own-row-tables
-GET /api/projects/:projectId/pending-generation
-PUT /api/projects/:projectId/pending-generation
-POST /api/projects/:projectId/pending-generation/claim
-PUT /api/projects/:projectId/pending-generation/failed
-POST /api/projects/:projectId/pending-generation/retry-claim
-PATCH /api/projects/:projectId/pending-generation/uploads
-DELETE /api/projects/:projectId/pending-generation
-POST /api/projects/:id/images/downloads
 POST /api/projects/:projectId/assets
 GET /api/projects/:projectId/assets/:assetId/url
 PATCH /api/projects/:projectId/assets/:assetId
 GET /api/projects/:projectId/assets
-GET /api/projects/:projectId/assets/:assetId/reading
-PUT /api/projects/:projectId/assets/:assetId/reading
 DELETE /api/projects/:projectId/assets/:assetId
 GET /api/projects/:projectId/favicon
 PUT /api/projects/:projectId/favicon
@@ -191,7 +169,6 @@ DELETE /api/email/:projectId/templates/:templateId
 POST /api/deals/:dealId/send-to-client
 POST /api/deals/:dealId/revise
 POST /api/deals/:dealId/accept
-POST /api/embed-and-search
 USE serveStatic /
 GET *
 USE <anonymous> /

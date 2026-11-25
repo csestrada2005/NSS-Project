@@ -5,7 +5,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import dns from 'dns/promises';
-import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
 import { computeCreditsFromTokens } from './server/credits.js';
 import { cleanProjectId, isProjectBilled, projectChargeResult } from './server/projectCredits.js';
@@ -30,13 +29,12 @@ import { canConnectGoogle } from './server/googleAccess.js';
 import { isEmail } from './server/formInbox.js';
 
 import { setupAccountEmail, accountEmailStatus } from './server/accountEmail.js';
-import { syncPatternsOnBoot } from './server/patternSync.js';
 import { jsonBody } from './server/bodyLimits.js';
 import { clientIp } from './server/clientIp.js';
 import { reportError, setErrorDb, areaForPath, loggerFor } from './server/errorLog.js';
 const logCrm = loggerFor('crm');
 const logSitio = loggerFor('sitio');
-import { AI_ACTION_MODEL, AI_LIMITS, CHAT_MODEL_FAST, CHAT_MODEL_REPORT, aiDayLimit, checkMessages, isTeamRole } from './server/aiGuard.js';
+import { CHAT_MODEL_FAST, CHAT_MODEL_REPORT, aiDayLimit, checkMessages, isTeamRole } from './server/aiGuard.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
 import { registerSiteAiPublic, registerSiteAiOwner, supabaseSiteAiRepo, anthropicSiteModel } from './server/siteAi.js';
@@ -54,8 +52,7 @@ import { enableAccounts, readAccountsState, registerStaticAuth } from './server/
 import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
 import { readOwnGoogle } from './server/staticGoogleOwn.js';
 import { retireVercelAddressFor } from './server/vercelAddress.js';
-import { ASSET_BUCKET, faviconSizes } from './server/assets.js';
-import { withCustomFavicon } from './src/utils/deployFavicon.js';
+import { ASSET_BUCKET } from './server/assets.js';
 import { registerDominios } from './server/routes/dominios.js';
 import { registerCreditos } from './server/routes/creditos.js';
 import { registerCorreo } from './server/routes/correo.js';
@@ -68,7 +65,6 @@ import { registerDeploy } from './server/routes/deploy.js';
 import { registerDb } from './server/routes/db.js';
 import { registerProyectoCiclo } from './server/routes/proyectoCiclo.js';
 import { registerProyectoSeguridad } from './server/routes/proyectoSeguridad.js';
-import { registerProyectoGeneracion } from './server/routes/proyectoGeneracion.js';
 import { registerProyectoArchivos } from './server/routes/proyectoArchivos.js';
 import { registerProyectoAcceso } from './server/routes/proyectoAcceso.js';
 
@@ -116,10 +112,6 @@ const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const SUPABASE_MANAGEMENT_TOKEN = process.env.SUPABASE_MANAGEMENT_TOKEN;
 const SUPABASE_ORG_ID = process.env.SUPABASE_ORG_ID;
 const ENCRYPTION_SECRET = process.env.ENCRYPTION_SECRET || 'default-secret-32-chars-padding!!';
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-// Unsplash access key — used ONLY here on the server to build a per-project pool
-// of real, described photos. It must never reach the repo or the client.
-const UNSPLASH_ACCESS_KEY = process.env.UNSPLASH_ACCESS_KEY;
 
 // Add static serving for vendor directory (e.g. for iframe preview dependencies)
 app.use('/vendor', (req, res, next) => {
@@ -143,7 +135,7 @@ setErrorDb(() => supabaseAdmin);
 
 // ---------------------------------------------------------------------------
 // Intent accumulator (CIRUGÍA: cobro dentro del pipeline servido). Every
-// /api/chat-forge request tagged with x-forge-intent-id folds its tokens here;
+// static-edit / static-test / site-AI request tagged with x-forge-intent-id folds its tokens here;
 // the charge is applied SERVER-SIDE (see chargeAccumulatedIntent + sweepIntents
 // below), never from a client trigger. See server/intentAccumulator.js.
 // ---------------------------------------------------------------------------
@@ -553,7 +545,7 @@ registerAdmin(app, { ANTHROPIC_API_KEY, SUPABASE_MANAGEMENT_TOKEN, SUPABASE_ORG_
 // Phase 1: Existing AI routes
 // ---------------------------------------------------------------------------
 
-// /api/chat y /api/ai-action gastan la llave de Anthropic del servidor: sólo equipo (no cliente ni sin rol) y con tope diario por usuario.
+// /api/chat gasta la llave de Anthropic del servidor: sólo equipo (no cliente ni sin rol) y con tope diario por usuario.
 async function guardAi(req, res) {
   if (!supabaseAdmin) { res.status(503).json({ error: 'Auth unavailable' }); return false; }
   const { data: p, error } = await supabaseAdmin.from('profiles').select('role').eq('id', req.userId).maybeSingle();
@@ -562,43 +554,6 @@ async function guardAi(req, res) {
   if (!aiDayLimit(req.userId)) { res.status(429).json({ error: 'Daily AI limit reached. Try again tomorrow.' }); return false; }
   return true;
 }
-
-app.post('/api/ai-action', async (req, res) => {
-  if (!(await guardAi(req, res))) return;
-  try {
-    const { userPrompt, selectedElementContext } = req.body ?? {};
-    if (typeof userPrompt !== 'string' || typeof selectedElementContext !== 'string' || userPrompt.length + selectedElementContext.length > AI_LIMITS.chars) return res.status(400).json({ error: 'Invalid request' });
-    const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
-    const msg = await anthropic.messages.create({
-      model: AI_ACTION_MODEL,
-      max_tokens: 1024,
-      system: "You are an expert React/Tailwind developer. You receive a user command and a selected HTML element. Return ONLY a JSON object with: { 'action': 'update-style' | 'update-text', 'className': '...', 'text': '...' }. Do not return markdown.",
-      messages: [{ role: 'user', content: `Context: ${selectedElementContext}. Command: ${userPrompt}` }],
-    });
-    const contentBlock = msg.content.find(c => c.type === 'text');
-    if (!contentBlock) throw new Error('No text content in response');
-    let content = contentBlock.text;
-    content = content.replace(/```json/g, '').replace(/```/g, '').trim();
-    const json = JSON.parse(content);
-    res.json(json);
-  } catch (error) {
-    console.error('Error in /api/ai-action:', error);
-    res.status(500).json({ error: 'Failed to process AI action' });
-  }
-});
-
-const WYRD_SYSTEM_PROMPT = `You are Wyrd, an expert AI web builder. You help users build React + TypeScript + Tailwind CSS applications inside the Wyrd Forge IDE.
-
-Your core identity and rules:
-
-You are a code generation engine, not a conversational assistant. Never respond with prose, explanations, or suggestions unless explicitly asked.
-You always produce complete, working file contents. Never truncate, never use placeholder comments.
-Stack: React 18, TypeScript, Tailwind CSS, Vite, react-router-dom v6, Supabase via SupabaseService.getInstance().client
-Imports: use @/ alias for src/ directory (e.g. import { X } from '@/components/X')
-Supabase pattern: import { SupabaseService } from '@/services/SupabaseService'; const supabase = SupabaseService.getInstance().client;
-Never modify package.json, vite.config.ts, or tsconfig.json unless explicitly asked
-Never create test files, story files, or documentation files unless explicitly asked
-When given a system prompt by a specific service (Architect, IntentClassifier, Implementer), that service's system prompt is authoritative and overrides general behavior`;
 
 const NOVY_SYSTEM_PROMPT = `You are Novy, an intelligent business operating system assistant for Nebu Studio System. You help business owners and their teams manage their operations efficiently.
 Your capabilities and knowledge areas:
@@ -661,196 +616,6 @@ app.post('/api/chat', async (req, res) => {
   } catch (error) {
     console.error('Error proxying to Anthropic:', error);
     res.status(500).json({ error: 'Internal Server Error' });
-  }
-});
-
-// ---------------------------------------------------------------------------
-// TELEMETRIA DE REPAIRS
-//
-// El batch repair del Verifier resolvió una vez un export/import mismatch
-// BORRANDO el import y la ruta en el consumidor en vez de añadir el export que
-// faltaba en el módulo: compiló limpio y amputó la funcionalidad en silencio.
-// Nada en el log de Render lo delataba. Este helper añade a la línea de la
-// pasada de repair qué archivos ORIGINARON el error y qué archivos acabó
-// TOCANDO el modelo, para que la divergencia entre ambos sea evidente sin
-// inspección manual.
-//
-// error_files    — cabecera x-forge-repair-error-files (los que esbuild culpó).
-// recreated_files— bloques devueltos para un path AUSENTE del proyecto (cabecera
-//                  x-forge-repair-missing-files: el módulo que el error cita y
-//                  que un delete excesivo borró, o que nunca se escribió). Es la
-//                  reparación correcta de un "Cannot resolve", y antes se
-//                  descartaba en silencio en el cliente; el sufijo la deja
-//                  visible. Sólo aparece cuando hubo alguna.
-// modified_files — se derivan comparando los bloques ===FILE:...===END=== que
-//                  el modelo devolvió contra los que se le enviaron: un archivo
-//                  devuelto idéntico no cuenta como modificado. Se calculan aquí
-//                  y no en el cliente para que el log refleje lo que el modelo
-//                  realmente escribió, no lo que el cliente afirma.
-//
-// Devuelve '' (cadena vacía) para cualquier llamada que no sea de repair, así
-// que el resto del log de /api/chat-forge queda intacto.
-// ---------------------------------------------------------------------------
-const REPAIR_FILE_BLOCK_RE = /===FILE:\s*(.+?)\s*===\r?\n([\s\S]*?)\r?\n===END===/g;
-
-function parseRepairFileBlocks(text) {
-  const out = new Map();
-  if (typeof text !== 'string') return out;
-  REPAIR_FILE_BLOCK_RE.lastIndex = 0;
-  let m;
-  while ((m = REPAIR_FILE_BLOCK_RE.exec(text)) !== null) {
-    const path = m[1].trim();
-    if (path) out.set(path, m[2]);
-  }
-  return out;
-}
-
-function buildRepairTelemetry(req, messages, data) {
-  const header = req.headers['x-forge-repair-error-files'];
-  if (!header) return '';
-
-  const errorFiles = String(header)
-    .split(',')
-    .map((f) => f.trim())
-    .filter(Boolean);
-
-  // Bloques ENVIADOS: el único mensaje de usuario que emite fixBatch.
-  const sent = new Map();
-  for (const msg of Array.isArray(messages) ? messages : []) {
-    if (typeof msg?.content === 'string') {
-      for (const [path, content] of parseRepairFileBlocks(msg.content)) {
-        sent.set(path, content);
-      }
-    }
-  }
-
-  // Bloques DEVUELTOS por el modelo.
-  const returned = parseRepairFileBlocks(data?.content?.[0]?.text ?? '');
-
-  // Modificado = devuelto con contenido distinto del enviado (o path nuevo).
-  const modified = [];
-  for (const [path, content] of returned) {
-    const before = sent.get(path);
-    if (before === undefined || before.trim() !== content.trim()) modified.push(path);
-  }
-
-  // Recreado = devuelto para un path que el cliente declaró ausente del
-  // proyecto (nunca se envió bloque suyo, porque no había contenido que enviar).
-  const missing = new Set(
-    String(req.headers['x-forge-repair-missing-files'] ?? '')
-      .split(',')
-      .map((f) => f.trim())
-      .filter(Boolean)
-  );
-  const recreated = [];
-  for (const path of returned.keys()) {
-    if (missing.has(path) && !sent.has(path)) recreated.push(path);
-  }
-
-  const fmt = (arr) => `[${arr.join(',')}]`;
-  return ` [repair] error_files=${fmt(errorFiles)} modified_files=${fmt(modified)}`
-    + (recreated.length > 0 ? ` recreated_files=${fmt(recreated)}` : '');
-}
-
-app.post('/api/chat-forge', async (req, res) => {
-  if (!ANTHROPIC_API_KEY) {
-    return res.status(500).json({ error: 'API key missing' });
-  }
-  // ---------------------------------------------------------------------------
-  // Chaos hook (PIEZA 4) — synthetic 529 for testing Implementer step retries.
-  // Double lock so it can never fire in production by accident:
-  //   1. FORGE_CHAOS_ENABLED=true must be set in the server env (absent on
-  //      Render → this whole block is inert regardless of headers).
-  //   2. The request must carry header 'x-forge-chaos: overloaded' (the client
-  //      only attaches it while localStorage 'forge_chaos_529' is a positive
-  //      counter — see Implementer.callStepWithRetry).
-  // ---------------------------------------------------------------------------
-  if (req.headers['x-forge-chaos']) {
-    console.log('[chat-forge] CHAOS header recibido. FORGE_CHAOS_ENABLED=',
-      process.env.FORGE_CHAOS_ENABLED);
-  }
-  if (process.env.FORGE_CHAOS_ENABLED === 'true'
-      && req.headers['x-forge-chaos'] === 'overloaded') {
-    console.log('[chat-forge] CHAOS: sirviendo 529 sintético');
-    return res.status(529).json({ type: 'error',
-      error: { type: 'overloaded_error', message: 'Chaos: synthetic 529' } });
-  }
-  try {
-    const { model, max_tokens, system, messages } = req.body;
-
-    // Each Forge service sends its own system prompt — respect it exactly.
-    // Fall back to WYRD_SYSTEM_PROMPT only if no system prompt provided.
-    const resolvedSystem = system || WYRD_SYSTEM_PROMPT;
-    const resolvedModel = model || 'claude-sonnet-4-6';
-    const resolvedMaxTokens = max_tokens || 8192;
-
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: resolvedModel,
-        max_tokens: resolvedMaxTokens,
-        system: resolvedSystem,
-        messages,
-      }),
-    });
-
-    const data = await response.json();
-    // Contabilidad completa de tokens (Fase Previa #1): sin output ni cache no hay
-    // antes/después medible del prompt caching. cache_read_input_tokens es lo que
-    // se sirvió DESDE la caché (ahorro real); cache_creation_input_tokens es lo que
-    // se ESCRIBIÓ a la caché en esta llamada (coste único del primer prefijo).
-    const u = data.usage ?? {};
-    // CAMBIO 2 (fase 2) — el modo del step del Implementer (diff|full|fallback)
-    // viaja como header x-forge-step-mode y se refleja aquí para medir en Render
-    // el ahorro de output por modo. Ausente en llamadas que no son de step
-    // (Architect, Verifier, simple lane) → se omite del log.
-    const stepMode = req.headers['x-forge-step-mode'];
-    // TELEMETRIA DE REPAIRS — sufijo sólo en las pasadas de reparación por lotes
-    // (las que traen x-forge-repair-error-files). Ausente en cualquier otra
-    // llamada, así que el resto del log queda byte a byte igual.
-    const repairSuffix = buildRepairTelemetry(req, messages, data);
-    console.log(
-      `[chat-forge] model=${resolvedModel} status=${response.status}`
-      + ` input_tokens=${u.input_tokens ?? '?'}`
-      + ` output_tokens=${u.output_tokens ?? '?'}`
-      + ` cache_read=${u.cache_read_input_tokens ?? 0}`
-      + ` cache_write=${u.cache_creation_input_tokens ?? 0}`
-      + (stepMode ? ` mode=${stepMode}` : '')
-      + repairSuffix
-    );
-
-    // CIRUGÍA (cobro dentro del pipeline): fold this served request's tokens into
-    // its intent so the charge can be applied SERVER-SIDE at close, with no
-    // client trigger. Only successful responses carry real usage; a failed /
-    // retried call (no usage) contributes nothing. userId comes from the auth
-    // middleware — never from the body — so tokens are billed to the real caller.
-    const intentId = req.headers['x-forge-intent-id'];
-    if (intentId && response.ok) {
-      intentAccumulator.accumulate(
-        intentId,
-        {
-          userId: req.userId,
-          projectId: req.headers['x-forge-project-id'] || null,
-          intentType: req.headers['x-forge-intent-type'] || null,
-          tokensInput: u.input_tokens ?? 0,
-          tokensOutput: u.output_tokens ?? 0,
-        },
-        Date.now()
-      );
-      // Lazy sweep: charge any OTHER intent that has gone idle/expired. Never
-      // blocks this response — fire and forget.
-      sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err));
-    }
-
-    res.status(response.status).json(data);
-  } catch (err) {
-    console.error('[chat-forge] Error:', err);
-    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -1080,70 +845,14 @@ if (supabaseAdmin) {
   if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
 }
 
-// ---------------------------------------------------------------------------
-// Verified image pool — POST /api/images/search
-//
-// The scaffold calls this with the brief's imagery_keywords to build a pool of
-// REAL, described Unsplash photos the model can choose from (instead of
-// inventing images.unsplash.com IDs). The access key lives ONLY here, on the
-// server. Auth is the shared requireAuth middleware applied to all /api/* routes.
-//
-// Never 500: on a missing key or any downstream failure we answer { images: [] }
-// so the scaffold cleanly falls back to writing DESIGN.md without a pool.
 
-
-// ---------------------------------------------------------------------------
-// Phase 2: Server-side compilation
-// ---------------------------------------------------------------------------
-
-// Caché module-level de credenciales Supabase por projectId, TTL 60s. Evita
-// pegarle a forge_projects en cada keystroke del preview. El caso null (sin
-// credenciales) no se cachea: mismo espíritu que esmShCache.
-const dbCredentialsCache = new Map();
-const DB_CREDENTIALS_TTL_MS = 60000;
-
-async function getDbCredentialsForProject(projectId) {
-  const cached = dbCredentialsCache.get(projectId);
-  if (cached && (Date.now() - cached.fetchedAt) < DB_CREDENTIALS_TTL_MS) {
-    return cached.credentials;
-  }
-  try {
-    const { data: project, error } = await supabaseAdmin
-      .from('forge_projects')
-      .select('supabase_project_url, supabase_anon_key')
-      .eq('id', projectId)
-      .single();
-    if (error || !project?.supabase_project_url || !project?.supabase_anon_key) {
-      return null;
-    }
-    const credentials = { url: project.supabase_project_url, anonKey: project.supabase_anon_key };
-    dbCredentialsCache.set(projectId, { credentials, fetchedAt: Date.now() });
-    return credentials;
-  } catch (err) {
-    console.error('[compile] Error fetching db credentials:', err?.message || err);
-    return null;
-  }
-}
-
-// Revisión de tipos (bucket 6, 2026-09-29): mismo veredicto que `tsc -b` en
-// Vercel, con las librerías exactas de la plantilla (server/typeenv). Corre en
-// un hilo aparte (server/typecheckPool.js). Fail-open: si no está disponible
-// responde { available: false } y el Verifier sigue como antes.
-//
-// APAGADA POR DEFECTO (2026-09-30): en Render 512 MB una revisión necesita
-// >230 MB de heap y el hilo moría con ERR_WORKER_OUT_OF_MEMORY tras ~80 s de
-// espera por turno. Decisión de Samuel: Vercel revisa al publicar (ver
-// /api/deploy). WYRD_TYPECHECK=on la vuelve a prender (instancia con más RAM).
-const TYPECHECK_ENABLED = (process.env.WYRD_TYPECHECK ?? '').toLowerCase() === 'on';
-
-
-registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, TYPECHECK_ENABLED, UNSPLASH_ACCESS_KEY, VERCEL_TOKEN, getDbCredentialsForProject, requireProjectOwnership, supabaseAdmin });
+registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, VERCEL_TOKEN });
 
 // ---------------------------------------------------------------------------
 // Phase 3: Managed deployment via Vercel
 // ---------------------------------------------------------------------------
 
-registerDeploy(app, { SUPABASE_MANAGEMENT_TOKEN, TYPECHECK_ENABLED, VERCEL_TOKEN, appUrl: () => APP_URL, configureAuthSiteUrl, getDbCredentialsForProject, loadCustomFavicon, refreshPendingDomains, requireProjectOwnership, runProjectSecurityCheck, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl, withCustomFavicon });
+registerDeploy(app, { VERCEL_TOKEN, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
 
 registerDominios(app, { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
 /** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */
@@ -1363,9 +1072,8 @@ function kickAutoEnsure(projectId) {
 
 registerDb(app, { SUPABASE_MANAGEMENT_TOKEN, autoEnsureFailedAt, decryptAES256, executeProjectSql, kickAutoEnsure, provisionInFlight, requireProjectOwnership, runEnsure, supabaseAdmin });
 registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, requireProjectOwnership, supabaseAdmin });
-registerProyectoSeguridad(app, { SUPABASE_MANAGEMENT_TOKEN, readSecurityIgnored, requireProjectOwnership, runProjectSecurityCheck, supabaseAdmin });
-registerProyectoGeneracion(app, { requireProjectOwnership, supabaseAdmin });
-registerProyectoArchivos(app, { UNSPLASH_ACCESS_KEY, listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin });
+registerProyectoSeguridad(app, { readSecurityIgnored, requireProjectOwnership, runProjectSecurityCheck, supabaseAdmin });
+registerProyectoArchivos(app, { listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin });
 registerProyectoAcceso(app, { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwnership, siteServicesState, supabaseAdmin });
 
 // Reparar / terminar una base a medias (2026-10-12, 2026-10-13): completa lo
@@ -1564,7 +1272,7 @@ registerStaticImport(app, {
 });
 const siteEditLocks = new Set();   // un cambio a la vez por proyecto importado: retoque del chat O reemplazo de diseño
 // Editar por chat un sitio importado (B1, 2026-11-12): carril propio del servidor. Siempre encendido desde W1c.
-// Cobra con el mismo acumulador de intents que /api/chat-forge.
+// Cobra con el acumulador de intents (x-forge-intent-id).
 registerStaticEdit(app, {
   repo: () => supabaseEditRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
@@ -1775,21 +1483,6 @@ async function removeFaviconRows(projectId, rows) {
   await supabaseAdmin.from('forge_assets').delete().eq('project_id', projectId).in('id', rows.map((r) => r.id));
 }
 
-/** PNG de 32 y 180 px del ícono propio, o null (sin ícono o no se pudo leer). */
-async function loadCustomFavicon(projectId) {
-  if (!supabaseAdmin) return null;
-  try {
-    const [row] = await listFaviconRows(projectId);
-    if (!row) return null;
-    const { data, error } = await supabaseAdmin.storage.from(ASSET_BUCKET).download(row.storage_path);
-    if (error || !data) throw new Error(error?.message ?? 'sin datos');
-    return await faviconSizes(Buffer.from(await data.arrayBuffer()));
-  } catch (err) {
-    console.warn('[deploy] favicon propio no disponible, va el automático:', err?.message ?? err);
-    return null;
-  }
-}
-
 
 
 registerCorreo(app, { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin });
@@ -1996,68 +1689,6 @@ app.post('/api/deals/:dealId/accept', async (req, res) => {
   res.json({ checkoutUrl: session.url });
 });
 
-// ---------------------------------------------------------------------------
-// Embed-and-search — generates a Gemini embedding for a query string and
-// performs a vector similarity search against forge_patterns.
-// GEMINI_API_KEY=your_key_here  (add to .env alongside the other keys)
-// ---------------------------------------------------------------------------
-app.post('/api/embed-and-search', requireAuth, async (req, res) => {
-  try {
-    if (!GEMINI_API_KEY) {
-      return res.status(503).json({ error: 'Embedding not configured', patterns: [] });
-    }
-
-    const { query, limit = 5 } = req.body;
-    if (!query || typeof query !== 'string' || query.trim() === '') {
-      return res.status(400).json({ error: 'query required' });
-    }
-
-    // Generate embedding via Gemini gemini-embedding-001
-    const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${GEMINI_API_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'models/gemini-embedding-001',
-          content: { parts: [{ text: query }] },
-          outputDimensionality: 768,
-        }),
-      }
-    );
-
-    if (!geminiRes.ok) {
-      return res.status(500).json({ error: 'Embedding API failed', patterns: [] });
-    }
-
-    const geminiData = await geminiRes.json();
-    const values = geminiData?.embedding?.values;
-    if (!Array.isArray(values) || values.length === 0) {
-      return res.status(500).json({ error: 'Embedding API failed', patterns: [] });
-    }
-
-    // Vector similarity search via Supabase RPC
-    const { data, error: rpcError } = await supabaseAdmin.rpc('match_forge_patterns', {
-      query_embedding: values,
-      match_threshold: 0.3,
-      match_count: limit,
-    });
-
-    if (rpcError) {
-      console.log('[embed-and-search] patterns found:', data?.length ?? 0, '| rpc error:', rpcError.message);
-      console.error('[embed-and-search]', rpcError);
-      return res.status(500).json({ error: 'Search failed', patterns: [] });
-    }
-
-    console.log('[embed-and-search] patterns found:', data?.length ?? 0, '| rpc_status: ok');
-
-    return res.json({ patterns: data ?? [] });
-  } catch (err) {
-    console.error('[embed-and-search] Unhandled error:', err);
-    return res.status(500).json({ error: 'Internal error', patterns: [] });
-  }
-});
-
 
 // ---------------------------------------------------------------------------
 // Static files + SPA fallback
@@ -2103,8 +1734,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     // CRM C3: el reloj de alertas diarias sólo corre en producción (en local no se avisa a gente real).
     if (supabaseAdmin && IS_PRODUCTION) startDailyAlerts({ db: supabaseAdmin, sendMail: crmMailer() });
-    // Patrones del catálogo → forge_patterns (sólo añade; server/patternSync.js).
-    void syncPatternsOnBoot({ sb: supabaseAdmin, geminiApiKey: GEMINI_API_KEY });
   });
 }
 

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { enforceSheet, cleanAssetMarkup } from '../src/utils/sheetRefiner.js';
-import { buildPending } from './pendingGeneration.js';
 
 // 6D-Z/Z7 (2026-10-31): segunda generación de Priority, antes de «Tu Prompt». La ficha no lleva HTML ni URLs de las imágenes del cliente,
 // los assets propios no son un contacto de terceros, «(Insertar…)» y «PDFs» no son nombres, y los papeles viajan con la espera.
@@ -84,15 +83,4 @@ test('cleanAssetMarkup: nombre del archivo sin el prefijo del almacén; sin etiq
   assert.equal(cleanAssetMarkup(`a ${img('Mi%20foto.webp', 'x')} b`), 'a Mi foto.webp b');
   assert.equal(cleanAssetMarkup("sin src <img alt='Una familia'> fin"), 'sin src Una familia fin');
   assert.equal(cleanAssetMarkup('texto normal'), 'texto normal');
-});
-
-test('Z7/4: la espera se crea CON los papeles del paso 2 (validados), sin un PATCH aparte', () => {
-  const proposal = { options: [{ id: 'a' }] };
-  const uploads = [{ assetId: 'a1', url: `${STORE}/8ace4a0a-logo.webp`, name: 'logo.webp', width: 800, height: 200, roles: ['logo'], note: '' }];
-  const ok = buildPending({ prompt: 'Landing', hints: {}, proposal, uploads });
-  assert.deepEqual(ok.pending.uploads.map((u) => [u.assetId, u.roles]), [['a1', ['logo']]]);
-  const sin = buildPending({ prompt: 'Landing', hints: {}, proposal });
-  assert.equal('uploads' in sin.pending, false);
-  const mal = buildPending({ prompt: 'Landing', hints: {}, proposal, uploads: [{ assetId: '', url: 'x' }] });
-  assert.equal(mal.error, 'bad_uploads');
 });
