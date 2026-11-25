@@ -7,10 +7,15 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - Copia del generador guardada: etiqueta `generador-final` en GitHub (commit `c7126f5`) y `Documents\Wyrd-generador-2026-11-25.zip` (sin node_modules ni .env).
 - W1b (`56df81b`) CHECADO en Render (agente, bundle `index-bqTVeU9Y.js`): M1-M6 OK (5 importados en /forge, archivado, «no disponible», Ajustes sin Datos del negocio ni Roles, 410 en compile/pending-generation, CRM carga). F2 parcial: al abrir el estudio la app aún pide `pending-visual-review` y `pending-generation` → 410 en segundo plano (sin efecto visible ni error en consola). Esas llamadas salen con su código en W1d (decisión de Samuel: esperar a W1d, sin mini-bloque).
 - W1c (`95a4bbb`) CHECADO en Render (agente): Samuel borró las 5 `STATIC_*` de Render y los cuatro `/config` siguen `enabled:true` (M3 OK); chat, «Publicar para el cliente» (menú ☰) y selector de zip visibles (M2 OK). «Probar» no medible: solo sale tras un retoque con prueba. Check 2 del brief OK (Samuel, 2026-11-26: importar, editar, probar, publicar, copia del cliente). Atasco conocido: `npm test` completo se colgó una vez tras `staticEditZip`; servidor y UI por separado en verde.
-- Sigue: W1d (borrar).
+- W1d (3 commits, `0de9f5b`, `5427c53` y el de dependencias) hecho, FALTA CHECK en Render: código del generador borrado (~82.700 líneas; src+server+scripts 177.161 → ~99.500), 9 paquetes fuera, JS del build 7,16 → 2,88 MB (primera carga igual: 933 kB). Seguridad sin «Arreglar» (→ B8). Cifras y sobrantes de Render en `LIMPIEZA.md` § Cierre.
+- Samuel (a mano): quitar de Render `GEMINI_API_KEY`, `WYRD_TYPECHECK`, `ESM_CDN_BASE`, `FORGE_CHAOS_ENABLED`, `AI_ACTION_MODEL` (si existen).
+- Atasco de `npm test` (W1c y «tras staticEditZip» en B3): eran corridas viejas de `npm test` colgadas en `staticGoogle.test.js`; al detener la tarea no mueren los procesos hijos. Con ellas cerradas, la suite pasa sola.
 
 ## B7 — Analíticas (después de W1)
 - La pestaña Analíticas de Ajustes hoy no hace nada: construir que funcione (para sitios importados). Diseño en frío pendiente.
+
+## B8 — Seguridad: «Arreglar» por el chat del sitio importado (después de W1)
+- Hasta W1d el botón «Arreglar» de Seguridad mandaba el problema al generador (AIOrchestrator), que no toca la base de un importado. W1d lo quita; B8 lo vuelve a poner mandando el hallazgo al chat de edición del sitio (gasta créditos como un retoque). Decisión de Samuel (opción B).
 
 ## WN2 — Cobros en sitios importados (2026-11-24)
 - Hecho: función fija `wyrd-pago` (`server/sitePay.js`) para Mercado Pago y Stripe, desplegada en el Supabase del sitio con `pay_setup` del editor. Llave en Secretos del sitio, precios de la tabla, tabla `wyrd_pedidos` (estado solo lo cambia la función), `wyrdPay.checkout/returned` en `wyrd/db.js`. Fase 1: comprador con cuenta.

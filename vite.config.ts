@@ -18,7 +18,6 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules/three/')) return 'three';
           if (id.includes('node_modules/monaco-editor/') || id.includes('node_modules/@monaco-editor/')) return 'monaco';
-          if (id.includes('node_modules/@babel/standalone/')) return 'babel';
         },
       },
     },

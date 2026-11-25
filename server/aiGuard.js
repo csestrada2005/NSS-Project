@@ -1,10 +1,9 @@
 import { GRANTABLE_ROLES } from './roleGrant.js';
 import { createLimiter } from './formInbox.js';
 
-// Modelos de las llamadas directas a Anthropic (/api/chat y /api/ai-action): UN solo lugar.
+// Modelos de las llamadas directas a Anthropic (/api/chat): UN solo lugar.
 export const CHAT_MODEL_REPORT = process.env.CHAT_MODEL_REPORT || 'claude-sonnet-4-6';
 export const CHAT_MODEL_FAST = process.env.CHAT_MODEL_FAST || 'claude-haiku-4-5-20251001';
-export const AI_ACTION_MODEL = process.env.AI_ACTION_MODEL || 'claude-sonnet-4-6';
 
 export const AI_LIMITS = { messages: 30, chars: 40_000, perUserDay: 200 };
 

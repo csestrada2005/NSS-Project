@@ -4,8 +4,9 @@ Este archivo lo lee Claude Code al inicio de cada sesión. Es la fuente de verda
 La cola de trabajo vive en `QUEUE.md` (raíz del repo). Léela al empezar y actualízala al cerrar.
 
 ## Qué es esto
-Wyrd Forge: builder web con IA en el navegador. El usuario escribe un prompt y un pipeline genera una app React viva.
-Stack: React/TS (Vite), Express (`server.js` en raíz), Supabase, compilador basado en esbuild. Deploy en Render.
+Wyrd Forge: editor web con IA en el navegador. El usuario sube su sitio terminado en un .zip y lo edita por chat (retoques, base de datos, cuentas, cobros, IA del sitio); Wyrd lo sirve en vista previa y lo publica en Vercel.
+El camino viejo «generar un sitio desde un prompt» se retiró en W1 (2026-11-26): su código vive en la etiqueta `generador-final` de GitHub; los proyectos generados siguen en la base y se muestran «archivados».
+Stack: React/TS (Vite), Express (`server.js` en raíz), Supabase. Deploy en Render.
 El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`). Deben seguir arquitectónicamente separados.
 
 ## Reglas de comunicación (permanentes)
@@ -35,24 +36,22 @@ El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`)
 - Antes de consultar una tabla no verificada en la sesión: `information_schema.columns`.
 - Dyad: `src/pro` es licencia FSL, **NO LEER**. El resto es Apache 2.0.
 - NO escribir el literal `exec_sql` en ningún `.ts/.tsx` de `src/`, ni en comentarios (`mainProjectExecSql.test.js` rompe `npm test`).
-- No unificar los dos `fetch` a `/api/chat-forge` (PlatformService.ts y Implementer.ts): la bifurcación es intencional.
 - Nunca pegar secretos ni prefijos de tokens en archivos, commits ni chat.
 - **Cookies:** Wyrd nunca pone cookies con `Domain=` (ni de la app ni de `PREVIEW_HOST`). La sesión vive en localStorage y las vistas previas jamás reciben `Set-Cookie`.
 
 ## Comandos
 - Tests server: `node --test "server/*.test.js"` · UI: `npx vitest` · todo: `npm test`
 - Build: `npx tsc -b --force` (NUNCA `tsc --noEmit`: sale 0 sin compilar en esta config)
-- Harnesses: `scripts/compilerPerfHarness.mjs`, `scripts/classifierHarness.mjs` (aislado, sin créditos ni DB)
 - Si `node_modules/@esbuild/` está vacío: `npm install` de nuevo.
 
 ## Tablas clave (DB principal)
 `forge_files`, `forge_intent_log`, `forge_project_memory`, `forge_projects`, `forge_chat_messages`, `forge_snapshots`, `forge_credit_wallets`, `forge_credit_transactions`. Función `deduct_credits` (sólo service_role).
-`forge_intent_log` no tiene DDL en el repo: su forma vive sólo en la DB.
+`forge_intent_log` no tiene DDL en el repo: su forma vive sólo en la DB. `forge_project_memory`, `forge_patterns` y `forge_lint_runs` ya no las escribe nadie (eran del generador; las tablas y sus filas se quedan).
 
 ## Dónde viven las rutas (B5, mudanza terminada 2026-11-24)
 Rutas movidas de `server.js` a `server/routes/` con `register<Grupo>(app, deps)` (texto original, sin cambiar lógica; lo compartido entra por `deps`):
-- `dominios.js` — /api/domains (Cloudflare). `creditos.js` — /api/credits. `correo.js` — /api/email y /api/projects/:id/email. `publico.js` — /api/public (sin sesión, antes de requireAuth). `utilidades.js` — salud de la IA, errores del navegador, fotos, proxy, estado de servicios, tipos y compilar. `google.js` — Google por persona (`registerGoogleCallback` antes de requireAuth, `registerGoogle` después). `proyectoAcceso.js` — destino del formulario, roles del sitio y secretos. `proyectoArchivos.js` — archivos del sitio (assets, favicon, descargas de Unsplash). `proyectoGeneracion.js` — generación en espera (pending-generation). `proyectoSeguridad.js` — seguridad ignorada, revisión visual, lint-runs, security-check, own-row-tables. `proyectoCiclo.js` — borrar proyecto, Edge Functions, logs y uso. `deploy.js` — publicar (sitio importado, generado y estado). `db.js` — /api/db (crear, reparar, credenciales, SQL, estructura, filas, resumen; `DELETE /api/projects/:id` sigue en `server.js`). `crm.js` — /api/crm (juntas, conectores, cobros, propuestas; `/api/deals/*` viejo sigue en `server.js`). `admin.js` — /api/admin (roles, equipo, errores, reasignar, invitar, analista, alertas, bases huérfanas); «Ver como» sigue en `server.js`.
-- En `server.js` se quedan a propósito: el chat de la IA (`/api/chat`, `/api/chat-forge`, `/api/ai-action`, `/api/embed-and-search`), «Ver como» (`/api/impersonate*`, se retira aparte), `/api/deals/*` viejo (decisión pendiente C3), salud, proxy de archivos y los `app.use` del arranque. Los módulos `register*` anteriores (staticEdit, siteVersions…) siguen en `server/`.
+- `dominios.js` — /api/domains (Cloudflare). `creditos.js` — /api/credits. `correo.js` — /api/email y /api/projects/:id/email. `publico.js` — /api/public (sin sesión, antes de requireAuth). `utilidades.js` — errores del navegador, proxy y estado de servicios. `google.js` — Google por persona (`registerGoogleCallback` antes de requireAuth, `registerGoogle` después). `proyectoAcceso.js` — destino del formulario, roles del sitio y secretos. `proyectoArchivos.js` — archivos del sitio (assets y favicon). `proyectoSeguridad.js` — seguridad ignorada y security-check. `proyectoCiclo.js` — borrar proyecto, Edge Functions, logs y uso. `deploy.js` — publicar (sitio importado) y estado; publicar un generado da 410. `db.js` — /api/db (crear, reparar, credenciales, SQL, estructura, filas, resumen; `DELETE /api/projects/:id` sigue en `server.js`). `crm.js` — /api/crm (juntas, conectores, cobros, propuestas; `/api/deals/*` viejo sigue en `server.js`). `admin.js` — /api/admin (roles, equipo, errores, reasignar, invitar, analista, alertas, bases huérfanas); «Ver como» sigue en `server.js`.
+- En `server.js` se quedan a propósito: el chat de Novy (`/api/chat`), la regla que contesta 410 a las rutas del generador retirado (W1b), «Ver como» (`/api/impersonate*`, se retira aparte), `/api/deals/*` viejo (decisión pendiente C3), salud, proxy de archivos y los `app.use` del arranque. Los módulos `register*` anteriores (staticEdit, siteVersions…) siguen en `server/`.
 - Antes y después de mudar rutas: `node scripts/listRoutes.mjs --check scripts/routes.reference.txt` (IDÉNTICA o EQUIVALENTE) y `npm test`. Para comprobar nombres no definidos en un módulo nuevo, usar ESLint con la regla `no-undef` (el ESLint del repo sólo revisa .ts/.tsx).
 
 ## Herramientas del agente
