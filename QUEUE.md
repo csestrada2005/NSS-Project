@@ -6,7 +6,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - W1a hecho (`LIMPIEZA.md`): ~29,400 líneas en 104 archivos solo del generado. Decisiones de Samuel anotadas ahí (Seguridad se queda, Datos del negocio sale, Roles se oculta, GitHub se queda).
 - Copia del generador guardada: etiqueta `generador-final` en GitHub (commit `c7126f5`) y `Documents\Wyrd-generador-2026-11-25.zip` (sin node_modules ni .env).
 - W1b (`56df81b`) CHECADO en Render (agente, bundle `index-bqTVeU9Y.js`): M1-M6 OK (5 importados en /forge, archivado, «no disponible», Ajustes sin Datos del negocio ni Roles, 410 en compile/pending-generation, CRM carga). F2 parcial: al abrir el estudio la app aún pide `pending-visual-review` y `pending-generation` → 410 en segundo plano (sin efecto visible ni error en consola). Esas llamadas salen con su código en W1d (decisión de Samuel: esperar a W1d, sin mini-bloque).
-- Sigue: W1c (interruptores) → W1d (borrar).
+- W1c (`95a4bbb`) CHECADO en Render (agente): Samuel borró las 5 `STATIC_*` de Render y los cuatro `/config` siguen `enabled:true` (M3 OK); chat, «Publicar para el cliente» (menú ☰) y selector de zip visibles (M2 OK). «Probar» no medible: solo sale tras un retoque con prueba. Falta check 2 del brief (Samuel: importar, editar, probar, publicar, copia del cliente). Atasco conocido: `npm test` completo se colgó una vez tras `staticEditZip`; servidor y UI por separado en verde.
+- Sigue: W1d (borrar).
 
 ## B7 — Analíticas (después de W1)
 - La pestaña Analíticas de Ajustes hoy no hace nada: construir que funcione (para sitios importados). Diseño en frío pendiente.
