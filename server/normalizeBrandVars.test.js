@@ -101,9 +101,3 @@ test('repairThemeAliases: deshace lo que dejó guardado el normalizador viejo; l
   assert.equal(r.css, '  --veil-color: var(--brand-fg);\n  --primary: var(--brand-primary);\n  --shadow-sm: 0 2px 8px hsl(var(--brand-fg) / 0.06);\n');
   assert.equal(repairThemeAliases(r.css).count, 0, 'idempotente');
 });
-
-test('el tema que genera Wyrd sobrevive al guardado intacto', async () => {
-  const { buildThemeCss, currentDirection } = await import('../src/utils/directionTheme.js');
-  const theme = buildThemeCss(currentDirection('soft-organic'), 0, { onPrimary: '0 0% 98%', onAccent: '0 0% 9%', palette: [{ var: '--brand-bg', hsl: '30 30% 97%' }] });
-  assert.equal(normalizeBrandVars(theme), theme);
-});

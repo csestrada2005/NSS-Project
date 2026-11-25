@@ -3,11 +3,10 @@ import { AnimatePresence } from "framer-motion";
 import LoadingSquares from "@/components/brand/LoadingSquares";
 import { Layers, Flame, Plus, Search, Trash2, LayoutDashboard, Share2, ChevronLeft } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { getGroupBrief, getClientFilesAsFiles } from "@/services/data/supabaseData";
+import { getGroupBrief } from "@/services/data/supabaseData";
 import { SupabaseService } from "@/services/SupabaseService";
 import { platformService } from "@/services/PlatformService";
 import { useAuth } from "@/contexts/AuthContext";
-import { ProjectMemoryService } from "@/services/ProjectMemoryService";
 import { ShareProjectModal } from "@/components/forge/ShareProjectModal";
 import CreditBalance from "@/components/forge/CreditBalance";
 import { Button } from "@/components/ui/button";
@@ -34,22 +33,14 @@ interface ForgeProject {
   created_at: string;
   updated_at: string;
   deployment_url: string | null;
-  /** N6: la lista llega SIN el HTML compilado (pesa mucho); cada tarjeta lo pide cuando entra en pantalla. */
-  preview_html?: string | null;
   supabase_project_ref?: string | null;
-  /** B6b: 'static' = sitio importado (no tiene HTML compilado; su miniatura es la vista previa viva). */
+  /** B6b: 'static' = sitio importado; su miniatura es la vista previa viva. */
   kind?: string | null;
 }
 
 // N6: la lista ya cargada se recuerda mientras la pestaña de Wyrd siga abierta: al volver a /forge se ve al instante y se revalida
 // en silencio (sin cargador). Un cierre de sesión recarga la página entera, así que la caché no cruza usuarios.
 let listCache: { userId: string; projects: ForgeProject[] } | null = null;
-
-const previewLoader = createPreviewLoader(async (projectId) => {
-  const { data } = await SupabaseService.getInstance().client
-    .from('forge_projects').select('preview_html').eq('id', projectId).maybeSingle();
-  return (data?.preview_html as string | null | undefined) ?? null;
-});
 
 // B6b: sitios importados: la dirección de su vista previa viva (misma cola de 3 en 3). Sin dirección (apagada o fallo) → null → icono.
 const staticLoader = createPreviewLoader(async (projectId) => {
@@ -61,8 +52,7 @@ const staticLoader = createPreviewLoader(async (projectId) => {
 function ProjectPreview({ project, title }: { project: ForgeProject; title: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
-  const [html, setHtml] = useState<string | null | undefined>(undefined); // undefined = aún no se pide (en un sitio importado, `html` es su dirección)
-  const isStatic = project.kind === 'static';
+  const [url, setUrl] = useState<string | null | undefined>(undefined); // undefined = aún no se pide
   useEffect(() => {
     if (visible || !boxRef.current) return;
     const io = new IntersectionObserver((entries) => {
@@ -74,15 +64,14 @@ function ProjectPreview({ project, title }: { project: ForgeProject; title: stri
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
-    const loader = isStatic ? staticLoader : previewLoader;
-    void loader.load(project.id, project.updated_at).then((value) => { if (!cancelled) setHtml(value); });
+    void staticLoader.load(project.id, project.updated_at).then((value) => { if (!cancelled) setUrl(value); });
     return () => { cancelled = true; };
-  }, [visible, project.id, project.updated_at, isStatic]);
+  }, [visible, project.id, project.updated_at]);
   return (
     <div ref={boxRef} className="relative w-full aspect-video bg-muted overflow-hidden border-b border-border" data-testid="project-preview">
-      {html ? (
+      {url ? (
         <iframe
-          {...(isStatic ? { src: html } : { srcDoc: html })}
+          src={url}
           sandbox="allow-scripts"
           tabIndex={-1}
           title={title}
@@ -90,7 +79,7 @@ function ProjectPreview({ project, title }: { project: ForgeProject; title: stri
           style={{ width: '400%', height: '400%', transform: 'scale(0.25)' }}
         />
       ) : (
-        <div className={`w-full h-full flex items-center justify-center text-muted-foreground/30 ${html === undefined && visible ? 'animate-pulse' : ''}`}>
+        <div className={`w-full h-full flex items-center justify-center text-muted-foreground/30 ${url === undefined && visible ? 'animate-pulse' : ''}`}>
           <Layers size={28} />
         </div>
       )}
@@ -107,18 +96,6 @@ const ForgeDashboard = () => {
   const [error, setError] = useState<string | null>(null);
   const [shareProject, setShareProject] = useState<ForgeProject | null>(null);
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
-  // A4: con la bandera de importación encendida todo proyecto nuevo nace de un zip. Se pregunta al abrir el dashboard para que el modal ya lo sepa.
-  const [staticOnly, setStaticOnly] = useState(() => platformService.staticImportEnabledCached() === true);
-  useEffect(() => {
-    let alive = true;
-    void platformService.staticImportEnabled().then((on) => { if (alive) setStaticOnly(on); });
-    return () => { alive = false; };
-  }, []);
-  const [projectSummaries, setProjectSummaries] = useState<Map<string, {
-    componentCount: number;
-    routeCount: number;
-    techStack: string[];
-  } | null>>(new Map());
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, profile, loading: authLoading } = useAuth();
@@ -171,9 +148,9 @@ const ForgeDashboard = () => {
   }, [user?.id, authLoading]);
 
   // «Crear en Forge» desde la tarjeta del cliente (CRM): /forge?crmGroup=<grupo>. Ya creado → abre el proyecto; si no, abre
-  // «Nuevo proyecto» con el nombre de la compañía y los archivos del cliente.
+  // «Nuevo proyecto» con el nombre de la compañía.
   const crmGroup = searchParams.get('crmGroup');
-  const [crm, setCrm] = useState<{ groupId: string; name: string; files: File[] } | null>(null);
+  const [crm, setCrm] = useState<{ groupId: string; name: string } | null>(null);
   useEffect(() => {
     if (!crmGroup || authLoading || !user) return;
     let off = false;
@@ -182,23 +159,12 @@ const ForgeDashboard = () => {
       if (off) return;
       if (!brief) { toast.error(tNow('dashboard.crmNoAccess')); setSearchParams({}, { replace: true }); return; }
       if (brief.forge_project_id) { navigate(`/studio/${brief.forge_project_id}`, { replace: true }); return; }
-      const files = await getClientFilesAsFiles(crmGroup);
-      if (off) return;
-      setCrm({ groupId: crmGroup, name: brief.company ?? '', files });
+      setCrm({ groupId: crmGroup, name: brief.company ?? '' });
       setShowNewProjectModal(true);
     })();
     return () => { off = true; };
   }, [crmGroup, authLoading, user?.id]);
   const closeNewProject = () => { setShowNewProjectModal(false); if (crm) { setCrm(null); setSearchParams({}, { replace: true }); } };
-
-  // N6: los resúmenes («8 componentes · 3 rutas») en UNA petición, después de pintar la lista.
-  const idsKey = projects.map((p) => p.id).join(',');
-  useEffect(() => {
-    if (!idsKey) return;
-    let cancelled = false;
-    ProjectMemoryService.getProjectSummaries(idsKey.split(',')).then((map) => { if (!cancelled) setProjectSummaries(map); });
-    return () => { cancelled = true; };
-  }, [idsKey]);
 
   const filteredProjects = projects.filter((p) =>
     p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -281,10 +247,6 @@ const ForgeDashboard = () => {
             crm={crm ?? undefined}
             onClose={closeNewProject}
             onImported={(projectId) => { setShowNewProjectModal(false); navigate(`/studio/${projectId}`); }}
-            onCreated={(projectId, _, initialPrompt, designHints, material) => {
-              setShowNewProjectModal(false);
-              navigate(`/studio/${projectId}`, { state: { initialPrompt, designHints, ...(material && material.length > 0 ? { material } : {}) } });
-            }}
           />
         )}
       </AnimatePresence>
@@ -366,7 +328,7 @@ const ForgeDashboard = () => {
           <EmptyState
             icon={Layers}
             title={t('dashboard.empty.title')}
-            subtitle={isDev ? t('dashboard.empty.dev') : isPhone ? t('phone.createDisabled') : staticOnly ? t('dashboard.empty.subtitleZip') : t('dashboard.empty.subtitle')}
+            subtitle={isDev ? t('dashboard.empty.dev') : isPhone ? t('phone.createDisabled') : t('dashboard.empty.subtitleZip')}
             ctaLabel={isPhone || isDev ? undefined : t('dashboard.newProject')}
             onCta={isPhone || isDev ? undefined : () => setShowNewProjectModal(true)}
           />
@@ -405,9 +367,7 @@ const ForgeDashboard = () => {
                   <Trash2 size={14} />
                 </button>
 
-                {/* Thumbnail — última foto del preview compilado (guardada
-                    automáticamente desde StudioEngine.tsx en cada compile
-                    exitoso, sin depender de haber publicado el proyecto). */}
+                {/* Miniatura: la vista previa viva del sitio importado (B6b). */}
                 <ProjectPreview project={project} title={t('dashboard.previewOf', { name: project.name })} />
 
                 <div className="p-5">
@@ -415,15 +375,7 @@ const ForgeDashboard = () => {
                   <p className="text-xs text-muted-foreground mt-1">
                     {t('dashboard.updated', { when: formatDate(project.updated_at) })}
                   </p>
-                  {(() => {
-                    const summary = projectSummaries.get(project.id);
-                    if (!summary) return <div className="h-4 mt-1" />;
-                    return (
-                      <p className="text-xs text-muted-foreground font-mono mt-1">
-                        {tn('dashboard.componentCount', summary.componentCount)} · {tn('dashboard.routeCount', summary.routeCount)}
-                      </p>
-                    );
-                  })()}
+                  <div className="h-4 mt-1" />
 
                   {/* Action buttons */}
                   <div className="flex gap-2 mt-4 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity">

@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { orderPoolForHero, looksSpanish } from '../src/utils/heroPhoto.js';
 import { buildSiteData, siteDataFiles, SITE_FACT_TSX, SITE_FACT } from '../src/utils/siteData.js';
-import { lintFiles, autoFixMapBlock } from '../src/utils/directionLint.js';
 
 // 2026-10-18, check de 48516d06: hero con bailarines (búsqueda en español) y
 // marco del mapa vacío sin dirección real. Fixtures con las descripciones reales.
@@ -50,22 +49,6 @@ const CONTACT = `export function ContactSection() {
     </section>
   );
 }`;
-
-test('mapa dentro del bloque de dirección → map-block, y el arreglo sin IA lo pasa a field="map"', () => {
-  const files = project([['src/components/sections/ContactSection.tsx', CONTACT]]);
-  assert.equal(lintFiles(files).violations.filter((v) => v.rule === 'map-block').length, 1);
-  const { files: fixed, fixed: n } = autoFixMapBlock(files);
-  assert.equal(n, 1);
-  assert.match(fixed.get('src/components/sections/ContactSection.tsx'), /<SiteFactBlock field="map">\s*<div/);
-  assert.equal(lintFiles(fixed).violations.filter((v) => v.rule === 'map-block').length, 0);
-});
-
-test('un bloque de dirección que también trae la dirección no se cambia (sólo la IA lo separa)', () => {
-  const both = CONTACT.replace('<SiteFact field="map"', '<SiteFact field="address" />\n<SiteFact field="map"');
-  const files = project([['src/components/sections/ContactSection.tsx', both]]);
-  assert.equal(lintFiles(files).violations.filter((v) => v.rule === 'map-block').length, 1);
-  assert.equal(autoFixMapBlock(files).fixed, 0);
-});
 
 test('la pieza: el bloque del mapa no se pinta sin dirección real', () => {
   assert.match(SITE_FACT_TSX, /field === 'map' && !siteFactIsReal\('map'\)/);

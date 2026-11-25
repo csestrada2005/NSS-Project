@@ -9,7 +9,6 @@ import {
 } from '../src/utils/catalog.js';
 import { buildSiteData, siteDataFiles, pendingFields, prePublishCheck, parseSiteData, SITE_JSON } from '../src/utils/siteData.js';
 import { openDrafts } from '../src/utils/siteContent.js';
-import { lintFiles } from '../src/utils/directionLint.js';
 
 // K4 (2026-10-18, Samuel): los productos viven en site.json y el sitio los lee con useCatalog().
 
@@ -141,29 +140,6 @@ test('ejemplos: la sección con useCatalog() es catálogo de ejemplo; con un pro
   assert.deepEqual(openDrafts(files, parseSiteData(files.get(SITE_JSON))).map((d) => [d.kind, d.data]), [['catalog', CATALOG_EXAMPLES]]);
   const realFiles = project(site({ products: cleanProducts([{ name: 'Concha' }]) }), [['src/components/sections/ProductsSection.tsx', SECTION]]);
   assert.deepEqual(openDrafts(realFiles, parseSiteData(realFiles.get(SITE_JSON))), []);
-});
-
-test('lints: productos importados de otro lado, escritos en la sección o con su nombre a mano', () => {
-  const rules = (code) => lintFiles(project(site({ products: cleanProducts([{ name: 'Concha de vainilla' }]) }),
-    [['src/components/sections/ProductsSection.tsx', code]])).violations.map((v) => v.rule);
-  assert.ok(rules(`import { exampleProducts } from '@/data/catalog.examples';\nexport const X = () => <section>{exampleProducts.length}</section>;`).includes('catalog-source'));
-  assert.ok(rules(`const panes = [{ name: 'A', price: 35 }, { name: 'B', price: 40 }];\nexport const X = () => <section>{panes.length}</section>;`).includes('catalog-source'));
-  assert.ok(rules(`const panes = [{ name: 'A', photo: '/a.jpg' }, { name: 'B', photo: '/b.jpg' }];\nexport const X = () => <section>{panes.length}</section>;`).includes('catalog-source'));
-  // 2026-10-18 (check K4, pan-de-casa): los pasos del proceso (nombre + descripción) NO son catálogo.
-  const steps = `const steps = [
-  { number: '01', name: 'Fermentación lenta', description: 'La masa madre trabaja a su ritmo.' },
-  { number: '02', name: 'Horneado en piedra', description: 'El horno de piedra da la costra.' },
-  { number: '03', name: 'Corteza viva', description: 'Al salir del horno, el pan cruje.' },
-];
-export const X = () => <section>{steps.length}</section>;`;
-  assert.ok(!rules(steps).includes('catalog-source'));
-  // Una lista de pasos seguida de OTRA cosa con precio no se mezclan: cada arreglo se mide solo.
-  assert.ok(!rules(`${steps}\nconst cfg = [{ price: 1 }, { price: 2 }];`).includes('catalog-source'));
-  assert.ok(rules(`export const X = () => <section><h3>Concha de vainilla</h3></section>;`).includes('product-literal'));
-  assert.ok(rules(`export const X = () => <section><h3>Hogaza de la casa</h3></section>;`).includes('product-literal')); // de ejemplo
-  // La prosa larga puede nombrar un pan; la sección correcta no dispara nada.
-  assert.ok(!rules(`export const X = () => <section><p>Empezamos horneando una concha de vainilla para la familia cada domingo por la mañana y de ahí salió todo</p></section>;`).includes('product-literal'));
-  assert.deepEqual(rules(SECTION).filter((r) => r === 'catalog-source' || r === 'product-literal'), []);
 });
 
 test('el pedido real de 5f580031: "vendemos conchas y pan de masa madre" → 2 productos reales y 0 ejemplos', async () => {

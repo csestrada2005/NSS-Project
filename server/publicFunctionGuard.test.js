@@ -95,22 +95,6 @@ test('función invoker: corre con los permisos del visitante, no se juzga', () =
   assert.deepEqual(kinds(inv), []);
 });
 
-test('la receta nebu-public-form-function pasa su propio guard y trae la clave única', async () => {
-  const { loadActivePatterns } = await import('./patternSync.js');
-  const recipe = (await loadActivePatterns()).find((p) => p.id === 'nebu-public-form-function');
-  assert.ok(recipe, 'la receta está en el catálogo activo');
-  const sql = recipe.codeContext.split('// src/components')[0];
-  const fns = functionsInSql(sql, 'recipe.sql');
-  assert.equal(fns.length, 1);
-  assert.deepEqual(evaluatePublicFunctions(fns, { anonInsertTables: anonInsertTablesInSql(sql), grantsSql: sql }), []);
-  assert.match(sql, /unique \(user_id\)/);
-  assert.match(sql, /create unique index \w+ on public\.clientes \(lower\(trim\(email\)\)\) where user_id is null/);
-  assert.match(sql, /on conflict \(lower\(trim\(email\)\)\) where user_id is null do nothing/);
-  // el navegador llama con los nombres exactos de los parámetros de la función
-  const call = recipe.codeContext.split('// src/components')[1];
-  for (const p of ['_nombre', '_email', '_telefono', '_clase', '_fecha', '_hora', '_notas']) assert.match(call, new RegExp(`${p}:`));
-});
-
 test('chequeo de la base real: funciones que anon puede ejecutar → graves, con la función en "table"', async () => {
   const { evaluateDatabase } = await import('./securityCheck.js');
   const def = (header, body) => `CREATE OR REPLACE FUNCTION public.crear_reserva(_n text)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n${header}AS $function$${body}$function$\n`;

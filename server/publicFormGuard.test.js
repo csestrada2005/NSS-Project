@@ -158,21 +158,6 @@ test('valores que calcula el servidor (total, precio, descuento…) → debe ser
   assert.ok(k[0].startsWith('must-be-function:') && /total/.test(k[0]));
 });
 
-test('las recetas form-safe y form-function dicen las mismas tres condiciones que el lint', async () => {
-  const { loadActivePatterns } = await import('./patternSync.js');
-  const all = await loadActivePatterns();
-  const safe = all.find((p) => p.id === 'nebu-public-form-safe');
-  const fn = all.find((p) => p.id === 'nebu-public-form-function');
-  const text = (p) => [p.triggerDescription, ...p.rules].join(' ');
-  for (const re of [/ONE table/, /required column pointing to a table visitors cannot write/, /total, price, discount, availability/, /nebu-public-form-function/]) {
-    assert.match(text(safe), re);
-  }
-  for (const re of [/SEVERAL tables/, /required (?:key|column)[^.]*table visitors cannot write/, /total, price, discount, availability/]) {
-    assert.match(text(fn), re);
-  }
-  assert.doesNotMatch(text(fn), /status, total/); // el estatus lo fija la base, no obliga a usar función
-});
-
 test('una lista cerrada de entidades federativas (check o enum) NO es un estatus: CDMX, Chiapas, Baja California… cuentan igual que Puebla', () => {
   const mig = `create type public.estado_mx as enum ('CDMX', 'Chiapas', 'Baja California', 'Puebla');
 create table public.a (id uuid primary key default gen_random_uuid(), estado text not null default 'Puebla' check (estado in ('Puebla', 'Ciudad de México', 'Chiapas', 'Baja California')));

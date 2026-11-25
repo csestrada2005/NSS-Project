@@ -1,41 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { Rocket, ExternalLink, Copy, RefreshCw, CheckCircle, Wrench, ShieldAlert, AlertTriangle, Store } from 'lucide-react';
+import { Rocket, ExternalLink, Copy, RefreshCw, CheckCircle, ShieldAlert, AlertTriangle } from 'lucide-react';
 import { platformService } from '../../services/PlatformService';
 import LoadingSquares from '../brand/LoadingSquares';
 import { FaviconPicker } from './FaviconPicker';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { formatRelativeDate } from '@/i18n/forge/format';
 import type { ForgeKey } from '@/i18n/forge/en';
-import type { TypeIssue } from '../../services/PlatformService';
-import { buildTypeFixPrompt } from '../chat/ResultCards';
 import { saveSecurityResult } from '../settings/SecurityPanel';
 import type { SecurityFinding } from '../../services/PlatformService';
 import { useBusy } from '@/utils/busyRegistry';
 import { prePublishCheck, type PrePublish } from '@/utils/siteData.js';
 import { pendingFieldsList } from '@/utils/siteFactsText';
 
-export interface TypeFixProgress {
-  step: number;
-  total: number;
-  summary?: string;
-}
-
 interface DeployManagerProps {
   files?: Map<string, string>;
   projectId?: string | null;
-  /**
-   * "Arreglar ahora" (2026-09-30, pedido de Samuel: todo desde Publicar): corre
-   * el arreglo de los errores de tipos con el pipeline normal, sin salir de
-   * esta pestaña. Resuelve con cuántos archivos cambió.
-   */
-  onFixTypeErrors?: (
-    prompt: string,
-    onProgress: (progress: TypeFixProgress) => void
-  ) => Promise<{ success: boolean; changed: number }>;
   /** S3: "Ir a Seguridad" cuando la publicación se bloquea por hallazgos graves. */
   onOpenSecurity?: () => void;
-  /** K3: "Llenarlos" del aviso de datos pendientes. */
-  onOpenBusinessData?: () => void;
   /** B1: sitio importado. Su aviso de seguridad no manda a «Seguridad» (allí no hay arreglo automático). */
   isStatic?: boolean;
 }
@@ -61,39 +42,30 @@ function writeSavedStatus(projectId: string, status: SavedStatus) {
   } catch { /* sin storage: sólo se pierde el atajo */ }
 }
 
-type DeployStage = 'idle' | 'fixing' | 'packaging' | 'uploading' | 'building' | 'live' | 'error';
+type DeployStage = 'idle' | 'packaging' | 'uploading' | 'building' | 'live' | 'error';
 
 const STAGE_MESSAGES: Partial<Record<DeployStage, ForgeKey>> = {
-  fixing: 'deploy.stage.fixing',
   packaging: 'deploy.stage.packaging',
   uploading: 'deploy.stage.uploading',
   building: 'deploy.stage.building',
   live: 'deploy.stage.live',
 };
 
-export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors, onOpenSecurity, onOpenBusinessData, isStatic }: DeployManagerProps) {
+export function DeployManager({ files, projectId: propProjectId, onOpenSecurity, isStatic }: DeployManagerProps) {
   const [stage, setStage] = useState<DeployStage>('idle');
-  useBusy('publish', ['fixing', 'packaging', 'uploading', 'building'].includes(stage));
+  useBusy('publish', ['packaging', 'uploading', 'building'].includes(stage));
   const { t, tn, lang } = useForgeLang();
   const stageMessage = STAGE_MESSAGES[stage] ? t(STAGE_MESSAGES[stage]!) : '';
   const projectId = propProjectId ?? sessionStorage.getItem('forge_project_id');
   const [saved] = useState(() => readSavedStatus(projectId));
   const [deploymentUrl, setDeploymentUrl] = useState<string | null>(saved?.url ?? null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [typeErrors, setTypeErrors] = useState<TypeIssue[]>([]);
   const [securityBlock, setSecurityBlock] = useState<SecurityFinding[]>([]);
-  const [fixProgress, setFixProgress] = useState<TypeFixProgress | null>(null);
   const [copied, setCopied] = useState(false);
   // K3: aviso de datos pendientes / de ejemplo antes de publicar. Sólo avisa:
   // "Publicar de todas formas" sigue (lo grave de seguridad sí bloquea, aparte).
   const [prePublish, setPrePublish] = useState<PrePublish>(null);
   const warnedRef = useRef(false);
-  // H (2026-10-18, Samuel): un error de tipos al publicar no debe sentirse como
-  // un fallo de Wyrd. La primera vez en cada publicación se arregla solo (un
-  // intento, el mismo "Arreglar ahora") y se vuelve a publicar; sólo si eso
-  // falla se le muestra algo al usuario.
-  const autoFixTriedRef = useRef(false);
-  const [autoFixing, setAutoFixing] = useState(false);
   // Última publicación guardada (forge_projects): si existe, el botón es
   // "Actualizar" y la URL publicada se ve desde que se abre la pestaña.
   const [lastDeployedAt, setLastDeployedAt] = useState<string | null>(saved?.lastDeployedAt ?? null);
@@ -102,8 +74,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
   const [statusKnown, setStatusKnown] = useState(saved !== null || !projectId);
   // Dominio propio que se está conectando (Vercel aún no lo verifica): mientras tanto se muestra la URL de Vercel.
   const [connecting, setConnecting] = useState<string | null>(null);
-  // Los archivos por ref: tras "Arreglar ahora" se vuelve a publicar desde el
-  // mismo handler, cuyo closure vería los archivos de ANTES del arreglo.
+  // Los archivos por ref: el handler los lee al publicar, no los del primer render.
   const filesRef = useRef(files);
   filesRef.current = files;
 
@@ -129,8 +100,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [projectId]);
 
-  const handleDeploy = async (confirmed = false, afterFix = false) => {
-    if (!afterFix) autoFixTriedRef.current = false;
+  const handleDeploy = async (confirmed = false) => {
     if (!projectId) {
       setErrorMessage(t('deploy.noProject'));
       setStage('error');
@@ -154,7 +124,6 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
 
     setStage('packaging');
     setErrorMessage(null);
-    setTypeErrors([]);
     setSecurityBlock([]);
 
     try {
@@ -165,7 +134,6 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
       const result = await platformService.deployProject(projectId, filesObj, `nebu-${projectId}`);
 
       if (result.error) {
-        // El build de Vercel falló por tipos: la lista viene de su propio log.
         if (result.error === 'security' && result.findings?.length) {
           // Lo grave bloquea la publicación (S3). El resultado queda guardado
           // para que la pestaña Seguridad lo muestre al abrirla.
@@ -177,14 +145,6 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
             findings: result.findings,
             checkedAt: result.checkedAt ?? new Date().toISOString(),
           }, filesRef.current);
-        } else if (result.error === 'typecheck' && result.typeErrors?.length) {
-          setTypeErrors(result.typeErrors);
-          if (onFixTypeErrors && !autoFixTriedRef.current) {
-            autoFixTriedRef.current = true;
-            await handleFix(result.typeErrors, true);
-            return;
-          }
-          setErrorMessage(t('deploy.typecheckFailedVercel'));
         } else {
           setErrorMessage(result.error);
         }
@@ -206,28 +166,6 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
     }
   };
 
-  const handleFix = async (errors: TypeIssue[] = typeErrors, auto = false) => {
-    if (!onFixTypeErrors || errors.length === 0) return;
-    const prompt = buildTypeFixPrompt(errors);
-    setStage('fixing');
-    setAutoFixing(auto);
-    setFixProgress(null);
-    setErrorMessage(null);
-    const result = await onFixTypeErrors(prompt, setFixProgress);
-    setFixProgress(null);
-    setAutoFixing(false);
-    if (!result.success || result.changed === 0) {
-      // No se toca nada más: la lista sigue a la vista y se puede reintentar.
-      setErrorMessage(t(auto ? 'deploy.typecheckFailedVercel' : 'deploy.fixFailed'));
-      setStage('error');
-      return;
-    }
-    // Un turno del bucle de eventos para que el editor entregue los archivos
-    // recién escritos (filesRef) antes de volver a publicar.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await handleDeploy(false, true);
-  };
-
   const handleCopy = () => {
     if (deploymentUrl) {
       navigator.clipboard.writeText(deploymentUrl);
@@ -236,7 +174,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
     }
   };
 
-  const isBusy = stage === 'fixing' || stage === 'packaging' || stage === 'uploading' || stage === 'building';
+  const isBusy = stage === 'packaging' || stage === 'uploading' || stage === 'building';
 
   return (
     <div className="flex flex-col gap-4">
@@ -254,13 +192,7 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
           <div className="mb-4 flex items-center gap-3 p-3 bg-muted border border-border rounded-lg">
             <LoadingSquares size={16} />
             <span className="text-sm text-foreground">
-              {autoFixing ? t('deploy.autoFixing') : stageMessage}
-              {stage === 'fixing' && fixProgress && (
-                <span className="text-muted-foreground">
-                  {' '}{t('deploy.fixStep', { step: fixProgress.step, total: fixProgress.total })}
-                  {fixProgress.summary ? ` — ${fixProgress.summary}` : ''}
-                </span>
-              )}
+              {stageMessage}
             </span>
           </div>
         )}
@@ -301,16 +233,6 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
               <p>{t('deploy.claims', { list: prePublish.claims.map((c) => `"${c}"`).join(', ') })}</p>
             )}
             <div className="flex items-center gap-2 flex-wrap">
-              {prePublish.kind === 'pending' && (prePublish.fields.length > 0 || prePublish.privacyMissing) && onOpenBusinessData && (
-                <button
-                  type="button"
-                  onClick={onOpenBusinessData}
-                  className="nebu-cta inline-flex items-center gap-2 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium"
-                >
-                  <Store size={12} />
-                  {t('deploy.fillThem')}
-                </button>
-              )}
               {!(prePublish.kind === 'pending' && prePublish.privacyMissing) && (
               <button
                 type="button"
@@ -342,21 +264,8 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
         )}
 
         {stage === 'error' && errorMessage && (
-          <div className={typeErrors.length > 0
-            ? 'mb-4 p-3 bg-amber-950/40 border border-amber-700/40 rounded-lg text-sm text-amber-200 space-y-2'
-            : 'mb-4 p-3 bg-red-950/60 border border-red-800/40 rounded-lg text-sm text-red-300 space-y-2'}>
+          <div className="mb-4 p-3 bg-red-950/60 border border-red-800/40 rounded-lg text-sm text-red-300 space-y-2">
             <p>{errorMessage}</p>
-            {typeErrors.length > 0 && (
-              <details className="text-xs">
-                <summary className="cursor-pointer text-amber-200/80">{t('deploy.technicalDetails')}</summary>
-                <ul className="list-disc pl-5 mt-2 font-mono space-y-1">
-                  {typeErrors.slice(0, 8).map((e, i) => (
-                    <li key={i}>{e.file ?? '?'}{e.line ? `:${e.line}` : ''} — {e.message}</li>
-                  ))}
-                  {typeErrors.length > 8 && <li className="list-none">{t('chat.types.more', { count: typeErrors.length - 8 })}</li>}
-                </ul>
-              </details>
-            )}
             {securityBlock.length > 0 && (
               <>
                 <ul className="list-disc pl-5 text-xs space-y-1">
@@ -381,19 +290,6 @@ export function DeployManager({ files, projectId: propProjectId, onFixTypeErrors
                 )}
               </>
             )}
-            {typeErrors.length > 0 && onFixTypeErrors && (
-              <button
-                type="button"
-                onClick={() => { void handleFix(); }}
-                className="nebu-cta inline-flex items-center gap-2 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium"
-              >
-                <Wrench size={12} />
-                {t('chat.types.fix')}
-              </button>
-            )}
-            {/* Sin "Ver el log de Vercel" (2026-10-01, Samuel): sólo el admin
-                tiene acceso a Vercel; los desarrolladores no. El arreglo va por
-                "Arreglar ahora". */}
           </div>
         )}
 

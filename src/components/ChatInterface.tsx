@@ -1,16 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   findExecutableProposal,
   stripDdlMarks,
   isDdlOutcomeMessage,
-  ddlProposedMark,
-  buildOutcomeMessage,
-  migrationFilesToRemove,
-  nextProposalPaths,
+  ddlProposedMark, nextProposalPaths,
   ddlOutcomeMark,
-  OUTCOME_DISMISSED,
+  OUTCOME_DISMISSED
 } from '@/utils/ddlProposalState.js';
-import { AIOrchestrator, type ForgePhase } from '../services/AIOrchestrator';
 import { getForgeLang } from '@/i18n/forge/lang';
 import { appendModeMark, type ChatSendMode } from '@/utils/chatModeMark.js';
 import { TEST_PROBE_PREFIX } from '@/utils/staticTestFlow';
@@ -22,9 +18,6 @@ import { CreditsBadge } from './chat/CreditsBadge';
 import {
   ResumenCard,
   UltimoMensajeCard,
-  PendingDdlNotice,
-  PendingDdlActions,
-  DDLCard,
   PlanCard,
   CanceladoCard,
   ErrorCard,
@@ -52,6 +45,9 @@ import { actionVerb, planStepText, progressLabel } from './chat/planStepText';
 import { useWyrdOwl, type OwlPhase } from './brand/useWyrdOwl';
 import { WyrdOwlPerch } from './brand/WyrdOwlLazy';
 import { useIsPresent } from 'framer-motion';
+/** Etapas de la tarjeta de progreso (las manda quien procesa el mensaje). */
+type ForgePhase = 'reading' | 'understanding' | 'headline' | 'answering' | 'planning' | 'checking' | 'polishing'
+  | 'database' | 'database-ready' | 'database-failed';
 
 // Re-exportados desde ./chat/types — ver ese archivo para el porqué (evita un
 // ciclo de módulos con las tarjetas, que también necesitan estos tipos). El
@@ -250,8 +246,6 @@ export function ChatInterface({
   // prop. Mismo motivo por el que pendingPlanSteps tampoco es estado local.
   const mode: ChatSendMode = sendMode;
   const [historyOpen, setHistoryOpen] = useState(false);
-  // "Revisar" de una migración pendiente de un turno anterior (PendingDdlNotice).
-  const [ddlReviewOpen, setDdlReviewOpen] = useState(false);
   useEffect(() => {
     if (typebarHidden) setHistoryOpen(false);
   }, [typebarHidden]);
@@ -739,19 +733,6 @@ export function ChatInterface({
     onInjectedConsumed?.();
   }, [injectedMessage, isLoading]);
 
-  // El historial VIVO para la re-verificación de DDLApprovalButton al click.
-  const getMessages = () => messagesRef.current;
-
-  // --- Derivación de qué tarjeta (si alguna) mostrar en 'listo' -------------
-  //
-  // La propuesta de DDL ejecutable es ÚNICA en todo el historial (garantía de
-  // ddlProposalState) y sigue viva hasta que se resuelve, aunque hayan pasado
-  // más turnos — por eso se busca en TODO `messages`, no sólo en el último
-  // turno: una migración pendiente no debe "perderse de vista" sólo porque el
-  // usuario pidió otra cosa mientras tanto.
-  const executableProposal = useMemo(() => findExecutableProposal(messages), [messages]);
-  const proposalMessage = executableProposal ? messages[executableProposal.messageIndex] : undefined;
-
   const lastAssistantIndex = messages.reduce(
     (acc, msg, idx) => (msg.role === 'assistant' ? idx : acc),
     -1
@@ -765,32 +746,12 @@ export function ChatInterface({
   const savedMessage = turnMessages.find((m) => m.siteSaved && m.siteSaved.length > 0);
   const turnSaved = savedMessage ? savedMessage.siteSaved : undefined;
   const turnHasPending = turnMessages.some((m) => m.pendingData && m.pendingData.length > 0);
-  // La tarjeta DDL sólo manda si la propuesta es del ÚLTIMO turno. Si viene de
-  // uno anterior, manda el resultado nuevo y la migración queda como aviso
-  // (PendingDdlNotice) — 2026-09-30, Samuel: "cuando hay que aplicar SQL no
-  // cambia el modal".
-  const proposalIsLatest = !!executableProposal && executableProposal.messageIndex === lastAssistantIndex;
-  const olderPendingProposal = executableProposal && !proposalIsLatest ? executableProposal : null;
-
   // Campos "ricos" (filesModifiedCount, warning, cancelled, errorType) son
   // sólo de esta sesión — appendMessage persiste únicamente `content` (ver
   // comentario en ChatPersistenceService). Tras un refresh, el último mensaje
   // rehidratado no los trae, y por diseño eso cae a 'reposo': no se inventa
   // una tarjeta con datos que no están.
-  // "Descartar" / "No aplicar": escribe el veredicto 'dismissed' en el chat y
-  // quita los .sql del proyecto. No llama al runner ni a la base; sobrevive al
-  // refresh (va en el contenido).
-  const dismissProposal = (paths: string[]) => {
-    setDdlReviewOpen(false);
-    const content = buildOutcomeMessage({ outcome: OUTCOME_DISMISSED, paths }, getForgeLang());
-    if (content) {
-      appendMessage({ role: 'assistant', content });
-      AIOrchestrator.removeProjectFiles(migrationFilesToRemove({ outcome: OUTCOME_DISMISSED, paths }));
-    }
-  };
-
   const hasResult =
-    proposalIsLatest ||
     !!lastAssistant?.cancelled ||
     !!lastAssistant?.errorType ||
     !!lastAssistant?.warning ||
@@ -816,7 +777,6 @@ export function ChatInterface({
   // (misma precedencia que la cadena de tarjetas de abajo).
   const finalReaction: 'success' | 'speaking' | 'error' | null =
     !lastAssistant ? null
-      : executableProposal && proposalIsLatest ? 'speaking'
       : lastAssistant.cancelled ? null
       : lastAssistant.errorType ? 'error'
       : lastAssistant.reply ? 'speaking'
@@ -887,49 +847,6 @@ export function ChatInterface({
             </div>
           )}
 
-          {olderPendingProposal && !hasPendingPlan && estado !== 'pensando' && (() => {
-            // Sólo escribe el veredicto 'dismissed' en el chat y quita el .sql del
-            // proyecto: no llama al runner ni a la base. Sobrevive al refresh.
-            const dismiss = () => dismissProposal(olderPendingProposal.paths);
-            // Con "Revisar" abierto, la tarjeta DDL trae Ocultar / Descartar en su
-            // propia fila (2026-10-01) y la línea chica se esconde.
-            return ddlReviewOpen ? (
-              <DDLCard
-                bodyText={proposalMessage ? stripDdlMarks(proposalMessage.content) : ''}
-                warning={proposalMessage?.warning}
-                suggestedAction={proposalMessage?.suggestedAction}
-                onSuggestedAction={action => sendToBuild(action)}
-                proposal={olderPendingProposal}
-                projectId={projectId}
-                isReadOnly={isReadOnly}
-                isLoading={isLoading}
-                getMessages={getMessages}
-                onOutcome={content => { setDdlReviewOpen(false); appendMessage({ role: 'assistant', content }); }}
-                filesCount={proposalMessage?.filesModifiedCount ?? 0}
-                durationSeconds={proposalMessage?.durationSeconds ?? 0}
-                steps={proposalMessage?.stepsSnapshot ?? []}
-                completedCount={proposalMessage?.stepsSnapshot?.length ?? 0}
-                onOpenHistory={() => setHistoryOpen(true)}
-                hideHistory
-                extraActions={
-                  <PendingDdlActions
-                    onHide={() => setDdlReviewOpen(false)}
-                    onDismiss={dismiss}
-                    disabled={isReadOnly || isLoading}
-                  />
-                }
-              />
-            ) : (
-              <PendingDdlNotice
-                paths={olderPendingProposal.paths}
-                reviewOpen={false}
-                onToggleReview={() => setDdlReviewOpen(true)}
-                disabled={isReadOnly || isLoading}
-                onDismiss={dismiss}
-              />
-            );
-          })()}
-
           {projectId && !isReadOnly && !hasPendingPlan && estado !== 'pensando' && (
             <MissingSecretsCard projectId={projectId} checkKey={secretsCheck} disabled={isLoading} />
           )}
@@ -950,33 +867,7 @@ export function ChatInterface({
             {!lastAssistant?.errorType && !lastAssistant?.cancelled && (lastAssistant?.typeErrors?.length ?? 0) > 0 && (
               <TypeErrorsCard errors={lastAssistant!.typeErrors!} />
             )}
-            {executableProposal && proposalIsLatest ? (
-              <DDLCard
-                bodyText={proposalMessage ? stripDdlMarks(proposalMessage.content) : ''}
-                warning={proposalMessage?.warning}
-                suggestedAction={proposalMessage?.suggestedAction}
-                onSuggestedAction={action => sendToBuild(action)}
-                proposal={executableProposal}
-                projectId={projectId}
-                isReadOnly={isReadOnly}
-                isLoading={isLoading}
-                getMessages={getMessages}
-                onOutcome={content => appendMessage({ role: 'assistant', content })}
-                filesCount={proposalMessage?.filesModifiedCount ?? 0}
-                durationSeconds={proposalMessage?.durationSeconds ?? 0}
-                steps={proposalMessage?.stepsSnapshot ?? []}
-                completedCount={proposalMessage?.stepsSnapshot?.length ?? 0}
-                onOpenHistory={() => setHistoryOpen(true)}
-                // "No aplicar" en la migración del último pedido (2026-10-01, Samuel).
-                extraActions={
-                  <PendingDdlActions
-                    onDismiss={() => dismissProposal(executableProposal.paths)}
-                    disabled={isReadOnly || isLoading}
-                    dismissLabel={t('chat.ddl.reject')}
-                  />
-                }
-              />
-            ) : lastAssistant?.cancelled ? (
+            {lastAssistant?.cancelled ? (
               <CanceladoCard
                 steps={lastAssistant.stepsSnapshot ?? []}
                 completedCount={lastAssistant.stepsCompletedSnapshot ?? 0}

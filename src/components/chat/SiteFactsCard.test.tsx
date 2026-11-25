@@ -45,18 +45,6 @@ describe('Datos del negocio en el chat', () => {
     expect(screen.queryByRole('button', { name: 'Agregar datos' })).toBeNull();
   });
 
-  it('K3-1b: con migración, la tarjeta "Aplicar" arriba y los pendientes debajo, una sola vez', () => {
-    setForgeLang('es');
-    const migration = 'supabase/migrations/20261017000000_create_orders.sql';
-    render(<Host sitePending={['phone']}
-      initial={[{ role: 'user', content: 'Sitio con pedidos en línea' },
-        { role: 'assistant', content: `Proyecto generado.${ddlProposedMark([migration])}`, pendingData: ['phone'] }]} />);
-    const apply = screen.getByRole('button', { name: /Aplicar/ });
-    const pending = screen.getByText(/Falta tu teléfono/);
-    expect(apply.compareDocumentPosition(pending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getAllByText(/Falta tu teléfono/)).toHaveLength(1);
-  });
-
   it('sin pendientes hoy (ya los llenó) → no hay tarjeta', () => {
     setForgeLang('es');
     render(<Host sitePending={[]}

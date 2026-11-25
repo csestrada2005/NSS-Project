@@ -16,18 +16,15 @@ describe('DeployManager — aviso de datos pendientes', () => {
     vi.spyOn(platformService, 'getDeploymentStatus').mockResolvedValue(null as never);
     vi.spyOn(platformService, 'getFavicon').mockResolvedValue(null as never);
     const deploy = vi.spyOn(platformService, 'deployProject').mockResolvedValue({ url: 'https://pan.vercel.app' } as never);
-    const onOpenBusinessData = vi.fn();
-    render(<DeployManager files={files} projectId="p" onOpenBusinessData={onOpenBusinessData} />);
-    return { deploy, onOpenBusinessData };
+    render(<DeployManager files={files} projectId="p" />);
+    return { deploy };
   };
 
-  it('pendientes → aviso con Llenarlos / Publicar de todas formas; no publica sin confirmar', async () => {
-    const { deploy, onOpenBusinessData } = setup(siteDataFiles(buildSiteData({ name: 'Pan de Casa', tagline: 't', lang: 'es' })));
+  it('pendientes → aviso con Publicar de todas formas; no publica sin confirmar', async () => {
+    const { deploy } = setup(siteDataFiles(buildSiteData({ name: 'Pan de Casa', tagline: 't', lang: 'es' })));
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
     expect(screen.getByText(/Tu sitio tiene 7 datos pendientes: teléfono, WhatsApp, correo, dirección, horario, redes sociales y logo\./)).toBeInTheDocument();
     expect(deploy).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'Llenarlos' }));
-    expect(onOpenBusinessData).toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Publicar de todas formas' }));
     expect(deploy).toHaveBeenCalledTimes(1);
   });
@@ -82,53 +79,6 @@ describe('DeployManager — aviso de datos pendientes', () => {
   });
 });
 
-// H (2026-10-18, Samuel): un error de tipos al publicar se arregla solo UNA vez
-// antes de mostrarle nada al usuario; si eso falla, el mensaje no suena a fallo.
-describe('DeployManager — error de tipos al publicar', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  const typeError = { error: 'typecheck', typeErrors: [{ file: 'src/App.tsx', line: 3, code: 2322, message: "Type 'string' is not assignable to type 'number'." }] };
-
-  const setup = (results: unknown[], fix = vi.fn().mockResolvedValue({ success: true, changed: 1 })) => {
-    setForgeLang('es');
-    sessionStorage.clear();
-    vi.spyOn(platformService, 'getDeploymentStatus').mockResolvedValue(null as never);
-    vi.spyOn(platformService, 'getFavicon').mockResolvedValue(null as never);
-    const deploy = vi.spyOn(platformService, 'deployProject');
-    for (const r of results) deploy.mockResolvedValueOnce(r as never);
-    render(<DeployManager files={new Map([['src/App.tsx', 'export default () => null;']])} projectId="p" onFixTypeErrors={fix} />);
-    return { deploy, fix };
-  };
-
-  it('primer error → se arregla solo y se publica, sin mostrar error', async () => {
-    const { deploy, fix } = setup([typeError, { url: 'https://pan.vercel.app' }]);
-    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
-    expect(await screen.findByText('https://pan.vercel.app')).toBeInTheDocument();
-    expect(fix).toHaveBeenCalledTimes(1);
-    expect(fix.mock.calls[0][0]).toMatch(/TS2322/);
-    expect(deploy).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(/no pude arreglar solo/)).toBeNull();
-  });
-
-  it('el arreglo automático no basta → UN solo intento, mensaje amable y "Arreglar ahora"', async () => {
-    const { deploy, fix } = setup([typeError, typeError]);
-    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
-    expect(await screen.findByText(/Tu sitio todavía no se publicó: queda un detalle técnico/)).toBeInTheDocument();
-    expect(fix).toHaveBeenCalledTimes(1);
-    expect(deploy).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Ver detalles técnicos')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Arreglar ahora' })).toBeInTheDocument();
-  });
-
-  it('el arreglo automático no cambia nada → mensaje amable, sin volver a publicar', async () => {
-    const { deploy, fix } = setup([typeError], vi.fn().mockResolvedValue({ success: false, changed: 0 }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
-    expect(await screen.findByText(/Tu sitio todavía no se publicó/)).toBeInTheDocument();
-    expect(fix).toHaveBeenCalledTimes(1);
-    expect(deploy).toHaveBeenCalledTimes(1);
-  });
-});
-
 // 6E · E-A: un sitio que recoge datos de personas no se publica sin el aviso de privacidad del cliente.
 describe('DeployManager — aviso de privacidad bloqueante', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -144,13 +94,10 @@ describe('DeployManager — aviso de privacidad bloqueante', () => {
     vi.spyOn(platformService, 'getDeploymentStatus').mockResolvedValue(null as never);
     vi.spyOn(platformService, 'getFavicon').mockResolvedValue(null as never);
     const deploy = vi.spyOn(platformService, 'deployProject').mockResolvedValue({ url: 'https://x.vercel.app' } as never);
-    const onOpenBusinessData = vi.fn();
-    render(<DeployManager files={withForm()} projectId="p" onOpenBusinessData={onOpenBusinessData} />);
+    render(<DeployManager files={withForm()} projectId="p" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
     expect(screen.getByTestId('privacy-block').textContent).toMatch(/falta tu aviso de privacidad/);
     expect(screen.queryByRole('button', { name: 'Publicar de todas formas' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Llenarlos' }));
-    expect(onOpenBusinessData).toHaveBeenCalled();
     expect(deploy).not.toHaveBeenCalled();
   });
 

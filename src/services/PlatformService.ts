@@ -115,17 +115,6 @@ export interface SecurityFinding {
   identifier?: string | null;
 }
 
-/** Generación esperando que el usuario elija la dirección (server/pendingGeneration.js). */
-export interface PendingGeneration {
-  status: 'esperando_eleccion';
-  prompt: string;
-  hints: Record<string, unknown>;
-  proposal: { brief: unknown; options: unknown[]; pool?: unknown[] };
-  /** Fotos del cliente subidas en la pausa, con sus papeles (2026-10-15). */
-  uploads?: import('../utils/clientPhotos.js').ClientUpload[];
-  createdAt: string;
-}
-
 /** Hallazgo ignorado (server/securityIgnored.js): por la IA (aviso) o por una persona (grave). */
 export interface IgnoredFinding {
   key: string;
@@ -170,25 +159,6 @@ class PlatformService {
         : `intent-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     this.currentIntent = { id, projectId: meta.projectId };
     return id;
-  }
-
-  /** Copia del intent abierto (null si no hay): para cobrar después a la misma generación. */
-  currentIntentSnapshot(): { id: string; projectId?: string; intentType?: string } | null {
-    return this.currentIntent ? { ...this.currentIntent } : null;
-  }
-
-  /**
-   * Reabre un intent ya cerrado (revisión visual diferida, D1-A): las llamadas
-   * nuevas se cobran a la misma generación. El servidor acumula y cobra lo nuevo
-   * como un cargo más de ese intent (el cerrado ya se cobró y se olvidó).
-   */
-  resumeIntent(intent: { id: string; projectId?: string; intentType?: string }): void {
-    this.currentIntent = { ...intent };
-  }
-
-  /** Tag the open intent with its classified type (best-effort audit metadata). */
-  setIntentType(intentType: string): void {
-    if (this.currentIntent) this.currentIntent.intentType = intentType;
   }
 
   /** Headers correlating a forge request to the open intent (empty if none). */
@@ -265,91 +235,6 @@ class PlatformService {
     }
   }
 
-  async callForgeChat(
-    body: object,
-    signal?: AbortSignal,
-    // Cabeceras extra opcionales para telemetría server-side (mismo patrón que
-    // x-forge-step-mode en el Implementer): el server las refleja en su log de
-    // Render. Ausentes por defecto — ningún caller existente cambia.
-    extraHeaders?: Record<string, string>
-  ): Promise<Response> {
-    try {
-      const baseHeaders = await this.getHeaders();
-      const response = await fetch('/api/chat-forge', {
-        method: 'POST',
-        headers: {
-          ...baseHeaders,
-          'anthropic-version': '2023-06-01',
-          // Correlate this call to the open intent so the server can accumulate
-          // and charge its tokens server-side.
-          ...this.getForgeIntentHeaders(),
-          ...(extraHeaders ?? {}),
-        },
-        body: JSON.stringify(body),
-        signal,
-      });
-      this.handleAuthError(response);
-      return response;
-    } catch (err) {
-      if (err instanceof Error && err.message.includes('Session expired')) {
-        toast.error(err.message);
-      }
-      throw err;
-    }
-  }
-
-  /**
-   * Ask the server for a pool of verified Unsplash images for the given search
-   * keywords. The Unsplash key lives only on the server. Best-effort: returns []
-   * on any error or when no images are found, so the scaffold falls back to
-   * writing DESIGN.md without an image pool.
-   */
-  /**
-   * Avisa a Unsplash ("download") sólo por las fotos del grupo que quedaron en
-   * el sitio; el servidor lo comprueba contra los archivos guardados
-   * (2026-10-08). Nunca lanza: un fallo no afecta a la generación.
-   */
-  async reportUsedImages(
-    projectId: string,
-    pool: { url: string; download_location?: string }[]
-  ): Promise<number> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/images/downloads`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ pool: pool.map(({ url, download_location }) => ({ url, download_location })) }),
-      });
-      this.handleAuthError(response);
-      const data = await response.json().catch(() => null);
-      console.log('[PlatformService] Unsplash downloads:', data);
-      return typeof data?.used === 'number' ? data.used : 0;
-    } catch (err) {
-      console.warn('[PlatformService] reportUsedImages failed:', err);
-      return 0;
-    }
-  }
-
-  async searchImages(
-    keywords: string[]
-  ): Promise<{ url: string; description: string; author_name: string; author_link: string; download_location?: string }[]> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch('/api/images/search', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ keywords }),
-      });
-      this.handleAuthError(response);
-      if (!response.ok) return [];
-      const data = await response.json();
-      return Array.isArray(data?.images) ? data.images : [];
-    } catch (err) {
-      console.warn('[PlatformService] searchImages failed:', err);
-      return [];
-    }
-  }
-
   /** Check which platform services are configured server-side. */
   async checkPlatformServices(): Promise<Record<string, boolean>> {
     try {
@@ -366,62 +251,6 @@ class PlatformService {
         toast.error(err.message);
       }
       return {};
-    }
-  }
-
-  /** Compile project files server-side. */
-  async compileSrc(files: Record<string, string>, signal?: AbortSignal): Promise<{ html?: string; oidMap?: Record<string, string>; oidLines?: Record<string, (number | null)[]>; error?: string; errorDetail?: CompileErrorDetail | null; errorDetailList?: CompileErrorDetail[] | null }> {
-    try {
-      const send = async () => fetch('/api/compile', {
-        method: 'POST',
-        // Medición (2026-10-01): distinguir en Render la compilación del
-        // Verifier de la del preview.
-        headers: { ...(await this.getHeaders()), 'X-Compile-Purpose': 'verify' },
-        body: JSON.stringify({ files }),
-        signal,
-      });
-      let response = await send();
-      // Sesión caducada a mitad de una generación larga (2026-10-13): se
-      // renueva una vez y se repite antes de darla por perdida.
-      if (response.status === 401) {
-        await SupabaseService.getInstance().getAuthHeader({ forceRefresh: true });
-        response = await send();
-      }
-      this.handleAuthError(response);
-      return response.json();
-    } catch (err) {
-      if (err instanceof Error && err.message.includes('Session expired')) {
-        toast.error(err.message);
-        return { error: err.message };
-      }
-      throw err;
-    }
-  }
-
-  /**
-   * Revisión de tipos del proyecto en el servidor (igual que `tsc -b` en
-   * Vercel). Fail-open: cualquier fallo de red/servidor se devuelve como
-   * { available: false } y el Verifier sigue como antes. Una cancelación sí
-   * se propaga.
-   */
-  async typecheck(
-    files: Record<string, string>,
-    signal?: AbortSignal,
-    opts: { autoFix?: boolean } = {}
-  ): Promise<TypecheckResult> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch('/api/typecheck', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ files, autoFix: opts.autoFix !== false }),
-        signal,
-      });
-      if (!response.ok) return { available: false, reason: `HTTP ${response.status}` };
-      return (await response.json()) as TypecheckResult;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
-      return { available: false, reason: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -562,14 +391,6 @@ class PlatformService {
     }
   }
 
-  /** Importar un sitio estático (zip). Si la función está apagada o la consulta falla, es «no» (el modal se ve como siempre). */
-  private staticImportFlag: boolean | null = null;
-
-  /** Último valor conocido de la bandera (null = aún no se ha preguntado). Con ella el modal y el dashboard no parpadean entre «generar» y «subir zip». */
-  staticImportEnabledCached(): boolean | null {
-    return this.staticImportFlag;
-  }
-
   /** C2: Reemplazar diseño. Un paso del servidor (start/files/analyze/apply/restore/abort). Lanza con el mensaje ya listo para mostrar. */
   async staticReplaceStep<T = Record<string, unknown>>(projectId: string, step: 'start' | 'files' | 'analyze' | 'apply' | 'restore' | 'abort', payload?: { path: string; data: string }): Promise<T> {
     const response = await fetch(`/api/projects/${projectId}/static-replace/${step}`, {
@@ -594,17 +415,6 @@ class PlatformService {
     }
   }
 
-  async staticImportEnabled(): Promise<boolean> {
-    try {
-      const response = await fetch('/api/static-import/config', { headers: await this.getHeaders() });
-      if (!response.ok) return false;
-      this.staticImportFlag = (await response.json())?.enabled === true;
-      return this.staticImportFlag;
-    } catch {
-      return false;
-    }
-  }
-
   /** `step`: 'files' (un archivo: `path` + base64), 'finish' (marca el proyecto como sitio importado) o 'abort' (limpia lo subido). */
   async staticImportStep(projectId: string, step: 'files' | 'finish' | 'abort', payload?: { path: string; data: string }): Promise<void> {
     const response = await fetch(`/api/projects/${projectId}/static-import/${step}`, {
@@ -616,27 +426,6 @@ class PlatformService {
     if (response.ok) return;
     const body = await response.json().catch(() => ({}));
     throw new Error(body?.error || `HTTP ${response.status}`);
-  }
-
-  /** Editar por chat un sitio importado (B1). Apagado o con error de consulta = «no» (el chat sigue deshabilitado como antes). */
-  /** Interruptores del servidor para el editor de sitios importados: la edición por chat y (B3) las pruebas con la vista previa. */
-  async staticEditConfig(): Promise<{ enabled: boolean; checks: boolean }> {
-    try {
-      const response = await fetch('/api/static-edit/config', { headers: await this.getHeaders() });
-      const body = response.ok ? await response.json() : {};
-      return { enabled: body?.enabled === true, checks: body?.checks === true };
-    } catch {
-      return { enabled: false, checks: false };
-    }
-  }
-
-  async staticEditEnabled(): Promise<boolean> {
-    try {
-      const response = await fetch('/api/static-edit/config', { headers: await this.getHeaders() });
-      return response.ok && (await response.json())?.enabled === true;
-    } catch {
-      return false;
-    }
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
@@ -867,16 +656,6 @@ class PlatformService {
     } catch { /* limpieza: si falla, la copia queda sin fila que la use */ }
   }
 
-  /** B4: ¿está encendida «Prueba el flujo»? (siempre sí desde W1c; la pregunta sale en W1d) */
-  async staticTestEnabled(): Promise<boolean> {
-    try {
-      const response = await fetch('/api/static-test/config', { headers: await this.getHeaders() });
-      return response.ok && (await response.json())?.enabled === true;
-    } catch {
-      return false;
-    }
-  }
-
   /** B4: UN paso de la prueba (el ciclo lo lleva el estudio). Lanza con `.message` listo para mostrar. */
   async staticTestStep(projectId: string, body: unknown): Promise<{ action: { kind: string; say?: string } } | { done: true; report: { passed: string[]; failed: string[]; notes: string[] } }> {
     const response = await fetch(`/api/projects/${projectId}/static-test/step`, {
@@ -925,23 +704,6 @@ class PlatformService {
     const body = await response.json().catch(() => ({}));
     if (!response.ok || typeof body?.url !== 'string') throw new Error(body?.error || `HTTP ${response.status}`);
     return body.url;
-  }
-
-  /** Lectura guardada de un archivo (lo que la IA entendió la primera vez), o null. */
-  async getAssetReading(projectId: string, assetId: string): Promise<{ text: string; truncated: boolean } | null> {
-    const headers = await this.getHeaders();
-    const response = await fetch(`/api/projects/${projectId}/assets/${assetId}/reading`, { headers });
-    this.handleAuthError(response);
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
-  }
-
-  async saveAssetReading(projectId: string, assetId: string, reading: { text: string; truncated: boolean }): Promise<void> {
-    const headers = await this.getHeaders();
-    const response = await fetch(`/api/projects/${projectId}/assets/${assetId}/reading`, { method: 'PUT', headers, body: JSON.stringify(reading) });
-    this.handleAuthError(response);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
   }
 
   /** Documentos: privado (sólo la IA lo lee) ↔ público (el sitio puede ofrecerlo). */
@@ -1047,191 +809,6 @@ class PlatformService {
     if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.detail || body?.error || `HTTP ${response.status}`), { code: body?.error });
   }
 
-  // --- Generación en espera de elegir la dirección (2b, 2026-10-14) ---------
-
-  /** Lo que quedó esperando elección, o null. `available: false` = sin la columna. */
-  async getPendingGeneration(projectId: string): Promise<{ available: boolean; pending: PendingGeneration | null }> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-generation`, { headers });
-      this.handleAuthError(response);
-      if (!response.ok) return { available: false, pending: null };
-      return await response.json();
-    } catch {
-      return { available: false, pending: null };
-    }
-  }
-
-  /** Guarda la espera. false si no se pudo (la elección sigue, sin poder retomarse). */
-  async savePendingGeneration(projectId: string, body: { prompt: string; hints: unknown; proposal: unknown; uploads?: unknown[] }): Promise<boolean> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-generation`, {
-        method: 'PUT', headers, body: JSON.stringify(body),
-      });
-      this.handleAuthError(response);
-      if (!response.ok) console.warn(`[Fotos] no se pudo guardar la espera con los papeles (${response.status})`);
-      return response.ok;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Toma atómica de la elección: 'ok' (esta pestaña genera), 'taken' (otra ya
-   * eligió) o 'unavailable' (sin columna o sin red: se sigue sin protección).
-   */
-  async claimPendingGeneration(projectId: string): Promise<'ok' | 'taken' | 'unavailable'> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-generation/claim`, { method: 'POST', headers });
-      this.handleAuthError(response);
-      if (response.status === 409) return 'taken';
-      if (!response.ok) return 'unavailable';
-      const body = await response.json().catch(() => ({}));
-      return body?.status === 'ok' ? 'ok' : 'unavailable';
-    } catch {
-      return 'unavailable';
-    }
-  }
-
-  /** Fotos del cliente (con sus papeles) en la espera: sobreviven a cerrar la pestaña. */
-  async savePendingUploads(projectId: string, uploads: unknown[]): Promise<boolean> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-generation/uploads`, {
-        method: 'PATCH', headers, body: JSON.stringify({ uploads }),
-      });
-      this.handleAuthError(response);
-      // Z7: nunca en silencio (el 409 de «no hay espera» pasaba sin que nadie lo viera).
-      if (!response.ok) console.warn(`[Fotos] no se pudieron guardar los papeles en la espera (${response.status})`);
-      return response.ok;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Primera generación fallida (2026-10-16): guarda el pedido para "Reintentar"
-   * (stage 'build') o "Empezar de nuevo" (stage 'brief'). Best-effort.
-   */
-  async markGenerationFailed(projectId: string, body: { prompt: string; stage: 'build' | 'brief'; reason: string; hints?: unknown }): Promise<boolean> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-generation/failed`, {
-        method: 'PUT', headers, body: JSON.stringify(body),
-      });
-      this.handleAuthError(response);
-      return response.ok;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Toma atómica del reintento: 'ok' con el pedido guardado (esta pestaña
-   * genera), 'taken' (otro clic u otra pestaña ya lo tomó) o 'unavailable'.
-   */
-  async claimGenerationRetry(projectId: string): Promise<
-    { status: 'ok'; pending: { prompt: string; stage: 'build' | 'brief'; hints?: unknown } } | { status: 'taken' | 'unavailable' }
-  > {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-generation/retry-claim`, { method: 'POST', headers });
-      this.handleAuthError(response);
-      if (response.status === 409) return { status: 'taken' };
-      if (!response.ok) return { status: 'unavailable' };
-      const body = await response.json().catch(() => ({}));
-      return body?.status === 'ok' && body.pending ? { status: 'ok', pending: body.pending } : { status: 'unavailable' };
-    } catch {
-      return { status: 'unavailable' };
-    }
-  }
-
-  async clearPendingGeneration(projectId: string): Promise<void> {
-    try {
-      const headers = await this.getHeaders();
-      await fetch(`/api/projects/${projectId}/pending-generation`, { method: 'DELETE', headers });
-    } catch {
-      /* best-effort */
-    }
-  }
-
-  /** Métrica del revisor por dirección (forge_lint_runs). Best-effort: nunca rompe la generación. */
-  async postLintRun(projectId: string, body: {
-    direction: string; lane: 'plan' | 'edit' | 'visual'; found: Record<string, number>;
-    autoFixed: number; repaired: number; remaining: Record<string, number>;
-  }): Promise<void> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/lint-runs`, { method: 'POST', headers, body: JSON.stringify(body) });
-      if (!response.ok) console.warn('[lint] sin tabla de métricas o no se pudo guardar');
-    } catch {
-      /* best-effort */
-    }
-  }
-
-  /**
-   * Revisión visual en espera guardada con el proyecto (2026-10-18). Todo
-   * best-effort: sin la columna (`available: false`) el navegador sigue con su
-   * copia en memoria.
-   */
-  async savePendingVisualReview(projectId: string, pending: unknown): Promise<boolean> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-visual-review`, { method: 'PUT', headers, body: JSON.stringify(pending) });
-      return response.ok;
-    } catch {
-      return false;
-    }
-  }
-
-  async readPendingVisualReview(projectId: string): Promise<{ available: boolean; pending: unknown }> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-visual-review`, { headers });
-      if (!response.ok) return { available: false, pending: null };
-      const body = await response.json();
-      return { available: !!body?.available, pending: body?.pending ?? null };
-    } catch {
-      return { available: false, pending: null };
-    }
-  }
-
-  /** Toma atómica: `taken` sólo para UNA pestaña; `available: false` = sin columna. */
-  async takePendingVisualReview(projectId: string, id: string): Promise<{ available: boolean; taken: boolean }> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/pending-visual-review/take`, { method: 'POST', headers, body: JSON.stringify({ id }) });
-      if (!response.ok) return { available: false, taken: false };
-      const body = await response.json();
-      return { available: !!body?.available, taken: !!body?.taken };
-    } catch {
-      return { available: false, taken: false };
-    }
-  }
-
-  /** Desenlace de una pendiente (aplicada, descartada y por qué): una línea en Render. */
-  async reportPendingVisualOutcome(projectId: string, kind: 'review' | 'repair', outcome: string, detail?: string): Promise<void> {
-    try {
-      const headers = await this.getHeaders();
-      await fetch(`/api/projects/${projectId}/pending-visual-review/outcome`, { method: 'POST', headers, body: JSON.stringify({ kind, outcome, detail }) });
-    } catch {
-      /* best-effort */
-    }
-  }
-
-  /** Ignorar un hallazgo (2026-10-14): la IA un aviso; una persona un grave. */
-  async ignoreSecurityFinding(projectId: string, key: string, reason: string, by: 'ai' | 'user'): Promise<void> {
-    const headers = await this.getHeaders();
-    const response = await fetch(`/api/projects/${projectId}/security-ignored`, {
-      method: 'POST', headers, body: JSON.stringify({ key, reason, by }),
-    });
-    this.handleAuthError(response);
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.error || `HTTP ${response.status}`), { code: body?.error });
-  }
-
   async unignoreSecurityFinding(projectId: string, key: string): Promise<void> {
     const headers = await this.getHeaders();
     const response = await fetch(`/api/projects/${projectId}/security-ignored`, {
@@ -1251,19 +828,6 @@ class PlatformService {
       throw new Error(body?.error || `HTTP ${response.status}`);
     }
     return response.json();
-  }
-
-  /** Tablas de la base real que ya tienen política de filas propias (null = no se pudo saber). Sólo lee. */
-  async ownRowTables(projectId: string): Promise<string[] | null> {
-    try {
-      const headers = await this.getHeaders();
-      const response = await fetch(`/api/projects/${projectId}/own-row-tables`, { headers });
-      if (!response.ok) return null;
-      const body = await response.json();
-      return Array.isArray(body?.tables) ? body.tables : null;
-    } catch {
-      return null;
-    }
   }
 
   /** Get deployment status for a project. */

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Sparkles, Layers, StickyNote } from 'lucide-react';
 import { DeployManager } from '../deploy/DeployManager';
 import { gitHubService } from '../../services/GitHubService';
-import { platformService } from '../../services/PlatformService';
 import type { FileSystemTree } from '@webcontainer/api';
 import { SchemaViewer } from './db/SchemaViewer';
 import { StaticTablesView } from './db/StaticTablesView';
@@ -21,7 +20,6 @@ import { TopPagesTable } from './analytics/TopPagesTable';
 import { DomainsPanel } from './DomainsPanel';
 import { EmailPanel } from './EmailPanel';
 import { SecurityPanel } from './SecurityPanel';
-import { BusinessDataPanel } from './BusinessDataPanel';
 import { GoogleConnectorPanel } from './GoogleConnectorPanel';
 import { SiteAiPanel, siteAiEnabled } from './SiteAiPanel';
 import { StaticNotesPanel } from './StaticNotesPanel';
@@ -42,19 +40,11 @@ interface SettingsModalProps {
   projectId?: string | null;
   /** Con qué pestaña abrir — el botón "Publicar" del navbar la abre directo en 'deploy'. */
   initialTab?: MainTab;
-  /** "Arreglar ahora" en Publicar: corre el arreglo sin salir de la pestaña. */
-  onFixTypeErrors?: React.ComponentProps<typeof DeployManager>['onFixTypeErrors'];
-  /** "Arreglar" de Seguridad (S2): mismo mecanismo que "Arreglar ahora". */
-  onFixSecurity?: React.ComponentProps<typeof SecurityPanel>['onFix'];
-  /** La migración pendiente del chat, para aplicarla desde Seguridad. */
-  securityDdl?: React.ComponentProps<typeof SecurityPanel>['ddl'];
-  /** K3: guarda los datos del negocio (site.json) sin IA. */
-  onSaveSiteData?: React.ComponentProps<typeof BusinessDataPanel>['onSave'];
   /** C2: el diseño del sitio importado se reemplazó o se restauró (el estudio recarga archivos y avisa en el chat). */
   onDesignChanged?: (change: DesignChange) => void;
 }
 
-export type MainTab = 'secrets' | 'github' | 'business' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics' | 'ai' | 'design' | 'notes';
+export type MainTab = 'secrets' | 'github' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics' | 'ai' | 'design' | 'notes';
 type DbSubTab = 'overview' | 'schema' | 'sql' | 'roles' | 'secrets' | 'edge-functions' | 'logs' | 'usage' | 'users';
 
 // Panel Cloud (bucket 5, ítem 1): overview/edge-functions/logs/usage/users
@@ -72,7 +62,7 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'usage', label: 'settings.db.usage' },
 ];
 
-export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', onFixTypeErrors, onFixSecurity, securityDdl, onSaveSiteData, isStatic, onDesignChanged }: SettingsModalProps) {
+export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', isStatic, onDesignChanged }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
   // Ya abierto, "Llenar datos" del chat lo vuelve a pedir con otra pestaña.
   useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
@@ -80,16 +70,10 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   // IA-1: la pestaña existe sólo en sitios importados y con la pasarela encendida (interruptor + llave propia en el servidor).
   const [aiOn, setAiOn] = useState<boolean | null>(null);   // null = todavía no se sabe: la pestaña se ve y su contenido dice «cargando»
   useEffect(() => { if (isStatic) void siteAiEnabled().then(setAiOn); }, [isStatic]);
-  // C2: «Diseño» (reemplazar el zip) cuelga del mismo interruptor que la importación.
-  const [designOn, setDesignOn] = useState<boolean | null>(null);
-  useEffect(() => { if (isStatic) void platformService.staticImportEnabled().then(setDesignOn); }, [isStatic]);
-  // E3: «Notas del proyecto» (NOTAS.md) cuelga de la edición por chat.
-  const [notesOn, setNotesOn] = useState<boolean | null>(null);
-  useEffect(() => { if (isStatic) void platformService.staticEditEnabled().then(setNotesOn); }, [isStatic]);
   // Si el servidor dice que una función está apagada, su pestaña se va y no se queda una vista vacía.
   useEffect(() => {
-    if ((activeTab === 'ai' && aiOn === false) || (activeTab === 'design' && designOn === false) || (activeTab === 'notes' && notesOn === false)) setActiveTab('secrets');
-  }, [activeTab, aiOn, designOn, notesOn]);
+    if (activeTab === 'ai' && aiOn === false) setActiveTab('secrets');
+  }, [activeTab, aiOn]);
   const [dbSubTab, setDbSubTab] = useState<DbSubTab>('schema');
 
   const projectId = propProjectId ?? sessionStorage.getItem('forge_project_id');
@@ -176,8 +160,8 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {TAB_BUTTON('email', t('hub.tab.email'), Mail)}
           {TAB_BUTTON('analytics', t('hub.tab.analytics'), BarChart3)}
           {isStatic && aiOn !== false && TAB_BUTTON('ai', t('siteai.tab'), Sparkles)}
-          {isStatic && designOn !== false && TAB_BUTTON('design', t('design.tab'), Layers)}
-          {isStatic && notesOn !== false && TAB_BUTTON('notes', t('notes.tab'), StickyNote)}
+          {isStatic && TAB_BUTTON('design', t('design.tab'), Layers)}
+          {isStatic && TAB_BUTTON('notes', t('notes.tab'), StickyNote)}
         </div>
 
         <div className="flex-1 overflow-y-auto min-h-0 pr-2 custom-scrollbar">
@@ -229,17 +213,12 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
             </div>
           )}
 
-          {/* Datos del negocio (K3) */}
-          {activeTab === 'business' && (
-            <BusinessDataPanel files={files} projectId={projectId} onSave={onSaveSiteData} />
-          )}
 
           {/* Deploy tab */}
           {activeTab === 'deploy' && (
             <DeployManager
               files={files}
               projectId={projectId}
-              onFixTypeErrors={onFixTypeErrors}
               onOpenSecurity={() => setActiveTab('security')}
               isStatic={isStatic}
             />
@@ -247,7 +226,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
           {/* Security tab — agente de seguridad (S1) */}
           {activeTab === 'security' && (
-            <SecurityPanel projectId={projectId} files={files} onFix={onFixSecurity} ddl={securityDdl} />
+            <SecurityPanel projectId={projectId} files={files} />
           )}
 
           {/* Domains tab */}
@@ -262,8 +241,8 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
           {activeTab === 'ai' && isStatic && aiOn !== false && (aiOn === null ? TAB_LOADING : <div className="max-w-2xl"><SiteAiPanel projectId={projectId} /></div>)}
 
-          {activeTab === 'notes' && isStatic && notesOn !== false && (notesOn === null ? TAB_LOADING : <div className="max-w-2xl"><StaticNotesPanel projectId={projectId} /></div>)}
-          {activeTab === 'design' && isStatic && designOn !== false && (designOn === null ? TAB_LOADING : <div className="max-w-2xl"><StaticDesignPanel projectId={projectId} onChanged={(c) => onDesignChanged?.(c)} /></div>)}
+          {activeTab === 'notes' && isStatic && <div className="max-w-2xl"><StaticNotesPanel projectId={projectId} /></div>}
+          {activeTab === 'design' && isStatic && <div className="max-w-2xl"><StaticDesignPanel projectId={projectId} onChanged={(c) => onDesignChanged?.(c)} /></div>}
 
           {/* Analytics tab */}
           {activeTab === 'analytics' && (

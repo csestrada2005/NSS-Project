@@ -5,7 +5,6 @@ import {
   verifiedContentKinds,
 } from '../src/utils/siteContent.js';
 import { buildSiteData, siteDataFiles, parseSiteData, prePublishCheck, withStated, SITE_JSON, SITE_FACT_TSX } from '../src/utils/siteData.js';
-import { lintFiles, autoFixOmittedSections } from '../src/utils/directionLint.js';
 
 // K3b (2026-10-18): Pan de Casa (aa560f0c) salió con un negocio de ficción.
 // Fragmentos REALES de ese sitio como fixtures.
@@ -16,7 +15,6 @@ const site = (extra = {}) => ({ ...buildSiteData({ name: 'Pan de Casa', tagline:
 const project = (files, data = site()) => new Map([
   ['DESIGN.md', DESIGN], ['src/components/SiteFact.tsx', SITE_FACT_TSX], ...siteDataFiles(data), ...files,
 ]);
-const rulesOf = (files, rule) => lintFiles(files).violations.filter((v) => v.rule === rule);
 
 // --- Parte 1: sólo datos ------------------------------------------------------
 
@@ -138,72 +136,6 @@ const TESTIMONIALS = `export function TestimonialsSection() {
   );
 }
 export default TestimonialsSection;`;
-
-test('testimonios inventados: violación y arreglo sin IA (no se pintan, mismas exportaciones)', () => {
-  const files = project([['src/components/sections/TestimonialsSection.tsx', TESTIMONIALS]]);
-  assert.equal(rulesOf(files, 'invented-section').length, 1);
-  const { files: fixed, fixed: n } = autoFixOmittedSections(files);
-  assert.equal(n, 1);
-  const stub = fixed.get('src/components/sections/TestimonialsSection.tsx');
-  assert.match(stub, /export function TestimonialsSection\(\) \{\n {2}return null;\n\}/);
-  assert.match(stub, /export default TestimonialsSection;/);
-  // Con testimonios reales del usuario, se quedan.
-  const real = project([['src/components/sections/TestimonialsSection.tsx', TESTIMONIALS]], withStated(site(), [], ['testimonials']));
-  assert.equal(rulesOf(real, 'invented-section').length, 0);
-});
-
-// --- Partes 1 y 2: la línea del dato, datos a mano ----------------------------------
-
-test('K3b-4: "Dirección" vacía y "— entrega local" colgando: el lint lo marca; la línea entera en el bloque, no', () => {
-  const bad = `export function ContactSection() {
-  return (<section id="contacto">
-    <div className="flex">
-      <p>Dirección</p>
-      <p><SiteFact field="address" /></p>
-    </div>
-    <p><SiteFact field="city" /> — entrega local y pedidos especiales</p>
-  </section>);
-}`;
-  const files = project([['src/components/sections/ContactSection.tsx', bad]]);
-  assert.equal(rulesOf(files, 'fact-block').length, 2);
-  const onlyValue = bad.replace('<p><SiteFact field="address" /></p>', '<SiteFactBlock field="address"><p><SiteFact field="address" /></p></SiteFactBlock>')
-    .replace('<p><SiteFact field="city" /> — entrega', '<p><SiteFactBlock field="city"><SiteFact field="city" /></SiteFactBlock> — entrega');
-  const loose = rulesOf(project([['src/components/sections/ContactSection.tsx', onlyValue]]), 'fact-block-loose');
-  assert.equal(loose.length, 2);
-  assert.match(loose.map((v) => v.text).join(' '), /label outside the block: "Dirección"/);
-  assert.match(loose.map((v) => v.text).join(' '), /text next to the block/);
-  const good = `export function ContactSection() {
-  return (<section id="contacto">
-    <SiteFactBlock field="address">
-      <div className="flex"><p>Dirección</p><p><SiteFact field="address" /></p></div>
-    </SiteFactBlock>
-    <SiteFactBlock field="city"><p><SiteFact field="city" /> — visítanos</p></SiteFactBlock>
-  </section>);
-}`;
-  const ok = project([['src/components/sections/ContactSection.tsx', good]]);
-  assert.equal(rulesOf(ok, 'fact-block').length + rulesOf(ok, 'fact-block-loose').length, 0);
-});
-
-test('datos a mano: el de site.json → usa SiteFact; uno que no existe → inventado; la ciudad en prosa, no', () => {
-  const data = site({ phone: '222 123 4567', address: { street: null, city: 'Guadalajara', country: null } });
-  const footer = `export function Footer() {
-  return (<footer>
-    <p>© 2026 <SiteFact field="name" /> · Guadalajara, México</p>
-    <p>Llámanos: 222 123 4567</p>
-    <p>Pedidos al 33 9999 0000</p>
-  </footer>);
-}`;
-  const files = project([['src/components/layout/Footer.tsx', footer],
-    ['src/components/sections/AboutSection.tsx', ABOUT.replace('Somos una panadería de barrio en Guadalajara.', 'Visítanos en Guadalajara, te esperamos.')]], data);
-  const literal = rulesOf(files, 'contact-literal').map((v) => v.text);
-  const invented = rulesOf(files, 'invented-contact').map((v) => v.text);
-  assert.ok(literal.includes('city: Guadalajara'), literal.join(' | '));
-  assert.ok(literal.some((t) => t.startsWith('phone: 222 123 4567')));
-  assert.ok(invented.includes('country: México'), invented.join(' | ')); // el país no está en site.json
-  assert.ok(invented.some((t) => t.startsWith('phone: 33 9999 0000')));
-  assert.ok(!literal.concat(invented).some((t) => t.includes('Visítanos')));
-  assert.equal(lintFiles(files).violations.filter((v) => v.path.endsWith('AboutSection.tsx') && /contact/.test(v.rule)).length, 0);
-});
 
 // 2026-10-18 (Samuel): los borradores ya no se avisan en Publicar; las afirmaciones sí.
 test('K3b-7: Publicar lista las afirmaciones que quedaron (ya no los borradores)', () => {

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseComposition, resolveComposition, materialRoles, compositionMarkdown, declaredSignaturePiece, hasComposition } from '../src/utils/briefComposition.js';
-import { offeredKitPieces } from '../src/utils/kitMaterialize.js';
 
 // 2026-10-28 — 6D-3: composición del sitio (protagonista, firma, función, secciones). La parte sin IA.
 const good = {
@@ -85,17 +84,6 @@ test('hasComposition / declaredSignaturePiece: un DESIGN.md viejo no tiene compo
   assert.equal(hasComposition(withKit), true);
   assert.equal(declaredSignaturePiece(withKit), 'firma/Grain');
   assert.equal(declaredSignaturePiece('# Design Brief'), null);
-});
-
-test('offeredKitPieces: con composición las firmas del catálogo solo salen si se declaran; sin composición todo sigue igual', () => {
-  const catalog = [{ id: 'firma/Grain' }, { id: 'firma/MonoLabel' }, { id: 'whatsapp/WhatsAppButton' }];
-  const byDirection = { 'dark-cinematic': ['firma/Grain', 'firma/MonoLabel'] };
-  const ids = (designMd) => offeredKitPieces({ direction: 'dark-cinematic', request: 'pedido por whatsapp', catalog, byDirection, designMd }).map((p) => p.id);
-  assert.deepEqual(ids('# Design Brief\n'), ['firma/Grain', 'firma/MonoLabel', 'whatsapp/WhatsAppButton']);
-  const none = compositionMarkdown(parseComposition({ ...good, signature: null }));
-  assert.deepEqual(ids(none), ['whatsapp/WhatsAppButton']);
-  const grain = compositionMarkdown(parseComposition({ ...good, signature: { idea: 'Grano de película suave sobre las fotos', source: 'el folleto', kit_piece: 'firma/Grain' } }));
-  assert.deepEqual(ids(grain), ['firma/Grain', 'whatsapp/WhatsAppButton']);
 });
 
 test('6D-L/1: logo e ilustración exigen una imagen con ese papel; al proponer una imagen sin papel cuenta, al armar no', () => {

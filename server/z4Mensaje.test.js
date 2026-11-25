@@ -4,7 +4,6 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { openDrafts, catalogNamedByUser } from '../src/utils/siteContent.js';
 import { parseSiteData } from '../src/utils/siteData.js';
-import { logoShown } from '../src/utils/clientPhotos.js';
 import { usedDownloadLocations, siteFileContents } from './unsplash.js';
 
 // 6D-Z/Z4 (2026-10-31): el mensaje final dice solo lo que pasó. Archivos: los del check de Priority (server/fixtures/priority).
@@ -49,17 +48,4 @@ test('stock: el pool de DESIGN.md no cuenta como «usado»; sí una foto que apa
   assert.equal(usedDownloadLocations(pool, rows.map((r) => r.content)).length, 4); // la causa: así contaba antes
   const conUna = [...rows, { path: 'src/components/sections/Hero.tsx', content: `<img src="${pool[0].url}" />` }];
   assert.equal(usedDownloadLocations(pool, siteFileContents(conUna)).length, 1);
-});
-
-test('logo: el del encabezado cuenta como puesto aunque site.json no lo traiga', () => {
-  assert.equal(data.logo, null);
-  assert.equal(logoShown(files, data.logo), true);
-});
-
-test('logo: sin logo en ningún lado, sí se pide; el de site.json basta', () => {
-  const sinLogo = new Map(files);
-  sinLogo.set('src/components/layout/Header.tsx', '<header>Priority</header>');
-  sinLogo.set('src/components/layout/Footer.tsx', '<footer>Priority</footer>');
-  assert.equal(logoShown(sinLogo, null), false);
-  assert.equal(logoShown(sinLogo, 'https://x.test/logo.png'), true);
 });

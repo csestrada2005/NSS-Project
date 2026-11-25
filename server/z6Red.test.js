@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { enforceSheet, parseSheet, approveSheet, unlabel } from '../src/utils/sheetRefiner.js';
 import { sheetChrome, layoutWithoutHeader, chromePathsSkipped } from '../src/utils/clientSheet.js';
-import { answeredByMaterial } from '../src/utils/briefQuestions.js';
 
 // 6D-Z/Z6 (2026-10-31): la red del refinador, segunda vuelta. Los 7 textos son los que la regla 1 quitó por error en el check de Priority.
 const TEXTS = [
@@ -102,17 +101,4 @@ test('F: «no sé», «no entendí» o «no» en un Pendiente cuentan como vací
   assert.deepEqual(out.pending.map((p) => p.t), ['¿Cuál es tu dirección?', '¿Tienes un URL?', '¿Cuál es tu horario?', '¿Un teléfono?']);
   assert.equal(out.facts.length, 1);
   assert.match(out.facts[0].t, /dueno@priority\.mx/);
-});
-
-test('E1: la pregunta del formulario que el brief ya responde se descarta; una sin relación se queda', () => {
-  const material = [
-    'Formulario de captación de lead: debe captar nombre, datos de contacto y área de interés.',
-    'El formulario segmenta por área de interés con 5 opciones (Salud, Ahorro, Auto, Vida, Hogar).',
-    'Tono cálido pero profesional.',
-  ].join('\n');
-  const q = '¿Cuál es el objetivo principal del formulario: solo captar leads con datos de contacto, o también calificarlos por área de interés?';
-  assert.equal(answeredByMaterial(q, material), true);
-  assert.equal(answeredByMaterial('¿Hay una promoción de lanzamiento que deba destacarse en la portada?', material), false);
-  assert.equal(answeredByMaterial(q, ''), false);
-  assert.equal(answeredByMaterial('¿Qué tono?', material), false);
 });

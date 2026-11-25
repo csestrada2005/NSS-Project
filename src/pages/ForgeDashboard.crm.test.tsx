@@ -22,7 +22,7 @@ vi.mock('@/components/forge/OrphanDatabasesCard', () => ({ OrphanDatabasesCard: 
 vi.mock('@/components/forge/ShareProjectModal', () => ({ ShareProjectModal: () => null }));
 vi.mock('@/components/forge/LangToggle', () => ({ LangToggle: () => null }));
 vi.mock('@/components/forge/NewProjectModal', () => ({
-  default: ({ crm }: { crm?: { groupId: string; name: string; files: File[] } }) => <div data-testid="modal">{crm ? `${crm.groupId}|${crm.name}|${crm.files.length}` : 'libre'}</div>,
+  default: ({ crm }: { crm?: { groupId: string; name: string } }) => <div data-testid="modal">{crm ? `${crm.groupId}|${crm.name}` : 'libre'}</div>,
 }));
 
 import ForgeDashboard from './ForgeDashboard';
@@ -41,13 +41,12 @@ describe('ForgeDashboard · desde el CRM', () => {
     setForgeLang('es');
     vi.clearAllMocks();
     auth.role = 'dev';
-    svc.getClientFilesAsFiles.mockResolvedValue([new File(['x'], 'logo.png', { type: 'image/png' })]);
   });
 
-  it('Por iniciar: abre «Nuevo proyecto» con el grupo, la compañía y los archivos del cliente', async () => {
+  it('Por iniciar: abre «Nuevo proyecto» con el grupo y la compañía', async () => {
     svc.getGroupBrief.mockResolvedValue({ company: 'Luna SA', scope: null, timeline: null, deadline: null, forge_project_id: null });
     mount('/forge?crmGroup=g1');
-    expect((await screen.findByTestId('modal')).textContent).toBe('g1|Luna SA|1');
+    expect((await screen.findByTestId('modal')).textContent).toBe('g1|Luna SA');
   });
 
   it('ya creado: va directo al proyecto y NO abre el modal', async () => {

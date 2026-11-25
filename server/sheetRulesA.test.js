@@ -3,9 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { enforceSheet, sheetSystem, sheetUser } from '../src/utils/sheetRefiner.js';
-import { fontSubstitutions, resolveBrandFonts } from '../src/utils/brandSheet.js';
-import { tidyLabelValue } from '../src/utils/repeatedBlocks.js';
-import { parseQuestions } from '../src/utils/briefQuestions.js';
 
 // Bloque 3a (qa/WYRD_REFINADOR_Y_GENERADOR.md · A1–A3, A6–A9). Los casos son los de la ronda 3 de Priority.
 const L = (t, o = 'cliente') => ({ t, o });
@@ -87,34 +84,6 @@ test('el prompt del refinador trae A1–A4, A7–A9', () => {
   for (const needle of ['to be defined', 'TYPE', 'NOTHING on the site', 'Place every image', 'No usado', 'none / do not show', 'must be true', 'Pantone']) assert.ok(p.includes(needle), needle);
 });
 
-test('A6: mayúscula inicial y punto final solo en etiquetas cortas', () => {
-  assert.equal(tidyLabelValue('seguro de gastos médicos mayores.'), 'Seguro de gastos médicos mayores');
-  assert.equal(tidyLabelValue('Seguro de vida.'), 'Seguro de vida');
-  assert.equal(tidyLabelValue('Sabes qué cuidas y qué queda fuera, y cuál es el siguiente paso aquí.'), 'Sabes qué cuidas y qué queda fuera, y cuál es el siguiente paso aquí.');
-  assert.equal(tidyLabelValue('cuando necesitas atención médica, no tienes que descifrar solo tu seguro. Tienes claridad.'), 'Cuando necesitas atención médica, no tienes que descifrar solo tu seguro. Tienes claridad.');
-  assert.equal(tidyLabelValue('S.A. de C.V.'), 'S.A. de C.V.'); // otro punto adentro: se conserva
-  assert.equal(tidyLabelValue('¿Qué cuidas?'), '¿Qué cuidas?'); // nada más: ni signos ni comillas
-  assert.equal(tidyLabelValue('«hola»'), '«hola»');
-});
-
-test('A7: fuentes comerciales → libres, y lo que se avisa al dueño es lo que se aplica', () => {
-  const subs = fontSubstitutions('Titulares: Gotham Black. Cuerpo: Avenir Next. Alterna: Proxima Nova Bold, Helvetica Neue, Montserrat.');
-  assert.deepEqual(subs.map((s) => [s.from, s.to, s.weight]), [
-    ['Gotham Black', 'Montserrat', 900], ['Avenir Next', 'Nunito Sans', null], ['Proxima Nova Bold', 'Montserrat', 700], ['Helvetica Neue', 'Archivo', null],
-  ]);
-  const real = resolveBrandFonts([{ name: 'Gotham Black', role: 'heading', weight: null }, { name: 'Avenir Next', role: 'body', weight: null }]);
-  assert.deepEqual(real.override.heading, { family: 'Montserrat', weight: 900 });
-  assert.equal(real.override.body.family, 'Nunito Sans');
-});
-
-test('A8: una pregunta de dato sobre algo que la experiencia necesita no llega a la pantalla', () => {
-  const raw = JSON.stringify({ questions: [
-    { q: '¿Qué mensaje de confirmación quieres tras enviar el formulario?', kind: 'data' },
-    { q: '¿Cuál es el precio de la consulta inicial?', kind: 'data' },
-  ] });
-  assert.deepEqual(parseQuestions(raw).map((q) => q.q), ['¿Cuál es el precio de la consulta inicial?']);
-});
-
 test('A1 (regresión de la ficha real de Priority): «ayudamos a definir…» del cliente no se toca, ni en Estructura ni en Textos exactos', () => {
   const vida = 'Te ayudamos a definir a quién deseas proteger y a comprender si la suma asegurada y los beneficiarios siguen siendo congruentes con tu vida.';
   const card = 'Tarjeta 4 — Vida. Título: «Vida». Frase: «Cuidar la continuidad de quienes amas». Cuerpo: «' + vida + '»';
@@ -145,13 +114,6 @@ test('A4: el logo que la ficha escribe .png se corrige al .webp que de verdad se
     { prompt: 'x', answers: [], material: 'Logo: priority-logo-horizontal-clear.png sobre fondo claro', uploads });
   assert.equal(sheet.structure[0].lines[0].t, 'Logo: priority-logo-horizontal-clear.webp sobre fondo claro');
   assert.equal(report.renamed, 1);
-});
-
-test('A7: una sola línea por familia de paga (Avenir Next con y sin peso es el mismo aviso)', () => {
-  const subs = fontSubstitutions('Cuerpo: Avenir Next Regular. Navegación: Avenir Next. Titulares: Gotham Black. Alterna: Helvetica.');
-  assert.deepEqual(subs.map((s) => [s.paid, s.to]), [['Avenir Next', 'Nunito Sans'], ['Gotham', 'Montserrat'], ['Helvetica', 'Archivo']]);
-  const w = fontSubstitutions('Avenir Next. Avenir Next Bold.');
-  assert.deepEqual(w.map((s) => [s.from, s.weight]), [['Avenir Next Bold', 700]]);
 });
 
 test('A2 con tildes (4.ª ficha real): «Si los tienes, súbelos como archivos.» sale y la pregunta se queda', () => {
@@ -203,11 +165,4 @@ test('A10 (4.ª generación de Priority): «Esta sección refuerza que Priority 
   ] }] }), 'Priority comenzamos por entender qué significa cada uno para ti.');
   assert.deepEqual(texts(sheet.structure[0].lines), ['Párrafo: «En Priority comenzamos por entender qué significa cada uno para ti.»']);
   assert.equal(report.removed.filter((r) => r.rule === 'A10').length, 2);
-});
-
-test('el refinador y el generador prohíben convertir un tono en «lo que el negocio es o no es»', () => {
-  assert.match(sheetSystem(), /not just another insurer/);
-  assert.match(sheetSystem(), /never means "it is not an insurer"/);
-  const rules = readFileSync(join(process.cwd(), 'src', 'services', 'promptRules.ts'), 'utf8');
-  assert.match(rules, /Never state what the business IS or IS NOT/);
 });

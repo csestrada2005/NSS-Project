@@ -4,7 +4,6 @@ import { transform } from 'esbuild';
 import {
   statedClaimKeys, unstatedClaims, contentHash, truncateCatalog, catalogItemCount, dropOmittedSteps,
 } from '../src/utils/siteContent.js';
-import { KIT_PIECES } from '../src/services/kits/catalog.js';
 
 // K3c (2026-10-18): lo que se escapó en el check de Pan de Casa (305c013a).
 
@@ -101,17 +100,4 @@ test('plan: preguntas frecuentes sin contenido → el paso se descarta antes de 
   // Testimonios y equipo igual.
   assert.equal(dropOmittedSteps([{ ...faq, file_path: 'src/components/sections/TestimonialsSection.tsx' }]).dropped[0].kind, 'testimonials');
   assert.equal(dropOmittedSteps([{ ...faq, file_path: 'src/components/sections/TeamSection.tsx' }]).dropped[0].kind, 'team');
-});
-
-test('BrandPhoto (desde 1.2.0): respeta absolute/fixed/sticky (el título del hero ya no queda sobre el fondo)', async () => {
-  const kit = KIT_PIECES.find((k) => k.id === 'escena/BrandPhoto');
-  // 1.3.0 (K4): además acepta src como { src, alt }.
-  assert.equal(kit.version, '1.4.0');
-  assert.deepEqual(kit.history.map((h) => h.version), ['1.3.0', '1.2.0', '1.1.0', '1.0.0']);
-  assert.match(kit.content, /POSITIONED\.test\(className\) \? '' : 'relative '/);
-  const js = (await transform(kit.content, { loader: 'tsx' })).code;
-  const re = new Function(`${/const POSITIONED = [^;]+;/.exec(js)[0]} return POSITIONED;`)();
-  assert.equal(re.test('absolute inset-0 h-full w-full object-cover'), true);
-  assert.equal(re.test('aspect-[4/5] w-full'), false);
-  assert.equal(re.test('md:absolute-ish'), false);
 });

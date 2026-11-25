@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { allowedInfra } from '../src/utils/infraLock.js';
 import { sheetStatedKeys, statedClaimKeys } from '../src/utils/siteContent.js';
 import { sheetFacts, clientSheetText } from '../src/utils/clientSheet.js';
 
@@ -11,20 +10,6 @@ const PRIORITY = readFileSync(new URL('./fixtures/priority/DESIGN.md', import.me
 const PROMISES = ['delivery', 'orders', 'payment-methods', 'reservations'];
 const withSheet = (designMd) => new Map([['DESIGN.md', designMd]]);
 const request = 'Una landing para Priority, agencia de seguros.';
-
-test('la ficha de Priority permite «data» aunque el mensaje no lo pida', () => {
-  const v = allowedInfra({ claims: [], request, files: withSheet(PRIORITY) });
-  assert.ok(v.allowed.has('data'));
-  assert.ok(v.quoted.some((q) => q.kind === 'data'));
-});
-
-test('sin ficha, allowedInfra es idéntico a hoy', () => {
-  const v = allowedInfra({ claims: [], request, files: new Map() });
-  assert.equal(v.allowed.has('data'), false);
-  assert.deepEqual(v.quoted, []);
-  const sinSeccion = allowedInfra({ claims: [], request, files: withSheet('# Design\n\nUn formulario de contacto.') });
-  assert.equal(sinSeccion.allowed.has('data'), false);
-});
 
 test('la ficha de Priority no desbloquea ninguna de las 4 promesas', () => {
   const keys = sheetStatedKeys(PRIORITY);

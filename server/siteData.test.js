@@ -5,9 +5,6 @@ import {
   factsStatedIn, droppedFacts, brandNameFor, isGenericName, buildSiteData, pendingFields,
   renderSiteTs, withSiteData, siteDataFiles, SITE_FACT_TSX, SITE_JSON, SITE_TS, SITE_FACT, pendingLabel,
 } from '../src/utils/siteData.js';
-import { lintFiles } from '../src/utils/directionLint.js';
-import { requiredRecipes, formsWithoutStorage } from '../src/utils/requiredRecipes.js';
-import { dropConfigSteps } from '../src/utils/configStepGuard.js';
 
 // K2 (2026-10-16): datos del negocio reales o pendientes, nunca inventados.
 // Pan de Casa (7aee7aa7) salió con calle, teléfono, horario y WhatsApp falsos.
@@ -118,40 +115,7 @@ test('withSiteData: lo que la IA escribe en los archivos de datos se descarta y 
   assert.deepEqual([...kept.files.keys()], ['src/pages/Index.tsx']);
 });
 
-test('el plan no puede escribir los archivos de datos (sólo en proyectos con site.json)', () => {
-  const steps = [SITE_JSON, SITE_TS, SITE_FACT, 'src/pages/Index.tsx'].map((p, i) => ({ order: i + 1, file_path: p, requires_steps: [] }));
-  assert.deepEqual(dropConfigSteps(steps, 'x', { siteData: true }).dropped.sort(), [SITE_FACT, SITE_JSON, SITE_TS].sort());
-  assert.deepEqual(dropConfigSteps(steps, 'x').dropped, []);
-});
-
 const DESIGN = '- **Art direction:** soft-organic@1\n';
-const lintOf = (code) => lintFiles(new Map([
-  ['DESIGN.md', DESIGN], ['src/components/SiteFact.tsx', SITE_FACT_TSX], ['src/components/sections/Contact.tsx', code],
-])).violations.map((v) => v.rule);
-
-const lintAt = (path, code) => lintFiles(new Map([
-  ['DESIGN.md', DESIGN], ['src/components/SiteFact.tsx', SITE_FACT_TSX], [path, code],
-])).violations.map((v) => v.rule);
-
-test('lint: pendiente a mano, valores falsos y enlaces a mano; una etiqueta mono NO es un pendiente', () => {
-  assert.ok(lintOf('export const C = () => <p>[Tu teléfono]</p>;').includes('pending-literal'));
-  assert.ok(lintOf('export const C = () => <p>[Your email]</p>;').includes('pending-literal'));
-  assert.ok(lintOf('export const C = () => <p>+1 (555) 000-0000</p>;').includes('fake-contact'));
-  assert.ok(lintOf("export const C = () => <a href='tel:+523312345678'>x</a>;").includes('contact-link'));
-  assert.ok(lintOf('export const C = () => <a href="https://wa.me/523312345678">x</a>;').includes('contact-link'));
-  const mono = lintAt('src/components/sections/HeroSection.tsx', 'import { MonoLabel } from "@/kits/firma/MonoLabel";\nexport const C = () => <MonoLabel>[ SCROLL ↓ ]</MonoLabel>;');
-  assert.ok(!mono.includes('pending-literal'));
-  assert.ok(mono.includes('mono-brackets'));
-  assert.ok(mono.includes('scroll-hint'));
-  assert.deepEqual(lintOf('import { SiteFact } from "@/components/SiteFact";\nexport const C = () => <SiteFact field="phone" />;'), []);
-});
-
-test('"contacto" a secas ya no pide formulario ni base; "formulario de contacto" sí', () => {
-  assert.ok(!requiredRecipes({ request: PAN }).ids.includes('nebu-public-form-safe'));
-  assert.equal(formsWithoutStorage(PAN, []), null);
-  assert.ok(requiredRecipes({ request: 'Agrega un formulario de contacto' }).ids.includes('nebu-public-form-safe'));
-  assert.ok(requiredRecipes({ request: 'Add a contact form' }).ids.includes('nebu-public-form-safe'));
-});
 
 // Pan de Casa 8fcddc69 (2026-10-16): la IA dibujó la flecha a mano (SVG que rebota,
 // etiqueta "Nuestros panes"); la regla vieja sólo buscaba "scroll" en MonoLabel.
@@ -173,22 +137,3 @@ export function HeroSection() {
     </section>
   );
 }`;
-
-test('flecha de scroll por construcción (rebote + flecha SVG) y velo que falta, en el hero real', () => {
-  const rules = lintAt('src/components/sections/HeroSection.tsx', HERO_PAN);
-  assert.equal(rules.filter((r) => r === 'scroll-hint').length, 2);
-  assert.ok(rules.includes('photo-veil'));
-  const svgStart = HERO_PAN.indexOf('<motion.svg');
-  const svgEnd = HERO_PAN.indexOf('</motion.svg>') + '</motion.svg>'.length;
-  const fixed = (HERO_PAN.slice(0, svgStart) + HERO_PAN.slice(svgEnd))
-    .replace('loading="eager" />', 'loading="eager" veil="left" />');
-  // Sin la flecha y con velo: limpio. El enlace "Nuestros panes" se queda.
-  assert.deepEqual(lintAt('src/components/sections/HeroSection.tsx', fixed), []);
-  assert.match(fixed, /href="#panes"/);
-});
-
-test('un ChevronDown fuera del hero (acordeón) no es un indicador de scroll', () => {
-  const acc = 'import { ChevronDown } from "lucide-react";\nexport const A = () => <button><ChevronDown className="h-4 w-4" /></button>;';
-  assert.ok(!lintAt('src/components/sections/FaqSection.tsx', acc).includes('scroll-hint'));
-  assert.ok(lintAt('src/components/sections/HeroSection.tsx', acc).includes('scroll-hint'));
-});

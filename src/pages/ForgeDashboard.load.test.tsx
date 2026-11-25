@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { setForgeLang } from '@/i18n/forge/lang';
 
-// N6 (2026-10-31): /forge carga ligera (sin preview_html), no recarga al volver a la pestaña, recuerda la lista y pide los resúmenes de una vez.
+// N6 (2026-10-31): /forge carga ligera (sin preview_html), no recarga al volver a la pestaña y recuerda la lista.
 const { listSelect, summaryIn, previewSelect, authState } = vi.hoisted(() => ({
   listSelect: vi.fn(),
   summaryIn: vi.fn(),
@@ -47,6 +47,7 @@ vi.mock('@/services/SupabaseService', () => ({
     }),
   },
 }));
+vi.mock('@/services/PlatformService', () => ({ platformService: { staticPreview: async () => ({ available: false }) } }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: authState.user, loading: false }) }));
 vi.mock('@/services/ProjectDBService', () => ({ projectDBService: { deleteProject: vi.fn() } }));
 vi.mock('@/components/forge/confirmProjectDelete', () => ({ confirmProjectDelete: async () => true }));
@@ -71,16 +72,13 @@ describe('ForgeDashboard · carga', () => {
     authState.user = { id: 'u1' };
   });
 
-  it('la lista no pide preview_html; las vistas se piden por tarjeta y los resúmenes en UNA petición', async () => {
+  it('la lista no pide preview_html y se pide una sola vez', async () => {
     mount();
     await screen.findByText('Priority', {}, { timeout: 4000 });
     expect(listSelect).toHaveBeenCalledTimes(1);
     expect(listSelect.mock.calls[0][0]).not.toContain('preview_html');
-    // una por tarjeta (jsdom no tiene IntersectionObserver: se piden al montar)
-    await waitFor(() => expect(previewSelect).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(summaryIn).toHaveBeenCalledTimes(1));
-    expect(summaryIn).toHaveBeenCalledWith('project_id', ['p1', 'p2']);
-    await screen.findByText(/3 componentes/);
+    expect(previewSelect).not.toHaveBeenCalled();
+    expect(summaryIn).not.toHaveBeenCalled();
   });
 
   it('un aviso de sesión con el mismo usuario (otro objeto, mismo id) NO vuelve a pedir la lista', async () => {

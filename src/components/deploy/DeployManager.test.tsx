@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { DeployManager } from './DeployManager';
 import { platformService } from '../../services/PlatformService';
 import { setForgeLang } from '@/i18n/forge/lang';
-import { isTypeFixRequest } from '@/utils/laneRouting';
 
 // "Arreglar ahora" desde Publicar (2026-09-30): el arreglo corre en la misma
 // pestaña y, si cambió archivos, se vuelve a publicar CON LOS ARCHIVOS NUEVOS.
@@ -19,55 +18,6 @@ describe('DeployManager — arreglar y volver a publicar', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     sessionStorage.clear();
-  });
-
-  it('error de tipos de Vercel → se arregla solo y republica con los archivos nuevos', async () => {
-    setForgeLang('es');
-    neverDeployed();
-    const deploy = vi.spyOn(platformService, 'deployProject')
-      .mockResolvedValueOnce({ error: 'typecheck', typeErrors, inspectorUrl: 'https://vercel.com/log' })
-      .mockResolvedValueOnce({ url: 'https://nebu-p.vercel.app' });
-
-    let rerenderWith: (files: Map<string, string>) => void = () => {};
-    const onFix = vi.fn(async (prompt: string, onProgress: (p: { step: number; total: number; summary?: string }) => void) => {
-      expect(isTypeFixRequest(prompt)).toBe(true);
-      onProgress({ step: 1, total: 1, summary: 'Corrige A' });
-      rerenderWith(new Map([['src/A.tsx', 'arreglado']])); // el editor recibe el arreglo
-      return { success: true, changed: 1 };
-    });
-
-    const ui = (files: Map<string, string>) => <DeployManager files={files} projectId="p" onFixTypeErrors={onFix} />;
-    const { rerender } = render(ui(new Map([['src/A.tsx', 'roto']])));
-    rerenderWith = (files) => rerender(ui(files));
-
-    await userEvent.click(await screen.findByRole('button', { name: /Publicar/ }));
-    await waitFor(() => expect(deploy).toHaveBeenCalledTimes(2));
-    // Sólo el admin tiene acceso a Vercel: no se ofrece el enlace a su log.
-    expect(screen.queryByRole('link', { name: /Ver el log de Vercel/ })).toBeNull();
-    expect(onFix).toHaveBeenCalledTimes(1);
-    expect(deploy.mock.calls[1][1]).toEqual({ 'src/A.tsx': 'arreglado' });
-    expect(await screen.findByText('¡Publicado correctamente!')).toBeInTheDocument();
-  });
-
-  it('si el arreglo no cambió nada, no republica y deja los errores en "Ver detalles técnicos"', async () => {
-    setForgeLang('es');
-    neverDeployed();
-    const deploy = vi.spyOn(platformService, 'deployProject')
-      .mockResolvedValueOnce({ error: 'typecheck', typeErrors, inspectorUrl: null });
-    const onFix = vi.fn(async () => ({ success: true, changed: 0 }));
-    render(<DeployManager files={new Map([['src/A.tsx', 'roto']])} projectId="p" onFixTypeErrors={onFix} />);
-
-    await userEvent.click(await screen.findByRole('button', { name: /Publicar/ }));
-    // El intento automático no cambió nada: mensaje amable, sin volver a publicar.
-    expect(await screen.findByText(/queda un detalle técnico en el código que no pude arreglar solo/)).toBeInTheDocument();
-    expect(onFix).toHaveBeenCalledTimes(1);
-    expect(deploy).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/src\/A\.tsx:3/)).toBeInTheDocument();
-    // "Arreglar ahora" a mano tampoco cambia nada.
-    await userEvent.click(screen.getByRole('button', { name: /Arreglar ahora/ }));
-    expect(await screen.findByText(/No pude arreglar ese detalle esta vez/)).toBeInTheDocument();
-    expect(onFix).toHaveBeenCalledTimes(2);
-    expect(deploy).toHaveBeenCalledTimes(1);
   });
 
   it('un proyecto ya publicado muestra su URL y "Actualizar" publica los cambios en la misma', async () => {

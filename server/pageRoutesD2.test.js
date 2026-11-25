@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { measureRoutes, measureHead, MAX_EXTRA_ROUTES } from '../src/utils/visualMeasure.js';
 import { compileFiles } from './compiler.js';
 
 // D2 (2026-10-19, Samuel): además de "/", cada página del sitio se revisa por
@@ -21,36 +20,6 @@ const APP = `
   <Route path="/mi-cuenta" element={<ProtectedRoute><Cuenta /></ProtectedRoute>} />
   <Route path="/pedidos" element={<RequireAuth><Pedidos /></RequireAuth>} />
   <Route path="*" element={<NotFound />} />`;
-
-test('rutas a medir: sin "/" ni "*"; las relativas con "/"; la de producto con un slug real', () => {
-  const r = measureRoutes(files(APP));
-  assert.deepEqual(r.routes, ['/nosotros', '/contacto', '/producto/concha']);
-  assert.deepEqual(r.skipped, [
-    { path: '/blog/:id', reason: 'sin valor real' },
-    { path: '/admin', reason: 'protegida' },
-    { path: '/mi-cuenta', reason: 'protegida' },
-    { path: '/pedidos', reason: 'protegida' },
-  ]);
-});
-
-test('sin productos reales, la página de producto no se mide (no hay valor real)', () => {
-  const r = measureRoutes(files(APP, []));
-  assert.ok(r.skipped.some((s) => s.path === '/producto/:slug' && s.reason === 'sin valor real'));
-});
-
-test('tope de páginas', () => {
-  const many = Array.from({ length: 9 }, (_, i) => `<Route path="/p${i}" element={<P />} />`).join('\n');
-  const r = measureRoutes(files(many));
-  assert.equal(r.routes.length, MAX_EXTRA_ROUTES);
-  assert.equal(r.skipped.filter((s) => s.reason === 'tope').length, 9 - MAX_EXTRA_ROUTES);
-});
-
-test('la copia de otra página arranca en esa ruta y sólo mira si se cayó', () => {
-  const h = measureHead('laptop', 'x', '/nosotros');
-  assert.match(h, /window\.__WYRD_INITIAL_PATH__="\/nosotros"/);
-  assert.match(h, /"crashOnly":true/);
-  assert.doesNotMatch(measureHead('laptop', 'x'), /__WYRD_INITIAL_PATH__/);
-});
 
 test('el router de la vista previa respeta la ruta inicial de la copia', async () => {
   const main = "import React from 'react';\nimport ReactDOM from 'react-dom/client';\nimport App from './App';\nReactDOM.createRoot(document.getElementById('root')).render(<App />);\n";

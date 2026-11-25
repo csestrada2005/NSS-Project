@@ -4,16 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { SecurityPanel } from './SecurityPanel';
 import { platformService } from '../../services/PlatformService';
 import { setForgeLang } from '@/i18n/forge/lang';
-import * as triage from '../../services/SecurityTriage';
-
-// La revisión previa de "Arreglar" (2026-10-14) llama a la IA: aquí se simula.
-// Por defecto, "arreglar todo" (el comportamiento de antes).
-vi.mock('../../services/SecurityTriage', () => ({
-  runSecurityTriage: vi.fn(async (_p: string, findings: unknown[]) => ({
-    fix: findings.map((finding) => ({ finding, note: '' })), ignore: [], ask: [],
-  })),
-}));
-
 // Agente de seguridad — S1 (2026-10-01).
 describe('SecurityPanel', () => {
   afterEach(() => {
@@ -91,65 +81,9 @@ describe('SecurityPanel', () => {
     expect(screen.getByText(/Este chequeo se hizo antes de los últimos cambios\. Vuelve a revisar\./)).toBeInTheDocument();
   });
 
-  it('"Arreglar" manda el pedido de seguridad y, si sólo cambió código, vuelve a revisar solo', async () => {
-    setForgeLang('es');
-    const check = vi.spyOn(platformService, 'securityCheck')
-      .mockResolvedValueOnce(RESULT)
-      .mockResolvedValueOnce({ ...RESULT, findings: [] });
-    const onFix = vi.fn(async (prompt: string) => {
-      expect(prompt).toMatch(/^Arregla estos problemas de seguridad del proyecto/);
-      expect(prompt).toMatch(/policy "wyrd_public_read" lets ANYONE \(anon\) read personal columns \(email\)/);
-      return { success: true, changed: 1 };
-    });
-    render(<SecurityPanel projectId="p" files={FILES} onFix={onFix} />);
-    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
-    await userEvent.click(await screen.findByRole('button', { name: /^Arreglar$/ }));
-    expect(await screen.findByText(/Sin amenazas/)).toBeInTheDocument();
-    expect(screen.getByText(/Antes: 1 hallazgos/)).toBeInTheDocument();
-    expect(check).toHaveBeenCalledTimes(2);
-  });
-
-  it('con una migración pendiente, la tarjeta de aplicar aparece en la pestaña y "Arreglar" se oculta', async () => {
-    setForgeLang('es');
-    vi.spyOn(platformService, 'securityCheck').mockResolvedValue(RESULT);
-    const proposal = {
-      paths: ['supabase/migrations/20261001120000_secure_app_users.sql'],
-      key: 'supabase/migrations/20261001120000_secure_app_users.sql',
-      messageIndex: 0, outcome: null, outcomeMessageIndex: null, state: 'executable' as const,
-    };
-    render(<SecurityPanel projectId="p" files={FILES} onFix={async () => ({ success: true, changed: 1 })}
-      ddl={{ proposal, getMessages: () => [], onOutcome: () => {} }} />);
-    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
-    expect(await screen.findByText(/Aplica el cambio en la base de datos para terminar/)).toBeInTheDocument();
-    expect(screen.getAllByText(/20261001120000_secure_app_users\.sql/).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: /^Arreglar$/ })).toBeNull();
-  });
-
   // Ignorar (2026-10-14, opción A).
   const AVISO = { severity: 'aviso' as const, kind: 'public_insert_privileged', table: 'recomendaciones', policy: 'public insert', columns: ['status'] };
   const GRAVE = { severity: 'grave' as const, kind: 'public_write', table: 'catalogo', policy: 'public edits', cmd: 'UPDATE' };
-
-  it('la IA ignora sola el aviso intencional, pregunta el grave y no arregla nada más', async () => {
-    setForgeLang('es');
-    vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: new Date().toISOString(), findings: [AVISO, GRAVE] });
-    vi.mocked(triage.runSecurityTriage).mockResolvedValueOnce({
-      fix: [], ignore: [{ finding: AVISO, reason: 'Las recomendaciones se revisan a mano.' }],
-      ask: [{ finding: GRAVE, reason: 'Tu tienda edita el catálogo desde la página pública.' }],
-    });
-    const ignore = vi.spyOn(platformService, 'ignoreSecurityFinding').mockResolvedValue();
-    const onFix = vi.fn(async () => ({ success: true, changed: 1 }));
-    render(<SecurityPanel projectId="p" files={FILES} onFix={onFix} />);
-    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
-    await userEvent.click(await screen.findByRole('button', { name: /^Arreglar$/ }));
-    expect(await screen.findByText(/No cambié esto a propósito/)).toBeInTheDocument();
-    expect(screen.getByText(/Las recomendaciones se revisan a mano\./)).toBeInTheDocument();
-    expect(ignore).toHaveBeenCalledWith('p', 'public_insert_privileged|recomendaciones|public insert||', 'Las recomendaciones se revisan a mano.', 'ai');
-    expect(screen.getByText(/Tu tienda edita el catálogo/)).toBeInTheDocument();
-    expect(onFix).not.toHaveBeenCalled();
-    // Lo grave lo decide la persona.
-    await userEvent.click(screen.getByRole('button', { name: /Dejarlo así/ }));
-    expect(ignore).toHaveBeenLastCalledWith('p', 'public_write|catalogo|public edits||', 'Tu tienda edita el catálogo desde la página pública.', 'user');
-  });
 
   it('lo ignorado se lista con su razón y se puede dejar de ignorar', async () => {
     setForgeLang('es');

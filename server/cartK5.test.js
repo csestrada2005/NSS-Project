@@ -7,7 +7,6 @@ import { CART_TSX, CHECKOUT_TS, CART_TSX_PATH, CHECKOUT_PATH, cartRequested, car
 import { buildSiteData, renderSiteTs, cleanSiteData, withSiteData, siteDataFiles, shippingStated, verifiedChatFacts, SITE_JSON } from '../src/utils/siteData.js';
 import { renderCatalogTs, EMPTY_EXAMPLES_TS, CATALOG_TS, cleanProducts } from '../src/utils/catalog.js';
 import { verifyProductOps, applyProductOps } from '../src/utils/catalogChat.js';
-import { allowedInfra } from '../src/utils/infraLock.js';
 
 // K5 (2026-10-18, Samuel): carrito de pedidos por WhatsApp, sin base de datos.
 
@@ -104,18 +103,6 @@ test('cartOfferApplies: una vez por proyecto y sólo con un precio real', () => 
   assert.ok(!cartOfferApplies({ products: [] }));
 });
 
-test('candado de infraestructura: el carrito por WhatsApp no pide base ni cobro; pagar con tarjeta sí', () => {
-  const msg = 'Sí, agrega el carrito para recibir pedidos por WhatsApp';
-  const v = allowedInfra({ request: msg, claims: [
-    { kind: 'payments', quote: 'el carrito para recibir pedidos por WhatsApp' },
-    { kind: 'data', quote: 'recibir pedidos por WhatsApp' },
-  ] });
-  assert.equal(v.allowed.size, 0);
-  assert.deepEqual(v.rejected.map((r) => r.reason), ['whatsapp', 'whatsapp']);
-  const pay = 'quiero que paguen con tarjeta y luego me avisen por WhatsApp';
-  assert.ok(allowedInfra({ request: pay, claims: [{ kind: 'payments', quote: 'paguen con tarjeta y luego me avisen por WhatsApp' }] }).allowed.has('payments'));
-});
-
 test('variantes por chat: sólo las dichas, precio sólo si está tal cual; se suman sin borrar', () => {
   const products = cleanProducts([{ name: 'Concha', price: 15, variants: [{ name: 'Vainilla' }] }]);
   const msg = 'la concha también de chocolate y fresa';
@@ -170,17 +157,6 @@ test('un sitio con el carrito compila con el compilador real del preview', async
   ]);
   const result = await compileFiles(files);
   assert.equal(result.error, undefined, result.error);
-});
-
-test('el texto del carrito ("Envío", "Gratis", "Enviar pedido") no cuenta como afirmación inventada', async () => {
-  const { publishedClaims } = await import('../src/utils/siteData.js');
-  const { lintFiles } = await import('../src/utils/directionLint.js');
-  const files = new Map([[CART_TSX_PATH, CART_TSX], [CHECKOUT_PATH, CHECKOUT_TS]]);
-  assert.deepEqual(publishedClaims(files, { ...data, stated: [] }), []);
-  // Ni la revisión de la generación (ninguna regla mira esos dos archivos).
-  const project = new Map([['DESIGN.md', '- **Art direction:** soft-organic@1\n'], ...siteDataFiles({ ...data, stated: [] })]);
-  const hits = lintFiles(project).violations.filter((v) => v.path === CART_TSX_PATH || v.path === CHECKOUT_PATH);
-  assert.deepEqual(hits, []);
 });
 
 test('"Haz el sitio… vendemos conchas" no es un mensaje de sólo productos', async () => {
