@@ -188,6 +188,13 @@ async function getCrmStripe() {
 }
 registerCrmStripeWebhook(app, express, { getDb: () => supabaseAdmin, getStripe: getCrmStripe, getSecret: () => process.env.CRM_STRIPE_WEBHOOK_SECRET });
 
+// W1b: rutas del camino generado (retirado) → 410. Su código sale en W1d (LIMPIEZA.md).
+app.use([
+  '/api/compile', '/api/typecheck', '/api/ai-action', '/api/embed-and-search', '/api/images/search',
+  '/api/projects/:projectId/images/downloads', '/api/projects/:projectId/lint-runs', '/api/projects/:projectId/own-row-tables',
+  '/api/projects/:projectId/pending-generation', '/api/projects/:projectId/pending-visual-review',
+], (req, res) => res.status(410).json({ error: 'gone', reason: 'El generador de sitios se retiró.' }));
+
 app.use(jsonBody); // 1 MB por defecto; las rutas de archivos llevan el suyo (server/bodyLimits.js)
 
 // 1. Force HTTPS

@@ -22,7 +22,7 @@ vi.mock('@/services/SupabaseService', () => ({
                 if (cols === 'preview_html') {
                   return { eq: (_c: string, id: string) => { previewSelect(id); return { maybeSingle: async () => ({ data: { preview_html: '<html>vista</html>' } }) }; } };
                 }
-                return { eq: () => ({ order: async () => ({ data: PROJECTS, error: null }) }) };
+                return { eq: () => ({ eq: () => ({ order: async () => ({ data: PROJECTS, error: null }) }) }) };
               },
             };
           }

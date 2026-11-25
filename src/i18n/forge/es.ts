@@ -27,6 +27,10 @@ export const es: Record<ForgeKey, string> = {
   // Dashboard de proyectos (ForgeDashboard)
   'dashboard.title': 'Proyectos',
   'dashboard.loadFailed': 'No se pudieron cargar los proyectos',
+  'archived.title': 'Este proyecto está archivado',
+  'archived.body': 'Se hizo con el generador anterior, que ya no está disponible. Su sitio publicado sigue funcionando.',
+  'archived.back': 'Volver a proyectos',
+  'preview.unavailable': 'Esta vista previa ya no está disponible.',
   'dashboard.notAuthenticated': 'No has iniciado sesión',
   'dashboard.deleteConfirm': '¿Eliminar este proyecto? No se puede deshacer.',
   'dashboard.deleteWithDbTitle': '¿Eliminar este proyecto y su base de datos?',

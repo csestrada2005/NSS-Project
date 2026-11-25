@@ -46,6 +46,9 @@ export function registerDeploy(app, deps) {
   }));
 
   app.post('/api/deploy/:projectId', async (req, res) => {
+    // W1b: publicar un generado (camino retirado) ya no se puede; los importados salen arriba. El resto sale en W1d.
+    return res.status(410).json({ error: 'gone', reason: 'El generador de sitios se retiró.' });
+    // eslint-disable-next-line no-unreachable
     if (!VERCEL_TOKEN) {
       return res.status(503).json({ error: 'Deployment service not configured' });
     }

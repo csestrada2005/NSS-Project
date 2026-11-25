@@ -142,6 +142,7 @@ const ForgeDashboard = () => {
         .from("forge_projects")
         .select("id, name, description, created_at, updated_at, deployment_url, supabase_project_ref, kind")
         .eq("user_id", user.id)
+        .eq("kind", "static") // W1b: los generados (camino retirado) se ocultan; siguen en la base
         .order("updated_at", { ascending: false });
       if (fetchError) throw fetchError;
       if (data) {

@@ -74,10 +74,8 @@ function FileThumb({ file }: { file: File }) {
 
 export default function NewProjectModal({ onClose, onCreated, onImported, crm }: NewProjectModalProps) {
   const [projectName, setProjectName] = useState(crm?.name ?? '');
-  // Carril estático (A1): «Subir zip» sólo aparece si el servidor tiene el interruptor encendido. Apagado = el modal de siempre.
-  // A4: con la bandera encendida TODO proyecto nuevo nace de un zip: sin pestañas, sin campo de pedido y sin material de marca. Apagada = el modal de siempre.
-  // Arranca con el último valor conocido (el dashboard lo pregunta al abrirse) para que no parpadee entre «generar» y «subir zip».
-  const [zipEnabled, setZipEnabled] = useState(() => (onImported ? platformService.staticImportEnabledCached() === true : false));
+  // W1b: todo proyecto nuevo nace de un zip (el camino «generar» se retiró). La rama 'ai' sale en W1d.
+  const zipEnabled = true;
   const mode: 'ai' | 'zip' = zipEnabled ? 'zip' : 'ai';
   const [zip, setZip] = useState<{ name: string; plan: StaticZipPlan } | null>(null);
   const [zipError, setZipError] = useState<string | null>(null);
@@ -126,13 +124,6 @@ export default function NewProjectModal({ onClose, onCreated, onImported, crm }:
   useEffect(() => {
     nameInputRef.current?.focus();
   }, []);
-
-  useEffect(() => {
-    if (!onImported) return;
-    let alive = true;
-    void platformService.staticImportEnabled().then((on) => { if (alive) setZipEnabled(on); });
-    return () => { alive = false; };
-  }, [onImported]);
 
   const pickZip = async (file: File | undefined) => {
     setZip(null);

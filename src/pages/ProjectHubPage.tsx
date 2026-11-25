@@ -20,6 +20,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { formatRelativeDate } from '@/i18n/forge/format';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { confirmProjectDelete } from '@/components/forge/confirmProjectDelete';
+import ArchivedProject from '@/components/forge/ArchivedProject';
 import { projectDBService } from '@/services/ProjectDBService';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
@@ -35,6 +36,7 @@ interface ForgeProject {
   ai_call_count: number | null;
   supabase_project_url: string | null;
   supabase_project_ref?: string | null;
+  kind?: string | null;
 }
 
 type HubTab = 'overview' | 'database' | 'domains' | 'email' | 'analytics' | 'performance' | 'ai_history' | 'settings';
@@ -86,7 +88,7 @@ export default function ProjectHubPage() {
       const supabase = SupabaseService.getInstance().client;
       const { data } = await supabase
         .from('forge_projects')
-        .select('id, name, description, created_at, updated_at, deployment_url, last_deployed_at, last_active_at, ai_call_count, supabase_project_url, supabase_project_ref')
+        .select('id, name, description, created_at, updated_at, deployment_url, last_deployed_at, last_active_at, ai_call_count, supabase_project_url, supabase_project_ref, kind')
         .eq('id', projectId)
         .single();
       if (data) {
@@ -140,6 +142,8 @@ export default function ProjectHubPage() {
       </div>
     );
   }
+
+  if (project.kind === 'generated') return <ArchivedProject />;
 
   const isDeployed = !!project.deployment_url;
 

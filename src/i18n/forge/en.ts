@@ -32,6 +32,10 @@ export const en = {
   // Dashboard de proyectos (ForgeDashboard)
   'dashboard.title': 'Projects',
   'dashboard.loadFailed': 'Failed to load projects',
+  'archived.title': 'This project is archived',
+  'archived.body': 'It was made with the old generator, which is no longer available. Its published site keeps working.',
+  'archived.back': 'Back to projects',
+  'preview.unavailable': 'This preview is no longer available.',
   'dashboard.notAuthenticated': 'You are not signed in',
   'dashboard.deleteConfirm': 'Delete this project? This cannot be undone.',
   'dashboard.deleteWithDbTitle': 'Delete this project and its database?',

@@ -20,7 +20,7 @@ vi.mock('@/services/SupabaseService', () => ({
   SupabaseService: {
     getInstance: () => ({
       client: {
-        from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: PROJECTS, error: null }) }) }) }),
+        from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ order: async () => ({ data: PROJECTS, error: null }) }) }) }) }),
       },
     }),
   },

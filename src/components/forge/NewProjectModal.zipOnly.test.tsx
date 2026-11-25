@@ -68,24 +68,14 @@ describe('NewProjectModal · A4 (bandera encendida: todo nace de un zip)', () =>
     expect(document.querySelector('textarea')).toBeNull();
   });
 
-  it('bandera apagada: idéntico a antes (pedido, material, «Empezar a construir», sin zip)', async () => {
+  it('W1b: con la bandera apagada también es solo zip (el camino «generar» se retiró)', () => {
     cached.mockReturnValue(false);
     enabled.mockResolvedValue(false);
     render(<NewProjectModal onClose={() => {}} onCreated={() => {}} onImported={() => {}} />);
-    await waitFor(() => expect(enabled).toHaveBeenCalled());
-    expect(document.querySelector('textarea')).not.toBeNull();
-    expect(screen.getByTestId('material-section')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Empezar a construir/ })).toBeInTheDocument();
-    expect(screen.queryByTestId('zip-section')).toBeNull();
-    expect(screen.queryByRole('tab')).toBeNull();
-  });
-
-  it('sin onImported (quien abre el modal no soporta zips) el modal es el de siempre aunque la bandera esté encendida', () => {
-    cached.mockReturnValue(true);
-    render(<NewProjectModal onClose={() => {}} onCreated={() => {}} />);
-    expect(document.querySelector('textarea')).not.toBeNull();
-    expect(screen.queryByTestId('zip-section')).toBeNull();
-    expect(enabled).not.toHaveBeenCalled();
+    expect(screen.getByTestId('zip-section')).toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(screen.queryByTestId('material-section')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Empezar a construir/ })).toBeNull();
   });
 
   it('crear: valida el zip, crea el proyecto SIN pedido, sube y avisa; no usa el flujo de generación', async () => {

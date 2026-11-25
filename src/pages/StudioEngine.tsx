@@ -92,6 +92,7 @@ import { GenerationPlanList, advanceGenerationPlan, appendGenerationStage, type 
 import { planStepText } from '../components/chat/planStepText';
 import type { ViewportMode, PanelMode } from '../components/studio/types';
 import LoadingSquares from '../components/brand/LoadingSquares';
+import ArchivedProject from '../components/forge/ArchivedProject';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow, getForgeLang } from '@/i18n/forge/lang';
 import { doneChangedMessage } from '../utils/changedNames';
@@ -421,6 +422,8 @@ export function StudioEngine() {
   const [isReadOnly, setIsReadOnly] = useState(false);
   // Sitio importado desde un zip (kind 'static', A1): se guarda tal cual; no se compila, no se indexa y no se genera. Vista previa: bloque A2.
   const [isStaticSite, setIsStaticSite] = useState(false);
+  // W1b: los proyectos generados (camino retirado) ya no se abren; siguen en la base.
+  const [isArchived, setIsArchived] = useState(false);
   // B1: editar por chat un sitio importado. staticEditOn = interruptor del servidor; staticEditing = un retoque en curso.
   const [staticEditOn, setStaticEditOn] = useState(false);
   const [staticEditing, setStaticEditing] = useState(false);
@@ -561,6 +564,7 @@ export function StudioEngine() {
       // migración de `kind` este query falla y el proyecto se abre como siempre (generated) en vez de sacar al usuario del estudio.
       const { data: kindRow } = await supabase.from('forge_projects').select('kind').eq('id', projectId).maybeSingle();
       setIsStaticSite(kindRow?.kind === 'static');
+      if (kindRow?.kind === 'generated') { setIsArchived(true); return; }
 
       await loadFromSupabase(projectId);
       setIsProjectReady(true);
@@ -2802,6 +2806,7 @@ export function StudioEngine() {
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
+  if (isArchived) return <ArchivedProject />;
   return (
     <ProtectedRoute>
       <div className="flex flex-col h-screen w-screen bg-background text-foreground overflow-hidden">

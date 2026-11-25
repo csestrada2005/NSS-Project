@@ -12,7 +12,7 @@ const { svc, toast, auth } = vi.hoisted(() => ({
 
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('@/services/SupabaseService', () => ({
-  SupabaseService: { getInstance: () => ({ client: { from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: [], error: null }) }), in: async () => ({ data: [], error: null }) }) }) } }) },
+  SupabaseService: { getInstance: () => ({ client: { from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ order: async () => ({ data: [], error: null }) }) }), in: async () => ({ data: [], error: null }) }) }) } }) },
 }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'dev1' }, profile: auth.role ? { role: auth.role } : null, loading: false }) }));
 vi.mock('@/hooks/useIsPhone', () => ({ useIsPhone: () => false }));

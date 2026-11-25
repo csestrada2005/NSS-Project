@@ -29,7 +29,7 @@ vi.mock('@/services/SupabaseService', () => ({
                   return { eq: () => ({ maybeSingle: async () => ({ data: { preview_html: '<html>vista</html>' } }) }) };
                 }
                 listSelect(cols);
-                return { eq: () => ({ order: async () => ({ data: PROJECTS, error: null }) }) };
+                return { eq: () => ({ eq: () => ({ order: async () => ({ data: PROJECTS, error: null }) }) }) };
               },
             };
           }

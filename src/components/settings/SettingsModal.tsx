@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Store, Sparkles, Layers, StickyNote } from 'lucide-react';
+import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Sparkles, Layers, StickyNote } from 'lucide-react';
 import { DeployManager } from '../deploy/DeployManager';
 import { gitHubService } from '../../services/GitHubService';
 import { platformService } from '../../services/PlatformService';
@@ -65,8 +65,7 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'overview', label: 'hub.tab.overview' },
   { id: 'schema', label: 'hub.db.schema' },
   { id: 'sql', label: 'hub.db.sql' },
-  // Pestaña Roles (2026-10-14): usuarios y roles sin IA ni SQL.
-  { id: 'roles', label: 'settings.db.roles' },
+  // Roles (RolesPanel) oculta desde W1b: era de los generados; los importados usan «Usuarios» (static-auth).
   { id: 'secrets', label: 'settings.tab.secrets' },
   { id: 'edge-functions', label: 'settings.db.edgeFunctions' },
   { id: 'logs', label: 'settings.db.logs' },
@@ -170,7 +169,6 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
         <div className="flex gap-1 mb-6 border-b border-border pb-1 overflow-x-auto">
           {TAB_BUTTON('secrets', t('settings.tab.secrets'), Lock)}
           {TAB_BUTTON('github', t('settings.tab.connectors'), Github)}
-          {TAB_BUTTON('business', t('settings.tab.business'), Store)}
           {TAB_BUTTON('deploy', t('settings.tab.deploy'), Rocket)}
           {TAB_BUTTON('security', t('settings.tab.security'), ShieldCheck)}
           {TAB_BUTTON('domains', t('hub.tab.domains'), Globe)}
@@ -243,7 +241,6 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
               projectId={projectId}
               onFixTypeErrors={onFixTypeErrors}
               onOpenSecurity={() => setActiveTab('security')}
-              onOpenBusinessData={() => setActiveTab('business')}
               isStatic={isStatic}
             />
           )}
