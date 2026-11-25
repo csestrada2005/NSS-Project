@@ -53,6 +53,13 @@ Tras borrar el código, hay que volver a buscar dependencias que queden huérfan
 5. **Receta `mercadopago-checkout`** (QUEUE: «queda solo para generados»): vive en `kits/` y sale con ellos. Los cobros de importados usan `server/sitePay.js` y no la necesitan.
 6. **`/api/chat` (Novy):** no encontré quién la llama fuera de `src/pro`. No se toca; solo lo dejo anotado.
 
+### Decisiones de Samuel (2026-11-25)
+- 1 → **B**: Seguridad se queda tal cual y `/api/chat-forge` sigue vivo solo para ella.
+- 2 → **GitHub se queda** · **Datos del negocio se quita** · **Roles se oculta**.
+- 3 → `/preview/:id` responde «no disponible». 4 → un generado abierto por URL muestra «proyecto archivado», sin editor.
+- Antes de W1d se guarda una copia completa del flujo de generación fuera de este repo (forma por decidir).
+- Analíticas (hoy no hace nada) se construye en el bloque que sigue a W1 (QUEUE.md, B7).
+
 ## Lo que W1b va a apagar (en simple)
 - **Nuevo proyecto:** quito la opción «generar» del modal y siempre se sube un ZIP. Hoy ya es así porque `STATIC_IMPORT_ENABLED=1`; W1b lo vuelve fijo.
 - **Lista de proyectos:** solo `kind = 'static'`. Los generados siguen en la base (incluido bf056358).

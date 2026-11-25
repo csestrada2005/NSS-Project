@@ -2,6 +2,13 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»). Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## W1 — Limpieza final: apagar los generados (2026-11-25)
+- W1a hecho (`LIMPIEZA.md`): ~29,400 líneas en 104 archivos solo del generado. Decisiones de Samuel anotadas ahí (Seguridad se queda, Datos del negocio sale, Roles se oculta, GitHub se queda).
+- Sigue: guardar copia del flujo de generación fuera del repo → W1b (apagar) → W1c (interruptores) → W1d (borrar).
+
+## B7 — Analíticas (después de W1)
+- La pestaña Analíticas de Ajustes hoy no hace nada: construir que funcione (para sitios importados). Diseño en frío pendiente.
+
 ## WN2 — Cobros en sitios importados (2026-11-24)
 - Hecho: función fija `wyrd-pago` (`server/sitePay.js`) para Mercado Pago y Stripe, desplegada en el Supabase del sitio con `pay_setup` del editor. Llave en Secretos del sitio, precios de la tabla, tabla `wyrd_pedidos` (estado solo lo cambia la función), `wyrdPay.checkout/returned` en `wyrd/db.js`. Fase 1: comprador con cuenta.
 - CHECADO en Render con «Juul» (b139d785, prueba) + comprador de prueba de Mercado Pago: M1-M8 y carritos inválidos OK ($60 cobrado de la tabla, precio alterado → $60, 403 al marcar pagado, un solo pagado). Stripe hecho, sin checar: se prueba cuando Samuel tenga un proyecto con Stripe.
