@@ -4,7 +4,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 
 ## W1 — Limpieza final: apagar los generados (2026-11-25)
 - W1a hecho (`LIMPIEZA.md`): ~29,400 líneas en 104 archivos solo del generado. Decisiones de Samuel anotadas ahí (Seguridad se queda, Datos del negocio sale, Roles se oculta, GitHub se queda).
-- Sigue: guardar copia del flujo de generación fuera del repo → W1b (apagar) → W1c (interruptores) → W1d (borrar).
+- Copia del generador guardada: etiqueta `generador-final` en GitHub (commit `c7126f5`) y `Documents\Wyrd-generador-2026-11-25.zip` (sin node_modules ni .env).
+- Sigue: W1b (apagar) → W1c (interruptores) → W1d (borrar).
 
 ## B7 — Analíticas (después de W1)
 - La pestaña Analíticas de Ajustes hoy no hace nada: construir que funcione (para sitios importados). Diseño en frío pendiente.
