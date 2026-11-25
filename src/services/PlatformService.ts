@@ -867,7 +867,7 @@ class PlatformService {
     } catch { /* limpieza: si falla, la copia queda sin fila que la use */ }
   }
 
-  /** B4: ¿está encendida «Prueba el flujo»? (STATIC_TEST_ENABLED + STATIC_EDIT_CHECKS en el servidor) */
+  /** B4: ¿está encendida «Prueba el flujo»? (siempre sí desde W1c; la pregunta sale en W1d) */
   async staticTestEnabled(): Promise<boolean> {
     try {
       const response = await fetch('/api/static-test/config', { headers: await this.getHeaders() });

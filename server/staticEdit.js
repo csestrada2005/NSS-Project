@@ -244,7 +244,7 @@ Widget rules (edit the site files with replace_in_file as usual):
 When you created or changed an AI function, the finish summary says, in the user's language: which AI, where it sits in the site, which business data was missing (if any), and ends with "${FINE_TUNE}". Never write that sentence when no AI function changed.`;
 }
 
-// B3: pruebas declaradas por el modelo (set_checks) + reporte de la vista previa (diagnostics). Solo con STATIC_EDIT_CHECKS=1.
+// B3: pruebas declaradas por el modelo (set_checks) + reporte de la vista previa (diagnostics).
 export const CHECK_TYPES = ['click', 'expectExists', 'expectVisible', 'expectHidden', 'expectClickable'];
 export const CHECK_LIMITS = { max: 5, selector: 200, diagnostics: 3000, line: 300 };
 export const AUTO_REPAIR_PREFIX = 'Arreglo automático:';

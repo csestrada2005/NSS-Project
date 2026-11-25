@@ -182,7 +182,7 @@ export function createSitePreview({ env = process.env, resolveTarget, makeSource
     const row = await lookup(t, source, n.path);
     if (!row) { plain(res, c, 404, 'No encontrado'); return done(404, n.path); }
 
-    // B3: con STATIC_EDIT_CHECKS la sonda se inserta SOLO aquí (respuesta HTTP de la vista previa); Publicar lee los bytes por otro camino.
+    // B3: la sonda se inserta SOLO aquí (respuesta HTTP de la vista previa); Publicar lee los bytes por otro camino.
     // shortcut: un HTML grande guardado en el almacén (stored_in 'bucket') se transmite sin sonda; subir si hace falta.
     const probed = Boolean(probe()) && t.kind === 'preview' && row.stored_in === 'files' && /^text\/html/i.test(row.content_type ?? '');
     const etag = etagOf(row, probed);

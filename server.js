@@ -87,9 +87,9 @@ const sitePreviewStore = supabasePreviewStore({
   getServiceKey: () => SUPABASE_SERVICE_ROLE_KEY,
   makeFrozen: makeFrozenSource,   // CL-1: copia congelada «para el cliente»
 });
-const staticChecksOn = () => process.env.STATIC_EDIT_CHECKS === '1';
-// B4: «prueba el flujo» exige además la sonda de B3 (STATIC_EDIT_CHECKS). Apagada = todo como hoy.
-const staticTestOn = () => process.env.STATIC_TEST_ENABLED === '1' && staticChecksOn();
+// W1c: los interruptores STATIC_* se retiraron; todo siempre encendido.
+const staticChecksOn = () => true;
+const staticTestOn = () => true;
 // B3: la sonda solo se inserta en la respuesta HTTP de la vista previa; Publicar lee los bytes por otro camino (readBytes) y nunca la lleva.
 const sitePreview = createSitePreview({ resolveTarget: sitePreviewStore.resolveTarget, makeSource: sitePreviewStore.makeSource, probe: staticChecksOn });
 app.use(sitePreview.middleware);
@@ -1556,23 +1556,22 @@ async function readSecurityIgnored(projectId) {
 
 
 
-// Importar un sitio estático (zip de Claude) como proyecto 'static' — A1, 2026-11-10: sólo guarda. APAGADO por defecto:
-// se enciende con STATIC_IMPORT_ENABLED=1 en Render (requiere aplicar la migración 20240150).
+// Importar un sitio estático (zip de Claude) como proyecto 'static' — A1, 2026-11-10: sólo guarda. Siempre encendido desde W1c.
 registerStaticImport(app, {
   repo: () => supabaseSiteRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
-  enabled: () => process.env.STATIC_IMPORT_ENABLED === '1',
+  enabled: () => true,
 });
 const siteEditLocks = new Set();   // un cambio a la vez por proyecto importado: retoque del chat O reemplazo de diseño
-// Editar por chat un sitio importado (B1, 2026-11-12): carril propio del servidor, APAGADO por defecto (STATIC_EDIT_ENABLED=1).
+// Editar por chat un sitio importado (B1, 2026-11-12): carril propio del servidor. Siempre encendido desde W1c.
 // Cobra con el mismo acumulador de intents que /api/chat-forge.
 registerStaticEdit(app, {
   repo: () => supabaseEditRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
-  enabled: () => process.env.STATIC_EDIT_ENABLED === '1',
+  enabled: () => true,
   // STATIC_EDIT_MODEL (B3): solo se lee esa variable; sin ella queda el modelo de siempre.
   callModel: (req) => anthropicModel(ANTHROPIC_API_KEY, undefined, process.env.STATIC_EDIT_MODEL || undefined)(req),
-  // B3: la vista previa avisa errores, el modelo declara pruebas y el estudio las corre. APAGADO por defecto (STATIC_EDIT_CHECKS=1).
+  // B3: la vista previa avisa errores, el modelo declara pruebas y el estudio las corre. Siempre encendido desde W1c.
   checks: staticChecksOn,
   testing: staticTestOn,
   // Brief G: servicios de Google del dueño (formularios, agenda, archivos, avisos): el editor los conoce con el estado real.
@@ -1701,7 +1700,7 @@ registerStaticDb(app, {
 registerStaticReplace(app, {
   repo: () => supabaseReplaceRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
-  enabled: () => process.env.STATIC_IMPORT_ENABLED === '1',
+  enabled: () => true,
   busy: siteEditLocks,
   // Lo que el reemplazo NO toca, con nombres, para el aviso. Cada dato que falla se omite: el informe sale igual.
   keptInfo: async (projectId) => {
@@ -1748,11 +1747,11 @@ registerStaticAuth(app, {
     return { ref: data.supabase_project_ref, url: data.supabase_project_url, serviceKey: decryptAES256(data.supabase_service_role_key_enc) };
   },
 });
-// CL-1: congelar/borrar la copia «para el cliente» de un sitio importado. APAGADO por defecto (STATIC_CLIENT_VERSION=1; requiere la migración 20240153).
+// CL-1: congelar/borrar la copia «para el cliente» de un sitio importado. Siempre encendido desde W1c.
 registerSiteVersions(app, {
   repo: () => supabaseVersionsRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
-  enabled: () => process.env.STATIC_CLIENT_VERSION === '1',
+  enabled: () => true,
   previewEnabled: () => sitePreview.config().enabled,
   previewHost: () => sitePreview.config().previewHost,
 });

@@ -1,5 +1,5 @@
-// Sonda de la vista previa (B3 + B4). SOLO la inserta server/sitePreview.js en las respuestas HTML del host de vista previa, y solo con
-// STATIC_EDIT_CHECKS=1. Publicar lee de la base y del almacén (server/staticPublish.js), nunca pasa por aquí: la sonda jamás llega al sitio publicado.
+// Sonda de la vista previa (B3 + B4). SOLO la inserta server/sitePreview.js en las respuestas HTML del host de vista previa.
+// Publicar lee de la base y del almacén (server/staticPublish.js), nunca pasa por aquí: la sonda jamás llega al sitio publicado.
 // B3: junta errores del sitio (máx. 10, 300 caracteres cada uno) y corre pruebas simples (sin eval: solo querySelector).
 // B4: «modo prueba» (el estudio usa el sitio paso a paso): describe la pantalla (snapshot) y ejecuta acciones (act). SOLO en modo prueba se
 // anotan y cancelan las salidas del sitio (ventanas, enlaces externos, avisos); fuera de él la vista previa se comporta exactamente como siempre

@@ -3291,7 +3291,7 @@ export function StudioEngine() {
         {isCommandModalOpen && (
           <CommandModal hidden={Boolean(testNarration)}>
             {isStaticSite && !staticEditOn ? (
-              // Sitio importado con STATIC_EDIT_ENABLED apagado: la edición por chat sigue deshabilitada.
+              // Sitio importado con la edición apagada en el servidor: la edición por chat sigue deshabilitada.
               // Va en la capa del chat (abajo, con el puntero activo) y como tarjeta: antes iba suelto, transparente sobre el marco, y no se veía.
               <div className="fc-modal-layer">
                 <div className="w-full max-w-md rounded-xl border border-border bg-card px-5 py-4 text-center text-sm text-foreground shadow-lg" role="status" data-testid="static-chat-disabled">
