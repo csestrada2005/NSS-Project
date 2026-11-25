@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as esbuild from 'esbuild';
-import { planPaySetup, payFunctionCode, payConfigFromCode, paySystemText, PAY_ORDERS_SQL, PAY_FN_PATH } from './sitePay.js';
+import { planPaySetup, payFunctionCode, payConfigFromCode, paySystemText, dropAcceptLine, PAY_ORDERS_SQL, PAY_FN_PATH } from './sitePay.js';
 import { requiredSecretsFromFiles } from './projectSecrets.js';
 import { DB_HELPER_JS } from './staticDb.js';
 import { buildTools } from './staticEdit.js';
@@ -180,4 +180,12 @@ test('wyrdPay.returned: pregunta al servidor por el pedido de la dirección y li
   assert.deepEqual(back.calls, [['replace', '/carrito.html?collection_id=9'], ['invoke', 'wyrd-pago', { action: 'confirm', order_id: 'o1' }]]);
   const fail = fakeWindow({ search: '?wyrd_pago=o2', invoke: async () => ({ error: new Error('x') }) });
   assert.deepEqual(await fail.win.wyrdPay.returned, { order_id: 'o2', paid: false });
+});
+
+test('WN2b: el resumen no dice que los cobros esperan a «aceptar» (texto literal del check G6)', () => {
+  const g6 = 'Ahora solo pueden comprar personas con cuenta. Quité el campo de correo del carrito. Los precios siguen saliendo de la tabla «productos». Los pagos quedan listos al aceptar este cambio.';
+  assert.equal(dropAcceptLine(g6), 'Ahora solo pueden comprar personas con cuenta. Quité el campo de correo del carrito. Los precios siguen saliendo de la tabla «productos».');
+  assert.equal(dropAcceptLine('Payments are ready. They work once you accept the change.'), 'Payments are ready.');
+  assert.equal(dropAcceptLine('Los cobros ya están listos.'), 'Los cobros ya están listos.');
+  assert.equal(dropAcceptLine('Se activan al aceptar.'), 'Se activan al aceptar.');   // nunca deja el resumen vacío
 });

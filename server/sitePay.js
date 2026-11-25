@@ -281,6 +281,14 @@ export function payConfigFromCode(code) {
   try { return JSON.parse(m[1]); } catch { return null; }
 }
 
+// El modelo copia «when finish is accepted» como «quedan listos al aceptar este cambio», pero el dueño no acepta nada:
+// con cobros en el retoque se quitan esas oraciones del resumen (la instrucción sola no bastó, check WN2b 2026-11-25).
+const ACCEPT_LINE = /\bal aceptar\b|\bcuando (?:aceptes|se acepte)|\bonce (?:you )?accept|\bwhen (?:you accept|(?:the|this) change is accepted)/i;
+export function dropAcceptLine(summary) {
+  const kept = summary.split(/(?<=[.!?])\s+/).filter((x) => !ACCEPT_LINE.test(x)).join(' ').trim();
+  return kept || summary;
+}
+
 /** Texto del sistema para el editor: el estado REAL del cobro y cómo usarlo. */
 export function paySystemText(state, { guestOn = false } = {}) {
   const now = state?.config
@@ -290,6 +298,6 @@ export function paySystemText(state, { guestOn = false } = {}) {
     ? 'Who can buy is the OWNER\'s choice: guest false (default) = only signed-in buyers (needs accounts: include "accounts": true in db_change if accounts are OFF); guest true = anyone, no account, the buyer types an email. Use what the owner asked; if they did not say who can buy, ask them (together with the provider). To change it call pay_setup again with everything.'
     : 'Only signed-in buyers can pay (buying without an account is not available): payments need accounts (include "accounts": true in db_change if accounts are OFF).';
   return `PAYMENTS (card, Mercado Pago or Stripe, with the site owner's own account). ${now}
-To set them up or change them call pay_setup { provider: "mercadopago"|"stripe", table, id_column?, name_column, price_column${guestOn ? ', guest?' : ''} } (validated now, done when finish is accepted). It needs a products table (catalog or private) with a text name column and a numeric or integer price column; if the prices only live in the HTML, create that table and load the products with db_change in the SAME task and make the site read them from it. ${who} Ask the owner which provider if they did not say. Payments are live as soon as this task is saved: in the summary say they are ready, never that they "activate when the change is accepted".
+To set them up or change them call pay_setup { provider: "mercadopago"|"stripe", table, id_column?, name_column, price_column${guestOn ? ', guest?' : ''} } (validated now; live as soon as you call finish — the owner has nothing to accept). It needs a products table (catalog or private) with a text name column and a numeric or integer price column; if the prices only live in the HTML, create that table and load the products with db_change in the SAME task and make the site read them from it. ${who} Ask the owner which provider if they did not say. Payments are live as soon as this task is saved: in the summary say they are ready, never that they "activate when the change is accepted".
 You never write payment code, never put keys in the site, never send prices or totals from the browser. In the site call window.wyrdPay.checkout([{ id, qty }], { ok: "/gracias.html", cancel: "/carrito.html"${guestOn ? ', email' : ''} }) (ok/cancel are paths of this site, optional; default the current page).${guestOn ? ' With guest true, when nobody is signed in show an email field in the cart and pass its value as email (a signed-in buyer needs none).' : ''} It sends the buyer to the payment page; it rejects with an Error whose message you show (e.g. "Inicia sesión para pagar"). When the buyer comes back, window.wyrdPay.returned resolves { order_id, paid } (or null if this page is not a return): show "¡Pago recibido!" or "Tu pago no se completó" with the site's own style. Orders are in the table ${PAY_ORDERS_TABLE} (not editable from the chat): a signed-in buyer can read their own with wyrdDb.from('${PAY_ORDERS_TABLE}').select('id, items, total, estado, created_at'); guests cannot list orders. Only the payment function changes estado.`;
 }
