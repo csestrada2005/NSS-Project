@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SECURITY_REPORT_SQL, evaluateDatabase, evaluateCode, fetchSecurityReport, runSecurityCheck } from './securityCheck.js';
+import { SECURITY_REPORT_SQL, evaluateDatabase, evaluateCode, fetchSecurityReport, runSecurityCheck, isBrowserFile } from './securityCheck.js';
 
 // Casos reales de la sesión del 2026-10-01 (Vertigo).
 const report = {
@@ -62,6 +62,22 @@ test('código: llave secreta en el navegador y función de servidor que no verif
   const kinds = evaluateCode(files).map((x) => `${x.severity}:${x.kind}:${x.path}`);
   assert.ok(kinds.includes('aviso:edge_no_caller_check:supabase/functions/manage-users/index.ts'));
   assert.ok(!kinds.some((k) => k.includes('functions/safe')));
+});
+
+test('B8b: en un sitio importado revisa sus páginas, no vendor/, wyrd/ ni supabase/', () => {
+  const line = 'const PRUEBA_SECRET_KEY = "valor-de-mentira";';
+  const files = [
+    { path: 'prueba-equipo.html', content: `<script>${line}</script>` },
+    { path: 'js/app.js', content: line },
+    { path: 'vendor/lib.js', content: line },
+    { path: 'wyrd/db.js', content: line },
+    { path: 'supabase/functions/wyrd-pago/index.ts', content: "const secret = 'x';" },
+    { path: 'estilos.css', content: line },
+  ];
+  const kinds = evaluateCode(files).map((x) => `${x.kind}:${x.path}:${x.identifier}`);
+  assert.deepEqual(kinds, ['client_secret:prueba-equipo.html:PRUEBA_SECRET_KEY', 'client_secret:js/app.js:PRUEBA_SECRET_KEY']);
+  assert.ok(isBrowserFile('src/App.tsx'));
+  assert.ok(!isBrowserFile('src/App.test.tsx'));
 });
 
 test('runSecurityCheck: lo grave primero; sin base, sólo el código', () => {

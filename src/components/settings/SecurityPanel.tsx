@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ShieldAlert, ShieldCheck, AlertTriangle, RefreshCw, EyeOff } from 'lucide-react';
+import { ShieldAlert, ShieldCheck, AlertTriangle, RefreshCw, EyeOff, Wrench } from 'lucide-react';
 import { platformService, type SecurityFinding, type SecurityCheckResult } from '../../services/PlatformService';
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
-import { filesFingerprint, findingKey, NEVER_IGNORE } from '@/utils/securityFix.js';
+import { filesFingerprint, findingKey, NEVER_IGNORE, chatFixMessage } from '@/utils/securityFix.js';
 import { useBusy } from '@/utils/busyRegistry';
 import { CreditService } from '../../services/CreditService';
 
@@ -48,9 +48,12 @@ function saveResult(projectId: string, saved: Saved) {
 export function SecurityPanel({
   projectId,
   files,
+  onFixInChat,
 }: {
   projectId?: string | null;
   files?: Map<string, string>;
+  /** B8b: manda el pedido al chat del sitio (sin él, no hay botón). */
+  onFixInChat?: (message: string) => void;
 }) {
   const { t, lang } = useForgeLang();
   const [saved, setSaved] = useState<Saved | null>(() => loadSaved(projectId));
@@ -143,6 +146,7 @@ export function SecurityPanel({
   const graves = result?.findings.filter((f) => f.severity === 'grave') ?? [];
   const avisos = result?.findings.filter((f) => f.severity === 'aviso') ?? [];
   const busy = state === 'checking';
+  const chatFix = onFixInChat && result ? chatFixMessage(result.findings, (k, p) => t(k as ForgeKey, p)) : '';
 
   return (
     <div className="flex flex-col gap-4">
@@ -162,7 +166,18 @@ export function SecurityPanel({
             {state === 'checking' ? <LoadingSquares size={16} /> : result ? <RefreshCw size={16} /> : <ShieldCheck size={16} />}
             {state === 'checking' ? t('security.checking') : result ? t('security.recheck') : t('security.check')}
           </button>
+          {chatFix && (
+            <button
+              type="button"
+              onClick={() => onFixInChat?.(chatFix)}
+              disabled={busy}
+              className="px-4 py-2 border border-border hover:bg-accent disabled:opacity-50 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+            >
+              <Wrench size={16} /> {t('security.chatFix.button')}
+            </button>
+          )}
         </div>
+        {chatFix && <p className="mt-2 text-xs text-muted-foreground">{t('security.chatFix.hint')}</p>}
       </div>
 
       {aiNote && <p className="text-xs text-muted-foreground flex items-center gap-2" data-testid="security-ai-note"><EyeOff size={12} /> {aiNote}</p>}

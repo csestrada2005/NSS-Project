@@ -418,6 +418,14 @@ export function StudioEngine() {
     setIsCommandModalOpen(true);
   }, [isCommandModalOpen, panelMode]);
 
+  // B8b: «Arreglar por el chat» de Seguridad: vuelve a la vista previa, abre el chat y el pedido se envía solo (como «Arreglar» de las pruebas).
+  const handleFixInChat = useCallback((message: string) => {
+    setPanelMode('preview');
+    setChatPeeking(false);
+    setIsCommandModalOpen(true);
+    setPendingChatSend(message);
+  }, []);
+
   // Ctrl+Espacio — global, no sólo mientras el chat está montado (antes vivía
   // dentro de ChatInterface, así que sólo funcionaba después de abrir el chat
   // al menos una vez con click). Con el chat cerrado, abre; con el chat ya
@@ -905,6 +913,7 @@ export function StudioEngine() {
                       initialTab={settingsInitialTab}
                       isStatic
                       onDesignChanged={(c) => { void handleDesignChanged(c); }}
+                      onFixInChat={handleFixInChat}
                     />
                   }
                 />

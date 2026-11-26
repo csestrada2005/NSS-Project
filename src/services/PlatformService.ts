@@ -113,6 +113,8 @@ export interface SecurityFinding {
   columns?: string[];
   path?: string;
   identifier?: string | null;
+  /** rpc_*: qué no cuadra con la base (nombres de parámetros o de funciones; nunca valores). */
+  detail?: string;
 }
 
 /** Hallazgo ignorado (server/securityIgnored.js): por la IA (aviso) o por una persona (grave). */

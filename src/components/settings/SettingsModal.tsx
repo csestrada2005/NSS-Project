@@ -42,6 +42,8 @@ interface SettingsModalProps {
   initialTab?: MainTab;
   /** C2: el diseño del sitio importado se reemplazó o se restauró (el estudio recarga archivos y avisa en el chat). */
   onDesignChanged?: (change: DesignChange) => void;
+  /** B8b: Seguridad manda un pedido al chat del sitio (cierra Ajustes, abre el chat y lo envía). */
+  onFixInChat?: (message: string) => void;
 }
 
 export type MainTab = 'secrets' | 'github' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics' | 'ai' | 'design' | 'notes';
@@ -62,7 +64,7 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'usage', label: 'settings.db.usage' },
 ];
 
-export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', isStatic, onDesignChanged }: SettingsModalProps) {
+export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', isStatic, onDesignChanged, onFixInChat }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
   // Ya abierto, "Llenar datos" del chat lo vuelve a pedir con otra pestaña.
   useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
@@ -226,7 +228,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
           {/* Security tab — agente de seguridad (S1) */}
           {activeTab === 'security' && (
-            <SecurityPanel projectId={projectId} files={files} />
+            <SecurityPanel projectId={projectId} files={files} onFixInChat={onFixInChat} />
           )}
 
           {/* Domains tab */}

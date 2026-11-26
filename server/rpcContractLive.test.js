@@ -124,6 +124,15 @@ test('A3: función que la base no tiene → aviso con las que sí; sin la lista 
   assert.deepEqual(evaluateRpcContract(LIVE(''), [{ path: 'src/a.test.tsx', content: "supabase.rpc('x', {})" }, { path: 'README.md', content: "supabase.rpc('x', {})" }]), []);
 });
 
+test('B8b: también en las páginas de un sitio importado; wyrd/ no', () => {
+  const live = { rpc: [{ name: 'otra', args: '' }] };
+  const f = evaluateRpcContract(live, [
+    { path: 'reservar.html', content: "<script>wyrdDb.rpc('crear_reserva', { x: 1 })</script>" },
+    { path: 'wyrd/db.js', content: "wyrdDb.rpc('crear_reserva', { x: 1 })" },
+  ]);
+  assert.deepEqual(f.map((x) => [x.kind, x.path]), [['rpc_missing', 'reservar.html']]);
+});
+
 test('A3 dentro del chequeo completo: sale como aviso, después de lo grave; y la consulta pide las funciones que el navegador puede llamar', () => {
   const report = { tables: [{ name: 'pagos', rls: false }], policies: [], columns: [], functions: [], rpc: [{ name: 'crear_reserva', args: 'p_clase_id uuid, p_fecha_hora timestamptz, p_notas text' }] };
   const out = runSecurityCheck({ report, files: code('{ p_clase_id: id, p_fecha_hora: when }') });

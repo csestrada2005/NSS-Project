@@ -179,12 +179,22 @@ const BAD_EDGE_IMPORT = /from\s+['"]https?:\/\/(?:deno\.land\/x|cdn\.skypack\.de
 const CALLER_CHECK = /auth\.getUser\s*\(|getClaims\s*\(|jwtVerify\s*\(|createRemoteJWKSet\s*\(/;
 
 /**
+ * ¿Lo ejecuta el navegador? Generados: todo `src/`. Sitios importados (B8b, 2026-11-26): sus .html/.js en cualquier carpeta,
+ * menos librerías (vendor/), lo que pone Wyrd (wyrd/) y las funciones de servidor (supabase/, p. ej. wyrd-pago).
+ */
+export function isBrowserFile(path) {
+  if (typeof path !== 'string' || /\.test\./.test(path)) return false;
+  if (path.startsWith('src/')) return true;
+  return /\.(html?|m?js)$/i.test(path) && !/^(vendor|wyrd|supabase|node_modules)\//.test(path);
+}
+
+/**
  * @param {{ path: string, content: string }[]} files
  * @param {Set<string>} roleTables tablas con columna de rol (de la base real)
  */
 export function evaluateCode(files, roleTables = new Set()) {
   const findings = [];
-  const client = (files ?? []).filter((f) => typeof f?.path === 'string' && f.path.startsWith('src/'));
+  const client = (files ?? []).filter((f) => isBrowserFile(f?.path));
   for (const f of evaluateClientCode(client, roleTables).findings) {
     findings.push(f.reason === 'hardcoded-credential'
       ? { severity: 'grave', kind: 'client_secret', path: f.path, identifier: f.identifier }
@@ -240,7 +250,7 @@ export function evaluateRpcContract(report, files) {
   const findings = [];
   const seen = new Set();
   for (const f of files ?? []) {
-    if (typeof f?.path !== 'string' || !/^src\/.+\.(tsx?|jsx?)$/.test(f.path) || typeof f.content !== 'string' || /\.test\./.test(f.path)) continue;
+    if (!isBrowserFile(f?.path) || !/\.(tsx?|jsx?|html?|mjs)$/i.test(f.path) || typeof f.content !== 'string') continue;
     for (const c of rpcCallsInCode(f.content)) {
       const fn = live.get(c.fn);
       const key = `${f.path}:${c.fn}`;

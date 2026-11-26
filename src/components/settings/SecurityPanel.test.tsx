@@ -167,6 +167,29 @@ describe('SecurityPanel', () => {
     expect(ignore).toHaveBeenCalledWith('p', PII_KEY, 'Mostramos los correos del equipo.');
   });
 
+  it('B8b: «Arreglar por el chat» sale sólo con problemas de las páginas y manda el pedido con archivo y nombre (sin valores)', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [PII, { ...SECRET, path: 'prueba-equipo.html', identifier: 'PRUEBA_SECRET_KEY' }] });
+    const onFix = vi.fn();
+    render(<SecurityPanel projectId="p" onFixInChat={onFix} />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Arreglar por el chat/ }));
+    expect(onFix).toHaveBeenCalledTimes(1);
+    const msg = onFix.mock.calls[0][0] as string;
+    expect(msg).toMatch(/^Arregla estos problemas de seguridad del sitio/);
+    expect(msg).toMatch(/prueba-equipo\.html: tiene una clave secreta escrita en el código \(PRUEBA_SECRET_KEY\)/);
+    expect(msg).not.toMatch(/prueba_equipo/);   // los datos personales no van al chat
+  });
+
+  it('B8b: sin problemas de las páginas (o sin onFixInChat) no hay botón', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [PII] });
+    render(<SecurityPanel projectId="p" onFixInChat={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    await screen.findByText(/1 graves · 0 avisos/);
+    expect(screen.queryByRole('button', { name: /Arreglar por el chat/ })).toBeNull();
+  });
+
   it('si la IA falla, lo dice y muestra los problemas sin sugerencias', async () => {
     setForgeLang('es');
     vi.spyOn(CreditService, 'canMakeCall').mockResolvedValue({ allowed: true });

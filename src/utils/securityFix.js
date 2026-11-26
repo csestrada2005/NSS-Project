@@ -16,6 +16,22 @@ export function findingKey(f) {
   return [f?.kind ?? '', f?.table ?? '', f?.policy ?? '', f?.path ?? '', f?.identifier ?? ''].join('|');
 }
 
+/** B8b: lo que el chat de un sitio importado sí puede arreglar (vive en las páginas del sitio). */
+export const CHAT_FIX_KINDS = Object.freeze(['client_secret', 'client_role_write', 'rpc_mismatch', 'rpc_missing']);
+
+/**
+ * B8b: el pedido que «Arreglar por el chat» manda, en el idioma del usuario (i18n `security.chatFix.*`).
+ * Nunca lleva valores de claves: sólo archivo y nombre de la variable.
+ * @param {{ kind: string, path?: string, table?: string, identifier?: string | null, detail?: string }[]} findings
+ * @param {(key: string, params?: Record<string, string>) => string} t
+ * @returns {string} '' si no hay nada que el chat pueda arreglar
+ */
+export function chatFixMessage(findings, t) {
+  const lines = (findings ?? []).filter((f) => CHAT_FIX_KINDS.includes(f.kind)).map((f) =>
+    t(`security.chatFix.${f.kind}`, { path: f.path ?? '', table: f.table ?? '', identifier: f.identifier ?? '', detail: f.detail ?? '' }));
+  return lines.length ? `${t('security.chatFix.intro')}\n${lines.join('\n')}` : '';
+}
+
 const SECURITY_FIX_REQUEST =
   /^(?:Fix these security issues in the project|Arregla estos problemas de seguridad del proyecto)/;
 
