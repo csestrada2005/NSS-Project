@@ -162,6 +162,8 @@ export function StudioEngine() {
   const [isReadOnly, setIsReadOnly] = useState(false);
   // W1b: los proyectos generados (camino retirado) ya no se abren; siguen en la base. Todo lo que se abre es un sitio importado.
   const [isArchived, setIsArchived] = useState(false);
+  // W1e: la vista previa espera a saber que no es un generado; si no, pide static-preview, recibe 409 y enseña un error falso.
+  const [kindKnown, setKindKnown] = useState(false);
   // B1/B3/B4: editar por chat, pruebas con la vista previa y «Prueba el flujo». Siempre encendidos desde W1c; solo lectura = apagados.
   const staticEditOn = !isReadOnly;
   const staticChecksOn = !isReadOnly;
@@ -230,6 +232,7 @@ export function StudioEngine() {
     }
 
     const init = async () => {
+      setKindKnown(false);
       const supabase = SupabaseService.getInstance().client;
       const { data: { user } } = await supabase.auth.getUser();
 
@@ -292,6 +295,7 @@ export function StudioEngine() {
       // W1b: un generado (camino retirado) se muestra archivado y no carga nada.
       const { data: kindRow } = await supabase.from('forge_projects').select('kind').eq('id', projectId).maybeSingle();
       if (kindRow?.kind === 'generated') { setIsArchived(true); return; }
+      setKindKnown(true);
 
       await loadFromSupabase(projectId);
 
@@ -870,7 +874,7 @@ export function StudioEngine() {
               )}
 
               {/* Main content area */}
-              {isLoading ? (
+              {isLoading || !kindKnown ? (
                 <div className="relative h-full w-full">
                   <StudioLoadOverlay stage="download" progressRef={loadProgressRef} />
                 </div>
