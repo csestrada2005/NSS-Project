@@ -16,6 +16,21 @@ export function findingKey(f) {
   return [f?.kind ?? '', f?.table ?? '', f?.policy ?? '', f?.path ?? '', f?.identifier ?? ''].join('|');
 }
 
+/** Donde la pestaña Seguridad guarda el último chequeo (por proyecto, en este navegador). */
+export const SECURITY_STORAGE_PREFIX = 'wyrd_security:';
+
+/**
+ * B8c: el chat cambió la BASE (los archivos no): el chequeo guardado queda viejo, así la pestaña avisa y no ofrece
+ * «Arreglar por el chat» para algo ya arreglado (se cobraría otro retoque).
+ */
+export function markSecurityStale(projectId) {
+  try {
+    const raw = localStorage.getItem(SECURITY_STORAGE_PREFIX + projectId);
+    if (!raw) return;
+    localStorage.setItem(SECURITY_STORAGE_PREFIX + projectId, JSON.stringify({ ...JSON.parse(raw), fingerprint: 'db-changed' }));
+  } catch { /* sin storage: no hay chequeo guardado que marcar */ }
+}
+
 /** Lo que el chat de un sitio importado sí puede arreglar: lo de las páginas (B8b) y los permisos de la base (B8c, security_fix). */
 export const CHAT_FIX_KINDS = Object.freeze([
   'client_secret', 'client_role_write', 'rpc_mismatch', 'rpc_missing',

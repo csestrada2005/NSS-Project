@@ -62,6 +62,7 @@ import { buildCloseCard, failedCloseCard } from '../utils/staticCloseCard';
 import { withProgress } from '../utils/staticProgress';
 import { reportText, runTest, TEST_MAX_STEPS, TEST_PROBE_PREFIX } from '../utils/staticTestFlow';
 import { staticVerbKey } from '../utils/staticVerb';
+import { markSecurityStale } from '../utils/securityFix.js';
 
 // Navbar del preview (bucket 5 ítem 3, 2026-09-20): Visual/Código/Navegar se
 // promovieron a PreviewNavbar, persistente arriba del preview en vez de una
@@ -596,7 +597,10 @@ export function StudioEngine() {
             (text, n, kind) => onProgress?.(n, n, 'index.html', text, kind),
           );
           if (r.aiChanged?.length) window.dispatchEvent(new Event('wyrd:site-ai-changed'));   // Ajustes → IA recarga su lista
-          if (r.dbChanged?.length || r.accountsEnabled) window.dispatchEvent(new Event('wyrd:site-db-changed'));   // Ajustes → Base de datos → Tablas recarga
+          if (r.dbChanged?.length || r.accountsEnabled) {
+            window.dispatchEvent(new Event('wyrd:site-db-changed'));   // Ajustes → Base de datos → Tablas recarga
+            markSecurityStale(projectId);   // B8c: el chequeo de Seguridad guardado ya no vale
+          }
           if (r.changed.length > 0) {
             // Se vuelven a leer SOLO los archivos cambiados; el instantáneo se arma con ellos ya puestos (filesRef se pone al renderizar).
             const { data } = await SupabaseService.getInstance().client

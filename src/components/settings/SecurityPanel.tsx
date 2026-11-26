@@ -4,7 +4,7 @@ import { platformService, type SecurityFinding, type SecurityCheckResult } from 
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
-import { filesFingerprint, findingKey, NEVER_IGNORE, chatFixMessage } from '@/utils/securityFix.js';
+import { filesFingerprint, findingKey, NEVER_IGNORE, chatFixMessage, SECURITY_STORAGE_PREFIX } from '@/utils/securityFix.js';
 import { useBusy } from '@/utils/busyRegistry';
 import { CreditService } from '../../services/CreditService';
 
@@ -21,7 +21,7 @@ import { CreditService } from '../../services/CreditService';
  *       sugerencia que confirma una persona; «Es a propósito» a mano con nota.
  *       «Arreglar» vuelve en B8b/B8c.
  */
-const STORAGE_PREFIX = 'wyrd_security:';
+const STORAGE_PREFIX = SECURITY_STORAGE_PREFIX;
 interface Saved { result: SecurityCheckResult; fingerprint: string }
 
 function loadSaved(projectId?: string | null): Saved | null {

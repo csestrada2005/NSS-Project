@@ -5,6 +5,7 @@ import { SecurityPanel } from './SecurityPanel';
 import { platformService } from '../../services/PlatformService';
 import { setForgeLang } from '@/i18n/forge/lang';
 import { CreditService } from '../../services/CreditService';
+import { markSecurityStale } from '@/utils/securityFix.js';
 // Agente de seguridad — S1 (2026-10-01).
 describe('SecurityPanel', () => {
   // Por defecto sin créditos: «Revisar» hace sólo el chequeo (B8a). Las pruebas de la IA lo encienden.
@@ -213,6 +214,19 @@ describe('SecurityPanel', () => {
     expect(await screen.findByRole('button', { name: /Arreglar por el chat/ })).toBeInTheDocument();
     first.unmount();
     render(<SecurityPanel projectId="p" files={new Map([['a.html', 'ya sin la clave']])} onFixInChat={vi.fn()} />);
+    expect(screen.getByText(/antes de los últimos cambios/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Arreglar por el chat/ })).toBeNull();
+  });
+
+  it('B8c: si el chat cambió la base (archivos iguales), el chequeo guardado queda viejo y no hay botón', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [PII] });
+    const first = render(<SecurityPanel projectId="p" files={FILES} onFixInChat={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    expect(await screen.findByRole('button', { name: /Arreglar por el chat/ })).toBeInTheDocument();
+    first.unmount();
+    markSecurityStale('p');
+    render(<SecurityPanel projectId="p" files={FILES} onFixInChat={vi.fn()} />);
     expect(screen.getByText(/antes de los últimos cambios/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Arreglar por el chat/ })).toBeNull();
   });
