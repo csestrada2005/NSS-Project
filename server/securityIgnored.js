@@ -45,6 +45,9 @@ export function buildIgnoreEntry(input, currentFindings, now = new Date()) {
       table: finding.table ?? null,
       policy: finding.policy ?? null,
       path: finding.path ?? null,
+      // B8a: el título en Ignorados las nombra («datos personales de "x" (correo)»).
+      columns: finding.columns ?? [],
+      identifier: finding.identifier ?? null,
       reason,
       by,
       at: now.toISOString(),

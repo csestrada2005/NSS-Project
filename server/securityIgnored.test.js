@@ -26,7 +26,9 @@ test('la IA ignora sola un aviso; un grave sólo una persona; datos personales s
   assert.equal(buildIgnoreEntry({ key: findingKey(GRAVE), reason: 'x', by: 'ai' }, [GRAVE]).error, 'grave_needs_user');
   assert.equal(buildIgnoreEntry({ key: findingKey(GRAVE), reason: 'x', by: 'user' }, [GRAVE]).entry.severity, 'grave');
   assert.equal(buildIgnoreEntry({ key: findingKey(PII), reason: 'x', by: 'ai' }, [PII]).error, 'grave_needs_user');
-  assert.equal(buildIgnoreEntry({ key: findingKey(PII), reason: 'La página Equipo muestra los correos.', by: 'user' }, [PII]).entry.by, 'user');
+  const pii = buildIgnoreEntry({ key: findingKey(PII), reason: 'La página Equipo muestra los correos.', by: 'user' }, [PII]).entry;
+  assert.equal(pii.by, 'user');
+  assert.deepEqual(pii.columns, ['email']);   // el título en Ignorados las nombra
   const SECRET = { severity: 'grave', kind: 'client_secret', path: 'index.html', identifier: 'sk_' };
   assert.equal(buildIgnoreEntry({ key: findingKey(SECRET), reason: 'x', by: 'user' }, [SECRET]).error, 'never_ignore');
   assert.deepEqual([...NEVER_IGNORE].sort(), ['client_role_write', 'client_secret', 'rls_off']);

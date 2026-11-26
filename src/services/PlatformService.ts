@@ -123,6 +123,9 @@ export interface IgnoredFinding {
   table: string | null;
   policy: string | null;
   path: string | null;
+  /** B8a: desde 2026-11-26; las notas anteriores no las traen. */
+  columns?: string[];
+  identifier?: string | null;
   reason: string;
   by: 'ai' | 'user';
   at: string;

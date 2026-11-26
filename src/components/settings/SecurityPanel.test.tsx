@@ -95,13 +95,14 @@ describe('SecurityPanel', () => {
     vi.spyOn(platformService, 'securityCheck').mockResolvedValue({
       database: 'checked', checkedAt: new Date().toISOString(), findings: [],
       ignored: [{ key: 'public_insert_privileged|recomendaciones|public insert||', kind: 'public_insert_privileged', severity: 'aviso',
-        table: 'recomendaciones', policy: 'public insert', path: null, reason: 'Se revisan a mano.', by: 'ai', at: '2026-10-14T00:00:00Z' }],
+        table: 'recomendaciones', policy: 'public insert', path: null, columns: ['status'], reason: 'Se revisan a mano.', by: 'ai', at: '2026-10-14T00:00:00Z' }],
     });
     const unignore = vi.spyOn(platformService, 'unignoreSecurityFinding').mockResolvedValue();
     render(<SecurityPanel projectId="p" files={FILES} />);
     await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
     await userEvent.click(await screen.findByText(/Ignorados \(1\)/));
     expect(screen.getByText('Se revisan a mano.')).toBeInTheDocument();
+    expect(screen.getByText(/eligiendo status/)).toBeInTheDocument();   // B8a: las columnas guardadas salen en el título
     expect(screen.getByText(/Lo decidió la IA/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Dejar de ignorar/ }));
     expect(unignore).toHaveBeenCalledWith('p', 'public_insert_privileged|recomendaciones|public insert||');
