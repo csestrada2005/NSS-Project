@@ -17,11 +17,14 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 
 ## B8 — Seguridad en sitios importados (2026-11-26, opción B de Samuel: en 3 bloques)
 - B8a (`6acc1f8`, `f2a7046`) CHECADO en Render con Juul (bundle `index-I8KrD-fS.js`, servidor `f2a7046`): M1-M6 OK. «Revisar» pasa por la IA; «Es a propósito» con nota; datos personales ignorables solo por una persona; el chat respeta las notas. `()` en Ignorados → arreglado en `f2a7046` y medido otra vez.
-- B8b: «Arreglar por el chat» para los hallazgos de archivos (llave en el navegador, roles desde el navegador, rpc, edge). Fixture: llave de mentira en una página de Juul.
+- B8b (`152845a`) CHECADO en Render con Juul (bundle `index-B8SjtxOf.js`): M0-M4 OK en la 2.ª vuelta. El escáner ahora mira las páginas del sitio (no vendor/, wyrd/, supabase/); «Arreglar por el chat» para claves, roles y rpc.
+- B8b, 1.ª vuelta: el retoque terminó con «HTTP 520 No se guardó nada» pero SÍ guardó (sin historial ni «Deshacer»). No se repitió; si vuelve, pedir registros de Render (15:26-15:28 UTC del 2026-11-26).
+- Pendiente chico: con un chequeo viejo («antes de los últimos cambios») el botón «Arreglar por el chat» sigue visible y podría cobrar un arreglo ya hecho.
+- Para B8c: «roles desde el navegador» no se detecta en importados (la regla busca `supabase`, ellos usan `wyrdDb`).
 - B8c: el chat aprende 3 arreglos de base fijos (encender protección, cambiar modo de tabla, quitar el permiso señalado). «Arreglar» = la confirmación.
-- Residuos en Juul (PRUEBA): tabla `prueba_equipo` (2 filas @example.com), página `prueba-equipo.html` y nota a mano en Ignorados. Borrar la tabla = DDL destructivo (frase de Samuel).
+- Residuos en Juul (PRUEBA): tabla `prueba_equipo` (2 filas @example.com), página `prueba-equipo.html` (ya sin la clave de B8b) y nota a mano en Ignorados. Visto de paso: un error de three.js en `index.html` (ya estaba). Borrar la tabla = DDL destructivo (frase de Samuel).
 - Para juicio de Samuel: el recuadro rojo de lo grave en tema claro se ve rosa apagado (estilo viejo, choca con papel y tinta).
-- Intermitente: `npm test` falló 1 prueba de servidor dos veces sin repetirse por separado; no se identificó cuál.
+- Intermitente: `npm test` falló 1 prueba de servidor dos veces sin repetirse por separado; no se identificó cuál. En B8b la corrida servidor+UI encadenada se colgó una vez (sin huérfanos); por separado, verde.
 
 ## WN2 — Cobros en sitios importados (2026-11-24)
 - Hecho: función fija `wyrd-pago` (`server/sitePay.js`) para Mercado Pago y Stripe, desplegada en el Supabase del sitio con `pay_setup` del editor. Llave en Secretos del sitio, precios de la tabla, tabla `wyrd_pedidos` (estado solo lo cambia la función), `wyrdPay.checkout/returned` en `wyrd/db.js`. Fase 1: comprador con cuenta.
