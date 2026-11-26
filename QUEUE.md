@@ -10,7 +10,6 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - W1d (`0de9f5b`, `5427c53`, `4d68fb6`) + W1e (`658daf9`) CHECADOS en Render (agente, bundle `index-BmUPzDxE.js`): 6 proyectos en /forge, Juul abre sin 409/410, Ajustes sin «Arreglar» ni «Roles», archivado sin aviso rojo, compile 410, CRM carga. W1e arregló un error falso «No se pudo preparar la vista previa» que W1d metió en los archivados.
 - Pendiente chico (sin verificar): pasar de un archivado a un importado sin recargar podría dejar la pantalla «archivado» (`isArchived` no se reinicia en `StudioEngine`). Observado: miniatura de JUUL gris en /forge en una captura.
 - W1d detalle: código del generador borrado (~82.700 líneas; src+server+scripts 177.161 → ~99.500), 9 paquetes fuera, JS del build 7,16 → 2,88 MB (primera carga igual: 933 kB). Seguridad sin «Arreglar» (→ B8). Cifras y sobrantes de Render en `LIMPIEZA.md` § Cierre.
-- Samuel (a mano): quitar de Render `GEMINI_API_KEY`, `WYRD_TYPECHECK`, `ESM_CDN_BASE`, `FORGE_CHAOS_ENABLED`, `AI_ACTION_MODEL` (si existen).
 - Atasco de `npm test` (W1c y «tras staticEditZip» en B3): eran corridas viejas de `npm test` colgadas en `staticGoogle.test.js`; al detener la tarea no mueren los procesos hijos. Con ellas cerradas, la suite pasa sola.
 
 ## B7 — Analíticas (después de W1)
