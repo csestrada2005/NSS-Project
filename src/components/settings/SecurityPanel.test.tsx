@@ -1,11 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SecurityPanel } from './SecurityPanel';
 import { platformService } from '../../services/PlatformService';
 import { setForgeLang } from '@/i18n/forge/lang';
+import { CreditService } from '../../services/CreditService';
 // Agente de seguridad — S1 (2026-10-01).
 describe('SecurityPanel', () => {
+  // Por defecto sin créditos: «Revisar» hace sólo el chequeo (B8a). Las pruebas de la IA lo encienden.
+  beforeEach(() => {
+    vi.spyOn(CreditService, 'canMakeCall').mockResolvedValue({ allowed: false });
+  });
   afterEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
@@ -100,5 +105,75 @@ describe('SecurityPanel', () => {
     expect(screen.getByText(/Lo decidió la IA/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Dejar de ignorar/ }));
     expect(unignore).toHaveBeenCalledWith('p', 'public_insert_privileged|recomendaciones|public insert||');
+  });
+
+  // B8a (2026-11-26): revisión con IA, sugerencias que confirma una persona y «Es a propósito» a mano.
+  const PII = { severity: 'grave' as const, kind: 'public_pii_read', table: 'prueba_equipo', policy: 'wyrd_public_read', columns: ['correo'] };
+  const PII_KEY = 'public_pii_read|prueba_equipo|wyrd_public_read||';
+  const SECRET = { severity: 'grave' as const, kind: 'client_secret', path: 'index.html', identifier: 'sk_live' };
+  const now = new Date().toISOString();
+
+  it('con créditos usa la revisión con IA; la sugerencia se confirma con un clic y guarda la nota de la IA', async () => {
+    setForgeLang('es');
+    vi.spyOn(CreditService, 'canMakeCall').mockResolvedValue({ allowed: true });
+    const begin = vi.spyOn(platformService, 'beginIntent').mockReturnValue('i1');
+    vi.spyOn(platformService, 'closeIntent').mockResolvedValue();
+    const triage = vi.spyOn(platformService, 'securityTriage').mockResolvedValue({
+      database: 'checked', checkedAt: now, findings: [PII], ignored: [], triage: 'ok',
+      suggestions: [{ key: PII_KEY, reason: 'La página Equipo muestra el correo de cada uno.' }],
+    });
+    const check = vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [] });
+    const ignore = vi.spyOn(platformService, 'ignoreSecurityFinding').mockResolvedValue();
+    render(<SecurityPanel projectId="p" />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    expect(await screen.findByText(/La IA cree que esto es a propósito:/)).toBeInTheDocument();
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(triage).toHaveBeenCalledWith('p');
+    await userEvent.click(screen.getByRole('button', { name: /Sí, es a propósito/ }));
+    expect(ignore).toHaveBeenCalledWith('p', PII_KEY, 'La página Equipo muestra el correo de cada uno.');
+    expect(check).toHaveBeenCalledTimes(1);   // el refresco no vuelve a llamar a la IA
+    expect(triage).toHaveBeenCalledTimes(1);
+  });
+
+  it('«No, hay que arreglarlo» quita la sugerencia y el problema sigue', async () => {
+    setForgeLang('es');
+    vi.spyOn(CreditService, 'canMakeCall').mockResolvedValue({ allowed: true });
+    vi.spyOn(platformService, 'closeIntent').mockResolvedValue();
+    vi.spyOn(platformService, 'securityTriage').mockResolvedValue({
+      database: 'checked', checkedAt: now, findings: [PII], ignored: [], triage: 'ok', suggestions: [{ key: PII_KEY, reason: 'x' }],
+    });
+    render(<SecurityPanel projectId="p" />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /No, hay que arreglarlo/ }));
+    expect(screen.queryByText(/La IA cree que esto es a propósito/)).toBeNull();
+    expect(screen.getByText(/1 graves · 0 avisos/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Es a propósito$/ })).toBeInTheDocument();
+  });
+
+  it('«Es a propósito» a mano pide nota; una llave en el navegador no lo ofrece', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [PII, SECRET] });
+    const ignore = vi.spyOn(platformService, 'ignoreSecurityFinding').mockResolvedValue();
+    render(<SecurityPanel projectId="p" />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    expect(await screen.findByText(/Sin créditos/)).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: /^Es a propósito$/ });
+    expect(buttons).toHaveLength(1);   // sólo el de datos personales
+    await userEvent.click(buttons[0]);
+    expect(screen.getByRole('button', { name: /Guardar nota/ })).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /Es a propósito/ }), 'Mostramos los correos del equipo.');
+    await userEvent.click(screen.getByRole('button', { name: /Guardar nota/ }));
+    expect(ignore).toHaveBeenCalledWith('p', PII_KEY, 'Mostramos los correos del equipo.');
+  });
+
+  it('si la IA falla, lo dice y muestra los problemas sin sugerencias', async () => {
+    setForgeLang('es');
+    vi.spyOn(CreditService, 'canMakeCall').mockResolvedValue({ allowed: true });
+    vi.spyOn(platformService, 'closeIntent').mockResolvedValue();
+    vi.spyOn(platformService, 'securityTriage').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [PII], ignored: [], suggestions: [], triage: 'failed' });
+    render(<SecurityPanel projectId="p" />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    expect(await screen.findByText(/No se pudo revisar con IA/)).toBeInTheDocument();
+    expect(screen.getByText(/1 graves · 0 avisos/)).toBeInTheDocument();
   });
 });

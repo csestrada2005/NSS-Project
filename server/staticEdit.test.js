@@ -98,7 +98,7 @@ test('el prompt: una sola sección «When to use cannot» y nada del formato vie
 });
 
 // --- Endpoint con repo y modelo falsos ---
-async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 'index.html': HTML }, replies = [], failWrite = 0, chat = [], assets = [], site = [], published = null, tick = 0 } = {}) {
+async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 'index.html': HTML }, replies = [], failWrite = 0, chat = [], assets = [], site = [], published = null, tick = 0, secNotes = null } = {}) {
   const s = { files: new Map(Object.entries(files)), sizes: new Map(), writes: 0, calls: [], acc: [], replies: [...replies], bin: new Map(), extra: [...site], t: 1000 };
   const repo = {
     async getProject(id) { return id === 'p1' ? { id, user_id: owner, kind } : null; },
@@ -118,6 +118,7 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
     },
     async setSizes(_p, list) { list.forEach(({ path, size }) => s.sizes.set(path, size)); },
     async recentChat() { return chat; },
+    ...(secNotes ? { async securityNotes() { return secNotes; } } : {}),
   };
   const app = express();
   app.use(express.json());
@@ -553,4 +554,19 @@ test('E3: Ajustes lee y guarda NOTAS.md (tope 40 KB; vacío sin archivo no crea 
     assert.equal((await fetch(eurl, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'hola' }) })).status, 200);
     assert.deepEqual(e.s.extra.map((x) => x.path), ['NOTAS.md']);
   } finally { e.close(); }
+});
+
+test('B8a: las notas de Seguridad («a propósito») llegan al modelo; sin notas no hay bloque', async () => {
+  const w = await start({ replies: [good], secNotes: [{ kind: 'public_pii_read', table: 'prueba_equipo', reason: 'La página Equipo muestra el correo de cada uno.' }] });
+  try {
+    await w.send();
+    const sys = JSON.stringify(w.s.calls[0].system);
+    assert.match(sys, /SECURITY NOTES/);
+    assert.ok(sys.includes('table prueba_equipo (public_pii_read): La página Equipo muestra el correo'));
+  } finally { w.close(); }
+  const w2 = await start({ replies: [good] });
+  try {
+    await w2.send();
+    assert.doesNotMatch(JSON.stringify(w2.s.calls[0].system), /SECURITY NOTES/);
+  } finally { w2.close(); }
 });

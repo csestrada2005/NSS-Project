@@ -1,22 +1,20 @@
 // ---------------------------------------------------------------------------
 // Hallazgos de seguridad ignorados (2026-10-14, Samuel, opción A).
 //
-// El usuario no técnico no decide qué ignorar: lo decide la IA al pulsar
-// "Arreglar" (src/services/SecurityTriage.ts) y lo explica en llano. Reglas:
+// B8a (2026-11-26): la IA revisa tras «Revisar» (server/securityTriage.js) y
+// cualquiera del equipo con acceso al proyecto puede marcar «Es a propósito».
 //  - un AVISO intencional lo puede ignorar la IA sola (by: 'ai');
-//  - un GRAVE sólo lo ignora una persona (by: 'user'), tras leer la explicación;
-//  - hay tipos que NUNCA se ignoran (datos personales abiertos, llaves en el
-//    navegador, roles escritos desde el navegador, tabla sin RLS).
-// Lo ignorado se guarda en forge_projects.security_ignored (jsonb) y deja de
-// contar en el chequeo y en el bloqueo de Publicar.
+//  - un GRAVE sólo lo ignora una persona (by: 'user'), con su nota; los datos
+//    personales abiertos entran aquí desde B8a (decisión 1-A de Samuel);
+//  - hay tipos que NUNCA se ignoran (llaves en el navegador, roles escritos
+//    desde el navegador, tabla sin protección).
+// Lo ignorado se guarda en forge_projects.security_ignored (jsonb), deja de
+// contar en el chequeo y en el bloqueo de Publicar, y el chat del sitio lo lee.
 // ---------------------------------------------------------------------------
 
-export const NEVER_IGNORE = Object.freeze(['client_secret', 'client_role_write', 'public_pii_read', 'auth_pii_read', 'rls_off']);
-
-/** Identidad estable de un hallazgo: tipo + tabla + política + archivo. */
-export function findingKey(f) {
-  return [f?.kind ?? '', f?.table ?? '', f?.policy ?? '', f?.path ?? '', f?.identifier ?? ''].join('|');
-}
+// Una sola lista para el navegador y el servidor.
+export { NEVER_IGNORE, findingKey } from '../src/utils/securityFix.js';
+import { NEVER_IGNORE, findingKey } from '../src/utils/securityFix.js';
 
 /** Separa lo ignorado de lo que sigue contando. */
 export function applyIgnored(findings, ignored) {

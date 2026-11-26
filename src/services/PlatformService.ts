@@ -135,6 +135,10 @@ export interface SecurityCheckResult {
   /** Lo ignorado: ya no cuenta en findings ni bloquea publicar (2026-10-14). */
   ignored?: IgnoredFinding[];
   checkedAt: string;
+  /** B8a (sólo «Revisar» de la pestaña): graves que la IA cree a propósito; una persona confirma. */
+  suggestions?: { key: string; reason: string }[];
+  /** B8a: ok | skipped (nada que revisar) | failed (la IA no contestó). */
+  triage?: 'ok' | 'skipped' | 'failed';
 }
 
 class PlatformService {
@@ -807,6 +811,31 @@ class PlatformService {
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body?.ok) throw Object.assign(new Error(body?.detail || body?.error || `HTTP ${response.status}`), { code: body?.error });
+  }
+
+  /** B8a: una persona marca un hallazgo «a propósito» con su nota. */
+  async ignoreSecurityFinding(projectId: string, key: string, reason: string): Promise<void> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/security-ignored`, {
+      method: 'POST', headers, body: JSON.stringify({ key, reason, by: 'user' }),
+    });
+    this.handleAuthError(response);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  }
+
+  /** B8a: chequeo + revisión con IA (cobrada en el intent abierto). */
+  async securityTriage(projectId: string): Promise<SecurityCheckResult> {
+    const response = await fetch(`/api/projects/${projectId}/security-triage`, {
+      method: 'POST',
+      headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
+      body: JSON.stringify({ lang: getForgeLang() }),
+    });
+    this.handleAuthError(response);
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body?.error || `HTTP ${response.status}`);
+    }
+    return response.json();
   }
 
   async unignoreSecurityFinding(projectId: string, key: string): Promise<void> {

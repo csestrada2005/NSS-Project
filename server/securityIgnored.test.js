@@ -18,15 +18,18 @@ test('lo ignorado deja de contar; lo demás sigue', () => {
   assert.deepEqual(hidden, [GRAVE]);
 });
 
-test('la IA ignora sola un aviso; un grave sólo una persona; datos personales nunca', () => {
+test('la IA ignora sola un aviso; un grave sólo una persona; datos personales sólo una persona (B8a); llaves nunca', () => {
   const at = new Date('2026-10-14T00:00:00Z');
   const ok = buildIgnoreEntry({ key: findingKey(AVISO), reason: 'Las recomendaciones se moderan a mano.', by: 'ai' }, [AVISO], at);
   assert.equal(ok.entry.by, 'ai');
   assert.equal(ok.entry.at, '2026-10-14T00:00:00.000Z');
   assert.equal(buildIgnoreEntry({ key: findingKey(GRAVE), reason: 'x', by: 'ai' }, [GRAVE]).error, 'grave_needs_user');
   assert.equal(buildIgnoreEntry({ key: findingKey(GRAVE), reason: 'x', by: 'user' }, [GRAVE]).entry.severity, 'grave');
-  assert.equal(buildIgnoreEntry({ key: findingKey(PII), reason: 'x', by: 'user' }, [PII]).error, 'never_ignore');
-  assert.ok(NEVER_IGNORE.includes('client_secret'));
+  assert.equal(buildIgnoreEntry({ key: findingKey(PII), reason: 'x', by: 'ai' }, [PII]).error, 'grave_needs_user');
+  assert.equal(buildIgnoreEntry({ key: findingKey(PII), reason: 'La página Equipo muestra los correos.', by: 'user' }, [PII]).entry.by, 'user');
+  const SECRET = { severity: 'grave', kind: 'client_secret', path: 'index.html', identifier: 'sk_' };
+  assert.equal(buildIgnoreEntry({ key: findingKey(SECRET), reason: 'x', by: 'user' }, [SECRET]).error, 'never_ignore');
+  assert.deepEqual([...NEVER_IGNORE].sort(), ['client_role_write', 'client_secret', 'rls_off']);
 });
 
 test('sólo se ignora un hallazgo que existe ahora, y con motivo', () => {

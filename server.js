@@ -1072,7 +1072,12 @@ function kickAutoEnsure(projectId) {
 
 registerDb(app, { SUPABASE_MANAGEMENT_TOKEN, autoEnsureFailedAt, decryptAES256, executeProjectSql, kickAutoEnsure, provisionInFlight, requireProjectOwnership, runEnsure, supabaseAdmin });
 registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, requireProjectOwnership, supabaseAdmin });
-registerProyectoSeguridad(app, { readSecurityIgnored, requireProjectOwnership, runProjectSecurityCheck, supabaseAdmin });
+registerProyectoSeguridad(app, {
+  readSecurityIgnored, requireProjectOwnership, runProjectSecurityCheck, supabaseAdmin,
+  // B8a: revisión con IA tras «Revisar» (mismo modelo y mismo cobro por intent que el chat del sitio).
+  callModel: ANTHROPIC_API_KEY ? (req) => anthropicModel(ANTHROPIC_API_KEY, undefined, process.env.STATIC_EDIT_MODEL || undefined)(req) : null,
+  accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
+});
 registerProyectoArchivos(app, { listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin });
 registerProyectoAcceso(app, { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwnership, siteServicesState, supabaseAdmin });
 

@@ -8,6 +8,14 @@
 // plan lane, igual que "Arreglar ahora" de tipos.
 // ---------------------------------------------------------------------------
 
+/** Hallazgos que nadie puede marcar «a propósito» (B8a: los datos personales sí, sólo una persona). */
+export const NEVER_IGNORE = Object.freeze(['client_secret', 'client_role_write', 'rls_off']);
+
+/** Identidad estable de un hallazgo: tipo + tabla + política + archivo. */
+export function findingKey(f) {
+  return [f?.kind ?? '', f?.table ?? '', f?.policy ?? '', f?.path ?? '', f?.identifier ?? ''].join('|');
+}
+
 const SECURITY_FIX_REQUEST =
   /^(?:Fix these security issues in the project|Arregla estos problemas de seguridad del proyecto)/;
 

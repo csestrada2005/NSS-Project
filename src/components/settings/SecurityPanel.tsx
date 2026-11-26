@@ -4,8 +4,9 @@ import { platformService, type SecurityFinding, type SecurityCheckResult } from 
 import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
-import { filesFingerprint } from '@/utils/securityFix.js';
+import { filesFingerprint, findingKey, NEVER_IGNORE } from '@/utils/securityFix.js';
 import { useBusy } from '@/utils/busyRegistry';
+import { CreditService } from '../../services/CreditService';
 
 /**
  * Agente de seguridad (decisiones de Samuel, 2026-10-01).
@@ -15,9 +16,10 @@ import { useBusy } from '@/utils/busyRegistry';
  *       archivos: si el proyecto cambió después, se avisa. "Arreglar" usa el
  *       mismo mecanismo que "Arreglar ahora" en Publicar; si el arreglo crea
  *       una migración, se aplica AQUÍ mismo y se vuelve a revisar solo.
- *  Ignorar (2026-10-14, opción A): antes de arreglar, la IA revisa cada
- *       hallazgo (SecurityTriage). Lo intencional y no grave lo ignora sola y
- *       lo explica; lo grave que rompería algo lo pregunta; el resto se arregla.
+ *  B8a (2026-11-26): «Revisar» pasa por la IA (server/securityTriage.js) si
+ *       hay créditos. Avisos a propósito → Ignorados solos; graves a propósito →
+ *       sugerencia que confirma una persona; «Es a propósito» a mano con nota.
+ *       «Arreglar» vuelve en B8b/B8c.
  */
 const STORAGE_PREFIX = 'wyrd_security:';
 interface Saved { result: SecurityCheckResult; fingerprint: string }
@@ -62,15 +64,37 @@ export function SecurityPanel({
   const result = saved?.result ?? null;
   const stale = !!saved && !!fingerprint && saved.fingerprint !== fingerprint;
 
+  // B8a: lo que pasó con la revisión de la IA en ESTE «Revisar» (no se guarda).
+  const [aiNote, setAiNote] = useState<string | null>(null);
+
+  const store = (next: SecurityCheckResult) => {
+    if (!projectId) return;
+    const entry = { result: next, fingerprint };
+    saveResult(projectId, entry);
+    setSaved(entry);
+  };
+
+  // «Revisar»: chequeo + revisión con IA (cobrada como un retoque chico). Sin créditos: sólo el chequeo.
   const run = async () => {
     if (!projectId) return;
     setState('checking');
     setError(null);
+    setAiNote(null);
     try {
-      const next = await platformService.securityCheck(projectId);
-      const entry = { result: next, fingerprint };
-      saveResult(projectId, entry);
-      setSaved(entry);
+      const credit = await CreditService.canMakeCall(projectId);
+      let next: SecurityCheckResult;
+      if (credit.allowed) {
+        const aiBefore = new Set((saved?.result.ignored ?? []).filter((i) => i.by === 'ai').map((i) => i.key));
+        platformService.beginIntent({ projectId });
+        try { next = await platformService.securityTriage(projectId); } finally { void platformService.closeIntent(); }
+        const aiNew = (next.ignored ?? []).filter((i) => i.by === 'ai' && !aiBefore.has(i.key)).length;
+        if (next.triage === 'failed') setAiNote(t('security.triageFailed'));
+        else if (aiNew > 0) setAiNote(t('security.notices.title', { count: aiNew }));
+      } else {
+        next = await platformService.securityCheck(projectId);
+        if (next.findings.length > 0) setAiNote(t('security.triageNoCredits'));
+      }
+      store(next);
       setState('idle');
     } catch (e) {
       setError(t('security.failed', { message: e instanceof Error ? e.message : String(e) }));
@@ -78,15 +102,42 @@ export function SecurityPanel({
     }
   };
 
-  const unignore = async (key: string) => {
+  // Después de marcar o desmarcar: chequeo sin IA (no se cobra otra vez); las sugerencias que quedan se conservan.
+  const refresh = async (dropKey?: string) => {
     if (!projectId) return;
+    const next = await platformService.securityCheck(projectId);
+    const live = new Set(next.findings.map(findingKey));
+    store({ ...next, suggestions: (saved?.result.suggestions ?? []).filter((s) => s.key !== dropKey && live.has(s.key)), triage: saved?.result.triage });
+  };
+
+  const guarded = async (fn: () => Promise<void>) => {
+    setState('checking');
+    setError(null);
     try {
-      await platformService.unignoreSecurityFinding(projectId, key);
-      await run();
+      await fn();
+      setState('idle');
     } catch {
       setError(t('security.ignoreFailed'));
       setState('error');
     }
+  };
+
+  const unignore = (key: string) => guarded(async () => {
+    if (!projectId) return;
+    await platformService.unignoreSecurityFinding(projectId, key);
+    await refresh();
+  });
+
+  const keep = (key: string, reason: string) => guarded(async () => {
+    if (!projectId) return;
+    await platformService.ignoreSecurityFinding(projectId, key, reason);
+    await refresh(key);
+  });
+
+  // «No, hay que arreglarlo»: sólo se quita la sugerencia; el problema sigue en la lista (B8b/B8c lo arreglan).
+  const dismiss = (key: string) => {
+    if (!projectId || !saved) return;
+    store({ ...saved.result, suggestions: (saved.result.suggestions ?? []).filter((s) => s.key !== key) });
   };
 
   const graves = result?.findings.filter((f) => f.severity === 'grave') ?? [];
@@ -113,6 +164,8 @@ export function SecurityPanel({
           </button>
         </div>
       </div>
+
+      {aiNote && <p className="text-xs text-muted-foreground flex items-center gap-2" data-testid="security-ai-note"><EyeOff size={12} /> {aiNote}</p>}
 
       {state === 'error' && error && (
         <div className="p-3 bg-red-950/60 border border-red-800/40 rounded-lg text-sm text-red-300">
@@ -142,9 +195,15 @@ export function SecurityPanel({
                 {t('security.summary', { graves: graves.length, avisos: avisos.length })}
               </p>
               <ul className="flex flex-col gap-2">
-                {[...graves, ...avisos].map((f, i) => (
-                  <FindingRow key={i} finding={f} t={t} />
-                ))}
+                {[...graves, ...avisos].map((f) => {
+                  const key = findingKey(f);
+                  return (
+                    <FindingRow key={key} finding={f} t={t} busy={busy}
+                      suggestion={result.suggestions?.find((s) => s.key === key)?.reason}
+                      onKeep={(reason) => void keep(key, reason)}
+                      onDismiss={() => dismiss(key)} />
+                  );
+                })}
               </ul>
             </>
           )}
@@ -191,10 +250,21 @@ function findingParams(finding: { table?: string | null; policy?: string | null;
   };
 }
 
-function FindingRow({ finding, t }: { finding: SecurityFinding; t: (k: ForgeKey, p?: Record<string, string | number>) => string }) {
+function FindingRow({ finding, t, busy, suggestion, onKeep, onDismiss }: {
+  finding: SecurityFinding;
+  t: (k: ForgeKey, p?: Record<string, string | number>) => string;
+  busy: boolean;
+  /** B8a: la IA cree que es a propósito (grave): la persona confirma. */
+  suggestion?: string;
+  onKeep: (reason: string) => void;
+  onDismiss: () => void;
+}) {
   const grave = finding.severity === 'grave';
   const params = findingParams(finding);
   const key = `security.kind.${finding.kind}` as ForgeKey;
+  const [writing, setWriting] = useState(false);
+  const [note, setNote] = useState('');
+  const canIgnore = !NEVER_IGNORE.includes(finding.kind);
   return (
     <li className={`p-3 rounded-lg border text-sm ${grave ? 'bg-red-950/40 border-red-800/40' : 'bg-amber-950/30 border-amber-800/30'}`}>
       <div className={`flex items-center gap-2 font-medium ${grave ? 'text-red-300' : 'text-amber-300'}`}>
@@ -205,6 +275,44 @@ function FindingRow({ finding, t }: { finding: SecurityFinding; t: (k: ForgeKey,
       <p className="mt-1 font-mono text-xs text-muted-foreground">
         {finding.path ?? (finding.policy ? `${finding.table} · "${finding.policy}"` : finding.table)}
       </p>
+      {canIgnore && suggestion && (
+        <div className="mt-2 p-2 rounded-md border border-border bg-background/60 text-xs space-y-2" data-testid="security-suggestion">
+          <p className="text-foreground"><span className="font-medium">{t('security.ask.title')}</span> {suggestion}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => onKeep(suggestion)}
+              className="px-3 py-1.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded-md font-medium">
+              {t('security.ask.keep')}
+            </button>
+            <button type="button" disabled={busy} onClick={onDismiss}
+              className="px-3 py-1.5 border border-border hover:bg-accent disabled:opacity-50 rounded-md font-medium">
+              {t('security.ask.fix')}
+            </button>
+          </div>
+        </div>
+      )}
+      {canIgnore && !suggestion && !writing && (
+        <button type="button" disabled={busy} onClick={() => setWriting(true)}
+          className="mt-2 px-2 py-1 border border-border hover:bg-accent disabled:opacity-50 rounded-md text-xs">
+          {t('security.onPurpose')}
+        </button>
+      )}
+      {canIgnore && !suggestion && writing && (
+        <div className="mt-2 flex flex-col gap-2">
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={600} rows={2}
+            aria-label={t('security.onPurpose')} placeholder={t('security.onPurpose.placeholder')}
+            className="w-full rounded-md border border-border bg-background p-2 text-xs text-foreground" />
+          <div className="flex gap-2">
+            <button type="button" disabled={busy || !note.trim()} onClick={() => onKeep(note.trim())}
+              className="px-3 py-1.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded-md text-xs font-medium">
+              {t('security.onPurpose.save')}
+            </button>
+            <button type="button" disabled={busy} onClick={() => { setWriting(false); setNote(''); }}
+              className="px-3 py-1.5 border border-border hover:bg-accent disabled:opacity-50 rounded-md text-xs">
+              {t('common.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }

@@ -749,6 +749,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (heavy.length) system.push({ type: 'text', text: `HEAVY FILES (not editable by chat: ${heavy.join(', ')}). The rest of the site is edited normally. If the request needs changing one of them, call cannot with exactly this message: ${MSG.tooHeavy}` });
       if (aiText) system.push({ type: 'text', text: aiText });
       if (notesPrompt(notesText)) system.push({ type: 'text', text: notesPrompt(notesText) });
+      // B8a: lo que Seguridad tiene marcado «a propósito»: el chat no lo «arregla» sin preguntar.
+      const secNotes = r.securityNotes ? await r.securityNotes(projectId).catch(() => []) : [];
+      if (secNotes.length) system.push({ type: 'text', text: securityNotesText(secNotes) });
       if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail, roles: Boolean(dbSchema.rolesOn) }) });
       if (svcState) system.push({ type: 'text', text: servicesSystemText({ base: services.appUrl(), projectId, state: svcState, firstTime: ![...originals.values()].some((c) => USES_SERVICES.test(c)) }) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
@@ -1206,12 +1209,23 @@ export function supabaseEditRepo(db) {
       for (const { path, size } of list) ok(await db.from('forge_site_files').update({ size_bytes: size, created_at: stamp }).eq('project_id', projectId).eq('path', path));
       invalidateSitePreview(projectId);
     },
+    // B8a: notas de Seguridad (forge_projects.security_ignored). Sin columna o sin lectura: ninguna.
+    async securityNotes(projectId) {
+      const r = await db.from('forge_projects').select('security_ignored').eq('id', projectId).maybeSingle();
+      return !r.error && Array.isArray(r.data?.security_ignored) ? r.data.security_ignored : [];
+    },
     async recentChat(projectId, n) {
       const r = await db.from('forge_chat_messages').select('role, content').eq('project_id', projectId).order('created_at', { ascending: false }).limit(n);
       if (r.error) return [];   // sin historial el retoque sigue valiendo
       return (r.data ?? []).reverse().filter((m) => m.role === 'user' || m.role === 'assistant');
     },
   };
+}
+
+/** B8a: las notas de Seguridad («es a propósito») para el modelo. */
+export function securityNotesText(notes) {
+  const list = notes.map((n) => `- ${[n.table ? `table ${n.table}` : '', n.path ? `file ${n.path}` : '', `(${n.kind})`].filter(Boolean).join(' ')}: ${n.reason}`).join('\n');
+  return `SECURITY NOTES. The owner marked these security findings as ON PURPOSE (they are not errors):\n${list}\nDo not change them on your own for security reasons. If the user asks to change one of them "for security" (or the request would undo it), call cannot with ONE sentence in the user's language that names the note and says: if it is no longer on purpose, undo the note in Ajustes → Seguridad → Ignorados and ask again.`;
 }
 
 /** Llamada real a Anthropic desde el servidor, con herramientas. `timeoutMs` corta la petición si el ciclo se queda sin tiempo. */

@@ -1,4 +1,6 @@
 /** Type surface for src/utils/securityFix.js (node-test-importable JS). */
+export const NEVER_IGNORE: readonly string[];
+export function findingKey(f: { kind?: string; table?: string | null; policy?: string | null; path?: string | null; identifier?: string | null }): string;
 export function isSecurityFixRequest(prompt: unknown): boolean;
 export function findingInstruction(finding: {
   kind: string;

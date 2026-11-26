@@ -89,6 +89,7 @@ GET /api/projects/:projectId/security-ignored
 POST /api/projects/:projectId/security-ignored
 DELETE /api/projects/:projectId/security-ignored
 POST /api/projects/:projectId/security-check
+POST /api/projects/:projectId/security-triage
 POST /api/projects/:projectId/assets
 GET /api/projects/:projectId/assets/:assetId/url
 PATCH /api/projects/:projectId/assets/:assetId
