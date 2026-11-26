@@ -266,7 +266,7 @@ const DANGEROUS_METHODS = new Set(['insert', 'update', 'upsert', 'delete']);
 // variable en este codebase. Un import con alias (`supabase as sb`) no
 // matchea — límite aceptado, documentado en la cabecera del módulo.
 const ROLE_WRITE_RE =
-  /\bsupabase\s*\.\s*from\s*\(\s*(['"`])([^'"`]+)\1\s*\)\s*\.\s*(insert|update|upsert|delete)\s*\(/g;
+  /\b(?:supabase|wyrdDb)\s*\.\s*from\s*\(\s*(['"`])([^'"`]+)\1\s*\)\s*\.\s*(insert|update|upsert|delete)\s*\(/g;   // B8c: wyrdDb = sitios importados
 
 /**
  * Hallazgos de Comprobación 2 (`role-table-write`) sobre el texto de UN

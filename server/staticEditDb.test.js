@@ -14,7 +14,7 @@ const LI = '<li>Juul 600 · $600</li>';
 const dbc = (obj) => call('db_change', obj);
 const CREATE = { create_tables: [{ name: 'productos', access: 'catalog', columns: [{ name: 'nombre', type: 'text', required: true }, { name: 'precio', type: 'numeric' }] }], insert_rows: [{ table: 'productos', rows: [{ nombre: 'Juul 600', precio: 600 }] }] };
 
-async function start({ replies = [], ready = true, schema = [], failRun = [], failFiles = false, readFails = false, accounts = false, failEnable = false, services = undefined } = {}) {
+async function start({ replies = [], ready = true, schema = [], failRun = [], failFiles = false, readFails = false, accounts = false, failEnable = false, services = undefined, findings = null } = {}) {
   const s = { files: new Map([['index.html', HTML]]), calls: [], logs: [], replies: [...replies], sqls: [], runs: 0, enables: 0, order: [], accounts };
   const repo = {
     async getProject(id) { return id === 'p1' ? { id, user_id: 'u1', kind: 'static' } : null; },
@@ -30,6 +30,7 @@ async function start({ replies = [], ready = true, schema = [], failRun = [], fa
     run: async (_p, sql) => { s.runs++; if (failRun[s.runs - 1]) throw new Error(failRun[s.runs - 1]); s.sqls.push(sql); s.order.push('db'); },
     accountsOn: async () => s.accounts,
     enableAccounts: async () => { s.enables++; if (failEnable) throw new Error('Supabase dijo 403'); s.accounts = true; s.order.push('accounts'); },
+    ...(findings ? { securityFindings: async () => findings } : {}),
   };
   const app = express();
   app.use(express.json());
@@ -396,4 +397,53 @@ test('G: si el sitio ya llama un servicio, no repite el aviso de correos de verd
     await w.send('cambia el texto');
     assert.doesNotMatch(sysText(w.s.calls[0]), /FIRST time/);
   } finally { w.close(); }
+});
+
+// B8c (2026-11-26): security_fix — arreglos fijos sólo sobre lo que Seguridad marca AHORA.
+const SEC_FINDINGS = [
+  { severity: 'grave', kind: 'public_pii_read', table: 'prueba_b8c', policy: 'wyrd_public_read', columns: ['telefono'] },
+  { severity: 'grave', kind: 'public_write', table: 'prueba_b8c', policy: 'prueba_b8c_abierta', cmd: 'UPDATE' },
+];
+const secFix = (fixes) => call('security_fix', { fixes, doing: 'Quitando permisos abiertos' });
+
+test('B8c: security_fix quita los permisos señalados junto con los demás cambios de base y lo dice en dbChanged', async () => {
+  const w = await start({ findings: SEC_FINDINGS, replies: [turn(secFix([
+    { action: 'remove_permission', table: 'prueba_b8c', policy: 'wyrd_public_read' },
+    { action: 'remove_permission', table: 'prueba_b8c', policy: 'prueba_b8c_abierta' },
+  ]), fin('Quité los dos permisos abiertos de prueba_b8c.'))] });
+  try {
+    const r = await w.send('Arregla estos problemas de seguridad del sitio');
+    assert.equal(r.status, 200);
+    assert.ok(w.s.calls[0].tools.some((t) => t.name === 'security_fix'));
+    assert.equal(w.s.sqls.length, 1);
+    assert.match(w.s.sqls[0], /drop policy if exists "wyrd_public_read" on public\."prueba_b8c";/);
+    assert.match(w.s.sqls[0], /drop policy if exists "prueba_b8c_abierta" on public\."prueba_b8c";/);
+    assert.match(w.s.sqls[0], /wyrd:access=private/);
+    assert.deepEqual(r.body.dbChanged.map((d) => d.action), ['permission_removed', 'permission_removed']);
+  } finally { w.close(); }
+});
+
+test('B8c: un permiso que Seguridad no marca (o está ignorado) se rechaza y no se toca la base', async () => {
+  const w = await start({ findings: SEC_FINDINGS, replies: [
+    turn(secFix([{ action: 'remove_permission', table: 'prueba_equipo', policy: 'wyrd_public_read' }])),
+    turn(cannot('Ese permiso está marcado a propósito.')),
+  ] });
+  try {
+    await w.send('quita el permiso de lectura de prueba_equipo');
+    assert.match(results(w.s.calls[1]), /security_fix rejected, nothing was saved/);
+    assert.equal(w.s.runs, 0);
+  } finally { w.close(); }
+});
+
+test('B8c: sin la lectura de hallazgos (o sin base lista) no hay security_fix', async () => {
+  const w = await start({ replies: [turn(cannot('no'))] });
+  try {
+    await w.send();
+    assert.ok(!w.s.calls[0].tools.some((t) => t.name === 'security_fix'));
+  } finally { w.close(); }
+  const w2 = await start({ ready: false, findings: SEC_FINDINGS, replies: [turn(cannot('no'))] });
+  try {
+    await w2.send();
+    assert.ok(!w2.s.calls[0].tools.some((t) => t.name === 'security_fix'));
+  } finally { w2.close(); }
 });

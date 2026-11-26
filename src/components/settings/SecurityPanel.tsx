@@ -146,7 +146,11 @@ export function SecurityPanel({
   const graves = result?.findings.filter((f) => f.severity === 'grave') ?? [];
   const avisos = result?.findings.filter((f) => f.severity === 'aviso') ?? [];
   const busy = state === 'checking';
-  const chatFix = onFixInChat && result ? chatFixMessage(result.findings, (k, p) => t(k as ForgeKey, p)) : '';
+  // Sin botón con un chequeo viejo (se pagaría un arreglo ya hecho) ni para lo que la IA cree a propósito y nadie decidió aún.
+  const undecided = new Set((result?.suggestions ?? []).map((s) => s.key));
+  const chatFix = onFixInChat && result && !stale
+    ? chatFixMessage(result.findings.filter((f) => !undecided.has(findingKey(f))), (k, p) => t(k as ForgeKey, p))
+    : '';
 
   return (
     <div className="flex flex-col gap-4">

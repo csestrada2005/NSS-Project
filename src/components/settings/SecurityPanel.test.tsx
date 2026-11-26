@@ -178,15 +178,42 @@ describe('SecurityPanel', () => {
     const msg = onFix.mock.calls[0][0] as string;
     expect(msg).toMatch(/^Arregla estos problemas de seguridad del sitio/);
     expect(msg).toMatch(/prueba-equipo\.html: tiene una clave secreta escrita en el código \(PRUEBA_SECRET_KEY\)/);
-    expect(msg).not.toMatch(/prueba_equipo/);   // los datos personales no van al chat
+    // B8c: el permiso de la base también va, con su nombre y las columnas.
+    expect(msg).toMatch(/La tabla «prueba_equipo» deja a cualquiera leer datos personales \(correo\) con el permiso «wyrd_public_read»/);
   });
 
-  it('B8b: sin problemas de las páginas (o sin onFixInChat) no hay botón', async () => {
+  it('B8c: sin nada que el chat arregle no hay botón; lo que la IA cree a propósito (sin decidir) no va al chat', async () => {
     setForgeLang('es');
-    vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [PII] });
-    render(<SecurityPanel projectId="p" onFixInChat={vi.fn()} />);
+    vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [{ severity: 'grave', kind: 'fn_no_validation', table: 'f' }] });
+    const first = render(<SecurityPanel projectId="p" onFixInChat={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
     await screen.findByText(/1 graves · 0 avisos/);
+    expect(screen.queryByRole('button', { name: /Arreglar por el chat/ })).toBeNull();
+    first.unmount();
+    localStorage.clear();
+
+    vi.spyOn(CreditService, 'canMakeCall').mockResolvedValue({ allowed: true });
+    vi.spyOn(platformService, 'closeIntent').mockResolvedValue();
+    vi.spyOn(platformService, 'securityTriage').mockResolvedValue({
+      database: 'checked', checkedAt: now, findings: [PII], ignored: [], triage: 'ok', suggestions: [{ key: PII_KEY, reason: 'x' }],
+    });
+    render(<SecurityPanel projectId="p" onFixInChat={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    await screen.findByText(/La IA cree que esto es a propósito/);
+    expect(screen.queryByRole('button', { name: /Arreglar por el chat/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /No, hay que arreglarlo/ }));
+    expect(screen.getByRole('button', { name: /Arreglar por el chat/ })).toBeInTheDocument();
+  });
+
+  it('B8c: con un chequeo viejo (el sitio cambió después) no hay botón', async () => {
+    setForgeLang('es');
+    vi.spyOn(platformService, 'securityCheck').mockResolvedValue({ database: 'checked', checkedAt: now, findings: [{ ...SECRET, path: 'a.html' }] });
+    const first = render(<SecurityPanel projectId="p" files={FILES} onFixInChat={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: /Chequeo de seguridad/ }));
+    expect(await screen.findByRole('button', { name: /Arreglar por el chat/ })).toBeInTheDocument();
+    first.unmount();
+    render(<SecurityPanel projectId="p" files={new Map([['a.html', 'ya sin la clave']])} onFixInChat={vi.fn()} />);
+    expect(screen.getByText(/antes de los últimos cambios/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Arreglar por el chat/ })).toBeNull();
   });
 

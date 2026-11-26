@@ -2,7 +2,7 @@
 export const NEVER_IGNORE: readonly string[];
 export const CHAT_FIX_KINDS: readonly string[];
 export function chatFixMessage(
-  findings: { kind: string; path?: string; table?: string; identifier?: string | null; detail?: string }[],
+  findings: { kind: string; path?: string; table?: string; identifier?: string | null; detail?: string; policy?: string; columns?: string[] }[],
   t: (key: string, params?: Record<string, string>) => string
 ): string;
 export function findingKey(f: { kind?: string; table?: string | null; policy?: string | null; path?: string | null; identifier?: string | null }): string;

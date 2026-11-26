@@ -27,7 +27,7 @@ import { injectDbTags } from './staticDb.js';
 import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
 import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from './staticServices.js';
 import { NOTES_FILE, NOTES_LIMITS, cleanNote, notesPrompt, appendNotes } from './staticNotes.js';
-import { planDbChange, planRowsRead, planRowUpdates, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
+import { planDbChange, planRowsRead, planRowUpdates, planSecurityFixes, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 import { loggerFor } from './errorLog.js';
 import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './sitePay.js';
 const logError = loggerFor('sitio');
@@ -52,7 +52,7 @@ function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn, services }) {
     items.push(...servicesCannot(services));
     if (!dbReady) items.push([NO_BASE_MESSAGE, 'saving or showing data, orders, bookings or forms that must be stored (the site has NO database yet)']);
     else {
-      items.push(['Eso todavía se hace desde Ajustes → Base de datos.', 'deleting rows, or deleting, renaming or changing the type or access of a table or column, or changing rows of a table that holds data from visitors (inbox, user, members)']);
+      items.push(['Eso todavía se hace desde Ajustes → Base de datos.', 'deleting rows, or deleting, renaming or changing the type or access of a table or column, or changing rows of a table that holds data from visitors (inbox, user, members). Exception (B8c): removing a permission or turning protection on for something Seguridad flags is done with security_fix when that tool exists']);
       // D3b: Google siempre se puede (necesita cuentas); recuperar contraseña y confirmar el correo solo con el correo de cuentas activo.
       if (!mailOn) items.push(['Recuperar la contraseña y confirmar el correo todavía no están disponibles en este sitio.', 'password recovery ("forgot my password") or email confirmation of new accounts']);
       items.push(['Los administradores se asignan en Ajustes → Base de datos → Usuarios.', 'assigning or removing administrators from the chat or from the site, a screen so that anyone can "become an administrator", or roles other than administrator']);
@@ -475,10 +475,10 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 
 // ---- Herramientas que ve el modelo ----
 // B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
-export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'ai_function', 'ai_function_delete', 'pay_setup']);
+export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup']);
 // E4: tipo de cada paso visible (el estudio le pone ícono): leer, cambiar, base, IA, revisar, guardar.
 export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
-const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db' };
+const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db' };
 export const CHANGES_LIMITS = { max: 8, text: 140 };
 /** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
 export function cleanChanges(raw) {
@@ -490,7 +490,7 @@ export function cleanChanges(raw) {
 }
 const DOING_PROP = { type: 'string', description: "One short phrase in the user's language, gerund, plain words, no file paths or function names: what you are doing now." };
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
-export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false } = {}) {
+export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -502,6 +502,8 @@ export function buildTools({ dbOn = false, rowsOn = false, aiOn = false, checksO
     tools.push(tool('read_rows', `Read up to ${ROW_LIMITS.read} rows of a catalog or private table (values cut to ${ROW_LIMITS.cell} letters). For other tables it only gives columns and row count.`, { table: { type: 'string' }, limit: { type: 'integer' } }, ['table']));
     tools.push(tool('update_rows', `Change values of rows that already exist in a catalog or private table (max ${ROW_LIMITS.update} rows per task; never id, created_at or user_id). Validated now, executed when finish is accepted.`, { table: { type: 'string' }, changes: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, set: { type: 'object' } }, required: ['id', 'set'] } } }, ['table', 'changes']));
   }
+  // B8c: arreglos de seguridad fijos (el modelo no escribe SQL; el servidor solo acepta hallazgos que Seguridad marca ahora).
+  if (securityOn) tools.push(tool('security_fix', 'Fix security findings that Ajustes → Seguridad flags NOW (the message from its «Arreglar por el chat» button lists them), with fixed actions; you never write SQL. remove_permission { table, policy } removes exactly that flagged permission (a public table becomes private); enable_protection { table } turns protection on for a flagged table. This is the ONLY way to remove a permission or make a table private, and only for flagged findings (ignored ones are not flagged). If a page reads the table, adjust that page in the same task so it does not break (show a short message instead). ONE call per task; executed when finish is accepted, together with the other database changes.', { fixes: { type: 'array', items: { type: 'object', properties: { action: { type: 'string', enum: ['remove_permission', 'enable_protection'] }, table: { type: 'string' }, policy: { type: 'string' } }, required: ['action', 'table'] } } }, ['fixes']));
   if (aiOn) {
     tools.push(tool('ai_function', 'Create or update an AI function of the project. Validated now, saved when finish is accepted.', { name: { type: 'string' }, kind: { type: 'string' }, instructions: { type: 'string' }, knowledge: { type: 'string' }, model: { type: 'string' }, accepts_images: { type: 'boolean' }, max_output_tokens: { type: 'integer' }, output_schema: { type: 'object' }, requires: { type: 'string', enum: ['anyone', 'user', 'admin'] }, data: { type: 'array', items: { type: 'object', properties: { table: { type: 'string' }, columns: { type: 'array', items: { type: 'string' } }, limit: { type: 'integer' }, order_by: { type: 'object', properties: { column: { type: 'string' }, dir: { type: 'string', enum: ['asc', 'desc'] } } }, by_id: { type: 'boolean' } }, required: ['table'] } } }, ['name']));
     tools.push(tool('ai_function_delete', 'Delete an AI function of the project (when finish is accepted).', { name: { type: 'string' } }, ['name']));
@@ -764,7 +766,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         const payState = await pay.state(projectId).catch((e) => { logError('[staticEdit] estado de cobros no legible:', e?.message ?? e); return null; });
         system.push({ type: 'text', text: paySystemText(payState, { guestOn: payGuestOn }) });
       }
-      const tools = buildTools({ dbOn: dbOk, rowsOn, aiOn, checksOn, testOn, payOn, payGuestOn });
+      const securityOn = dbOk && dbReady && typeof db.securityFindings === 'function';
+      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
       const ask = async (msgs) => {
@@ -812,6 +815,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       // IA-3: contexto de la base para validar quién usa una función y qué lee (cuentas/roles que este mismo retoque enciende cuentan).
       const aiDbCtx = () => (dbReady ? { schema: dbSchema, accountsOn: accountsOn || Boolean(dbPlan?.accounts), rolesOn: Boolean(dbSchema.rolesOn) || Boolean(dbPlan?.roles) } : null);
       let dbPlan = null;       // plan de db_change ya validado
+      let secPlan = null;      // B8c: plan de security_fix ya validado
       let payInput = null;     // pay_setup aceptado (se vuelve a validar con el esquema fresco después de db_change)
       let dbRan = false;       // db_change/update_rows ya corrieron en la base
       let setChecks = [];
@@ -846,13 +850,13 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           catch (e) { return { errors: [`Accounts could not be turned on (nothing was saved): ${String(e?.message ?? e).slice(0, 200)}`] }; }
         }
         // db_change y update_rows van en UNA sola ejecución (una transacción), antes de guardar archivos.
-        const dbSql = [dbPlan?.sql, ...rowPlans.map((p) => p.sql)].filter(Boolean).join('\n');
+        const dbSql = [dbPlan?.sql, secPlan?.sql, ...rowPlans.map((p) => p.sql)].filter(Boolean).join('\n');
         if (dbSql) {
           addStep(L('Cambiando la base de datos', 'Changing the database'), 'db');
           try {
-            await db.run(projectId, dbSql); dbDone = dbPlan?.changed ?? []; st.rows = rowIds.size; if (dbPlan?.roles) st.roles = 1;
+            await db.run(projectId, dbSql); dbDone = [...(dbPlan?.changed ?? []), ...(secPlan?.done ?? [])]; st.rows = rowIds.size; if (dbPlan?.roles) st.roles = 1;
             // Ya corrió: si un paso de después falla y el modelo vuelve a llamar finish, no se repite.
-            dbRan = true; if (dbPlan) dbPlan = { ...dbPlan, sql: '' }; rowPlans.length = 0;
+            dbRan = true; if (dbPlan) dbPlan = { ...dbPlan, sql: '' }; if (secPlan) secPlan = { ...secPlan, sql: '' }; rowPlans.length = 0;
           }
           catch (e) { return { errors: [`The database rejected the change (nothing was saved): ${String(e?.message ?? e).slice(0, 300)}`] }; }
         }
@@ -915,6 +919,17 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
               return { text: `${p.table} [${p.columns.join(', ')}]: ${shown.length} rows
 ${JSON.stringify(shown)}` };
             } catch (e) { logError('[staticEdit] read_rows failed:', e?.message ?? e); return bad('Could not read that table right now.'); }
+          }
+          case 'security_fix': {
+            if (!securityOn) return bad('security_fix is not available.');
+            if (secPlan) return bad('security_fix was already accepted: only ONE call per task.');
+            let current;
+            try { current = await db.securityFindings(projectId); }
+            catch (e) { logError('[staticEdit] hallazgos de seguridad no legibles:', e?.message ?? e); return bad('Could not read the security findings right now.'); }
+            const p = planSecurityFixes(i, current ?? []);
+            if (p.errors.length) return bad(`security_fix rejected, nothing was saved:\n- ${p.errors.join('\n- ')}`);
+            secPlan = p;
+            return { text: `ok (${p.done.length} fixes; they run when finish is accepted)` };
           }
           case 'update_rows': {
             if (!rowsOn) return bad('update_rows is not available.');
@@ -1016,7 +1031,9 @@ ${JSON.stringify(shown)}` };
 
       const { changed, plan } = result;
       // Si la base ya cambió, el mensaje lo dice con claridad (el cambio en la base solo agrega: se queda).
-      const saveFailed = () => (dbDone.length
+      const saveFailed = () => (dbDone.length && dbDone.every((d) => d.action === 'permission_removed' || d.action === 'protection_on')
+        ? 'No se pudo guardar el cambio en el sitio, pero el arreglo de seguridad de la base SÍ se hizo. Pide el cambio del sitio otra vez.'
+        : dbDone.length
         ? 'No se pudo guardar el cambio en el sitio, pero las tablas de la base de datos SÍ se crearon. Pide el cambio del sitio otra vez.'
         : accountsNew
           ? 'No se pudo guardar el cambio en el sitio, pero las cuentas SÍ se encendieron. Pide el cambio del sitio otra vez.'

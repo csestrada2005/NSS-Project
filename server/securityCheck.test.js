@@ -76,6 +76,9 @@ test('B8b: en un sitio importado revisa sus páginas, no vendor/, wyrd/ ni supab
   ];
   const kinds = evaluateCode(files).map((x) => `${x.kind}:${x.path}:${x.identifier}`);
   assert.deepEqual(kinds, ['client_secret:prueba-equipo.html:PRUEBA_SECRET_KEY', 'client_secret:js/app.js:PRUEBA_SECRET_KEY']);
+  // B8c: en un importado la escritura de roles va por wyrdDb.
+  const roles = evaluateCode([{ path: 'admin.html', content: "<script>wyrdDb.from('wyrd_roles').insert({ role: 'admin' })</script>" }], new Set(['wyrd_roles']));
+  assert.deepEqual(roles.map((x) => `${x.kind}:${x.path}:${x.table}`), ['client_role_write:admin.html:wyrd_roles']);
   assert.ok(isBrowserFile('src/App.tsx'));
   assert.ok(!isBrowserFile('src/App.test.tsx'));
 });

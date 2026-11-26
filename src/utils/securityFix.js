@@ -16,8 +16,11 @@ export function findingKey(f) {
   return [f?.kind ?? '', f?.table ?? '', f?.policy ?? '', f?.path ?? '', f?.identifier ?? ''].join('|');
 }
 
-/** B8b: lo que el chat de un sitio importado sí puede arreglar (vive en las páginas del sitio). */
-export const CHAT_FIX_KINDS = Object.freeze(['client_secret', 'client_role_write', 'rpc_mismatch', 'rpc_missing']);
+/** Lo que el chat de un sitio importado sí puede arreglar: lo de las páginas (B8b) y los permisos de la base (B8c, security_fix). */
+export const CHAT_FIX_KINDS = Object.freeze([
+  'client_secret', 'client_role_write', 'rpc_mismatch', 'rpc_missing',
+  'rls_off', 'public_pii_read', 'public_write', 'auth_write', 'auth_pii_read', 'public_insert_privileged',
+]);
 
 /**
  * B8b: el pedido que «Arreglar por el chat» manda, en el idioma del usuario (i18n `security.chatFix.*`).
@@ -28,7 +31,7 @@ export const CHAT_FIX_KINDS = Object.freeze(['client_secret', 'client_role_write
  */
 export function chatFixMessage(findings, t) {
   const lines = (findings ?? []).filter((f) => CHAT_FIX_KINDS.includes(f.kind)).map((f) =>
-    t(`security.chatFix.${f.kind}`, { path: f.path ?? '', table: f.table ?? '', identifier: f.identifier ?? '', detail: f.detail ?? '' }));
+    t(`security.chatFix.${f.kind}`, { path: f.path ?? '', table: f.table ?? '', identifier: f.identifier ?? '', detail: f.detail ?? '', policy: f.policy ?? '', columns: (f.columns ?? []).join(', ') }));
   return lines.length ? `${t('security.chatFix.intro')}\n${lines.join('\n')}` : '';
 }
 

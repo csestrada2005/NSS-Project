@@ -1300,6 +1300,8 @@ registerStaticEdit(app, {
       return Boolean(data?.supabase_project_ref && data?.supabase_anon_key);
     },
     schema: readSiteDbSchema,
+    // B8c: lo que Seguridad marca AHORA (sin lo ignorado): lo único que security_fix puede tocar.
+    securityFindings: async (projectId) => (await runProjectSecurityCheck(projectId)).findings,
     // D3: cuentas de usuario (correo y contraseña) del Auth del proyecto de Supabase del sitio. El token de administración no sale de aquí.
     accountsOn: async (projectId) => {
       const ref = await projectRefOf(projectId);

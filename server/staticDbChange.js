@@ -507,3 +507,59 @@ ${mail.published ? '' : '- This site is NOT published yet: the finish summary mu
 ${mail.confirm ? '- Email confirmation is ON: after signUp, do NOT treat the visitor as signed in; show "Revisa tu correo para activar tu cuenta" (in the language of the site). Signing in before confirming fails: show a clear message.' : ''}` : ''}
 GOOGLE SIGN-IN (works only on the PUBLISHED site; in the preview it rejects): when the user asks for "entrar con Google" / Google sign-in, add a button with the site's own style and the text "Continuar con Google" (a simple inline SVG or just text; never an external image of the Google logo). On click call window.wyrdAuth.google() directly from the click handler (never after an await). On the published site it takes the visitor to Google and back to THE SAME PAGE (the call never resolves; the page reloads), and when they are back the session is created by itself: the page must register onAuthStateChange on load (SIGNED_IN) and show the signed-in state. If it fails on the way back, the event "wyrd:google-error" fires on window: listen for it and show a clear message in the site's language. wyrdAuth.google() may redirect the WHOLE page: never leave loading states that depend on the promise finishing on the same page. In the preview the call rejects: show its message ("Entrar con Google funciona en el sitio publicado"). Needs accounts ON (include "accounts": true in db_change if OFF). Never configure Google inside the site's database.`;
 }
+
+// ---------------------------------------------------------------------------
+// B8c (2026-11-26): arreglos de seguridad FIJOS desde el chat. El modelo no escribe SQL: elige un arreglo de un hallazgo que
+// Ajustes → Seguridad marca AHORA (lo ignorado con nota no llega aquí) y esto arma el SQL. Corre con los demás cambios de base.
+// ---------------------------------------------------------------------------
+export const SECURITY_POLICY_KINDS = Object.freeze(['public_pii_read', 'public_write', 'auth_write', 'auth_pii_read', 'public_insert_privileged']);
+// Permisos abiertos de Wyrd: al quitarlos la tabla queda privada, y su comentario tiene que decirlo (si no, el barrido de RLS
+// vuelve a crear wyrd_public_read por la marca wyrd:read=public).
+const WYRD_OPEN_POLICIES = new Set(['wyrd_public_read', 'wyrd_public_insert', 'wyrd_members_read']);
+
+/**
+ * @param {{ fixes?: { action: string, table: string, policy?: string }[] }} input
+ * @param {{ kind: string, table?: string, policy?: string }[]} findings hallazgos ACTIVOS de Seguridad (sin los ignorados)
+ * @returns {{ errors: string[], sql: string, done: { table: string, action: 'permission_removed' | 'protection_on', policy?: string }[] }}
+ */
+export function planSecurityFixes(input, findings) {
+  const fixes = Array.isArray(input?.fixes) ? input.fixes : null;
+  if (!fixes || fixes.length === 0) return { errors: ['security_fix needs "fixes": a non-empty array.'], sql: '', done: [] };
+  if (fixes.length > 10) return { errors: ['At most 10 fixes per task.'], sql: '', done: [] };
+  const errors = [];
+  const statements = [];
+  const done = [];
+  const seen = new Set();
+  const toPrivate = new Set();
+  for (const f of fixes) {
+    const table = typeof f?.table === 'string' ? f.table : '';
+    const policy = typeof f?.policy === 'string' ? f.policy : '';
+    if (f?.action === 'remove_permission') {
+      if (!findings.some((x) => SECURITY_POLICY_KINDS.includes(x.kind) && x.table === table && x.policy === policy)) {
+        errors.push(`remove_permission "${policy}" on "${table}": Seguridad does not flag that permission now (only current findings that are not ignored can be fixed).`);
+        continue;
+      }
+      if (seen.has(`p|${table}|${policy}`)) continue;
+      seen.add(`p|${table}|${policy}`);
+      statements.push(`drop policy if exists ${quoteIdent(policy)} on public.${quoteIdent(table)};`);
+      if (WYRD_OPEN_POLICIES.has(policy)) toPrivate.add(table);
+      done.push({ table, action: 'permission_removed', policy });
+    } else if (f?.action === 'enable_protection') {
+      if (!findings.some((x) => x.kind === 'rls_off' && x.table === table)) {
+        errors.push(`enable_protection on "${table}": Seguridad does not flag that table as unprotected now.`);
+        continue;
+      }
+      if (seen.has(`r|${table}`)) continue;
+      seen.add(`r|${table}`);
+      statements.push(`alter table public.${quoteIdent(table)} enable row level security;`);
+      done.push({ table, action: 'protection_on' });
+    } else {
+      errors.push('Each fix needs "action": "remove_permission" (with table and policy) or "enable_protection" (with table).');
+    }
+  }
+  for (const t of toPrivate) {
+    const q = `public.${quoteIdent(t)}`;
+    statements.push(`do $wyrd_c$ begin execute format('comment on table %s is %L', ${lit(q)}, trim('wyrd:access=private ' || regexp_replace(coalesce(obj_description(${lit(q)}::regclass, 'pg_class'), ''), '\\s*(wyrd:access=\\w+|wyrd:read=public)', '', 'g'))); end $wyrd_c$;`);
+  }
+  return errors.length ? { errors, sql: '', done: [] } : { errors, sql: statements.join('\n'), done };
+}
