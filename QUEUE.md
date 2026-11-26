@@ -15,14 +15,13 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 ## B7 — Analíticas (después de W1)
 - La pestaña Analíticas de Ajustes hoy no hace nada: construir que funcione (para sitios importados). Diseño en frío pendiente.
 
-## B8 — Seguridad en sitios importados (2026-11-26, opción B de Samuel: en 3 bloques)
+## B8 — Seguridad en sitios importados (2026-11-26, opción B de Samuel: en 3 bloques) — CERRADO
 - B8a (`6acc1f8`, `f2a7046`) CHECADO en Render con Juul (bundle `index-I8KrD-fS.js`, servidor `f2a7046`): M1-M6 OK. «Revisar» pasa por la IA; «Es a propósito» con nota; datos personales ignorables solo por una persona; el chat respeta las notas. `()` en Ignorados → arreglado en `f2a7046` y medido otra vez.
 - B8b (`152845a`) CHECADO en Render con Juul (bundle `index-B8SjtxOf.js`): M0-M4 OK en la 2.ª vuelta. El escáner ahora mira las páginas del sitio (no vendor/, wyrd/, supabase/); «Arreglar por el chat» para claves, roles y rpc.
 - B8b, 1.ª vuelta: el retoque terminó con «HTTP 520 No se guardó nada» pero SÍ guardó (sin historial ni «Deshacer»). No se repitió; si vuelve, pedir registros de Render (15:26-15:28 UTC del 2026-11-26).
-- Pendiente chico: con un chequeo viejo («antes de los últimos cambios») el botón «Arreglar por el chat» sigue visible y podría cobrar un arreglo ya hecho.
-- Para B8c: «roles desde el navegador» no se detecta en importados (la regla busca `supabase`, ellos usan `wyrdDb`).
-- B8c: el chat aprende 3 arreglos de base fijos (encender protección, cambiar modo de tabla, quitar el permiso señalado). «Arreglar» = la confirmación.
-- Residuos en Juul (PRUEBA): tabla `prueba_equipo` (2 filas @example.com), página `prueba-equipo.html` (ya sin la clave de B8b) y nota a mano en Ignorados. Visto de paso: un error de three.js en `index.html` (ya estaba). Borrar la tabla = DDL destructivo (frase de Samuel).
+- B8c (`56b0b50`, `d66beb8`) CHECADO en Render con Juul (bundle `index-CBaeJHax.js`): M0-M5 OK. `security_fix` del chat: quitar el permiso señalado o encender protección (sólo hallazgos actuales, no ignorados); quitar `wyrd_public_read` deja la tabla privada (el comentario pierde `wyrd:read=public`, si no el barrido la reabría). Botón oculto con chequeo viejo (archivos o base cambiada) y para sugerencias sin decidir; roles con `wyrdDb` se detectan. 1.ª vuelta: M5 falló (cambio de base no marcaba el chequeo viejo) → `d66beb8`.
+- Fuera de B8: problemas de funciones (`fn_*`) y roles inventados siguen sin «Arreglar». El cambio de base no se deshace con «Deshacer» (dicho en la pestaña). La tarjeta del chat junta dos líneas iguales («se quitó un permiso… de prueba_b8c») aunque fueran dos permisos.
+- Residuos en Juul (PRUEBA): tablas `prueba_equipo` (2 filas @example.com, catálogo) y `prueba_b8c` (1 fila ficticia, privada), página `prueba-equipo.html` (ya sin la clave de B8b) y nota a mano en Ignorados. Visto de paso: un error de three.js en `index.html` (ya estaba). Borrar la tabla = DDL destructivo (frase de Samuel).
 - Para juicio de Samuel: el recuadro rojo de lo grave en tema claro se ve rosa apagado (estilo viejo, choca con papel y tinta).
 - Intermitente: `npm test` falló 1 prueba de servidor dos veces sin repetirse por separado; no se identificó cuál. En B8b la corrida servidor+UI encadenada se colgó una vez (sin huérfanos); por separado, verde.
 
