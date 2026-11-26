@@ -1,6 +1,6 @@
 # QUEUE.md — Pendientes de Wyrd Forge y Nebu Studio (al 2026-11-12)
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
-Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»). Una sesión por bloque; al cerrar, actualizar este archivo.
+Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
 ## W1 — Limpieza final: apagar los generados (2026-11-25)
 - W1a hecho (`LIMPIEZA.md`): ~29,400 líneas en 104 archivos solo del generado. Decisiones de Samuel anotadas ahí (Seguridad se queda, Datos del negocio sale, Roles se oculta, GitHub se queda).
@@ -15,8 +15,13 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 ## B7 — Analíticas (después de W1)
 - La pestaña Analíticas de Ajustes hoy no hace nada: construir que funcione (para sitios importados). Diseño en frío pendiente.
 
-## B8 — Seguridad: «Arreglar» por el chat del sitio importado (después de W1)
-- Hasta W1d el botón «Arreglar» de Seguridad mandaba el problema al generador (AIOrchestrator), que no toca la base de un importado. W1d lo quita; B8 lo vuelve a poner mandando el hallazgo al chat de edición del sitio (gasta créditos como un retoque). Decisión de Samuel (opción B).
+## B8 — Seguridad en sitios importados (2026-11-26, opción B de Samuel: en 3 bloques)
+- B8a (`6acc1f8`, `f2a7046`) CHECADO en Render con Juul (bundle `index-I8KrD-fS.js`, servidor `f2a7046`): M1-M6 OK. «Revisar» pasa por la IA; «Es a propósito» con nota; datos personales ignorables solo por una persona; el chat respeta las notas. `()` en Ignorados → arreglado en `f2a7046` y medido otra vez.
+- B8b: «Arreglar por el chat» para los hallazgos de archivos (llave en el navegador, roles desde el navegador, rpc, edge). Fixture: llave de mentira en una página de Juul.
+- B8c: el chat aprende 3 arreglos de base fijos (encender protección, cambiar modo de tabla, quitar el permiso señalado). «Arreglar» = la confirmación.
+- Residuos en Juul (PRUEBA): tabla `prueba_equipo` (2 filas @example.com), página `prueba-equipo.html` y nota a mano en Ignorados. Borrar la tabla = DDL destructivo (frase de Samuel).
+- Para juicio de Samuel: el recuadro rojo de lo grave en tema claro se ve rosa apagado (estilo viejo, choca con papel y tinta).
+- Intermitente: `npm test` falló 1 prueba de servidor dos veces sin repetirse por separado; no se identificó cuál.
 
 ## WN2 — Cobros en sitios importados (2026-11-24)
 - Hecho: función fija `wyrd-pago` (`server/sitePay.js`) para Mercado Pago y Stripe, desplegada en el Supabase del sitio con `pay_setup` del editor. Llave en Secretos del sitio, precios de la tabla, tabla `wyrd_pedidos` (estado solo lo cambia la función), `wyrdPay.checkout/returned` en `wyrd/db.js`. Fase 1: comprador con cuenta.
@@ -70,7 +75,7 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - Borrar un proyecto `static` deja sus archivos en el almacén `site-files`; si falla una importación del CRM puede quedar un proyecto vacío — §1 L127.
 - Textos que no aplican a un sitio importado: «Cámbialos desde el chat» ya es cierto con B1; «Arréglalos en Seguridad» cambiado para static — §1 L122.
 - Aceptar un `.html` suelto (hoy solo zip): decisión de Samuel — §1 L119.
-- Panel de Ajustes para `static`: solo sirven Publicar y Dominios; Secretos, GitHub, Datos del negocio, Seguridad y Base de datos no; Analítica y Correo a medias — §1 L119.
+- Panel de Ajustes para `static` (nota vieja, §1 L119): Seguridad ya revisa y marca a propósito (B8a; arreglar en B8b/B8c); Analíticas → B7. Lo demás de esa nota no se re-verificó.
 - B1 (2026-11-12) hecho, SIN CHECAR: editar por chat texto/código de un static (`server/staticEdit.js`, bandera `STATIC_EDIT_ENABLED=1` en Render, apagada por defecto). Checks 1-11 del brief B1 pendientes de Samuel; medir segundos/tokens/créditos en el log de Render.
 - Por decidir (sin tocar): `/api/chat-forge` tiene el mismo patrón que B1.1 corrigió en el retoque estático: cobro atado a la cabecera `x-forge-intent-id` y tokens de caché sin contar.
 - B2 (2026-11-12) CONFIRMADO por Samuel: fotos adjuntas, favicon e imagen de compartir en un static. Pendiente aceptado: restaurar una versión deja las fotos nuevas sin uso en `site-files`.
