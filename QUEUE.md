@@ -12,8 +12,11 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - W1d detalle: código del generador borrado (~82.700 líneas; src+server+scripts 177.161 → ~99.500), 9 paquetes fuera, JS del build 7,16 → 2,88 MB (primera carga igual: 933 kB). Seguridad sin «Arreglar» (→ B8). Cifras y sobrantes de Render en `LIMPIEZA.md` § Cierre.
 - Atasco de `npm test` (W1c y «tras staticEditZip» en B3): eran corridas viejas de `npm test` colgadas en `staticGoogle.test.js`; al detener la tarea no mueren los procesos hijos. Con ellas cerradas, la suite pasa sola.
 
-## B7 — Analíticas (después de W1)
-- La pestaña Analíticas de Ajustes hoy no hace nada: construir que funcione (para sitios importados). Diseño en frío pendiente.
+## B7 + W2 — Analíticas en sitios importados (diseño aprobado 2026-11-27, falta aplicar)
+- Hallazgos: recolector (Edge Function) sin tope por IP, acepta cualquier proyecto real, pierde visitas simultáneas, no guarda la página (TopPagesTable finge `/`); RLS solo dueño; `forge-lighthouse` sin revisión de acceso. La pestaña ya se muestra en static; falta que tenga datos. W2 decía «sin migración»: sí hace falta (aditiva).
+- B7a: contador <1 KB sin cookies, inyectado SOLO al publicar (`planStaticFiles`); recolector en `/api/public` de Render (decisión de Samuel: Render paga, Supabase Pro), 1 consulta por visita, tope por IP sin guardarla; interruptor «Contar visitas». Checks = los 4 de W2.
+- B7b: pestaña lee por el servidor (todo el equipo); páginas reales, origen, dispositivo, «Datos desde»; avisos; Lighthouse con URL publicada y acceso revisado. B7c: resumen de todos los sitios para el equipo.
+- Al arrancar: ¿Edge Function vieja desplegada? ¿`forge_analytics` tiene filas? Fuera: embudos, eventos, mapas de calor, país, GA del cliente.
 
 ## B8 — Seguridad en sitios importados (2026-11-26, opción B de Samuel: en 3 bloques) — CERRADO
 - B8a (`6acc1f8`, `f2a7046`) CHECADO en Render con Juul (bundle `index-I8KrD-fS.js`, servidor `f2a7046`): M1-M6 OK. «Revisar» pasa por la IA; «Es a propósito» con nota; datos personales ignorables solo por una persona; el chat respeta las notas. `()` en Ignorados → arreglado en `f2a7046` y medido otra vez.
