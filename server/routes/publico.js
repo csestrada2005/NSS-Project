@@ -1,10 +1,12 @@
 // Rutas PÚBLICAS de los sitios publicados (sin sesión): formulario de contacto, disponibilidad, reservas y subidas. Van ANTES de requireAuth y con CORS abierto sin cookies.
 // Mudado de server.js (B5) sin cambiar lógica: el texto de cada ruta es el original. Lo que comparte con el resto de server.js llega por `deps`.
 import crypto from 'crypto';
+import express from 'express';
 import { accessTokenFor, createMeetEvent, sendGmail } from '../googleConnector.js';
 import { createLimiter, FORM_LIMITS, formRecipient, parseSubmission, sendFormMail, buildMail, cleanName } from '../formInbox.js';
 import { SITE_LIMITS, busyBlocks, slotConflicts, parseAvailability, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from '../googleSite.js';
 import { clientIp } from '../clientIp.js';
+import { parseVisit } from '../siteVisits.js';
 
 export function registerPublico(app, deps) {
   const { RESEND_API_KEY, decryptAES256, googleClientId, googleConfigured, logSitio, siteGoogleCandidates, supabaseAdmin } = deps;
@@ -167,5 +169,22 @@ export function registerPublico(app, deps) {
     const ok = await uploadFile({ accessToken: g.accessToken, folderId, name: `archivo-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}.${parsed.ext}`, mime: parsed.mime, bytes: parsed.bytes });
     if (!ok) return res.status(502).json({ error: 'Could not save' });
     res.json({ ok: true });
+  });
+
+  // B7a: contador de visitas de los sitios importados publicados (server/siteVisits.js). Llega por sendBeacon como texto; la IP solo
+  // vive en el tope en memoria, nunca en la base. La función de la base solo cuenta proyectos importados con «Contar visitas» encendido.
+  const visitSite = createLimiter(20000);
+  const visitIp = createLimiter(60);
+  app.post('/api/public/site/:projectId/visit', express.text({ type: () => true, limit: '2kb' }), async (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    const { projectId } = req.params;
+    if (!/^[0-9a-f-]{36}$/i.test(projectId)) return res.status(400).end();
+    const v = parseVisit(req.body, req.get('user-agent'));
+    if (!v) return res.status(204).end();   // robot o aviso mal formado: no se cuenta
+    if (!visitSite(projectId) || !visitIp(`${projectId}|${clientIp(req)}`)) return res.status(429).end();
+    if (!supabaseAdmin) return res.status(503).end();
+    const { data, error } = await supabaseAdmin.rpc('forge_count_visit', { p_project: projectId, p_path: v.path, p_source: v.source, p_device: v.device, p_new: v.isNew });
+    if (error) { logSitio('[visit] error:', error.message); return res.status(500).end(); }
+    res.status(data === true ? 204 : 404).end();
   });
 }

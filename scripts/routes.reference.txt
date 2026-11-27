@@ -14,6 +14,7 @@ POST /api/public/form/:projectId
 POST /api/public/site/:projectId/availability
 POST /api/public/site/:projectId/booking
 POST /api/public/site/:projectId/upload
+POST /api/public/site/:projectId/visit
 OPTIONS /api/public/site/:projectId/booking
 OPTIONS /api/public/site/:projectId/upload
 OPTIONS /api/public/site/:projectId/availability

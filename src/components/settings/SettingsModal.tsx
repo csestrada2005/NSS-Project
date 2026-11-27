@@ -17,6 +17,7 @@ import { UsagePanel } from './db/UsagePanel';
 import { TrafficCharts } from './analytics/TrafficCharts';
 import { LighthousePanel } from './analytics/LighthousePanel';
 import { TopPagesTable } from './analytics/TopPagesTable';
+import { CountVisitsToggle } from './analytics/CountVisitsToggle';
 import { DomainsPanel } from './DomainsPanel';
 import { EmailPanel } from './EmailPanel';
 import { SecurityPanel } from './SecurityPanel';
@@ -249,6 +250,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {/* Analytics tab */}
           {activeTab === 'analytics' && (
             <div className="space-y-6">
+              {isStatic && <CountVisitsToggle projectId={projectId} />}
               <div className="flex items-center gap-3 flex-wrap">
                 <div className="flex items-center gap-2">
                   <label className="text-xs text-muted-foreground">{t('settings.analytics.from')}</label>

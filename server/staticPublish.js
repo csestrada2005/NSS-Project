@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { pickProjectUrl } from './vercelDeployUrl.js';
 import { isPublishable } from '../src/utils/staticSite.js';
 import { loggerFor } from './errorLog.js';
+import { injectVisitTag } from './siteVisits.js';
 const logError = loggerFor('sitio');
 
 export const PUBLISH_DIR = 'public';
@@ -86,10 +87,11 @@ const fail = (status, body) => ({ ok: false, status, body });
  *   vercel: { token: string, apiUrl: (path: string) => string, fetchImpl?: typeof fetch },
  *   sleep?: (ms: number) => Promise<void>,
  *   now?: () => number,
+ *   visitTag?: string | null,   // B7a: contador de visitas; va en cada .html publicado (null = apagado)
  * }} a
  * @returns {Promise<{ ok: true, deploymentUrl: string, deploymentId: string, files: number } | { ok: false, status: number, body: object }>}
  */
-export async function deployStaticSite({ projectId, rows: allRows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+export async function deployStaticSite({ projectId, rows: allRows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, visitTag = null }) {
   const fetchImpl = vercel.fetchImpl ?? fetch;
   const rows = allRows.filter((r) => isPublishable(r.path));
   if (!rows.some((r) => r.path === 'index.html')) return fail(400, { error: 'El sitio importado no tiene index.html.', code: 'NO_INDEX' });
@@ -103,6 +105,9 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
   }
   const findings = scanSecrets(files.filter((f) => f.textual).map((f) => ({ path: f.path, text: f.bytes.toString('utf8') })));
   if (findings.length > 0) return fail(422, { error: 'security', findings, database: 'none', checkedAt: new Date(now()).toISOString() });
+
+  // B7a: el contador entra después de revisar secretos y solo en lo publicado (los archivos guardados no cambian).
+  if (visitTag) for (const f of files) if (/\.html?$/i.test(f.path)) f.bytes = Buffer.from(injectVisitTag(f.bytes.toString('utf8'), visitTag), 'utf8');
 
   // 2. Subir cada archivo por huella (primero los archivos, después el despliegue).
   const plan = planStaticFiles(files);
@@ -165,7 +170,7 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
  *   sleep?: (ms: number) => Promise<void>,
  * }} deps
  */
-export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep, beforeDeploy = null }) {
+export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep, beforeDeploy = null, visitTagFor = null }) {
   return async function staticDeploy(req, res, next) {
     const { projectId } = req.params;
     let kind = null;
@@ -179,7 +184,8 @@ export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFile
       // A5: la librería de la base siempre es la de Wyrd. Si no se pudo reescribir, se avisa en el registro y se sigue (publicar no se rompe).
       if (beforeDeploy) await beforeDeploy(projectId).catch((e) => logError('[deploy] static: no se pudo actualizar la librería de la base:', e?.message ?? e));
       const rows = await listSiteFiles(projectId);
-      const r = await deployStaticSite({ projectId, rows, readBytes: (row) => readBytes(projectId, row), vercel: v, sleep });
+      const visitTag = visitTagFor ? await visitTagFor(projectId).catch(() => null) : null;   // sin poder leer el interruptor: se publica sin contador
+      const r = await deployStaticSite({ projectId, rows, readBytes: (row) => readBytes(projectId, row), vercel: v, sleep, visitTag });
       if (!r.ok) {
         console.log(`[deploy] static ${projectId} · no se publicó (${r.body.code ?? r.body.error})`);
         return res.status(r.status).json(r.body);

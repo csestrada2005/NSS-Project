@@ -852,7 +852,7 @@ registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY,
 // Phase 3: Managed deployment via Vercel
 // ---------------------------------------------------------------------------
 
-registerDeploy(app, { VERCEL_TOKEN, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
+registerDeploy(app, { VERCEL_TOKEN, appUrl: () => APP_URL, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
 
 registerDominios(app, { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
 /** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */

@@ -1,8 +1,9 @@
 import { refreshVendorIfConnected } from '../staticDb.js';
 import { createStaticDeploy } from '../staticPublish.js';
+import { visitTag } from '../siteVisits.js';
 
 export function registerDeploy(app, deps) {
-  const { VERCEL_TOKEN, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl } = deps;
+  const { VERCEL_TOKEN, appUrl, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl } = deps;
 
   // A3 (2026-11-10): publicar un sitio importado ('static') SIN compilar. Va ANTES del endpoint de abajo, que no se tocó: para cualquier
   // proyecto que no sea 'static' este middleware llama a next() y todo sigue exactamente igual (server/staticPublish.js).
@@ -15,6 +16,12 @@ export function registerDeploy(app, deps) {
     requireOwner: requireProjectOwnership,
     vercel: () => (VERCEL_TOKEN ? { token: VERCEL_TOKEN, apiUrl: vercelApiUrl } : null),
     listSiteFiles: sitePreviewStore.listSiteFiles,
+    // B7a: interruptor «Contar visitas» (sin la columna, migración 20240161 sin aplicar: sin contador).
+    visitTagFor: async (id) => {
+      if (!supabaseAdmin) return null;
+      const r = await supabaseAdmin.from('forge_projects').select('count_visits').eq('id', id).maybeSingle();
+      return !r.error && r.data?.count_visits === true ? visitTag(id, appUrl()) : null;
+    },
     beforeDeploy: async (projectId) => { const r = supabaseStaticDbRepo(supabaseAdmin); if (r) await refreshVendorIfConnected(r, projectId); },
     readBytes: async (projectId, row) => {
       const src = sitePreviewStore.makeSource({ projectId, versionId: null });

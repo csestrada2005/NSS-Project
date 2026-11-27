@@ -599,6 +599,9 @@ export const en = {
   'settings.analytics.days': '{count}D',
   'settings.analytics.audit': 'Performance Audit',
   'settings.analytics.topPages': 'Top Pages & Speed',
+  'analytics.count': 'Count visits',
+  'analytics.countHint': 'Adds a tiny visit counter (no cookies, no IPs stored) to the published site. Takes effect the next time you publish.',
+  'analytics.countError': 'Could not save the change.',
 
   // Ajustes: secretos (SecretsPanel)
 
