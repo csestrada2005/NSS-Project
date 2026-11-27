@@ -49,3 +49,52 @@ export function parseVisit(raw, ua) {
   if (!path) return null;
   return { path, source: sourceOf(typeof b.r === 'string' ? b.r.slice(0, 120) : ''), device: deviceOf(ua), isNew: b.n === 1 };
 }
+
+// ---------------------------------------------------------------------------
+// B7b: lectura para la pestaña Analíticas.
+// ---------------------------------------------------------------------------
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_DAYS = 366;
+export const mxToday = (now = new Date()) => new Date(now.getTime() - 6 * 3600_000).toISOString().slice(0, 10);   // CDMX (UTC−6, sin horario de verano)
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+
+/** ?from&to → { from, to } válido (por defecto los últimos 30 días), o null si no cuadra o pasa de 366 días. */
+export function visitRange(q, today = mxToday()) {
+  const to = q?.to ?? today;
+  const from = q?.from ?? addDays(to, -29);
+  if (!DAY_RE.test(from) || !DAY_RE.test(to) || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to)) || from > to) return null;
+  return (Date.parse(to) - Date.parse(from)) / 86400_000 >= MAX_DAYS ? null : { from, to };
+}
+
+/** Filas de forge_site_visits → totales, días (con ceros), páginas (más vistas primero, 50 máx.), origen y aparato (por visitas nuevas). */
+export function summarizeVisits(rows, { from, to }) {
+  const totals = { visits: 0, views: 0 };
+  const byDay = new Map();
+  const byPath = new Map();
+  const sources = { direct: 0, search: 0, social: 0, other: 0 };
+  const devices = { mobile: 0, desktop: 0 };
+  for (const r of rows) {
+    totals.visits += r.visits; totals.views += r.views;
+    const d = byDay.get(r.day) ?? { visits: 0, views: 0 }; d.visits += r.visits; d.views += r.views; byDay.set(r.day, d);
+    const p = byPath.get(r.path) ?? { path: r.path, visits: 0, views: 0 }; p.visits += r.visits; p.views += r.views; byPath.set(r.path, p);
+    if (r.source in sources) sources[r.source] += r.visits;
+    if (r.device in devices) devices[r.device] += r.visits;
+  }
+  const days = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) days.push({ day: d, ...(byDay.get(d) ?? { visits: 0, views: 0 }) });
+  const pages = [...byPath.values()].sort((a, b) => b.views - a.views || a.path.localeCompare(b.path)).slice(0, 50);
+  return { totals, days, pages, sources, devices };
+}
+
+/** Respuesta de PageSpeed Insights → calificaciones (mismas columnas que forge_analytics). */
+export function psiScores(data) {
+  const cats = data?.lighthouseResult?.categories ?? {};
+  const audits = data?.lighthouseResult?.audits ?? {};
+  const pct = (c) => (typeof c?.score === 'number' ? Math.round(c.score * 100) : null);
+  const ms = (a) => (typeof a?.numericValue === 'number' ? Math.round(a.numericValue) : null);
+  const cls = audits['cumulative-layout-shift']?.numericValue;
+  return {
+    perf_score: pct(cats.performance), a11y_score: pct(cats.accessibility), best_practices_score: pct(cats['best-practices']), seo_score: pct(cats.seo),
+    lcp_ms: ms(audits['largest-contentful-paint']), tbt_ms: ms(audits['total-blocking-time']), cls: typeof cls === 'number' ? Math.round(cls * 10000) / 10000 : null, ttfb_ms: ms(audits['server-response-time']),
+  };
+}

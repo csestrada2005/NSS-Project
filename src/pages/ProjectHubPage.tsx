@@ -11,9 +11,8 @@ import { SchemaViewer } from '@/components/settings/db/SchemaViewer';
 import { SQLEditor } from '@/components/settings/db/SQLEditor';
 import { DomainsPanel } from '@/components/settings/DomainsPanel';
 import { EmailPanel } from '@/components/settings/EmailPanel';
-import { TrafficCharts } from '@/components/settings/analytics/TrafficCharts';
 import { LighthousePanel } from '@/components/settings/analytics/LighthousePanel';
-import { TopPagesTable } from '@/components/settings/analytics/TopPagesTable';
+import { StaticVisitsPanel } from '@/components/settings/analytics/StaticVisitsPanel';
 import NebuLoader from '../components/brand/NebuLoader';
 import LoadingSquares from '../components/brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
@@ -291,8 +290,7 @@ export default function ProjectHubPage() {
         {activeTab === 'analytics' && (
           <div className="max-w-4xl space-y-6">
             <h2 className="text-lg font-bold text-white">{t('hub.tab.analytics')}</h2>
-            <TrafficCharts projectId={projectId ?? null} dateRange={dateRange} />
-            <TopPagesTable projectId={projectId ?? null} dateRange={dateRange} />
+            <StaticVisitsPanel projectId={projectId ?? null} dateRange={dateRange} />
           </div>
         )}
 
@@ -300,7 +298,7 @@ export default function ProjectHubPage() {
         {activeTab === 'performance' && (
           <div className="max-w-2xl">
             <h2 className="text-lg font-bold text-white mb-6">{t('hub.tab.performance')}</h2>
-            <LighthousePanel projectId={projectId ?? null} initialUrl={project?.deployment_url ?? ''} />
+            <LighthousePanel projectId={projectId ?? null} />
           </div>
         )}
 

@@ -3,6 +3,7 @@ import { SupabaseService } from '@/services/SupabaseService';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { useBusy } from '@/utils/busyRegistry';
+import type { ForgeKey } from '@/i18n/forge/en';
 
 interface LighthousePanelProps {
   projectId: string | null;
@@ -79,9 +80,19 @@ function CWVRow({ label, value, unit, target, targetLabel }: CWV) {
   );
 }
 
-export function LighthousePanel({ projectId, initialUrl }: LighthousePanelProps & { initialUrl?: string }) {
+// B7b: lee y corre la auditoría por el servidor (dueño o equipo). La dirección es SIEMPRE la publicada que dice la base.
+async function call(projectId: string, method: 'GET' | 'POST', body?: unknown) {
+  const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
+  const res = await fetch(`/api/projects/${projectId}/lighthouse`, { method, headers: { 'Content-Type': 'application/json', Authorization }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { ok: res.ok, data: await res.json().catch(() => ({})) };
+}
+
+type Row = { perf_score: number | null; a11y_score: number | null; best_practices_score: number | null; seo_score: number | null; lcp_ms: number | null; tbt_ms: number | null; cls: number | null; ttfb_ms: number | null; created_at: string };
+const toScores = (r: Row): Scores => ({ perf: r.perf_score, a11y: r.a11y_score, bestPractices: r.best_practices_score, seo: r.seo_score, lcp: r.lcp_ms, tbt: r.tbt_ms, cls: r.cls, ttfb: r.ttfb_ms });
+
+export function LighthousePanel({ projectId }: LighthousePanelProps) {
   const [scores, setScores] = useState<Scores>({ perf: null, a11y: null, bestPractices: null, seo: null, lcp: null, tbt: null, cls: null, ttfb: null });
-  const [deployedUrl, setDeployedUrl] = useState(initialUrl || '');
+  const [deployedUrl, setDeployedUrl] = useState<string | null>(null);
   const [strategy, setStrategy] = useState<'mobile' | 'desktop'>('mobile');
   const [isRunning, setIsRunning] = useState(false);
   useBusy('lighthouse', isRunning);
@@ -90,28 +101,12 @@ export function LighthousePanel({ projectId, initialUrl }: LighthousePanelProps 
   const { lang, t } = useForgeLang();
 
   useEffect(() => {
-    if (initialUrl) setDeployedUrl(initialUrl);
-  }, [initialUrl]);
-
-  useEffect(() => {
     if (!projectId) return;
-    const load = async () => {
-      const supabase = SupabaseService.getInstance().client;
-      const { data } = await supabase
-        .from('forge_analytics')
-        .select('perf_score, a11y_score, best_practices_score, seo_score, lcp_ms, tbt_ms, cls, ttfb_ms, created_at')
-        .eq('project_id', projectId)
-        .not('perf_score', 'is', null)
-        .order('created_at', { ascending: false })
-        .limit(1);
-
-      if (data && data.length > 0) {
-        const r = data[0];
-        setScores({ perf: r.perf_score, a11y: r.a11y_score, bestPractices: r.best_practices_score, seo: r.seo_score, lcp: r.lcp_ms, tbt: r.tbt_ms, cls: r.cls, ttfb: r.ttfb_ms });
-        setLastRun(new Date(r.created_at));
-      }
-    };
-    load();
+    void call(projectId, 'GET').then(({ ok, data }) => {
+      if (!ok) return;
+      setDeployedUrl(data.url ?? null);
+      if (data.last) { setScores(toScores(data.last)); setLastRun(new Date(data.last.created_at)); }
+    });
   }, [projectId]);
 
   const runAudit = async () => {
@@ -119,16 +114,16 @@ export function LighthousePanel({ projectId, initialUrl }: LighthousePanelProps 
     setIsRunning(true);
     setError(null);
     try {
-      const supabase = SupabaseService.getInstance().client;
-      const { data, error: fnErr } = await supabase.functions.invoke('forge-lighthouse', {
-        body: { project_id: projectId, url: deployedUrl, strategy }
-      });
-      if (fnErr) throw new Error(fnErr.message);
-      if (data?.error) throw new Error(data.error);
-      setScores({ perf: data.perf_score, a11y: data.a11y_score, bestPractices: data.best_practices_score, seo: data.seo_score, lcp: data.lcp_ms, tbt: data.tbt_ms, cls: data.cls, ttfb: data.ttfb_ms });
-      setLastRun(new Date());
-    } catch (e: any) {
-      setError(e.message ?? t('audit.failed'));
+      const { ok, data } = await call(projectId, 'POST', { strategy });
+      if (!ok) {
+        const key = ({ QUOTA: 'audit.quota', TIMEOUT: 'audit.quota', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished' } as Record<string, ForgeKey>)[data.code] ?? 'audit.failed';
+        setError(t(key));
+        return;
+      }
+      setScores(toScores(data));
+      setLastRun(new Date(data.created_at));
+    } catch {
+      setError(t('audit.failed'));
     } finally {
       setIsRunning(false);
     }
@@ -140,10 +135,11 @@ export function LighthousePanel({ projectId, initialUrl }: LighthousePanelProps 
       <div className="flex gap-2">
         <input
           type="url"
-          placeholder={t('audit.urlPlaceholder')}
-          value={deployedUrl}
-          onChange={(e) => setDeployedUrl(e.target.value)}
-          className="flex-1 bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-neutral-200 focus:outline-none focus:border-primary placeholder-neutral-500"
+          readOnly
+          aria-label={t('audit.url')}
+          placeholder={t('audit.unpublished')}
+          value={deployedUrl ?? ''}
+          className="flex-1 min-w-0 bg-muted border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
         />
         <button
           onClick={() => setStrategy(s => s === 'mobile' ? 'desktop' : 'mobile')}

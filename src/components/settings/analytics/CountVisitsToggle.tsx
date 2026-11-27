@@ -5,7 +5,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
 // B7a: interruptor «Contar visitas» de un sitio importado (forge_projects.count_visits). Se aplica en la próxima publicación.
-export function CountVisitsToggle({ projectId }: { projectId: string | null }) {
+export function CountVisitsToggle({ projectId, onChange }: { projectId: string | null; onChange?: () => void }) {
   const { t } = useForgeLang();
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -20,10 +20,12 @@ export function CountVisitsToggle({ projectId }: { projectId: string | null }) {
 
   const toggle = async () => {
     setBusy(true);
-    const { error } = await SupabaseService.getInstance().client.from('forge_projects').update({ count_visits: !on }).eq('id', projectId);
+    // Solo el dueño puede cambiarlo (regla de forge_projects): sin fila devuelta, no se guardó.
+    const { data, error } = await SupabaseService.getInstance().client.from('forge_projects').update({ count_visits: !on }).eq('id', projectId).select('count_visits');
     setBusy(false);
-    if (error) { toast.error(t('analytics.countError')); return; }
+    if (error || !data?.length) { toast.error(t('analytics.countError')); return; }
     setOn(!on);
+    onChange?.();
   };
 
   return (

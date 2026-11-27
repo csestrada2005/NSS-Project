@@ -14,9 +14,8 @@ import { StaticDatabasePanel } from './db/StaticDatabasePanel';
 import { EdgeFunctionsPanel } from './db/EdgeFunctionsPanel';
 import { LogsViewer } from './db/LogsViewer';
 import { UsagePanel } from './db/UsagePanel';
-import { TrafficCharts } from './analytics/TrafficCharts';
 import { LighthousePanel } from './analytics/LighthousePanel';
-import { TopPagesTable } from './analytics/TopPagesTable';
+import { StaticVisitsPanel } from './analytics/StaticVisitsPanel';
 import { CountVisitsToggle } from './analytics/CountVisitsToggle';
 import { DomainsPanel } from './DomainsPanel';
 import { EmailPanel } from './EmailPanel';
@@ -82,6 +81,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   const projectId = propProjectId ?? sessionStorage.getItem('forge_project_id');
 
   // Analytics date range state
+  const [visitsKey, setVisitsKey] = useState(0);   // B7b: al mover «Contar visitas» se vuelve a leer el aviso
   const [dateRange, setDateRange] = useState(() => {
     const end = new Date().toISOString().slice(0, 10);
     const start = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -250,7 +250,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {/* Analytics tab */}
           {activeTab === 'analytics' && (
             <div className="space-y-6">
-              {isStatic && <CountVisitsToggle projectId={projectId} />}
+              {isStatic && <CountVisitsToggle projectId={projectId} onChange={() => setVisitsKey((k) => k + 1)} />}
               <div className="flex items-center gap-3 flex-wrap">
                 <div className="flex items-center gap-2">
                   <label className="text-xs text-muted-foreground">{t('settings.analytics.from')}</label>
@@ -271,16 +271,10 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                   ))}
                 </div>
               </div>
-              <TrafficCharts projectId={projectId} dateRange={dateRange} />
-              <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-                <div className="lg:col-span-3">
-                  <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('settings.analytics.audit')}</h3>
-                  <LighthousePanel projectId={projectId} />
-                </div>
-                <div className="lg:col-span-2">
-                  <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('settings.analytics.topPages')}</h3>
-                  <TopPagesTable projectId={projectId} dateRange={dateRange} />
-                </div>
+              <StaticVisitsPanel key={visitsKey} projectId={projectId} dateRange={dateRange} />
+              <div>
+                <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('settings.analytics.audit')}</h3>
+                <LighthousePanel projectId={projectId} />
               </div>
             </div>
           )}
