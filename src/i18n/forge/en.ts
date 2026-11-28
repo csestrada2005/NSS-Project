@@ -814,6 +814,7 @@ export const en = {
   'audit.pass': 'Pass',
   'audit.fail': 'Fail',
   'audit.failed': 'Audit failed',
+  'audit.psiError': 'Google could not measure this site. Try again.',
   'audit.urlPlaceholder': 'https://your-site.com',
   'audit.mobile': 'mobile',
   'audit.desktop': 'desktop',

@@ -60,9 +60,12 @@ export function registerAnaliticas(app, deps) {
     let r;
     try { r = await fetchImpl(psi, { signal: AbortSignal.timeout(100_000) }); } catch { return res.status(504).json({ error: 'Google did not answer', code: 'TIMEOUT' }); }
     if (r.status === 429) return res.status(503).json({ error: 'Google quota', code: 'QUOTA' });
-    if (!r.ok) { logSitio(`[lighthouse] PageSpeed ${r.status} for ${p.id}`); return res.status(502).json({ error: 'Google could not audit the site', code: 'PSI_ERROR' }); }
-    const scores = psiScores(await r.json().catch(() => null));
-    if (scores.perf_score === null) return res.status(502).json({ error: 'Google could not audit the site', code: 'PSI_ERROR' });
+    const body = await r.json().catch(() => null);
+    // La explicación de Google va al registro (recortada, sin la llave): sin ella un 400 no dice nada.
+    const why = () => String(body?.error?.message ?? body?.lighthouseResult?.runtimeError?.message ?? 'sin detalle').split(key || '\0').join('***').slice(0, 300);
+    if (!r.ok) { logSitio(`[lighthouse] PageSpeed ${r.status} for ${p.id}: ${why()}`); return res.status(502).json({ error: 'Google could not audit the site', code: 'PSI_ERROR' }); }
+    const scores = psiScores(body);
+    if (scores.perf_score === null) { logSitio(`[lighthouse] PageSpeed sin calificación for ${p.id}: ${why()}`); return res.status(502).json({ error: 'Google could not audit the site', code: 'PSI_ERROR' }); }
     const { error } = await supabaseAdmin.from('forge_analytics').upsert({ project_id: p.id, date: mxToday(), ...scores, created_at: new Date().toISOString() }, { onConflict: 'project_id,date' });
     if (error) logSitio('[lighthouse] save error:', error.message);
     res.json({ url, ...scores, created_at: new Date().toISOString() });

@@ -116,7 +116,7 @@ export function LighthousePanel({ projectId }: LighthousePanelProps) {
     try {
       const { ok, data } = await call(projectId, 'POST', { strategy });
       if (!ok) {
-        const key = ({ QUOTA: 'audit.quota', TIMEOUT: 'audit.quota', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished' } as Record<string, ForgeKey>)[data.code] ?? 'audit.failed';
+        const key = ({ QUOTA: 'audit.quota', TIMEOUT: 'audit.quota', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished', PSI_ERROR: 'audit.psiError' } as Record<string, ForgeKey>)[data.code] ?? 'audit.failed';
         setError(t(key));
         return;
       }

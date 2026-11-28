@@ -12,7 +12,7 @@ const P = '11111111-2222-3333-4444-555555555555';
 const OTHER = '99999999-2222-3333-4444-555555555555';
 const v = (day, path, source, device, views, visits) => ({ project_id: P, day, path, source, device, views, visits });
 
-function world({ psi = { status: 200, body: { lighthouseResult: { categories: { performance: { score: 0.87 }, accessibility: { score: 1 }, 'best-practices': { score: 0.5 }, seo: { score: 0.9 } }, audits: { 'largest-contentful-paint': { numericValue: 2100.4 }, 'cumulative-layout-shift': { numericValue: 0.012345 } } } } }, deployed = 'nebu-x.vercel.app' } = {}) {
+function world({ psi = { status: 200, body: { lighthouseResult: { categories: { performance: { score: 0.87 }, accessibility: { score: 1 }, 'best-practices': { score: 0.5 }, seo: { score: 0.9 } }, audits: { 'largest-contentful-paint': { numericValue: 2100.4 }, 'cumulative-layout-shift': { numericValue: 0.012345 } } } } }, deployed = 'nebu-x.vercel.app', logs = [] } = {}) {
   const db = fakeDb({
     forge_projects: [{ id: P, user_id: 'owner', kind: 'static', deployment_url: deployed, count_visits: true }],
     profiles: [{ id: 'dev1', role: 'dev' }, { id: 'cli', role: 'cliente' }, { id: 'owner', role: 'cliente' }],
@@ -23,7 +23,7 @@ function world({ psi = { status: 200, body: { lighthouseResult: { categories: { 
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
-  registerAnaliticas(app, { supabaseAdmin: db, logSitio: () => {}, pageSpeedKey: () => 'K', fetchImpl: async (url) => { psiCalls.push(url); return { status: psi.status, ok: psi.status === 200, json: async () => psi.body }; } });
+  registerAnaliticas(app, { supabaseAdmin: db, logSitio: (...a) => logs.push(a.join(' ')), pageSpeedKey: () => 'K', fetchImpl: async (url) => { psiCalls.push(url); return { status: psi.status, ok: psi.status === 200, json: async () => psi.body }; } });
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body) => new Promise((resolve, reject) => {
     const req = http.request({ port: server.address().port, method, path, headers: { 'x-user': user, 'content-type': 'application/json' } }, (res) => {
@@ -73,6 +73,12 @@ test('Lighthouse: audita la dirección de la base (no una que mande el navegador
 test('Lighthouse: sin publicar → 409; cuota de Google → 503 QUOTA; 11.º en una hora → 429', async () => {
   const unpublished = world({ deployed: null });
   try { assert.equal((await unpublished.call('POST', `/api/projects/${P}/lighthouse`, 'owner')).j.code, 'NOT_PUBLISHED'); } finally { unpublished.close(); }
+  const logs = [];
+  const bad = world({ psi: { status: 400, body: { error: { message: 'Lighthouse returned error: NO_FCP key=K' } } }, logs });
+  try {
+    assert.equal((await bad.call('POST', `/api/projects/${P}/lighthouse`, 'owner')).j.code, 'PSI_ERROR');
+    assert.match(logs.join('\n'), /PageSpeed 400 .*NO_FCP key=\*\*\*/);   // la explicación de Google llega al registro, sin la llave
+  } finally { bad.close(); }
   const quota = world({ psi: { status: 429, body: {} } });
   try { assert.equal((await quota.call('POST', `/api/projects/${P}/lighthouse`, 'owner')).j.code, 'QUOTA'); } finally { quota.close(); }
   const many = world();

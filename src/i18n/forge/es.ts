@@ -809,6 +809,7 @@ export const es: Record<ForgeKey, string> = {
   'audit.pass': 'Bien',
   'audit.fail': 'Mal',
   'audit.failed': 'La auditoría falló',
+  'audit.psiError': 'Google no pudo medir este sitio. Intenta de nuevo.',
   'audit.urlPlaceholder': 'https://tu-sitio.com',
   'audit.mobile': 'celular',
   'audit.desktop': 'escritorio',
