@@ -73,6 +73,7 @@ export function StaticVisitsPanel({ projectId, dateRange }: { projectId: string 
               <div key={k} className="border border-border rounded-xl p-4">
                 <p className="text-xs text-muted-foreground">{t(k)}</p>
                 <p className="text-lg font-bold text-foreground">{n.toLocaleString(lang)}</p>
+                {k === 'visits.views' && <p className="text-xs text-muted-foreground">{t('visits.viewsHint')}</p>}
               </div>
             ))}
           </div>
