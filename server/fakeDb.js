@@ -1,7 +1,7 @@
 // Base falsa mínima, SÓLO para pruebas del servidor: imita lo poco del cliente de Supabase que usan analystData.js, analystRun.js y
 // crmCharges.js (select, insert, upsert, update, delete, eq, in, neq, gte, lt, lte, is, not, order, limit, single). Filtra de verdad, para que
 // las pruebas midan las consultas. `unique` = { tabla: (filaNueva, filasExistentes) => true si choca } y devuelve el error 23505.
-export function fakeDb(tables = {}, { failTables = [], unique = {} } = {}) {
+export function fakeDb(tables = {}, { failTables = [], unique = {}, rpc = {} } = {}) {
   const store = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
   let nextId = 1;
   const from = (table) => {
@@ -58,5 +58,7 @@ export function fakeDb(tables = {}, { failTables = [], unique = {} } = {}) {
     };
     return chain;
   };
-  return { from, _store: store };
+  // rpc(nombre, args): lo que devuelva `rpc[nombre](args, store)`; una función que no está → error, como en Supabase.
+  const callRpc = async (name, args) => (rpc[name] ? { data: await rpc[name](args, store), error: null } : { data: null, error: { message: `no existe la función ${name}` } });
+  return { from, rpc: callRpc, _store: store };
 }

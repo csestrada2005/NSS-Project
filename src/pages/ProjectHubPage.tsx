@@ -64,7 +64,8 @@ export default function ProjectHubPage() {
   const formatDate = (iso: string | null | undefined) => (iso ? formatRelativeDate(iso, lang) : t('hub.never'));
   const [project, setProject] = useState<ForgeProject | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<HubTab>('overview');
+  // B7c: «Sitios» abre directo una pestaña (?tab=analytics).
+  const [activeTab, setActiveTab] = useState<HubTab>(() => { const q = new URLSearchParams(window.location.search).get('tab'); return HUB_TABS.some((x) => x.id === q) ? (q as HubTab) : 'overview'; });
   const [dbSubTab, setDbSubTab] = useState<typeof DB_SUB_TABS[number]['id']>('overview');
   const [isDeleting, setIsDeleting] = useState(false);
   const [newName, setNewName] = useState('');

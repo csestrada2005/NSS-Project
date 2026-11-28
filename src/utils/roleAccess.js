@@ -14,7 +14,7 @@ const BY_ROLE = {
 
 // Rutas que ni siquiera los roles sin lista pueden abrir: los leads son del equipo comercial (el dev y el cliente no venden).
 // Equipo y Roles son sólo del admin: los roles con lista ya no los traen; dev y cliente (sin lista) se niegan aquí.
-const DENY = { dev: ['/leads', '/team', '/roles', '/clients', '/plans', '/content', '/finanzas', '/credits', '/analyst', '/audit', '/errors', '/deals', '/projects', '/folders'] };
+const DENY = { dev: ['/leads', '/team', '/roles', '/clients', '/plans', '/content', '/finanzas', '/credits', '/analyst', '/audit', '/errors', '/sites', '/deals', '/projects', '/folders'] };
 
 /** Forge (builder) es sólo de admin y dev; quien aún no tiene rol (cuenta nueva de Wyrd) sigue entrando. */
 export const canUseForge = (role) => !role || role === 'admin' || role === 'dev';

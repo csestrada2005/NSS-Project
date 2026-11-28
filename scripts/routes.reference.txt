@@ -111,6 +111,7 @@ DELETE /api/projects/:projectId/secrets/:name
 GET /api/projects/:projectId/visits
 GET /api/projects/:projectId/lighthouse
 POST /api/projects/:projectId/lighthouse
+GET /api/analytics/sites
 GET /api/static-import/config
 POST /api/projects/:projectId/static-import/files
 POST /api/projects/:projectId/static-import/finish

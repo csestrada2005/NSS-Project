@@ -34,6 +34,7 @@ const OfficePage = lazy(() => import('./pages/office/OfficePage'));
 const AnalystPage = lazy(() => import('./pages/analyst/AnalystPage'));
 const AuditPage = lazy(() => import('./pages/audit/AuditPage'));
 const ErrorsPage = lazy(() => import('./pages/errors/ErrorsPage'));
+const SitesPage = lazy(() => import('./pages/sites/SitesPage'));
 const FoldersPage = lazy(() => import('./pages/folders/FoldersPage'));
 const RulesPage = lazy(() => import('./pages/developer/RulesPage'));
 const RolesPage = lazy(() => import('./pages/team/RolesPage'));
@@ -71,6 +72,7 @@ function App() {
           <Route path="analyst" element={<AnalystPage />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="errors" element={<ErrorsPage />} />
+          <Route path="sites" element={<SitesPage />} />
           <Route path="folders" element={<FoldersPage />} />
           <Route path="rules" element={<RulesPage />} />
           <Route path="team" element={<TeamPage />} />

@@ -1081,7 +1081,7 @@ registerProyectoSeguridad(app, {
 });
 registerProyectoArchivos(app, { listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin });
 registerProyectoAcceso(app, { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwnership, siteServicesState, supabaseAdmin });
-registerAnaliticas(app, { supabaseAdmin, logSitio });   // B7b: visitas y Lighthouse de sitios importados (dueño o equipo)
+registerAnaliticas(app, { supabaseAdmin, logSitio, requirePlatformAdmin });   // B7b: visitas y Lighthouse (dueño o equipo); B7c: resumen de sitios (admin)
 
 // Reparar / terminar una base a medias (2026-10-12, 2026-10-13): completa lo
 // que falte en ESA base (llaves, contrato). Nunca crea otra ni cobra más.

@@ -3,12 +3,13 @@
 // aceptaba cualquier dirección y cualquier proyecto). Llave opcional PAGESPEED_API_KEY (sin ella, la cuota compartida de Google).
 import { isTeamRole } from '../aiGuard.js';
 import { createLimiter } from '../formInbox.js';
-import { psiScores, summarizeVisits, visitRange } from '../siteVisits.js';
+import { fillVisits, overviewRange, psiScores, visitRange } from '../siteVisits.js';
 
 const SCORE_COLS = 'perf_score, a11y_score, best_practices_score, seo_score, lcp_ms, tbt_ms, cls, ttfb_ms, measured_at';
 
 export function registerAnaliticas(app, deps) {
-  const { supabaseAdmin, logSitio, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = 240_000, staleMs = 6 * 60_000 } = deps;
+  // Computadora espera más: Samuel vio que Google tarda más de 4 min con ella. «Midiendo» de más de 10 min = Render se reinició.
+  const { supabaseAdmin, logSitio, requirePlatformAdmin, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 240_000, desktop: 480_000 }, staleMs = 10 * 60_000 } = deps;
   const lighthouseLimit = createLimiter(10);
 
   /** Dueño o equipo → la fila del proyecto; si no, contesta el error y devuelve null. */
@@ -32,12 +33,10 @@ export function registerAnaliticas(app, deps) {
     if (!range) return res.status(400).json({ error: 'Invalid range' });
     const p = await projectFor(req, res);
     if (!p) return;
-    const [rows, first] = await Promise.all([
-      supabaseAdmin.from('forge_site_visits').select('day, path, source, device, views, visits').eq('project_id', p.id).gte('day', range.from).lte('day', range.to).limit(20000),
-      supabaseAdmin.from('forge_site_visits').select('day').eq('project_id', p.id).order('day', { ascending: true }).limit(1),
-    ]);
-    if (rows.error || first.error) { logSitio('[visits] read error:', (rows.error ?? first.error).message); return res.status(500).json({ error: 'Could not read visits' }); }
-    res.json({ ...range, since: first.data?.[0]?.day ?? null, countOn: p.count_visits === true, published: Boolean(p.deployment_url), ...summarizeVisits(rows.data ?? [], range) });
+    // La base suma (forge_visits_summary): traer renglones se cortaba en 1,000 (tope de Supabase por consulta).
+    const { data: agg, error } = await supabaseAdmin.rpc('forge_visits_summary', { p_project: p.id, p_from: range.from, p_to: range.to });
+    if (error) { logSitio('[visits] read error:', error.message); return res.status(500).json({ error: 'Could not read visits' }); }
+    res.json({ ...range, since: agg?.since ?? null, countOn: p.count_visits === true, published: Boolean(p.deployment_url), ...fillVisits(agg, range) });
   });
 
   // B7b-2: un clic mide celular y computadora a la vez, en segundo plano (Google tarda ~90 s con un sitio normal; antes se cortaba a los 100 s).
@@ -57,7 +56,7 @@ export function registerAnaliticas(app, deps) {
     const psi = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(url)}&strategy=${strategy}`
       + '&category=performance&category=accessibility&category=best-practices&category=seo' + (key ? `&key=${encodeURIComponent(key)}` : '');
     let r;
-    try { r = await fetchImpl(psi, { signal: AbortSignal.timeout(psiTimeoutMs) }); } catch { return { code: 'TIMEOUT' }; }
+    try { r = await fetchImpl(psi, { signal: AbortSignal.timeout(psiTimeoutMs[strategy]) }); } catch { return { code: 'TIMEOUT' }; }
     if (r.status === 429) return { code: 'QUOTA' };
     const body = await r.json().catch(() => null);
     // La explicación de Google va al registro (recortada, sin la llave): sin ella un 400 no dice nada.
@@ -108,5 +107,41 @@ export function registerAnaliticas(app, deps) {
     } catch (e) { running.delete(p.id); throw e; }
     res.status(202).json({ url, status: 'running' });
     void runBoth(p, url).catch((e) => logSitio('[lighthouse] run error:', e?.message)).finally(() => running.delete(p.id));
+  });
+
+  // B7c: resumen de todos los sitios importados, solo admin (decisión de Samuel). Visitas de 30 días contra los 30 anteriores,
+  // contador, dirección (dominio activo o Vercel) y la última auditoría de celular y computadora.
+  app.get('/api/analytics/sites', async (req, res) => {
+    if (!(await requirePlatformAdmin(req, res))) return;
+    const r = overviewRange();
+    // shortcut: hasta 1,000 sitios (tope de Supabase por consulta); paginar cuando haya más.
+    const [projects, domains, audits, sums] = await Promise.all([
+      supabaseAdmin.from('forge_projects').select('id, name, deployment_url, count_visits').eq('kind', 'static').order('name', { ascending: true }).limit(1000),
+      supabaseAdmin.from('forge_domains').select('project_id, domain, created_at').eq('status', 'active').order('created_at', { ascending: true }).limit(1000),
+      supabaseAdmin.from('forge_lighthouse').select('project_id, strategy, status, error_code, started_at, perf_score, measured_at').limit(2000),
+      supabaseAdmin.rpc('forge_sites_overview', { p_from: r.from, p_mid: r.mid, p_to: r.to }),
+    ]);
+    const bad = [projects, domains, audits, sums].find((x) => x.error);
+    if (bad) { logSitio('[sites] read error:', bad.error.message); return res.status(500).json({ error: 'Could not read sites' }); }
+    const domainOf = new Map();
+    for (const d of domains.data ?? []) if (!domainOf.has(d.project_id)) domainOf.set(d.project_id, d.domain);
+    const sumOf = new Map((sums.data ?? []).map((x) => [x.project_id, x]));
+    const audit = (id, strategy) => {
+      const a = (audits.data ?? []).find((x) => x.project_id === id && x.strategy === strategy);
+      if (!a) return null;
+      const { project_id: _p, strategy: _s, started_at: _t, ...rest } = isStale(a) ? { ...a, status: 'failed', error_code: 'TIMEOUT' } : a;
+      return rest;
+    };
+    const sites = (projects.data ?? []).map((p) => {
+      const n = sumOf.get(p.id);
+      return {
+        id: p.id, name: p.name,
+        url: domainOf.has(p.id) ? `https://${domainOf.get(p.id)}` : siteUrl(p),
+        published: Boolean(p.deployment_url), countOn: p.count_visits === true,
+        visits: n?.visits ?? 0, views: n?.views ?? 0, prevVisits: n?.prev_visits ?? 0, prevViews: n?.prev_views ?? 0,
+        mobile: audit(p.id, 'mobile'), desktop: audit(p.id, 'desktop'),
+      };
+    });
+    res.json({ from: r.mid, to: r.to, sites });
   });
 }

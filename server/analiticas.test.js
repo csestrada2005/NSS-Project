@@ -4,7 +4,7 @@ import http from 'node:http';
 import express from 'express';
 import { fakeDb } from './fakeDb.js';
 import { registerAnaliticas } from './routes/analiticas.js';
-import { psiScores, summarizeVisits, visitRange } from './siteVisits.js';
+import { fillVisits, overviewRange, psiScores, visitRange } from './siteVisits.js';
 
 // B7b (2026-11-27): pestaña Analíticas. Lo que importa: quién ve (dueño o equipo, no un cliente), que las cifras salgan bien sumadas,
 // y que Lighthouse audite SOLO la dirección publicada que dice la base.
@@ -12,16 +12,38 @@ const P = '11111111-2222-3333-4444-555555555555';
 const OTHER = '99999999-2222-3333-4444-555555555555';
 const v = (day, path, source, device, views, visits) => ({ project_id: P, day, path, source, device, views, visits });
 
+// Las dos funciones de la base (migración 20240163), en JS: la de verdad se prueba contra Postgres en pgVisitsSums.test.js.
+const sum = (rows, key) => { const m = new Map(); for (const r of rows) { const x = m.get(r[key]) ?? { [key]: r[key], visits: 0, views: 0 }; x.visits += r.visits; x.views += r.views; m.set(r[key], x); } return [...m.values()]; };
+const RPC = {
+  forge_visits_summary: ({ p_project, p_from, p_to }, store) => {
+    const mine = store.forge_site_visits.filter((r) => r.project_id === p_project);
+    const r = mine.filter((x) => x.day >= p_from && x.day <= p_to);
+    const share = (key) => Object.fromEntries(sum(r, key).map((x) => [x[key], x.visits]));
+    return {
+      since: mine.map((x) => x.day).sort()[0] ?? null,
+      days: sum(r, 'day').sort((a, b) => a.day.localeCompare(b.day)),
+      pages: sum(r, 'path').sort((a, b) => b.views - a.views || a.path.localeCompare(b.path)).slice(0, 50),
+      sources: share('source'), devices: share('device'),
+    };
+  },
+  forge_sites_overview: ({ p_from, p_mid, p_to }, store) => sum(store.forge_site_visits.filter((x) => x.day >= p_from && x.day <= p_to), 'project_id').map(({ project_id }) => {
+    const rows = store.forge_site_visits.filter((x) => x.project_id === project_id && x.day >= p_from && x.day <= p_to);
+    const part = (cur) => rows.filter((x) => (x.day >= p_mid) === cur);
+    const t = (rs, k) => rs.reduce((n, x) => n + x[k], 0);
+    return { project_id, visits: t(part(true), 'visits'), views: t(part(true), 'views'), prev_visits: t(part(false), 'visits'), prev_views: t(part(false), 'views') };
+  }),
+};
+
 const GOOD = { status: 200, body: { lighthouseResult: { categories: { performance: { score: 0.87 }, accessibility: { score: 1 }, 'best-practices': { score: 0.5 }, seo: { score: 0.9 } }, audits: { 'largest-contentful-paint': { numericValue: 2100.4 }, 'cumulative-layout-shift': { numericValue: 0.012345 } } } } };
 
-function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [], lighthouse = [], logs = [], psiTimeoutMs = 240_000 } = {}) {
+function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [], lighthouse = [], logs = [], psiTimeoutMs = { mobile: 240_000, desktop: 480_000 }, visits = null, extraProjects = [] } = {}) {
   const db = fakeDb({
-    forge_projects: [{ id: P, user_id: 'owner', kind: 'static', deployment_url: deployed, count_visits: true }],
-    profiles: [{ id: 'dev1', role: 'dev' }, { id: 'cli', role: 'cliente' }, { id: 'owner', role: 'cliente' }],
-    forge_site_visits: [v('2026-11-27', '/', 'direct', 'desktop', 5, 3), v('2026-11-27', '/menu.html', 'internal', 'desktop', 2, 0), v('2026-11-28', '/', 'search', 'mobile', 1, 1), { ...v('2026-11-28', '/', 'direct', 'desktop', 9, 9), project_id: OTHER }],
+    forge_projects: [{ id: P, name: 'Juul', user_id: 'owner', kind: 'static', deployment_url: deployed, count_visits: true }, ...extraProjects],
+    profiles: [{ id: 'dev1', role: 'dev' }, { id: 'cli', role: 'cliente' }, { id: 'owner', role: 'cliente' }, { id: 'adm', role: 'admin' }],
+    forge_site_visits: visits ?? [v('2026-11-27', '/', 'direct', 'desktop', 5, 3), v('2026-11-27', '/menu.html', 'internal', 'desktop', 2, 0), v('2026-11-28', '/', 'search', 'mobile', 1, 1), { ...v('2026-11-28', '/', 'direct', 'desktop', 9, 9), project_id: OTHER }],
     forge_domains: domains.map((d) => ({ project_id: P, created_at: '2026-11-01T00:00:00Z', ...d })),
     forge_lighthouse: lighthouse,
-  });
+  }, { rpc: RPC });
   const psiCalls = [];
   const app = express();
   app.use(express.json());
@@ -31,7 +53,12 @@ function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [],
     const r = await psi(new URL(url).searchParams.get('strategy'), signal);
     return { status: r.status, ok: r.status === 200, json: async () => r.body };
   };
-  registerAnaliticas(app, { supabaseAdmin: db, logSitio: (...a) => logs.push(a.join(' ')), pageSpeedKey: () => 'K', fetchImpl, psiTimeoutMs });
+  const requirePlatformAdmin = async (req, res) => {
+    const { data } = await db.from('profiles').select('role').eq('id', req.userId).maybeSingle();
+    if (data?.role === 'admin') return true;
+    res.status(403).json({ error: 'Forbidden' }); return false;
+  };
+  registerAnaliticas(app, { supabaseAdmin: db, logSitio: (...a) => logs.push(a.join(' ')), requirePlatformAdmin, pageSpeedKey: () => 'K', fetchImpl, psiTimeoutMs });
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body) => new Promise((resolve, reject) => {
     const req = http.request({ port: server.address().port, method, path, headers: { 'x-user': user, 'content-type': 'application/json' } }, (res) => {
@@ -124,7 +151,7 @@ test('Lighthouse: mientras mide no arranca otra; si una falla, la otra sale y la
 });
 
 test('Lighthouse: Google tarda de más → TIMEOUT; cuota → QUOTA; sin publicar → 409; Render reiniciado a media medición → falló', async () => {
-  const slow = world({ psiTimeoutMs: 30, psi: (_s, signal) => new Promise((_ok, no) => signal.addEventListener('abort', () => no(new Error('abort')))) });
+  const slow = world({ psiTimeoutMs: { mobile: 30, desktop: 30 }, psi: (_s, signal) => new Promise((_ok, no) => signal.addEventListener('abort', () => no(new Error('abort')))) });
   try {
     await slow.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
     const j = await slow.settled();
@@ -159,5 +186,49 @@ test('visitRange y psiScores: 30 días por defecto, tope de 366; calificaciones 
   assert.equal(visitRange({ from: '2025-01-01', to: '2026-11-30' }), null);
   assert.equal(visitRange({ from: 'ayer', to: '2026-11-30' }), null);
   assert.deepEqual(psiScores({}), { perf_score: null, a11y_score: null, best_practices_score: null, seo_score: null, lcp_ms: null, tbt_ms: null, cls: null, ttfb_ms: null });
-  assert.equal(summarizeVisits([], { from: '2026-11-30', to: '2026-11-30' }).days.length, 1);
+  assert.deepEqual(fillVisits(null, { from: '2026-11-30', to: '2026-11-30' }), { totals: { visits: 0, views: 0 }, days: [{ day: '2026-11-30', visits: 0, views: 0 }], pages: [], sources: { direct: 0, search: 0, social: 0, other: 0 }, devices: { mobile: 0, desktop: 0 } });
+  assert.deepEqual(overviewRange('2026-11-30'), { from: '2026-10-02', mid: '2026-11-01', to: '2026-11-30' });
+});
+
+test('Resumen de sitios: solo admin; visitas de 30 días contra las 30 anteriores, dominio activo y última auditoría', async () => {
+  const today = overviewRange().to;
+  const r = overviewRange();
+  const Q = '22222222-2222-3333-4444-555555555555';
+  const w = world({
+    extraProjects: [{ id: Q, name: 'Sin publicar', user_id: 'owner', kind: 'static', deployment_url: null, count_visits: false }, { id: OTHER, name: 'Generado', user_id: 'owner', kind: 'generated', deployment_url: 'x.vercel.app' }],
+    visits: [v(today, '/', 'direct', 'desktop', 7, 2), v(r.mid, '/a', 'search', 'mobile', 3, 3), v(r.from, '/', 'direct', 'desktop', 4, 1), { ...v(today, '/', 'direct', 'desktop', 9, 9), project_id: OTHER }],
+    domains: [{ domain: 'juul.mx', status: 'active' }],
+    lighthouse: [{ project_id: P, strategy: 'mobile', status: 'done', perf_score: 47, measured_at: '2026-11-28T11:01:14Z', started_at: '2026-11-28T10:59:34Z' },
+      { project_id: P, strategy: 'desktop', status: 'running', started_at: new Date(Date.now() - 11 * 60_000).toISOString() }],
+  });
+  try {
+    for (const u of ['dev1', 'cli', 'owner']) assert.equal((await w.call('GET', '/api/analytics/sites', u)).s, 403);
+    const res = await w.call('GET', '/api/analytics/sites', 'adm');
+    assert.equal(res.s, 200);
+    assert.deepEqual(res.j.sites.map((x) => x.name), ['Juul', 'Sin publicar']);   // el generado no sale
+    const juul = res.j.sites[0];
+    assert.deepEqual([juul.visits, juul.views, juul.prevVisits, juul.prevViews], [5, 10, 1, 4]);
+    assert.equal(juul.url, 'https://juul.mx');
+    assert.equal(juul.mobile.perf_score, 47);
+    assert.deepEqual([juul.desktop.status, juul.desktop.error_code], ['failed', 'TIMEOUT']);   // «midiendo» de hace 11 min
+    const off = res.j.sites[1];
+    assert.deepEqual([off.published, off.countOn, off.visits, off.url, off.mobile], [false, false, 0, null, null]);
+  } finally { w.close(); }
+});
+
+test('Lighthouse: computadora espera más que celular (4 y 8 min)', async () => {
+  const waits = {};
+  const w = world({ psi: (s, signal) => new Promise((ok) => { waits[s] = signal; ok(GOOD); }) });
+  try {
+    await w.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
+    await w.settled();
+    assert.ok(waits.mobile && waits.desktop);
+  } finally { w.close(); }
+  // Los valores por defecto viven en el registro; aquí basta que cada tipo use el suyo.
+  const slowDesk = world({ psiTimeoutMs: { mobile: 1000, desktop: 20 }, psi: (s, signal) => (s === 'desktop' ? new Promise((_ok, no) => signal.addEventListener('abort', () => no(new Error('abort')))) : GOOD) });
+  try {
+    await slowDesk.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
+    const j = await slowDesk.settled();
+    assert.deepEqual([j.mobile.status, j.desktop.error_code], ['done', 'TIMEOUT']);
+  } finally { slowDesk.close(); }
 });

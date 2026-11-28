@@ -66,25 +66,18 @@ export function visitRange(q, today = mxToday()) {
   return (Date.parse(to) - Date.parse(from)) / 86400_000 >= MAX_DAYS ? null : { from, to };
 }
 
-/** Filas de forge_site_visits → totales, días (con ceros), páginas (más vistas primero, 50 máx.), origen y aparato (por visitas nuevas). */
-export function summarizeVisits(rows, { from, to }) {
-  const totals = { visits: 0, views: 0 };
-  const byDay = new Map();
-  const byPath = new Map();
-  const sources = { direct: 0, search: 0, social: 0, other: 0 };
-  const devices = { mobile: 0, desktop: 0 };
-  for (const r of rows) {
-    totals.visits += r.visits; totals.views += r.views;
-    const d = byDay.get(r.day) ?? { visits: 0, views: 0 }; d.visits += r.visits; d.views += r.views; byDay.set(r.day, d);
-    const p = byPath.get(r.path) ?? { path: r.path, visits: 0, views: 0 }; p.visits += r.visits; p.views += r.views; byPath.set(r.path, p);
-    if (r.source in sources) sources[r.source] += r.visits;
-    if (r.device in devices) devices[r.device] += r.visits;
-  }
+/** Lo que sumó la base (forge_visits_summary) → totales, días con ceros, páginas, origen y aparato (por visitas nuevas). */
+export function fillVisits(agg, { from, to }) {
+  const byDay = new Map((agg?.days ?? []).map((d) => [d.day, d]));
   const days = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) days.push({ day: d, ...(byDay.get(d) ?? { visits: 0, views: 0 }) });
-  const pages = [...byPath.values()].sort((a, b) => b.views - a.views || a.path.localeCompare(b.path)).slice(0, 50);
-  return { totals, days, pages, sources, devices };
+  for (let d = from; d <= to; d = addDays(d, 1)) { const x = byDay.get(d); days.push({ day: d, visits: x?.visits ?? 0, views: x?.views ?? 0 }); }
+  const totals = days.reduce((t, d) => ({ visits: t.visits + d.visits, views: t.views + d.views }), { visits: 0, views: 0 });
+  const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o?.[k] ?? 0]));
+  return { totals, days, pages: agg?.pages ?? [], sources: pick(agg?.sources, ['direct', 'search', 'social', 'other']), devices: pick(agg?.devices, ['mobile', 'desktop']) };
 }
+
+/** Hoy y hace 29 / 59 días (CDMX): periodo actual de 30 días y el anterior, para el resumen de sitios. */
+export const overviewRange = (today = mxToday()) => ({ from: addDays(today, -59), mid: addDays(today, -29), to: today });
 
 /** Respuesta de PageSpeed Insights → calificaciones (mismas columnas que forge_analytics). */
 export function psiScores(data) {
