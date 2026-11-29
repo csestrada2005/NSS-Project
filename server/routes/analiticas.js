@@ -5,6 +5,7 @@ import { isTeamRole } from '../aiGuard.js';
 import { createLimiter } from '../formInbox.js';
 import { fillVisits, overviewRange, psiScores, visitRange } from '../siteVisits.js';
 import { psiIssues } from '../../src/utils/perfAudit.js';
+import { connectStep, searchConsoleClient, serviceAccount } from '../searchConsole.js';
 
 const SCORE_COLS = 'perf_score, a11y_score, best_practices_score, seo_score, lcp_ms, tbt_ms, cls, ttfb_ms, measured_at';
 
@@ -12,7 +13,8 @@ export function registerAnaliticas(app, deps) {
   // Cada intento espera hasta 8 min (Samuel: con 4 a celular se le acababa el tiempo). B9b-2: hasta 4 intentos por tipo y 16 min en total;
   // «midiendo» de más de 20 min = Render se reinició.
   const { supabaseAdmin, logSitio, requirePlatformAdmin, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 480_000, desktop: 480_000 },
-    psiWindowMs = 16 * 60_000, maxTries = 4, retryPauseMs = 15_000, minAttemptMs = 30_000, staleMs = 20 * 60_000 } = deps;
+    psiWindowMs = 16 * 60_000, maxTries = 4, retryPauseMs = 15_000, minAttemptMs = 30_000, staleMs = 20 * 60_000,
+    searchConsole = () => { const sa = serviceAccount(); return sa ? searchConsoleClient({ sa, fetchImpl }) : null; } } = deps;
   const lighthouseLimit = createLimiter(10);
 
   /** Dueño o equipo → la fila del proyecto; si no, contesta el error y devuelve null. */
@@ -167,5 +169,57 @@ export function registerAnaliticas(app, deps) {
       };
     });
     res.json({ from: r.mid, to: r.to, sites });
+  });
+
+  // B9c: Search Console a nombre de la cuenta de servicio de Nebu. Lo guardado vive en forge_projects.search_console (migración 20240165).
+  const scUrl = async (p) => { const u = await auditUrl(p); return u ? u.replace(/\/*$/, '/') : null; };
+  async function scRead(p) {
+    const [{ data, error }, { data: sm }] = await Promise.all([
+      supabaseAdmin.from('forge_projects').select('search_console').eq('id', p.id).maybeSingle(),
+      supabaseAdmin.from('forge_site_files').select('path').eq('project_id', p.id).eq('path', 'sitemap.xml').limit(1),
+    ]);
+    return error ? null : { state: data?.search_console ?? null, hasSitemap: (sm ?? []).length > 0 };
+  }
+  app.get('/api/projects/:projectId/search-console', async (req, res) => {
+    const p = await projectFor(req, res);
+    if (!p) return;
+    const r = await scRead(p);
+    if (!r) return res.status(500).json({ error: 'Could not read project' });
+    const url = await scUrl(p);
+    res.json({ configured: Boolean(searchConsole()), url, hasSitemap: r.hasSitemap, state: r.state?.site === url ? r.state : null, moved: !!r.state && r.state.site !== url });
+  });
+  app.post('/api/projects/:projectId/search-console', async (req, res) => {
+    const p = await projectFor(req, res);
+    if (!p) return;
+    if (p.kind !== 'static') return res.status(400).json({ error: 'Only imported sites' });
+    const client = searchConsole();
+    if (!client) return res.status(503).json({ error: 'NOT_CONFIGURED' });
+    const url = await scUrl(p);
+    if (!url) return res.status(400).json({ error: 'NOT_PUBLISHED' });
+    const r = await scRead(p);
+    if (!r) return res.status(500).json({ error: 'Could not read project' });
+    let next;
+    try { next = await connectStep({ client, url, state: r.state, lastDeployedAt: p.last_deployed_at, hasSitemap: r.hasSitemap }); }
+    catch (e) { logSitio(`[search-console] ${p.id}: ${e?.message ?? e}`); return res.status(502).json({ error: 'GOOGLE' }); }
+    if (next.error) logSitio(`[search-console] ${p.id} ${next.status}: ${next.error}`);
+    const { error } = await supabaseAdmin.from('forge_projects').update({ search_console: next }).eq('id', p.id);
+    if (error) return res.status(500).json({ error: 'Could not save' });
+    res.json({ url, hasSitemap: r.hasSitemap, state: next });
+  });
+  app.post('/api/projects/:projectId/search-console/owner', async (req, res) => {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) return res.status(400).json({ error: 'BAD_EMAIL' });
+    const p = await projectFor(req, res);
+    if (!p) return;
+    const client = searchConsole();
+    if (!client) return res.status(503).json({ error: 'NOT_CONFIGURED' });
+    const url = await scUrl(p);
+    const r = await scRead(p);
+    if (!url || r?.state?.site !== url || r.state.status !== 'connected') return res.status(400).json({ error: 'NOT_CONNECTED' });
+    try {
+      const o = await client.addOwner(url, email);
+      if (!o.ok) { logSitio(`[search-console] owner ${p.id}: ${o.why}`); return res.status(400).json({ error: 'GOOGLE', why: o.why }); }
+      res.json({ ok: true, owners: o.body?.owners ?? [] });
+    } catch (e) { logSitio(`[search-console] owner ${p.id}: ${e?.message ?? e}`); res.status(502).json({ error: 'GOOGLE' }); }
   });
 }

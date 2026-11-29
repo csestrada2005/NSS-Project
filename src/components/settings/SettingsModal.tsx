@@ -17,6 +17,7 @@ import { UsagePanel } from './db/UsagePanel';
 import { LighthousePanel } from './analytics/LighthousePanel';
 import { has3d } from '@/utils/perfAudit.js';
 import { StaticVisitsPanel } from './analytics/StaticVisitsPanel';
+import { SearchConsolePanel } from './analytics/SearchConsolePanel';
 import { CountVisitsToggle } from './analytics/CountVisitsToggle';
 import { SeoPanel } from './analytics/SeoPanel';
 import { DomainsPanel } from './DomainsPanel';
@@ -282,6 +283,12 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                 <div>
                   <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('seo.title')}</h3>
                   <SeoPanel projectId={projectId} files={files} onFixInChat={onFixInChat} />
+                </div>
+              )}
+              {isStatic && (
+                <div>
+                  <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('gsc.title')}</h3>
+                  <SearchConsolePanel projectId={projectId} />
                 </div>
               )}
             </div>

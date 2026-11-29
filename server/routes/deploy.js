@@ -1,6 +1,7 @@
 import { refreshVendorIfConnected } from '../staticDb.js';
 import { createStaticDeploy } from '../staticPublish.js';
 import { visitTag } from '../siteVisits.js';
+import { verifyTag } from '../searchConsole.js';
 
 export function registerDeploy(app, deps) {
   const { VERCEL_TOKEN, appUrl, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl } = deps;
@@ -21,6 +22,12 @@ export function registerDeploy(app, deps) {
       if (!supabaseAdmin) return null;
       const r = await supabaseAdmin.from('forge_projects').select('count_visits').eq('id', id).maybeSingle();
       return !r.error && r.data?.count_visits === true ? visitTag(id, appUrl()) : null;
+    },
+    // B9c: etiqueta de Google Search Console (sin la columna, migración 20240165 sin aplicar: sin etiqueta).
+    homeHeadTagFor: async (id) => {
+      if (!supabaseAdmin) return null;
+      const r = await supabaseAdmin.from('forge_projects').select('search_console').eq('id', id).maybeSingle();
+      return r.error ? null : verifyTag(r.data?.search_console?.token);
     },
     beforeDeploy: async (projectId) => { const r = supabaseStaticDbRepo(supabaseAdmin); if (r) await refreshVendorIfConnected(r, projectId); },
     readBytes: async (projectId, row) => {
