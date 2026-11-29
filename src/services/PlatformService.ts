@@ -20,6 +20,10 @@ export interface CompileErrorDetail {
 }
 
 /** Un error de la revisión de tipos (server/typecheck.js), como lo imprime tsc. */
+/** W3: un hallazgo de la revisión antes de publicar (server/siteAudit.js). */
+export interface SiteAuditFinding { tipo: string; gravedad: 'antes' | 'espera'; donde: string; detalle: string }
+export interface SiteAudit { findings: SiteAuditFinding[]; peso: { total: number; inicio: number } }
+
 export interface TypeIssue {
   file: string | null;
   line: number | null;
@@ -865,6 +869,15 @@ class PlatformService {
   }
 
   /** Get deployment status for a project. */
+  /** W3: revisión antes de publicar (servidor; no gasta créditos). */
+  async auditSite(projectId: string): Promise<SiteAudit> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/deploy/${projectId}/audit`, { headers });
+    this.handleAuthError(response);
+    if (!response.ok) throw new Error(`audit ${response.status}`);
+    return response.json();
+  }
+
   async getDeploymentStatus(projectId: string): Promise<{ url: string | null; lastDeployedAt: string | null; status: string; vercelUrl?: string | null; connectingDomain?: string | null }> {
     try {
       const headers = await this.getHeaders();

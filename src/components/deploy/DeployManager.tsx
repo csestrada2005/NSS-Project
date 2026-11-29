@@ -7,7 +7,8 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { formatRelativeDate } from '@/i18n/forge/format';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { saveSecurityResult } from '../settings/SecurityPanel';
-import type { SecurityFinding } from '../../services/PlatformService';
+import type { SecurityFinding, SiteAudit } from '../../services/PlatformService';
+import { SiteAuditReport } from './SiteAuditReport';
 import { useBusy } from '@/utils/busyRegistry';
 import { prePublishCheck, type PrePublish } from '@/utils/siteData.js';
 import { pendingFieldsList } from '@/utils/siteFactsText';
@@ -19,6 +20,8 @@ interface DeployManagerProps {
   onOpenSecurity?: () => void;
   /** B1: sitio importado. Su aviso de seguridad no manda a «Seguridad» (allí no hay arreglo automático). */
   isStatic?: boolean;
+  /** W3: «Arreglar con el chat» deja el pedido escrito en la caja del chat, sin enviarlo. */
+  onDraftInChat?: (text: string) => void;
 }
 
 // Lo último que se supo de la publicación de cada proyecto, por sesión del
@@ -51,7 +54,7 @@ const STAGE_MESSAGES: Partial<Record<DeployStage, ForgeKey>> = {
   live: 'deploy.stage.live',
 };
 
-export function DeployManager({ files, projectId: propProjectId, onOpenSecurity, isStatic }: DeployManagerProps) {
+export function DeployManager({ files, projectId: propProjectId, onOpenSecurity, isStatic, onDraftInChat }: DeployManagerProps) {
   const [stage, setStage] = useState<DeployStage>('idle');
   useBusy('publish', ['packaging', 'uploading', 'building'].includes(stage));
   const { t, tn, lang } = useForgeLang();
@@ -62,6 +65,10 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [securityBlock, setSecurityBlock] = useState<SecurityFinding[]>([]);
   const [copied, setCopied] = useState(false);
+  // W3: informe de la revisión. fromPublish = salió al dar Publicar (ofrece «Publicar de todos modos»).
+  const [audit, setAudit] = useState<{ report: SiteAudit; fromPublish: boolean } | null>(null);
+  const [auditing, setAuditing] = useState(false);
+  const [auditFailed, setAuditFailed] = useState(false);
   // K3: aviso de datos pendientes / de ejemplo antes de publicar. Sólo avisa:
   // "Publicar de todas formas" sigue (lo grave de seguridad sí bloquea, aparte).
   const [prePublish, setPrePublish] = useState<PrePublish>(null);
@@ -100,7 +107,19 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [projectId]);
 
-  const handleDeploy = async (confirmed = false) => {
+  const runAudit = async (): Promise<SiteAudit | null> => {
+    if (!projectId) return null;
+    setAuditing(true);
+    setAuditFailed(false);
+    try { return await platformService.auditSite(projectId); } catch { return null; } finally { setAuditing(false); }
+  };
+
+  const handleReview = async () => {
+    const report = await runAudit();
+    if (report) setAudit({ report, fromPublish: false }); else { setAudit(null); setAuditFailed(true); }
+  };
+
+  const handleDeploy = async (confirmed = false, audited = false) => {
     if (!projectId) {
       setErrorMessage(t('deploy.noProject'));
       setStage('error');
@@ -121,6 +140,15 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
     }
     warnedRef.current = true;
     setPrePublish(null);
+    setAudit(null);
+    // W3: sitio importado → primero la revisión; si encuentra algo, se muestra y se espera la decisión. Si la revisión falla, se publica como siempre.
+    if (isStatic && !audited) {
+      const report = await runAudit();
+      if (report && report.findings.length > 0) {
+        setAudit({ report, fromPublish: true });
+        return;
+      }
+    }
 
     setStage('packaging');
     setErrorMessage(null);
@@ -196,6 +224,15 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
             </span>
           </div>
         )}
+
+        {audit && !isBusy && (
+          <SiteAuditReport
+            audit={audit.report}
+            onPublishAnyway={audit.fromPublish ? () => { void handleDeploy(true, true); } : undefined}
+            onDraftInChat={onDraftInChat}
+          />
+        )}
+        {auditFailed && !isBusy && <p className="mb-4 text-sm text-red-400">{t('siteCheck.failed')}</p>}
 
         {prePublish && !isBusy && (
           <div className="mb-4 p-3 bg-amber-950/40 border border-amber-700/40 rounded-lg text-sm text-amber-200 space-y-2">
@@ -296,7 +333,7 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
         <div className="flex items-center gap-3 flex-wrap">
           <button
             onClick={() => { void handleDeploy(); }}
-            disabled={isBusy || !statusKnown}
+            disabled={isBusy || !statusKnown || auditing}
             className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
           >
             {isBusy || !statusKnown
@@ -314,6 +351,18 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
               ? t('deploy.update')
               : t('settings.tab.deploy')}
           </button>
+
+          {isStatic && (
+            <button
+              type="button"
+              onClick={() => { void handleReview(); }}
+              disabled={isBusy || auditing}
+              className="flex items-center gap-2 text-foreground hover:text-primary disabled:opacity-50 text-sm font-medium bg-muted px-3 py-1 rounded border border-border transition-colors"
+            >
+              {auditing ? <LoadingSquares size={14} /> : <AlertTriangle size={14} />}
+              {auditing ? t('siteCheck.reviewing') : t('siteCheck.review')}
+            </button>
+          )}
 
           {deploymentUrl && (
             <>

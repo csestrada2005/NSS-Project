@@ -120,6 +120,9 @@ interface ChatInterfaceProps {
   isCancelling?: boolean;
   injectedMessage?: string | null;
   onInjectedConsumed?: () => void;
+  /** W3: texto que se deja ESCRITO en la caja (no se envía; los créditos se gastan solo si la persona lo manda). */
+  draftMessage?: string | null;
+  onDraftConsumed?: () => void;
   /** E4: «Deshacer» de la tarjeta de cierre (abre el historial de versiones). */
   onUndo?: () => void;
   /** E1: «Señalar» elementos de la vista previa (sitio importado con edición por chat). */
@@ -167,6 +170,8 @@ export function ChatInterface({
   isCancelling = false,
   injectedMessage,
   onInjectedConsumed,
+  draftMessage,
+  onDraftConsumed,
   onUndo,
   pointer,
   plainProgress = false,
@@ -732,6 +737,19 @@ export function ChatInterface({
     sendMessage(msg);
     onInjectedConsumed?.();
   }, [injectedMessage, isLoading]);
+
+  // W3: borrador desde «Arreglar con el chat». Si ya había algo escrito, va debajo (no se pierde).
+  useEffect(() => {
+    const draft = draftMessage?.trim();
+    if (!draft) return;
+    setInput((prev) => {
+      const next = prev.trim() ? `${prev}\n\n${draft}` : draft;
+      try { sessionStorage.setItem('forge_chat_input', next); } catch { /* ignore */ }
+      return next;
+    });
+    onDraftConsumed?.();
+    inputRef.current?.focus();
+  }, [draftMessage]);
 
   const lastAssistantIndex = messages.reduce(
     (acc, msg, idx) => (msg.role === 'assistant' ? idx : acc),

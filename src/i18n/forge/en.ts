@@ -1892,6 +1892,32 @@ export const en = {
   'deploy.fillThem': 'Fill them in',
   'deploy.publishAnyway': 'Publish anyway',
   'deploy.examples': 'Your site seems to have example data: {samples}. Change it from the chat before publishing.',
+
+  // W3: revisión antes de publicar
+  'siteCheck.title': 'Site check before publishing',
+  'siteCheck.before': 'Fix before publishing',
+  'siteCheck.later': 'Can wait',
+  'siteCheck.clean': 'All good: nothing a client should not see.',
+  'siteCheck.weight': 'Site size: {total} · home page: {home}.',
+  'siteCheck.review': 'Check site',
+  'siteCheck.reviewing': 'Checking…',
+  'siteCheck.publishAnyway': 'Publish anyway',
+  'siteCheck.fixInChat': 'Fix with the chat',
+  'siteCheck.failed': 'The site could not be checked. Try again.',
+  'siteCheck.chatIntro': 'Check before publishing. Fix this on the site and change nothing else (leave a noindex alone if it is on purpose):',
+  'siteCheck.k.pendiente': '{where}: visible placeholder text "{detail}".',
+  'siteCheck.k.wyrd_conectar': '{where}: unconnected marker "{detail}".',
+  'siteCheck.k.enlace_roto': '{where}: broken link to "{detail}" (that file does not exist).',
+  'siteCheck.k.imagen_rota': '{where}: image that does not exist "{detail}".',
+  'siteCheck.k.sin_titulo': '{where}: the page has no title.',
+  'siteCheck.k.noindex_inicio': '{where}: the home page is hidden from Google (noindex).',
+  'siteCheck.k.noindex': '{where}: the page is hidden from Google (noindex). If that is on purpose, leave it.',
+  'siteCheck.k.sin_descripcion': '{where}: the page has no description for Google.',
+  'siteCheck.k.titulo_repetido': '{where}: the title repeats on another page.',
+  'siteCheck.k.sin_alt': '{where}: {detail} image(s) without alternative text.',
+  'siteCheck.k.imagen_grande': '{where}: heavy or very wide photo ({detail}); better to make it lighter.',
+  'siteCheck.k.sin_favicon': 'The tab icon (favicon) is missing.',
+  'siteCheck.k.sin_imagen_compartir': 'The image shown when the site is shared (og:image) is missing.',
 } as const;
 
 export type ForgeKey = keyof typeof en;

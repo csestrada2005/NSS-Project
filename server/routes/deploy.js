@@ -1,10 +1,50 @@
 import { refreshVendorIfConnected } from '../staticDb.js';
-import { createStaticDeploy } from '../staticPublish.js';
+import sharp from 'sharp';
+import { createStaticDeploy, isTextual } from '../staticPublish.js';
+import { isPublishable } from '../../src/utils/staticSite.js';
+import { auditSite } from '../siteAudit.js';
 import { visitTag } from '../siteVisits.js';
 import { verifyTag } from '../searchConsole.js';
 
 export function registerDeploy(app, deps) {
   const { VERCEL_TOKEN, appUrl, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl } = deps;
+
+  const readBytes = async (projectId, row) => {
+    const src = sitePreviewStore.makeSource({ projectId, versionId: null });
+    if (row.stored_in === 'files') return src.openText(row.path);
+    const obj = await src.openObject(row.path);
+    if (!obj) return null;
+    const chunks = [];
+    for await (const c of obj.stream) chunks.push(c);   // un archivo a la vez (≤ 10 MB); el sitio completo ≤ 25 MB
+    return Buffer.concat(chunks);
+  };
+
+  // W3: revisión antes de publicar (solo avisa; no llama a ningún modelo). La usan Publicar y «Revisar sitio».
+  app.get('/api/deploy/:projectId/audit', async (req, res) => {
+    const { projectId } = req.params;
+    if (!(await requireProjectOwnership(req, res, projectId))) return;
+    try {
+      const rows = (await sitePreviewStore.listSiteFiles(projectId)).filter((r) => isPublishable(r.path));
+      const files = [];
+      for (const row of rows) {
+        const f = { path: row.path, size: Number(row.size_bytes) || 0 };
+        const raster = /^image\/(jpeg|png|webp|gif|avif)$/i.test(row.content_type ?? '');
+        if (isTextual(row.content_type) || raster) {
+          const bytes = await readBytes(projectId, row).catch(() => null);
+          if (bytes) {
+            if (!f.size) f.size = bytes.length;
+            if (raster) f.width = (await sharp(bytes).metadata().catch(() => ({}))).width ?? null;
+            else f.text = bytes.toString('utf8');
+          }
+        }
+        files.push(f);
+      }
+      res.json(auditSite(files));
+    } catch (err) {
+      console.error('[deploy] audit error:', err?.message ?? err);
+      res.status(500).json({ error: 'audit_failed' });
+    }
+  });
 
   // A3 (2026-11-10): publicar un sitio importado ('static') SIN compilar. Va ANTES del endpoint de abajo, que no se tocó: para cualquier
   // proyecto que no sea 'static' este middleware llama a next() y todo sigue exactamente igual (server/staticPublish.js).
@@ -30,15 +70,7 @@ export function registerDeploy(app, deps) {
       return r.error ? null : verifyTag(r.data?.search_console?.token);
     },
     beforeDeploy: async (projectId) => { const r = supabaseStaticDbRepo(supabaseAdmin); if (r) await refreshVendorIfConnected(r, projectId); },
-    readBytes: async (projectId, row) => {
-      const src = sitePreviewStore.makeSource({ projectId, versionId: null });
-      if (row.stored_in === 'files') return src.openText(row.path);
-      const obj = await src.openObject(row.path);
-      if (!obj) return null;
-      const chunks = [];
-      for await (const c of obj.stream) chunks.push(c);   // un archivo a la vez (≤ 10 MB); el sitio completo ≤ 25 MB
-      return Buffer.concat(chunks);
-    },
+    readBytes,
     saveDeployment: async (id, url) => {
       if (supabaseAdmin) await supabaseAdmin.from('forge_projects').update({ deployment_url: url, last_deployed_at: new Date().toISOString() }).eq('id', id);
       // D3: el Auth del proyecto conoce la dirección publicada y su lista de direcciones permitidas (como en los generados). No bloquea ni espera.

@@ -47,6 +47,8 @@ interface SettingsModalProps {
   onDesignChanged?: (change: DesignChange) => void;
   /** B8b: Seguridad manda un pedido al chat del sitio (cierra Ajustes, abre el chat y lo envía). */
   onFixInChat?: (message: string) => void;
+  /** W3: deja el pedido escrito en la caja del chat sin enviarlo. */
+  onDraftInChat?: (message: string) => void;
 }
 
 export type MainTab = 'secrets' | 'github' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics' | 'ai' | 'design' | 'notes';
@@ -67,7 +69,7 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'usage', label: 'settings.db.usage' },
 ];
 
-export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', isStatic, onDesignChanged, onFixInChat }: SettingsModalProps) {
+export function SettingsModal({ onClose, fileTree, files, projectId: propProjectId, initialTab = 'secrets', isStatic, onDesignChanged, onFixInChat, onDraftInChat }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
   // Ya abierto, "Llenar datos" del chat lo vuelve a pedir con otra pestaña.
   useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
@@ -227,6 +229,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
               projectId={projectId}
               onOpenSecurity={() => setActiveTab('security')}
               isStatic={isStatic}
+              onDraftInChat={onDraftInChat}
             />
           )}
 

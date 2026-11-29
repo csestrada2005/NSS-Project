@@ -435,6 +435,14 @@ export function StudioEngine() {
     setIsCommandModalOpen(true);
     setPendingChatSend(message);
   }, []);
+  // W3: «Arreglar con el chat» de la revisión antes de publicar: deja el pedido escrito, sin enviarlo.
+  const [chatDraft, setChatDraft] = useState<string | null>(null);
+  const handleDraftInChat = useCallback((message: string) => {
+    setPanelMode('preview');
+    setChatPeeking(false);
+    setIsCommandModalOpen(true);
+    setChatDraft(message);
+  }, []);
 
   // Ctrl+Espacio — global, no sólo mientras el chat está montado (antes vivía
   // dentro de ChatInterface, así que sólo funcionaba después de abrir el chat
@@ -927,6 +935,7 @@ export function StudioEngine() {
                       isStatic
                       onDesignChanged={(c) => { void handleDesignChanged(c); }}
                       onFixInChat={handleFixInChat}
+                      onDraftInChat={handleDraftInChat}
                     />
                   }
                 />
@@ -969,6 +978,8 @@ export function StudioEngine() {
               plainProgress
               injectedMessage={pendingChatSend}
               onInjectedConsumed={() => setPendingChatSend(null)}
+              draftMessage={chatDraft}
+              onDraftConsumed={() => setChatDraft(null)}
               projectId={projectId}
               isReadOnly={isReadOnly}
               sendMode={sendMode}

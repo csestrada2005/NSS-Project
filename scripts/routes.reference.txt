@@ -65,6 +65,7 @@ POST /api/credits/checkout
 POST /api/client-error
 GET /api/proxy
 POST /api/platform-check
+GET /api/deploy/:projectId/audit
 POST /api/deploy/:projectId
 POST /api/deploy/:projectId
 GET /api/deploy/:projectId/status
