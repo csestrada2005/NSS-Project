@@ -216,7 +216,7 @@ test('Resumen de sitios: solo admin; visitas de 30 días contra las 30 anteriore
   } finally { w.close(); }
 });
 
-test('Lighthouse: computadora espera más que celular (4 y 8 min)', async () => {
+test('Lighthouse: cada tipo usa su propia espera (8 min las dos por defecto)', async () => {
   const waits = {};
   const w = world({ psi: (s, signal) => new Promise((ok) => { waits[s] = signal; ok(GOOD); }) });
   try {

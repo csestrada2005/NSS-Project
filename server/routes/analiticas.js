@@ -8,8 +8,8 @@ import { fillVisits, overviewRange, psiScores, visitRange } from '../siteVisits.
 const SCORE_COLS = 'perf_score, a11y_score, best_practices_score, seo_score, lcp_ms, tbt_ms, cls, ttfb_ms, measured_at';
 
 export function registerAnaliticas(app, deps) {
-  // Computadora espera más: Samuel vio que Google tarda más de 4 min con ella. «Midiendo» de más de 10 min = Render se reinició.
-  const { supabaseAdmin, logSitio, requirePlatformAdmin, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 240_000, desktop: 480_000 }, staleMs = 10 * 60_000 } = deps;
+  // Celular y computadora esperan 8 min (Samuel: con 4 a celular se le acababa el tiempo). «Midiendo» de más de 10 min = Render se reinició.
+  const { supabaseAdmin, logSitio, requirePlatformAdmin, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 480_000, desktop: 480_000 }, staleMs = 10 * 60_000 } = deps;
   const lighthouseLimit = createLimiter(10);
 
   /** Dueño o equipo → la fila del proyecto; si no, contesta el error y devuelve null. */
@@ -52,7 +52,7 @@ export function registerAnaliticas(app, deps) {
   }
 
   // B7c-2: Google falla a ratos con el mismo sitio (NO_FCP, «Something went wrong»): se reintenta UNA vez si queda tiempo
-  // dentro de la misma espera (4 min celular, 8 computadora). Cuota o tiempo agotado no se reintentan.
+  // dentro de la misma espera (8 min cada una). Cuota o tiempo agotado no se reintentan.
   async function measure(p, url, strategy) {
     const deadline = Date.now() + psiTimeoutMs[strategy];
     let out = await attempt(p, url, strategy, psiTimeoutMs[strategy]);
