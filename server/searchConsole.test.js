@@ -6,6 +6,7 @@ import { fakeDb } from './fakeDb.js';
 import { registerAnaliticas } from './routes/analiticas.js';
 import { addToUserList, connectStep, injectHeadTag, searchConsoleClient, serviceAccount, signedAssertion, userAuthUrl, verifyTag } from './searchConsole.js';
 import { verifyState } from './googleConnector.js';
+import { rememberMine } from './routes/google.js';
 import { deployStaticSite } from './staticPublish.js';
 
 // B9c: lo que importa es que (1) solo un código limpio llega al HTML publicado, (2) no se le pide a Google verificar antes de publicar
@@ -238,4 +239,38 @@ test('ruta /mine: solo conectado; la dirección va firmada en el estado', async 
   } finally { w.close(); }
   const w2 = await routes();
   try { assert.equal((await w2.call('owner', '/mine', {})).body.error, 'NOT_CONNECTED'); } finally { w2.close(); }
+});
+
+// B9c-3: recordar quién ya lo tiene en su Search Console.
+test('mi lista: avisa el correo solo cuando salió bien', async () => {
+  const seen = [];
+  const ok = userGoogle();
+  await addToUserList({ client: fakeOwners().client, fetchImpl: ok.fetchImpl, clientId: 'c', clientSecret: 's', redirectUri: 'r', code: 'k', url: URL_, onAdded: async (e) => { seen.push(e); } });
+  const no = userGoogle({ scope: 'openid email' });
+  await addToUserList({ client: fakeOwners().client, fetchImpl: no.fetchImpl, clientId: 'c', clientSecret: 's', redirectUri: 'r', code: 'k', url: URL_, onAdded: async (e) => { seen.push(e); } });
+  assert.deepEqual(seen, ['cliente@gmail.com']);
+});
+
+test('rememberMine: guarda por persona y no pisa si la dirección cambió', async () => {
+  const db = fakeDb({ forge_projects: [{ id: P, search_console: { site: URL_, token: TOKEN, status: 'connected', mine: { otro: { email: 'o@gmail.com' } } } }] });
+  await rememberMine(db, { uid: 'owner', gsc: URL_, gp: P }, 'yo@gmail.com');
+  const sc = db._store.forge_projects[0].search_console;
+  assert.equal(sc.token, TOKEN);
+  assert.equal(sc.mine.otro.email, 'o@gmail.com');
+  assert.equal(sc.mine.owner.email, 'yo@gmail.com');
+  await rememberMine(db, { uid: 'x', gsc: 'https://otra.com/', gp: P }, 'x@gmail.com');
+  assert.equal(db._store.forge_projects[0].search_console.mine.x, undefined);
+});
+
+test('rutas: cada quien ve solo su correo; el mapa de todos no sale', async () => {
+  const w = await routes({ state: { site: URL_, token: TOKEN, tokenAt: '2026-11-29T12:00:00Z', status: 'connected', mine: { owner: { email: 'yo@gmail.com' } } } });
+  try {
+    const a = await w.call('owner');
+    assert.equal(a.body.state.mineEmail, 'yo@gmail.com');
+    assert.equal(a.body.state.mine, undefined);
+    assert.equal((await w.call('dev1')).body.state.mineEmail, null);
+    const r = await w.call('owner', '', {});   // «Volver a mandar» conserva lo anotado
+    assert.equal(r.body.state.mineEmail, 'yo@gmail.com');
+    assert.equal(w.db._store.forge_projects[0].search_console.mine.owner.email, 'yo@gmail.com');
+  } finally { w.close(); }
 });

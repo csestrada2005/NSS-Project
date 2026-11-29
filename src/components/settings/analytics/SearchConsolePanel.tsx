@@ -3,7 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { SupabaseService } from '@/services/SupabaseService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
-type State = { site: string; status: 'needs_publish' | 'connected' | 'failed'; error?: string | null; sitemap?: string | null };
+type State = { site: string; status: 'needs_publish' | 'connected' | 'failed'; error?: string | null; sitemap?: string | null; mineEmail?: string | null };
 type Info = { configured?: boolean; url: string | null; hasSitemap: boolean; state: State | null; moved?: boolean };
 
 async function call(projectId: string, path = '', body?: object) {
@@ -86,8 +86,10 @@ export function SearchConsolePanel({ projectId }: { projectId: string | null }) 
       )}
       {s?.status === 'connected' && (
         <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">{t('gsc.mineHint')}</p>
-          <button type="button" disabled={busy} onClick={() => void addToMine()} className={btn}>{t('gsc.mine')}</button>
+          {s.mineEmail
+            ? <p className="text-sm text-foreground">{t('gsc.mineDone', { email: s.mineEmail })}</p>
+            : <p className="text-xs text-muted-foreground">{t('gsc.mineHint')}</p>}
+          <button type="button" disabled={busy} onClick={() => void addToMine()} className={btn}>{t(s.mineEmail ? 'gsc.mineOther' : 'gsc.mine')}</button>
         </div>
       )}
       {s?.status === 'connected' && (

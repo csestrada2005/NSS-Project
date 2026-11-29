@@ -876,6 +876,8 @@ export const en = {
   'gsc.back.denied': "Not added: the Google permission was cancelled.",
   'gsc.back.scopes': "Not added: the Search Console permission was not checked.",
   'gsc.back.failed': "Could not add it to your Search Console. Try again.",
+  'gsc.mineDone': "Already in your Search Console ({email}).",
+  'gsc.mineOther': "Add it to another Google account",
   'gsc.title': "Google Search Console",
   'gsc.intro': "Adds the published site to Google Search Console (under Nebu) and sends Google the list of pages (sitemap), so Google finds it sooner.",
   'gsc.connect': "Connect with Google",

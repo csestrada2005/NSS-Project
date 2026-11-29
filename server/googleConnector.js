@@ -10,9 +10,9 @@ export const STATE_TTL_MS = 10 * 60 * 1000;
 const b64 = (b) => Buffer.from(b).toString('base64url');
 
 /** Firma {uid, returnTo, exp}: el regreso de Google no trae sesión, así que el `state` es lo único que dice de quién es. */
-export function signState(secret, { uid, returnTo, gsc }, now = Date.now()) {
-  // B9c-2: `gsc` = dirección del sitio que va a la lista de Search Console de la persona (va firmada: el regreso no la puede cambiar).
-  const body = b64(JSON.stringify({ uid, returnTo, ...(gsc ? { gsc } : {}), exp: now + STATE_TTL_MS, n: crypto.randomBytes(8).toString('hex') }));
+export function signState(secret, { uid, returnTo, gsc, gp }, now = Date.now()) {
+  // B9c-2: `gsc` = dirección del sitio (`gp` = su proyecto) que va a la lista de Search Console de la persona (va firmada: el regreso no la puede cambiar).
+  const body = b64(JSON.stringify({ uid, returnTo, ...(gsc ? { gsc, gp } : {}), exp: now + STATE_TTL_MS, n: crypto.randomBytes(8).toString('hex') }));
   const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url');
   return `${body}.${sig}`;
 }

@@ -174,6 +174,8 @@ export function registerAnaliticas(app, deps) {
 
   // B9c: Search Console a nombre de la cuenta de servicio de Nebu. Lo guardado vive en forge_projects.search_console (migración 20240165).
   const scUrl = async (p) => { const u = await auditUrl(p); return u ? u.replace(/\/*$/, '/') : null; };
+  // B9c-3: cada quien ve solo su «ya está en tu Search Console»; el mapa de todos no sale al navegador.
+  const scView = (s, uid) => { if (!s) return null; const { mine, ...rest } = s; return { ...rest, mineEmail: mine?.[uid]?.email ?? null }; };
   async function scRead(p) {
     const [{ data, error }, { data: sm }] = await Promise.all([
       supabaseAdmin.from('forge_projects').select('search_console').eq('id', p.id).maybeSingle(),
@@ -187,7 +189,7 @@ export function registerAnaliticas(app, deps) {
     const r = await scRead(p);
     if (!r) return res.status(500).json({ error: 'Could not read project' });
     const url = await scUrl(p);
-    res.json({ configured: Boolean(searchConsole()), url, hasSitemap: r.hasSitemap, state: r.state?.site === url ? r.state : null, moved: !!r.state && r.state.site !== url });
+    res.json({ configured: Boolean(searchConsole()), url, hasSitemap: r.hasSitemap, state: r.state?.site === url ? scView(r.state, req.userId) : null, moved: !!r.state && r.state.site !== url });
   });
   app.post('/api/projects/:projectId/search-console', async (req, res) => {
     const p = await projectFor(req, res);
@@ -205,7 +207,7 @@ export function registerAnaliticas(app, deps) {
     if (next.error) logSitio(`[search-console] ${p.id} ${next.status}: ${next.error}`);
     const { error } = await supabaseAdmin.from('forge_projects').update({ search_console: next }).eq('id', p.id);
     if (error) return res.status(500).json({ error: 'Could not save' });
-    res.json({ url, hasSitemap: r.hasSitemap, state: next });
+    res.json({ url, hasSitemap: r.hasSitemap, state: scView(next, req.userId) });
   });
   // B9c-2: la dirección del permiso de Google para «Agregarlo a mi Search Console». El regreso lo atiende /api/google/callback.
   app.post('/api/projects/:projectId/search-console/mine', async (req, res) => {
@@ -215,7 +217,7 @@ export function registerAnaliticas(app, deps) {
     const url = await scUrl(p);
     const r = await scRead(p);
     if (!url || r?.state?.site !== url || r.state.status !== 'connected') return res.status(400).json({ error: 'NOT_CONNECTED' });
-    const state = signState(ENCRYPTION_SECRET, { uid: req.userId, returnTo: req.body?.returnTo, gsc: url });
+    const state = signState(ENCRYPTION_SECRET, { uid: req.userId, returnTo: req.body?.returnTo, gsc: url, gp: p.id });
     res.json({ url: userAuthUrl({ clientId: googleClientId(), redirectUri: googleRedirectUri(), state }) });
   });
   app.post('/api/projects/:projectId/search-console/owner', async (req, res) => {

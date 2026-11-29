@@ -84,7 +84,7 @@ export function userAuthUrl({ clientId, redirectUri, state }) {
 }
 
 /** El regreso de Google: dueño (con la cuenta de Nebu) + sitio en SU lista (con su permiso). Devuelve 'ok' | 'scopes' | 'failed'. */
-export async function addToUserList({ client, fetchImpl = fetch, clientId, clientSecret, redirectUri, code, url, log = () => {} }) {
+export async function addToUserList({ client, fetchImpl = fetch, clientId, clientSecret, redirectUri, code, url, log = () => {}, onAdded = async () => {} }) {
   const r = await fetchImpl('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' }).toString(),
@@ -101,6 +101,7 @@ export async function addToUserList({ client, fetchImpl = fetch, clientId, clien
     if (!o.ok) { log(`owner: ${o.why}`); return 'failed'; }
     const a = await fetchImpl(`${SC}/sites/${encodeURIComponent(url)}`, { method: 'PUT', headers: { Authorization: `Bearer ${body.access_token}` } });
     if (!a.ok) { log(`sites.add ${a.status}: ${String((await a.json().catch(() => ({})))?.error?.message ?? '').slice(0, 300)}`); return 'failed'; }
+    await onAdded(email).catch((e) => log(`no se guardó quién lo agregó: ${e?.message ?? e}`));   // B9c-3: solo el aviso; el alta ya pasó
     return 'ok';
   } finally { await revoke(); }
 }

@@ -3,6 +3,17 @@
 import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl, safeReturnTo } from '../googleConnector.js';
 import { addToUserList, searchConsoleClient, serviceAccount } from '../searchConsole.js';
 
+/** B9c-3: anota en el proyecto que esta persona ya lo tiene en su Search Console (solo si la dirección sigue siendo la misma). */
+export async function rememberMine(db, state, email) {
+  if (!db || !/^[0-9a-f-]{36}$/i.test(state.gp ?? '')) return;
+  const { data, error } = await db.from('forge_projects').select('search_console').eq('id', state.gp).maybeSingle();
+  if (error) throw error;
+  const sc = data?.search_console;
+  if (sc?.site !== state.gsc) return;
+  const { error: e2 } = await db.from('forge_projects').update({ search_console: { ...sc, mine: { ...(sc.mine ?? {}), [state.uid]: { email, at: new Date().toISOString() } } } }).eq('id', state.gp);
+  if (e2) throw e2;
+}
+
 export function registerGoogleCallback(app, deps) {
   const { appUrl, ENCRYPTION_SECRET, canConnectGoogleNow, encryptAES256, googleClientId, googleConfigured, googleRedirectUri, supabaseAdmin } = deps;
 
@@ -16,7 +27,8 @@ export function registerGoogleCallback(app, deps) {
       if (!sa || !googleConfigured()) return gscBack('failed');
       if (req.query.error || typeof req.query.code !== 'string') return gscBack('denied');
       try {
-        return gscBack(await addToUserList({ client: searchConsoleClient({ sa }), clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, redirectUri: googleRedirectUri(), code: req.query.code, url: state.gsc, log: (m) => console.error(`[search-console] mi lista: ${m}`) }));
+        return gscBack(await addToUserList({ client: searchConsoleClient({ sa }), clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, redirectUri: googleRedirectUri(), code: req.query.code, url: state.gsc, log: (m) => console.error(`[search-console] mi lista: ${m}`),
+          onAdded: (email) => rememberMine(supabaseAdmin, state, email) }));
       } catch (err) {
         console.error('[search-console] mi lista error:', err?.message);
         return gscBack('failed');

@@ -871,6 +871,8 @@ export const es: Record<ForgeKey, string> = {
   'gsc.back.denied': "No se agregó: se canceló el permiso de Google.",
   'gsc.back.scopes': "No se agregó: falta marcar el permiso de Search Console.",
   'gsc.back.failed': "No se pudo agregar a tu Search Console. Intenta otra vez.",
+  'gsc.mineDone': "Ya está en tu Search Console ({email}).",
+  'gsc.mineOther': "Agregarlo a otra cuenta de Google",
   'gsc.title': "Google Search Console",
   'gsc.intro': "Da de alta el sitio publicado en Google Search Console (a nombre de Nebu) y le manda la lista de páginas (sitemap), para que Google lo encuentre antes.",
   'gsc.connect': "Conectar con Google",
