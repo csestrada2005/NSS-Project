@@ -143,10 +143,10 @@ test('Lighthouse: mientras mide no arranca otra; si una falla, la otra sale y la
     const j = await w.settled();
     assert.equal(j.mobile.status, 'done');
     assert.equal(j.desktop.status, 'failed');
-    assert.equal(j.desktop.error_code, 'PSI_ERROR');
+    assert.equal(j.desktop.error_code, 'NO_FCP');
     assert.equal(j.desktop.perf_score, 40);   // la medición buena anterior no se borra
     assert.match(logs.join('\n'), /PageSpeed 400 \(desktop\) .*NO_FCP key=\*\*\*/);   // la explicación de Google llega al registro, sin la llave
-    assert.equal(w.psiCalls.length, 2);
+    assert.equal(w.psiCalls.length, 3);   // computadora se reintentó una vez
   } finally { w.close(); }
 });
 
@@ -231,4 +231,27 @@ test('Lighthouse: computadora espera más que celular (4 y 8 min)', async () => 
     const j = await slowDesk.settled();
     assert.deepEqual([j.mobile.status, j.desktop.error_code], ['done', 'TIMEOUT']);
   } finally { slowDesk.close(); }
+});
+
+test('Lighthouse: un error de Google se reintenta una vez y, si sale, cuenta; cuota y tiempo agotado no se reintentan', async () => {
+  const tries = { mobile: 0, desktop: 0 };
+  const w = world({ psi: (s) => (++tries[s] === 1 ? { status: 500, body: { error: { message: 'Lighthouse returned error: Something went wrong.' } } } : GOOD) });
+  try {
+    await w.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
+    const j = await w.settled();
+    assert.deepEqual([j.mobile.status, j.desktop.status], ['done', 'done']);
+    assert.deepEqual(tries, { mobile: 2, desktop: 2 });
+  } finally { w.close(); }
+  const quota = world({ psi: () => ({ status: 429, body: {} }) });
+  try {
+    await quota.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
+    await quota.settled();
+    assert.equal(quota.psiCalls.length, 2);   // una por tipo, sin reintento
+  } finally { quota.close(); }
+  const slow = world({ psiTimeoutMs: { mobile: 30, desktop: 30 }, psi: (_s, signal) => new Promise((_ok, no) => signal.addEventListener('abort', () => no(new Error('abort')))) });
+  try {
+    await slow.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
+    await slow.settled();
+    assert.equal(slow.psiCalls.length, 2);
+  } finally { slow.close(); }
 });

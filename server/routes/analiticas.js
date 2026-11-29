@@ -51,19 +51,31 @@ export function registerAnaliticas(app, deps) {
     return data?.[0]?.domain ? `https://${data[0].domain}` : siteUrl(p);
   }
 
+  // B7c-2: Google falla a ratos con el mismo sitio (NO_FCP, «Something went wrong»): se reintenta UNA vez si queda tiempo
+  // dentro de la misma espera (4 min celular, 8 computadora). Cuota o tiempo agotado no se reintentan.
   async function measure(p, url, strategy) {
+    const deadline = Date.now() + psiTimeoutMs[strategy];
+    let out = await attempt(p, url, strategy, psiTimeoutMs[strategy]);
+    const left = deadline - Date.now();
+    if ((out.code === 'PSI_ERROR' || out.code === 'NO_FCP') && left > 0) out = await attempt(p, url, strategy, left);
+    return out;
+  }
+
+  async function attempt(p, url, strategy, ms) {
     const key = pageSpeedKey();
     const psi = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(url)}&strategy=${strategy}`
       + '&category=performance&category=accessibility&category=best-practices&category=seo' + (key ? `&key=${encodeURIComponent(key)}` : '');
     let r;
-    try { r = await fetchImpl(psi, { signal: AbortSignal.timeout(psiTimeoutMs[strategy]) }); } catch { return { code: 'TIMEOUT' }; }
+    try { r = await fetchImpl(psi, { signal: AbortSignal.timeout(ms) }); } catch { return { code: 'TIMEOUT' }; }
     if (r.status === 429) return { code: 'QUOTA' };
     const body = await r.json().catch(() => null);
     // La explicación de Google va al registro (recortada, sin la llave): sin ella un 400 no dice nada.
     const why = () => String(body?.error?.message ?? body?.lighthouseResult?.runtimeError?.message ?? 'sin detalle').split(key || '\0').join('***').slice(0, 300);
-    if (!r.ok) { logSitio(`[lighthouse] PageSpeed ${r.status} (${strategy}) for ${p.id}: ${why()}`); return { code: 'PSI_ERROR' }; }
+    // NO_FCP = la página no mostró nada a tiempo (sitio pesado): se le dice al usuario con palabras propias.
+    const code = /NO_FCP/.test(why()) ? 'NO_FCP' : 'PSI_ERROR';
+    if (!r.ok) { logSitio(`[lighthouse] PageSpeed ${r.status} (${strategy}) for ${p.id}: ${why()}`); return { code }; }
     const scores = psiScores(body);
-    if (scores.perf_score === null) { logSitio(`[lighthouse] PageSpeed sin calificación (${strategy}) for ${p.id}: ${why()}`); return { code: 'PSI_ERROR' }; }
+    if (scores.perf_score === null) { logSitio(`[lighthouse] PageSpeed sin calificación (${strategy}) for ${p.id}: ${why()}`); return { code }; }
     return { scores };
   }
 

@@ -82,7 +82,7 @@ type Row = {
 };
 type Audit = { url: string | null; mobile: Row | null; desktop: Row | null };
 const STRATS = ['mobile', 'desktop'] as const;
-const ERR: Record<string, ForgeKey> = { QUOTA: 'audit.quota', TIMEOUT: 'audit.timeout', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished', PSI_ERROR: 'audit.psiError', RUNNING: 'audit.measuring' };
+const ERR: Record<string, ForgeKey> = { QUOTA: 'audit.quota', TIMEOUT: 'audit.timeout', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished', PSI_ERROR: 'audit.psiError', NO_FCP: 'audit.noFcp', RUNNING: 'audit.measuring' };
 
 export function LighthousePanel({ projectId }: LighthousePanelProps) {
   const [audit, setAudit] = useState<Audit | null>(null);
@@ -150,16 +150,20 @@ export function LighthousePanel({ projectId }: LighthousePanelProps) {
 
       {STRATS.map((s) => {
         const r = audit?.[s] ?? null;
+        // Midiendo o falló: lo que se ve es la medición buena ANTERIOR, atenuada y con su fecha.
+        const old = !!r?.measured_at && r.status !== 'done';
+        const when = r?.measured_at ? new Date(r.measured_at).toLocaleString(lang) : '';
         return (
           <div key={s} className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-sm font-medium text-foreground">{t(s === 'mobile' ? 'audit.onMobile' : 'audit.onDesktop')}</h3>
               <span className="text-xs text-muted-foreground">
-                {r?.status === 'running' ? t('audit.running') : r?.measured_at ? t('audit.lastRun', { when: new Date(r.measured_at).toLocaleString(lang) }) : ''}
+                {r?.status === 'running' ? t('audit.running') : r?.measured_at && !old ? t('audit.lastRun', { when }) : ''}
               </span>
             </div>
             {r?.status === 'failed' && <p className="text-xs text-red-500">{t(ERR[r.error_code ?? ''] ?? 'audit.failed')}</p>}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {old && <p className="text-xs text-muted-foreground">{t('audit.previous', { when })}</p>}
+            <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2 ${old ? 'opacity-40' : ''}`}>
               <ScoreGauge label={t('hub.tab.performance')} score={r?.perf_score ?? null} />
               <ScoreGauge label={t('audit.accessibility')} score={r?.a11y_score ?? null} />
               <ScoreGauge label={t('audit.bestPractices')} score={r?.best_practices_score ?? null} />

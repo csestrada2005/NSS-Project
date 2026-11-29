@@ -44,7 +44,7 @@ function Score({ a, lang }: { a: Audit; lang: Lang }) {
   const color = a.perf_score === null ? 'text-muted-foreground' : a.perf_score >= 90 ? 'text-emerald-600' : a.perf_score >= 50 ? 'text-amber-600' : 'text-red-600';
   return (
     <span className="inline-flex flex-col items-end leading-tight">
-      <span className={`font-semibold ${color}`}>{a.perf_score ?? '—'}</span>
+      <span className={`font-semibold ${color} ${a.status !== 'done' ? 'opacity-40' : ''}`}>{a.perf_score ?? '—'}</span>
       <span className="text-[11px] text-muted-foreground">
         {a.status === 'running' ? t.measuring[lang] : a.status === 'failed' ? t.auditFailed[lang] : last}
       </span>

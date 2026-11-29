@@ -836,6 +836,8 @@ export const es: Record<ForgeKey, string> = {
   'audit.quota': 'Google llegó a su límite de auditorías por ahora. Intenta más tarde.',
   'audit.limit': 'Llegaste al tope de 10 auditorías por hora. Intenta más tarde.',
   'audit.lastRun': 'Última auditoría: {when}',
+  'audit.noFcp': 'Tu página tardó demasiado en mostrar contenido y Google no alcanzó a verla. Suele pasar cuando el sitio carga mucho código al inicio.',
+  'audit.previous': 'Calificación anterior, del {when}',
   'audit.timeout': 'Google no respondió a tiempo. Intenta de nuevo.',
   'audit.measuring': 'Midiendo en celular y computadora… puede tardar unos minutos. Puedes salir y volver.',
   'audit.onMobile': 'En celular',

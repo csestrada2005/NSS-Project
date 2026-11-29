@@ -841,6 +841,8 @@ export const en = {
   'audit.quota': 'Google reached its audit limit for now. Try again later.',
   'audit.limit': 'You reached the limit of 10 audits per hour. Try again later.',
   'audit.lastRun': 'Last run: {when}',
+  'audit.noFcp': 'Your page took too long to show any content and Google could not see it. This usually happens when the site loads a lot of code at the start.',
+  'audit.previous': 'Previous score, from {when}',
   'audit.timeout': 'Google did not answer in time. Try again.',
   'audit.measuring': 'Measuring on mobile and desktop… this can take a few minutes. You can leave and come back.',
   'audit.onMobile': 'On mobile',
