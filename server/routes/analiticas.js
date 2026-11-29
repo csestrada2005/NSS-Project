@@ -4,6 +4,7 @@
 import { isTeamRole } from '../aiGuard.js';
 import { createLimiter } from '../formInbox.js';
 import { fillVisits, overviewRange, psiScores, visitRange } from '../siteVisits.js';
+import { psiIssues } from '../../src/utils/perfAudit.js';
 
 const SCORE_COLS = 'perf_score, a11y_score, best_practices_score, seo_score, lcp_ms, tbt_ms, cls, ttfb_ms, measured_at';
 
@@ -18,7 +19,7 @@ export function registerAnaliticas(app, deps) {
     if (!/^[0-9a-f-]{36}$/i.test(projectId)) { res.status(404).json({ error: 'Project not found' }); return null; }
     if (!supabaseAdmin) { res.status(503).json({ error: 'Database not configured' }); return null; }
     const [{ data: p, error }, { data: me }] = await Promise.all([
-      supabaseAdmin.from('forge_projects').select('id, user_id, kind, deployment_url, count_visits').eq('id', projectId).maybeSingle(),
+      supabaseAdmin.from('forge_projects').select('id, user_id, kind, deployment_url, count_visits, last_deployed_at').eq('id', projectId).maybeSingle(),
       supabaseAdmin.from('profiles').select('role').eq('id', req.userId).maybeSingle(),
     ]);
     if (error) { res.status(500).json({ error: 'Could not read project' }); return null; }
@@ -64,7 +65,7 @@ export function registerAnaliticas(app, deps) {
   async function attempt(p, url, strategy, ms) {
     const key = pageSpeedKey();
     const psi = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(url)}&strategy=${strategy}`
-      + '&category=performance&category=accessibility&category=best-practices&category=seo' + (key ? `&key=${encodeURIComponent(key)}` : '');
+      + '&category=performance&category=accessibility&category=best-practices&category=seo&locale=es' + (key ? `&key=${encodeURIComponent(key)}` : '');
     let r;
     try { r = await fetchImpl(psi, { signal: AbortSignal.timeout(ms) }); } catch { return { code: 'TIMEOUT' }; }
     if (r.status === 429) return { code: 'QUOTA' };
@@ -76,13 +77,13 @@ export function registerAnaliticas(app, deps) {
     if (!r.ok) { logSitio(`[lighthouse] PageSpeed ${r.status} (${strategy}) for ${p.id}: ${why()}`); return { code }; }
     const scores = psiScores(body);
     if (scores.perf_score === null) { logSitio(`[lighthouse] PageSpeed sin calificación (${strategy}) for ${p.id}: ${why()}`); return { code }; }
-    return { scores };
+    return { scores, issues: psiIssues(body) };   // B9b: también lo que Google marcó
   }
 
   async function runBoth(p, url) {
     await Promise.all(STRATEGIES.map(async (strategy) => {
       const out = await measure(p, url, strategy).catch(() => ({ code: 'PSI_ERROR' }));
-      const patch = out.scores ? { status: 'done', error_code: null, ...out.scores, measured_at: new Date().toISOString() } : { status: 'failed', error_code: out.code };
+      const patch = out.scores ? { status: 'done', error_code: null, ...out.scores, issues: out.issues, measured_at: new Date().toISOString() } : { status: 'failed', error_code: out.code };
       const { error } = await supabaseAdmin.from('forge_lighthouse').update(patch).eq('project_id', p.id).eq('strategy', strategy);
       if (error) logSitio('[lighthouse] save error:', error.message);
     }));
@@ -91,9 +92,9 @@ export function registerAnaliticas(app, deps) {
   app.get('/api/projects/:projectId/lighthouse', async (req, res) => {
     const p = await projectFor(req, res);
     if (!p) return;
-    const [url, { data, error }] = await Promise.all([auditUrl(p), supabaseAdmin.from('forge_lighthouse').select(`strategy, status, error_code, started_at, ${SCORE_COLS}`).eq('project_id', p.id)]);
+    const [url, { data, error }] = await Promise.all([auditUrl(p), supabaseAdmin.from('forge_lighthouse').select(`strategy, status, error_code, started_at, issues, ${SCORE_COLS}`).eq('project_id', p.id)]);
     if (error) { logSitio('[lighthouse] read error:', error.message); return res.status(500).json({ error: 'Could not read audits' }); }
-    const out = { url };
+    const out = { url, lastDeployedAt: p.last_deployed_at ?? null };   // B9b: publicado después de medir → «mide otra vez»
     for (const s of STRATEGIES) {
       const r = (data ?? []).find((x) => x.strategy === s) ?? null;
       // Render se reinició a media medición: la fila se quedó en «midiendo».

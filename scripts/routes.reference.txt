@@ -144,6 +144,9 @@ POST /api/projects/:projectId/static-replace/abort
 POST /api/projects/:projectId/static-replace/analyze
 POST /api/projects/:projectId/static-replace/apply
 POST /api/projects/:projectId/static-replace/restore
+GET /api/projects/:projectId/photos
+POST /api/projects/:projectId/photos/compress
+POST /api/projects/:projectId/photos/restore
 GET /api/projects/:projectId/static-auth/status
 POST /api/projects/:projectId/static-auth/email/setup
 PUT /api/projects/:projectId/static-auth/confirmation

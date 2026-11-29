@@ -275,7 +275,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
               <StaticVisitsPanel key={visitsKey} projectId={projectId} dateRange={dateRange} />
               <div>
                 <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('settings.analytics.audit')}</h3>
-                <LighthousePanel projectId={projectId} />
+                <LighthousePanel projectId={projectId} onFixInChat={isStatic ? onFixInChat : undefined} />
               </div>
               {isStatic && (
                 <div>

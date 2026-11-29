@@ -24,3 +24,17 @@ test('forge_lighthouse: una fila por tipo, «midiendo» no borra lo de antes, y 
   await db.query('delete from forge_projects where id = $1', [p]);
   assert.equal((await db.query('select count(*)::int n from forge_lighthouse')).rows[0].n, 0);
 });
+
+test('B9b: la columna issues (migración 20240164) se agrega sobre filas viejas y guarda la lista', async () => {
+  const db = await newDb();
+  await db.exec('create table forge_projects (id uuid primary key default gen_random_uuid(), user_id uuid);');
+  await db.exec(MIG);
+  const p = (await db.query('insert into forge_projects default values returning id')).rows[0].id;
+  await db.query("insert into forge_lighthouse (project_id, strategy, status, perf_score) values ($1, 'mobile', 'done', 47)", [p]);
+  const MIG2 = readFileSync(new URL('../supabase/migrations/20240164000000_forge_lighthouse_issues.sql', import.meta.url), 'utf8');
+  await db.exec(MIG2);
+  await db.exec(MIG2);   // se puede correr dos veces
+  assert.deepEqual((await db.query('select perf_score, issues from forge_lighthouse')).rows, [{ perf_score: 47, issues: null }]);
+  await db.query("update forge_lighthouse set issues = $1 where project_id = $2", [JSON.stringify([{ id: 'button-name', items: [] }]), p]);
+  assert.equal((await db.query('select issues from forge_lighthouse')).rows[0].issues[0].id, 'button-name');
+});

@@ -47,6 +47,7 @@ import { PAY_FN_PATH, PAY_FN_SLUG, PAY_ORDERS_SQL, payFunctionCode, payConfigFro
 import { deployEdgeFunctionViaManagement } from './server/edgeFunctionDeploy.js';
 import { listServerSecretNames } from './server/projectSecrets.js';
 import { registerStaticReplace, supabaseReplaceRepo } from './server/staticReplace.js';
+import { registerStaticPerf, readAuditIssues } from './server/staticPerf.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
 import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
@@ -1381,6 +1382,7 @@ registerStaticEdit(app, {
     const url = await siteUrlFor(projectId, data.deployment_url);
     return /^https?:\/\//.test(url) ? url : `https://${url}`;
   },
+  auditIssues: (projectId) => readAuditIssues(supabaseAdmin, projectId),   // B9b: lo que Google marcó en la última medición
   accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
   transform: esbuildTransform,
 });
@@ -1430,6 +1432,8 @@ registerStaticReplace(app, {
     return { tables, ai, google: Boolean(svc?.googleOn), domain };
   },
 });
+// B9b: fotos que Google marcó → Wyrd las comprime (mismo nombre y formato) y guarda los originales para devolverlos. Mismo candado que el editor.
+registerStaticPerf(app, { repo: () => supabaseReplaceRepo(supabaseAdmin), db: supabaseAdmin, requireOwner: requireProjectOwnership, busy: siteEditLocks });
 // D3b: correo de cuenta (confirmar, recuperar) de un sitio importado: el MISMO sistema de E1 (llave de solo envío propia del proyecto creada con
 // RESEND_API_KEY, que no sale del servidor; remitente noreply@<dominio verificado>). Sin RESEND_API_KEY queda apagado.
 const staticSiteEmail = {

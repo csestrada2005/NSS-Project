@@ -10,7 +10,7 @@ import crypto from 'crypto';
 export const ASSET_BUCKET = 'project-assets';
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
-const MAX_SIDE = 2560;
+export const MAX_SIDE = 2560;   // B9b: también lo usa la compresión de fotos marcadas por Google (staticPerf.js)
 const WEBP_QUALITY = 80;
 
 const IMAGE_IN = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml']);

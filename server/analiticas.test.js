@@ -255,3 +255,17 @@ test('Lighthouse: un error de Google se reintenta una vez y, si sale, cuenta; cu
     assert.equal(slow.psiCalls.length, 2);
   } finally { slow.close(); }
 });
+
+test('B9b: la medición buena guarda lo que Google marcó (en español) y el GET dice cuándo se publicó', async () => {
+  const body = { lighthouseResult: { ...GOOD.body.lighthouseResult, categories: { ...GOOD.body.lighthouseResult.categories, accessibility: { score: 0.8, auditRefs: [{ id: 'button-name' }] } },
+    audits: { ...GOOD.body.lighthouseResult.audits, 'button-name': { score: 0, scoreDisplayMode: 'binary', title: 'Los botones no tienen nombre' } } } };
+  const w = world({ psi: () => ({ status: 200, body }) });
+  try {
+    await w.db.from('forge_projects').update({ last_deployed_at: '2026-11-29T10:00:00Z' }).eq('id', P);
+    assert.equal((await w.call('POST', `/api/projects/${P}/lighthouse`, 'owner')).s, 202);
+    const j = await w.settled();
+    assert.deepEqual(j.mobile.issues.map((i) => i.id), ['button-name']);
+    assert.equal(j.lastDeployedAt, '2026-11-29T10:00:00Z');
+    assert.ok(w.psiCalls.every((u) => u.includes('locale=es')));
+  } finally { w.close(); }
+});

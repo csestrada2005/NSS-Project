@@ -3,9 +3,14 @@ import { SupabaseService } from '@/services/SupabaseService';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
+import { Wrench } from 'lucide-react';
+import { wyrdToast as toast } from '@/utils/wyrdToast';
+import { isPhotoAudit, mergeIssues, PERF_WARN_ONLY, type PerfIssue } from '@/utils/perfAudit.js';
 
 interface LighthousePanelProps {
   projectId: string | null;
+  /** B9b: solo en el editor (el chat vive ahí); en el hub la lista se ve sin botón. */
+  onFixInChat?: (message: string) => void;
 }
 
 function scoreColor(score: number | null): string {
@@ -69,9 +74,9 @@ function CWVRow({ label, values, unit, target, targetLabel }: CWV) {
 
 // B7b-2: el servidor elige la dirección (dominio activo o Vercel) y mide celular y computadora a la vez en segundo plano.
 // Mientras alguna dice «midiendo», se vuelve a preguntar cada 10 s; se puede cerrar y volver.
-async function call(projectId: string, method: 'GET' | 'POST') {
+async function call(projectId: string, method: 'GET' | 'POST', path = 'lighthouse') {
   const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
-  const res = await fetch(`/api/projects/${projectId}/lighthouse`, { method, headers: { 'Content-Type': 'application/json', Authorization } });
+  const res = await fetch(`/api/projects/${projectId}/${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization } });
   return { ok: res.ok, data: await res.json().catch(() => ({})) };
 }
 
@@ -79,15 +84,20 @@ type Row = {
   status: 'running' | 'done' | 'failed'; error_code: string | null; measured_at: string | null;
   perf_score: number | null; a11y_score: number | null; best_practices_score: number | null; seo_score: number | null;
   lcp_ms: number | null; tbt_ms: number | null; cls: number | null; ttfb_ms: number | null;
+  issues?: PerfIssue[] | null;
 };
-type Audit = { url: string | null; mobile: Row | null; desktop: Row | null };
+type Audit = { url: string | null; lastDeployedAt?: string | null; mobile: Row | null; desktop: Row | null };
+const mb = (n: number) => (n / 1048576).toFixed(1);
 const STRATS = ['mobile', 'desktop'] as const;
 const ERR: Record<string, ForgeKey> = { QUOTA: 'audit.quota', TIMEOUT: 'audit.timeout', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished', PSI_ERROR: 'audit.psiError', NO_FCP: 'audit.noFcp', RUNNING: 'audit.measuring' };
 
-export function LighthousePanel({ projectId }: LighthousePanelProps) {
+export function LighthousePanel({ projectId, onFixInChat }: LighthousePanelProps) {
   const [audit, setAudit] = useState<Audit | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fixing, setFixing] = useState(false);
+  const [photoMsg, setPhotoMsg] = useState<string | null>(null);
+  const [originals, setOriginals] = useState(0);   // fotos con su original guardado (para «Volver a las fotos originales»)
   const { lang, t } = useForgeLang();
   const measuring = STRATS.some((s) => audit?.[s]?.status === 'running');
 
@@ -98,6 +108,60 @@ export function LighthousePanel({ projectId }: LighthousePanelProps) {
   }, [projectId]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!projectId || !onFixInChat) return;
+    void call(projectId, 'GET', 'photos').then(({ ok, data }) => { if (ok) setOriginals(Number(data.originals) || 0); }).catch(() => {});
+  }, [projectId, onFixInChat]);
+
+  // B9b: lo de celular y computadora junto, repartido entre quién lo arregla.
+  const issues = mergeIssues(audit?.mobile?.issues ?? [], audit?.desktop?.issues ?? []);
+  const serverOnly = issues.filter((i) => PERF_WARN_ONLY.includes(i.id));
+  const photos = issues.filter((i) => isPhotoAudit(i.id));
+  const forChat = issues.filter((i) => !PERF_WARN_ONLY.includes(i.id) && !isPhotoAudit(i.id));
+  const lastMeasured = STRATS.map((s) => audit?.[s]?.measured_at).filter(Boolean).sort().pop() ?? null;
+  const stale = !!lastMeasured && !!audit?.lastDeployedAt && audit.lastDeployedAt > lastMeasured;
+  const saved = () => window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));   // la vista previa se recarga
+
+  const fixAudited = async () => {
+    if (!projectId || !onFixInChat) return;
+    setFixing(true);
+    setPhotoMsg(null);
+    setError(null);
+    try {
+      if (photos.length) {
+        const { ok, data } = await call(projectId, 'POST', 'photos/compress');
+        if (!ok) { setError(data.error ?? t('audit.failed')); return; }
+        setOriginals(Number(data.originals) || 0);
+        const parts = [data.compressed ? t('audit.photosDone', { count: String(data.compressed), before: mb(data.before), after: mb(data.after) }) : t('audit.photosNone')];
+        if (data.outside) parts.push(t('audit.photosOutside', { count: String(data.outside) }));
+        setPhotoMsg(parts.join(' '));
+        toast.message(parts.join(' '));   // el chat puede tapar el panel enseguida
+        if (data.compressed) saved();
+      }
+      if (forChat.length) onFixInChat(t('audit.fixMessage'));
+    } catch {
+      setError(t('audit.failed'));
+    } finally {
+      setFixing(false);
+    }
+  };
+
+  const restorePhotos = async () => {
+    if (!projectId) return;
+    setFixing(true);
+    setError(null);
+    try {
+      const { ok, data } = await call(projectId, 'POST', 'photos/restore');
+      if (!ok) { setError(data.error ?? t('audit.failed')); return; }
+      setOriginals(0);
+      setPhotoMsg(t('audit.photosRestored', { count: String(data.restored ?? 0) }));
+      saved();
+    } catch {
+      setError(t('audit.failed'));
+    } finally {
+      setFixing(false);
+    }
+  };
   useEffect(() => {
     if (!measuring) return;
     const id = setInterval(() => void load(), 10_000);
@@ -172,6 +236,56 @@ export function LighthousePanel({ projectId }: LighthousePanelProps) {
           </div>
         );
       })}
+
+      {stale && <p className="text-sm text-foreground">{t('audit.remeasure')}</p>}
+
+      {issues.length > 0 && (
+        <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3" data-testid="audit-issues">
+          <h3 className="text-sm font-medium text-foreground">{t('audit.flagged')}</h3>
+          {forChat.length > 0 && (
+            <ul className="list-disc pl-5 text-sm text-foreground space-y-0.5">
+              {forChat.map((i) => <li key={i.id}>{i.title}{i.display ? <span className="text-muted-foreground"> · {i.display}</span> : null}</li>)}
+            </ul>
+          )}
+          {photos.length > 0 && (
+            <>
+              <p className="text-xs text-muted-foreground">{t('audit.photosByWyrd')}</p>
+              <ul className="list-disc pl-5 text-sm text-foreground space-y-0.5">
+                {photos.map((i) => <li key={i.id}>{i.title}{i.display ? <span className="text-muted-foreground"> · {i.display}</span> : null}</li>)}
+              </ul>
+            </>
+          )}
+          {serverOnly.length > 0 && (
+            <>
+              <p className="text-xs text-muted-foreground">{t('audit.serverOnly')}</p>
+              <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">{serverOnly.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
+            </>
+          )}
+          {onFixInChat ? (
+            (forChat.length > 0 || photos.length > 0) && (
+              <div>
+                <button
+                  type="button"
+                  onClick={fixAudited}
+                  disabled={fixing || busy}
+                  className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
+                >
+                  {fixing ? <LoadingSquares size={14} /> : <Wrench size={16} />} {t('audit.fix')}
+                </button>
+                <p className="mt-2 text-xs text-muted-foreground">{t('audit.fixHint')}</p>
+              </div>
+            )
+          ) : (
+            <p className="text-xs text-muted-foreground">{t('audit.openEditor')}</p>
+          )}
+          {photoMsg && <p className="text-sm text-foreground">{photoMsg}</p>}
+        </div>
+      )}
+      {onFixInChat && originals > 0 && (
+        <button type="button" onClick={restorePhotos} disabled={fixing} className="text-xs text-muted-foreground underline disabled:opacity-50">
+          {t('audit.restorePhotos', { count: String(originals) })}
+        </button>
+      )}
 
       <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4">
         <div className="flex items-center justify-between gap-2 mb-3">

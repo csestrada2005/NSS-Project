@@ -33,6 +33,8 @@ import { loggerFor } from './errorLog.js';
 import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './sitePay.js';
 import { auditSeo, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
 import { seoFixText } from './staticSeo.js';
+import { PERF_FIX_REQUEST } from '../src/utils/perfAudit.js';
+import { perfFixText } from './staticPerf.js';
 const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
@@ -593,7 +595,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false } }) {
   // busy: un solo retoque a la vez por proyecto (en memoria: un solo servidor). «Reemplazar diseño» comparte este mismo conjunto.
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
   const runs = new Map();   // runId → { userId, projectId, steps: string[], kinds: string[], done }
@@ -763,6 +765,12 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (SEO_FIX_REQUEST.test(message)) {
         const seo = seoFixText(auditSeo(originals, await Promise.resolve(publishedUrl(projectId)).catch(() => null)));
         system.push({ type: 'text', text: seo || 'SEO FIX. The user pressed «Arreglar SEO» but Wyrd found nothing left to fix: change nothing and call finish saying so in the user\'s language.' });
+      }
+      // B9b: «Arreglar lo auditado»: la lista de lo que Google marcó (sin fotos ni servidor) se arma aquí con la última medición.
+      if (PERF_FIX_REQUEST.test(message)) {
+        const a = await Promise.resolve(auditIssues(projectId)).catch((e) => { logError('[staticEdit] auditoría no legible:', e?.message ?? e); return null; });
+        const perf = a ? perfFixText(a.issues, a.url) : '';
+        system.push({ type: 'text', text: perf || 'AUDIT FIX. The user pressed «Arreglar lo auditado» but nothing left needs the editor (photos, if any, were handled by Wyrd; server items cannot be changed from the files): change nothing and call finish saying so in the user\'s language.' });
       }
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
