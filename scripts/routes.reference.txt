@@ -114,6 +114,7 @@ POST /api/projects/:projectId/lighthouse
 GET /api/analytics/sites
 GET /api/projects/:projectId/search-console
 POST /api/projects/:projectId/search-console
+POST /api/projects/:projectId/search-console/mine
 POST /api/projects/:projectId/search-console/owner
 GET /api/static-import/config
 POST /api/projects/:projectId/static-import/files

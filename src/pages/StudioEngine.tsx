@@ -113,6 +113,15 @@ export function StudioEngine() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<MainTab>('secrets');
   // Regreso de Google (Conectores): el servidor vuelve aquí con ?google=ok|denied|scopes|…; se abre Conectores, se avisa y se limpia la URL.
   useEffect(() => {
+    const gsc = new URLSearchParams(location.search).get('gsc');   // B9c-2: regreso de «Agregarlo a mi Search Console»
+    if (gsc) {
+      setSettingsInitialTab('analytics');
+      setPanelMode('settings');
+      const msg = t(`gsc.back.${['ok', 'denied', 'scopes'].includes(gsc) ? gsc : 'failed'}` as ForgeKey);
+      if (gsc === 'ok') toast.success(msg); else toast.error(msg);
+      navigate(location.pathname, { replace: true, state: location.state });
+      return;
+    }
     const result = new URLSearchParams(location.search).get('google');
     if (!result) return;
     setSettingsInitialTab('github');

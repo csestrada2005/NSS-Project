@@ -74,6 +74,37 @@ export function searchConsoleClient({ sa, fetchImpl = fetch, now = Date.now }) {
   };
 }
 
+// B9c-2: «Agregarlo a mi Search Console». Google solo agrega un sitio a la lista de quien llama, así que la persona da UNA vez
+// un permiso corto (solo Search Console); se usa al momento y se devuelve a Google. No se guarda nada.
+const USER_SCOPE = 'https://www.googleapis.com/auth/webmasters';
+
+export function userAuthUrl({ clientId, redirectUri, state }) {
+  const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: `openid email ${USER_SCOPE}`, prompt: 'select_account', state });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
+}
+
+/** El regreso de Google: dueño (con la cuenta de Nebu) + sitio en SU lista (con su permiso). Devuelve 'ok' | 'scopes' | 'failed'. */
+export async function addToUserList({ client, fetchImpl = fetch, clientId, clientSecret, redirectUri, code, url, log = () => {} }) {
+  const r = await fetchImpl('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' }).toString(),
+  });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok || !body.access_token) { log(`token ${r.status}: ${body.error ?? ''}`); return 'failed'; }
+  const revoke = () => fetchImpl('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: body.access_token }).toString() }).catch(() => {});
+  try {
+    if (!String(body.scope ?? '').split(/\s+/).includes(USER_SCOPE)) return 'scopes';
+    let email = null;
+    try { email = JSON.parse(Buffer.from(String(body.id_token).split('.')[1], 'base64url').toString('utf8')).email ?? null; } catch { /* sin id_token */ }
+    if (!email) { log('sin correo en id_token'); return 'failed'; }
+    const o = await client.addOwner(url, email);
+    if (!o.ok) { log(`owner: ${o.why}`); return 'failed'; }
+    const a = await fetchImpl(`${SC}/sites/${encodeURIComponent(url)}`, { method: 'PUT', headers: { Authorization: `Bearer ${body.access_token}` } });
+    if (!a.ok) { log(`sites.add ${a.status}: ${String((await a.json().catch(() => ({})))?.error?.message ?? '').slice(0, 300)}`); return 'failed'; }
+    return 'ok';
+  } finally { await revoke(); }
+}
+
 /**
  * Un paso del botón «Conectar con Google». `state` = lo guardado (forge_projects.search_console). Devuelve el estado nuevo a guardar.
  * Sin código o con otra dirección → pide código y queda «falta publicar». Con código pero sin publicar después → igual, sin llamar a Google.

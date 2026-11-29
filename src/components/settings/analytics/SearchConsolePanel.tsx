@@ -38,6 +38,16 @@ export function SearchConsolePanel({ projectId }: { projectId: string | null }) 
       setInfo((i) => ({ ...(i as Info), ...data, moved: false }));
     } catch { setError(t('gsc.googleError')); } finally { setBusy(false); }
   };
+  // B9c-2: a Google por un permiso corto; vuelve al editor con ?gsc=… (lo avisa StudioEngine).
+  const addToMine = async () => {
+    setBusy(true); setError(null);
+    try {
+      const { ok, data } = await call(projectId, '/mine', { returnTo: window.location.pathname });
+      if (ok && data.url) { window.location.assign(data.url); return; }
+      setError(errText(data.error));
+    } catch { setError(t('gsc.googleError')); }
+    setBusy(false);
+  };
   const addOwner = async () => {
     setBusy(true); setOwnerMsg(null);
     try {
@@ -73,6 +83,12 @@ export function SearchConsolePanel({ projectId }: { projectId: string | null }) 
         <button type="button" disabled={busy} onClick={() => void connect()} className={btn}>
           {s?.status === 'connected' ? t('gsc.recheck') : s ? t('gsc.retry') : t('gsc.connect')}
         </button>
+      )}
+      {s?.status === 'connected' && (
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">{t('gsc.mineHint')}</p>
+          <button type="button" disabled={busy} onClick={() => void addToMine()} className={btn}>{t('gsc.mine')}</button>
+        </div>
       )}
       {s?.status === 'connected' && (
         <div className="space-y-1">

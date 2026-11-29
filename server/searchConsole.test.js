@@ -4,7 +4,8 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { fakeDb } from './fakeDb.js';
 import { registerAnaliticas } from './routes/analiticas.js';
-import { connectStep, injectHeadTag, searchConsoleClient, serviceAccount, signedAssertion, verifyTag } from './searchConsole.js';
+import { addToUserList, connectStep, injectHeadTag, searchConsoleClient, serviceAccount, signedAssertion, userAuthUrl, verifyTag } from './searchConsole.js';
+import { verifyState } from './googleConnector.js';
 import { deployStaticSite } from './staticPublish.js';
 
 // B9c: lo que importa es que (1) solo un código limpio llega al HTML publicado, (2) no se le pide a Google verificar antes de publicar
@@ -142,7 +143,8 @@ async function routes({ state = null, deployedAt = '2026-11-29T12:05:00+00:00', 
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
-  registerAnaliticas(app, { supabaseAdmin: db, logSitio: () => {}, requirePlatformAdmin: async () => false, searchConsole: () => client });
+  registerAnaliticas(app, { supabaseAdmin: db, logSitio: () => {}, requirePlatformAdmin: async () => false, searchConsole: () => client,
+    ENCRYPTION_SECRET: 'secret-de-prueba', googleClientId: () => 'cid', googleConfigured: () => true, googleRedirectUri: () => 'https://app/api/google/callback' });
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}/api/projects/${P}/search-console`;
   const call = async (who, path = '', body) => {
@@ -183,4 +185,57 @@ test('rutas: sin llave de Google en el servidor → NOT_CONFIGURED; dueño sin c
   } finally { w.close(); }
   const w2 = await routes();
   try { assert.equal((await w2.call('owner', '/owner', { email: 'a@b.co' })).body.error, 'NOT_CONNECTED'); } finally { w2.close(); }
+});
+
+// B9c-2: «Agregarlo a mi Search Console».
+const idToken = (email) => `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.y`;
+function userGoogle({ scope = 'openid email https://www.googleapis.com/auth/webmasters', addStatus = 200 } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => {
+    calls.push(`${opts.method ?? 'GET'} ${url.split('?')[0]}${opts.headers?.Authorization ? ` [${opts.headers.Authorization}]` : ''}`);
+    if (url.endsWith('/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'user-at', scope, id_token: idToken('cliente@gmail.com') }) };
+    if (url.endsWith('/revoke')) return { ok: true, status: 200, json: async () => ({}) };
+    return { ok: addStatus < 300, status: addStatus, json: async () => ({ error: { message: 'nope' } }) };
+  };
+  return { calls, fetchImpl };
+}
+const fakeOwners = () => { const added = []; return { added, client: { addOwner: async (url, email) => { added.push([url, email]); return { ok: true }; } } }; };
+
+test('mi lista: dueño con la cuenta de Nebu, alta con el permiso de la persona, y el permiso se devuelve', async () => {
+  const g = userGoogle();
+  const o = fakeOwners();
+  assert.equal(await addToUserList({ client: o.client, fetchImpl: g.fetchImpl, clientId: 'c', clientSecret: 's', redirectUri: 'r', code: 'k', url: URL_ }), 'ok');
+  assert.deepEqual(o.added, [[URL_, 'cliente@gmail.com']]);
+  assert.deepEqual(g.calls.slice(1), [`PUT https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(URL_)} [Bearer user-at]`, 'POST https://oauth2.googleapis.com/revoke']);
+});
+
+test('mi lista: sin el permiso marcado → «scopes», sin tocar Google y el permiso se devuelve igual', async () => {
+  const g = userGoogle({ scope: 'openid email' });
+  const o = fakeOwners();
+  assert.equal(await addToUserList({ client: o.client, fetchImpl: g.fetchImpl, clientId: 'c', clientSecret: 's', redirectUri: 'r', code: 'k', url: URL_ }), 'scopes');
+  assert.equal(o.added.length, 0);
+  assert.ok(g.calls.at(-1).includes('/revoke'));
+  const bad = userGoogle({ addStatus: 403 });
+  assert.equal(await addToUserList({ client: fakeOwners().client, fetchImpl: bad.fetchImpl, clientId: 'c', clientSecret: 's', redirectUri: 'r', code: 'k', url: URL_ }), 'failed');
+  assert.ok(bad.calls.at(-1).includes('/revoke'));
+});
+
+test('userAuthUrl: solo Search Console, sin permiso guardado (offline)', () => {
+  const u = new URL(userAuthUrl({ clientId: 'c', redirectUri: 'https://app/api/google/callback', state: 'st' }));
+  assert.equal(u.searchParams.get('scope'), 'openid email https://www.googleapis.com/auth/webmasters');
+  assert.equal(u.searchParams.get('access_type'), null);
+});
+
+test('ruta /mine: solo conectado; la dirección va firmada en el estado', async () => {
+  const w = await routes({ state: { site: URL_, token: TOKEN, tokenAt: '2026-11-29T12:00:00Z', status: 'connected' } });
+  try {
+    assert.equal((await w.call('cli', '/mine', {})).status, 403);
+    const r = await w.call('owner', '/mine', { returnTo: `/studio/${P}` });
+    assert.equal(r.status, 200);
+    const st = verifyState('secret-de-prueba', new URL(r.body.url).searchParams.get('state'));
+    assert.equal(st.gsc, URL_);
+    assert.equal(st.uid, 'owner');
+  } finally { w.close(); }
+  const w2 = await routes();
+  try { assert.equal((await w2.call('owner', '/mine', {})).body.error, 'NOT_CONNECTED'); } finally { w2.close(); }
 });

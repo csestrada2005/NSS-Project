@@ -870,6 +870,12 @@ export const en = {
   'audit.photosRestored': 'Done: {count} photo(s) are back to their original.',
   'audit.remeasure': 'You published changes after the last measurement: measure again to see the new score.',
   // B9a: Analíticas → Google (SEO)
+  'gsc.mine': "Add it to my Search Console",
+  'gsc.mineHint': "To see it in your own Search Console: sign in with Google and accept the permission (Search Console only). If Google warns it has not verified this app, press Advanced → Continue.",
+  'gsc.back.ok': "Done: the site is now in your Search Console.",
+  'gsc.back.denied': "Not added: the Google permission was cancelled.",
+  'gsc.back.scopes': "Not added: the Search Console permission was not checked.",
+  'gsc.back.failed': "Could not add it to your Search Console. Try again.",
   'gsc.title': "Google Search Console",
   'gsc.intro': "Adds the published site to Google Search Console (under Nebu) and sends Google the list of pages (sitemap), so Google finds it sooner.",
   'gsc.connect': "Connect with Google",

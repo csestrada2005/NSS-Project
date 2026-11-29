@@ -865,6 +865,12 @@ export const es: Record<ForgeKey, string> = {
   'audit.photosRestored': 'Listo: {count} foto(s) volvieron a su original.',
   'audit.remeasure': 'Publicaste cambios después de la última medición: mide otra vez para ver la calificación nueva.',
   // B9a: Analíticas → Google (SEO)
+  'gsc.mine': "Agregarlo a mi Search Console",
+  'gsc.mineHint': "Para verlo en tu propio Search Console: entra con tu Google y acepta el permiso (solo Search Console). Si Google avisa «no verificó esta app», toca Avanzado → Continuar.",
+  'gsc.back.ok': "Listo: el sitio ya está en tu Search Console.",
+  'gsc.back.denied': "No se agregó: se canceló el permiso de Google.",
+  'gsc.back.scopes': "No se agregó: falta marcar el permiso de Search Console.",
+  'gsc.back.failed': "No se pudo agregar a tu Search Console. Intenta otra vez.",
   'gsc.title': "Google Search Console",
   'gsc.intro': "Da de alta el sitio publicado en Google Search Console (a nombre de Nebu) y le manda la lista de páginas (sitemap), para que Google lo encuentre antes.",
   'gsc.connect': "Conectar con Google",

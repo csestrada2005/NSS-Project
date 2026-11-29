@@ -1,6 +1,7 @@
 // Conectar el Google de cada persona (Conectores): regreso de Google, estado, conectar y desconectar. El regreso va antes de requireAuth; lo demás, con sesión.
 // Mudado de server.js (B5) sin cambiar lógica: el texto de cada ruta es el original. Lo que comparte con el resto de server.js llega por `deps`.
-import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl } from '../googleConnector.js';
+import { signState, verifyState, buildAuthUrl, exchangeCode, checkRefreshToken, revokeToken, returnUrl, safeReturnTo } from '../googleConnector.js';
+import { addToUserList, searchConsoleClient, serviceAccount } from '../searchConsole.js';
 
 export function registerGoogleCallback(app, deps) {
   const { appUrl, ENCRYPTION_SECRET, canConnectGoogleNow, encryptAES256, googleClientId, googleConfigured, googleRedirectUri, supabaseAdmin } = deps;
@@ -8,6 +9,19 @@ export function registerGoogleCallback(app, deps) {
   app.get('/api/google/callback', async (req, res) => {
     const state = verifyState(ENCRYPTION_SECRET, req.query.state);
     const back = (result) => res.redirect(returnUrl(appUrl(), state?.returnTo, result));
+    // B9c-2: regreso de «Agregarlo a mi Search Console» (permiso corto, no se guarda). Vuelve con ?gsc=ok|denied|scopes|failed.
+    if (state?.gsc) {
+      const gscBack = (result) => { const u = new URL(safeReturnTo(state.returnTo), appUrl()); u.searchParams.set('gsc', result); res.redirect(u.toString()); };
+      const sa = serviceAccount();
+      if (!sa || !googleConfigured()) return gscBack('failed');
+      if (req.query.error || typeof req.query.code !== 'string') return gscBack('denied');
+      try {
+        return gscBack(await addToUserList({ client: searchConsoleClient({ sa }), clientId: googleClientId(), clientSecret: process.env.GOOGLE_CLIENT_SECRET, redirectUri: googleRedirectUri(), code: req.query.code, url: state.gsc, log: (m) => console.error(`[search-console] mi lista: ${m}`) }));
+      } catch (err) {
+        console.error('[search-console] mi lista error:', err?.message);
+        return gscBack('failed');
+      }
+    }
     if (!state || !googleConfigured()) return back('state');
     if (req.query.error || typeof req.query.code !== 'string') return back('denied');
     try {

@@ -5,14 +5,15 @@ import { isTeamRole } from '../aiGuard.js';
 import { createLimiter } from '../formInbox.js';
 import { fillVisits, overviewRange, psiScores, visitRange } from '../siteVisits.js';
 import { psiIssues } from '../../src/utils/perfAudit.js';
-import { connectStep, searchConsoleClient, serviceAccount } from '../searchConsole.js';
+import { connectStep, searchConsoleClient, serviceAccount, userAuthUrl } from '../searchConsole.js';
+import { signState } from '../googleConnector.js';
 
 const SCORE_COLS = 'perf_score, a11y_score, best_practices_score, seo_score, lcp_ms, tbt_ms, cls, ttfb_ms, measured_at';
 
 export function registerAnaliticas(app, deps) {
   // Cada intento espera hasta 8 min (Samuel: con 4 a celular se le acababa el tiempo). B9b-2: hasta 4 intentos por tipo y 16 min en total;
   // «midiendo» de más de 20 min = Render se reinició.
-  const { supabaseAdmin, logSitio, requirePlatformAdmin, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 480_000, desktop: 480_000 },
+  const { supabaseAdmin, logSitio, requirePlatformAdmin, ENCRYPTION_SECRET, googleClientId, googleConfigured, googleRedirectUri, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 480_000, desktop: 480_000 },
     psiWindowMs = 16 * 60_000, maxTries = 4, retryPauseMs = 15_000, minAttemptMs = 30_000, staleMs = 20 * 60_000,
     searchConsole = () => { const sa = serviceAccount(); return sa ? searchConsoleClient({ sa, fetchImpl }) : null; } } = deps;
   const lighthouseLimit = createLimiter(10);
@@ -205,6 +206,17 @@ export function registerAnaliticas(app, deps) {
     const { error } = await supabaseAdmin.from('forge_projects').update({ search_console: next }).eq('id', p.id);
     if (error) return res.status(500).json({ error: 'Could not save' });
     res.json({ url, hasSitemap: r.hasSitemap, state: next });
+  });
+  // B9c-2: la dirección del permiso de Google para «Agregarlo a mi Search Console». El regreso lo atiende /api/google/callback.
+  app.post('/api/projects/:projectId/search-console/mine', async (req, res) => {
+    const p = await projectFor(req, res);
+    if (!p) return;
+    if (!searchConsole() || !googleConfigured?.()) return res.status(503).json({ error: 'NOT_CONFIGURED' });
+    const url = await scUrl(p);
+    const r = await scRead(p);
+    if (!url || r?.state?.site !== url || r.state.status !== 'connected') return res.status(400).json({ error: 'NOT_CONNECTED' });
+    const state = signState(ENCRYPTION_SECRET, { uid: req.userId, returnTo: req.body?.returnTo, gsc: url });
+    res.json({ url: userAuthUrl({ clientId: googleClientId(), redirectUri: googleRedirectUri(), state }) });
   });
   app.post('/api/projects/:projectId/search-console/owner', async (req, res) => {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
