@@ -23,15 +23,15 @@ export function SiteAuditReport({ audit, onPublishAnyway, onDraftInChat }: { aud
     return <p data-testid="site-audit-clean" className="mb-4 text-sm text-foreground">{t('siteCheck.clean')} <span className="text-muted-foreground">{weight}</span></p>;
   }
   return (
-    <div data-testid="site-audit" className="mb-4 p-3 bg-amber-950/40 border border-amber-700/40 rounded-lg text-sm text-amber-200 space-y-3">
-      <p className="flex items-start gap-2 font-medium"><AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-400" />{t('siteCheck.title')}</p>
+    <div data-testid="site-audit" className="mb-4 p-3 bg-amber-500/10 border border-amber-600/50 rounded-lg text-sm text-foreground space-y-3">
+      <p className="flex items-start gap-2 font-medium"><AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-600" />{t('siteCheck.title')}</p>
       {[{ name: t('siteCheck.before'), list: before, strong: true }, { name: t('siteCheck.later'), list: later, strong: false }].filter((g) => g.list.length > 0).map((g) => (
         <div key={g.name}>
-          <h4 className={g.strong ? 'font-semibold text-amber-100' : 'font-medium'}>{g.name}</h4>
+          <h4 className={g.strong ? 'font-semibold' : 'font-medium'}>{g.name}</h4>
           <ul className="mt-1 list-disc pl-5 space-y-0.5">{g.list.map((f, i) => <li key={i}>{label(f)}</li>)}</ul>
         </div>
       ))}
-      <p className="text-xs text-amber-200/80">{weight}</p>
+      <p className="text-xs text-muted-foreground">{weight}</p>
       <div className="flex items-center gap-2 flex-wrap">
         {onPublishAnyway && (
           <button type="button" onClick={onPublishAnyway} className="inline-flex items-center gap-2 px-3 py-1.5 bg-muted hover:bg-accent text-foreground rounded text-xs font-medium border border-border">
