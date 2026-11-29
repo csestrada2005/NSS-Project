@@ -9,8 +9,10 @@ import { psiIssues } from '../../src/utils/perfAudit.js';
 const SCORE_COLS = 'perf_score, a11y_score, best_practices_score, seo_score, lcp_ms, tbt_ms, cls, ttfb_ms, measured_at';
 
 export function registerAnaliticas(app, deps) {
-  // Celular y computadora esperan 8 min (Samuel: con 4 a celular se le acababa el tiempo). «Midiendo» de más de 10 min = Render se reinició.
-  const { supabaseAdmin, logSitio, requirePlatformAdmin, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 480_000, desktop: 480_000 }, staleMs = 10 * 60_000 } = deps;
+  // Cada intento espera hasta 8 min (Samuel: con 4 a celular se le acababa el tiempo). B9b-2: hasta 4 intentos por tipo y 16 min en total;
+  // «midiendo» de más de 20 min = Render se reinició.
+  const { supabaseAdmin, logSitio, requirePlatformAdmin, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 480_000, desktop: 480_000 },
+    psiWindowMs = 16 * 60_000, maxTries = 4, retryPauseMs = 15_000, minAttemptMs = 30_000, staleMs = 20 * 60_000 } = deps;
   const lighthouseLimit = createLimiter(10);
 
   /** Dueño o equipo → la fila del proyecto; si no, contesta el error y devuelve null. */
@@ -52,16 +54,6 @@ export function registerAnaliticas(app, deps) {
     return data?.[0]?.domain ? `https://${data[0].domain}` : siteUrl(p);
   }
 
-  // B7c-2: Google falla a ratos con el mismo sitio (NO_FCP, «Something went wrong»): se reintenta UNA vez si queda tiempo
-  // dentro de la misma espera (8 min cada una). Cuota o tiempo agotado no se reintentan.
-  async function measure(p, url, strategy) {
-    const deadline = Date.now() + psiTimeoutMs[strategy];
-    let out = await attempt(p, url, strategy, psiTimeoutMs[strategy]);
-    const left = deadline - Date.now();
-    if ((out.code === 'PSI_ERROR' || out.code === 'NO_FCP') && left > 0) out = await attempt(p, url, strategy, left);
-    return out;
-  }
-
   async function attempt(p, url, strategy, ms) {
     const key = pageSpeedKey();
     const psi = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(url)}&strategy=${strategy}`
@@ -80,13 +72,32 @@ export function registerAnaliticas(app, deps) {
     return { scores, issues: psiIssues(body) };   // B9b: también lo que Google marcó
   }
 
+  // B7c-2 / B9b-2: Google falla a ratos con el mismo sitio (NO_FCP, «Something went wrong», 502, se tarda). El primer intento de los dos
+  // tipos va a la vez; lo que salga se guarda ya. Lo que falló se reintenta de uno en uno (no a la vez), con una pausa, hasta 4 intentos
+  // por tipo mientras queden ≥ 30 s de los 16 min. La cuota no se reintenta.
+  const RETRY = ['PSI_ERROR', 'NO_FCP', 'TIMEOUT'];
   async function runBoth(p, url) {
-    await Promise.all(STRATEGIES.map(async (strategy) => {
-      const out = await measure(p, url, strategy).catch(() => ({ code: 'PSI_ERROR' }));
+    const deadline = Date.now() + psiWindowMs;
+    const tryOnce = (s) => attempt(p, url, s, Math.max(1, Math.min(psiTimeoutMs[s], deadline - Date.now()))).catch(() => ({ code: 'PSI_ERROR' }));
+    const save = async (strategy, out, tries) => {
       const patch = out.scores ? { status: 'done', error_code: null, ...out.scores, issues: out.issues, measured_at: new Date().toISOString() } : { status: 'failed', error_code: out.code };
       const { error } = await supabaseAdmin.from('forge_lighthouse').update(patch).eq('project_id', p.id).eq('strategy', strategy);
       if (error) logSitio('[lighthouse] save error:', error.message);
-    }));
+      if (tries > 1) console.log(`[lighthouse] project=${p.id.slice(0, 8)} ${strategy} tries=${tries} result=${out.scores ? 'done' : out.code}`);
+    };
+    const first = await Promise.all(STRATEGIES.map(async (s) => [s, await tryOnce(s)]));
+    const again = [];
+    for (const [s, out] of first) { if (out.scores || !RETRY.includes(out.code)) await save(s, out, 1); else again.push([s, out]); }
+    for (const [s, firstOut] of again) {
+      let out = firstOut;
+      let tries = 1;
+      while (tries < maxTries && RETRY.includes(out.code) && deadline - Date.now() - retryPauseMs >= minAttemptMs) {
+        await new Promise((ok) => setTimeout(ok, retryPauseMs));
+        out = await tryOnce(s);
+        tries += 1;
+      }
+      await save(s, out, tries);
+    }
   }
 
   app.get('/api/projects/:projectId/lighthouse', async (req, res) => {

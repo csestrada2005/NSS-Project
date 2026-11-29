@@ -19,12 +19,16 @@ const ENCODE = {
 };
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
 
-/** Lo marcado de celular y computadora juntos, y la dirección que se midió. DB principal de Wyrd. */
+/**
+ * Lo marcado de celular y computadora juntos, y la dirección que se midió. DB principal de Wyrd.
+ * B9b-2: solo de los tipos cuya ÚLTIMA medición salió bien; la lista de un intento que falló es vieja y no va al chat ni a las fotos.
+ */
 export async function readAuditIssues(db, projectId) {
-  const { data, error } = await db.from('forge_lighthouse').select('strategy, url, issues').eq('project_id', projectId);
+  const { data, error } = await db.from('forge_lighthouse').select('strategy, status, url, issues').eq('project_id', projectId);
   if (error) throw new Error(error.message);
   const rows = data ?? [];
-  return { url: rows.find((r) => r.url)?.url ?? null, issues: mergeIssues(...rows.map((r) => (Array.isArray(r.issues) ? r.issues : []))) };
+  const fresh = rows.filter((r) => r.status === 'done');
+  return { url: rows.find((r) => r.url)?.url ?? null, issues: mergeIssues(...fresh.map((r) => (Array.isArray(r.issues) ? r.issues : []))) };
 }
 
 /** Foto más ligera (≤ 2560 px por lado, como Archivos) en su mismo formato; null si no baja al menos 10 % o no es JPG/PNG/WebP. */

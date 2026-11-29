@@ -852,6 +852,7 @@ export const en = {
   'audit.bestPractices': 'Best Practices',
   'audit.tbt': 'TBT (FID proxy)',
   'audit.flagged': 'What Google flagged',
+  'audit.oldIssues': '{where}: from the previous measurement ({when}), because the last one failed. Not sent to the chat; measure again to update it.',
   'audit.fix': 'Fix audited issues',
   'audit.fixHint': 'The chat fixes the list (it costs like an edit and «Undo» reverts it); Wyrd compresses the photos at no cost. Nothing goes live until you publish. Then measure again.',
   'audit.fixMessage': 'Audit fix: fix what Google flagged so the site loads better, without removing anything.',

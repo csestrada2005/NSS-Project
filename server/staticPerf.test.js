@@ -81,7 +81,7 @@ test('shrinkPhoto: mismo formato y más ligera; si ya no baja 10 % o no es JPG/P
 });
 
 function world({ issues = psiIssues(PSI), busy = new Set() } = {}) {
-  const db = fakeDb({ forge_lighthouse: [{ project_id: P, strategy: 'mobile', url: BASE, issues }, { project_id: P, strategy: 'desktop', url: BASE, issues: null }] });
+  const db = fakeDb({ forge_lighthouse: [{ project_id: P, strategy: 'mobile', status: 'done', url: BASE, issues }, { project_id: P, strategy: 'desktop', status: 'failed', url: BASE, issues: [{ id: 'viejo', cat: 'performance', title: 'Viejo', display: null, items: [] }] }] });
   const live = new Map();   // ruta → Buffer (almacén del sitio)
   const zone = new Map();   // ruta → Buffer (photo-originals)
   let manifest = null;
@@ -153,6 +153,7 @@ test('fotos: con un retoque en curso → 409; sin avisos de fotos no se toca nad
     assert.deepEqual([j.named, j.compressed], [0, 0]);
     const a = await readAuditIssues(none.db, P);
     assert.equal(a.url, BASE);
-    assert.equal(a.issues.length, 3);
+    assert.equal(a.issues.length, 3);   // lo de computadora (falló su última medición) no cuenta
+    assert.ok(!a.issues.some((i) => i.id === 'viejo'));
   } finally { none.close(); }
 });

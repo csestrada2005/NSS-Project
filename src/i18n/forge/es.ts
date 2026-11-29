@@ -847,6 +847,7 @@ export const es: Record<ForgeKey, string> = {
   'audit.bestPractices': 'Buenas prácticas',
   'audit.tbt': 'TBT (aprox. de FID)',
   'audit.flagged': 'Lo que Google marcó',
+  'audit.oldIssues': '{where}: de la medición anterior ({when}), porque la última no salió. No se manda al chat; mide otra vez para actualizarla.',
   'audit.fix': 'Arreglar lo auditado',
   'audit.fixHint': 'Lo de la lista lo arregla el chat (cuesta como un retoque y se deshace con «Deshacer»); las fotos las comprime Wyrd sin costo. Nada sale al sitio hasta que publiques. Después, mide otra vez.',
   'audit.fixMessage': 'Arreglo de lo auditado: arregla lo que marcó Google para que el sitio cargue mejor, sin quitar nada.',

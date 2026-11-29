@@ -113,8 +113,14 @@ export function LighthousePanel({ projectId, onFixInChat }: LighthousePanelProps
     void call(projectId, 'GET', 'photos').then(({ ok, data }) => { if (ok) setOriginals(Number(data.originals) || 0); }).catch(() => {});
   }, [projectId, onFixInChat]);
 
-  // B9b: lo de celular y computadora junto, repartido entre quién lo arregla.
-  const issues = mergeIssues(audit?.mobile?.issues ?? [], audit?.desktop?.issues ?? []);
+  // B9b: lo de celular y computadora junto, repartido entre quién lo arregla. B9b-2: solo cuenta el tipo cuya última medición salió bien;
+  // lo de un tipo que falló se muestra aparte, gris y con su fecha, y no va al chat (igual que en el servidor, readAuditIssues).
+  const issues = mergeIssues(...STRATS.map((s) => (audit?.[s]?.status === 'done' ? audit[s]?.issues ?? [] : [])));
+  const oldOnes = STRATS.flatMap((s) => {
+    const r = audit?.[s];
+    const list = r && r.status === 'failed' ?(r.issues ?? []).filter((i) => !issues.some((x) => x.id === i.id)) : [];
+    return list.length && r?.measured_at ? [{ s, when: new Date(r.measured_at).toLocaleString(lang), list }] : [];
+  });
   const serverOnly = issues.filter((i) => PERF_WARN_ONLY.includes(i.id));
   const photos = issues.filter((i) => isPhotoAudit(i.id));
   const forChat = issues.filter((i) => !PERF_WARN_ONLY.includes(i.id) && !isPhotoAudit(i.id));
@@ -239,9 +245,15 @@ export function LighthousePanel({ projectId, onFixInChat }: LighthousePanelProps
 
       {stale && <p className="text-sm text-foreground">{t('audit.remeasure')}</p>}
 
-      {issues.length > 0 && (
+      {(issues.length > 0 || oldOnes.length > 0) && (
         <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3" data-testid="audit-issues">
           <h3 className="text-sm font-medium text-foreground">{t('audit.flagged')}</h3>
+          {oldOnes.map((o) => (
+            <div key={o.s} data-testid={`audit-old-${o.s}`}>
+              <p className="text-xs text-muted-foreground">{t('audit.oldIssues', { where: t(o.s === 'mobile' ? 'audit.onMobile' : 'audit.onDesktop'), when: o.when })}</p>
+              <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">{o.list.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
+            </div>
+          ))}
           {forChat.length > 0 && (
             <ul className="list-disc pl-5 text-sm text-foreground space-y-0.5">
               {forChat.map((i) => <li key={i.id}>{i.title}{i.display ? <span className="text-muted-foreground"> · {i.display}</span> : null}</li>)}

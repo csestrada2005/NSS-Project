@@ -36,7 +36,7 @@ const RPC = {
 
 const GOOD = { status: 200, body: { lighthouseResult: { categories: { performance: { score: 0.87 }, accessibility: { score: 1 }, 'best-practices': { score: 0.5 }, seo: { score: 0.9 } }, audits: { 'largest-contentful-paint': { numericValue: 2100.4 }, 'cumulative-layout-shift': { numericValue: 0.012345 } } } } };
 
-function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [], lighthouse = [], logs = [], psiTimeoutMs = { mobile: 240_000, desktop: 480_000 }, visits = null, extraProjects = [] } = {}) {
+function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [], lighthouse = [], logs = [], psiTimeoutMs = { mobile: 240_000, desktop: 480_000 }, visits = null, extraProjects = [], psiWindowMs, maxTries } = {}) {
   const db = fakeDb({
     forge_projects: [{ id: P, name: 'Juul', user_id: 'owner', kind: 'static', deployment_url: deployed, count_visits: true }, ...extraProjects],
     profiles: [{ id: 'dev1', role: 'dev' }, { id: 'cli', role: 'cliente' }, { id: 'owner', role: 'cliente' }, { id: 'adm', role: 'admin' }],
@@ -58,7 +58,7 @@ function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [],
     if (data?.role === 'admin') return true;
     res.status(403).json({ error: 'Forbidden' }); return false;
   };
-  registerAnaliticas(app, { supabaseAdmin: db, logSitio: (...a) => logs.push(a.join(' ')), requirePlatformAdmin, pageSpeedKey: () => 'K', fetchImpl, psiTimeoutMs });
+  registerAnaliticas(app, { supabaseAdmin: db, logSitio: (...a) => logs.push(a.join(' ')), requirePlatformAdmin, pageSpeedKey: () => 'K', fetchImpl, psiTimeoutMs, psiWindowMs, maxTries, retryPauseMs: 1, minAttemptMs: 0 });
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body) => new Promise((resolve, reject) => {
     const req = http.request({ port: server.address().port, method, path, headers: { 'x-user': user, 'content-type': 'application/json' } }, (res) => {
@@ -146,7 +146,7 @@ test('Lighthouse: mientras mide no arranca otra; si una falla, la otra sale y la
     assert.equal(j.desktop.error_code, 'NO_FCP');
     assert.equal(j.desktop.perf_score, 40);   // la medición buena anterior no se borra
     assert.match(logs.join('\n'), /PageSpeed 400 \(desktop\) .*NO_FCP key=\*\*\*/);   // la explicación de Google llega al registro, sin la llave
-    assert.equal(w.psiCalls.length, 3);   // computadora se reintentó una vez
+    assert.equal(w.psiCalls.length, 5);   // B9b-2: computadora se intentó 4 veces
   } finally { w.close(); }
 });
 
@@ -164,7 +164,7 @@ test('Lighthouse: Google tarda de más → TIMEOUT; cuota → QUOTA; sin publica
   } finally { quota.close(); }
   const unpublished = world({ deployed: null });
   try { assert.equal((await unpublished.call('POST', `/api/projects/${P}/lighthouse`, 'owner')).j.code, 'NOT_PUBLISHED'); } finally { unpublished.close(); }
-  const stale = world({ lighthouse: [{ project_id: P, strategy: 'mobile', status: 'running', started_at: new Date(Date.now() - 10 * 60_000).toISOString() }] });
+  const stale = world({ lighthouse: [{ project_id: P, strategy: 'mobile', status: 'running', started_at: new Date(Date.now() - 20 * 60_000).toISOString() }] });
   try {
     const j = (await stale.call('GET', `/api/projects/${P}/lighthouse`, 'owner')).j;
     assert.equal(j.mobile.status, 'failed');
@@ -199,7 +199,7 @@ test('Resumen de sitios: solo admin; visitas de 30 días contra las 30 anteriore
     visits: [v(today, '/', 'direct', 'desktop', 7, 2), v(r.mid, '/a', 'search', 'mobile', 3, 3), v(r.from, '/', 'direct', 'desktop', 4, 1), { ...v(today, '/', 'direct', 'desktop', 9, 9), project_id: OTHER }],
     domains: [{ domain: 'juul.mx', status: 'active' }],
     lighthouse: [{ project_id: P, strategy: 'mobile', status: 'done', perf_score: 47, measured_at: '2026-11-28T11:01:14Z', started_at: '2026-11-28T10:59:34Z' },
-      { project_id: P, strategy: 'desktop', status: 'running', started_at: new Date(Date.now() - 11 * 60_000).toISOString() }],
+      { project_id: P, strategy: 'desktop', status: 'running', started_at: new Date(Date.now() - 21 * 60_000).toISOString() }],
   });
   try {
     for (const u of ['dev1', 'cli', 'owner']) assert.equal((await w.call('GET', '/api/analytics/sites', u)).s, 403);
@@ -210,7 +210,7 @@ test('Resumen de sitios: solo admin; visitas de 30 días contra las 30 anteriore
     assert.deepEqual([juul.visits, juul.views, juul.prevVisits, juul.prevViews], [5, 10, 1, 4]);
     assert.equal(juul.url, 'https://juul.mx');
     assert.equal(juul.mobile.perf_score, 47);
-    assert.deepEqual([juul.desktop.status, juul.desktop.error_code], ['failed', 'TIMEOUT']);   // «midiendo» de hace 11 min
+    assert.deepEqual([juul.desktop.status, juul.desktop.error_code], ['failed', 'TIMEOUT']);   // «midiendo» de hace 21 min (corte: 20)
     const off = res.j.sites[1];
     assert.deepEqual([off.published, off.countOn, off.visits, off.url, off.mobile], [false, false, 0, null, null]);
   } finally { w.close(); }
@@ -233,26 +233,45 @@ test('Lighthouse: cada tipo usa su propia espera (8 min las dos por defecto)', a
   } finally { slowDesk.close(); }
 });
 
-test('Lighthouse: un error de Google se reintenta una vez y, si sale, cuenta; cuota y tiempo agotado no se reintentan', async () => {
+test('B9b-2: lo que falla se reintenta de uno en uno, hasta 4 intentos por tipo; la cuota no; sin tiempo, no', async () => {
   const tries = { mobile: 0, desktop: 0 };
-  const w = world({ psi: (s) => (++tries[s] === 1 ? { status: 500, body: { error: { message: 'Lighthouse returned error: Something went wrong.' } } } : GOOD) });
+  let inFlight = 0, maxInFlight = 0, retryOverlap = false;
+  const ERR = { status: 500, body: { error: { message: 'Lighthouse returned error: Something went wrong.' } } };
+  const w = world({ psi: async (s) => {
+    const n = ++tries[s];
+    inFlight += 1; maxInFlight = Math.max(maxInFlight, inFlight);
+    if (n > 1 && inFlight > 1) retryOverlap = true;   // un reintento nunca corre junto con otra medición
+    await new Promise((ok) => setTimeout(ok, 5));
+    inFlight -= 1;
+    return s === 'desktop' && n < 4 ? ERR : s === 'mobile' && n === 1 ? { status: 400, body: { error: { message: 'NO_FCP' } } } : GOOD;
+  } });
   try {
     await w.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
     const j = await w.settled();
     assert.deepEqual([j.mobile.status, j.desktop.status], ['done', 'done']);
-    assert.deepEqual(tries, { mobile: 2, desktop: 2 });
+    assert.deepEqual(tries, { mobile: 2, desktop: 4 });
+    assert.equal(maxInFlight, 2);          // el primer intento de los dos va a la vez
+    assert.equal(retryOverlap, false);
   } finally { w.close(); }
+  const never = world({ psi: () => ERR });
+  try {
+    await never.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
+    const j = await never.settled();
+    assert.deepEqual([j.mobile.error_code, j.desktop.error_code], ['PSI_ERROR', 'PSI_ERROR']);
+    assert.equal(never.psiCalls.length, 8);
+  } finally { never.close(); }
   const quota = world({ psi: () => ({ status: 429, body: {} }) });
   try {
     await quota.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
     await quota.settled();
     assert.equal(quota.psiCalls.length, 2);   // una por tipo, sin reintento
   } finally { quota.close(); }
-  const slow = world({ psiTimeoutMs: { mobile: 30, desktop: 30 }, psi: (_s, signal) => new Promise((_ok, no) => signal.addEventListener('abort', () => no(new Error('abort')))) });
+  const slow = world({ psiTimeoutMs: { mobile: 30, desktop: 30 }, psiWindowMs: 40, psi: (_s, signal) => new Promise((_ok, no) => signal.addEventListener('abort', () => no(new Error('abort')))) });
   try {
     await slow.call('POST', `/api/projects/${P}/lighthouse`, 'owner');
-    await slow.settled();
-    assert.equal(slow.psiCalls.length, 2);
+    const j = await slow.settled();
+    assert.deepEqual([j.mobile.error_code, j.desktop.error_code], ['TIMEOUT', 'TIMEOUT']);
+    assert.ok(slow.psiCalls.length <= 4);   // se acabaron los 16 min (aquí 40 ms): no se sigue intentando
   } finally { slow.close(); }
 });
 
