@@ -1177,7 +1177,11 @@ ${JSON.stringify(shown)}` };
       const diff = rows.filter((s) => texts.has(s.path) && bytes(texts.get(s.path)) !== Number(s.size_bytes))
         .map((s) => ({ path: s.path, size: bytes(texts.get(s.path)) }));
       await r.setSizes(projectId, rows.filter((s) => texts.has(s.path)).map((s) => ({ path: s.path, size: bytes(texts.get(s.path)) })));
-      res.json({ ok: true, updated: diff.length });
+      // B9a-2: restaurar borra el texto de los archivos creados después, pero no su fila del índice: sin esto la vista previa los sigue sirviendo.
+      // Con un retoque en curso no se toca (un archivo nuevo tiene texto antes que fila, pero mejor no competir).
+      const orphans = busy.has(projectId) ? [] : rows.filter((s) => !texts.has(s.path)).map((s) => s.path);
+      if (orphans.length) await r.removeSiteFilesByPath(projectId, orphans);
+      res.json({ ok: true, updated: diff.length, removed: orphans.length });
     } catch (err) {
       logError('[staticEdit] resync failed:', err?.message ?? err);
       fail(res, 502, 'RESYNC_FAILED', 'No se pudo sincronizar.');

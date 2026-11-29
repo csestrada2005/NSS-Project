@@ -529,8 +529,18 @@ test('resync recalcula size_bytes desde forge_files', async () => {
   const w = await start();
   try {
     const r = await w.post('/api/projects/p1/static-edit/resync');
-    assert.deepEqual(r.body, { ok: true, updated: 1 });
+    assert.deepEqual(r.body, { ok: true, updated: 1, removed: 0 });
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(HTML));
+  } finally { w.close(); }
+});
+
+test('B9a-2: tras restaurar, resync quita del índice los archivos de texto que ya no tienen texto (los del almacén no)', async () => {
+  const w = await start({ site: [{ path: 'robots.txt', size_bytes: 40, stored_in: 'files' }, { path: 'foto.png', size_bytes: 9, stored_in: 'bucket' }] });
+  try {
+    const r = await w.post('/api/projects/p1/static-edit/resync');
+    assert.equal(r.body.removed, 1);
+    assert.deepEqual(w.s.extra.map((x) => x.path), ['foto.png']);
+    assert.ok(w.s.files.has('index.html'));
   } finally { w.close(); }
 });
 
