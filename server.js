@@ -52,7 +52,7 @@ import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
 import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
 import { readOwnGoogle } from './server/staticGoogleOwn.js';
-import { retireVercelAddressFor } from './server/vercelAddress.js';
+import { retireVercelAddressFor, restoreVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET } from './server/assets.js';
 import { registerDominios } from './server/routes/dominios.js';
 import { registerCreditos } from './server/routes/creditos.js';
@@ -856,7 +856,7 @@ registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY,
 
 registerDeploy(app, { VERCEL_TOKEN, appUrl: () => APP_URL, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
 
-registerDominios(app, { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
+registerDominios(app, { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
 /** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */
 function vercelFor(projectId) {
   return VERCEL_TOKEN ? { token: VERCEL_TOKEN, teamId: VERCEL_TEAM_ID, projectName: `nebu-${projectId}` } : null;
@@ -869,6 +869,16 @@ function retireVercelAddressSoon(projectId) {
     siteUrlFor: () => siteUrlFor(projectId, null),
     saveUrl: async (url) => { await supabaseAdmin.from('forge_projects').update({ deployment_url: url }).eq('id', projectId); },
   });
+}
+
+/** W5: se quitó un dominio; si ya no queda ninguno activo, el sitio vuelve a su dirección de Vercel y Auth la conoce. No lanza. */
+async function restoreVercelAddress(projectId) {
+  if (!supabaseAdmin || (await siteUrlFor(projectId, null))) return;   // aún queda otro dominio activo
+  const r = await restoreVercelAddressFor({
+    vercel: vercelFor(projectId),
+    saveUrl: async (url) => { await supabaseAdmin.from('forge_projects').update({ deployment_url: url }).eq('id', projectId); },
+  });
+  if (r.done) void syncAuthSiteUrl(projectId, r.url);
 }
 
 /** Supabase Auth del proyecto conoce el dominio propio (los enlaces de los correos de cuenta llevan al dominio). No lanza. */

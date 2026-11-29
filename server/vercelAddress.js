@@ -4,6 +4,7 @@
 //
 // Mejor esfuerzo: NUNCA lanza hacia quien llama ni rompe el flujo de dominios. Si Vercel no deja quitar la dirección, se deja en el log y las
 // dos direcciones conviven como hasta hoy (la API para quitarla no está verificada; sí se puede desde Settings → Domains del proyecto).
+import { addVercelDomain } from './domainSite.js';
 
 const api = (path, teamId) => {
   const url = new URL(path, 'https://api.vercel.com');
@@ -47,6 +48,26 @@ export async function retireVercelAddressFor({ vercel, siteUrlFor, saveUrl, fetc
     return { done: true, retired: r.retired, url };
   } catch (err) {
     log(`[domains] ${vercel.projectName} · no se pudo quitar la dirección de Vercel: ${err?.message ?? err}`);
+    return { done: false, reason: 'error' };
+  }
+}
+
+/**
+ * W5: al quitar el último dominio propio, la dirección `<proyecto>.vercel.app` vuelve al proyecto y se guarda como dirección del sitio
+ * (sin esto el sitio se queda con un dominio muerto). Idempotente si la dirección nunca se quitó. Nunca lanza.
+ * @param {{ vercel: { token: string, teamId?: string, projectName: string } | null, saveUrl: (url: string) => Promise<void>, fetchImpl?: typeof fetch, log?: (l: string) => void }} a
+ */
+export async function restoreVercelAddressFor({ vercel, saveUrl, fetchImpl = fetch, log = console.log }) {
+  if (!vercel) return { done: false, reason: 'sin Vercel' };
+  const domain = `${vercel.projectName}.vercel.app`;
+  try {
+    await addVercelDomain({ v: vercel, domain, fetchImpl });
+    const url = `https://${domain}`;
+    await saveUrl(url);
+    log(`[domains] ${vercel.projectName} · sin dominio propio: el sitio vuelve a ${url}`);
+    return { done: true, url };
+  } catch (err) {
+    log(`[domains] ${vercel.projectName} · no se pudo regresar la dirección de Vercel (publica de nuevo): ${err?.message ?? err}`);
     return { done: false, reason: 'error' };
   }
 }

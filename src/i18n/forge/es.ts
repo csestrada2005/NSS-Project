@@ -651,6 +651,7 @@ export const es: Record<ForgeKey, string> = {
   'domains.buy.err.NOT_BUYABLE': 'Ese dominio es premium o pasa del tope de precio.',
   'domains.autoDns': 'Wyrd escribe solo los registros DNS del sitio en Cloudflare (sin proxy) y quita únicamente los que él creó. No tienes que copiar nada.',
   'domains.hasOwn': 'Este proyecto ya tiene dominio propio',
+  'domains.reviewAfter': 'Ya que conectaste el dominio, revisa el SEO y las analíticas.',
   'domains.connectingOwn': 'Conectando {domain}… puede tardar unos minutos; esta pantalla se actualiza sola.',
   'domains.addAnother': 'Agregar otro dominio o comprar uno',
   'domains.assigned': 'Dominios asignados a este proyecto (toca uno para conectarlo):',

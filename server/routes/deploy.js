@@ -72,11 +72,14 @@ export function registerDeploy(app, deps) {
     beforeDeploy: async (projectId) => { const r = supabaseStaticDbRepo(supabaseAdmin); if (r) await refreshVendorIfConnected(r, projectId); },
     readBytes,
     saveDeployment: async (id, url) => {
-      if (supabaseAdmin) await supabaseAdmin.from('forge_projects').update({ deployment_url: url, last_deployed_at: new Date().toISOString() }).eq('id', id);
+      // W5: con dominio propio activo se guarda el dominio (la dirección de Vercel ya se quitó o está de más).
+      const site = await siteUrlFor(id, url);
+      if (supabaseAdmin) await supabaseAdmin.from('forge_projects').update({ deployment_url: site, last_deployed_at: new Date().toISOString() }).eq('id', id);
       // D3: el Auth del proyecto conoce la dirección publicada y su lista de direcciones permitidas (como en los generados). No bloquea ni espera.
-      void Promise.resolve(siteUrlFor(id, url)).then((u) => syncAuthSiteUrl(id, /^https?:\/\//.test(u) ? u : `https://${u}`)).catch(() => {});
+      void syncAuthSiteUrl(id, /^https?:\/\//.test(site) ? site : `https://${site}`);
     },
     siteUrlFor: (id, url) => siteUrlFor(id, url),
+    ownOriginFor: (id) => siteUrlFor(id, null),   // W5: dominio propio activo o null
   }));
 
   // W1: publicar un generado (camino retirado) ya no se puede; los importados salen por la ruta de arriba.

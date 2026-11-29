@@ -90,10 +90,11 @@ const fail = (status, body) => ({ ok: false, status, body });
  *   now?: () => number,
  *   visitTag?: string | null,   // B7a: contador de visitas; va en cada .html publicado (null = apagado)
  *   homeHeadTag?: string | null,   // B9c: etiqueta de verificación de Google; solo en el <head> de index.html
+ *   ownOrigin?: string | null,   // W5: dominio propio activo (https://dominio); null = sin dominio
  * }} a
  * @returns {Promise<{ ok: true, deploymentUrl: string, deploymentId: string, files: number } | { ok: false, status: number, body: object }>}
  */
-export async function deployStaticSite({ projectId, rows: allRows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, visitTag = null, homeHeadTag = null }) {
+export async function deployStaticSite({ projectId, rows: allRows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, visitTag = null, homeHeadTag = null, ownOrigin = null }) {
   const fetchImpl = vercel.fetchImpl ?? fetch;
   const rows = allRows.filter((r) => isPublishable(r.path));
   if (!rows.some((r) => r.path === 'index.html')) return fail(400, { error: 'El sitio importado no tiene index.html.', code: 'NO_INDEX' });
@@ -112,6 +113,12 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
   if (visitTag) for (const f of files) if (/\.html?$/i.test(f.path)) f.bytes = Buffer.from(injectVisitTag(f.bytes.toString('utf8'), visitTag), 'utf8');
   const home = homeHeadTag && files.find((f) => f.path === 'index.html');
   if (home) home.bytes = Buffer.from(injectHeadTag(home.bytes.toString('utf8'), homeHeadTag), 'utf8');
+  // W5: con dominio propio, las direcciones *.vercel.app de ESTE proyecto (Wyrd las quita al activarse el dominio) pasan al dominio en lo
+  // publicado: og:image, canonical y sitemap escritos antes del dominio siguen sirviendo. Los archivos guardados no cambian.
+  if (ownOrigin) {
+    const old = new RegExp(`https?://nebu-${projectId.replace(/[^a-z0-9-]/gi, '')}(?:-[a-z0-9-]+)?\\.vercel\\.app`, 'gi');
+    for (const f of files) if (f.textual) { const t = f.bytes.toString('utf8'); const n = t.replace(old, ownOrigin); if (n !== t) f.bytes = Buffer.from(n, 'utf8'); }
+  }
 
   // 2. Subir cada archivo por huella (primero los archivos, después el despliegue).
   const plan = planStaticFiles(files);
@@ -174,7 +181,7 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
  *   sleep?: (ms: number) => Promise<void>,
  * }} deps
  */
-export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep, beforeDeploy = null, visitTagFor = null, homeHeadTagFor = null }) {
+export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep, beforeDeploy = null, visitTagFor = null, homeHeadTagFor = null, ownOriginFor = null }) {
   return async function staticDeploy(req, res, next) {
     const { projectId } = req.params;
     let kind = null;
@@ -190,7 +197,8 @@ export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFile
       const rows = await listSiteFiles(projectId);
       const visitTag = visitTagFor ? await visitTagFor(projectId).catch(() => null) : null;   // sin poder leer el interruptor: se publica sin contador
       const homeHeadTag = homeHeadTagFor ? await homeHeadTagFor(projectId).catch(() => null) : null;   // sin leerla: se publica sin verificación
-      const r = await deployStaticSite({ projectId, rows, readBytes: (row) => readBytes(projectId, row), vercel: v, sleep, visitTag, homeHeadTag });
+      const ownOrigin = ownOriginFor ? await ownOriginFor(projectId).catch(() => null) : null;   // sin leerlo: se publica tal cual
+      const r = await deployStaticSite({ projectId, rows, readBytes: (row) => readBytes(projectId, row), vercel: v, sleep, visitTag, homeHeadTag, ownOrigin });
       if (!r.ok) {
         console.log(`[deploy] static ${projectId} · no se publicó (${r.body.code ?? r.body.error})`);
         return res.status(r.status).json(r.body);

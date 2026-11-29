@@ -203,6 +203,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
           <div className="min-w-0">
             <p className="text-sm font-semibold text-foreground">{t('domains.hasOwn')}</p>
             <a href={`https://${own.domain.replace(/^www\./, '')}`} target="_blank" rel="noreferrer" className="text-sm font-mono text-emerald-300 hover:underline break-all">{own.domain.replace(/^www\./, '')}</a>
+            <p className="text-xs text-muted-foreground mt-1">{t('domains.reviewAfter')}</p>
           </div>
         </div>
       )}

@@ -258,3 +258,26 @@ test('A5: el escaneo de secretos también mira .xml y .webmanifest', async () =>
   assert.equal(r.status, 422);
   assert.equal(w.calls.length, 0);
 });
+
+test('W5: con dominio propio, lo publicado cambia SOLO las direcciones *.vercel.app de este proyecto por el dominio (también al publicar dos veces)', async () => {
+  const site = {
+    'index.html': Buffer.from('<meta property="og:image" content="https://nebu-p1.vercel.app/foto.jpg"><link rel="canonical" href="https://nebu-p1-abc-nebu-studio.vercel.app/"><a href="https://nebu-p10.vercel.app/">otro</a>'),
+    'sitemap.xml': Buffer.from('<loc>https://nebu-p1.vercel.app/</loc>'),
+    'assets/m.fbx': Buffer.from('https://nebu-p1.vercel.app/'),   // binario: no se toca
+  };
+  const rows = [row('index.html'), row('sitemap.xml', 'application/xml'), row('assets/m.fbx', 'application/octet-stream', 'bucket')];
+  const sent = (w, name) => w.calls.find((c) => c.path === '/v2/files' && planned(w, name) === c.headers['x-vercel-digest'])?.body.toString();
+  const planned = (w, name) => JSON.parse(w.calls.find((c) => c.path === '/v13/deployments').body).files.find((f) => f.file === `public/${name}`).sha;
+  for (let i = 0; i < 2; i++) {
+    const w = vercelWorld();
+    const r = await deployStaticSite({ projectId: 'p1', rows, readBytes: async (x) => site[x.path], vercel: w.vercel, sleep: async () => {}, ownOrigin: 'https://mi-dominio.test' });
+    assert.equal(r.ok, true);
+    assert.equal(sent(w, 'index.html'), '<meta property="og:image" content="https://mi-dominio.test/foto.jpg"><link rel="canonical" href="https://mi-dominio.test/"><a href="https://nebu-p10.vercel.app/">otro</a>');
+    assert.equal(sent(w, 'sitemap.xml'), '<loc>https://mi-dominio.test/</loc>');
+    assert.equal(sent(w, 'assets/m.fbx'), 'https://nebu-p1.vercel.app/');
+  }
+  const w = vercelWorld();   // sin dominio: tal cual
+  await deployStaticSite({ projectId: 'p1', rows, readBytes: async (x) => site[x.path], vercel: w.vercel, sleep: async () => {} });
+  assert.equal(sent(w, 'sitemap.xml'), '<loc>https://nebu-p1.vercel.app/</loc>');
+  assert.equal(site['index.html'].toString().includes('nebu-p1.vercel.app'), true);   // lo guardado no cambia
+});

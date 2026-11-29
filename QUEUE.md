@@ -2,6 +2,11 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## W5 — Dominio propio en sitios importados (2026-11-29) — EN CHECK
+- Hecho: conectar/publicar/Ajustes ya servían en importados (rutas en `server/routes/dominios.js`, no en server.js). Arreglado: H1 quitar el último dominio regresa `nebu-<id>.vercel.app` y la guarda (antes quedaba un dominio muerto); H2 al publicar, las direcciones `*.vercel.app` del proyecto pasan al dominio solo en lo publicado (og:image, canonical, sitemap); H3 se guarda el dominio como dirección al publicar. Mensaje en Dominios: «revisa el SEO y las analíticas» (Samuel).
+- Mundos (Testing W1 + dominio de prueba asignado con `scripts/domainAssign.mjs assign`): M1 activo con candado; M2 www → raíz; M3 republicar se ve en < 2 min; M4 imagen al compartir (`?v=2`); M5 quitar borra solo `wyrd:site` y vuelve la de Vercel. Residuo: retoque W3 sin publicar en Testing W1.
+- Sin verificar: que Vercel deje volver a poner `nebu-<id>.vercel.app`; tiempo del certificado.
+
 ## W3 — Revisión antes de publicar (2026-11-29) — CERRADO (checado en Render)
 - Decisiones de Samuel: A (enlaces rotos, sin título, `[PENDIENTE:`, `// WYRD: conectar` y noindex del inicio = «Arréglalo antes»; lo demás «Puede esperar»; pesos = renglón informativo), A (el chat recibe todo lo arreglable, debajo de lo ya escrito), B (checks en Testing W1). `server/siteAudit.js` reutiliza la revisión SEO de B9a; ruta `GET /api/deploy/:id/audit`; si la revisión falla, Publicar sigue como antes.
 - Reencuadre: las fotos que entran por Wyrd se vuelven WebP ≤ 2560 px, así que «más de 2,500 px» solo se prueba en `siteAudit.test.js`. Foto de prueba: WebP de 2.17 MB (2200×1500) en el scratchpad.

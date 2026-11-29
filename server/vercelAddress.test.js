@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { retireVercelAddress, retireVercelAddressFor } from './vercelAddress.js';
+import { restoreVercelAddressFor, retireVercelAddress, retireVercelAddressFor } from './vercelAddress.js';
 
 // V2 (2026-11-11): quitar la dirección *.vercel.app SOLO con un dominio propio ya verificado, sin romper nada si Vercel no la deja quitar.
 function vercel(domains, { failDelete = [], listStatus = 200 } = {}) {
@@ -69,4 +69,27 @@ test('nunca lanza: sin Vercel, error de lectura o de guardado salen como {done:f
     fetchImpl: vercel([{ name: 'a.vercel.app', verified: true }, { name: 'mi-sitio.com', verified: true }]).fetchImpl, log: () => {},
   });
   assert.equal(saveFails.done, false);
+});
+
+test('W5: quitar el último dominio regresa <proyecto>.vercel.app y la guarda; si Vercel falla no guarda nada ni lanza', async () => {
+  const world = (status, code) => {
+    const calls = [];
+    const fetchImpl = async (url, init = {}) => {
+      const u = new URL(url); calls.push({ method: init.method ?? 'GET', path: u.pathname, body: init.body });
+      if ((init.method ?? 'GET') === 'POST') return { ok: status === 200, status, json: async () => (status === 200 ? { verified: true } : { error: { code } }) };
+      return { ok: true, status: 200, json: async () => ({ verified: true }) };   // ya estaba en el proyecto
+    };
+    return { calls, fetchImpl };
+  };
+  for (const [status, code] of [[200], [409, 'domain_already_in_use']]) {
+    const w = world(status, code); const saved = [];
+    const r = await restoreVercelAddressFor({ vercel: base, saveUrl: async (u) => { saved.push(u); }, fetchImpl: w.fetchImpl, log: () => {} });
+    assert.deepEqual([r.done, saved], [true, ['https://nebu-p1.vercel.app']]);
+    assert.equal(JSON.parse(w.calls[0].body).name, 'nebu-p1.vercel.app');
+    assert.equal(w.calls[0].path, '/v10/projects/nebu-p1/domains');
+  }
+  const w = world(403, 'forbidden'); const saved = [];
+  const r = await restoreVercelAddressFor({ vercel: base, saveUrl: async (u) => { saved.push(u); }, fetchImpl: w.fetchImpl, log: () => {} });
+  assert.deepEqual([r.done, saved], [false, []]);
+  assert.deepEqual(await restoreVercelAddressFor({ vercel: null, saveUrl: async () => {}, log: () => {} }), { done: false, reason: 'sin Vercel' });
 });

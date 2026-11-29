@@ -5,7 +5,7 @@ import { connectSite, disconnectSite, siteTargets } from '../domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from '../domainPurchase.js';
 
 export function registerDominios(app, deps) {
-  const { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor } = deps;
+  const { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor } = deps;
 
   const CLOUDFLARE_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID;
 
@@ -205,6 +205,7 @@ export function registerDominios(app, deps) {
     }
   
     await supabaseAdmin.from('forge_domains').delete().eq('id', domainId);
+    await restoreVercelAddress(domain.project_id);   // W5: sin dominio activo, el sitio no se queda con una dirección muerta
     res.status(204).send();
   });
 }

@@ -656,6 +656,7 @@ export const en = {
   'domains.buy.err.NOT_BUYABLE': 'That domain is premium or over the price limit.',
   'domains.autoDns': 'Wyrd writes the site DNS records in Cloudflare by itself (no proxy) and only removes the ones it created. You have nothing to copy.',
   'domains.hasOwn': 'This project already has its own domain',
+  'domains.reviewAfter': 'Now that your domain is connected, review SEO and analytics.',
   'domains.connectingOwn': 'Connecting {domain}… it can take a few minutes; this screen updates by itself.',
   'domains.addAnother': 'Add another domain or buy one',
   'domains.assigned': 'Domains assigned to this project (tap one to connect it):',
