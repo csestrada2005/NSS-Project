@@ -69,3 +69,14 @@ export function sitePath(url, base) {
     return decodeURIComponent(u.pathname.replace(/^\/+/, '')) || 'index.html';
   } catch { return null; }
 }
+
+// B9d «Aligerar el 3D»: receta fija (solo 2 técnicas, decisión de Samuel) que aplica el chat; Wyrd no la inyecta a ciegas porque
+// cada sitio dibuja su 3D a su manera y el mismo reloj (requestAnimationFrame) mueve otras cosas (p. ej. la barra de carga de Juul).
+export const SCENE3D_FIX_REQUEST = /^(?:Aligerar el 3D:|Lighter 3D:)/;
+const SCENE3D = /\bWebGLRenderer\b|getContext\(\s*['"](?:webgl2?|experimental-webgl)['"]|new\s+BABYLON\.Engine\b|<a-scene\b/;
+
+/** ¿Algún archivo de texto del sitio dibuja una escena 3D (WebGL)? */
+export function has3d(files) {
+  for (const text of (files instanceof Map ? files.values() : Object.values(files ?? {}))) if (SCENE3D.test(String(text ?? ''))) return true;
+  return false;
+}

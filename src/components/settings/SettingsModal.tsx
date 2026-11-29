@@ -15,6 +15,7 @@ import { EdgeFunctionsPanel } from './db/EdgeFunctionsPanel';
 import { LogsViewer } from './db/LogsViewer';
 import { UsagePanel } from './db/UsagePanel';
 import { LighthousePanel } from './analytics/LighthousePanel';
+import { has3d } from '@/utils/perfAudit.js';
 import { StaticVisitsPanel } from './analytics/StaticVisitsPanel';
 import { CountVisitsToggle } from './analytics/CountVisitsToggle';
 import { SeoPanel } from './analytics/SeoPanel';
@@ -275,7 +276,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
               <StaticVisitsPanel key={visitsKey} projectId={projectId} dateRange={dateRange} />
               <div>
                 <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('settings.analytics.audit')}</h3>
-                <LighthousePanel projectId={projectId} onFixInChat={isStatic ? onFixInChat : undefined} />
+                <LighthousePanel projectId={projectId} onFixInChat={isStatic ? onFixInChat : undefined} has3d={isStatic && !!files && has3d(files)} />
               </div>
               {isStatic && (
                 <div>

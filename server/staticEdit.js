@@ -33,8 +33,8 @@ import { loggerFor } from './errorLog.js';
 import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './sitePay.js';
 import { auditSeo, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
 import { seoFixText } from './staticSeo.js';
-import { PERF_FIX_REQUEST } from '../src/utils/perfAudit.js';
-import { perfFixText } from './staticPerf.js';
+import { PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
+import { perfFixText, SCENE3D_FIX_TEXT } from './staticPerf.js';
 const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
@@ -771,6 +771,10 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         const a = await Promise.resolve(auditIssues(projectId)).catch((e) => { logError('[staticEdit] auditoría no legible:', e?.message ?? e); return null; });
         const perf = a ? perfFixText(a.issues, a.url) : '';
         system.push({ type: 'text', text: perf || 'AUDIT FIX. The user pressed «Arreglar lo auditado» but nothing left needs the editor (photos, if any, were handled by Wyrd; server items cannot be changed from the files): change nothing and call finish saying so in the user\'s language.' });
+      }
+      // B9d: «Aligerar el 3D»: receta fija (dos técnicas); sin escena 3D en los archivos no hay nada que hacer.
+      if (SCENE3D_FIX_REQUEST.test(message)) {
+        system.push({ type: 'text', text: has3d(originals) ? SCENE3D_FIX_TEXT : '3D FIX. The user pressed «Aligerar el 3D» but Wyrd found no 3D (WebGL) scene in the editable files: change nothing and call finish saying so in the user\'s language.' });
       }
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });

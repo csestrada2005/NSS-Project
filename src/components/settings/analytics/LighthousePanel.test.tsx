@@ -31,4 +31,18 @@ describe('LighthousePanel: lista vieja', () => {
     await waitFor(() => expect(screen.getByTestId('audit-old-mobile').textContent).toContain('Viejo A'));
     expect(screen.queryByText('audit.fix')).toBeNull();
   });
+
+  it('B9d: con 3D en el editor sale «Aligerar el 3D» y manda la receta; sin 3D o en el hub, no', async () => {
+    const audit = { url: 'https://juul.mx', mobile: null, desktop: null };
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => ({ ok: true, json: async () => (u.endsWith('/photos') ? { originals: 0 } : audit) })));
+    const sent: string[] = [];
+    render(<LighthousePanel projectId="p1" onFixInChat={(m) => sent.push(m)} has3d />);
+    (await screen.findByText('audit.scene3dFix')).click();
+    expect(sent).toEqual(['audit.scene3dMessage']);
+    cleanup();
+    render(<LighthousePanel projectId="p1" onFixInChat={() => {}} has3d={false} />);
+    render(<LighthousePanel projectId="p1" has3d />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.queryByTestId('audit-3d')).toBeNull();
+  });
 });

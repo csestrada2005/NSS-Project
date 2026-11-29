@@ -7,3 +7,5 @@ export function isPhotoAudit(id: string): boolean;
 export function psiIssues(data: unknown): PerfIssue[];
 export function mergeIssues(...lists: PerfIssue[][]): PerfIssue[];
 export function sitePath(url: string, base: string): string | null;
+export const SCENE3D_FIX_REQUEST: RegExp;
+export function has3d(files: Map<string, string> | Record<string, string>): boolean;

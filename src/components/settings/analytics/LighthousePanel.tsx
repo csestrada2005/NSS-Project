@@ -11,6 +11,8 @@ interface LighthousePanelProps {
   projectId: string | null;
   /** B9b: solo en el editor (el chat vive ahí); en el hub la lista se ve sin botón. */
   onFixInChat?: (message: string) => void;
+  /** B9d: el sitio tiene una escena 3D (lo calcula el editor con los archivos). */
+  has3d?: boolean;
 }
 
 function scoreColor(score: number | null): string {
@@ -91,7 +93,7 @@ const mb = (n: number) => (n / 1048576).toFixed(1);
 const STRATS = ['mobile', 'desktop'] as const;
 const ERR: Record<string, ForgeKey> = { QUOTA: 'audit.quota', TIMEOUT: 'audit.timeout', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished', PSI_ERROR: 'audit.psiError', NO_FCP: 'audit.noFcp', RUNNING: 'audit.measuring' };
 
-export function LighthousePanel({ projectId, onFixInChat }: LighthousePanelProps) {
+export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePanelProps) {
   const [audit, setAudit] = useState<Audit | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -291,6 +293,20 @@ export function LighthousePanel({ projectId, onFixInChat }: LighthousePanelProps
             <p className="text-xs text-muted-foreground">{t('audit.openEditor')}</p>
           )}
           {photoMsg && <p className="text-sm text-foreground">{photoMsg}</p>}
+        </div>
+      )}
+      {onFixInChat && has3d && (
+        <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-2" data-testid="audit-3d">
+          <h3 className="text-sm font-medium text-foreground">{t('audit.scene3d')}</h3>
+          <p className="text-xs text-muted-foreground">{t('audit.scene3dHint')}</p>
+          <button
+            type="button"
+            onClick={() => onFixInChat(t('audit.scene3dMessage'))}
+            disabled={fixing || busy}
+            className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
+          >
+            <Wrench size={16} /> {t('audit.scene3dFix')}
+          </button>
         </div>
       )}
       {onFixInChat && originals > 0 && (

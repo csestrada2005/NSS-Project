@@ -4,8 +4,8 @@ import http from 'node:http';
 import express from 'express';
 import sharp from 'sharp';
 import { fakeDb } from './fakeDb.js';
-import { psiIssues, mergeIssues, sitePath, isPhotoAudit, PERF_FIX_REQUEST } from '../src/utils/perfAudit.js';
-import { perfFixText, shrinkPhoto, registerStaticPerf, readAuditIssues } from './staticPerf.js';
+import { psiIssues, mergeIssues, sitePath, isPhotoAudit, PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
+import { perfFixText, shrinkPhoto, registerStaticPerf, readAuditIssues, SCENE3D_FIX_TEXT } from './staticPerf.js';
 
 // B9b: lo que Google marcó se reparte entre el chat, Wyrd (fotos) y «es del servidor»; las fotos se comprimen solo si Google las nombró,
 // el original se guarda antes de tocar la del sitio y se puede devolver.
@@ -156,4 +156,17 @@ test('fotos: con un retoque en curso → 409; sin avisos de fotos no se toca nad
     assert.equal(a.issues.length, 3);   // lo de computadora (falló su última medición) no cuenta
     assert.ok(!a.issues.some((i) => i.id === 'viejo'));
   } finally { none.close(); }
+});
+
+test('B9d: detecta 3D (three.js, WebGL directo, Babylon, A-Frame) y la receta trae solo las dos técnicas y lo prohibido', () => {
+  assert.ok(has3d(new Map([['index.html', "renderer = new THREE.WebGLRenderer({ canvas })"]])));
+  assert.ok(has3d(new Map([['app.js', "const gl = c.getContext('webgl2')"]])));
+  assert.ok(has3d({ 'a.js': 'new BABYLON.Engine(canvas)' }) && has3d({ 'i.html': '<a-scene></a-scene>' }));
+  assert.ok(!has3d(new Map([['index.html', '<canvas id="chart"></canvas><script>c.getContext("2d")</script>']])));
+  assert.ok(SCENE3D_FIX_REQUEST.test('Aligerar el 3D: x') && SCENE3D_FIX_REQUEST.test('Lighter 3D: x') && !SCENE3D_FIX_REQUEST.test('aligera el 3d'));
+  assert.match(SCENE3D_FIX_TEXT, /Start after the page shows/);
+  assert.match(SCENE3D_FIX_TEXT, /Pause while it cannot be seen/);
+  assert.match(SCENE3D_FIX_TEXT, /no lower resolution or pixel ratio/);
+  assert.match(SCENE3D_FIX_TEXT, /no simpler or smaller model/);
+  assert.match(SCENE3D_FIX_TEXT, /loading bars, gates/);   // el reloj de la animación sigue: la barra de carga de Juul no se congela
 });

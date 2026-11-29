@@ -59,6 +59,17 @@ Rules:
 - In the summary (user's language) say in two or three sentences what you changed and what you skipped and why, and remind the user to publish and measure again to see the new score.`;
 }
 
+/** B9d: receta fija para el 3D (solo «empezar después» y «pausar cuando no se ve»). Samuel: nunca bajar detalle ni aligerar el modelo. */
+export const SCENE3D_FIX_TEXT = `3D FIX. The user pressed «Aligerar el 3D». Apply ONLY these two techniques to the site's 3D (WebGL) scene, adapted to how this site's code works:
+1. Start after the page shows: the 3D library and model must not compete with the first paint. Whatever the visitor sees first (loading screen, age gate, text, a still image) must appear as early as now or earlier. Start loading the 3D just after that first paint (for example: no modulepreload/preload of the 3D files in <head>, and load the 3D module after the page's load event or in requestIdleCallback). If the site already has a still image or fallback for the 3D, keep showing it until the 3D is ready.
+2. Pause while it cannot be seen: skip the 3D render and its per-frame 3D work whenever the canvas cannot be seen: covered by an opaque full-screen layer (age gate, loading screen, full-screen menu or modal), scrolled out of view (IntersectionObserver), or document.hidden. Keep the animation loop itself, timers and every other animation running (loading bars, gates, counters, UI). As soon as it can be seen again, draw a frame right away so it looks exactly as before, without a visible jump.
+Never:
+- remove, hide or replace the 3D or any part of it, or show a different design;
+- lower its quality: no lower resolution or pixel ratio, no less antialiasing, shadows, lights, materials, transparency or effects, no simpler or smaller model;
+- change the camera, colors, motion, timing the visitor sees after the 3D is visible, or any other feature (loading bar, gate logic, cart, prices, forms).
+If the site has no WebGL scene, or you cannot find where it renders, change nothing and say so.
+In the summary (user's language) say in two or three sentences what you changed, and remind the user to publish and measure again.`;
+
 /**
  * @param {{ repo: () => any, db: any, requireOwner: Function, busy: Set<string> }} deps
  *   repo = supabaseReplaceRepo (sitio + zonas del almacén); db = DB principal de Wyrd; busy = el candado del editor.
