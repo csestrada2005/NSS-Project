@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { auditSeo, robotsBlocksAll, pageUrl, sitemapXml, robotsTxt, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
+import { seoFixText } from './staticSeo.js';
+
+const GOOD = (path, title, desc, url) => `<!doctype html><html lang="es"><head><title>${title}</title>
+<meta name="description" content="${desc}"><link rel="canonical" href="${url}">
+<meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:type" content="website"><meta property="og:url" content="${url}">
+<meta name="twitter:card" content="summary"><link rel="icon" href="favicon.png">
+${path === 'index.html' ? '<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Berry","url":"https://berry.mx/"}</script>' : ''}
+</head><body><img src="a.jpg" alt="Fresas"><img src="sep.png" alt=""></body></html>`;
+
+test('sitio completo y publicado: nada que arreglar', () => {
+  const base = 'https://berry.mx';
+  const files = new Map([
+    ['index.html', GOOD('index.html', 'Berry Munch | Fresas con chocolate', 'Fresas cubiertas de chocolate belga, hechas a mano en Monterrey.', `${base}/`)],
+    ['menu.html', GOOD('menu.html', 'Menú de fresas | Berry Munch', 'Todas nuestras cajas de fresas con chocolate y sus precios.', `${base}/menu.html`)],
+    ['404.html', '<html><head><title>404</title></head></html>'],
+    ['vendor/x.html', '<html></html>'],
+    ['robots.txt', robotsTxt(base)],
+    ['sitemap.xml', sitemapXml([`${base}/`, `${base}/menu.html`])],
+  ]);
+  const a = auditSeo(files, 'berry.mx/');
+  assert.equal(a.base, base);
+  assert.deepEqual(a.pages.map((p) => p.path), ['index.html', 'menu.html']);   // sin 404 ni vendor
+  assert.deepEqual(a.site, []);
+  assert.deepEqual(a.pages.map((p) => p.issues), [[], []]);
+  assert.equal(a.fixable, 0);
+  assert.equal(seoFixText(a), '');
+});
+
+test('sitio de Juul (forma real): noindex solo se avisa fuera del inicio; favicon SVG avisa; sin publicar quedan pendientes', () => {
+  const files = new Map([
+    ['index.html', '<html lang="en"><head><title>JUULS</title><meta name="description" content="Corto"><link rel="icon" href="data:image/svg+xml,%3Csvg"></head><body><img src="a.png"><img src="b.png"></body></html>'],
+    ['prueba-equipo.html', '<html lang="es"><head><title>Equipo | Slate Supply Co.</title><meta name="robots" content="noindex, nofollow"></head></html>'],
+  ]);
+  const a = auditSeo(files, null);
+  const [home, team] = a.pages;
+  assert.deepEqual(home.issues.sort(), ['canonical_pending', 'desc_weak', 'favicon_svg', 'img_alt', 'share_missing', 'site_name_missing', 'title_weak', 'twitter_missing'].sort());
+  assert.equal(home.imgs, 2);
+  assert.ok(team.issues.includes('noindex_page'));
+  assert.ok(!team.issues.includes('noindex_home'));
+  assert.deepEqual(a.site.sort(), ['robots_missing', 'sitemap_pending']);
+  const text = seoFixText(a);
+  assert.match(text, /2 <img> have no alt/);
+  assert.match(text, /not published yet/);
+  assert.doesNotMatch(text, /noindex/);              // el de prueba-equipo es del dueño
+  assert.doesNotMatch(text, /sitemap\.xml with/);    // sin dirección no hay sitemap
+});
+
+test('publicado: canonical, og:url y sitemap usan las direcciones de Wyrd; el noindex del inicio se quita; la página oculta no va al sitemap', () => {
+  const files = new Map([
+    ['index.html', '<html><head><title>Inicio</title><meta name="robots" content="noindex"><link rel="canonical" href="/"></head></html>'],
+    ['blog/index.html', '<html lang="es"><head><title>Inicio</title></head></html>'],
+    ['oculta.html', '<html lang="es"><head><title>Página oculta del equipo</title><meta name="robots" content="noindex"></head></html>'],
+    ['robots.txt', 'User-agent: Googlebot\nUser-agent: *\nDisallow: /\n'],
+    ['sitemap.xml', sitemapXml(['https://viejo.vercel.app/'])],
+  ]);
+  const a = auditSeo(files, 'https://nuevo.mx');
+  assert.deepEqual(a.pages.find((p) => p.path === 'index.html').issues.filter((k) => /noindex|canonical|title|lang/.test(k)).sort(), ['canonical_wrong', 'lang_missing', 'noindex_home', 'title_weak']);
+  assert.equal(a.pages.find((p) => p.path === 'blog/index.html').url, 'https://nuevo.mx/blog/');
+  assert.deepEqual(a.site.sort(), ['robots_blocks_all', 'sitemap_stale']);
+  const text = seoFixText(a);
+  assert.match(text, /set href to exactly https:\/\/nuevo\.mx\/\./);
+  assert.match(text, /REMOVE the noindex/);
+  assert.match(text, /<loc>https:\/\/nuevo\.mx\/<\/loc>/);
+  assert.match(text, /<loc>https:\/\/nuevo\.mx\/blog\/<\/loc>/);
+  assert.doesNotMatch(text, /oculta\.html<\/loc>/);
+  assert.match(text, /Sitemap: https:\/\/nuevo\.mx\/sitemap\.xml/);
+});
+
+test('títulos y descripciones repetidos se marcan; robots con otra regla no cuenta como bloqueo total', () => {
+  const page = '<html lang="es"><head><title>Berry Munch fresas con chocolate</title><meta name="description" content="La misma descripción larga para todas las páginas del sitio entero."></head></html>';
+  const a = auditSeo(new Map([['index.html', page], ['menu.html', page]]), null);
+  for (const p of a.pages) assert.ok(p.issues.includes('title_duplicate') && p.issues.includes('desc_duplicate'));
+  assert.equal(robotsBlocksAll('User-agent: Googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /admin\n'), false);
+  assert.equal(robotsBlocksAll('User-agent: *\nDisallow: /   # todo\n'), true);
+  assert.equal(pageUrl('https://a.mx', 'x/y.html'), 'https://a.mx/x/y.html');
+});
+
+test('el pedido del botón se reconoce en los dos idiomas', () => {
+  assert.ok(SEO_FIX_REQUEST.test('Arreglo de SEO: arregla lo que falta'));
+  assert.ok(SEO_FIX_REQUEST.test('SEO fix: fix what is missing'));
+  assert.ok(!SEO_FIX_REQUEST.test('arregla el SEO'));
+});

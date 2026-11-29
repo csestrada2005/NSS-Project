@@ -17,6 +17,7 @@ import { UsagePanel } from './db/UsagePanel';
 import { LighthousePanel } from './analytics/LighthousePanel';
 import { StaticVisitsPanel } from './analytics/StaticVisitsPanel';
 import { CountVisitsToggle } from './analytics/CountVisitsToggle';
+import { SeoPanel } from './analytics/SeoPanel';
 import { DomainsPanel } from './DomainsPanel';
 import { EmailPanel } from './EmailPanel';
 import { SecurityPanel } from './SecurityPanel';
@@ -276,6 +277,12 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                 <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('settings.analytics.audit')}</h3>
                 <LighthousePanel projectId={projectId} />
               </div>
+              {isStatic && (
+                <div>
+                  <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('seo.title')}</h3>
+                  <SeoPanel projectId={projectId} files={files} onFixInChat={onFixInChat} />
+                </div>
+              )}
             </div>
           )}
 

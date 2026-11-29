@@ -15,8 +15,9 @@ test('editables: vendor, lib, .min, .txt/.md y los del almacén quedan fuera', (
     { path: 'index.html', stored_in: 'files' }, { path: 'css/a.css', stored_in: 'files' }, { path: 'vendor/three.js', stored_in: 'files' },
     { path: 'js/lib/x.js', stored_in: 'files' }, { path: 'a.min.js', stored_in: 'files' }, { path: 'notes.md', stored_in: 'files' },
     { path: 'r.txt', stored_in: 'files' }, { path: 'big.js', stored_in: 'bucket' }, { path: 'logo.svg', stored_in: 'files' },
+    { path: 'robots.txt', stored_in: 'files' }, { path: 'sitemap.xml', stored_in: 'files' }, { path: 'blog/robots.txt', stored_in: 'files' },
   ];
-  assert.deepEqual(pickEditable(rows), ['index.html', 'css/a.css', 'logo.svg']);
+  assert.deepEqual(pickEditable(rows), ['index.html', 'css/a.css', 'logo.svg', 'robots.txt', 'sitemap.xml']);
 });
 
 test('wyrd/ (config y ayudante de la base) queda fuera de los editables del chat', () => {

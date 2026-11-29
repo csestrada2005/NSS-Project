@@ -1,0 +1,54 @@
+// B9a «Arreglar SEO»: con la revisión hecha en el servidor (src/utils/seoAudit.js), las instrucciones exactas para el retoque.
+// Las direcciones (canonical, og:url, sitemap) las da Wyrd, no el modelo: así no se inventan.
+import { robotsTxt, sitemapXml, pageUrl } from '../src/utils/seoAudit.js';
+
+const PAGE_FIX = {
+  noindex_home: 'REMOVE the noindex from <meta name="robots"> / <meta name="googlebot"> (delete the tag if noindex was its only value): it hides the WHOLE site from Google.',
+  title_missing: 'add a <title>.',
+  title_weak: 'the <title> is too short or generic: rewrite it.',
+  title_duplicate: 'the <title> repeats on another page: rewrite it so it is unique.',
+  desc_missing: 'add <meta name="description">.',
+  desc_weak: 'the meta description is too short: rewrite it.',
+  desc_duplicate: 'the meta description repeats on another page: rewrite it so it is unique.',
+  lang_missing: 'add lang to <html> with the language the page is written in (e.g. "es" or "en").',
+  canonical_missing: 'add <link rel="canonical" href="{URL}"> in <head>.',
+  canonical_wrong: 'its canonical points to another address: set href to exactly {URL}.',
+  share_missing: 'complete the share tags in <head>: og:title (= the <title>), og:description (= the meta description), og:type ("website"), og:url (= {URL} when given) and og:image (absolute URL of the most representative image already on the page; skip og:image if the page has none).',
+  twitter_missing: 'add <meta name="twitter:card"> with "summary_large_image" when the page has og:image, otherwise "summary".',
+  img_alt: 'N <img> have no alt: add a short alt that says what the image shows, based on its file name and the text around it; alt="" only for purely decorative images (icons, separators).',
+  site_name_missing: 'add in <head> <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"<site name as the site writes it>","url":"{BASE}/"}</script> (without "url" when no address is given).',
+};
+
+/**
+ * @param {ReturnType<import('../src/utils/seoAudit.js').auditSeo>} audit
+ * @returns {string} '' si no hay nada que el retoque pueda arreglar
+ */
+export function seoFixText(audit) {
+  const { base } = audit;
+  const lines = [];
+  for (const p of audit.pages) {
+    const todo = p.issues.filter((k) => PAGE_FIX[k]).map((k) => PAGE_FIX[k].replaceAll('{URL}', p.url ?? '').replaceAll('{BASE}', base ?? '').replace(/^N /, `${p.imgs} `));
+    if (todo.length) lines.push(`- ${p.path}${p.url ? ` (URL ${p.url})` : ''}:\n${todo.map((x) => `  - ${x}`).join('\n')}`);
+  }
+  const s = new Set(audit.site);
+  if (base) {
+    const urls = audit.pages.filter((p) => !p.issues.includes('noindex_page')).map((p) => pageUrl(base, p.path));
+    if (s.has('robots_missing')) lines.push(`- Create robots.txt with exactly:\n${robotsTxt(base)}`);
+    if (s.has('robots_blocks_all')) lines.push(`- robots.txt blocks the WHOLE site for every search engine: replace its content with exactly:\n${robotsTxt(base)}`);
+    if (s.has('robots_no_sitemap')) lines.push(`- robots.txt: keep what it has and add the line "Sitemap: ${base}/sitemap.xml" at the end.`);
+    if (s.has('sitemap_missing') || s.has('sitemap_stale')) lines.push(`- ${s.has('sitemap_missing') ? 'Create' : 'Replace the content of'} sitemap.xml with exactly:\n${sitemapXml(urls)}`);
+  } else {
+    if (s.has('robots_missing')) lines.push('- Create robots.txt with exactly:\nUser-agent: *\nAllow: /\n');
+    if (s.has('robots_blocks_all')) lines.push('- robots.txt blocks the WHOLE site for every search engine: replace its content with exactly:\nUser-agent: *\nAllow: /\n');
+  }
+  if (!lines.length) return '';
+  return `SEO FIX. The user pressed «Arreglar SEO». Wyrd already checked the site against Google's guidelines; fix ONLY this list:
+${lines.join('\n')}
+
+Rules:
+- Change only the <head> tags and alt attributes listed, plus robots.txt and sitemap.xml when listed. Never change visible text, design, scripts or anything that is already correct.
+- Write in the language of each page. Titles: specific and unique; the home page names the business and what it does; other pages "<page topic> | <site name>" using the separator and name the site already uses. Descriptions: one or two natural sentences, unique per page, saying what the visitor finds there (facts like products, place or price when the page has them). No keyword lists, no repeated words, no made-up facts: use only what the page says.
+- og:title and og:description use the same text as the new <title> and meta description.
+- Use the addresses given here exactly; never invent other ones.${base ? '' : '\n- The site is not published yet: skip canonical, og:url and sitemap (they are added after publishing) and say so in the summary.'}
+- In the summary (user's language) say in one or two sentences what you fixed and on how many pages.`;
+}

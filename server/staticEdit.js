@@ -12,6 +12,7 @@ export const VIEW_LIMITS = { lines: 200, lineChars: 500, chars: 30000, similar: 
 export const SEARCH_LIMITS = { matches: 30, line: 200, query: 200 };
 export const NEW_FILE_LIMITS = { count: 3, bytes: 200 * 1024 };
 const NEW_EXT = /\.(html|css|js|json)$/i;
+const SEO_FILES = /^(robots\.txt|sitemap\.xml)$/i;   // B9a: los únicos .txt/.xml que el chat ve, crea y cambia (en la raíz)
 export const EDIT_MODEL = 'claude-sonnet-5-5';   // STATIC_EDIT_MODEL lo sigue pudiendo cambiar
 export const MSG = {
   tooHeavy: 'Este sitio trae archivos muy pesados para editarse por chat todavía (por ejemplo imágenes incrustadas en el HTML). Llega en un siguiente bloque.',
@@ -30,6 +31,8 @@ import { NOTES_FILE, NOTES_LIMITS, cleanNote, notesPrompt, appendNotes } from '.
 import { planDbChange, planRowsRead, planRowUpdates, planSecurityFixes, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 import { loggerFor } from './errorLog.js';
 import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './sitePay.js';
+import { auditSeo, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
+import { seoFixText } from './staticSeo.js';
 const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
@@ -316,7 +319,7 @@ const EDITABLE_EXT = /\.(html|css|js|mjs|json|svg)$/i;
 const EXCLUDED_DIR = /(^|\/)(vendor|lib|node_modules|wyrd)\//i;
 
 export function isEditablePath(path) {
-  return EDITABLE_EXT.test(path) && !EXCLUDED_DIR.test(path) && !/\.min\./i.test(path);
+  return SEO_FILES.test(path) || (EDITABLE_EXT.test(path) && !EXCLUDED_DIR.test(path) && !/\.min\./i.test(path));
 }
 
 /** Filas de forge_site_files que el modelo puede ver y cambiar. */
@@ -426,7 +429,7 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
       if (n.error) return bad(`create_file: invalid path (${n.error}).`);
       const path = n.path;
       if (taken.has(path.toLowerCase())) return bad(`create_file: ${path} already exists: change it with replace_in_file.`);
-      if (!NEW_EXT.test(path) || classifyPath(path).action !== 'ok' || !isEditablePath(path)) return bad('create_file: only .html, .css, .js or .json files, never inside vendor/, lib/ or wyrd/ and never a .min file.');
+      if (!(NEW_EXT.test(path) || SEO_FILES.test(path)) || classifyPath(path).action !== 'ok' || !isEditablePath(path)) return bad('create_file: only .html, .css, .js or .json files (or robots.txt / sitemap.xml at the root), never inside vendor/, lib/ or wyrd/ and never a .min file.');
       if (typeof content !== 'string' || content.trim() === '') return bad('create_file: "content" must be the whole text of the file.');
       const size = Buffer.byteLength(content, 'utf8');
       if (size > NEW_FILE_LIMITS.bytes) return bad(`create_file: at most ${NEW_FILE_LIMITS.bytes / 1024} KB per new file.`);
@@ -756,6 +759,11 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (secNotes.length) system.push({ type: 'text', text: securityNotesText(secNotes) });
       if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail, roles: Boolean(dbSchema.rolesOn) }) });
       if (svcState) system.push({ type: 'text', text: servicesSystemText({ base: services.appUrl(), projectId, state: svcState, firstTime: ![...originals.values()].some((c) => USES_SERVICES.test(c)) }) });
+      // B9a: «Arreglar SEO» manda un pedido corto; la lista exacta (con las direcciones de Wyrd) se arma aquí con los archivos reales.
+      if (SEO_FIX_REQUEST.test(message)) {
+        const seo = seoFixText(auditSeo(originals, await Promise.resolve(publishedUrl(projectId)).catch(() => null)));
+        system.push({ type: 'text', text: seo || 'SEO FIX. The user pressed «Arreglar SEO» but Wyrd found nothing left to fix: change nothing and call finish saying so in the user\'s language.' });
+      }
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       const rowsOn = dbOk && dbReady && typeof db.query === 'function';

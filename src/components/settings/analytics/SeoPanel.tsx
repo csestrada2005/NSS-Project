@@ -1,0 +1,63 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Wrench } from 'lucide-react';
+import { platformService } from '@/services/PlatformService';
+import { auditSeo, SEO_WARN_ONLY } from '@/utils/seoAudit.js';
+import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import type { ForgeKey } from '@/i18n/forge/en';
+
+/** B9a: Analíticas → Google (SEO). La revisión es local y gratis (archivos del editor); «Arreglar SEO» manda el pedido al chat. */
+export function SeoPanel({ projectId, files, onFixInChat }: { projectId: string | null; files?: Map<string, string>; onFixInChat?: (message: string) => void }) {
+  const { t } = useForgeLang();
+  const [url, setUrl] = useState<string | null | undefined>(undefined);   // undefined = todavía leyendo la dirección publicada
+  useEffect(() => {
+    if (!projectId) return;
+    let alive = true;
+    platformService.getDeploymentStatus(projectId).then((s) => { if (alive) setUrl(s?.url ?? null); }).catch(() => { if (alive) setUrl(null); });
+    return () => { alive = false; };
+  }, [projectId]);
+  const audit = useMemo(() => (files && url !== undefined ? auditSeo(files, url) : null), [files, url]);
+  if (!audit || audit.pages.length === 0) return null;
+
+  const label = (k: string, imgs = 0) => t(`seo.k.${k}` as ForgeKey, { count: String(imgs) });
+  const groups = [
+    { name: t('seo.site'), issues: audit.site, imgs: 0 },
+    ...audit.pages.map((p) => ({ name: p.path, issues: p.issues, imgs: p.imgs })),
+  ].filter((g) => g.issues.length > 0);
+
+  return (
+    <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3">
+      <p className="text-sm text-muted-foreground">{t('seo.intro')}</p>
+      {groups.length === 0 && <p className="text-sm text-foreground">{t('seo.allGood')}</p>}
+      {groups.map((g) => {
+        const fix = g.issues.filter((k) => !SEO_WARN_ONLY.includes(k));
+        const warn = g.issues.filter((k) => SEO_WARN_ONLY.includes(k));
+        return (
+          <div key={g.name}>
+            <h4 className="text-sm font-medium text-foreground">{g.name}</h4>
+            <ul className="mt-1 list-disc pl-5 text-sm text-foreground space-y-0.5">
+              {fix.map((k) => <li key={k} className={/^(noindex_home|robots_blocks_all)$/.test(k) ? 'text-red-500 font-medium' : ''}>{label(k, g.imgs)}</li>)}
+            </ul>
+            {warn.length > 0 && (
+              <>
+                <p className="mt-1 text-xs text-muted-foreground">{t('seo.warnOnly')}</p>
+                <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">{warn.map((k) => <li key={k}>{label(k, g.imgs)}</li>)}</ul>
+              </>
+            )}
+          </div>
+        );
+      })}
+      {audit.fixable > 0 && onFixInChat && (
+        <div>
+          <button
+            type="button"
+            onClick={() => onFixInChat(t('seo.fixMessage'))}
+            className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
+          >
+            <Wrench size={16} /> {t('seo.fix')}
+          </button>
+          <p className="mt-2 text-xs text-muted-foreground">{t('seo.fixHint')}</p>
+        </div>
+      )}
+    </div>
+  );
+}
