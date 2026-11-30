@@ -2,6 +2,11 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## WN5 — Recetas para el editor (2026-11-30) — HECHO, SIN CHECK
+- `server/staticRecipes/` (7 recetas, ≤ 6 KB): store-cart-orders, whatsapp-order, booking, loyalty-stamps, accounts-area, contact-form, meta-pixel. Herramienta `recipe { name }`; registro `recipe=<nombre>`. Prueba pasa sus tablas por `planDbChange` real. Sin banderas ni migración.
+- Pixel: el ID lo da el dueño en el chat (decisión A). Sellos: tabla `members` con solo código del cliente; los sellos los pone un administrador.
+- Mundos: R1 «agrega carrito y pedidos» en 2 sitios → mismas tablas (Juul ya tiene tienda: reutiliza; falta un 2.º sitio de prueba con base y sin tienda, si no → no medible); R2 `recipe=store-cart-orders` en Render; R3 diseño igual (Samuel); R4 «cambia el color del pie» → sin `recipe=`; R5 pasos/tokens con vs sin receta; R6 pixel en todas las páginas del publicado. Fallos previstos: el editor ignora la receta; recetas largas suben tokens.
+
 ## WN4 — Pedidos y mensajes por WhatsApp (2026-11-30) — CERRADO (2026-11-30)
 - W3 en celular (Samuel, Juul publicado): funcionó. El corte del carrito solo pasa en ventanas bajas (609 px); queda como observación, sin bloque. Sin confirmar aparte: fila en `pedidos_whatsapp` y nombres con acentos (Juul no tiene).
 - Ajustes → Correo: «WhatsApp del negocio» (`forge_projects.whatsapp`, +52 y 10 dígitos). El editor recibe número o «falta» y la receta wa.me (solo si se pide; convive con formulario y tarjeta). Con base: tabla buzón `pedidos_whatsapp` + código `P-XXXXXX`. Marca `// WYRD: conectar pedido`. Decisión de Samuel: A (columna) + mensajes pre-escritos para cualquier botón de WhatsApp.
@@ -98,7 +103,7 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - WN3 (invitado, bandera `SITE_PAY_GUEST_ENABLED=1` puesta en Render): CHECADO 2026-11-25 en el sitio publicado de «Juul» (agente; Samuel pagó con el comprador de prueba). G1, G2' (carrito + llamada directa → «Escribe un correo válido…»), G3 (invitado pagó $60), G4, G5 (11.º → «Demasiados pedidos…»), G6 OK. En la vista previa la sesión no sirve: checks de cobro siempre en el publicado.
 - Aceptado por Samuel (sin cambio): publicar avisa «datos de ejemplo: you@example.com» por el texto de muestra del campo de correo (`src/utils/directionLint.js:45`); el aviso «Demasiados pedidos» que se desvanece. Observado: al republicar cambió la URL que muestra Ajustes → Publicar (la vieja sigue sirviendo).
 - Residuos en «Juul» (se quedan, decisión de Samuel): 3 pagados (1 invitado) y 16 pendientes (9 invitado); cobro en «solo con cuenta».
-- Pendientes: OXXO/SPEI (webhook), ver pedidos en Ajustes. Receta `mercadopago-checkout` queda solo para proyectos generados. **WN1 en pausa.**
+- Pendientes: OXXO/SPEI (webhook), ver pedidos en Ajustes. Receta `mercadopago-checkout` queda solo para proyectos generados. WN1 hecho de punta a punta (Samuel, 2026-11-30); falta probar Stripe.
 
 ## B6 — Vista previa de sitios importados más rápida (2026-11-24, `657f219`)
 - Hecho: índice del sitio en memoria (30 s, se borra al instante al escribir), 304 sin base, caché de textos (32 MB / 400 KB por archivo), compresión br/gzip, ETag que cambia aunque el tamaño no (`setSizes` y `/resync` renuevan `created_at`). `npm test` verde.

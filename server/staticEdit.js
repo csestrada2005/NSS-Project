@@ -32,6 +32,7 @@ import { planDbChange, planRowsRead, planRowUpdates, planSecurityFixes, dbSystem
 import { loggerFor } from './errorLog.js';
 import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './sitePay.js';
 import { whatsappSystemText } from './siteWhatsapp.js';
+import { RECIPES, RECIPES_TEXT, recipeText } from './staticRecipes/index.js';
 import { auditSeo, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
 import { seoFixText } from './staticSeo.js';
 import { PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
@@ -552,6 +553,7 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
   if (accountMailOn) tools.push(tool('account_email', 'Restyle the account e-mail (confirm the e-mail or reset the password) with the site tone and colors. Validated now, saved when finish is accepted.', { kind: { type: 'string', enum: ['confirmation', 'recovery'] }, subject: { type: 'string' }, title: { type: 'string' }, message: { type: 'string' }, button: { type: 'string' }, note: { type: 'string' }, band: { type: 'string', description: '#rrggbb header strip' }, accent: { type: 'string', description: '#rrggbb button' } }, ['kind', 'subject', 'title', 'message', 'button', 'band', 'accent']));
   if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
+  tools.push(tool('recipe', 'Get the step-by-step guide of one RECIPE (see the list) before building that feature.', { name: { type: 'string', enum: [...RECIPES.keys()] } }, ['name']));
   tools.push(tool('note', `Write down ONE standing rule the site owner just gave for the future (for example "prices always with MXN", "never use exclamation marks"), up to ${NOTES_LIMITS.line} characters, in the owner's language. Use it ONLY for a rule that applies from now on, never to log what you did or for a one-time request. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { text: { type: 'string' } }, ['text']));
   tools.push(tool('cannot', 'The request cannot be done here. One short sentence for the user; nothing is changed.', { message: { type: 'string' } }, ['message']));
   for (const t of tools) {
@@ -679,7 +681,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
     let keep = false;
     const t0 = now();
-    const st = { ai: 0, db: 0, rows: 0, accounts: 0, roles: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, tools: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected' };
+    const st = { ai: 0, db: 0, rows: 0, accounts: 0, roles: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, tools: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected', recipes: [] };
     try {
       const project = await r.getProject(projectId);
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
@@ -827,6 +829,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         system.push({ type: 'text', text: has3d(originals) ? SCENE3D_FIX_TEXT : '3D FIX. The user pressed «Aligerar el 3D» but Wyrd found no 3D (WebGL) scene in the editable files: change nothing and call finish saying so in the user\'s language.' });
       }
       system.push({ type: 'text', text: whatsappSystemText(waNumber, { dbReady: dbOk && dbReady }) });
+      system.push({ type: 'text', text: RECIPES_TEXT });
       if (mailTplOn) system.push({ type: 'text', text: mailSystemText(mailExisting) });
       if (accountMailOn) system.push({ type: 'text', text: accountMailText(accountMail) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
@@ -1066,6 +1069,13 @@ ${JSON.stringify(shown)}` };
             acctOps.set(kind, { kind, subject: String(i.subject).trim(), fields: { title: d.design.title, message: d.design.message, button: d.design.button, note: d.design.note, band: d.design.band, accent: d.design.accent } });
             return { text: 'ok (saved when finish is accepted)' };
           }
+          case 'recipe': {
+            const r = recipeText(i.name);
+            if (!r) return bad(`Unknown recipe. Use one of: ${[...RECIPES.keys()].join(', ')}.`);
+            if (!st.recipes.includes(i.name)) st.recipes.push(i.name);
+            addStep(L('Abriendo la receta', 'Opening the recipe'), 'read');
+            return { text: r };
+          }
           case 'note': {
             const t = cleanNote(i.text);
             if (!t) return bad('note needs a "text" (one short rule, in the owner\'s language).');
@@ -1220,7 +1230,7 @@ ${JSON.stringify(shown)}` };
       busy.delete(projectId);
       if (run) { run.done = true; setTimeout(() => runs.delete(rawRun), progressTtlMs).unref?.(); }
       if (st.started) {
-        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} tools=${st.tools} turns=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${db.on() ? ` db=${st.db} accounts=${st.accounts} roles=${st.roles} rows=${st.rows}` : ''}`);
+        log(`[static-edit] project=${projectId} ms=${now() - t0} calls=${st.calls} tools=${st.tools} turns=${st.calls} input=${st.input} output=${st.output} cache_write=${st.cacheWrite} cache_read=${st.cacheRead} result=${st.outcome} ai=${st.ai} checks=${st.checks} auto_repair=${st.repair}${st.recipes.length ? ` recipe=${st.recipes.join(',')}` : ''}${db.on() ? ` db=${st.db} accounts=${st.accounts} roles=${st.roles} rows=${st.rows}` : ''}`);
       }
     }
   });
