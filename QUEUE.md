@@ -2,11 +2,12 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
-## WN7 — Descargar el sitio actual + panel «Código» (2026-11-30) — HECHO, SIN CHECK
+## WN7 — Descargar el sitio actual + panel «Código» (2026-11-30) — CHECADO (falta E4 a mano)
+- Check 2026-11-30 (agente, `c938cd6`, bundle `index-BV04lfBu.js`): E1, E2, E3 (Juul 5 tablas + `asistente-juul`; Testing W1 «sin base»), E5 (401), E6 y ☰ Exportar OK. E4 no medible (el agente no puede subir archivos): Samuel a mano, subir y Cancelar. Visto: `pedidos` y `asistente-juul` salen «ningún archivo» (el cobro usa `wyrd_pedidos`, oculta; `pedidos` parece sobrante de pruebas; sin verificar). Hueco: ni CONEXIONES.md ni el informe de Reemplazar diseño reconocen `wyrdPay` (cobro con tarjeta); posible bloque WN7b.
 - `server/staticExport.js`: `GET /api/projects/:id/static-export` (ZIP, solo dueño, tope 25 MB, sin `wyrd/`, `vendor/supabase.js` ni etiquetas `data-wyrd-db`; con NOTAS.md y CONEXIONES.md) y `/static-export/files` (lista para el panel). Ida y vuelta con Reemplazar diseño probada en `staticExport.test.js`.
 - Reencuadre: «Código» nunca existió en importados (era del generado, salió en W1d). Decisión de Samuel: B = panel «Código» con lista de archivos (solo ver) + CONEXIONES.md + «Descargar sitio actual». Mismo botón en Ajustes → Diseño; ☰ «Exportar» ahora usa el servidor (antes sin fotos).
 - Mundos: E1 Juul ZIP con todas las fotos; E2 sin `wyrd/`/vendor/etiquetas; E3 CONEXIONES.md con tablas reales (`pedidos_whatsapp`…) y Testing W1 «sin base»; E4 ZIP → Reemplazar diseño → 0 perdidas (parar en el informe, NO aplicar); E5 otra cuenta/sin sesión → 403/401; E6 botón «Código» visible. Fallo previsto: si la sesión admin no es dueña de Juul → 404, E1-E4 no medibles.
-- A mano (Samuel): en el contrato del proyecto de Claude, «si el ZIP trae CONEXIONES.md, el rediseño conserva esas llamadas».
+- Contrato: sección «Rediseñar un sitio que ya vive en Wyrd» + punto 10 de «Antes de entregar» escritos en `Escritorio\instrucciones-proyecto-claude.md`. A mano (Samuel): pegarlo en el proyecto de Claude.
 
 ## WN5 — Recetas para el editor (2026-11-30) — HECHO, SIN CHECK
 - `server/staticRecipes/` (7 recetas, ≤ 6 KB): store-cart-orders, whatsapp-order, booking, loyalty-stamps, accounts-area, contact-form, meta-pixel. Herramienta `recipe { name }`; registro `recipe=<nombre>`. Prueba pasa sus tablas por `planDbChange` real. Sin banderas ni migración.
