@@ -108,7 +108,7 @@ test('informe SIN conexiones: páginas que cambian y nada que perder', async () 
     const rep = (await w.api.analyze()).body;
     assert.deepEqual(rep.pages, { removed: ['viejo.html'], added: ['nuevo.html'], kept: ['index.html'] });
     assert.deepEqual(rep.lost, []);
-    assert.deepEqual(rep.markers, { envio: 0, cuentas: 0 });
+    assert.deepEqual(rep.markers, { envio: 0, cuentas: 0, pedido: 0 });
     assert.equal(rep.kept.db, false);
     assert.equal(w.s.text.get('index.html'), '<h1>a</h1>');   // analizar no cambia nada
   } finally { w.close(); }
@@ -117,14 +117,14 @@ test('informe SIN conexiones: páginas que cambian y nada que perder', async () 
 test('informe CON conexiones: lo que se pierde lleva nombre; lo que se conserva viene del servidor; marcas y descartados', async () => {
   const w = await start({ ...connectedSite(), kept: async () => ({ tables: ['mensajes'], ai: ['dudas'], google: true, domain: 'a.com' }) });
   try {
-    await upload(w, { 'index.html': '<form></form>\n// WYRD: conectar envío\n// WYRD: conectar cuentas', });
+    await upload(w, { 'index.html': '<form></form>\n// WYRD: conectar envío\n// WYRD: conectar cuentas\n// WYRD: conectar pedido', });
     assert.equal((await w.api.put('wyrd/config.js', 'x')).body.code, 'BAD_TYPE');   // reservado: ni entra a la zona de espera
     assert.equal((await w.api.put('vendor/supabase.js', 'y')).body.code, 'BAD_TYPE');
     const rep = (await w.api.analyze()).body;
     assert.deepEqual(rep.lost.map((l) => l.key).sort(), ['ai:dudas', 'db', 'table:mensajes']);
     assert.equal(rep.lost.find((l) => l.key === 'table:mensajes').filesNow, 1);
     assert.deepEqual(rep.kept, { db: true, tables: ['mensajes'], ai: ['dudas'], google: true, domain: 'a.com', preview: true, clientCopy: true });
-    assert.deepEqual(rep.markers, { envio: 1, cuentas: 1 });
+    assert.deepEqual(rep.markers, { envio: 1, cuentas: 1, pedido: 1 });
     assert.equal(rep.files, 1);
   } finally { w.close(); }
 });

@@ -9,7 +9,7 @@ export interface ReplaceReport {
   pages: { removed: string[]; added: string[]; kept: string[] };
   kept: { db: boolean; tables: string[]; ai: string[]; google: boolean; domain: string | null; preview: boolean; clientCopy: boolean };
   lost: ReplaceLost[];
-  markers: { envio: number; cuentas: number };
+  markers: { envio: number; cuentas: number; pedido?: number };
   files: number;
 }
 
@@ -40,8 +40,9 @@ export async function abortReplacement(projectId: string): Promise<void> {
 export function reconnectText(report: ReplaceReport): string {
   if (report.lost.length === 0) return '';
   const lost = report.lost.map((l) => l.label.replace(/^La |^El |^Las |^Los /, (m) => m.toLowerCase())).join('; ');
-  const marks = report.markers.envio + report.markers.cuentas > 0
-    ? ` En el código nuevo hay ${report.markers.envio} marca(s) «// WYRD: conectar envío» y ${report.markers.cuentas} «// WYRD: conectar cuentas»: conéctalas.`
+  const pedido = report.markers.pedido ?? 0;
+  const marks = report.markers.envio + report.markers.cuentas + pedido > 0
+    ? ` En el código nuevo hay ${report.markers.envio} marca(s) «// WYRD: conectar envío», ${report.markers.cuentas} «// WYRD: conectar cuentas» y ${pedido} «// WYRD: conectar pedido»: conéctalas.`
     : '';
   return `Reconecta lo que el diseño nuevo dejó sin conexión: ${lost}. Usa las tablas, cuentas y funciones de IA que ya existen; no crees nuevas.${marks}`;
 }

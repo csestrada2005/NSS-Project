@@ -31,6 +31,7 @@ import { NOTES_FILE, NOTES_LIMITS, cleanNote, notesPrompt, appendNotes } from '.
 import { planDbChange, planRowsRead, planRowUpdates, planSecurityFixes, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 import { loggerFor } from './errorLog.js';
 import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './sitePay.js';
+import { whatsappSystemText } from './siteWhatsapp.js';
 import { auditSeo, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
 import { seoFixText } from './staticSeo.js';
 import { PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
@@ -630,7 +631,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false }, whatsapp = { get: async () => null } }) {
   // busy: un solo retoque a la vez por proyecto (en memoria: un solo servidor). «Reemplazar diseño» comparte este mismo conjunto.
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
   const runs = new Map();   // runId → { userId, projectId, steps: string[], kinds: string[], done }
@@ -779,6 +780,12 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           return fail(res, 502, 'SERVICES_UNREADABLE', 'No se pudo leer el estado de Google del sitio. Intenta de nuevo en un momento.');
         }
       }
+      // WN4: WhatsApp del negocio (número real o «falta»): sin leerlo el modelo podría inventar uno, así que un fallo detiene el retoque.
+      let waNumber = null;
+      try { waNumber = (await whatsapp.get(projectId)) || null; } catch (e) {
+        logError('[staticEdit] WhatsApp del negocio no legible:', e?.message ?? e);
+        return fail(res, 502, 'WHATSAPP_UNREADABLE', 'No se pudo leer el WhatsApp del negocio. Intenta de nuevo en un momento.');
+      }
       // WNN2: correos al comprador (plantillas fijas). El modelo ve cuáles existen para no pisar lo que el dueño editó.
       const mailTplOn = Boolean(siteMail.on());
       let mailExisting = [];
@@ -819,6 +826,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (SCENE3D_FIX_REQUEST.test(message)) {
         system.push({ type: 'text', text: has3d(originals) ? SCENE3D_FIX_TEXT : '3D FIX. The user pressed «Aligerar el 3D» but Wyrd found no 3D (WebGL) scene in the editable files: change nothing and call finish saying so in the user\'s language.' });
       }
+      system.push({ type: 'text', text: whatsappSystemText(waNumber, { dbReady: dbOk && dbReady }) });
       if (mailTplOn) system.push({ type: 'text', text: mailSystemText(mailExisting) });
       if (accountMailOn) system.push({ type: 'text', text: accountMailText(accountMail) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });

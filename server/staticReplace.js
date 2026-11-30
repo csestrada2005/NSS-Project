@@ -30,7 +30,7 @@ const SIMPLE = [
 ];
 const TABLE_RE = /\bwyrdDb\s*\.\s*from\(\s*['"`]([\w.-]+)['"`]/g;
 const AI_RE = [/\/api\/public\/site\/[^\s'"`/]+\/ai\/([\w-]+)/g, /\bwyrdAi\s*\.\s*call\(\s*['"`]([\w-]+)['"`]/g];
-const MARKERS = { envio: /\/\/\s*WYRD:\s*conectar\s+env[ií]o/gi, cuentas: /\/\/\s*WYRD:\s*conectar\s+cuentas/gi };
+const MARKERS = { envio: /\/\/\s*WYRD:\s*conectar\s+env[ií]o/gi, cuentas: /\/\/\s*WYRD:\s*conectar\s+cuentas/gi, pedido: /\/\/\s*WYRD:\s*conectar\s+pedido/gi };
 
 /** Cuenta, por conexión, en cuántos archivos aparece. texts: Map(path → texto). → Map(key → { label, kind, name?, files }) */
 export function scanConnections(texts) {
@@ -46,7 +46,7 @@ export function scanConnections(texts) {
 }
 
 const countMarkers = (texts) => {
-  const n = { envio: 0, cuentas: 0 };
+  const n = { envio: 0, cuentas: 0, pedido: 0 };
   for (const [, t] of texts) for (const k of Object.keys(n)) n[k] += (t.match(MARKERS[k]) ?? []).length;
   return n;
 };

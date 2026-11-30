@@ -1325,6 +1325,8 @@ registerStaticEdit(app, {
   // Brief G: servicios de Google del dueño (formularios, agenda, archivos, avisos): el editor los conoce con el estado real.
   services: { state: siteServicesState, appUrl: () => APP_URL },
   siteMail,   // WNN2: plantillas de correo al comprador (mail_template)
+  // WN4: WhatsApp del negocio (Ajustes → Correo). Error de lectura = el retoque se detiene (no inventar número).
+  whatsapp: { get: async (projectId) => { const { data, error } = await supabaseAdmin.from('forge_projects').select('whatsapp').eq('id', projectId).maybeSingle(); if (error?.code === '42703') return null; if (error) throw new Error(error.message); return data?.whatsapp ?? null; } },   // 42703 = migración 20240167 aún sin aplicar
   busy: siteEditLocks,   // C1: «Reemplazar diseño» comparte este candado
   // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
   siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },

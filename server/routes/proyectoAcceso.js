@@ -2,6 +2,7 @@
 // El valor de un secreto entra y nunca sale (ver server/projectSecrets.js). siteServicesState se queda en server.js (lo usan otras partes) y llega por `deps`.
 import { createClient } from '@supabase/supabase-js';
 import { isEmail } from '../formInbox.js';
+import { normalizeWhatsapp } from '../siteWhatsapp.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from '../projectRoles.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from '../projectSecrets.js';
 
@@ -28,6 +29,27 @@ export function registerProyectoAcceso(app, deps) {
     const { error } = await supabaseAdmin.from('forge_form_destinations').upsert({ project_id: projectId, email, updated_at: new Date().toISOString() });
     if (error) { logSitio('[form] destination save error:', error.message); return res.status(500).json({ error: 'Could not save' }); }
     res.json({ ok: true });
+  });
+
+  // WN4: WhatsApp del negocio (el sitio arma enlaces wa.me con el mensaje ya escrito). Vacío = quitarlo.
+  app.get('/api/projects/:projectId/whatsapp', async (req, res) => {
+    const { projectId } = req.params;
+    if (!(await requireProjectOwnership(req, res, projectId))) return;
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
+    const { data, error } = await supabaseAdmin.from('forge_projects').select('whatsapp').eq('id', projectId).maybeSingle();
+    if (error) return res.status(500).json({ error: 'Could not read' });
+    res.json({ number: data?.whatsapp ?? '' });
+  });
+  app.put('/api/projects/:projectId/whatsapp', async (req, res) => {
+    const { projectId } = req.params;
+    if (!(await requireProjectOwnership(req, res, projectId))) return;
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
+    const raw = typeof req.body?.number === 'string' ? req.body.number.trim() : '';
+    const number = raw ? normalizeWhatsapp(raw) : null;
+    if (raw && !number) return res.status(400).json({ error: 'Invalid number' });
+    const { error } = await supabaseAdmin.from('forge_projects').update({ whatsapp: number }).eq('id', projectId);
+    if (error) { logSitio('[whatsapp] save error:', error.message); return res.status(500).json({ error: 'Could not save' }); }
+    res.json({ ok: true, number: number ?? '' });
   });
 
   // ---------------------------------------------------------------------------

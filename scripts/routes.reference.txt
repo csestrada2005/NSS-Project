@@ -103,6 +103,8 @@ PUT /api/projects/:projectId/favicon
 DELETE /api/projects/:projectId/favicon
 GET /api/projects/:projectId/form-destination
 PUT /api/projects/:projectId/form-destination
+GET /api/projects/:projectId/whatsapp
+PUT /api/projects/:projectId/whatsapp
 GET /api/projects/:projectId/roles
 POST /api/projects/:projectId/roles/users
 PUT /api/projects/:projectId/roles/users/:userId
