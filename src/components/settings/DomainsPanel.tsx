@@ -168,7 +168,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
   const StatusBadge = ({ status }: { status: Domain['status'] }) => {
     if (status === 'active') {
       return (
-        <span className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full">
+        <span className="flex items-center gap-1.5 text-xs text-emerald-600 bg-emerald-400/10 px-2 py-0.5 rounded-full">
           <CheckCircle size={10} />
           {t('domains.status.active')}
         </span>
@@ -183,7 +183,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
       );
     }
     return (
-      <span className="flex items-center gap-1.5 text-xs text-red-400 bg-red-400/10 px-2 py-0.5 rounded-full">
+      <span className="flex items-center gap-1.5 text-xs text-red-600 bg-red-400/10 px-2 py-0.5 rounded-full">
         <AlertCircle size={10} />
         {t('domains.status.error')}
       </span>
@@ -199,10 +199,10 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
     <div className="space-y-6">
       {own && (
         <div role="status" className="rounded-lg border border-emerald-800/50 bg-emerald-950/30 p-4 flex items-center gap-3">
-          <CheckCircle size={18} className="text-emerald-400 shrink-0" />
+          <CheckCircle size={18} className="text-emerald-600 shrink-0" />
           <div className="min-w-0">
             <p className="text-sm font-semibold text-foreground">{t('domains.hasOwn')}</p>
-            <a href={`https://${own.domain.replace(/^www\./, '')}`} target="_blank" rel="noreferrer" className="text-sm font-mono text-emerald-300 hover:underline break-all">{own.domain.replace(/^www\./, '')}</a>
+            <a href={`https://${own.domain.replace(/^www\./, '')}`} target="_blank" rel="noreferrer" className="text-sm font-mono text-emerald-600 hover:underline break-all">{own.domain.replace(/^www\./, '')}</a>
             <p className="text-xs text-muted-foreground mt-1">{t('domains.reviewAfter')}</p>
           </div>
         </div>
@@ -309,7 +309,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
       </details>
 
       {error && (
-        <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-3 text-sm text-red-400">
+        <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-3 text-sm text-red-600">
           {error}
         </div>
       )}
@@ -334,7 +334,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
                 <StatusBadge status={domain.status} />
                 <button
                   onClick={() => deleteDomain(domain.id)}
-                  className="p-1.5 text-neutral-600 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  className="p-1.5 text-neutral-600 hover:text-red-600 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   title={t('domains.remove')}
                   aria-label={t('domains.remove')}
                 >
