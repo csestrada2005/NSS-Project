@@ -2,7 +2,8 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
-## WN4 — Pedidos y mensajes por WhatsApp (2026-11-30) — EN CHECK
+## WN4 — Pedidos y mensajes por WhatsApp (2026-11-30) — CERRADO (2026-11-30)
+- W3 en celular (Samuel, Juul publicado): funcionó. El corte del carrito solo pasa en ventanas bajas (609 px); queda como observación, sin bloque. Sin confirmar aparte: fila en `pedidos_whatsapp` y nombres con acentos (Juul no tiene).
 - Ajustes → Correo: «WhatsApp del negocio» (`forge_projects.whatsapp`, +52 y 10 dígitos). El editor recibe número o «falta» y la receta wa.me (solo si se pide; convive con formulario y tarjeta). Con base: tabla buzón `pedidos_whatsapp` + código `P-XXXXXX`. Marca `// WYRD: conectar pedido`. Decisión de Samuel: A (columna) + mensajes pre-escritos para cualquier botón de WhatsApp.
 - A mano (Samuel): migración `20240167000000_forge_whatsapp.sql` (DB principal) ANTES del check; marca nueva en el contrato del proyecto de Claude.
 - Mundos: W0 sin número → mensaje fijo, sin archivos; W1 Ajustes rechaza `5512345678`, guarda `+52 55 1234 5678` como `+525512345678`, vacío lo quita; W2 Juul «Pedir por WhatsApp» → tabla buzón, el pago con tarjeta sigue, frase del pago en el resumen; W3 celular (Samuel): producto con acentos → mensaje con código, total, entrega y nombre, y la fila con ese código; W4 botón de contacto con mensaje pre-escrito; W5 retoque sin pedirlo → sin WhatsApp. Fallos previstos: sin migración, Guardar falla y el editor actúa «sin número»; window.open bloqueado en la vista previa → W3 solo en el publicado.
