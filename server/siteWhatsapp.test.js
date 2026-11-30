@@ -22,4 +22,6 @@ test('whatsappSystemText: con número da el enlace; sin número manda cannot y n
   assert.ok(off.includes(WA_MSG.missing));
   assert.doesNotMatch(off, /wa\.me\/\d/);
   assert.match(off, /pedidos_whatsapp/);
+  assert.match(off, /never creates tables/);   // botón de contacto: sin tablas
+  assert.match(off, /Only for an ORDER from the cart/);
 });
