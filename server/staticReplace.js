@@ -22,6 +22,7 @@ const wyrdOwned = isReservedPath;
 const SIMPLE = [
   { key: 'db', label: 'La base de datos (wyrdDb)', re: /\bwyrdDb\b/ },
   { key: 'auth', label: 'Las cuentas de usuarios (wyrdAuth)', re: /\bwyrdAuth\b/ },
+  { key: 'pay', label: 'El cobro con tarjeta (wyrdPay)', re: /\bwyrdPay\b/ },
   { key: 'form', label: 'El envío de formularios a tu Google', re: /\/api\/public\/form\// },
   { key: 'booking', label: 'La agenda de llamadas', re: /\/api\/public\/site\/[^\s'"`/]+\/booking/ },
   { key: 'availability', label: 'Los horarios libres de la agenda', re: /\/api\/public\/site\/[^\s'"`/]+\/availability/ },

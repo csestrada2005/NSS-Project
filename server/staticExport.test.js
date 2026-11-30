@@ -10,7 +10,7 @@ import { injectDbTags } from './staticDb.js';
 // WN7: descargar el sitio actual. Mismo repositorio en memoria que Reemplazar diseño, para probar la ida y vuelta con el análisis real.
 const PHOTO = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 const PAGE = '<!doctype html><html><head><title>Tienda</title></head><body><script src="js/app.js"></script></body></html>';
-const APP = "wyrdDb.from('productos').select('*'); wyrdAi.call('asesor', {}); wyrdAuth.signIn();\nfetch('/api/public/form/p1');";
+const APP = "wyrdDb.from('productos').select('*'); wyrdAi.call('asesor', {}); wyrdAuth.signIn(); wyrdPay.start({});\nfetch('/api/public/form/p1');";
 
 function world({ owner = 'u1', kind = 'static', bigPhoto = false } = {}) {
   const s = {
@@ -101,9 +101,11 @@ test('E3: CONEXIONES.md con tablas, columnas, modo, IA, cuentas, Google y archiv
   assert.match(md, /## Cuentas de usuarios\nEncendidas\./);
   assert.match(md, /`wyrdAuth` aparece en: `js\/app\.js`/);
   assert.match(md, /formularios a tu Google: `js\/app\.js`/);
+  assert.match(md, /`wyrdPay` aparece en: `js\/app\.js`/);
   assert.doesNotMatch(md, /@/);
   const none = connectionsMd({ texts: new Map(), db: null, ai: [], services: undefined, date: '2026-11-30' });
   assert.match(none, /no tiene base de datos/);
+  assert.match(none, /no usa cobro con tarjeta/);
   assert.match(none, /No se pudo leer el estado de Google/);
 });
 

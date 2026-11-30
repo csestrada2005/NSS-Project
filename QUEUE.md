@@ -2,6 +2,10 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## WN7b — Cobro en las conexiones + estilo del panel «Código» (2026-11-30) — EN CHECK
+- `wyrdPay` entra a la lista de conexiones (CONEXIONES.md «## Cobro con tarjeta» y el informe de Reemplazar diseño lo avisa si se pierde). Panel «Código» con el marco de Ajustes: tarjetas Archivos (por carpeta, íconos, pesos) y «Lo que tiene conectado» (CONEXIONES.md con formato); X = volver.
+- Mundos: F1 Juul: sección «Cobro con tarjeta» con `wyrdPay` en su(s) archivo(s) (fallo previsto: si Juul llama a `wyrd-pago` sin `wyrdPay` → dice «no usa»: hallazgo, no STOP); F2 Testing W1 «no usa cobro»; F3 Raíz primero, `assets/` después; F4 a ancho angosto las tarjetas se apilan, sin desborde; F5 la X vuelve al marco sin recargar. Cómo se ve: Samuel.
+
 ## WN7 — Descargar el sitio actual + panel «Código» (2026-11-30) — CHECADO (falta E4 a mano)
 - Check 2026-11-30 (agente, `c938cd6`, bundle `index-BV04lfBu.js`): E1, E2, E3 (Juul 5 tablas + `asistente-juul`; Testing W1 «sin base»), E5 (401), E6 y ☰ Exportar OK. E4 no medible (el agente no puede subir archivos): Samuel a mano, subir y Cancelar. Visto: `pedidos` y `asistente-juul` salen «ningún archivo» (el cobro usa `wyrd_pedidos`, oculta; `pedidos` parece sobrante de pruebas; sin verificar). Hueco: ni CONEXIONES.md ni el informe de Reemplazar diseño reconocen `wyrdPay` (cobro con tarjeta); posible bloque WN7b.
 - `server/staticExport.js`: `GET /api/projects/:id/static-export` (ZIP, solo dueño, tope 25 MB, sin `wyrd/`, `vendor/supabase.js` ni etiquetas `data-wyrd-db`; con NOTAS.md y CONEXIONES.md) y `/static-export/files` (lista para el panel). Ida y vuelta con Reemplazar diseño probada en `staticExport.test.js`.

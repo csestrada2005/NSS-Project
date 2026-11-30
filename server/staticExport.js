@@ -75,6 +75,9 @@ export function connectionsMd({ texts, db, ai, services, date }) {
   else L.push(db?.accountsOn ? 'Encendidas.' : 'Apagadas.');
   if (uses.has('auth')) L.push(`\`wyrdAuth\` aparece en: ${where(uses.get('auth'))}`);
 
+  L.push('', '## Cobro con tarjeta');
+  L.push(uses.has('pay') ? `\`wyrdPay\` aparece en: ${where(uses.get('pay'))}` : 'El código no usa cobro con tarjeta (`wyrdPay`).');
+
   L.push('', '## Google');
   if (services === undefined) L.push('No se pudo leer el estado de Google al descargar.');
   else {

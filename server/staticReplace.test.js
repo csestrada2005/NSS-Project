@@ -101,6 +101,15 @@ test('scanConnections cuenta archivos, tablas y funciones de IA', () => {
   assert.equal(m.get('form').files, 1);
 });
 
+test('WN7b: un diseño nuevo sin wyrdPay avisa que se pierde el cobro con tarjeta', async () => {
+  const w = await start({ live: { 'index.html': '<button>Pagar</button><script>wyrdPay.start({})</script>' } });
+  try {
+    await upload(w, { 'index.html': '<h1>nuevo</h1>' });
+    const rep = (await w.api.analyze()).body;
+    assert.deepEqual(rep.lost.map((l) => [l.key, l.label]), [['pay', 'El cobro con tarjeta (wyrdPay)']]);
+  } finally { w.close(); }
+});
+
 test('informe SIN conexiones: páginas que cambian y nada que perder', async () => {
   const w = await start({ live: { 'index.html': '<h1>a</h1>', 'viejo.html': 'v' } });
   try {
