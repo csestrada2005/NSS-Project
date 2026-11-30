@@ -404,6 +404,14 @@ class PlatformService {
     }
   }
 
+  /** WN7: el sitio actual (sin lo de Wyrd) para descargar. ruta '' = el ZIP; '/files' = la lista y CONEXIONES.md. Lanza con el mensaje listo. */
+  async staticExport(projectId: string, route: '' | '/files'): Promise<Response> {
+    const response = await fetch(`/api/projects/${projectId}/static-export${route}`, { headers: await this.getHeaders() });
+    this.handleAuthError(response);
+    if (!response.ok) throw new Error((await response.json().catch(() => ({})))?.error || `HTTP ${response.status}`);
+    return response;
+  }
+
   /** C2: Reemplazar diseño. Un paso del servidor (start/files/analyze/apply/restore/abort). Lanza con el mensaje ya listo para mostrar. */
   async staticReplaceStep<T = Record<string, unknown>>(projectId: string, step: 'start' | 'files' | 'analyze' | 'apply' | 'restore' | 'abort', payload?: { path: string; data: string }): Promise<T> {
     const response = await fetch(`/api/projects/${projectId}/static-replace/${step}`, {

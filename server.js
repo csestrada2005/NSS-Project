@@ -49,6 +49,7 @@ import { PAY_FN_PATH, PAY_FN_SLUG, PAY_ORDERS_SQL, payFunctionCode, payConfigFro
 import { deployEdgeFunctionViaManagement } from './server/edgeFunctionDeploy.js';
 import { listServerSecretNames } from './server/projectSecrets.js';
 import { registerStaticReplace, supabaseReplaceRepo } from './server/staticReplace.js';
+import { registerStaticExport } from './server/staticExport.js';
 import { registerStaticPerf, readAuditIssues } from './server/staticPerf.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
@@ -1465,6 +1466,19 @@ registerStaticReplace(app, {
       siteCustomDomainOf(projectId),
     ]);
     return { tables, ai, google: Boolean(svc?.googleOn), domain };
+  },
+});
+// WN7: descargar el sitio actual (limpio de lo de Wyrd) con CONEXIONES.md. Cada dato que falla queda «no se pudo leer» en el archivo.
+registerStaticExport(app, {
+  repo: () => supabaseReplaceRepo(supabaseAdmin),
+  requireOwner: requireProjectOwnership,
+  state: async (projectId) => {
+    const [db, ai, services] = await Promise.all([
+      siteAiDbContext(projectId).catch(() => undefined),
+      Promise.resolve(siteAiDeps.repo()?.listFns(projectId)).catch(() => undefined),
+      siteServicesState(projectId).catch(() => undefined),
+    ]);
+    return { db, ai, services };
   },
 });
 // B9b: fotos que Google marcó → Wyrd las comprime (mismo nombre y formato) y guarda los originales para devolverlos. Mismo candado que el editor.

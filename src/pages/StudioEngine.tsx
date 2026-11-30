@@ -16,7 +16,6 @@ import { firstBusy } from '@/utils/busyRegistry';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 import type { FileSystemTree } from '@webcontainer/api';
 import { AnimatePresence } from 'framer-motion';
-import JSZip from 'jszip';
 import {
   ChevronLeft,
   Clock,
@@ -44,6 +43,8 @@ import type { MainTab } from '../components/settings/SettingsModal';
 import type { DesignChange } from '../components/settings/StaticDesignPanel';
 import { StaticSitePreview } from '../components/studio/StaticSitePreview';
 import { StaticSiteStage } from '../components/studio/StaticSiteStage';
+import { StaticCodePanel } from '../components/studio/StaticCodePanel';
+import { downloadStaticSite } from '../services/StaticExportService';
 import { StudioLoadOverlay } from '../components/studio/StudioLoadOverlay';
 import { TestOwlOverlay } from '../components/studio/TestOwlOverlay';
 import type { PanelMode, ViewportMode } from '../components/studio/types';
@@ -744,33 +745,11 @@ export function StudioEngine() {
   }, []);
 
   // -------------------------------------------------------------------------
-  // Download project as ZIP
+  // Download project as ZIP — WN7: el servidor arma el sitio actual completo (fotos incluidas, sin lo de Wyrd, con CONEXIONES.md).
   // -------------------------------------------------------------------------
   const downloadProject = async () => {
-    // Flush any in-flight local writes so the zip reflects the freshest client
-    // state (forge_files / the in-memory filesObj), then package every project
-    // file preserving its real folder structure (src/…, public/…, package.json,
-    // index.html, DESIGN.md). Client-side only — no server call, no LLM.
-    await flushPendingWrites();
-    const zip = new JSZip();
-    for (const [path, content] of files) {
-      zip.file(path, content);
-    }
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const slug =
-      (currentProjectName || 'project')
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'project';
-    const objectUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = objectUrl;
-    a.download = `${slug}.zip`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(objectUrl);
+    if (!projectId) return;
+    try { await downloadStaticSite(projectId, currentProjectName); } catch (e) { toast.error(e instanceof Error && e.message ? e.message : t('code.exportFailed')); }
   };
 
   // -------------------------------------------------------------------------
@@ -920,11 +899,13 @@ export function StudioEngine() {
                       onOpenChat={handleOpenChat}
                       onOpenHistory={staticEditOn ? () => setIsHistoryOpen(true) : undefined}
                       onOpenSettings={() => guardLeave('settings', () => { setIsCommandModalOpen(false); setSettingsInitialTab('secrets'); setPanelMode('settings'); })}
+                      onOpenCode={() => guardLeave('code', () => { setIsCommandModalOpen(false); setPanelMode('code'); })}
                       bridgeRef={previewBridge}
                       onPick={(tg) => { addPointed(tg); stopPointing(); }}
                       onPickEnd={() => setPointing(false)}
                     />
                   }
+                  code={<StaticCodePanel projectId={projectId!} name={currentProjectName} onClose={() => setPanelMode('preview')} />}
                   settings={
                     <SettingsModal
                       onClose={() => guardBusy(() => setPanelMode('preview'))}

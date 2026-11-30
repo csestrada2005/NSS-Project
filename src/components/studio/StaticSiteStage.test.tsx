@@ -52,4 +52,14 @@ describe('StaticSiteStage', () => {
     expect(screen.getByTestId('frame')).toBeVisible();
     expect(screen.queryByTestId('ajustes')).toBeNull();
   });
+
+  it('WN7: en modo código con panel, se ve el panel y el marco se oculta sin desmontarse', () => {
+    const { rerender } = render(<StaticSiteStage panelMode="preview" preview={<Preview />} settings={null} code={<div data-testid="codigo" />} />);
+    const frame = screen.getByTestId('frame');
+    expect(screen.queryByTestId('codigo')).toBeNull();
+    rerender(<StaticSiteStage panelMode="code" preview={<Preview />} settings={null} code={<div data-testid="codigo" />} />);
+    expect(screen.getByTestId('codigo')).toBeVisible();
+    expect(frame).not.toBeVisible();
+    expect(screen.getByTestId('frame')).toBe(frame);
+  });
 });

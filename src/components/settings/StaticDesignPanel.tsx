@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { platformService } from '@/services/PlatformService';
 import { readStaticZip, type StaticZipPlan } from '@/services/StaticImportService';
 import { abortReplacement, uploadReplacement, type ReplaceReport } from '@/services/StaticReplaceService';
+import { DownloadSiteButton } from '@/components/studio/StaticCodePanel';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { useBusy } from '@/utils/busyRegistry';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
@@ -146,6 +147,7 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
       <input ref={fileRef} type="file" accept=".zip,application/zip" className="hidden" data-testid="design-zip"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f); }} />
       <div className="flex flex-wrap items-center gap-3">
+        <DownloadSiteButton projectId={projectId} />
         <Button onClick={() => fileRef.current?.click()}>{t('design.replace')}</Button>
         {backup && <Button variant="outline" onClick={() => void restore()}>{t('design.restore')}</Button>}
       </div>

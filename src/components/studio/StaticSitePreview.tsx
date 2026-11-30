@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ExternalLink, History, Menu, MessageSquare, RefreshCw, Settings } from 'lucide-react';
+import { Code2, ExternalLink, History, Menu, MessageSquare, RefreshCw, Settings } from 'lucide-react';
 import { platformService } from '@/services/PlatformService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { ViewportToggle } from './ViewportToggle';
@@ -59,6 +59,8 @@ interface Props {
   onOpenHistory?: () => void;
   /** Abre Ajustes (el botón con la ruedita, como en el navbar de un proyecto generado). */
   onOpenSettings: () => void;
+  /** WN7: abre el panel «Código» (archivos y descarga del sitio actual). */
+  onOpenCode?: () => void;
   /** B3: el estudio pide aquí recargar el marco, leer sus errores y correr pruebas (solo con la sonda activa en el servidor). */
   bridgeRef?: MutableRefObject<TestBridge | null>;
   /** E1: el dueño tocó un elemento en modo «señalar» / apagó el modo desde la sonda (Escape). */
@@ -66,7 +68,7 @@ interface Props {
   onPickEnd?: () => void;
 }
 
-export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onOpenSettings, bridgeRef, onPick, onPickEnd }: Props) {
+export function StaticSitePreview({ projectId, viewportMode, onViewportChange, onOpenMenu, onOpenChat, onOpenHistory, onOpenSettings, onOpenCode, bridgeRef, onPick, onPickEnd }: Props) {
   const { t } = useForgeLang();
   const onPickRef = useRef(onPick);
   const onPickEndRef = useRef(onPickEnd);
@@ -280,6 +282,12 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
             <MessageSquare size={15} />
             <span>{t('studio.nav.chat')}</span>
           </button>
+          {onOpenCode && (
+            <button type="button" className="wf-btn" onClick={onOpenCode} data-testid="static-open-code">
+              <Code2 size={15} />
+              <span>{t('studio.nav.code')}</span>
+            </button>
+          )}
           <button type="button" className="wf-btn" onClick={onOpenSettings}>
             <Settings size={15} />
             <span>{t('studio.nav.settings')}</span>
