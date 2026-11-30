@@ -56,6 +56,7 @@ function world({ zones = [], grants = [] } = {}) {
     token: 'tok', accountId: 'acc', fetchImpl,
     grantsFor: async (names) => grants.filter((g) => names.includes(g.domain)),
     insertGrant: async (row) => { writes.grants.push(row); grants.push(row); },
+    assignGrant: async (row) => { writes.grants.push(row); grants.splice(0, grants.length, ...grants.filter((g) => g.domain !== row.domain), row); },
     insertDomain: async (row) => { writes.domains.push(row); },
   };
   return { deps, writes };
@@ -91,6 +92,23 @@ test('de afuera: zona nueva (sin www), queda asignada a quien la trajo y devuelv
   assert.deepEqual(writes.grants, [{ domain: 'ana-pilates.com', project_id: 'P-ana', zone_id: 'new-ana-pilates.com', source: 'external' }]);
   assert.equal(writes.cf.length, 1);
   await assert.rejects(connectDomain({ ...deps, projectId: 'P-otro', rawDomain: 'ana-pilates.com' }), (e) => e.code === 'NOT_GRANTED');
+});
+
+test('el equipo conecta un dominio de la cuenta sin asignar: queda asignado a su proyecto, sin zona nueva', async () => {
+  const { deps, writes } = world({ zones: ZONES, grants: [] });
+  const r = await connectDomain({ ...deps, team: true, projectId: 'P-neb', rawDomain: 'www.rawpaw.mx' });
+  assert.deepEqual(r, { domain: 'www.rawpaw.mx', status: 'pending', zone: { id: 'z1', name: 'rawpaw.mx' }, external: false });
+  assert.deepEqual(writes.cf, []);
+  assert.deepEqual(writes.grants, [{ domain: 'rawpaw.mx', project_id: 'P-neb', zone_id: 'z1', source: 'assigned' }]);
+  // y alguien de fuera ya no lo toma
+  await assert.rejects(connectDomain({ ...deps, projectId: 'P-otro', rawDomain: 'rawpaw.mx' }), (e) => e.code === 'NOT_GRANTED');
+});
+
+test('el equipo mueve un dominio asignado a OTRO proyecto al suyo', async () => {
+  const { deps, writes } = world({ zones: ZONES, grants: [{ domain: 'rawpaw.mx', project_id: 'P-raw', zone_id: 'z1' }] });
+  await connectDomain({ ...deps, team: true, projectId: 'P-neb', rawDomain: 'rawpaw.mx' });
+  assert.deepEqual(writes.grants, [{ domain: 'rawpaw.mx', project_id: 'P-neb', zone_id: 'z1', source: 'assigned' }]);
+  assert.deepEqual(writes.domains, [{ project_id: 'P-neb', domain: 'rawpaw.mx', status: 'pending' }]);
 });
 
 test('dominio inválido: rechazo antes de preguntar a Cloudflare', async () => {

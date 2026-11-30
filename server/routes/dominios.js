@@ -54,8 +54,14 @@ export function registerDominios(app, deps) {
     if (!CLOUDFLARE_ACCOUNT_ID) return res.status(503).json({ error: 'Cloudflare account not configured', code: 'UNAVAILABLE' });
     let row = null;
     try {
+      const { data: me } = await supabaseAdmin.from('profiles').select('role').eq('id', req.userId).maybeSingle();
       const r = await connectDomain({
         projectId, rawDomain: domain, token: CLOUDFLARE_API_KEY, accountId: CLOUDFLARE_ACCOUNT_ID,
+        team: me?.role === 'admin' || me?.role === 'dev',
+        assignGrant: async (g) => {
+          const { error } = await supabaseAdmin.from('forge_domain_grants').upsert(g, { onConflict: 'domain' });
+          if (error) throw new Error(`grant assign: ${error.message}`);
+        },
         grantsFor: async (names) => {
           const { data, error } = await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').in('domain', names);
           if (error) throw Object.assign(new Error(`grants: ${error.message}`), { code: 'GRANTS_UNAVAILABLE' }); // sin tabla: nada pasa

@@ -6,7 +6,8 @@
 //  - los de la cuenta los asigna Samuel con `scripts/domainAssign.mjs` (no hay pantalla de administración);
 //  - un dominio que NO está en la cuenta (comprado en otro lado) se agrega como zona nueva y queda asignado al proyecto que
 //    lo trajo, con los nameservers de Cloudflare para que el dueño los cambie.
-// Un dominio de la cuenta sin asignar, o asignado a otro proyecto, se rechaza SIN escribir nada (ni en Cloudflare ni en la base).
+// Un dominio de la cuenta sin asignar, o asignado a otro proyecto, se rechaza SIN escribir nada (ni en Cloudflare ni en la base),
+// salvo que lo pida el equipo (admin/dev, 2026-11-30): entonces se asigna (o se mueve) a este proyecto.
 // En F1 no se escribe ningún registro DNS del sitio: eso es F2 (con Vercel) y F3 (correo).
 // El token nunca va en errores ni registros (sólo códigos HTTP / motivos).
 // ---------------------------------------------------------------------------
@@ -37,10 +38,15 @@ export function grantCovering(grants, domain) {
  * Qué hacer con un pedido de conectar (sin red). `zone` = la zona de la cuenta que cubre el dominio (o null).
  * @returns {{ kind: 'granted', zoneId: string|null, zoneName: string } | { kind: 'not_granted' } | { kind: 'external' }}
  */
-export function decideConnect({ projectId, domain, grants, zone }) {
+export function decideConnect({ projectId, domain, grants, zone, team = false }) {
   const g = grantCovering(grants, domain);
-  if (g) return g.project_id === projectId ? { kind: 'granted', zoneId: g.zone_id ?? zone?.id ?? null, zoneName: g.domain } : { kind: 'not_granted' };
-  if (zone) return { kind: 'not_granted' };
+  if (g) {
+    const granted = { kind: 'granted', zoneId: g.zone_id ?? zone?.id ?? null, zoneName: g.domain };
+    if (g.project_id === projectId) return granted;
+    return team ? { ...granted, assign: true } : { kind: 'not_granted' };
+  }
+  // El equipo (admin/dev) conecta cualquier dominio de la cuenta sin el script: queda asignado a este proyecto.
+  if (zone) return team ? { kind: 'granted', zoneId: zone.id, zoneName: zone.name, assign: true } : { kind: 'not_granted' };
   return { kind: 'external' };
 }
 
@@ -89,14 +95,16 @@ export async function zoneInfo({ token, zoneId, fetchImpl = fetch }) {
  * La fila de `forge_domains` nace SIEMPRE «pending»: pasa a «active» cuando Vercel verifica el dominio (F2), no antes.
  * @returns {Promise<{ domain: string, status: 'pending', zone: { id: string|null, name: string }, nameServers?: string[], external: boolean }>}
  */
-export async function connectDomain({ projectId, rawDomain, token, accountId, grantsFor, insertGrant, insertDomain, fetchImpl = fetch }) {
+export async function connectDomain({ projectId, rawDomain, token, accountId, grantsFor, insertGrant, assignGrant, insertDomain, team = false, fetchImpl = fetch }) {
   const domain = normalizeDomain(rawDomain);
   if (!domain) throw Object.assign(new Error('bad domain'), { code: 'BAD_DOMAIN' });
   const grants = await grantsFor(suffixesOf(domain));
   const zone = await accountZoneFor({ token, accountId, domain, fetchImpl });
-  const decision = decideConnect({ projectId, domain, grants, zone });
+  const decision = decideConnect({ projectId, domain, grants, zone, team });
   if (decision.kind === 'not_granted') throw Object.assign(new Error('not granted'), { code: 'NOT_GRANTED' });
   if (decision.kind === 'granted') {
+    // assignGrant reemplaza la asignación del mismo dominio (si era de otro proyecto, pasa a este).
+    if (decision.assign) await assignGrant({ domain: decision.zoneName, project_id: projectId, zone_id: decision.zoneId, source: 'assigned' });
     await insertDomain({ project_id: projectId, domain, status: 'pending' });
     return { domain, status: 'pending', zone: { id: decision.zoneId, name: decision.zoneName }, external: false };
   }
