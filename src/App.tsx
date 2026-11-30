@@ -42,6 +42,7 @@ const ClientsPage = lazy(() => import('./pages/clients/ClientsPage'));
 const ProposalPage = lazy(() => import('./pages/deals/ProposalPage'));
 const PlansPage = lazy(() => import('./pages/plans/PlansPage'));
 const StudioEngine = lazy(() => import('./pages/StudioEngine').then((m) => ({ default: m.StudioEngine })));
+const ConnectClaudePage = lazy(() => import('./pages/ConnectClaudePage'));
 const PublicPreviewPage = lazy(() => import('./pages/PublicPreviewPage').then((m) => ({ default: m.PublicPreviewPage })));
 
 function App() {
@@ -54,6 +55,7 @@ function App() {
         <Route path="privacidad" element={<PrivacyPage />} />
         <Route path="terminos" element={<TermsPage />} />
         <Route path="preview/:projectId" element={<PublicPreviewPage />} />
+        <Route path="conectar-claude" element={<ConnectClaudePage />} />
 
         {/* Business OS — wrapped in the sidebar + top-nav shell */}
         <Route element={<WorkspaceLayout />}>

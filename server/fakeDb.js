@@ -18,9 +18,9 @@ export function fakeDb(tables = {}, { failTables = [], unique = {}, rpc = {} } =
       if (state.insert) {
         const clash = unique[table];
         if (clash && clash(state.insert, store[table] ?? [])) return { data: null, error: { code: '23505', message: `duplicate key on ${table}` } };
-        const row = { id: `new-${nextId++}`, created_at: new Date().toISOString(), ...state.insert };
-        (store[table] ??= []).push(row);
-        return { data: state.single ? row : [row], error: null };
+        const rows = [state.insert].flat().map((r) => ({ id: `new-${nextId++}`, created_at: new Date().toISOString(), ...r }));
+        (store[table] ??= []).push(...rows);
+        return { data: state.single ? rows[0] : rows, error: null };
       }
       if (state.update) {
         const hit = match();

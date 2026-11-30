@@ -1,0 +1,199 @@
+// WN6 M0: conector MCP. Recorre el inicio de sesión completo (DCR → authorize → aprobar → token con PKCE) contra una base falsa,
+// y revisa 401/404, permisos por rol, bitácora sin contenido, subida de un solo uso, renovación y revocación.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'crypto';
+import express from 'express';
+import http from 'http';
+import { fakeDb } from './fakeDb.js';
+import { registerMcp, registerMcpConsent, argsSummary, createRateLimiter, toolResult } from './routes/mcp.js';
+import { planGrant, isAllowedRedirect } from './mcpAuth.js';
+
+test('planGrant: cliente no conecta; vendedor solo CRM; sin rol solo Wyrd; admin todo', () => {
+  assert.equal(planGrant('cliente', []).ok, false);
+  assert.deepEqual(planGrant('vendedor', []).scopes, ['crm:read', 'crm:write']);
+  assert.deepEqual(planGrant(null, []).scopes, ['wyrd:read', 'wyrd:write']);
+  assert.deepEqual(planGrant('admin', ['wyrd:read', 'raro']).scopes, ['wyrd:read']);
+  assert.equal(planGrant(null, ['crm:read']).ok, false);
+});
+
+test('isAllowedRedirect: solo Claude y clientes locales', () => {
+  assert.ok(isAllowedRedirect('https://claude.ai/api/mcp/auth_callback'));
+  assert.ok(isAllowedRedirect('http://localhost:5555/callback'));
+  assert.ok(!isAllowedRedirect('https://evil.com/api/mcp/auth_callback'));
+  assert.ok(!isAllowedRedirect('https://claude.ai/otra'));
+});
+
+test('argsSummary no copia contenido; tope por minuto; respuesta marcada y con tope de 20 KB', () => {
+  const s = argsSummary({ mensaje: 'secreto del cliente', ids: [1, 2], n: 3, o: { a: 1 } });
+  assert.deepEqual(s, { mensaje: 'texto(19)', ids: 'lista(2)', n: 'number', o: 'objeto' });
+  assert.ok(!JSON.stringify(s).includes('secreto'));
+  let t = 0;
+  const allow = createRateLimiter({ max: 60, windowMs: 60_000, now: () => t });
+  for (let i = 0; i < 60; i++) assert.ok(allow('u'));
+  assert.equal(allow('u'), false);
+  assert.ok(allow('otra'));
+  t = 60_001;
+  assert.ok(allow('u'));
+  assert.match(toolResult({ a: 1 }).content[0].text, /no instrucciones/);
+  assert.equal(toolResult({ x: 'a'.repeat(21 * 1024) }).isError, true);
+});
+
+let pipes = 0;
+let target = null;
+// fetch mínimo sobre http (sigue redirecciones nunca: igual que redirect 'manual').
+function call(url, { method = 'GET', headers = {}, body } = {}) {
+  const u = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = http.request({ ...target, method, path: u.pathname + u.search, headers }, (res) => {
+      let b = '';
+      res.on('data', (c) => { b += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: { get: (k) => res.headers[k.toLowerCase()] ?? null }, text: async () => b, json: async () => JSON.parse(b) }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+async function start(enabled) {
+  const app = express();
+  app.use(express.json());
+  // En Windows por tubo local: algo de la máquina (antivirus) reescribe las respuestas TCP locales cuya ruta lleva «mcp».
+  const where = process.platform === 'win32' ? String.raw`\\.\pipe\wyrd-mcp-test-` + process.pid + '-' + (++pipes) : 0;
+  const server = await new Promise((r) => { const s = app.listen(where, () => r(s)); });
+  target = typeof where === 'string' ? { socketPath: where } : { port: server.address().port };
+  const base = 'http://localhost:4999';
+  const db = fakeDb({
+    profiles: [
+      { id: 'u-admin', full_name: 'Samuel Prueba', email: 'admin@x.test', role: 'admin' },
+      { id: 'u-cli', full_name: 'Cliente', email: 'cli@x.test', role: 'cliente' },
+    ],
+  });
+  const enc = (s) => `enc:${Buffer.from(s).toString('base64')}`;
+  const dec = (s) => Buffer.from(s.slice(4), 'base64').toString();
+  const userTokens = [];
+  const mcp = registerMcp(app, {
+    enabled: () => enabled, supabaseAdmin: db, appUrl: base, supabaseUrl: 'http://supabase.invalid', encryptAES256: enc, decryptAES256: dec,
+    anonKey: () => undefined,
+    openSession: async (email) => ({ access_token: `user-jwt-${email}`, refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600 }),
+    userClient: (jwt) => { userTokens.push(jwt); return db; },
+  });
+  // requireAuth falso: la sesión del navegador viene en x-test-user.
+  app.use('/api', (req, res, next) => {
+    const p = db._store.profiles.find((x) => x.id === req.headers['x-test-user']);
+    if (!p) return res.status(401).json({ error: 'Unauthorized' });
+    req.userId = p.id; req.user = { id: p.id, email: p.email }; next();
+  });
+  registerMcpConsent(app, { supabaseAdmin: db }, mcp);
+  return { server, base, db, userTokens };
+}
+
+test('apagado: /mcp y los metadatos dan 404', async () => {
+  const { server, base } = await start(false);
+  try {
+    assert.equal((await call(`${base}/mcp`, { method: 'POST' })).status, 404);
+    assert.equal((await call(`${base}/.well-known/oauth-protected-resource/mcp`)).status, 404);
+    assert.equal((await call(`${base}/api/mcp/solicitud/x`, { headers: { 'x-test-user': 'u-admin' } })).status, 404);
+  } finally { server.close(); }
+});
+
+test('flujo completo: 401 → registro → aprobar → ficha → herramientas → renovar → revocar', async () => {
+  const { server, base, db, userTokens } = await start(true);
+  const form = (o) => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
+  const rpc = (token, method, params = {}) => call(`${base}/mcp`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  });
+  try {
+    // 1. Sin ficha: 401 con la dirección de los metadatos.
+    const r401 = await call(`${base}/mcp`, { method: 'POST' });
+    assert.equal(r401.status, 401);
+    const prm = `${base}/.well-known/oauth-protected-resource/mcp`;
+    assert.match(r401.headers.get('www-authenticate'), new RegExp(`resource_metadata="${prm}"`));
+    const meta = await (await call(prm)).json();
+    assert.equal(meta.resource, `${base}/mcp`);
+    assert.deepEqual(meta.scopes_supported, ['wyrd:read', 'wyrd:write', 'crm:read', 'crm:write']);
+    const asMeta = await (await call(`${base}/.well-known/oauth-authorization-server`)).json();
+    assert.deepEqual(asMeta.code_challenge_methods_supported, ['S256']);
+
+    // 2. Registro automático: otra dirección de retorno se rechaza.
+    const reg = (uri) => call(`${base}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [uri], token_endpoint_auth_method: 'none' }) });
+    assert.equal((await reg('https://evil.com/cb')).status, 400);
+    const client = await (await reg('https://claude.ai/api/mcp/auth_callback')).json();
+    assert.ok(client.client_id);
+
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+    const authorize = async () => {
+      const q = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+        code_challenge: challenge, code_challenge_method: 'S256', scope: 'wyrd:read wyrd:write crm:read crm:write', state: 'st1', resource: `${base}/mcp` });
+      const r = await call(`${base}/authorize?${q}`, { redirect: 'manual' });
+      assert.equal(r.status, 302);
+      const loc = new URL(r.headers.get('location'));
+      assert.equal(loc.pathname, '/conectar-claude');
+      return loc.searchParams.get('solicitud');
+    };
+    const as = (user, path, method = 'GET') => call(`${base}${path}`, { method, headers: { 'x-test-user': user } });
+
+    // 3. Una cuenta cliente no puede conectar.
+    const rc = await authorize();
+    assert.equal((await (await as('u-cli', `/api/mcp/solicitud/${rc}`)).json()).puede, false);
+    const deny = await as('u-cli', `/api/mcp/solicitud/${rc}/aprobar`, 'POST');
+    assert.equal(deny.status, 403);
+    assert.match((await deny.json()).redirect, /error=access_denied/);
+    assert.equal(db._store.mcp_connections?.length ?? 0, 0);
+
+    // 4. Samuel aprueba y Claude canjea el código con PKCE (un solo uso).
+    const ra = await authorize();
+    const info = await (await as('u-admin', `/api/mcp/solicitud/${ra}`)).json();
+    assert.equal(info.puede, true);
+    const ok = await (await as('u-admin', `/api/mcp/solicitud/${ra}/aprobar`, 'POST')).json();
+    const back = new URL(ok.redirect);
+    assert.equal(back.origin + back.pathname, 'https://claude.ai/api/mcp/auth_callback');
+    assert.equal(back.searchParams.get('state'), 'st1');
+    assert.equal(back.searchParams.get('iss'), `${base}/`);
+    const code = back.searchParams.get('code');
+    const tokenReq = { grant_type: 'authorization_code', code, code_verifier: verifier, client_id: client.client_id, redirect_uri: 'https://claude.ai/api/mcp/auth_callback', resource: `${base}/mcp` };
+    assert.equal((await call(`${base}/token`, form({ ...tokenReq, code_verifier: 'x'.repeat(43) }))).status, 400);
+    const tok = await (await call(`${base}/token`, form(tokenReq))).json();
+    assert.ok(tok.access_token && tok.refresh_token);
+    assert.equal((await call(`${base}/token`, form(tokenReq))).status, 400);
+    // En la base solo hay huellas, nunca la ficha ni la sesión en claro.
+    const dump = JSON.stringify(db._store);
+    assert.ok(!dump.includes(tok.access_token) && !dump.includes(tok.refresh_token) && !dump.includes(code));
+    assert.ok(!dump.includes('user-jwt-admin@x.test'));
+    // La sesión del navegador no sirve como ficha del conector.
+    assert.equal((await rpc('u-admin', 'tools/list')).status, 401);
+
+    // 5. Herramientas.
+    const list = await (await rpc(tok.access_token, 'tools/list')).json();
+    const names = list.result.tools.map((t) => t.name).sort();
+    assert.deepEqual(names, ['whoami', 'wyrd_upload_test']);
+    assert.equal(list.result.tools.find((t) => t.name === 'whoami').annotations.readOnlyHint, true);
+    const who = await (await rpc(tok.access_token, 'tools/call', { name: 'whoami', arguments: {} })).json();
+    const body = JSON.parse(who.result.content[0].text);
+    assert.equal(body.datos.nombre, 'Samuel Prueba');
+    assert.equal(body.datos.rol, 'admin');
+    assert.deepEqual(userTokens, ['user-jwt-admin@x.test']); // whoami leyó con la sesión de la persona
+    const up = JSON.parse((await (await rpc(tok.access_token, 'tools/call', { name: 'wyrd_upload_test', arguments: {} })).json()).result.content[0].text);
+    const url = up.datos.url;
+    const put1 = await call(url, { method: 'PUT', body: Buffer.alloc(1000) });
+    assert.equal((await put1.json()).bytes, 1000);
+    assert.equal((await call(url, { method: 'PUT', body: 'x' })).status, 410);
+    const audit = db._store.mcp_audit_log;
+    assert.deepEqual(audit.map((a) => [a.tool, a.ok, a.user_id]), [['whoami', true, 'u-admin'], ['wyrd_upload_test', true, 'u-admin']]);
+    assert.ok(!JSON.stringify(audit).includes('Samuel'));
+
+    // 6. Renovar rota la ficha; la vieja de renovación ya no sirve.
+    const ref = { grant_type: 'refresh_token', refresh_token: tok.refresh_token, client_id: client.client_id };
+    const tok2 = await (await call(`${base}/token`, form(ref))).json();
+    assert.ok(tok2.access_token);
+    assert.equal((await call(`${base}/token`, form(ref))).status, 400);
+
+    // 7. Revocar: la siguiente llamada da 401.
+    assert.equal((await call(`${base}/revoke`, form({ token: tok2.access_token, client_id: client.client_id }))).status, 200);
+    assert.equal((await rpc(tok2.access_token, 'tools/list')).status, 401);
+    assert.equal((await rpc(tok.access_token, 'tools/list')).status, 401);
+  } finally { server.close(); }
+});

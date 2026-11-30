@@ -2,6 +2,12 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## WN6 — Conector MCP de Wyrd y el CRM (2026-11-30) — M0 HECHO, DETENIDO para el check de Samuel
+- M0: `/mcp` (SDK 1.32.2, spec 2025-11-25, sin estado) + OAuth con DCR y PKCE (`mcpAuthRouter`), pantalla `/conectar-claude`, `whoami`, `wyrd_upload_test` temporal (`/mcp-upload/:t`, 1 uso, 10 min, 25 MB, no guarda). Bandera `MCP_ENABLED` (apagada = 404). Identidad de base: opción C (sesión de Supabase abierta por el servidor al aprobar, cifrada). Retornos permitidos: solo claude.ai/claude.com y localhost.
+- A mano (Samuel): migración `20240168000000_mcp_connector.sql`; `MCP_ENABLED=1` en Render (confirmar que `VITE_SUPABASE_ANON_KEY` existe ahí); conector en Claude → `https://nebustudio.app/mcp`; para W5, `nebustudio.app` en ajustes de red.
+- Mundos: W1 apagado → 404; W2 401 + `resource_metadata`; W3/W3b whoami con nombre, rol y 4 permisos leído con la sesión de la persona; W4 cliente no conecta; W5 subida (previsto: falla → M3 = enlace); W6 dirección reusada → 410; W7 bitácora sin contenido. Fallos previstos: sin llave pública en Render → «Permitir» da 500.
+- Reencuadre: los conectores personalizados NO reciben archivos del chat (docs de Claude); la subida solo puede venir de la ejecución de código de Claude. Local: el antivirus reescribe respuestas TCP con «mcp» en la ruta → la prueba usa tubo local.
+
 ## WN7b — Cobro en las conexiones + estilo del panel «Código» (2026-11-30) — CHECADO (F4 a mano)
 - Check (agente, `2a81fcd`, bundle `index--NHbJe63.js`): F1 Juul «`wyrdPay` aparece en: `index.html`», F2, F3, F5 OK. F4 no medible (Chrome no dejó achicar la ventana): Samuel en celular/ventana angosta. Cómo se ve: Samuel (captura en escritorio OK).
 - `wyrdPay` entra a la lista de conexiones (CONEXIONES.md «## Cobro con tarjeta» y el informe de Reemplazar diseño lo avisa si se pierde). Panel «Código» con el marco de Ajustes: tarjetas Archivos (por carpeta, íconos, pesos) y «Lo que tiene conectado» (CONEXIONES.md con formato); X = volver.

@@ -61,6 +61,7 @@ import { registerDominios } from './server/routes/dominios.js';
 import { registerCreditos } from './server/routes/creditos.js';
 import { registerCorreo } from './server/routes/correo.js';
 import { registerPublico } from './server/routes/publico.js';
+import { registerMcp, registerMcpConsent } from './server/routes/mcp.js';
 import { registerUtilidades } from './server/routes/utilidades.js';
 import { registerGoogle, registerGoogleCallback } from './server/routes/google.js';
 import { registerAdmin } from './server/routes/admin.js';
@@ -327,6 +328,8 @@ app.get('/api/health', (req, res) => {
 
 // WNN2: correos al comprador con plantillas fijas. Cuesta dinero y podría usarse para spam: apagado salvo SITE_MAIL_EVENTS_ENABLED=1.
 const siteMail = createSiteMail({ db: supabaseAdmin, resendKey: RESEND_API_KEY, enabled: () => process.env.SITE_MAIL_EVENTS_ENABLED === '1', sendGmail, log: (...a) => logSitio(...a) });
+// WN6: conector MCP para Claude (apagado salvo MCP_ENABLED=1). Antes de requireAuth: OAuth y /mcp tienen su propia puerta.
+const mcp = registerMcp(app, { supabaseAdmin, appUrl: process.env.APP_URL || 'http://localhost:3000', supabaseUrl: SUPABASE_URL, encryptAES256, decryptAES256 });
 const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a) });
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
@@ -498,6 +501,8 @@ app.get('/api/file/:bucket/*', fileProxy({ supabaseUrl: SUPABASE_URL }));
 
 // Apply auth middleware to all /api/* routes
 app.use("/api/", requireAuth);
+// WN6: «Conectar con Claude» usa la sesión del navegador solo para saber quién aprueba. Antes de «Ver como», a propósito: conecta la persona real.
+registerMcpConsent(app, { supabaseAdmin }, mcp);
 
 // «Ver como» (puerta temporal para los checks del CRM; apagada salvo IMPERSONATION_ENABLED=1 + IMPERSONATION_EMAILS). Ver server/impersonate.js.
 const imp = impersonation({ db: supabaseAdmin, enabled: process.env.IMPERSONATION_ENABLED === '1', allowedRaw: process.env.IMPERSONATION_EMAILS, writeAudit });
