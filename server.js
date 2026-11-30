@@ -30,7 +30,7 @@ import { isEmail } from './server/formInbox.js';
 import { createSiteMail } from './server/siteMail.js';
 import { sendGmail } from './server/googleConnector.js';
 
-import { setupAccountEmail, accountEmailStatus } from './server/accountEmail.js';
+import { setupAccountEmail, accountEmailStatus, accountEmailFields, readAccountTemplates, writeAccountTemplate } from './server/accountEmail.js';
 import { jsonBody } from './server/bodyLimits.js';
 import { clientIp } from './server/clientIp.js';
 import { reportError, setErrorDb, areaForPath, loggerFor } from './server/errorLog.js';
@@ -1360,6 +1360,8 @@ registerStaticEdit(app, {
       // Con las cuentas apagadas, encenderlas activa el correo en el mismo retoque: se cuenta como disponible si Wyrd puede enviar.
       return { email: Boolean(mail.active) || (!state.enabled && staticSiteEmail.available()), confirm: Boolean(state.confirmEmail) };
     },
+    // WNN2b: correos de cuenta (confirmar, recuperar) escritos por el editor con el estilo del sitio.
+    accountMail: { read: (projectId) => staticSiteEmail.templates(projectId), write: (projectId, kind, subject, design) => staticSiteEmail.writeTemplate(projectId, kind, subject, design) },
     // B5.1: leer filas (read_rows) y comprobar que existen (update_rows). Solo SQL que arma el servidor; las filas no salen en ningún registro.
     query: async (projectId, sql) => {
       const out = await executeProjectSql(projectId, sql);
@@ -1475,6 +1477,25 @@ const staticSiteEmail = {
     const domain = (await accountEmailStatus({ ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN }).catch(() => ({ sender: null }))).sender?.split('@')[1] || undefined;
     const r = await setupAccountEmail({ ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, resendKey: RESEND_API_KEY, siteName: data?.name ?? '', domain, logoBase: process.env.APP_URL });
     console.log(`[correo] ${projectId} · sitio importado · SMTP y plantillas configurados${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
+  },
+  // WNN2b: el editor escribe los correos de cuenta con el estilo del sitio. `factory` = siguen como los puso Wyrd (asunto y diseño de fábrica).
+  templates: async (projectId) => {
+    const ref = await projectRefOf(projectId);
+    if (!ref || !SUPABASE_MANAGEMENT_TOKEN) return null;
+    const [{ data }, t] = await Promise.all([
+      supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
+      readAccountTemplates({ ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN }),
+    ]);
+    const f = accountEmailFields({ siteName: data?.name ?? '', logoBase: process.env.APP_URL });
+    const same = (html, kind) => html === f[`mailer_templates_${kind}_content`].replaceAll('{{ .ConfirmationURL }}', '{{enlace}}').replaceAll('{{ .Email }}', '{{correo}}');
+    return Object.fromEntries(['confirmation', 'recovery'].map((k) => [k, { subject: t[k].subject, design: t[k].design, factory: t[k].subject === f[`mailer_subjects_${k}`] && same(t[k].html, k) }]));
+  },
+  writeTemplate: async (projectId, kind, subject, design) => {
+    const ref = await projectRefOf(projectId);
+    if (!ref || !SUPABASE_MANAGEMENT_TOKEN) throw new Error('el sitio no tiene base');
+    const { data } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
+    await writeAccountTemplate({ ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, kind, subject, design, siteName: data?.name ?? '' });
+    console.log(`[correo] ${projectId} · correo de cuenta «${kind}» escrito desde el editor`);
   },
 };
 // D3: Ajustes → Base de datos → Usuarios (estado, lista de solo lectura, interruptor de registro). La llave de servicio del sitio se descifra

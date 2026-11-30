@@ -36,6 +36,8 @@ import { seoFixText } from './staticSeo.js';
 import { PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
 import { perfFixText, SCENE3D_FIX_TEXT } from './staticPerf.js';
 import { MAIL_EVENTS, MAIL_VARS, MAIL_LIMITS, validateMailTemplate } from '../src/utils/siteMailTemplate.js';
+import { normalizeDesign, defaultDesign } from '../src/utils/accountEmailDesign.js';
+import { parseAccountTemplate } from './accountEmail.js';
 const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
@@ -83,6 +85,22 @@ Call mail_template { event, subject, body, band, enabled } to write one. PLAIN T
 - The finish summary says which e-mail was written and that it can be edited in Ajustes → Correo.
 Existing templates:
 ${have}`;
+}
+
+/**
+ * WNN2b: correos de cuenta (confirmar el correo, recuperar la contraseña). Los manda el Auth del sitio desde noreply (o el dominio
+ * verificado); el editor solo escribe textos y colores. `state` = { confirmation|recovery: { subject, factory, design } } o null (cuentas aún apagadas).
+ */
+export function accountMailText(state) {
+  const cur = state
+    ? ['confirmation', 'recovery'].map((k) => `- ${k}: ${state[k]?.design ? (state[k].factory ? 'Wyrd default (you may restyle it)' : 'EDITED by the owner (change it only if asked)') : 'custom HTML by the owner (cannot be changed from the chat)'}; subject "${state[k]?.subject ?? ''}"`).join('\n')
+    : '- accounts are OFF now: if this task turns them on, the default e-mails are created then';
+  return `ACCOUNT E-MAILS (confirm the e-mail of a new account, reset the password). The site's account system sends them from a noreply address with the business name; you never write e-mail code.
+Call account_email { kind, subject, title, message, button, note, band, accent } to restyle one: plain text, ONE line each except message (up to 400 characters); subject up to 150; the only variable is {{correo}}; band and accent are #rrggbb from the site CSS (band = header strip, accent = button). Wyrd adds the link button, logo and footer (both stay as they are; the owner changes them in Ajustes → Correo).
+- When this task turns accounts on, or the owner asks, and a kind is still the Wyrd default, ALSO call account_email for both kinds in the site's tone, language and colors. Never replace one the owner edited unless asked.
+- The finish summary says it can be edited in Ajustes → Correo.
+Current:
+${cur}`;
 }
 
 /** Prompt de sistema, corto. Con fotos adjuntas desaparece la negativa por «foto sin adjuntar» (B2). */
@@ -495,10 +513,10 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 
 // ---- Herramientas que ve el modelo ----
 // B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
-export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template']);
+export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template', 'account_email']);
 // E4: tipo de cada paso visible (el estudio le pone ícono): leer, cambiar, base, IA, revisar, guardar.
 export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
-const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save' };
+const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save', account_email: 'save' };
 export const CHANGES_LIMITS = { max: 8, text: 140 };
 /** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
 export function cleanChanges(raw) {
@@ -510,7 +528,7 @@ export function cleanChanges(raw) {
 }
 const DOING_PROP = { type: 'string', description: "One short phrase in the user's language, gerund, plain words, no file paths or function names: what you are doing now." };
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
-export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false } = {}) {
+export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -530,6 +548,7 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
   }
   if (payOn) tools.push(tool('pay_setup', 'Set up card payments (Mercado Pago or Stripe) with the fixed Wyrd payment function: which table has the products and which columns are id, name and price. Validated now; live as soon as finish passes (the owner has nothing to accept).', { provider: { type: 'string', enum: Object.keys(PAY_PROVIDERS) }, table: { type: 'string' }, id_column: { type: 'string' }, name_column: { type: 'string' }, price_column: { type: 'string' }, ...(payGuestOn ? { guest: { type: 'boolean', description: 'true = anyone can buy without an account (gives an email); false/omitted = only signed-in buyers. The owner decides.' } } : {}) }, ['provider', 'table', 'name_column', 'price_column']));
   if (mailOn) tools.push(tool('mail_template', 'Write the fixed e-mail Wyrd sends to buyers for ONE event (plain text with the listed variables). Validated now, saved when finish is accepted.', { event: { type: 'string', enum: MAIL_EVENTS }, subject: { type: 'string' }, body: { type: 'string' }, band: { type: 'string', description: '#rrggbb brand color from the site CSS' }, enabled: { type: 'boolean', description: 'form_ack only: true = send the acknowledgment' } }, ['event', 'subject', 'body']));
+  if (accountMailOn) tools.push(tool('account_email', 'Restyle the account e-mail (confirm the e-mail or reset the password) with the site tone and colors. Validated now, saved when finish is accepted.', { kind: { type: 'string', enum: ['confirmation', 'recovery'] }, subject: { type: 'string' }, title: { type: 'string' }, message: { type: 'string' }, button: { type: 'string' }, note: { type: 'string' }, band: { type: 'string', description: '#rrggbb header strip' }, accent: { type: 'string', description: '#rrggbb button' } }, ['kind', 'subject', 'title', 'message', 'button', 'band', 'accent']));
   if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
   tools.push(tool('note', `Write down ONE standing rule the site owner just gave for the future (for example "prices always with MXN", "never use exclamation marks"), up to ${NOTES_LIMITS.line} characters, in the owner's language. Use it ONLY for a rule that applies from now on, never to log what you did or for a one-time request. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { text: { type: 'string' } }, ['text']));
@@ -764,6 +783,10 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const mailTplOn = Boolean(siteMail.on());
       let mailExisting = [];
       if (mailTplOn) mailExisting = await siteMail.list(projectId).catch((e) => { logError('[staticEdit] plantillas de correo no legibles:', e?.message ?? e); return []; });
+      // WNN2b: correos de cuenta con el estilo del sitio (solo con el correo de cuentas disponible).
+      const accountMailOn = dbOk && dbReady && mail.email && typeof db.accountMail?.write === 'function';
+      let accountMail = null;
+      if (accountMailOn && accountsOn) accountMail = await db.accountMail.read(projectId).catch((e) => { logError('[staticEdit] correos de cuenta no legibles:', e?.message ?? e); return null; });
       const checksOn = Boolean(checks());
       const testOn = checksOn && Boolean(testing());   // B4: «prueba el flujo» pedido por chat
       const aiText = aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting });
@@ -797,6 +820,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         system.push({ type: 'text', text: has3d(originals) ? SCENE3D_FIX_TEXT : '3D FIX. The user pressed «Aligerar el 3D» but Wyrd found no 3D (WebGL) scene in the editable files: change nothing and call finish saying so in the user\'s language.' });
       }
       if (mailTplOn) system.push({ type: 'text', text: mailSystemText(mailExisting) });
+      if (accountMailOn) system.push({ type: 'text', text: accountMailText(accountMail) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       const rowsOn = dbOk && dbReady && typeof db.query === 'function';
@@ -808,7 +832,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         system.push({ type: 'text', text: paySystemText(payState, { guestOn: payGuestOn }) });
       }
       const securityOn = dbOk && dbReady && typeof db.securityFindings === 'function';
-      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn });
+      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
       const ask = async (msgs) => {
@@ -865,6 +889,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       let dbDone = [];         // lo que ya quedó en la base (solo agrega: no se deshace si algo falla después)
       let result = null;
       const mailOps = new Map();  // WNN2: plantillas de correo ya validadas (una por evento; se guardan al aceptar finish)
+      const acctOps = new Map();  // WNN2b: correos de cuenta ya validados (se escriben al aceptar finish, sobre el diseño vigente)
       const notes = [];         // E3: reglas que el dueño dio para adelante (se guardan en NOTAS.md al aceptar finish)
 
       /** finish: revisiones de archivo completo y, sólo si pasan, cuentas → base. → { errors } | { result } */
@@ -884,6 +909,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         const plan = planAiOps(aiOps, aiExisting, aiDbCtx());
         errors.push(...plan.errors);
         if (payInput && !payInput.guest && !accountsOn && !dbPlan?.accounts) errors.push('Payments for signed-in buyers need accounts: call db_change with "accounts": true (or, if the owner wants anyone to buy, pay_setup with guest true).');
+        if (acctOps.size && !accountsOn && !dbPlan?.accounts) errors.push('account_email needs accounts: call db_change with "accounts": true, or do not change the account e-mails.');
         if (errors.length) return { errors };
         // Orden todo-o-nada: cuentas → base → IA → archivos. Todo lo anterior ya está validado: ahora SÍ se toca lo de afuera.
         if (dbPlan?.accounts && !accountsOn && db.enableAccounts) {
@@ -1019,6 +1045,19 @@ ${JSON.stringify(shown)}` };
             mailOps.set(v.template.event, v.template);
             return { text: 'ok (saved when finish is accepted)' };
           }
+          case 'account_email': {
+            if (!accountMailOn) return bad('account_email is not available.');
+            const kind = i.kind === 'recovery' ? 'recovery' : i.kind === 'confirmation' ? 'confirmation' : null;
+            if (!kind) return bad('kind must be "confirmation" or "recovery".');
+            if (accountMail?.[kind] && !accountMail[kind].design) return bad(`The owner wrote their own HTML for ${kind}: it cannot be changed from the chat (Ajustes → Correo).`);
+            const subj = parseAccountTemplate({ kind, subject: i.subject, html: '{{enlace}}', siteName: '' });
+            if (subj.error) return bad(`account_email rejected: subject (one line, up to 150 characters, only {{correo}}).`);
+            const fields = { title: i.title, message: i.message, button: i.button, note: typeof i.note === 'string' ? i.note : '', band: i.band, accent: i.accent };
+            const d = normalizeDesign({ ...defaultDesign(kind, 'x'), ...fields });
+            if (d.error) return bad(`account_email rejected: ${d.error === 'unknown_variable' ? 'only {{correo}} is allowed' : d.error === 'color' ? 'band and accent must be #rrggbb' : `"${d.error}" is missing or too long (one line; message up to 400)`}.`);
+            acctOps.set(kind, { kind, subject: String(i.subject).trim(), fields: { title: d.design.title, message: d.design.message, button: d.design.button, note: d.design.note, band: d.design.band, accent: d.design.accent } });
+            return { text: 'ok (saved when finish is accepted)' };
+          }
           case 'note': {
             const t = cleanNote(i.text);
             if (!t) return bad('note needs a "text" (one short rule, in the owner\'s language).');
@@ -1147,6 +1186,14 @@ ${JSON.stringify(shown)}` };
       }
       // WNN2: las plantillas de correo se guardan con lo demás. Un fallo aquí no deshace el retoque (queda en el registro).
       for (const t of mailOps.values()) await siteMail.save(projectId, t).catch((e) => logError('[staticEdit] plantilla de correo no guardada:', t.event, e?.message ?? e));
+      // WNN2b: sobre el diseño VIGENTE (las cuentas pudieron encenderse en este retoque): logo y pie se quedan como están.
+      for (const op of acctOps.values()) {
+        try {
+          const cur = (await db.accountMail.read(projectId))?.[op.kind];
+          if (!cur?.design) { logError('[staticEdit] correo de cuenta con HTML propio, no se toca:', op.kind); continue; }
+          await db.accountMail.write(projectId, op.kind, op.subject, { ...cur.design, ...op.fields });
+        } catch (e) { logError('[staticEdit] correo de cuenta no guardado:', op.kind, e?.message ?? e); }
+      }
       st.outcome = 'ok';
       keep = true;
       const aiChanged = [

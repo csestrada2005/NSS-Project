@@ -162,3 +162,14 @@ test('editor: mail_template solo con la bandera; el texto lista lo que ya existe
   assert.match(systemPrompt(false, { dbOn: true, services: { mailOn: true } }), /buyers DO exist/);
   assert.doesNotMatch(systemPrompt(false, { dbOn: true, services: {} }), /buyers DO exist/);
 });
+
+test('editor: account_email solo con el correo de cuentas; respeta lo editado por el dueño', async () => {
+  const { buildTools, accountMailText } = await import('./staticEdit.js');
+  assert.ok(!buildTools({}).some((t) => t.name === 'account_email'));
+  const t = buildTools({ accountMailOn: true }).find((x) => x.name === 'account_email');
+  assert.deepEqual(t.input_schema.properties.kind.enum, ['confirmation', 'recovery']);
+  const txt = accountMailText({ confirmation: { subject: 'Confirma', factory: true, design: {} }, recovery: { subject: 'Mío', factory: false, design: {} } });
+  assert.match(txt, /confirmation: Wyrd default/);
+  assert.match(txt, /recovery: EDITED by the owner/);
+  assert.match(accountMailText(null), /accounts are OFF/);
+});
