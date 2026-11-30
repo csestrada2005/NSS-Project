@@ -35,6 +35,7 @@ import { auditSeo, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
 import { seoFixText } from './staticSeo.js';
 import { PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
 import { perfFixText, SCENE3D_FIX_TEXT } from './staticPerf.js';
+import { MAIL_EVENTS, MAIL_VARS, MAIL_LIMITS, validateMailTemplate } from '../src/utils/siteMailTemplate.js';
 const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
@@ -63,11 +64,25 @@ function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn, services }) {
       items.push(['Los administradores se asignan en Ajustes → Base de datos → Usuarios.', 'assigning or removing administrators from the chat or from the site, a screen so that anyone can "become an administrator", or roles other than administrator']);
     }
   }
+  if (services.mailOn) items.push([null, 'NOTE: order confirmations, form acknowledgments and booking confirmations to buyers DO exist (BUYER E-MAILS, mail_template); only free-text e-mails are not available']);
   if (!aiOn) items.push([MSG.aiOff, 'adding, changing or removing an AI assistant or any AI feature']);
   else items.push(['Eso llega en un siguiente bloque.', 'AI over private data or user accounts, AI that executes actions (book, charge, send email) or AI that runs on a schedule']);
   return `When to use cannot
 Call cannot { message } and nothing else, with ONE short sentence in the user's language, when the request needs:
 ${items.map(([m, s]) => `- ${s}${m ? ` → message: ${m}` : ''}`).join('\n')}`;
+}
+
+/** WNN2: correos al comprador con plantillas fijas. `existing` = plantillas guardadas (el dueño pudo editarlas en Ajustes). */
+export function mailSystemText(existing = []) {
+  const have = existing.length ? existing.map((t) => `- ${t.event}${t.event === 'form_ack' ? (t.enabled ? ' (ON)' : ' (OFF)') : ''}: subject "${t.subject}"`).join('\n') : '- none yet';
+  return `BUYER E-MAILS (fixed templates). Wyrd sends three fixed e-mails to the site's buyers/visitors; the site never sends e-mail text itself and you never write e-mail code:
+- order_paid: when a card payment is confirmed (needs payments set up). - form_ack: acknowledgment to whoever fills the contact form (only if the owner wants it; enabled true/false). - booking_confirmed: confirmation of a booked call.
+Call mail_template { event, subject, body, band, enabled } to write one. PLAIN TEXT only (no HTML, no links); subject up to ${MAIL_LIMITS.subject} characters, body up to ${MAIL_LIMITS.body}. Variables, only these: ${MAIL_VARS.map((v) => `{{${v}}}`).join(' ')} (nombre = buyer's name, may be empty; negocio = business; pedido = order number; total = amount paid; fecha = date; resumen = order lines, the message sent, or the booking length). band = the site's main brand color as #rrggbb, taken from its CSS. Wyrd adds the logo, the frame and a fixed footer that cannot be removed.
+- When this task sets up payments, a contact form or a booking page and that event has NO template yet, ALSO call mail_template for it, written in the site's own tone and language (form_ack with enabled false unless the owner asked to send an acknowledgment). Never replace an existing template unless the owner asked to change it.
+- Free-text e-mails to anyone, newsletters, mass e-mails or attachments do not exist.
+- The finish summary says which e-mail was written and that it can be edited in Ajustes → Correo.
+Existing templates:
+${have}`;
 }
 
 /** Prompt de sistema, corto. Con fotos adjuntas desaparece la negativa por «foto sin adjuntar» (B2). */
@@ -480,10 +495,10 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 
 // ---- Herramientas que ve el modelo ----
 // B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
-export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup']);
+export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template']);
 // E4: tipo de cada paso visible (el estudio le pone ícono): leer, cambiar, base, IA, revisar, guardar.
 export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
-const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db' };
+const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save' };
 export const CHANGES_LIMITS = { max: 8, text: 140 };
 /** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
 export function cleanChanges(raw) {
@@ -495,7 +510,7 @@ export function cleanChanges(raw) {
 }
 const DOING_PROP = { type: 'string', description: "One short phrase in the user's language, gerund, plain words, no file paths or function names: what you are doing now." };
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
-export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false } = {}) {
+export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -514,6 +529,7 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
     tools.push(tool('ai_function_delete', 'Delete an AI function of the project (when finish is accepted).', { name: { type: 'string' } }, ['name']));
   }
   if (payOn) tools.push(tool('pay_setup', 'Set up card payments (Mercado Pago or Stripe) with the fixed Wyrd payment function: which table has the products and which columns are id, name and price. Validated now; live as soon as finish passes (the owner has nothing to accept).', { provider: { type: 'string', enum: Object.keys(PAY_PROVIDERS) }, table: { type: 'string' }, id_column: { type: 'string' }, name_column: { type: 'string' }, price_column: { type: 'string' }, ...(payGuestOn ? { guest: { type: 'boolean', description: 'true = anyone can buy without an account (gives an email); false/omitted = only signed-in buyers. The owner decides.' } } : {}) }, ['provider', 'table', 'name_column', 'price_column']));
+  if (mailOn) tools.push(tool('mail_template', 'Write the fixed e-mail Wyrd sends to buyers for ONE event (plain text with the listed variables). Validated now, saved when finish is accepted.', { event: { type: 'string', enum: MAIL_EVENTS }, subject: { type: 'string' }, body: { type: 'string' }, band: { type: 'string', description: '#rrggbb brand color from the site CSS' }, enabled: { type: 'boolean', description: 'form_ack only: true = send the acknowledgment' } }, ['event', 'subject', 'body']));
   if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
   tools.push(tool('note', `Write down ONE standing rule the site owner just gave for the future (for example "prices always with MXN", "never use exclamation marks"), up to ${NOTES_LIMITS.line} characters, in the owner's language. Use it ONLY for a rule that applies from now on, never to log what you did or for a one-time request. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { text: { type: 'string' } }, ['text']));
@@ -595,7 +611,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false } }) {
   // busy: un solo retoque a la vez por proyecto (en memoria: un solo servidor). «Reemplazar diseño» comparte este mismo conjunto.
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
   const runs = new Map();   // runId → { userId, projectId, steps: string[], kinds: string[], done }
@@ -744,11 +760,15 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           return fail(res, 502, 'SERVICES_UNREADABLE', 'No se pudo leer el estado de Google del sitio. Intenta de nuevo en un momento.');
         }
       }
+      // WNN2: correos al comprador (plantillas fijas). El modelo ve cuáles existen para no pisar lo que el dueño editó.
+      const mailTplOn = Boolean(siteMail.on());
+      let mailExisting = [];
+      if (mailTplOn) mailExisting = await siteMail.list(projectId).catch((e) => { logError('[staticEdit] plantillas de correo no legibles:', e?.message ?? e); return []; });
       const checksOn = Boolean(checks());
       const testOn = checksOn && Boolean(testing());   // B4: «prueba el flujo» pedido por chat
       const aiText = aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting });
       const system = [
-        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email, services: svc }) },
+        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email, services: { ...svc, mailOn: mailTplOn } }) },
         { type: 'text', text: big
           ? `SITE MAP (the site is large: you only see this map, read what you need with view_file and search_files):\n\n${siteMap(originals, siteRows, heavy)}`
           : `SITE FILES:\n\n${fileBlock}${otherFiles(originals, siteRows, heavy)}`, cache_control: { type: 'ephemeral' } },
@@ -776,6 +796,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (SCENE3D_FIX_REQUEST.test(message)) {
         system.push({ type: 'text', text: has3d(originals) ? SCENE3D_FIX_TEXT : '3D FIX. The user pressed «Aligerar el 3D» but Wyrd found no 3D (WebGL) scene in the editable files: change nothing and call finish saying so in the user\'s language.' });
       }
+      if (mailTplOn) system.push({ type: 'text', text: mailSystemText(mailExisting) });
       if (checksOn) system.push({ type: 'text', text: CHECKS_PROMPT });
       if (testOn) system.push({ type: 'text', text: TEST_PROMPT });
       const rowsOn = dbOk && dbReady && typeof db.query === 'function';
@@ -787,7 +808,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         system.push({ type: 'text', text: paySystemText(payState, { guestOn: payGuestOn }) });
       }
       const securityOn = dbOk && dbReady && typeof db.securityFindings === 'function';
-      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn });
+      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
       const ask = async (msgs) => {
@@ -843,6 +864,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const rowIds = new Set();
       let dbDone = [];         // lo que ya quedó en la base (solo agrega: no se deshace si algo falla después)
       let result = null;
+      const mailOps = new Map();  // WNN2: plantillas de correo ya validadas (una por evento; se guardan al aceptar finish)
       const notes = [];         // E3: reglas que el dueño dio para adelante (se guardan en NOTAS.md al aceptar finish)
 
       /** finish: revisiones de archivo completo y, sólo si pasan, cuentas → base. → { errors } | { result } */
@@ -985,6 +1007,18 @@ ${JSON.stringify(shown)}` };
             setChecks = c.checks;
             return { text: 'ok' };
           }
+          case 'mail_template': {
+            if (!mailTplOn) return bad('mail_template is not available.');
+            const prev = mailExisting.find((t) => t.event === i.event);
+            // Lo que el modelo no da se queda como estaba (el logo solo se elige en Ajustes).
+            const v = validateMailTemplate({ event: i.event, subject: i.subject, body: i.body, band: i.band ?? prev?.band, logo: prev?.logo ?? '', enabled: typeof i.enabled === 'boolean' ? i.enabled : (prev ? prev.enabled : i.event !== 'form_ack') });
+            if (v.error) {
+              const why = { event: `event must be one of ${MAIL_EVENTS.join(', ')}.`, subject: `subject: one line, 1-${MAIL_LIMITS.subject} characters.`, body: `body: 1-${MAIL_LIMITS.body} characters.`, unknown_variable: `unknown variable(s): ${v.detail}. Only ${MAIL_VARS.map((x) => `{{${x}}}`).join(' ')}.`, color: 'band must be #rrggbb.', logo: 'the logo is chosen in Ajustes.' }[v.error];
+              return bad(`mail_template rejected, nothing was saved: ${why}`);
+            }
+            mailOps.set(v.template.event, v.template);
+            return { text: 'ok (saved when finish is accepted)' };
+          }
           case 'note': {
             const t = cleanNote(i.text);
             if (!t) return bad('note needs a "text" (one short rule, in the owner\'s language).');
@@ -1111,6 +1145,8 @@ ${JSON.stringify(shown)}` };
           notesSaved = notes;
         } catch (e) { logError('[staticEdit] no se pudieron guardar las notas:', e?.message ?? e); }
       }
+      // WNN2: las plantillas de correo se guardan con lo demás. Un fallo aquí no deshace el retoque (queda en el registro).
+      for (const t of mailOps.values()) await siteMail.save(projectId, t).catch((e) => logError('[staticEdit] plantilla de correo no guardada:', t.event, e?.message ?? e));
       st.outcome = 'ok';
       keep = true;
       const aiChanged = [

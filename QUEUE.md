@@ -2,6 +2,12 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## WNN2 — Correos al comprador con plantillas fijas (2026-11-30) — EN CHECK
+- Decisiones de Samuel: aviso desde `wyrd-pago` (`POST /api/public/site/:id/order-paid`, solo el número; Wyrd relee el pedido); pedido = 1 por pedido y máx. 5 por comprador/hora; acuse 1/hora; cita conserva su tope de 2; 200/sitio/día. Remitente: Gmail del sitio si acepta, si no `noreply@nebustudio.com`. Texto por defecto lo escribe la IA (`mail_template`) con marco fijo (franja + logo) y pie fijo.
+- A mano (Samuel): migración `20240166000000_forge_site_mail_templates.sql` (DB principal) y luego `SITE_MAIL_EVENTS_ENABLED=1` en Render. Sitios que ya cobraban: guardar la plantilla «Pedido pagado» en Ajustes reinstala `wyrd-pago` con el aviso.
+- Mundos (Juul): M1 pago de prueba → 1 correo con pedido y $60 (nombre vacío); M2 plantilla editada → texto nuevo; M3 `{{algo_inventado}}` rechazado en Ajustes y en el chat; M4 3 formularios en 1 h → 1 acuse, dueño recibe 3; M5 `<b>Ana</b>` llega como texto; M6 bandera apagada → nada; M7 el chat escribe una plantilla con tono del sitio; M8 2 pagos seguidos → 2 correos, recargar «gracias» no da un 3.º. Fallo previsto: sin reinstalar `wyrd-pago`, M1 no medible.
+- Sin probar en vivo: Stripe (mismo camino que Mercado Pago), el logo en PNG para Outlook.
+
 ## Hub legible en tema claro (2026-11-30) — EN CHECK
 - `text-white` fijo → `text-foreground` (nombre, títulos, valores de Resumen); verdes/rojos 300/400 → 600 en Hub y `DomainsPanel`. Botones con fondo de color siguen en blanco.
 - Mundos: H1 en Hub de Testing W1 todo se lee (contraste ≥ 4.5); H2 en oscuro títulos blancos; H3 Ajustes → Dominios del editor legible. Fallo previsto: algún blanco suelto en Base de datos/Correo.

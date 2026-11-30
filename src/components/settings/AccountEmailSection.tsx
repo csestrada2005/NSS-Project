@@ -26,7 +26,7 @@ const previewAdvanced = (html: string) => html
   .replace(/\{\{\s*enlace\s*\}\}/g, '#').replace(/\{\{\s*correo\s*\}\}/g, 'tu@correo.com').replace(/\{\{\s*sitio\s*\}\}/g, 'Tu sitio');
 
 /** El logo del correo: se elige entre los archivos del proyecto (los mismos de «Código → Archivos») o se sube uno; nunca se escribe una dirección. */
-function LogoField({ projectId, logo, onChange }: { projectId: string; logo: string; onChange: (url: string) => void }) {
+export function LogoField({ projectId, logo, onChange }: { projectId: string; logo: string; onChange: (url: string) => void }) {
   const { t } = useForgeLang();
   const [images, setImages] = useState<ProjectAsset[]>([]);
   const [msg, setMsg] = useState<string | null>(null);

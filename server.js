@@ -27,6 +27,8 @@ import { verifyVercelDomain, siteTargets } from './server/domainSite.js';
 
 import { canConnectGoogle } from './server/googleAccess.js';
 import { isEmail } from './server/formInbox.js';
+import { createSiteMail } from './server/siteMail.js';
+import { sendGmail } from './server/googleConnector.js';
 
 import { setupAccountEmail, accountEmailStatus } from './server/accountEmail.js';
 import { jsonBody } from './server/bodyLimits.js';
@@ -322,7 +324,9 @@ app.get('/api/health', (req, res) => {
   res.json({ commit: process.env.RENDER_GIT_COMMIT || null });
 });
 
-registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin });
+// WNN2: correos al comprador con plantillas fijas. Cuesta dinero y podría usarse para spam: apagado salvo SITE_MAIL_EVENTS_ENABLED=1.
+const siteMail = createSiteMail({ db: supabaseAdmin, resendKey: RESEND_API_KEY, enabled: () => process.env.SITE_MAIL_EVENTS_ENABLED === '1', sendGmail, log: (...a) => logSitio(...a) });
+const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a) });
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
 // Quién pone su Google. Con grupo del CRM: los clientes del grupo (interruptor del dev prendido). Brief G: un sitio importado ('static') SIN grupo usa
@@ -1291,6 +1295,24 @@ registerStaticImport(app, {
 const siteEditLocks = new Set();   // un cambio a la vez por proyecto importado: retoque del chat O reemplazo de diseño
 // Editar por chat un sitio importado (B1, 2026-11-12): carril propio del servidor. Siempre encendido desde W1c.
 // Cobra con el acumulador de intents (x-forge-intent-id).
+// WN2/WNN2: despliega wyrd-pago y guarda su código (fuera del índice del sitio: no se publica). La función avisa a Wyrd cuando un
+// pedido pasa a pagado (correo al comprador; con SITE_MAIL_EVENTS_ENABLED apagada Wyrd ignora el aviso).
+async function deployPayFn(projectId, ref, config) {
+  const code = payFunctionCode({ ...config, notify: `${String(APP_URL).replace(/\/+$/, '')}/api/public/site/${projectId}/order-paid` });
+  await deployEdgeFunctionViaManagement(ref, SUPABASE_MANAGEMENT_TOKEN, PAY_FN_SLUG, code);
+  await supabaseEditRepo(supabaseAdmin).writeTexts(projectId, new Map([[PAY_FN_PATH, code]]));
+}
+/** WNN2: un sitio que ya cobraba antes de WNN2 tiene la función sin aviso: al guardar la plantilla del pedido se vuelve a desplegar igual + aviso. */
+async function ensurePayNotify(projectId) {
+  const { data: fn } = await supabaseAdmin.from('forge_files').select('content').eq('project_id', projectId).eq('path', PAY_FN_PATH).maybeSingle();
+  const c = payConfigFromCode(fn?.content);
+  if (!c || c.notify || !SUPABASE_MANAGEMENT_TOKEN) return false;
+  const ref = await projectRefOf(projectId);
+  if (!ref) return false;
+  await deployPayFn(projectId, ref, { provider: c.provider, secret: c.secret, table: c.table, idColumn: c.id, nameColumn: c.name, priceColumn: c.price, guest: c.guest });
+  console.log(`[pago] ${projectId} · wyrd-pago desplegada de nuevo con aviso de pedido pagado`);
+  return true;
+}
 registerStaticEdit(app, {
   repo: () => supabaseEditRepo(supabaseAdmin),
   requireOwner: requireProjectOwnership,
@@ -1302,6 +1324,7 @@ registerStaticEdit(app, {
   testing: staticTestOn,
   // Brief G: servicios de Google del dueño (formularios, agenda, archivos, avisos): el editor los conoce con el estado real.
   services: { state: siteServicesState, appUrl: () => APP_URL },
+  siteMail,   // WNN2: plantillas de correo al comprador (mail_template)
   busy: siteEditLocks,   // C1: «Reemplazar diseño» comparte este candado
   // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
   siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },
@@ -1373,10 +1396,8 @@ registerStaticEdit(app, {
       const out = await executeProjectSql(projectId, PAY_ORDERS_SQL);
       if (out.notProvisioned) throw new Error('la base del sitio no está lista');
       if (out.error) throw new Error(out.error.message ?? String(out.error));
-      const code = payFunctionCode(config);
-      await deployEdgeFunctionViaManagement(ref, SUPABASE_MANAGEMENT_TOKEN, PAY_FN_SLUG, code);
+      await deployPayFn(projectId, ref, config);
       const r = supabaseEditRepo(supabaseAdmin);
-      await r.writeTexts(projectId, new Map([[PAY_FN_PATH, code]]));   // fuera del índice del sitio: no se publica
       const cur = await r.readTexts(projectId, [DB_HELPER_PATH]);
       if (cur.has(DB_HELPER_PATH) && cur.get(DB_HELPER_PATH) !== DB_HELPER_JS) {
         await r.writeTexts(projectId, new Map([[DB_HELPER_PATH, DB_HELPER_JS]]));
@@ -1508,7 +1529,7 @@ async function removeFaviconRows(projectId, rows) {
 
 
 
-registerCorreo(app, { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin });
+registerCorreo(app, { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin, siteMail, siteGoogleFor: publico.siteGoogleFor, ensurePayNotify });
 
 // ---------------------------------------------------------------------------
 // Deal negotiation endpoints

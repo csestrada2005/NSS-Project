@@ -7,9 +7,10 @@ import { createLimiter, FORM_LIMITS, formRecipient, parseSubmission, sendFormMai
 import { SITE_LIMITS, busyBlocks, slotConflicts, parseAvailability, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from '../googleSite.js';
 import { clientIp } from '../clientIp.js';
 import { parseVisit } from '../siteVisits.js';
+import { mxDate, orderValues } from '../siteMail.js';
 
 export function registerPublico(app, deps) {
-  const { RESEND_API_KEY, decryptAES256, googleClientId, googleConfigured, logSitio, siteGoogleCandidates, supabaseAdmin } = deps;
+  const { RESEND_API_KEY, decryptAES256, googleClientId, googleConfigured, logSitio, siteGoogleCandidates, supabaseAdmin, siteMail = { on: () => false }, siteSql } = deps;
 
   // Buzón de formularios de los sitios publicados (Bloque 3, destino «correo»). PÚBLICO a propósito: lo llama el navegador
   // de un visitante desde otro dominio (Vercel), sin sesión; por eso va ANTES de requireAuth y con CORS abierto sin cookies.
@@ -45,6 +46,7 @@ export function registerPublico(app, deps) {
       const gSent = await sendGmail({ accessToken: g.accessToken, to: formRecipient(dest?.email, g), subject: mail.subject, html: mail.html, replyTo: parsed.replyTo });
       if (gSent) {
         saveRow(g, projectId, 'forms_sheet_id', `Formulario · ${cleanName(project?.name)}`, FORM_HEADERS, formRow(parsed.fields));
+        ackForm(projectId, project, parsed, g, dest?.email);
         return res.json({ ok: true });
       }
       logSitio(`[form] ${projectId} · Gmail no aceptó el correo, se usa Resend`);
@@ -55,8 +57,19 @@ export function registerPublico(app, deps) {
     if (!to) return res.status(404).json({ error: 'This form has no destination yet' });
     const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to, siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo });
     if (!sent) { logSitio(`[form] ${projectId} · Resend no aceptó el correo`); return res.status(502).json({ error: 'Could not send' }); }
+    ackForm(projectId, project, parsed, g, to);
     res.json({ ok: true });
   });
+
+  // WNN2: acuse al visitante, solo si el dueño lo encendió (siteMail lo revisa) y el formulario trae un correo válido.
+  // Mejor esfuerzo, después de responder: el mensaje al dueño ya salió. «Responder» del acuse va al dueño.
+  function ackForm(projectId, project, parsed, g, ownerEmail) {
+    if (!siteMail.on() || !parsed.replyTo) return;
+    const nombre = parsed.fields.find((f) => /nombre|name/i.test(f.label))?.value ?? '';
+    const resumen = parsed.fields.filter((f) => f.value !== parsed.replyTo).map((f) => `${f.label}: ${f.value}`).join('\n').slice(0, 1500);
+    siteMail.send({ projectId, event: 'form_ack', to: parsed.replyTo, google: g, replyTo: ownerEmail, values: { nombre, negocio: project?.name, fecha: mxDate(Date.now()), resumen } })
+      .catch((err) => logSitio('[correo-sitio] acuse falló:', err?.message));
+  }
 
   async function siteGoogleFor(projectId) {
     try {
@@ -147,8 +160,16 @@ export function registerPublico(app, deps) {
     if (slotConflicts(busy, parsed.startIso, parsed.durationMin)) return res.status(409).json({ error: 'That time is no longer available', code: 'SLOT_BUSY' });
     const event = await createMeetEvent({ accessToken: g.accessToken, id: crypto.randomUUID().replace(/-/g, ''), summary: `Llamada: ${parsed.name}`, description: parsed.topic || 'Agendada desde tu sitio.', startIso: parsed.startIso, durationMin: parsed.durationMin, attendeeEmail: parsed.email });
     if (!event.ok) return res.status(502).json({ error: 'Could not schedule' });
-    const mail = visitorBookingMail({ siteName: project?.name, ownerName: g.ownerName, name: parsed.name, startIso: parsed.startIso, durationMin: parsed.durationMin, meetUrl: event.meetUrl });
-    const mailSent = await sendGmail({ accessToken: g.accessToken, to: parsed.email, subject: mail.subject, html: mail.html });
+    // WNN2: con la bandera y una plantilla guardada sale esa (mismo Gmail, botón fijo de Meet); si no, el texto de antes.
+    const tpl = siteMail.on() ? await siteMail.get(projectId, 'booking_confirmed').catch(() => null) : null;
+    let mailSent;
+    if (tpl) {
+      const values = { nombre: parsed.name, negocio: project?.name, fecha: mxDate(parsed.startIso), resumen: `Duración: ${parsed.durationMin} min` };
+      mailSent = (await siteMail.send({ projectId, event: 'booking_confirmed', to: parsed.email, google: g, template: tpl, values, link: event.meetUrl ? { label: 'Entrar a Google Meet', url: event.meetUrl } : null })).sent;
+    } else {
+      const mail = visitorBookingMail({ siteName: project?.name, ownerName: g.ownerName, name: parsed.name, startIso: parsed.startIso, durationMin: parsed.durationMin, meetUrl: event.meetUrl });
+      mailSent = await sendGmail({ accessToken: g.accessToken, to: parsed.email, subject: mail.subject, html: mail.html });
+    }
     saveRow(g, projectId, 'bookings_sheet_id', `Llamadas · ${cleanName(project?.name)}`, BOOKING_HEADERS, bookingRow({ ...parsed, meetUrl: event.meetUrl }));
     res.json({ ok: true, meetUrl: event.meetUrl, mailSent });
   });
@@ -171,6 +192,38 @@ export function registerPublico(app, deps) {
     res.json({ ok: true });
   });
 
+  // WNN2: la función de cobro del sitio avisa que un pedido pasó a pagado. Solo trae el número de pedido: Wyrd relee el pedido en la
+  // base DEL SITIO (estado, total, correo) y manda un correo por pedido. Nada del cuerpo llega al correo ni elige destinatario.
+  const paidSite = createLimiter(120);
+  const paidSeen = new Set();   // shortcut: en memoria; tras reiniciar, la ventana de 30 min del pagado_at evita reenvíos viejos
+  app.post('/api/public/site/:projectId/order-paid', async (req, res) => {
+    const { projectId } = req.params;
+    const orderId = req.body?.order_id;
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!UUID.test(projectId) || typeof orderId !== 'string' || !UUID.test(orderId)) return res.status(400).json({ error: 'Invalid order' });
+    if (!siteMail.on() || !siteSql) return res.status(404).json({ error: 'Not enabled' });
+    if (!paidSite(projectId)) return res.status(429).json({ error: 'Too many requests' });
+    const key = `${projectId}|${orderId.toLowerCase()}`;
+    if (paidSeen.has(key)) return res.json({ ok: true });
+    let order;
+    try {
+      // orderId ya pasó el patrón de uuid: no trae comillas ni nada más que hex y guiones.
+      const out = await siteSql(projectId, `select o.id, o.total, o.moneda, o.items, o.estado, o.pagado_at, coalesce(o.correo, u.email) as email, coalesce(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', '') as nombre from public.wyrd_pedidos o left join auth.users u on u.id = o.user_id where o.id = '${orderId.toLowerCase()}'`);
+      if (out?.error || out?.notProvisioned) throw new Error(out?.error?.message ?? 'sin base');
+      order = out?.data?.[0];
+    } catch (err) { logSitio(`[correo-sitio] ${projectId} · pedido no legible:`, err?.message); return res.status(502).json({ error: 'Could not read the order' }); }
+    if (!order || order.estado !== 'pagado' || !order.pagado_at || Date.now() - Date.parse(order.pagado_at) > 30 * 60_000) return res.status(409).json({ error: 'Order is not newly paid' });
+    paidSeen.add(key);
+    if (paidSeen.size > 20000) paidSeen.clear();
+    const [{ data: project }, { data: dest }, g] = await Promise.all([
+      supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
+      supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle(),
+      siteGoogleFor(projectId),
+    ]);
+    const r = await siteMail.send({ projectId, event: 'order_paid', to: order.email, google: g, replyTo: dest?.email ?? (g.ok ? g.ownerEmail : null), values: { ...orderValues(order), nombre: order.nombre, negocio: project?.name } });
+    res.json({ ok: true, sent: r.sent });
+  });
+
   // B7a: contador de visitas de los sitios importados publicados (server/siteVisits.js). Llega por sendBeacon como texto; la IP solo
   // vive en el tope en memoria, nunca en la base. La función de la base solo cuenta proyectos importados con «Contar visitas» encendido.
   const visitSite = createLimiter(20000);
@@ -187,4 +240,5 @@ export function registerPublico(app, deps) {
     if (error) { logSitio('[visit] error:', error.message); return res.status(500).end(); }
     res.status(data === true ? 204 : 404).end();
   });
+  return { siteGoogleFor };
 }

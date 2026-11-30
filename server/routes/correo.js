@@ -6,9 +6,23 @@ import { emailLogoUrl } from '../emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from '../accountEmail.js';
 import { readAccountsState } from '../staticAuth.js';
 import { ASSET_BUCKET } from '../assets.js';
+import { MAIL_DEFAULTS, MAIL_EVENTS, SAMPLE_VALUES, validateMailTemplate } from '../../src/utils/siteMailTemplate.js';
 
 export function registerCorreo(app, deps) {
-  const { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin } = deps;
+  const { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin, siteMail = { on: () => false }, siteGoogleFor = async () => ({ ok: false }), ensurePayNotify = async () => false } = deps;
+
+  // El logo va en PNG (Outlook de escritorio no muestra WebP): si es un WebP del almacén del proyecto se crea la copia PNG.
+  async function pngLogo(projectId, logo) {
+    const store = supabaseAdmin.storage.from(ASSET_BUCKET);
+    return emailLogoUrl({
+      logo: String(logo), projectId, publicBase: store.getPublicUrl('x').data.publicUrl.replace(/x$/, ''),
+      upload: async (path, png) => {
+        const { error } = await store.upload(path, png, { contentType: 'image/png', upsert: true, cacheControl: '31536000' });
+        if (error) throw new Error(error.message);
+        return store.getPublicUrl(path).data.publicUrl;
+      },
+    });
+  }
 
   // Correos de cuenta (confirmar, recuperar) por Resend, llave POR proyecto (server/accountEmail.js, E1a 2026-10-25).
   // Dominio: el que el dueño ya verificó en el panel Correo; si no, el de Nebu. Nada se guarda en Wyrd: el estado se lee de Auth.
@@ -85,18 +99,7 @@ export function registerCorreo(app, deps) {
     const { kind, subject, html } = req.body ?? {};
     let design = req.body?.design;
     try {
-      // El logo va en PNG (Outlook de escritorio no muestra WebP): si es un WebP del almacén del proyecto se crea la copia PNG.
-      if (design?.logo) {
-        const store = supabaseAdmin.storage.from(ASSET_BUCKET);
-        design = { ...design, logo: await emailLogoUrl({
-          logo: String(design.logo), projectId, publicBase: store.getPublicUrl('x').data.publicUrl.replace(/x$/, ''),
-          upload: async (path, png) => {
-            const { error } = await store.upload(path, png, { contentType: 'image/png', upsert: true, cacheControl: '31536000' });
-            if (error) throw new Error(error.message);
-            return store.getPublicUrl(path).data.publicUrl;
-          },
-        }) };
-      }
+      if (design?.logo) design = { ...design, logo: await pngLogo(projectId, design.logo) };
       const r = await writeAccountTemplate({ ref: ctx.ref, mgmtToken: SUPABASE_MANAGEMENT_TOKEN, kind, subject, html, design, siteName: ctx.siteName });
       console.log(`[correo] ${projectId} · texto «${kind}» guardado${r.unexpected.length ? ` · cambiaron sin escribirse: ${r.unexpected.join(', ')}` : ''}`);
       res.json({ ok: true });
@@ -363,5 +366,66 @@ export function registerCorreo(app, deps) {
       .eq('id', templateId)
       .eq('project_id', projectId);
     res.status(204).send();
+  });
+
+  // WNN2: correos al comprador (pedido pagado, acuse de formulario, cita). Asunto y cuerpo en texto plano con variables de una lista
+  // cerrada; el marco y el pie los pone Wyrd (src/utils/siteMailTemplate.js). Apagado salvo SITE_MAIL_EVENTS_ENABLED=1.
+  app.get('/api/projects/:projectId/site-mail', async (req, res) => {
+    const { projectId } = req.params;
+    if (!(await requireProjectOwnership(req, res, projectId))) return;
+    if (!siteMail.on()) return res.json({ on: false });
+    try {
+      const rows = await siteMail.list(projectId);
+      const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
+      res.json({ on: true, negocio: project?.name ?? '', defaults: MAIL_DEFAULTS, sample: SAMPLE_VALUES, templates: Object.fromEntries(MAIL_EVENTS.map((e) => [e, rows.find((r) => r.event === e) ?? null])) });
+    } catch (err) {
+      console.warn(`[correo-sitio] ${projectId} · plantillas no legibles:`, err?.message ?? err);
+      res.status(502).json({ error: 'No se pudieron leer las plantillas', code: 'READ_FAILED' });
+    }
+  });
+
+  /** Valida el cuerpo de la pantalla y deja el logo en PNG. → { template } | { status, json } */
+  async function templateFrom(projectId, event, body) {
+    const v = validateMailTemplate({ ...(body ?? {}), event });
+    if (v.error) return { status: 400, json: { error: 'Texto no válido', code: v.error.toUpperCase(), detail: v.detail } };
+    try { return { template: { ...v.template, logo: v.template.logo ? await pngLogo(projectId, v.template.logo) : '' } }; }
+    catch { return { status: 400, json: { error: 'No se pudo preparar el logo', code: 'LOGO_CONVERT' } }; }
+  }
+
+  app.put('/api/projects/:projectId/site-mail/:event', async (req, res) => {
+    const { projectId, event } = req.params;
+    if (!(await requireProjectOwnership(req, res, projectId))) return;
+    if (!siteMail.on()) return res.status(404).json({ error: 'Not enabled', code: 'OFF' });
+    const t = await templateFrom(projectId, event, req.body);
+    if (!t.template) return res.status(t.status).json(t.json);
+    try {
+      await siteMail.save(projectId, t.template);
+      // Un sitio que ya cobraba antes de WNN2 necesita la función de cobro con el aviso de pagado.
+      let payUpdated = false;
+      if (event === 'order_paid') payUpdated = await ensurePayNotify(projectId).catch((e) => { console.warn(`[correo-sitio] ${projectId} · no se actualizó la función de cobro:`, e?.message ?? e); return false; });
+      console.log(`[correo-sitio] ${projectId} · plantilla «${event}» guardada`);
+      res.json({ ok: true, template: t.template, payUpdated });
+    } catch (err) {
+      console.warn(`[correo-sitio] ${projectId} · no se pudo guardar la plantilla:`, err?.message ?? err);
+      res.status(502).json({ error: 'No se pudo guardar', code: 'SAVE_FAILED' });
+    }
+  });
+
+  // «Enviarme una prueba»: lo que está en pantalla (aunque no se haya guardado), con datos de muestra, al correo de quien la pide.
+  app.post('/api/projects/:projectId/site-mail/:event/test', async (req, res) => {
+    const { projectId, event } = req.params;
+    if (!(await requireProjectOwnership(req, res, projectId))) return;
+    if (!siteMail.on()) return res.status(404).json({ error: 'Not enabled', code: 'OFF' });
+    const to = req.user?.email;
+    if (!to) return res.status(400).json({ error: 'no email on session', code: 'NO_EMAIL' });
+    const t = await templateFrom(projectId, event, req.body);
+    if (!t.template) return res.status(t.status).json(t.json);
+    const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
+    const g = await siteGoogleFor(projectId);
+    const link = event === 'booking_confirmed' ? { label: 'Entrar a Google Meet', url: 'https://meet.google.com/' } : null;
+    const r = await siteMail.send({ projectId, event, to, test: true, template: t.template, google: g, link, values: { ...SAMPLE_VALUES, negocio: project?.name } });
+    console.log(`[correo-sitio] ${projectId} · prueba «${event}» ${r.sent ? `enviada (${r.via})` : 'NO enviada'}`);
+    if (!r.sent) return res.status(502).json({ error: 'No se pudo enviar la prueba', code: 'TEST_FAILED' });
+    res.json({ sent: true, via: r.via });
   });
 }

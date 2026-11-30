@@ -133,7 +133,7 @@ const PROVIDER_CODE = {
 export function payFunctionCode(config) {
   const p = PROVIDER_CODE[config.provider];
   if (!p) throw new Error('pay: proveedor desconocido');
-  const cfg = { provider: config.provider, secret: config.secret, table: config.table, id: config.idColumn, name: config.nameColumn, price: config.priceColumn, guest: Boolean(config.guest) };
+  const cfg = { provider: config.provider, secret: config.secret, table: config.table, id: config.idColumn, name: config.nameColumn, price: config.priceColumn, guest: Boolean(config.guest), ...(config.notify ? { notify: String(config.notify) } : {}) };
   return `// Generado por Wyrd (${PAY_FN_SLUG}). No lo edites: «pay_setup» lo vuelve a escribir.
 // Cobra con la cuenta del dueño del sitio. Precios de la tabla, nunca del navegador; el pedido solo lo cambia esta función.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -260,8 +260,12 @@ Deno.serve(async (req) => {
     try {
       const paid = await isPaid(secret, order, Math.round(Number(order.total) * 100));
       if (paid) {
-        await admin.from(ORDERS).update({ estado: 'pagado', pagado_at: new Date().toISOString() })
-          .eq('id', order.id).eq('estado', 'pendiente');
+        const { data: flipped } = await admin.from(ORDERS).update({ estado: 'pagado', pagado_at: new Date().toISOString() })
+          .eq('id', order.id).eq('estado', 'pendiente').select('id');
+        // WNN2: solo quien lo pasó a pagado avisa a Wyrd (manda el número de pedido; Wyrd lo relee y manda el correo al comprador).
+        if (flipped?.length && CONFIG.notify) {
+          await fetch(CONFIG.notify, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_id: order.id }), signal: AbortSignal.timeout(4000) }).catch(() => {});
+        }
       }
       return json(200, { paid, order_id: order.id });
     } catch (e) {
