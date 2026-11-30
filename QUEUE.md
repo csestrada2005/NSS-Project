@@ -2,7 +2,8 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
-## WN7b — Cobro en las conexiones + estilo del panel «Código» (2026-11-30) — EN CHECK
+## WN7b — Cobro en las conexiones + estilo del panel «Código» (2026-11-30) — CHECADO (F4 a mano)
+- Check (agente, `2a81fcd`, bundle `index--NHbJe63.js`): F1 Juul «`wyrdPay` aparece en: `index.html`», F2, F3, F5 OK. F4 no medible (Chrome no dejó achicar la ventana): Samuel en celular/ventana angosta. Cómo se ve: Samuel (captura en escritorio OK).
 - `wyrdPay` entra a la lista de conexiones (CONEXIONES.md «## Cobro con tarjeta» y el informe de Reemplazar diseño lo avisa si se pierde). Panel «Código» con el marco de Ajustes: tarjetas Archivos (por carpeta, íconos, pesos) y «Lo que tiene conectado» (CONEXIONES.md con formato); X = volver.
 - Mundos: F1 Juul: sección «Cobro con tarjeta» con `wyrdPay` en su(s) archivo(s) (fallo previsto: si Juul llama a `wyrd-pago` sin `wyrdPay` → dice «no usa»: hallazgo, no STOP); F2 Testing W1 «no usa cobro»; F3 Raíz primero, `assets/` después; F4 a ancho angosto las tarjetas se apilan, sin desborde; F5 la X vuelve al marco sin recargar. Cómo se ve: Samuel.
 
