@@ -185,6 +185,15 @@
 .np-auth .np-btn-primary:hover:not(:disabled) { background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink); }
 .np-auth .np-btn-outline { margin-top: 1.9rem; background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink); }
 .np-auth .np-btn-outline:hover:not(:disabled) { background: var(--np-red); color: var(--np-on-red); }
+/* «Conectar con Claude» (WN6): lista de permisos en recuadro de tinta y dos botones iguales; el que tiene el cursor se pone rojo. */
+.np-auth .np-perms { width: 100%; max-width: 28.5rem; margin: 1.6rem 0 0; padding: 1.1rem 1.25rem; list-style: none; text-align: left; background: var(--np-paper); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: .28rem .28rem 0 var(--np-ink); }
+.np-auth .np-perms li { display: flex; gap: .7rem; align-items: baseline; font-size: .975rem; line-height: 1.45; color: var(--np-text); }
+.np-auth .np-perms li + li { margin-top: .7rem; padding-top: .7rem; border-top: 1px dashed var(--np-ink); }
+.np-auth .np-perms li::before { content: "✓"; flex: none; font-weight: 700; color: var(--np-red); }
+.np-auth .np-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; width: 100%; max-width: 28.5rem; margin-top: 1.9rem; }
+.np-auth .np-actions .np-btn { margin-top: 0; width: 100%; }
+@media (max-width: 30rem) { .np-auth .np-actions { grid-template-columns: 1fr; } }
+.np-auth .np-note { margin: 1.2rem 0 0; max-width: 28.5rem; font-size: .85rem; color: var(--np-soft); }
 .np-auth .np-textbtn { display: inline-flex; align-items: center; gap: .4rem; margin-top: 1.6rem; padding: 0 0 2px; cursor: pointer; background: none; border: 0; border-bottom: 1px solid var(--np-ink); color: var(--np-text); font: 600 .875rem "Hind", sans-serif; }
 .np-auth .np-textbtn:hover { color: var(--np-red); border-color: var(--np-red); }
 

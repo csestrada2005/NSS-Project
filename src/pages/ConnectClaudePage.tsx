@@ -47,35 +47,37 @@ const ConnectClaudePage = () => {
 
   return (
     <AuthFrame>
-      <div className="flex flex-col items-center gap-4 max-w-md text-center">
-        <h1 className="np-title np-title-md">Conectar con Claude</h1>
-        {!user ? (
-          <>
-            <p className="np-lead">Entra a Wyrd en esta pestaña y después vuelve a conectar desde Claude.</p>
-            <a className="np-btn" href="/login">Entrar</a>
-          </>
-        ) : error ? (
-          <p className="np-lead" role="alert">{error}</p>
-        ) : !info ? (
-          <NebuLoader />
-        ) : !info.puede ? (
-          <>
-            <p className="np-lead">{info.motivo}</p>
-            <button type="button" className="np-btn np-btn-outline" disabled={busy} onClick={() => answer('rechazar')}>Volver a Claude</button>
-          </>
-        ) : (
-          <>
-            <p className="np-lead">{info.clientName} quiere usar Wyrd como <strong>{info.nombre}</strong>, con tus mismos permisos de la app. Podrá:</p>
-            <ul className="text-left list-disc pl-5 space-y-1 text-sm">
-              {info.scopes.map((s) => <li key={s}>{SCOPE_LABELS[s] ?? s}</li>)}
-            </ul>
-            <div className="flex gap-3">
-              <button type="button" className="np-btn" disabled={busy} onClick={() => answer('aprobar')}>Permitir</button>
-              <button type="button" className="np-btn np-btn-outline" disabled={busy} onClick={() => answer('rechazar')}>No permitir</button>
-            </div>
-          </>
-        )}
-      </div>
+      <p className="np-kicker">Wyrd × Claude</p>
+      <h1 className="np-title np-title-md">Conectar con Claude</h1>
+      {!id ? (
+        <p className="np-lead">Esta página se abre desde Claude. Ve a Claude y pulsa «Conectar» en el conector de Wyrd.</p>
+      ) : !user ? (
+        <>
+          <p className="np-lead">Entra a Wyrd en esta pestaña y después vuelve a conectar desde Claude.</p>
+          <a className="np-btn np-btn-outline" href="/login">Entrar</a>
+        </>
+      ) : error ? (
+        <p className="np-lead" role="alert">{error}</p>
+      ) : !info ? (
+        <div className="mt-6"><NebuLoader /></div>
+      ) : !info.puede ? (
+        <>
+          <p className="np-lead">{info.motivo}</p>
+          <button type="button" className="np-btn np-btn-outline" disabled={busy} onClick={() => answer('rechazar')}>Volver a Claude</button>
+        </>
+      ) : (
+        <>
+          <p className="np-lead">{info.clientName} quiere usar Wyrd como <strong>{info.nombre}</strong>, con tus mismos permisos de la app. Podrá:</p>
+          <ul className="np-perms">
+            {info.scopes.map((s) => <li key={s}>{SCOPE_LABELS[s] ?? s}</li>)}
+          </ul>
+          <div className="np-actions">
+            <button type="button" className="np-btn np-btn-outline" disabled={busy} onClick={() => answer('aprobar')}>Permitir</button>
+            <button type="button" className="np-btn np-btn-outline" disabled={busy} onClick={() => answer('rechazar')}>No permitir</button>
+          </div>
+          <p className="np-note">Puedes desconectarlo cuando quieras desde los conectores de Claude.</p>
+        </>
+      )}
     </AuthFrame>
   );
 };
