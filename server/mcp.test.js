@@ -195,7 +195,7 @@ test('flujo completo: 401 → registro → aprobar → ficha → herramientas �
     // 5. Herramientas.
     const list = await (await rpc(tok.access_token, 'tools/list')).json();
     const names = list.result.tools.map((t) => t.name).sort();
-    assert.deepEqual(names, ['whoami', 'wyrd_audit_site', 'wyrd_edit_status', 'wyrd_get_notes', 'wyrd_get_site', 'wyrd_list_sites', 'wyrd_upload_test']);
+    assert.deepEqual(names, ['crm_finance_month', 'crm_get_design_brief', 'crm_get_lead', 'crm_list_change_requests', 'crm_list_deals', 'crm_list_projects', 'crm_list_tasks', 'crm_search_leads', 'crm_today', 'whoami', 'wyrd_audit_site', 'wyrd_edit_status', 'wyrd_get_notes', 'wyrd_get_site', 'wyrd_list_sites', 'wyrd_upload_test']);
     assert.equal(list.result.tools.find((t) => t.name === 'whoami').annotations.readOnlyHint, true);
     const who = await (await rpc(tok.access_token, 'tools/call', { name: 'whoami', arguments: {} })).json();
     const body = JSON.parse(who.result.content[0].text);

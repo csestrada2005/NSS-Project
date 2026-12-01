@@ -34,10 +34,14 @@ export function fakeDb(tables = {}, { failTables = [], unique = {}, rpc = {} } =
       }
       let rows = match();
       if (state.single) rows = rows.slice(0, 1);
+      if (state.range) rows = rows.slice(state.range[0], state.range[1] + 1);
+      if (state.count) return { data: rows, count: match().length, error: null };
       return { data: state.single ? rows[0] ?? null : rows, error: null };
     };
     const chain = {
-      select: () => chain,
+      select: (_cols, o) => { if (o?.count) state.count = true; return chain; },
+      range: (a, b) => { state.range = [a, b]; return chain; },
+      or: () => chain,   // shortcut: no filtra (lo hace PostgREST); las pruebas que lo necesiten deben filtrar aparte
       insert: (row) => { state.insert = row; return chain; },
       update: (patch) => { state.update = patch; return chain; },
       delete: () => { state.del = true; return chain; },

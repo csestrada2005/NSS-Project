@@ -9,6 +9,7 @@ import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelconte
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { createMcpAuth, MCP_SCOPES, planGrant } from '../mcpAuth.js';
 import { clientIp } from '../clientIp.js';
+import { registerCrmTools } from '../mcpCrm.js';
 
 export const mcpEnabled = () => process.env.MCP_ENABLED === '1';
 export const MAX_RESULT_BYTES = 20 * 1024;
@@ -209,6 +210,8 @@ export function registerMcp(app, deps) {
       const st = await deps.sites?.editStatus?.(userId, edit_id);
       return st ? toolResult(st) : toolError('Retoque no encontrado.');
     });
+
+    registerCrmTools({ tool, userDb: () => auth.userDb(connectionId), admin: deps.supabaseAdmin, userId, toolResult, fitResult, toolError });
 
     tool('wyrd_upload_test', {
       title: 'Prueba de subida (temporal)',
