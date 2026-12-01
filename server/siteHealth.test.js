@@ -7,7 +7,7 @@ const io = (map = {}, extra = {}) => {
   const asked = [];
   return { asked, fetchImpl: async (url) => { asked.push(url); const r = map[url]; if (r instanceof Error) throw r; return r ?? res(200); }, certDays: async () => 60, dbStatus: async () => 'ACTIVE_HEALTHY', ...extra };
 };
-const site = (over = {}) => ({ project: { id: 'p1', user_id: 'u1', name: 'Prueba', deployment_url: 'https://nebu-p1.vercel.app', supabase_project_ref: null, ...over.project },
+const site = ({ project, ...over } = {}) => ({ project: { id: 'p1', user_id: 'u1', name: 'Prueba', deployment_url: 'https://nebu-p1.vercel.app', supabase_project_ref: null, ...project },
   domains: [], paths: ['index.html'], code: '', hasDest: false, googleOn: false, aiNames: [], ...over });
 
 test('orígenes: dominio activo sin www primero, dirección guardada sin repetir, solo https', () => {
@@ -48,6 +48,14 @@ test('fallas: 404, caído, certificado por vencer, base pausada, formulario sin 
   assert.equal(by.db.detail, 'estado INACTIVE');
   assert.equal(by.form.ok, false);
   assert.equal(by.ai.detail, 'no existe: otra');
+});
+
+test('base borrada en Supabase cuenta como sin base; otro código se muestra', async () => {
+  const gone = await checkSite(site({ project: { supabase_project_ref: 'ref1' } }), io({}, { dbStatus: async () => 'GONE' }));
+  assert.equal(gone.status, 'ok');
+  assert.equal(gone.checks.some((c) => c.id === 'db'), false);
+  const denied = await checkSite(site({ project: { supabase_project_ref: 'ref1' } }), io({}, { dbStatus: async () => 'HTTP 403' }));
+  assert.equal(denied.checks.find((c) => c.id === 'db').detail, 'Supabase respondió 403');
 });
 
 test('formulario con Google conectado (sin destino) y agenda sin Google', async () => {

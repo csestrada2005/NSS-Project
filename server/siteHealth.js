@@ -68,7 +68,7 @@ export function certDaysLeft(host, connect = tls.connect) {
 
 /**
  * Revisa un sitio. Todo lo de afuera entra por `io` (las pruebas lo cambian):
- * { fetchImpl, certDays(host), dbStatus(ref) → 'ACTIVE_HEALTHY'|… }. Devuelve { status: 'ok'|'fail', checks: [{ id, label, ok, detail }] }.
+ * { fetchImpl, certDays(host), dbStatus(ref) → 'ACTIVE_HEALTHY'|'GONE' (ya no existe)|'HTTP <código>'|null }. Devuelve { status: 'ok'|'fail', checks: [{ id, label, ok, detail }] }.
  */
 export async function checkSite({ project, domains, paths, code, hasDest, googleOn, aiNames }, io) {
   const checks = [];
@@ -89,7 +89,8 @@ export async function checkSite({ project, domains, paths, code, hasDest, google
   }
   if (project.supabase_project_ref) {
     const st = await io.dbStatus(project.supabase_project_ref).catch(() => null);
-    put('db', 'Base de datos', st === 'ACTIVE_HEALTHY' ? { ok: true } : { ok: false, detail: st ? `estado ${st}` : 'no se pudo leer el estado' });
+    // Decisión B (Samuel): una base que ya no existe en Supabase cuenta como «sin base» (el sitio dejó de usarla).
+    if (st !== 'GONE') put('db', 'Base de datos', st === 'ACTIVE_HEALTHY' ? { ok: true } : { ok: false, detail: !st ? 'no se pudo leer el estado' : /^HTTP /.test(st) ? `Supabase respondió ${st.slice(5)}` : `estado ${st}` });
   }
   const uses = usedServices(code);
   if (uses.form) put('form', 'Formularios', hasDest || googleOn ? { ok: true } : { ok: false, detail: 'sin correo de destino ni Google conectado' });
@@ -140,7 +141,8 @@ export function realIo(mgmtToken, fetchImpl = fetch) {
     dbStatus: async (ref) => {
       if (!mgmtToken) return null;
       const r = await fetchImpl(`https://api.supabase.com/v1/projects/${encodeURIComponent(ref)}`, { headers: { Authorization: `Bearer ${mgmtToken}` }, signal: AbortSignal.timeout(HEALTH.TIMEOUT_MS) });
-      return r.ok ? (await r.json()).status ?? null : null;
+      if (r.status === 404) return 'GONE';
+      return r.ok ? (await r.json()).status ?? null : `HTTP ${r.status}`;
     },
   };
 }
