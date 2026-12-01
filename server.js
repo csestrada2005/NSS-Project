@@ -15,6 +15,7 @@ import { isPlatformAdmin } from './server/roleDecision.js';
 import { writeAudit } from './server/audit.js';
 import { impersonation } from './server/impersonate.js';
 import { startDailyAlerts, resendSender } from './server/dailyAlerts.js';
+import { registerSiteHealth, startSiteHealth } from './server/siteHealth.js';
 import { registerCrmStripeWebhook } from './server/crmCharges.js';
 import { fileProxy } from './server/fileProxy.js';
 import { createAuthCache } from './server/authCache.js';
@@ -876,6 +877,7 @@ registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY,
 // ---------------------------------------------------------------------------
 
 const deployApi = registerDeploy(app, { VERCEL_TOKEN, appUrl: () => APP_URL, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
+registerSiteHealth(app, { db: supabaseAdmin, requireProjectOwnership, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });   // WN9
 
 registerDominios(app, { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
 /** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */
@@ -1849,6 +1851,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     // CRM C3: el reloj de alertas diarias sólo corre en producción (en local no se avisa a gente real).
     if (supabaseAdmin && IS_PRODUCTION) startDailyAlerts({ db: supabaseAdmin, sendMail: crmMailer() });
+    if (supabaseAdmin && IS_PRODUCTION) startSiteHealth({ db: supabaseAdmin, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });   // WN9: vigilante diario
   });
 }
 

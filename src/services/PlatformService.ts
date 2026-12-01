@@ -886,6 +886,25 @@ class PlatformService {
     return response.json();
   }
 
+  /** WN9: última revisión del sitio publicado (vigilante diario). */
+  async getSiteHealth(projectId: string): Promise<SiteHealth | null> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/site-health`, { headers });
+    this.handleAuthError(response);
+    if (!response.ok) throw new Error(`site-health ${response.status}`);
+    return (await response.json()).health ?? null;
+  }
+
+  /** WN9: «Revisar ahora» (solo este sitio). */
+  async runSiteHealth(projectId: string): Promise<SiteHealth> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/site-health/run`, { method: 'POST', headers });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error ?? `site-health ${response.status}`);
+    return body.health;
+  }
+
   async getDeploymentStatus(projectId: string): Promise<{ url: string | null; lastDeployedAt: string | null; status: string; vercelUrl?: string | null; connectingDomain?: string | null }> {
     try {
       const headers = await this.getHeaders();
@@ -900,5 +919,7 @@ class PlatformService {
     }
   }
 }
+
+export type SiteHealth = { status: 'ok' | 'fail'; checks: { id: string; label: string; ok: boolean; detail?: string }[]; checked_at: string };
 
 export const platformService = new PlatformService();

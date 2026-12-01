@@ -9,6 +9,7 @@ import type { ForgeKey } from '@/i18n/forge/en';
 import { saveSecurityResult } from '../settings/SecurityPanel';
 import type { SecurityFinding, SiteAudit } from '../../services/PlatformService';
 import { SiteAuditReport } from './SiteAuditReport';
+import { SiteHealthPanel } from './SiteHealthPanel';
 import { useBusy } from '@/utils/busyRegistry';
 import { prePublishCheck, type PrePublish } from '@/utils/siteData.js';
 import { pendingFieldsList } from '@/utils/siteFactsText';
@@ -404,6 +405,8 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
           )}
         </div>
       )}
+
+      {projectId && isStatic && lastDeployedAt && <SiteHealthPanel projectId={projectId} />}
 
       {projectId && <FaviconPicker projectId={projectId} autoSvg={files?.get('public/favicon.svg')} />}
     </div>

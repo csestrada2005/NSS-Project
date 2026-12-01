@@ -19,7 +19,7 @@ export async function gatherAnalystData(db, now = new Date()) {
   const monthStart = `${monthKey}-01`;
 
   const [settingsRows, pendingPay, paidPay, links, groups, deals, members, profiles, updates, requests, projLinks, previews, tx, projCosts, contacts, history,
-    targets, tasks, creditReqs, credits, forgeProjects, costs, charges, errorRows] = await Promise.all([
+    targets, tasks, creditReqs, credits, forgeProjects, costs, charges, errorRows, siteHealth] = await Promise.all([
     rows('crm_finance_settings', db.from('crm_finance_settings').select('usd_mxn, alert_pct')),
     rows('payments', db.from('payments').select('id, amount, status, due_date, description').in('status', ['pending', 'overdue']).limit(500)),
     rows('payments', db.from('payments').select('id, amount, created_at').eq('status', 'paid').limit(5000)),
@@ -45,6 +45,8 @@ export async function gatherAnalystData(db, now = new Date()) {
     rows('crm_charges', db.from('crm_charges').select('group_id, kind, period').limit(3000)),
     // B4: errores que aparecieron por primera vez hoy y siguen sin atender.
     rows('app_error_log', db.from('app_error_log').select('area, route, message, count').gte('first_at', new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()).is('resolved_at', null).limit(200)),
+    // WN9: sitios publicados cuya última revisión salió con falla (la escribe server/siteHealth.js).
+    rows('forge_site_health', db.from('forge_site_health').select('project_id, checks, changed_at').eq('status', 'fail').limit(500)),
   ]);
 
   const name = new Map(profiles.map((p) => [p.id, p.full_name || p.email || null]));
@@ -119,6 +121,7 @@ export async function gatherAnalystData(db, now = new Date()) {
     zeroCredits: credits.filter((c) => num(c.balance) === 0 && num(c.granted) > 0).map((c) => ({ project_id: c.project_id, project_name: forgeName.get(c.project_id) ?? 'un proyecto', developer_id: c.developer_id, developer_name: name.get(c.developer_id) ?? null })),
     people: team.map((p) => ({ id: p.id, name: p.full_name || p.email, email: p.email ?? null, role: p.role, last_seen: p.last_seen })),
     errors: errorRows,
+    sitesDown: siteHealth.map((h) => ({ project_id: h.project_id, name: forgeName.get(h.project_id) ?? 'un sitio', since: h.changed_at, failed: (Array.isArray(h.checks) ? h.checks : []).filter((c) => !c.ok).map((c) => c.label) })),
     pendingRoles: profiles.filter((p) => !p.role && p.pending_role).map((p) => ({ id: p.id, name: p.full_name || p.email, pending_role: p.pending_role })),
   };
   return { data, warnings: [...new Set(warnings)] };

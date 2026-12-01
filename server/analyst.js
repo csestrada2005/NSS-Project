@@ -21,6 +21,7 @@
 //   people         [{ id, name, role, last_seen }]                           equipo (sin clientes)
 //   pendingRoles   [{ id, name, pending_role }]
 //   errors         [{ area, route, message, count }]                         errores nuevos de hoy sin atender (app_error_log)
+//   sitesDown      [{ project_id, name, since, failed }]                     sitios publicados con falla en su última revisión (WN9)
 // ---------------------------------------------------------------------------
 
 export const MAX_RUNS_PER_DAY = 5;
@@ -166,6 +167,7 @@ export function buildFindings(data, limits = {}) {
     add(`errors_new:${errs.length}`, 'urgente', 2, `${errs.length} error(es) nuevo(s) hoy (${times} vez/veces)`,
       `${errs.slice(0, 3).map((e) => `${e.area}${e.route ? ` ${e.route}` : ''}: ${e.message}`).join(' · ')}${errs.length > 3 ? ' …' : ''}. Míralos en Errores.`, { type: 'errors' });
   }
+  for (const s of arr(data.sitesDown)) add(`site_down:${s.project_id}`, 'urgente', 2, `Sitio publicado con falla: ${s.name}`, `Desde hace ${daysSince(s.since, now) ?? 0} día(s). Falla: ${arr(s.failed).join(', ') || 'ver Ajustes → Publicar'}.`, { type: 'site', id: s.project_id });
   for (const p of arr(data.pendingRoles)) add(`pending_role:${p.id}`, 'urgente', 1, `${p.name ?? 'Alguien'} espera aprobación de rol (${p.pending_role})`, 'No puede usar el CRM hasta que se apruebe.', { type: 'person', id: p.id });
 
   return sortFindings(out);
