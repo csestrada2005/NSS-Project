@@ -11,7 +11,7 @@ import { platformService } from '@/services/PlatformService';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import {
   getMyGroups, getProjectUpdates, getClientPreview, getChangeRequests, addChangeRequest, updateChangeRequest, deleteChangeRequest, addClientLink, uploadClientFile,
-  CLIENT_FILE_MAX_BYTES, CLIENT_FILE_TYPES,
+  CLIENT_FILE_MAX_BYTES, CLIENT_FILE_TYPES, CHANGE_STATUS,
   type CrmGroup, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
@@ -255,7 +255,7 @@ const RequestRow = ({ r, lang, mine, open, onSave, onCancel }: { r: ChangeReques
       ) : (
         <>
           <p className="text-sm text-foreground whitespace-pre-wrap">{r.body}</p>
-          <p className="text-xs text-muted-foreground">{when(r.created_at, lang)}{r.edited_at ? ` · ${t.edited[lang]}` : ''}</p>
+          <p className="text-xs text-muted-foreground">{when(r.created_at, lang)}{r.edited_at ? ` · ${t.edited[lang]}` : ''}{r.status ? ` · ${CHANGE_STATUS[r.status][lang]}` : ''}</p>
           {mine && open && (
             <div className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{t.edit[lang]}</Button>

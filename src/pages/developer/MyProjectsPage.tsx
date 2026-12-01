@@ -9,9 +9,11 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getMyGroups, getGroupBrief, getGroupPeople, getProjectUpdates, addProjectUpdate, updateProjectUpdate, deleteProjectUpdate, getChangeRequests,
+  setChangeRequestStatus, CHANGE_STATUS, type ChangeStatus,
   type CrmGroup, type GroupBrief, type GroupPerson, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
+import { Select } from '@/components/ui/Select';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 import { PlanPanel } from '@/components/crm/PlanPanel';
@@ -45,6 +47,8 @@ const t = {
   loadFail: { en: 'Could not load your projects.', es: 'No se pudieron cargar tus proyectos.' },
   requests: { en: 'Changes asked by the client', es: 'Cambios pedidos por el cliente' },
   noRequests: { en: 'No requests yet.', es: 'Sin peticiones.' },
+  requestStatus: { en: 'Status of this change', es: 'Estado de este cambio' },
+  statusFailed: { en: 'Could not change the status.', es: 'No se pudo cambiar el estado.' },
   toStart: { en: 'To start', es: 'Por iniciar' },
   inForge: { en: 'In Forge', es: 'En Forge' },
   create: { en: 'Create in Forge', es: 'Crear en Forge' },
@@ -199,7 +203,21 @@ export const ProjectCard = ({ group, lang, isAdmin = false }: { group: CrmGroup;
         <p className="text-xs font-semibold text-foreground">{t.requests[lang]}</p>
         {requests === null && <Skeleton lines={2} />}
         {requests && requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noRequests[lang]}</p>}
-        {requests?.map((r) => <p key={r.id} className="text-sm text-foreground whitespace-pre-wrap">{r.body} <span className="text-xs text-muted-foreground">· {when(r.created_at, lang)}</span></p>)}
+        {requests?.map((r) => (
+          <div key={r.id} className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+            <p className="text-sm text-foreground whitespace-pre-wrap min-w-0">{r.body} <span className="text-xs text-muted-foreground">· {when(r.created_at, lang)}</span></p>
+            {r.status && (
+              <Select value={r.status} aria-label={t.requestStatus[lang]} className="h-7 shrink-0 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                onChange={async (e) => {
+                  const next = e.target.value as ChangeStatus;
+                  if (await setChangeRequestStatus(r.id, next)) setRequests((list) => (list ?? []).map((x) => (x.id === r.id ? { ...x, status: next } : x)));
+                  else toast.error(t.statusFailed[lang]);
+                }}>
+                {(Object.keys(CHANGE_STATUS) as ChangeStatus[]).map((s) => <option key={s} value={s}>{CHANGE_STATUS[s][lang]}</option>)}
+              </Select>
+            )}
+          </div>
+        ))}
       </div>
       <div className="border-t border-border pt-2 space-y-1">
         <p className="text-xs font-semibold text-foreground">{t.clientFiles[lang]}</p>

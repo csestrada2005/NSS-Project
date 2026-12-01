@@ -201,7 +201,7 @@ test('flujo completo: 401 → registro → aprobar → ficha → herramientas �
     // 5. Herramientas.
     const list = await (await rpc(tok.access_token, 'tools/list')).json();
     const names = list.result.tools.map((t) => t.name).sort();
-    assert.deepEqual(names, ['crm_finance_month', 'crm_get_design_brief', 'crm_get_lead', 'crm_list_change_requests', 'crm_list_deals', 'crm_list_projects', 'crm_list_tasks', 'crm_search_leads', 'crm_today', 'whoami', 'wyrd_add_note', 'wyrd_audit_site', 'wyrd_create_site', 'wyrd_download_site', 'wyrd_edit_site', 'wyrd_edit_status', 'wyrd_get_notes', 'wyrd_get_site', 'wyrd_list_sites', 'wyrd_replace_design', 'wyrd_upload_zip']);
+    assert.deepEqual(names, ['crm_create_leads', 'crm_create_task', 'crm_draft_project_update', 'crm_finance_month', 'crm_get_design_brief', 'crm_get_lead', 'crm_list_change_requests', 'crm_list_deals', 'crm_list_projects', 'crm_list_tasks', 'crm_mark_change_request', 'crm_search_leads', 'crm_today', 'crm_update_lead', 'whoami', 'wyrd_add_note', 'wyrd_audit_site', 'wyrd_create_site', 'wyrd_download_site', 'wyrd_edit_site', 'wyrd_edit_status', 'wyrd_get_notes', 'wyrd_get_site', 'wyrd_list_sites', 'wyrd_replace_design', 'wyrd_upload_zip']);
     assert.equal(list.result.tools.find((t) => t.name === 'whoami').annotations.readOnlyHint, true);
     const who = await (await rpc(tok.access_token, 'tools/call', { name: 'whoami', arguments: {} })).json();
     const body = JSON.parse(who.result.content[0].text);
@@ -255,5 +255,16 @@ test('flujo completo: 401 → registro → aprobar → ficha → herramientas �
     assert.equal((await call(`${base}/revoke`, form({ token: tok2.access_token, client_id: client.client_id }))).status, 200);
     assert.equal((await rpc(tok2.access_token, 'tools/list')).status, 401);
     assert.equal((await rpc(tok.access_token, 'tools/list')).status, 401);
+
+    // 8. M4 «Conexiones con Claude»: cada quien ve y revoca solo las suyas.
+    const connId = db._store.mcp_connections.find((c) => c.user_id === 'u-admin').id;
+    db._store.mcp_connections.find((c) => c.id === connId).revoked_at = null;   // como si /revoke solo hubiera quitado fichas
+    const mine = await (await as('u-admin', '/api/mcp/conexiones')).json();
+    assert.deepEqual(mine.conexiones.map((c) => [c.id, c.cliente]), [[connId, 'Claude']]);
+    assert.ok(!JSON.stringify(mine).includes('db_session'));
+    assert.deepEqual((await (await as('u-cli', '/api/mcp/conexiones')).json()).conexiones, []);
+    assert.equal((await as('u-cli', `/api/mcp/conexiones/${connId}/revocar`, 'POST')).status, 404);
+    assert.equal((await as('u-admin', `/api/mcp/conexiones/${connId}/revocar`, 'POST')).status, 200);
+    assert.deepEqual((await (await as('u-admin', '/api/mcp/conexiones')).json()).conexiones, []);
   } finally { server.close(); }
 });

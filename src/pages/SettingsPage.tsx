@@ -2,7 +2,7 @@ import { FilePicker } from '@/components/ui/FilePicker';
 import { tr } from '@/utils/tr';
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
-import { Save, User, Bell, Mail, Camera } from 'lucide-react';
+import { Save, User, Bell, Mail, Camera, Link2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { SupabaseService } from '@/services/SupabaseService';
 import LoadingSquares from '../components/brand/LoadingSquares';
+import { ClaudeConnections } from '@/components/settings/ClaudeConnections';
 
 const supabase = SupabaseService.getInstance().client;
 
@@ -218,6 +219,13 @@ const SettingsPage = () => {
             <Bell className="h-4 w-4" />
             {labels.notifications[lang]}
           </TabsTrigger>
+          <TabsTrigger
+            value="claude"
+            className="w-full justify-start gap-2 data-[state=active]:bg-muted data-[state=active]:shadow-none hover:bg-muted/50 rounded-lg px-4 py-2"
+          >
+            <Link2 className="h-4 w-4" />
+            Claude
+          </TabsTrigger>
         </TabsList>
 
         {/* Content Area */}
@@ -367,6 +375,9 @@ const SettingsPage = () => {
                 </div>
               </CardContent>
             </Card>
+          </TabsContent>
+          <TabsContent value="claude" className="m-0 focus-visible:outline-none focus-visible:ring-0">
+            <ClaudeConnections />
           </TabsContent>
         </div>
       </Tabs>

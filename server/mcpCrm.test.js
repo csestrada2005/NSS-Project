@@ -27,7 +27,9 @@ function setup(role, { userId = 'u1', rpc = {} } = {}) {
       { id: 'm3', topic: 'Cancelada', proposed_at: '2026-12-01T12:00:00-06:00', status: 'cancelled', requested_by: 'u1' },
       { id: 'm4', topic: 'Ayer', proposed_at: '2026-11-30T10:00:00-06:00', status: 'confirmed', requested_by: 'u1' },
     ],
-    contacts: [{ id: L1, name: 'Ana', in_pool: true, owner_id: null, created_at: '2026-11-01' }],
+    contacts: [{ id: L1, name: 'Ana', email: 'Ana@Test.mx', phone: '5512345678', in_pool: true, owner_id: null, created_at: '2026-11-01' }],
+    crm_change_requests: [{ id: 'cr1', group_id: G1, author_id: 'c1', body: 'Cambia el logo', status: 'nuevo', created_at: '2026-11-05' }],
+    crm_project_updates: [{ id: 'up1', group_id: G1, body: 'Avance 1', created_at: '2026-11-04' }],
     deals: [{ id: 'd1', title: 'Sitio Ana', stage: 'proposal', contact_id: L1, created_at: '2026-11-02' }],
     deal_stage_history: [{ id: 'h1', deal_id: 'd1', stage: 'proposal', created_at: '2026-11-02' }],
     crm_client_files: [
@@ -50,7 +52,7 @@ function setup(role, { userId = 'u1', rpc = {} } = {}) {
     const r = await tools[name].run(args);
     return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text).datos;
   };
-  return { tools, call, touched };
+  return { tools, call, touched, tables: user._store };
 }
 
 test('auxiliares: hoy en México y limpiar búsqueda', () => {
@@ -58,10 +60,47 @@ test('auxiliares: hoy en México y limpiar búsqueda', () => {
   assert.equal(cleanSearch('ana,(x)*%"'), 'ana  x');
 });
 
-test('las 9 herramientas existen y todas piden crm:read', () => {
+test('herramientas: 10 de lectura (crm:read) y 4 de escritura (crm:write)', () => {
   const { tools } = setup('admin');
-  assert.deepEqual(Object.keys(tools).sort(), ['crm_finance_month', 'crm_get_design_brief', 'crm_get_lead', 'crm_list_change_requests', 'crm_list_deals', 'crm_list_projects', 'crm_list_tasks', 'crm_search_leads', 'crm_today']);
-  assert.ok(Object.values(tools).every((t) => t.scope === 'crm:read'));
+  const by = (scope) => Object.keys(tools).filter((n) => tools[n].scope === scope).sort();
+  assert.deepEqual(by('crm:read'), ['crm_draft_project_update', 'crm_finance_month', 'crm_get_design_brief', 'crm_get_lead', 'crm_list_change_requests', 'crm_list_deals', 'crm_list_projects', 'crm_list_tasks', 'crm_search_leads', 'crm_today']);
+  assert.deepEqual(by('crm:write'), ['crm_create_leads', 'crm_create_task', 'crm_mark_change_request', 'crm_update_lead']);
+});
+
+test('crm_create_leads: salta repetidos (contra lo que ves y dentro de la lista) y crea el resto con la sesión', async () => {
+  const s = setup('vendedor');
+  const r = await s.call('crm_create_leads', { al_pool: true, leads: [
+    { nombre: 'PRUEBA-M4 Uno', correo: 'uno@test.mx' },
+    { nombre: 'Ana otra vez', correo: 'ana@test.mx' },          // ya existe (otra capitalización)
+    { nombre: 'PRUEBA-M4 Dos', telefono: '5598765432' },
+    { nombre: 'Uno repetido', correo: 'UNO@test.mx' },          // repetido dentro de la lista
+  ] });
+  assert.deepEqual(r.creados.map((c) => c.nombre), ['PRUEBA-M4 Uno', 'PRUEBA-M4 Dos']);
+  assert.deepEqual(r.repetidos, [{ nombre: 'Ana otra vez', motivo: 'correo repetido' }, { nombre: 'Uno repetido', motivo: 'correo repetido' }]);
+  const nuevo = s.tables.contacts.find((c) => c.name === 'PRUEBA-M4 Uno');
+  assert.deepEqual([nuevo.user_id, nuevo.in_pool, nuevo.type, nuevo.status, nuevo.source], ['u1', true, 'lead', 'new', 'Claude']);
+});
+
+test('crm_update_lead, crm_create_task y crm_mark_change_request', async () => {
+  const s = setup('admin');
+  const u = await s.call('crm_update_lead', { lead_id: L1, cambios: { empresa: 'Ana SA', etapa: 'contacted' } });
+  assert.deepEqual([u.contacto.company, u.contacto.status], ['Ana SA', 'contacted']);
+  assert.equal((await s.call('crm_update_lead', { lead_id: G2, cambios: { empresa: 'X' } })).error, 'Contacto no encontrado, o no eres su dueño.');
+  assert.equal((await s.call('crm_update_lead', { lead_id: L1, cambios: {} })).error, 'No hay nada que cambiar.');
+  const t = await s.call('crm_create_task', { titulo: 'PRUEBA-M4 tarea', fecha: '2026-12-01' });
+  assert.deepEqual([t.tarea.assigned_to, s.tables.crm_tasks.at(-1).created_by], ['u1', 'u1']);
+  const m = await s.call('crm_mark_change_request', { cambio_id: '55555555-5555-4555-8555-555555555555', estado: 'hecho' });
+  assert.equal(m.error, 'Cambio no encontrado, o no eres del equipo de ese proyecto.');
+  s.tables.crm_change_requests[0].id = '55555555-5555-4555-8555-555555555555';
+  assert.equal((await s.call('crm_mark_change_request', { cambio_id: '55555555-5555-4555-8555-555555555555', estado: 'en_curso' })).cambio.status, 'en_curso');
+});
+
+test('crm_draft_project_update no escribe nada', async () => {
+  const s = setup('admin', { rpc: { crm_group_brief: () => ({ company: 'Ana SA' }) } });
+  const before = JSON.stringify(s.tables);
+  const r = await s.call('crm_draft_project_update', { proyecto_id: G1 });
+  assert.deepEqual([r.brief.company, r.ultimos_avisos.length, r.cambios_pedidos[0].estado], ['Ana SA', 1, 'nuevo']);
+  assert.equal(JSON.stringify(s.tables), before);
 });
 
 test('crm_today: vencidas y de hoy; juntas de hoy sin canceladas; vendedor solo las suyas, admin todas', async () => {

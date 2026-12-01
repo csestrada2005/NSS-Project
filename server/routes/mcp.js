@@ -264,6 +264,22 @@ export function registerMcpConsent(app, deps, mcp) {
       res.status(500).json({ error: 'No se pudo conectar. Intenta de nuevo desde Claude.' });
     }
   });
+  // M4: «Conexiones con Claude» en Ajustes. Solo las de la persona; las tablas mcp_* no tienen reglas de lectura, así que va por el servidor.
+  app.get('/api/mcp/conexiones', async (req, res) => {
+    const { data, error } = await deps.supabaseAdmin.from('mcp_connections').select('id, client_id, scopes, created_at, last_used_at')
+      .eq('user_id', req.userId).is('revoked_at', null).order('created_at', { ascending: false }).limit(100);
+    if (error) return res.status(500).json({ error: 'No se pudieron leer tus conexiones.' });
+    const ids = [...new Set((data ?? []).map((c) => c.client_id))];
+    const { data: clients } = ids.length ? await deps.supabaseAdmin.from('mcp_oauth_clients').select('client_id, info').in('client_id', ids) : { data: [] };
+    const name = new Map((clients ?? []).map((c) => [c.client_id, c.info?.client_name ?? 'Claude']));
+    res.json({ conexiones: (data ?? []).map((c) => ({ id: c.id, scopes: c.scopes, created_at: c.created_at, last_used_at: c.last_used_at, cliente: name.get(c.client_id) ?? 'Claude' })) });
+  });
+  app.post('/api/mcp/conexiones/:id/revocar', async (req, res) => {
+    const { data } = await deps.supabaseAdmin.from('mcp_connections').select('id, user_id').eq('id', req.params.id).maybeSingle();
+    if (!data || data.user_id !== req.userId) return res.status(404).json({ error: 'Conexión no encontrada.' });
+    await mcp.auth.revokeConnection(data.id);
+    res.json({ ok: true });
+  });
   app.post('/api/mcp/solicitud/:id/rechazar', async (req, res) => {
     const r = await mcp.auth.deny({ requestId: req.params.id, issuer: mcp.issuer });
     res.status(r.status).json(r);

@@ -110,7 +110,7 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
 
     tool('wyrd_upload_zip', {
       title: 'Subir un ZIP',
-      description: 'Devuelve una dirección de un solo uso (30 minutos) para subir UN archivo .zip de hasta 25 MB con PUT y Content-Type: application/zip, desde la ejecución de código. Luego usa el upload_id en wyrd_create_site o wyrd_replace_design.',
+      description: 'Devuelve una dirección de un solo uso (30 minutos) para subir UN archivo .zip de hasta 25 MB con PUT y Content-Type: application/zip, desde la ejecución de código. Luego usa el upload_id en wyrd_create_site o wyrd_replace_design. Solo hay UNA subida pendiente por persona: pedir otra dirección anula la anterior que no se haya usado.',
       annotations: ann('Subir un ZIP'),
     }, 'wyrd:write', async () => {
       sweep(uploads);
@@ -228,10 +228,10 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
       edits.set(id, rec);
       const call = api(t, 'POST', `/api/projects/${p.id}/static-edit`, { message: mensaje, runId: id, lang: 'es' })
         .then((r) => {
-          if (r.ok) Object.assign(rec, { state: 'terminado', result: { resumen: r.body.summary ?? '', archivos: r.body.changed ?? [], ...(r.body.changes ? { cambios: r.body.changes } : {}), ...(r.body.test ? { pide_prueba: r.body.test } : {}) } });
-          else Object.assign(rec, { state: 'falló', error: errOf(r, 'El retoque falló') });
+          if (r.ok) Object.assign(rec, { state: 'terminado', ended: now(), result: { resumen: r.body.summary ?? '', archivos: r.body.changed ?? [], ...(r.body.changes ? { cambios: r.body.changes } : {}), ...(r.body.test ? { pide_prueba: r.body.test } : {}) } });
+          else Object.assign(rec, { state: 'falló', ended: now(), error: errOf(r, 'El retoque falló') });
         })
-        .catch(() => Object.assign(rec, { state: 'falló', error: 'No se pudo completar el retoque.' }));
+        .catch(() => Object.assign(rec, { state: 'falló', ended: now(), error: 'No se pudo completar el retoque.' }));
       await Promise.race([call, sleep(EDIT_WAIT_MS)]);
       if (rec.state === 'falló') { edits.delete(id); return toolError(rec.error); }
       return toolResult({ edit_id: id, estado: rec.state, siguiente: 'Consulta wyrd_edit_status con este edit_id cada 15-30 segundos hasta que diga «terminado» o «falló».' });
@@ -247,7 +247,7 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
           const pr = await api(await token(), 'GET', `/api/projects/${rec.projectId}/static-edit/progress/${encodeURIComponent(editId)}`).catch(() => null);
           pasos = pr?.ok ? pr.body.steps ?? [] : [];
         }
-        return { edit_id: editId, project_id: rec.projectId, estado: rec.state, segundos: Math.round((now() - rec.started) / 1000), ...(pasos.length ? { pasos } : {}), ...(rec.result ? { resultado: rec.result } : {}), ...(rec.error ? { error: rec.error } : {}) };
+        return { edit_id: editId, project_id: rec.projectId, estado: rec.state, segundos: Math.round(((rec.ended ?? now()) - rec.started) / 1000), ...(rec.ended ? {} : { nota_segundos: 'lleva corriendo' }), ...(pasos.length ? { pasos } : {}), ...(rec.result ? { resultado: rec.result } : {}), ...(rec.error ? { error: rec.error } : {}) };
       },
     };
   }

@@ -1150,7 +1150,10 @@ export const addProjectUpdate = async (groupId: string, authorId: string, body: 
 
 // ── Panel del cliente (CRM bloque 6a) ───────────────────────────────────────────────────────────────────────────
 // RLS: el cliente lee sólo lo de los deals donde él es client_profile_id; nunca el chat ni los miembros.
-export interface ChangeRequest { id: string; group_id: string; author_id: string; body: string; created_at: string; edited_at?: string | null }
+// WN6 M4: el equipo marca cada cambio (nuevo → en_curso → hecho); el cliente lo ve. Sin la migración 20240169 no llega `status`.
+export type ChangeStatus = 'nuevo' | 'en_curso' | 'hecho';
+export const CHANGE_STATUS: Record<ChangeStatus, { en: string; es: string }> = { nuevo: { en: 'New', es: 'Nuevo' }, en_curso: { en: 'In progress', es: 'En curso' }, hecho: { en: 'Done', es: 'Hecho' } };
+export interface ChangeRequest { id: string; group_id: string; author_id: string; body: string; created_at: string; edited_at?: string | null; status?: ChangeStatus }
 export interface ClientFile { id: string; group_id: string; uploader_id: string; kind: 'file' | 'link'; name: string; path: string | null; url: string | null; created_at: string }
 
 export const CLIENT_FILE_MAX_BYTES = 10 * 1024 * 1024;
@@ -1205,6 +1208,13 @@ export const addChangeRequest = async (groupId: string, authorId: string, body: 
 };
 
 /** El autor corrige el texto de su petición (la base sólo lo deja si nadie publicó un avance después). 0 filas = ya la atendieron. */
+/** El equipo cambia el estado. La base solo lo deja al equipo del proyecto; si no aplica, vuelve el estado viejo y esto da false. */
+export const setChangeRequestStatus = async (id: string, status: ChangeStatus): Promise<boolean> => {
+  const { data, error } = await supabase.from('crm_change_requests').update({ status }).eq('id', id).select('status');
+  if (error) console.error('Error updating change request status:', error);
+  return !error && data?.[0]?.status === status;
+};
+
 export const updateChangeRequest = async (id: string, body: string): Promise<boolean> => {
   const { data, error } = await supabase.from('crm_change_requests').update({ body }).eq('id', id).select('id');
   if (error) console.error('Error updating change request:', error);
