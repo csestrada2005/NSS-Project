@@ -91,11 +91,17 @@ async function start(enabled) {
   const enc = (s) => `enc:${Buffer.from(s).toString('base64')}`;
   const dec = (s) => Buffer.from(s.slice(4), 'base64').toString();
   const userTokens = [];
+  const selfCalls = [];
   const mcp = registerMcp(app, {
     enabled: () => enabled, supabaseAdmin: db, appUrl: base, supabaseUrl: 'http://supabase.invalid', encryptAES256: enc, decryptAES256: dec,
     anonKey: () => undefined,
     openSession: async (email) => ({ access_token: `user-jwt-${email}`, refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600 }),
     userClient: (jwt) => { userTokens.push(jwt); return db; },
+    // M3: las rutas /api del estudio, falsas: solo la descarga del ZIP.
+    fetchSelf: async (token, method, path) => {
+      selfCalls.push([token, method, path]);
+      return path.endsWith('/static-export') ? new Response('ZIPDATA', { status: 200 }) : new Response('{}', { status: 404 });
+    },
     sites: {
       details: async () => ({ preview: 'https://tok.preview.test/', published: 'https://juul.test', pages: ['index.html'], texts: new Map([['index.html', '[PENDIENTE: horario]']]), connections: '# Conexiones' }),
       audit: async () => ({ findings: [{ tipo: 'pendiente', gravedad: 'antes', donde: 'index.html', detalle: '[PENDIENTE: horario]' }], peso: { total: 10, inicio: 5 } }),
@@ -109,7 +115,7 @@ async function start(enabled) {
     req.userId = p.id; req.user = { id: p.id, email: p.email }; next();
   });
   registerMcpConsent(app, { supabaseAdmin: db }, mcp);
-  return { server, base, db, userTokens };
+  return { server, base, db, userTokens, selfCalls };
 }
 
 test('apagado: /mcp y los metadatos dan 404', async () => {
@@ -124,7 +130,7 @@ test('apagado: /mcp y los metadatos dan 404', async () => {
 });
 
 test('flujo completo: 401 → registro → aprobar → ficha → herramientas → renovar → revocar', async () => {
-  const { server, base, db, userTokens } = await start(true);
+  const { server, base, db, userTokens, selfCalls } = await start(true);
   const form = (o) => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
   const rpc = (token, method, params = {}) => call(`${base}/mcp`, {
     method: 'POST',
@@ -195,18 +201,19 @@ test('flujo completo: 401 → registro → aprobar → ficha → herramientas �
     // 5. Herramientas.
     const list = await (await rpc(tok.access_token, 'tools/list')).json();
     const names = list.result.tools.map((t) => t.name).sort();
-    assert.deepEqual(names, ['crm_finance_month', 'crm_get_design_brief', 'crm_get_lead', 'crm_list_change_requests', 'crm_list_deals', 'crm_list_projects', 'crm_list_tasks', 'crm_search_leads', 'crm_today', 'whoami', 'wyrd_audit_site', 'wyrd_edit_status', 'wyrd_get_notes', 'wyrd_get_site', 'wyrd_list_sites', 'wyrd_upload_test']);
+    assert.deepEqual(names, ['crm_finance_month', 'crm_get_design_brief', 'crm_get_lead', 'crm_list_change_requests', 'crm_list_deals', 'crm_list_projects', 'crm_list_tasks', 'crm_search_leads', 'crm_today', 'whoami', 'wyrd_add_note', 'wyrd_audit_site', 'wyrd_create_site', 'wyrd_download_site', 'wyrd_edit_site', 'wyrd_edit_status', 'wyrd_get_notes', 'wyrd_get_site', 'wyrd_list_sites', 'wyrd_replace_design', 'wyrd_upload_zip']);
     assert.equal(list.result.tools.find((t) => t.name === 'whoami').annotations.readOnlyHint, true);
     const who = await (await rpc(tok.access_token, 'tools/call', { name: 'whoami', arguments: {} })).json();
     const body = JSON.parse(who.result.content[0].text);
     assert.equal(body.datos.nombre, 'Samuel Prueba');
     assert.equal(body.datos.rol, 'admin');
     assert.deepEqual(userTokens, ['user-jwt-admin@x.test']); // whoami leyó con la sesión de la persona
-    const up = JSON.parse((await (await rpc(tok.access_token, 'tools/call', { name: 'wyrd_upload_test', arguments: {} })).json()).result.content[0].text);
+    const up = JSON.parse((await (await rpc(tok.access_token, 'tools/call', { name: 'wyrd_upload_zip', arguments: {} })).json()).result.content[0].text);
     const url = up.datos.url;
-    const put1 = await call(url, { method: 'PUT', body: Buffer.alloc(1000) });
-    assert.equal((await put1.json()).bytes, 1000);
-    assert.equal((await call(url, { method: 'PUT', body: 'x' })).status, 410);
+    const zipHdr = { 'content-type': 'application/zip' };
+    const put1 = await call(url, { method: 'PUT', headers: zipHdr, body: Buffer.alloc(1000) });
+    assert.deepEqual(await put1.json(), { ok: true, bytes: 1000, upload_id: up.datos.upload_id });
+    assert.equal((await call(url, { method: 'PUT', headers: zipHdr, body: 'x' })).status, 410);
     // M1: solo sitios importados propios; ajeno o inventado = «no encontrado».
     const callTool = async (name, args = {}) => (await (await rpc(tok.access_token, 'tools/call', { name, arguments: args })).json()).result;
     const datos = (r) => JSON.parse(r.content[0].text).datos;
@@ -224,9 +231,17 @@ test('flujo completo: 401 → registro → aprobar → ficha → herramientas �
       assert.equal(r.content[0].text, 'Sitio no encontrado.');
     }
     assert.equal((await callTool('wyrd_edit_status', { edit_id: 'inventado' })).content[0].text, 'Retoque no encontrado.');
+    // M3: descarga de un solo uso, pedida a Wyrd con la sesión de la persona.
+    const dl = datos(await callTool('wyrd_download_site', { project_id: SITE }));
+    const got = await call(dl.url);
+    assert.equal(got.status, 200);
+    assert.equal(await got.text(), 'ZIPDATA');
+    assert.deepEqual(selfCalls.at(-1), ['user-jwt-admin@x.test', 'GET', `/api/projects/${SITE}/static-export`]);
+    assert.equal((await call(dl.url)).status, 410);
+    assert.equal((await callTool('wyrd_download_site', { project_id: OTHER })).content[0].text, 'Sitio no encontrado.');
     const audit = db._store.mcp_audit_log;
-    assert.deepEqual(audit.slice(0, 2).map((a) => [a.tool, a.ok, a.user_id]), [['whoami', true, 'u-admin'], ['wyrd_upload_test', true, 'u-admin']]);
-    assert.equal(audit.length, 10);
+    assert.deepEqual(audit.slice(0, 2).map((a) => [a.tool, a.ok, a.user_id]), [['whoami', true, 'u-admin'], ['wyrd_upload_zip', true, 'u-admin']]);
+    assert.equal(audit.length, 12);
     assert.ok(!JSON.stringify(audit).includes(SITE)); // la bitácora guarda «texto(36)», no el id
     assert.ok(!JSON.stringify(audit).includes('Samuel'));
 

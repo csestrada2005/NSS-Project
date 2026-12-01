@@ -214,8 +214,8 @@ export function createMcpAuth({ db, mcpUrl, supabaseUrl, anonKey, encrypt, decry
   }
 
   const renewing = new Map();
-  // Cliente de base con la identidad de la persona (nunca la llave de servicio). Renueva la sesión si está por vencer.
-  async function userDb(connectionId) {
+  // La sesión de base de la persona (nunca la llave de servicio). Renueva la sesión si está por vencer. → ficha de acceso.
+  async function userToken(connectionId) {
     const conn = await connectionOf(connectionId);
     if (!conn?.db_session_enc || conn.revoked_at) throw new Error('La conexión ya no es válida. Vuelve a conectar Claude.');
     let s = JSON.parse(decrypt(conn.db_session_enc));
@@ -234,10 +234,15 @@ export function createMcpAuth({ db, mcpUrl, supabaseUrl, anonKey, encrypt, decry
       }
       s = await renewing.get(connectionId);
     }
-    return userClient ? userClient(s.access_token) : plainClient({ Authorization: `Bearer ${s.access_token}` });
+    return s.access_token;
+  }
+  // Cliente de base con la identidad de la persona.
+  async function userDb(connectionId) {
+    const token = await userToken(connectionId);
+    return userClient ? userClient(token) : plainClient({ Authorization: `Bearer ${token}` });
   }
 
-  return { provider, approve, deny, describeRequest, userDb, revokeConnection };
+  return { provider, approve, deny, describeRequest, userDb, userToken, revokeConnection };
 }
 
 function errorRedirect(req, err, issuer) {

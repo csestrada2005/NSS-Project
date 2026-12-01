@@ -1,0 +1,256 @@
+// WN6 M3: lo que Claude puede HACER en Wyrd (decisión 1A de Samuel): el conector hace lo mismo que el navegador del estudio, llamando a
+// las mismas rutas /api con la sesión de la persona. Así aplican solas las reglas que ya existen: dueño del sitio, topes de la importación,
+// un retoque a la vez, el cobro de créditos y «un dev no crea proyectos sueltos». Nunca publica, borra ni restaura.
+import crypto from 'crypto';
+import { Readable } from 'stream';
+import JSZip from 'jszip';
+import { z } from 'zod';
+import { planZip } from '../src/utils/staticSite.js';
+import { appendNotes, cleanNote } from './staticNotes.js';
+import { todayMx } from './mcpCrm.js';
+
+export const ZIP_MAX_BYTES = 25 * 1024 * 1024;
+const UPLOAD_TTL_MS = 30 * 60 * 1000;
+const DOWNLOAD_TTL_MS = 10 * 60 * 1000;
+const EDIT_KEEP_MS = 60 * 60 * 1000;
+const EDIT_WAIT_MS = 2000;   // si el retoque falla de inmediato (otro en curso, mensaje inválido) se contesta el error; si no, sigue solo
+const newId = () => crypto.randomBytes(18).toString('base64url');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Los archivos que se suben de un ZIP (misma revisión que el navegador: planZip). → { ok, files: [{ path, data(base64) }], discarded } o { ok:false, error }. */
+export async function readZip(buffer) {
+  let zip;
+  try { zip = await JSZip.loadAsync(buffer); } catch { return { ok: false, error: 'El archivo subido no es un ZIP válido.' }; }
+  const entries = await Promise.all(Object.values(zip.files).map(async (f) => ({
+    name: f.name, dir: f.dir, size: f.dir ? 0 : (f._data?.uncompressedSize ?? (await f.async('uint8array')).length),
+  })));
+  const plan = planZip(entries);
+  if (!plan.ok) return plan;
+  const files = [];
+  for (const f of plan.files) files.push({ path: f.path, data: await zip.file(f.zipName).async('base64') });
+  return { ok: true, files, discarded: plan.discarded };
+}
+
+/**
+ * Estado en memoria (un solo servidor en Render): subidas, descargas, retoques e informes de reemplazo.
+ * shortcut: todo en memoria y por proceso; si Render reinicia se pierde (el retoque ya guardado queda). Con varias instancias, pasarlo a la base.
+ * @param {{ base: string, fetchSelf: (token: string, method: string, path: string, body?: object) => Promise<Response>, userToken: (connectionId: string) => Promise<string>, now?: () => number }} deps
+ */
+export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) {
+  const uploads = new Map();    // id → { userId, expires, buffer|null }
+  const downloads = new Map();  // token → { connectionId, projectId, expires }
+  const edits = new Map();      // id → { userId, projectId, connectionId, state, started, result?, error? }
+  const reports = new Map();    // id → { userId, projectId, expires }
+  const sweep = (map) => { const t = now(); for (const [k, v] of map) if ((v.expires ?? v.started + EDIT_KEEP_MS) < t) map.delete(k); };
+
+  const api = async (token, method, path, body) => {
+    const r = await fetchSelf(token, method, path, body);
+    return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const errOf = (r, fallback) => r.body?.error || `${fallback} (HTTP ${r.status})`;
+
+  function registerRoutes(app) {
+    // Recibe el ZIP (cuerpo crudo, application/zip u octet-stream) en una dirección de un solo uso. Se guarda en memoria hasta usarlo.
+    app.all('/mcp-upload/:t', (req, res) => {
+      if (req.method !== 'PUT' && req.method !== 'POST') return res.status(405).json({ error: 'Usa PUT o POST' });
+      const slot = uploads.get(req.params.t);
+      if (!slot || slot.buffer || slot.expires < now()) return res.status(410).json({ error: 'La dirección venció o ya se usó.' });
+      if (req.readableEnded) return res.status(415).json({ error: 'Manda el ZIP como cuerpo crudo (Content-Type: application/zip), no como JSON.' });
+      const chunks = [];
+      let bytes = 0;
+      let done = false;
+      req.on('data', (c) => {
+        bytes += c.length;
+        if (bytes > ZIP_MAX_BYTES && !done) { done = true; uploads.delete(req.params.t); res.status(413).json({ error: 'El ZIP pasa de 25 MB.' }); req.destroy(); return; }
+        chunks.push(c);
+      });
+      req.on('end', () => {
+        if (done) return;
+        done = true;
+        slot.buffer = Buffer.concat(chunks);
+        res.json({ ok: true, bytes, upload_id: req.params.t });
+      });
+      req.on('error', () => { if (!done) { done = true; res.status(400).json({ error: 'Subida interrumpida' }); } });
+    });
+
+    // Descarga de un solo uso: pide el ZIP de WN7 a Wyrd con la sesión de la persona y lo pasa tal cual.
+    app.get('/mcp-download/:t', async (req, res) => {
+      const slot = downloads.get(req.params.t);
+      downloads.delete(req.params.t);
+      if (!slot || slot.expires < now()) return res.status(410).json({ error: 'La dirección venció o ya se usó.' });
+      try {
+        const up = await fetchSelf(await userToken(slot.connectionId), 'GET', `/api/projects/${slot.projectId}/static-export`);
+        if (!up.ok || !up.body) return res.status(up.status).json(await up.json().catch(() => ({ error: 'No se pudo armar la descarga.' })));
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', 'attachment; filename="sitio.zip"');
+        res.setHeader('Cache-Control', 'no-store');
+        Readable.fromWeb(up.body).on('error', (e) => res.destroy(e)).pipe(res);
+      } catch {
+        if (!res.headersSent) res.status(502).json({ error: 'No se pudo armar la descarga.' });
+      }
+    });
+  }
+
+  /** ctx: lo de buildServer (tool, userId, connectionId, owned, toolResult, fitResult, toolError). */
+  function registerTools({ tool, userId, connectionId, owned, userDb, toolResult, fitResult, toolError }) {
+    const token = () => userToken(connectionId);
+    const siteId = z.string().uuid().describe('id del sitio (sale de wyrd_list_sites)');
+    const ann = (title, destructive = false) => ({ title, readOnlyHint: false, destructiveHint: destructive, openWorldHint: false });
+    const withSite = (run) => async (args) => {
+      const p = await owned(args.project_id);
+      return p ? run(p, args) : toolError('Sitio no encontrado.');
+    };
+    const takeUpload = (id) => {
+      const u = uploads.get(id);
+      if (!u || u.userId !== userId || u.expires < now()) return { error: 'Subida no encontrada o vencida. Pide otra con wyrd_upload_zip.' };
+      if (!u.buffer) return { error: 'Esa subida todavía no tiene el ZIP: súbelo primero a la dirección que te dio wyrd_upload_zip.' };
+      uploads.delete(id);
+      return { buffer: u.buffer };
+    };
+
+    tool('wyrd_upload_zip', {
+      title: 'Subir un ZIP',
+      description: 'Devuelve una dirección de un solo uso (30 minutos) para subir UN archivo .zip de hasta 25 MB con PUT y Content-Type: application/zip, desde la ejecución de código. Luego usa el upload_id en wyrd_create_site o wyrd_replace_design.',
+      annotations: ann('Subir un ZIP'),
+    }, 'wyrd:write', async () => {
+      sweep(uploads);
+      for (const [k, v] of uploads) if (v.userId === userId) uploads.delete(k);   // una subida pendiente por persona (cada una puede pesar 25 MB)
+      const id = newId();
+      uploads.set(id, { userId, expires: now() + UPLOAD_TTL_MS, buffer: null });
+      return toolResult({ upload_id: id, url: `${base}/mcp-upload/${id}`, metodo: 'PUT con el ZIP como cuerpo crudo y Content-Type: application/zip', vence_en_minutos: 30, maximo_mb: 25 });
+    });
+
+    tool('wyrd_create_site', {
+      title: 'Crear un sitio desde un ZIP',
+      description: 'Crea un sitio importado nuevo con el ZIP subido (mismas reglas que «Subir zip» en Wyrd: index.html en la raíz, hasta 300 archivos y 25 MB). No publica nada.',
+      inputSchema: { nombre: z.string().trim().min(1).max(80).describe('nombre del sitio en Wyrd'), upload_id: z.string().max(64) },
+      annotations: ann('Crear un sitio desde un ZIP'),
+    }, 'wyrd:write', async ({ nombre, upload_id }) => {
+      const up = takeUpload(upload_id);
+      if (up.error) return toolError(up.error);
+      const zip = await readZip(up.buffer);
+      if (!zip.ok) return toolError(zip.error);
+      const db = await userDb();
+      const { data: row, error } = await db.from('forge_projects').insert({ user_id: userId, name: nombre, initial_prompt: '' }).select('id').single();
+      if (error || !row) return toolError('No se pudo crear el proyecto. Si tu rol solo crea proyectos desde un cliente del CRM, créalo desde ahí.');
+      const t = await token();
+      for (const f of zip.files) {
+        const r = await api(t, 'POST', `/api/projects/${row.id}/static-import/files`, { path: f.path, data: f.data });
+        if (!r.ok) {
+          await api(t, 'POST', `/api/projects/${row.id}/static-import/abort`).catch(() => {});
+          await db.from('forge_projects').delete().eq('id', row.id);
+          return toolError(`No se pudo importar «${f.path}»: ${errOf(r, 'error')}. No se creó nada.`);
+        }
+      }
+      const fin = await api(t, 'POST', `/api/projects/${row.id}/static-import/finish`);
+      if (!fin.ok) {
+        await api(t, 'POST', `/api/projects/${row.id}/static-import/abort`).catch(() => {});
+        await db.from('forge_projects').delete().eq('id', row.id);
+        return toolError(`${errOf(fin, 'No se pudo terminar la importación')}. No se creó nada.`);
+      }
+      return fitResult({ id: row.id, nombre, archivos: zip.files.length, descartados: zip.discarded, siguiente: 'Ábrelo en Wyrd para verlo; publicar se hace desde Wyrd.' });
+    });
+
+    tool('wyrd_replace_design', {
+      title: 'Reemplazar el diseño de un sitio',
+      description: 'Dos pasos, como «Reemplazar diseño» en Wyrd. 1) Con project_id y upload_id: sube el ZIP a la zona de espera y devuelve el informe (páginas que salen o entran, conexiones que se perderían) y un report_id; el sitio NO cambia. 2) Con project_id, report_id y confirm: true: aplica el cambio (Wyrd guarda un respaldo que se restaura desde Wyrd).',
+      inputSchema: { project_id: siteId, upload_id: z.string().max(64).optional(), report_id: z.string().max(64).optional(), confirm: z.boolean().optional() },
+      annotations: ann('Reemplazar el diseño de un sitio', true),
+    }, 'wyrd:write', withSite(async (p, { upload_id, report_id, confirm }) => {
+      const t = await token();
+      sweep(reports);
+      if (confirm === true) {
+        const rep = reports.get(report_id ?? '');
+        if (!rep || rep.userId !== userId || rep.projectId !== p.id) return toolError('Informe no encontrado o vencido. Vuelve a empezar con el ZIP.');
+        reports.delete(report_id);
+        // shortcut: si alguien empezó otra subida en el estudio después del informe, se aplicaría esa; el informe dura 30 min para acotarlo.
+        const r = await api(t, 'POST', `/api/projects/${p.id}/static-replace/apply`);
+        return r.ok ? toolResult({ ok: true, archivos: r.body.files, nota: 'Diseño reemplazado. El anterior quedó como respaldo: «Restaurar diseño anterior» en Wyrd.' }) : toolError(errOf(r, 'No se pudo reemplazar el diseño'));
+      }
+      if (!upload_id) return toolError('Falta upload_id (paso 1) o report_id con confirm: true (paso 2).');
+      const up = takeUpload(upload_id);
+      if (up.error) return toolError(up.error);
+      const zip = await readZip(up.buffer);
+      if (!zip.ok) return toolError(zip.error);
+      const start = await api(t, 'POST', `/api/projects/${p.id}/static-replace/start`);
+      if (!start.ok) return toolError(errOf(start, 'No se pudo preparar la subida'));
+      for (const f of zip.files) {
+        const r = await api(t, 'POST', `/api/projects/${p.id}/static-replace/files`, { path: f.path, data: f.data });
+        if (!r.ok) {
+          await api(t, 'POST', `/api/projects/${p.id}/static-replace/abort`).catch(() => {});
+          return toolError(`No se pudo subir «${f.path}»: ${errOf(r, 'error')}. El sitio no cambió.`);
+        }
+      }
+      const an = await api(t, 'POST', `/api/projects/${p.id}/static-replace/analyze`);
+      if (!an.ok) {
+        await api(t, 'POST', `/api/projects/${p.id}/static-replace/abort`).catch(() => {});
+        return toolError(`${errOf(an, 'No se pudo analizar el ZIP')}. El sitio no cambió.`);
+      }
+      const id = newId();
+      reports.set(id, { userId, projectId: p.id, expires: now() + UPLOAD_TTL_MS });
+      return fitResult({ report_id: id, informe: an.body, descartados: zip.discarded, siguiente: 'El sitio NO cambió. Muestra el informe a la persona y, solo si lo aprueba, llama otra vez con report_id y confirm: true.' });
+    }));
+
+    tool('wyrd_download_site', {
+      title: 'Descargar el sitio actual',
+      description: 'Devuelve una dirección de un solo uso (10 minutos) para bajar el ZIP del sitio de hoy, limpio de lo de Wyrd y con NOTAS.md y CONEXIONES.md.',
+      inputSchema: { project_id: siteId }, annotations: { title: 'Descargar el sitio actual', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    }, 'wyrd:read', withSite(async (p) => {
+      sweep(downloads);
+      const t = newId();
+      downloads.set(t, { connectionId, projectId: p.id, expires: now() + DOWNLOAD_TTL_MS });
+      return toolResult({ url: `${base}/mcp-download/${t}`, metodo: 'GET', vence_en_minutos: 10, un_solo_uso: true });
+    }));
+
+    tool('wyrd_add_note', {
+      title: 'Agregar una regla a las notas',
+      description: 'Agrega una línea (hasta 200 caracteres) bajo «## Notas de Wyrd» en NOTAS.md del sitio. El editor la lee antes de cada retoque.',
+      inputSchema: { project_id: siteId, regla: z.string().min(1).max(400) }, annotations: ann('Agregar una regla a las notas'),
+    }, 'wyrd:write', withSite(async (p, { regla }) => {
+      const note = cleanNote(regla);
+      if (!note) return toolError('La regla quedó vacía.');
+      const t = await token();
+      const cur = await api(t, 'GET', `/api/projects/${p.id}/static-notes`);
+      if (!cur.ok) return toolError(errOf(cur, 'No se pudieron leer las notas'));
+      const put = await api(t, 'PUT', `/api/projects/${p.id}/static-notes`, { text: appendNotes(cur.body.text ?? '', [note], todayMx()) });
+      return put.ok ? toolResult({ ok: true, agregada: note }) : toolError(errOf(put, 'No se pudieron guardar las notas'));
+    }));
+
+    tool('wyrd_edit_site', {
+      title: 'Pedir un retoque',
+      description: 'GASTA CRÉDITOS de la persona. Arranca un retoque en el sitio con el mensaje dado (como escribirlo en el chat del estudio) y devuelve un edit_id; el resultado se consulta con wyrd_edit_status. Un retoque a la vez por sitio. No publica: el cambio queda en la vista previa.',
+      inputSchema: { project_id: siteId, mensaje: z.string().trim().min(1).max(2000) }, annotations: ann('Pedir un retoque'),
+    }, 'wyrd:write', withSite(async (p, { mensaje }) => {
+      sweep(edits);
+      const t = await token();
+      const id = `mcp_${newId()}`;
+      const rec = { userId, projectId: p.id, connectionId, state: 'en_curso', started: now() };
+      edits.set(id, rec);
+      const call = api(t, 'POST', `/api/projects/${p.id}/static-edit`, { message: mensaje, runId: id, lang: 'es' })
+        .then((r) => {
+          if (r.ok) Object.assign(rec, { state: 'terminado', result: { resumen: r.body.summary ?? '', archivos: r.body.changed ?? [], ...(r.body.changes ? { cambios: r.body.changes } : {}), ...(r.body.test ? { pide_prueba: r.body.test } : {}) } });
+          else Object.assign(rec, { state: 'falló', error: errOf(r, 'El retoque falló') });
+        })
+        .catch(() => Object.assign(rec, { state: 'falló', error: 'No se pudo completar el retoque.' }));
+      await Promise.race([call, sleep(EDIT_WAIT_MS)]);
+      if (rec.state === 'falló') { edits.delete(id); return toolError(rec.error); }
+      return toolResult({ edit_id: id, estado: rec.state, siguiente: 'Consulta wyrd_edit_status con este edit_id cada 15-30 segundos hasta que diga «terminado» o «falló».' });
+    }));
+
+    return {
+      /** Para wyrd_edit_status (registrado en mcp.js desde M1). */
+      editStatus: async (editId) => {
+        const rec = edits.get(editId);
+        if (!rec || rec.userId !== userId) return null;
+        let pasos = [];
+        if (rec.state === 'en_curso') {
+          const pr = await api(await token(), 'GET', `/api/projects/${rec.projectId}/static-edit/progress/${encodeURIComponent(editId)}`).catch(() => null);
+          pasos = pr?.ok ? pr.body.steps ?? [] : [];
+        }
+        return { edit_id: editId, project_id: rec.projectId, estado: rec.state, segundos: Math.round((now() - rec.started) / 1000), ...(pasos.length ? { pasos } : {}), ...(rec.result ? { resultado: rec.result } : {}), ...(rec.error ? { error: rec.error } : {}) };
+      },
+    };
+  }
+
+  return { registerRoutes, registerTools, _state: { uploads, downloads, edits, reports } };
+}

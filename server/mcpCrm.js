@@ -167,7 +167,7 @@ export function registerCrmTools({ tool, userDb, admin, userId, toolResult, fitR
     return fitResult({
       mes: m.slice(0, 7),
       cobrado: Number(data?.income_by_month?.find((r) => r.month === m)?.paid ?? 0),
-      por_cobrar: Number(data?.pending_total ?? 0), vencido: Number(data?.overdue_total ?? 0), mensualidades: Number(data?.mrr ?? 0),
+      pendiente_total: Number(data?.pending_total ?? 0), vencido: Number(data?.overdue_total ?? 0), mensualidades: Number(data?.mrr ?? 0),
       cuentas_por_cobrar: data?.receivables ?? [],
       moneda: 'MXN',
     });

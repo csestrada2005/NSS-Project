@@ -334,6 +334,7 @@ const siteMail = createSiteMail({ db: supabaseAdmin, resendKey: RESEND_API_KEY, 
 // M1: herramientas de solo lectura. Las funciones se llaman en cada herramienta (ya con todo el servidor armado), no al arrancar.
 const mcp = registerMcp(app, {
   supabaseAdmin, appUrl: process.env.APP_URL || 'http://localhost:3000', supabaseUrl: SUPABASE_URL, encryptAES256, decryptAES256,
+  selfUrl: `http://127.0.0.1:${PORT}`,   // M3: las mismas rutas /api del estudio, dentro del mismo servidor
   sites: {
     details: (projectId) => mcpSiteDetails(projectId),
     audit: (projectId) => deployApi.auditProject(projectId),

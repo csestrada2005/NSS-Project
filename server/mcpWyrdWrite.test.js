@@ -1,0 +1,114 @@
+// WN6 M3: escritura de Wyrd desde el conector. Las rutas /api del estudio son falsas (fetchSelf): aquí se mide QUÉ llama el conector y en
+// qué orden, y que nunca aplique un reemplazo sin la segunda llamada. Las rutas reales ya tienen sus pruebas (staticImport, staticReplace…).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import JSZip from 'jszip';
+import { fakeDb } from './fakeDb.js';
+import { createWyrdWrite, readZip } from './mcpWyrdWrite.js';
+import { toolResult, fitResult } from './routes/mcp.js';
+
+const SITE = '11111111-1111-4111-8111-111111111111';
+const zipOf = async (files) => { const z = new JSZip(); for (const [p, t] of Object.entries(files)) z.file(p, t); return z.generateAsync({ type: 'nodebuffer' }); };
+
+function setup({ routes = {} } = {}) {
+  const calls = [];
+  const fetchSelf = async (token, method, path, body) => {
+    calls.push([method, path.replace(SITE, 'SITE').replace(/new-\d+/, 'NEW'), body?.path ?? body?.message ?? (body?.text !== undefined ? 'text' : undefined)].filter((x) => x !== undefined));
+    const key = Object.keys(routes).find((k) => `${method} ${path}`.includes(k));
+    const r = key ? (typeof routes[key] === 'function' ? await routes[key](body) : routes[key]) : { status: 200, body: { ok: true } };
+    return new Response(JSON.stringify(r.body ?? {}), { status: r.status ?? 200 });
+  };
+  const w = createWyrdWrite({ base: 'https://w.test', fetchSelf, userToken: async () => 'tok' });
+  const db = fakeDb({ forge_projects: [] });
+  const tools = {};
+  const toolError = (m) => ({ isError: true, content: [{ type: 'text', text: m }] });
+  const extra = w.registerTools({
+    tool: (name, _c, scope, run) => { tools[name] = { scope, run }; },
+    userId: 'u1', connectionId: 'c1', owned: async (id) => (id === SITE ? { id: SITE, name: 'Testing W1' } : null),
+    userDb: async () => db, toolResult, fitResult, toolError,
+  });
+  const call = async (name, args = {}) => {
+    const r = await tools[name].run(args);
+    return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text).datos;
+  };
+  // Sube un ZIP como lo haría Claude (sin HTTP: llena la ranura directo).
+  const upload = async (buf) => { const u = await call('wyrd_upload_zip'); w._state.uploads.get(u.upload_id).buffer = buf; return u.upload_id; };
+  return { w, db, calls, call, tools, upload, extra };
+}
+
+test('readZip: quita la carpeta raíz, rechaza código por compilar y lo que no es ZIP', async () => {
+  const ok = await readZip(await zipOf({ 'mi-sitio/index.html': '<h1>Hola</h1>', 'mi-sitio/css/a.css': 'h1{}' }));
+  assert.deepEqual(ok.files.map((f) => f.path).sort(), ['css/a.css', 'index.html']);
+  assert.equal(Buffer.from(ok.files.find((f) => f.path === 'index.html').data, 'base64').toString(), '<h1>Hola</h1>');
+  assert.match((await readZip(await zipOf({ 'index.html': 'x', 'package.json': '{}' }))).error, /código por compilar/);
+  assert.equal((await readZip(Buffer.from('no soy zip'))).error, 'El archivo subido no es un ZIP válido.');
+});
+
+test('permisos: escribir pide wyrd:write; descargar solo wyrd:read', () => {
+  const { tools } = setup();
+  for (const n of ['wyrd_upload_zip', 'wyrd_create_site', 'wyrd_replace_design', 'wyrd_add_note', 'wyrd_edit_site']) assert.equal(tools[n].scope, 'wyrd:write', n);
+  assert.equal(tools.wyrd_download_site.scope, 'wyrd:read');
+});
+
+test('wyrd_create_site: crea el proyecto con la sesión, sube archivo por archivo y termina', async () => {
+  const s = setup();
+  const id = await s.upload(await zipOf({ 'index.html': '<h1>x</h1>', 'a.css': 'b{}' }));
+  const r = await s.call('wyrd_create_site', { nombre: 'Prueba M3', upload_id: id });
+  assert.equal(r.archivos, 2);
+  assert.equal(s.db._store.forge_projects[0].name, 'Prueba M3');
+  assert.equal(s.db._store.forge_projects[0].user_id, 'u1');
+  assert.deepEqual(s.calls.map((c) => c.slice(0, 2)), [['POST', '/api/projects/NEW/static-import/files'], ['POST', '/api/projects/NEW/static-import/files'], ['POST', '/api/projects/NEW/static-import/finish']]);
+  assert.match((await s.call('wyrd_create_site', { nombre: 'Otra', upload_id: id })).error, /no encontrada o vencida/);   // la subida se usa una vez
+});
+
+test('wyrd_create_site: si un archivo falla, limpia y borra el proyecto', async () => {
+  const s = setup({ routes: { 'static-import/files': { status: 429, body: { error: 'Llegaste al límite de 10 sitios importados por día.' } } } });
+  const r = await s.call('wyrd_create_site', { nombre: 'X', upload_id: await s.upload(await zipOf({ 'index.html': 'x' })) });
+  assert.match(r.error, /límite de 10 sitios.*No se creó nada/);
+  assert.deepEqual(s.db._store.forge_projects, []);
+  assert.deepEqual(s.calls.at(-1).slice(0, 2), ['POST', '/api/projects/NEW/static-import/abort']);
+});
+
+test('wyrd_replace_design: paso 1 solo informa; paso 2 con confirm aplica; informe de otro sitio o vencido no aplica', async () => {
+  const s = setup({ routes: { 'static-replace/analyze': { body: { pages: { removed: ['viejo.html'] }, lost: [], files: 1 } } } });
+  const id = await s.upload(await zipOf({ 'index.html': 'nuevo' }));
+  const r1 = await s.call('wyrd_replace_design', { project_id: SITE, upload_id: id });
+  assert.deepEqual(r1.informe.pages.removed, ['viejo.html']);
+  assert.deepEqual(s.calls.map((c) => c[1].split('/').pop()), ['start', 'files', 'analyze']);
+  assert.ok(!s.calls.some((c) => c[1].endsWith('/apply')));
+  assert.match((await s.call('wyrd_replace_design', { project_id: SITE, report_id: 'otro', confirm: true })).error, /Informe no encontrado/);
+  const r2 = await s.call('wyrd_replace_design', { project_id: SITE, report_id: r1.report_id, confirm: true });
+  assert.equal(r2.ok, true);
+  assert.equal(s.calls.at(-1)[1], '/api/projects/SITE/static-replace/apply');
+  assert.match((await s.call('wyrd_replace_design', { project_id: SITE, report_id: r1.report_id, confirm: true })).error, /Informe no encontrado/);   // un solo uso
+  assert.equal((await s.call('wyrd_replace_design', { project_id: '22222222-2222-4222-8222-222222222222', upload_id: 'x' })).error, 'Sitio no encontrado.');
+});
+
+test('wyrd_add_note: lee NOTAS.md y agrega la línea bajo «Notas de Wyrd»', async () => {
+  let saved = null;
+  const s = setup({ routes: { 'GET /api/projects': { body: { text: '# Notas\n' } }, 'PUT /api/projects': (b) => { saved = b.text; return { body: { ok: true } }; } } });
+  const r = await s.call('wyrd_add_note', { project_id: SITE, regla: '  - No cambiar el logo  ' });
+  assert.equal(r.agregada, 'No cambiar el logo');
+  assert.match(saved, /## Notas de Wyrd\n- \d{4}-\d{2}-\d{2}: No cambiar el logo\n$/);
+});
+
+test('wyrd_edit_site: un retoque que tarda devuelve id y el estado lo sigue; uno rechazado al instante da el error', async () => {
+  let finish;
+  const s = setup({ routes: {
+    '/static-edit/progress/': { body: { steps: ['Leyendo tu sitio'] } },
+    'POST /api/projects': () => new Promise((r) => { finish = r; }),
+  } });
+  const r = await s.call('wyrd_edit_site', { project_id: SITE, mensaje: 'Cambia el título' });
+  assert.equal(r.estado, 'en_curso');
+  const st1 = await s.extra.editStatus(r.edit_id);
+  assert.deepEqual([st1.estado, st1.pasos], ['en_curso', ['Leyendo tu sitio']]);
+  finish({ body: { summary: 'Listo.', changed: ['index.html'] } });
+  await new Promise((x) => setTimeout(x, 10));
+  const st2 = await s.extra.editStatus(r.edit_id);
+  assert.deepEqual([st2.estado, st2.resultado.archivos], ['terminado', ['index.html']]);
+  assert.equal(await s.extra.editStatus('inventado'), null);
+
+  const busy = setup({ routes: { 'POST /api/projects': { status: 409, body: { error: 'Ya hay un retoque en curso en este sitio.' } } } });
+  assert.equal((await busy.call('wyrd_edit_site', { project_id: SITE, mensaje: 'Otro' })).error, 'Ya hay un retoque en curso en este sitio.');
+  assert.equal(busy.w._state.edits.size, 0);
+});

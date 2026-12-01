@@ -109,7 +109,7 @@ test('crm_get_design_brief: brief + archivos con enlace de 10 min; sin brief = n
 test('crm_finance_month: cifras del mes; sin permiso para otros roles; nunca toca bancos ni pagos al equipo', async () => {
   const overview = { income_by_month: [{ month: '2026-12-01', paid: '1500' }], pending_total: '300', overdue_total: '0', receivables: [], mrr: '999' };
   const ok = setup('admin', { rpc: { crm_finance_overview: ({ p_from }) => (p_from === '2026-12-01' ? overview : null) } });
-  assert.deepEqual(await ok.call('crm_finance_month'), { mes: '2026-12', cobrado: 1500, por_cobrar: 300, vencido: 0, mensualidades: 999, cuentas_por_cobrar: [], moneda: 'MXN' });
+  assert.deepEqual(await ok.call('crm_finance_month'), { mes: '2026-12', cobrado: 1500, pendiente_total: 300, vencido: 0, mensualidades: 999, cuentas_por_cobrar: [], moneda: 'MXN' });
   // La base contesta 42501 a quien no es admin ni finanzas (fakeDb no lo simula: la función no existe y da otro error).
   const no = setup('vendedor');
   assert.equal((await no.call('crm_finance_month')).error, 'No se pudieron leer las finanzas.');
