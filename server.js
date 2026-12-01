@@ -49,7 +49,9 @@ import { PAY_FN_PATH, PAY_FN_SLUG, PAY_ORDERS_SQL, payFunctionCode, payConfigFro
 import { deployEdgeFunctionViaManagement } from './server/edgeFunctionDeploy.js';
 import { listServerSecretNames } from './server/projectSecrets.js';
 import { registerStaticReplace, supabaseReplaceRepo } from './server/staticReplace.js';
-import { registerStaticExport } from './server/staticExport.js';
+import { registerStaticExport, connectionsMd, stripDbTags } from './server/staticExport.js';
+import { NOTES_FILE } from './server/staticNotes.js';
+import { isReservedPath } from './src/utils/staticSite.js';
 import { registerStaticPerf, readAuditIssues } from './server/staticPerf.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
@@ -329,7 +331,15 @@ app.get('/api/health', (req, res) => {
 // WNN2: correos al comprador con plantillas fijas. Cuesta dinero y podría usarse para spam: apagado salvo SITE_MAIL_EVENTS_ENABLED=1.
 const siteMail = createSiteMail({ db: supabaseAdmin, resendKey: RESEND_API_KEY, enabled: () => process.env.SITE_MAIL_EVENTS_ENABLED === '1', sendGmail, log: (...a) => logSitio(...a) });
 // WN6: conector MCP para Claude (apagado salvo MCP_ENABLED=1). Antes de requireAuth: OAuth y /mcp tienen su propia puerta.
-const mcp = registerMcp(app, { supabaseAdmin, appUrl: process.env.APP_URL || 'http://localhost:3000', supabaseUrl: SUPABASE_URL, encryptAES256, decryptAES256 });
+// M1: herramientas de solo lectura. Las funciones se llaman en cada herramienta (ya con todo el servidor armado), no al arrancar.
+const mcp = registerMcp(app, {
+  supabaseAdmin, appUrl: process.env.APP_URL || 'http://localhost:3000', supabaseUrl: SUPABASE_URL, encryptAES256, decryptAES256,
+  sites: {
+    details: (projectId) => mcpSiteDetails(projectId),
+    audit: (projectId) => deployApi.auditProject(projectId),
+    notes: async (projectId) => (await supabaseReplaceRepo(supabaseAdmin).readTexts(projectId, [NOTES_FILE])).get(NOTES_FILE) ?? null,
+  },
+});
 const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a) });
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
@@ -864,7 +874,7 @@ registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY,
 // Phase 3: Managed deployment via Vercel
 // ---------------------------------------------------------------------------
 
-registerDeploy(app, { VERCEL_TOKEN, appUrl: () => APP_URL, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
+const deployApi = registerDeploy(app, { VERCEL_TOKEN, appUrl: () => APP_URL, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
 
 registerDominios(app, { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
 /** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */
@@ -1474,18 +1484,36 @@ registerStaticReplace(app, {
   },
 });
 // WN7: descargar el sitio actual (limpio de lo de Wyrd) con CONEXIONES.md. Cada dato que falla queda «no se pudo leer» en el archivo.
-registerStaticExport(app, {
-  repo: () => supabaseReplaceRepo(supabaseAdmin),
-  requireOwner: requireProjectOwnership,
-  state: async (projectId) => {
-    const [db, ai, services] = await Promise.all([
-      siteAiDbContext(projectId).catch(() => undefined),
-      Promise.resolve(siteAiDeps.repo()?.listFns(projectId)).catch(() => undefined),
-      siteServicesState(projectId).catch(() => undefined),
-    ]);
-    return { db, ai, services };
-  },
-});
+async function siteConnectionsState(projectId) {
+  const [db, ai, services] = await Promise.all([
+    siteAiDbContext(projectId).catch(() => undefined),
+    Promise.resolve(siteAiDeps.repo()?.listFns(projectId)).catch(() => undefined),
+    siteServicesState(projectId).catch(() => undefined),
+  ]);
+  return { db, ai, services };
+}
+registerStaticExport(app, { repo: () => supabaseReplaceRepo(supabaseAdmin), requireOwner: requireProjectOwnership, state: siteConnectionsState });
+// WN6 M1: lo que el conector de Claude ve de un sitio (el que llama ya comprobó que es importado y de esa persona). Mismo CONEXIONES.md que WN7.
+async function mcpSiteDetails(projectId) {
+  const r = supabaseReplaceRepo(supabaseAdmin);
+  const rows = (await r.listSiteFilesFull(projectId)).filter((f) => !isReservedPath(f.path));
+  const paths = rows.filter((f) => f.stored_in === 'files').map((f) => f.path);
+  const texts = new Map();
+  for (let i = 0; i < paths.length; i += 100) for (const [p, t] of await r.readTexts(projectId, paths.slice(i, i + 100))) texts.set(p, /\.html?$/i.test(p) ? stripDbTags(t) : t);
+  const c = sitePreview.config();
+  const [host, { data: proj }] = await Promise.all([
+    c.enabled ? sitePreviewStore.ensureHost(projectId).catch(() => null) : null,
+    supabaseAdmin.from('forge_projects').select('deployment_url').eq('id', projectId).maybeSingle(),
+  ]);
+  const published = proj?.deployment_url ? await siteUrlFor(projectId, proj.deployment_url) : null;
+  return {
+    preview: host?.token ? `https://${host.token}.${c.previewHost}/` : null,
+    published: published && !/^https?:\/\//.test(published) ? `https://${published}` : published,
+    pages: rows.map((f) => f.path).filter((p) => /\.html?$/i.test(p)).sort(),
+    texts,
+    connections: connectionsMd({ texts, ...(await siteConnectionsState(projectId)), date: new Date().toISOString().slice(0, 10) }),
+  };
+}
 // B9b: fotos que Google marcó → Wyrd las comprime (mismo nombre y formato) y guarda los originales para devolverlos. Mismo candado que el editor.
 registerStaticPerf(app, { repo: () => supabaseReplaceRepo(supabaseAdmin), db: supabaseAdmin, requireOwner: requireProjectOwnership, busy: siteEditLocks });
 // D3b: correo de cuenta (confirmar, recuperar) de un sitio importado: el MISMO sistema de E1 (llave de solo envío propia del proyecto creada con

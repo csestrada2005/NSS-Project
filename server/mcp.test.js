@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import express from 'express';
 import http from 'http';
 import { fakeDb } from './fakeDb.js';
-import { registerMcp, registerMcpConsent, argsSummary, createRateLimiter, toolResult } from './routes/mcp.js';
+import { registerMcp, registerMcpConsent, argsSummary, createRateLimiter, toolResult, fitResult, scanMarks } from './routes/mcp.js';
 import { planGrant, isAllowedRedirect } from './mcpAuth.js';
 
 test('planGrant: cliente no conecta; vendedor solo CRM; sin rol solo Wyrd; admin todo', () => {
@@ -39,6 +39,20 @@ test('argsSummary no copia contenido; tope por minuto; respuesta marcada y con t
   assert.equal(toolResult({ x: 'a'.repeat(21 * 1024) }).isError, true);
 });
 
+test('fitResult recorta lo más grande y avisa; scanMarks encuentra // WYRD: y [PENDIENTE:]', () => {
+  const r = fitResult({ id: 'x', paginas: Array.from({ length: 2000 }, (_, i) => `p${i}.html`), notas: 'n'.repeat(30 * 1024) });
+  assert.ok(!r.isError);
+  const d = JSON.parse(r.content[0].text).datos;
+  assert.equal(d.id, 'x');
+  assert.match(d.recortado, /20 KB/);
+  assert.ok(Buffer.byteLength(r.content[0].text) <= 20 * 1024);
+  assert.equal(JSON.parse(fitResult({ a: 1 }).content[0].text).datos.recortado, undefined);
+  const m = scanMarks(new Map([['index.html', '<p>Horario: [PENDIENTE: horario]</p>'], ['app.js', '// WYRD: conectar pedido\nx()'], ['otra.html', 'nada']]));
+  assert.deepEqual(m, [{ archivo: 'index.html', marca: '[PENDIENTE: horario]' }, { archivo: 'app.js', marca: '// WYRD: conectar pedido' }]);
+});
+
+const SITE = '11111111-1111-4111-8111-111111111111';
+const OTHER = '33333333-3333-4333-8333-333333333333';
 let pipes = 0;
 let target = null;
 // fetch mínimo sobre http (sigue redirecciones nunca: igual que redirect 'manual').
@@ -68,6 +82,11 @@ async function start(enabled) {
       { id: 'u-admin', full_name: 'Samuel Prueba', email: 'admin@x.test', role: 'admin' },
       { id: 'u-cli', full_name: 'Cliente', email: 'cli@x.test', role: 'cliente' },
     ],
+    forge_projects: [
+      { id: SITE, name: 'Juul', kind: 'static', user_id: 'u-admin', deployment_url: 'https://juul.test' },
+      { id: '22222222-2222-4222-8222-222222222222', name: 'Generado viejo', kind: 'generated', user_id: 'u-admin' },
+      { id: OTHER, name: 'Ajeno', kind: 'static', user_id: 'u-cli' },
+    ],
   });
   const enc = (s) => `enc:${Buffer.from(s).toString('base64')}`;
   const dec = (s) => Buffer.from(s.slice(4), 'base64').toString();
@@ -77,6 +96,11 @@ async function start(enabled) {
     anonKey: () => undefined,
     openSession: async (email) => ({ access_token: `user-jwt-${email}`, refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600 }),
     userClient: (jwt) => { userTokens.push(jwt); return db; },
+    sites: {
+      details: async () => ({ preview: 'https://tok.preview.test/', published: 'https://juul.test', pages: ['index.html'], texts: new Map([['index.html', '[PENDIENTE: horario]']]), connections: '# Conexiones' }),
+      audit: async () => ({ findings: [{ tipo: 'pendiente', gravedad: 'antes', donde: 'index.html', detalle: '[PENDIENTE: horario]' }], peso: { total: 10, inicio: 5 } }),
+      notes: async () => null,
+    },
   });
   // requireAuth falso: la sesión del navegador viene en x-test-user.
   app.use('/api', (req, res, next) => {
@@ -93,7 +117,9 @@ test('apagado: /mcp y los metadatos dan 404', async () => {
   try {
     assert.equal((await call(`${base}/mcp`, { method: 'POST' })).status, 404);
     assert.equal((await call(`${base}/.well-known/oauth-protected-resource/mcp`)).status, 404);
-    assert.equal((await call(`${base}/api/mcp/solicitud/x`, { headers: { 'x-test-user': 'u-admin' } })).status, 404);
+    const off = await call(`${base}/api/mcp/solicitud/x`, { headers: { 'x-test-user': 'u-admin' } });
+    assert.equal(off.status, 404);
+    assert.equal((await off.json()).error, 'El conector de Claude no está disponible.');
   } finally { server.close(); }
 });
 
@@ -169,7 +195,7 @@ test('flujo completo: 401 → registro → aprobar → ficha → herramientas �
     // 5. Herramientas.
     const list = await (await rpc(tok.access_token, 'tools/list')).json();
     const names = list.result.tools.map((t) => t.name).sort();
-    assert.deepEqual(names, ['whoami', 'wyrd_upload_test']);
+    assert.deepEqual(names, ['whoami', 'wyrd_audit_site', 'wyrd_edit_status', 'wyrd_get_notes', 'wyrd_get_site', 'wyrd_list_sites', 'wyrd_upload_test']);
     assert.equal(list.result.tools.find((t) => t.name === 'whoami').annotations.readOnlyHint, true);
     const who = await (await rpc(tok.access_token, 'tools/call', { name: 'whoami', arguments: {} })).json();
     const body = JSON.parse(who.result.content[0].text);
@@ -181,8 +207,27 @@ test('flujo completo: 401 → registro → aprobar → ficha → herramientas �
     const put1 = await call(url, { method: 'PUT', body: Buffer.alloc(1000) });
     assert.equal((await put1.json()).bytes, 1000);
     assert.equal((await call(url, { method: 'PUT', body: 'x' })).status, 410);
+    // M1: solo sitios importados propios; ajeno o inventado = «no encontrado».
+    const callTool = async (name, args = {}) => (await (await rpc(tok.access_token, 'tools/call', { name, arguments: args })).json()).result;
+    const datos = (r) => JSON.parse(r.content[0].text).datos;
+    const lista = datos(await callTool('wyrd_list_sites'));
+    assert.deepEqual(lista.sitios, [{ id: SITE, nombre: 'Juul', publicado: 'https://juul.test' }]);
+    assert.equal(lista.hay_mas, false);
+    const site = datos(await callTool('wyrd_get_site', { project_id: SITE }));
+    assert.deepEqual(site.marcas, [{ archivo: 'index.html', marca: '[PENDIENTE: horario]' }]);
+    assert.equal(site.vista_previa, 'https://tok.preview.test/');
+    assert.equal(datos(await callTool('wyrd_audit_site', { project_id: SITE })).findings[0].gravedad, 'antes');
+    assert.equal(datos(await callTool('wyrd_get_notes', { project_id: SITE })).mensaje, 'Este sitio no tiene notas.');
+    for (const id of [OTHER, '22222222-2222-4222-8222-222222222222', '44444444-4444-4444-8444-444444444444']) {
+      const r = await callTool('wyrd_get_site', { project_id: id });
+      assert.equal(r.isError, true);
+      assert.equal(r.content[0].text, 'Sitio no encontrado.');
+    }
+    assert.equal((await callTool('wyrd_edit_status', { edit_id: 'inventado' })).content[0].text, 'Retoque no encontrado.');
     const audit = db._store.mcp_audit_log;
-    assert.deepEqual(audit.map((a) => [a.tool, a.ok, a.user_id]), [['whoami', true, 'u-admin'], ['wyrd_upload_test', true, 'u-admin']]);
+    assert.deepEqual(audit.slice(0, 2).map((a) => [a.tool, a.ok, a.user_id]), [['whoami', true, 'u-admin'], ['wyrd_upload_test', true, 'u-admin']]);
+    assert.equal(audit.length, 10);
+    assert.ok(!JSON.stringify(audit).includes(SITE)); // la bitácora guarda «texto(36)», no el id
     assert.ok(!JSON.stringify(audit).includes('Samuel'));
 
     // 6. Renovar rota la ficha; la vieja de renovación ya no sirve.

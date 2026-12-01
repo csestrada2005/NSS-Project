@@ -19,27 +19,30 @@ export function registerDeploy(app, deps) {
     return Buffer.concat(chunks);
   };
 
-  // W3: revisión antes de publicar (solo avisa; no llama a ningún modelo). La usan Publicar y «Revisar sitio».
+  // W3: revisión antes de publicar (solo avisa; no llama a ningún modelo). La usan Publicar, «Revisar sitio» y el conector de Claude (WN6 M1).
+  const auditProject = async (projectId) => {
+    const rows = (await sitePreviewStore.listSiteFiles(projectId)).filter((r) => isPublishable(r.path));
+    const files = [];
+    for (const row of rows) {
+      const f = { path: row.path, size: Number(row.size_bytes) || 0 };
+      const raster = /^image\/(jpeg|png|webp|gif|avif)$/i.test(row.content_type ?? '');
+      if (isTextual(row.content_type) || raster) {
+        const bytes = await readBytes(projectId, row).catch(() => null);
+        if (bytes) {
+          if (!f.size) f.size = bytes.length;
+          if (raster) f.width = (await sharp(bytes).metadata().catch(() => ({}))).width ?? null;
+          else f.text = bytes.toString('utf8');
+        }
+      }
+      files.push(f);
+    }
+    return auditSite(files);
+  };
   app.get('/api/deploy/:projectId/audit', async (req, res) => {
     const { projectId } = req.params;
     if (!(await requireProjectOwnership(req, res, projectId))) return;
     try {
-      const rows = (await sitePreviewStore.listSiteFiles(projectId)).filter((r) => isPublishable(r.path));
-      const files = [];
-      for (const row of rows) {
-        const f = { path: row.path, size: Number(row.size_bytes) || 0 };
-        const raster = /^image\/(jpeg|png|webp|gif|avif)$/i.test(row.content_type ?? '');
-        if (isTextual(row.content_type) || raster) {
-          const bytes = await readBytes(projectId, row).catch(() => null);
-          if (bytes) {
-            if (!f.size) f.size = bytes.length;
-            if (raster) f.width = (await sharp(bytes).metadata().catch(() => ({}))).width ?? null;
-            else f.text = bytes.toString('utf8');
-          }
-        }
-        files.push(f);
-      }
-      res.json(auditSite(files));
+      res.json(await auditProject(projectId));
     } catch (err) {
       console.error('[deploy] audit error:', err?.message ?? err);
       res.status(500).json({ error: 'audit_failed' });
@@ -110,4 +113,5 @@ export function registerDeploy(app, deps) {
       status: data?.deployment_url ? 'deployed' : 'never',
     });
   });
+  return { auditProject };
 }
