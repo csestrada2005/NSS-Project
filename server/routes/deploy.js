@@ -7,7 +7,7 @@ import { visitTag } from '../siteVisits.js';
 import { verifyTag } from '../searchConsole.js';
 
 export function registerDeploy(app, deps) {
-  const { VERCEL_TOKEN, appUrl, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl } = deps;
+  const { VERCEL_TOKEN, appUrl, cfSites, siteHostFor, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl } = deps;
 
   const readBytes = async (projectId, row) => {
     const src = sitePreviewStore.makeSource({ projectId, versionId: null });
@@ -82,6 +82,8 @@ export function registerDeploy(app, deps) {
       void syncAuthSiteUrl(id, /^https?:\/\//.test(site) ? site : `https://${site}`);
     },
     siteUrlFor: (id, url) => siteUrlFor(id, url),
+    siteHostFor,   // CF1: 'cloudflare' → servidor de sitios
+    cf: cfSites,
     ownOriginFor: (id) => siteUrlFor(id, null),   // W5: dominio propio activo o null
   }));
 

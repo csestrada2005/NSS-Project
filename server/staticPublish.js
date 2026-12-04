@@ -94,8 +94,11 @@ const fail = (status, body) => ({ ok: false, status, body });
  * }} a
  * @returns {Promise<{ ok: true, deploymentUrl: string, deploymentId: string, files: number } | { ok: false, status: number, body: object }>}
  */
-export async function deployStaticSite({ projectId, rows: allRows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, visitTag = null, homeHeadTag = null, ownOrigin = null }) {
-  const fetchImpl = vercel.fetchImpl ?? fetch;
+/**
+ * Paso 1 de publicar, igual para Vercel y para Cloudflare (CF1): leer todo, revisar secretos y poner contador, etiqueta de Google y dominio.
+ * @returns {Promise<{ ok: true, files: { path: string, bytes: Buffer, textual: boolean, type: string }[] } | { ok: false, status: number, body: object }>}
+ */
+export async function prepareStaticFiles({ projectId, rows: allRows, readBytes, now = Date.now, visitTag = null, homeHeadTag = null, ownOrigin = null }) {
   const rows = allRows.filter((r) => isPublishable(r.path));
   if (!rows.some((r) => r.path === 'index.html')) return fail(400, { error: 'El sitio importado no tiene index.html.', code: 'NO_INDEX' });
 
@@ -104,7 +107,7 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
   for (const row of rows) {
     const bytes = await readBytes(row);
     if (!bytes) return fail(502, { error: `Falta el archivo «${row.path}» en el almacén del proyecto.`, code: 'MISSING_FILE' });
-    files.push({ path: row.path, bytes, textual: isTextual(row.content_type) });
+    files.push({ path: row.path, bytes, textual: isTextual(row.content_type), type: row.content_type });
   }
   const findings = scanSecrets(files.filter((f) => f.textual).map((f) => ({ path: f.path, text: f.bytes.toString('utf8') })));
   if (findings.length > 0) return fail(422, { error: 'security', findings, database: 'none', checkedAt: new Date(now()).toISOString() });
@@ -119,6 +122,15 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
     const old = new RegExp(`https?://nebu-${projectId.replace(/[^a-z0-9-]/gi, '')}(?:-[a-z0-9-]+)?\\.vercel\\.app`, 'gi');
     for (const f of files) if (f.textual) { const t = f.bytes.toString('utf8'); const n = t.replace(old, ownOrigin); if (n !== t) f.bytes = Buffer.from(n, 'utf8'); }
   }
+
+  return { ok: true, files };
+}
+
+export async function deployStaticSite({ projectId, rows: allRows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, visitTag = null, homeHeadTag = null, ownOrigin = null }) {
+  const fetchImpl = vercel.fetchImpl ?? fetch;
+  const prep = await prepareStaticFiles({ projectId, rows: allRows, readBytes, now, visitTag, homeHeadTag, ownOrigin });
+  if (!prep.ok) return prep;
+  const { files } = prep;
 
   // 2. Subir cada archivo por huella (primero los archivos, después el despliegue).
   const plan = planStaticFiles(files);
@@ -181,12 +193,15 @@ export async function deployStaticSite({ projectId, rows: allRows, readBytes, ve
  *   sleep?: (ms: number) => Promise<void>,
  * }} deps
  */
-export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep, beforeDeploy = null, visitTagFor = null, homeHeadTagFor = null, ownOriginFor = null }) {
+export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep, beforeDeploy = null, visitTagFor = null, homeHeadTagFor = null, ownOriginFor = null, siteHostFor = null, cf = () => null }) {
   return async function staticDeploy(req, res, next) {
     const { projectId } = req.params;
     let kind = null;
     try { kind = await getKind(projectId); } catch { /* sin saber el tipo: el camino de siempre */ }
     if (kind !== 'static') return next();
+    // CF1: los proyectos marcados 'cloudflare' se publican en el servidor de sitios; sin poder leer la marca, Vercel como siempre.
+    const host = siteHostFor ? await siteHostFor(projectId).catch(() => null) : null;
+    if (host === 'cloudflare') return publishCf(req, res, projectId);
     try {
       const v = vercel();
       if (!v) return res.status(503).json({ error: 'Deployment service not configured' });
@@ -211,4 +226,31 @@ export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFile
       return res.status(500).json({ error: 'Deployment failed' });
     }
   };
+
+  async function publishCf(req, res, projectId) {
+    try {
+      const sites = cf();
+      if (!sites) return res.status(503).json({ error: 'El servicio de sitios no está configurado.', code: 'SITES_UNAVAILABLE' });
+      if (!(await requireOwner(req, res, projectId))) return;
+      const started = Date.now();
+      const origin = ownOriginFor ? await ownOriginFor(projectId).catch(() => null) : null;
+      if (!origin) return res.status(409).json({ error: 'Conecta un dominio para publicar.', code: 'NO_DOMAIN' });
+      if (beforeDeploy) await beforeDeploy(projectId).catch((e) => logError('[deploy] static: no se pudo actualizar la librería de la base:', e?.message ?? e));
+      const rows = await listSiteFiles(projectId);
+      const visitTag = visitTagFor ? await visitTagFor(projectId).catch(() => null) : null;
+      const homeHeadTag = homeHeadTagFor ? await homeHeadTagFor(projectId).catch(() => null) : null;
+      const prep = await prepareStaticFiles({ projectId, rows, readBytes: (row) => readBytes(projectId, row), visitTag, homeHeadTag, ownOrigin: origin });
+      if (!prep.ok) {
+        console.log(`[sitios-cf] ${projectId} · no se publicó (${prep.body.code ?? prep.body.error})`);
+        return res.status(prep.status).json(prep.body);
+      }
+      const r = await sites.publish({ projectId, files: prep.files, fallback404: Buffer.from(GENERIC_404, 'utf8') });
+      await saveDeployment(projectId, origin);
+      console.log(`[sitios-cf] ${projectId} · ${r.files} archivos en ${Math.round((Date.now() - started) / 1000)}s`);
+      return res.json({ url: origin, deploymentId: null });
+    } catch (err) {
+      logError('[sitios-cf] publicar falló:', err?.code ?? err?.message ?? err);
+      return res.status(502).json({ error: 'No se pudo publicar el sitio.', code: err?.code ?? 'PUBLISH_FAILED' });
+    }
+  }
 }

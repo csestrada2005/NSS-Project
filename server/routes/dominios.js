@@ -5,7 +5,7 @@ import { connectSite, disconnectSite, siteTargets } from '../domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from '../domainPurchase.js';
 
 export function registerDominios(app, deps) {
-  const { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor } = deps;
+  const { CLOUDFLARE_API_KEY, cfSites, siteHostFor, setSiteHost, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor } = deps;
 
   const CLOUDFLARE_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID;
 
@@ -33,7 +33,17 @@ export function registerDominios(app, deps) {
       .eq('id', projectId)
       .single();
   
-    if (!project?.deployment_url) {
+    // CF1: un proyecto que nunca se publicó en Vercel se conecta al servidor de sitios (no hace falta publicar antes).
+    let host = null;
+    try { host = await siteHostFor(projectId); } catch { /* sin la columna: se decide abajo */ }
+    const useCf = host === 'cloudflare' || (!project?.deployment_url && Boolean(cfSites()));
+    if (useCf && !cfSites()) return res.status(503).json({ error: 'El servicio de sitios no está configurado.', code: 'SITES_UNAVAILABLE' });
+    if (useCf && host !== 'cloudflare') {
+      try { await setSiteHost(projectId, 'cloudflare'); } catch {
+        return res.status(503).json({ error: 'Falta aplicar la migración 20240171 (site_host).', code: 'MIGRATION_MISSING' });
+      }
+    }
+    if (!useCf && !project?.deployment_url) {
       return res.status(400).json({ error: 'Deploy the project first before adding a domain' });
     }
   
@@ -78,7 +88,18 @@ export function registerDominios(app, deps) {
         },
       });
       let status = 'pending';
-      const v = vercelFor(projectId);
+      const v = useCf ? null : vercelFor(projectId);
+      if (useCf && !r.external) {   // de afuera: se conecta cuando Cloudflare active la zona (refreshPendingDomains)
+        try {
+          await cfSites().attachDomain({ projectId, domain: r.domain, zone: r.zone });
+        } catch (siteErr) {
+          if (row?.id) await supabaseAdmin.from('forge_domains').delete().eq('id', row.id);
+          throw siteErr;
+        }
+        status = 'active';
+        await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', row.id);
+        void syncAuthSiteUrl(projectId, `https://${siteTargets(r.domain, r.zone.name).primary}`);
+      }
       if (v) {
         try {
           const site = await connectSite({ domain: r.domain, zone: r.zone, v, cfToken: CLOUDFLARE_API_KEY });
@@ -94,7 +115,7 @@ export function registerDominios(app, deps) {
           retireVercelAddressSoon(projectId);
         }
       }
-      console.log(`[Domains] ${projectId} · ${r.domain} conectado (${r.external ? 'de afuera, zona nueva' : 'asignado'}, ${status}${v ? '' : ', sin Vercel configurado'})`);
+      console.log(`[Domains] ${projectId} · ${r.domain} conectado (${r.external ? 'de afuera, zona nueva' : 'asignado'}, ${status}${useCf ? ', servidor de sitios' : v ? '' : ', sin Vercel configurado'})`);
       res.json({ id: row?.id, domain: r.domain, status, nameServers: r.nameServers ?? null });
     } catch (err) {
       const code = err?.code;
@@ -198,6 +219,20 @@ export function registerDominios(app, deps) {
       return res.status(403).json({ error: 'Forbidden' });
     }
   
+    // CF1: del servidor de sitios se quita el dominio y su entrada; no hay dirección de Vercel que regresar.
+    let host = 'vercel';
+    try { host = await siteHostFor(domain.project_id); } catch { /* sin la columna: Vercel */ }
+    if (host === 'cloudflare') {
+      try {
+        const { data: gs } = await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').eq('project_id', domain.project_id);
+        const g = grantCovering(gs ?? [], domain.domain);
+        if (g?.zone_id && cfSites()) await cfSites().detachDomain({ domain: domain.domain, zone: { id: g.zone_id, name: g.domain } });
+      } catch (err) {
+        console.error('[Domains] no se pudo quitar del servidor de sitios:', err?.message ?? err);
+      }
+      await supabaseAdmin.from('forge_domains').delete().eq('id', domainId);
+      return res.status(204).send();
+    }
     // F2: se quita de Vercel y SÓLO los registros que Wyrd creó (con su marca); nada más de la zona se toca.
     const v = vercelFor(domain.project_id);
     if (CLOUDFLARE_API_KEY && v) {

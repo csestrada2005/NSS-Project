@@ -61,6 +61,7 @@ import { readOwnGoogle } from './server/staticGoogleOwn.js';
 import { retireVercelAddressFor, restoreVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET } from './server/assets.js';
 import { registerDominios } from './server/routes/dominios.js';
+import { cfSites } from './server/sitesCf.js';
 import { registerCreditos } from './server/routes/creditos.js';
 import { registerCorreo } from './server/routes/correo.js';
 import { registerPublico } from './server/routes/publico.js';
@@ -105,6 +106,10 @@ app.use(sitePreview.middleware);
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const GOOGLE_PSI_KEY = process.env.GOOGLE_PSI_KEY;
 const CLOUDFLARE_API_KEY = process.env.CLOUDFLARE_API_KEY;
+// CF1: llave aparte (Workers + R2 + DNS) para el servidor de sitios publicados. Una sola instancia: recuerda si el Worker ya se subió.
+const sitesCf = process.env.CLOUDFLARE_SITES_TOKEN && process.env.CLOUDFLARE_ACCOUNT_ID
+  ? cfSites({ token: process.env.CLOUDFLARE_SITES_TOKEN, accountId: process.env.CLOUDFLARE_ACCOUNT_ID })
+  : null;
 // Nombre en Render: NEBU_STUDIO_VERCEL_TOKEN (VERCEL_TOKEN queda como respaldo).
 // Con plan Pro la cuenta es un Team: sin VERCEL_TEAM_ID las publicaciones irían
 // a la cuenta personal. vercelApiUrl() añade ?teamId= cuando está configurado.
@@ -876,10 +881,21 @@ registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY,
 // Phase 3: Managed deployment via Vercel
 // ---------------------------------------------------------------------------
 
-const deployApi = registerDeploy(app, { VERCEL_TOKEN, appUrl: () => APP_URL, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
+const deployApi = registerDeploy(app, { VERCEL_TOKEN, appUrl: () => APP_URL, cfSites: () => sitesCf, siteHostFor, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
 registerSiteHealth(app, { db: supabaseAdmin, requireProjectOwnership, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });   // WN9
 
-registerDominios(app, { CLOUDFLARE_API_KEY, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
+registerDominios(app, { CLOUDFLARE_API_KEY, cfSites: () => sitesCf, siteHostFor, setSiteHost, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
+/** CF1: dónde vive el sitio publicado. Sin marca: Vercel. Sin la columna (migración 20240171 sin aplicar) lanza. */
+async function siteHostFor(projectId) {
+  const { data, error } = await supabaseAdmin.from('forge_projects').select('site_host').eq('id', projectId).maybeSingle();
+  if (error) throw Object.assign(new Error(error.message), { code: 'MIGRATION_MISSING' });
+  return data?.site_host ?? 'vercel';
+}
+/** CF1: marca el proyecto como del servidor de sitios. */
+async function setSiteHost(projectId, host) {
+  const { error } = await supabaseAdmin.from('forge_projects').update({ site_host: host }).eq('id', projectId);
+  if (error) throw Object.assign(new Error(error.message), { code: 'MIGRATION_MISSING' });
+}
 /** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */
 function vercelFor(projectId) {
   return VERCEL_TOKEN ? { token: VERCEL_TOKEN, teamId: VERCEL_TEAM_ID, projectName: `nebu-${projectId}` } : null;
@@ -933,11 +949,25 @@ async function refreshPendingDomains(projectId, domains) {
     ? await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id, source').eq('project_id', projectId)
     : { data: [] };
   const v = vercelFor(projectId);
+  const onCf = sitesCf && (await siteHostFor(projectId).catch(() => 'vercel')) === 'cloudflare';
 
   return Promise.all(
     domains.map(async (d) => {
       if (d.status !== 'pending') return d;
       const g = grantCovering(grants ?? [], d.domain);
+      if (g?.zone_id && onCf) {   // CF1: dominio de afuera; se conecta cuando Cloudflare activa la zona
+        const z = await zoneInfo({ token: CLOUDFLARE_API_KEY, zoneId: g.zone_id }).catch(() => null);
+        if (z?.status !== 'active') return { ...d, nameServers: z?.nameServers ?? null };
+        try {
+          await sitesCf.attachDomain({ projectId, domain: d.domain, zone: { id: g.zone_id, name: g.domain } });
+          await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', d.id);
+          void syncAuthSiteUrl(projectId, `https://${siteTargets(d.domain, g.domain).primary}`);
+          return { ...d, status: 'active' };
+        } catch (err) {
+          console.error('[sitios-cf] no se pudo conectar el dominio pendiente:', err?.code ?? err?.message ?? err);
+          return d;
+        }
+      }
       if (g?.zone_id) {
         if (v) {
           let st = null;

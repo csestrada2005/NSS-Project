@@ -169,7 +169,7 @@ test('sin alias todavía espera una vez más; si nunca hay alias entrega la dire
 // ---------------------------------------------------------------------------
 // El middleware de POST /api/deploy/:projectId
 // ---------------------------------------------------------------------------
-async function startRoute({ beforeDeploy = null, kind = 'static', owner = true, token = 'T', kindThrows = false, w = vercelWorld(), site = SITE } = {}) {
+async function startRoute({ beforeDeploy = null, kind = 'static', owner = true, token = 'T', kindThrows = false, w = vercelWorld(), site = SITE, host = null, cf = null, origin = null } = {}) {
   const saved = [];
   let ownerCalls = 0;
   const mw = createStaticDeploy({
@@ -182,6 +182,9 @@ async function startRoute({ beforeDeploy = null, kind = 'static', owner = true, 
     siteUrlFor: async (_id, url) => (url.includes('nebu-p1.') ? 'https://mi-dominio.test' : url),
     sleep: async () => {},
     beforeDeploy,
+    siteHostFor: async () => { if (host === 'throw') throw new Error('sin columna'); return host; },
+    cf: () => cf,
+    ownOriginFor: async () => origin,
   });
   const app = express();
   app.post('/api/deploy/:projectId', mw);
@@ -280,4 +283,27 @@ test('W5: con dominio propio, lo publicado cambia SOLO las direcciones *.vercel.
   await deployStaticSite({ projectId: 'p1', rows, readBytes: async (x) => site[x.path], vercel: w.vercel, sleep: async () => {} });
   assert.equal(sent(w, 'sitemap.xml'), '<loc>https://nebu-p1.vercel.app/</loc>');
   assert.equal(site['index.html'].toString().includes('nebu-p1.vercel.app'), true);   // lo guardado no cambia
+});
+
+test('CF1: proyecto de Cloudflare publica en el servidor de sitios con su dominio; sin dominio 409; sin la columna sigue Vercel', async () => {
+  const got = [];
+  const cf = { publish: async (a) => { got.push(a); return { files: a.files.length }; } };
+  const ok = await startRoute({ host: 'cloudflare', cf, origin: 'https://uno.com' });
+  const r = await ok.post();
+  assert.equal(r.s, 200);
+  assert.equal(r.j.url, 'https://uno.com');
+  assert.deepEqual(ok.saved, [['p1', 'https://uno.com']]);
+  assert.equal(ok.w.calls.length, 0, 'Vercel no se toca');
+  assert.ok(got[0].files.every((f) => f.path !== 'vercel.json' || f.type), 'van los archivos preparados');
+  ok.close();
+  const none = await startRoute({ host: 'cloudflare', cf, origin: null });
+  assert.equal((await none.post()).j.code, 'NO_DOMAIN');
+  none.close();
+  const off = await startRoute({ host: 'cloudflare', cf: null, origin: 'https://uno.com' });
+  assert.equal((await off.post()).j.code, 'SITES_UNAVAILABLE');
+  off.close();
+  const legacy = await startRoute({ host: 'throw', cf, origin: null });
+  assert.equal((await legacy.post()).s, 200);
+  assert.ok(legacy.w.calls.length > 0, 'sin poder leer la marca: Vercel como siempre');
+  legacy.close();
 });

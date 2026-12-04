@@ -86,7 +86,7 @@ export async function removeVercelDomain({ v, domain, fetchImpl = fetch }) {
 }
 
 // --- Cloudflare DNS ---------------------------------------------------------------------------------------------------------
-async function listRecords({ token, zoneId, fqdn, fetchImpl }) {
+export async function listRecords({ token, zoneId, fqdn, fetchImpl }) {
   const r = await call(fetchImpl, `${CF}/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(fqdn)}&per_page=100`, { headers: cfh(token) });
   if (!r.ok) throw err('DNS_READ_FAILED', `cloudflare dns list ${r.status}`);
   return r.body?.result ?? [];
