@@ -6,6 +6,7 @@
 // ---------------------------------------------------------------------------
 import sharp from 'sharp';
 import crypto from 'crypto';
+import { classifyPath, contentTypeFor } from '../src/utils/staticSite.js';
 
 export const ASSET_BUCKET = 'project-assets';
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -37,7 +38,7 @@ export async function processUpload(file) {
     if (buffer.subarray(0, 5).toString() !== '%PDF-') throw Object.assign(new Error('no es un PDF'), { status: 400, code: 'BAD_TYPE' });
     return { kind: 'document', buffer, mime: type, ext: 'pdf', originalSize };
   }
-  if (!IMAGE_IN.has(type)) throw Object.assign(new Error(`formato no permitido: ${type}`), { status: 400, code: 'BAD_TYPE' });
+  if (!IMAGE_IN.has(type)) return siteFile(file);
   if (originalSize > MAX_IMAGE_BYTES) throw Object.assign(new Error('imagen de más de 10 MB'), { status: 413, code: 'TOO_LARGE' });
 
   if (type === 'image/svg+xml') {
@@ -57,6 +58,23 @@ export async function processUpload(file) {
     .webp({ quality: WEBP_QUALITY })
     .toBuffer({ resolveWithObject: true });
   return { kind: 'image', buffer: out.data, mime: 'image/webp', ext: 'webp', width: out.info.width, height: out.info.height, originalSize };
+}
+
+/**
+ * Clip «acepta todo» (2026-12-05): lo que no es foto ni PDF entra tal cual (sin convertir) si sirve en un sitio, con las MISMAS
+ * reglas de tipo que importar un zip (classifyPath). kind 'file': vive en el almacén PRIVADO y solo se publica al copiarse al sitio.
+ */
+function siteFile({ name, buffer }) {
+  const reject = (message, code = 'BAD_TYPE', status = 400) => Object.assign(new Error(message), { status, code });
+  const base = String(name ?? '').split(/[\\/]/).pop();
+  const ext = base.includes('.') ? base.slice(base.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (ext === 'zip') throw reject('Los .zip todavía no se abren en el chat.', 'ZIP');
+  if (ext === 'html' || ext === 'htm') throw reject('Las páginas .html se cambian con «Reemplazar diseño».', 'HTML');
+  const c = ext ? classifyPath(base) : { action: 'reject' };
+  if (c.action !== 'ok') throw reject(`Wyrd no puede usar «${base.slice(0, 80)}» en un sitio.`);
+  if (buffer.length > MAX_IMAGE_BYTES) throw reject('archivo de más de 10 MB', 'TOO_LARGE', 413);
+  if (ext === 'svg' && !isSafeSvg(buffer.toString('utf8'))) throw reject('SVG con scripts no permitido', 'UNSAFE_SVG');
+  return { kind: 'file', buffer, mime: contentTypeFor(base), ext, originalSize: buffer.length };
 }
 
 /** Ruta en el bucket: <projectId>/<uuid>-<nombre-limpio>.<ext> */
@@ -125,8 +143,11 @@ export function isPrivateDocument(row) {
 
 /** Almacén donde vive el archivo de esta fila. */
 export function bucketFor(row) {
-  return isPrivateDocument(row) ? DOCUMENT_BUCKET : ASSET_BUCKET;
+  return row?.kind === 'file' || isPrivateDocument(row) ? DOCUMENT_BUCKET : ASSET_BUCKET;
 }
+
+/** Un kind 'file' se guarda en el almacén privado como bytes sin tipo (el almacén no ejecuta nada); al copiarse al sitio recibe su tipo real. */
+export const PRIVATE_FILE_MIME = 'application/octet-stream';
 
 // ---------------------------------------------------------------------------
 // Lecturas guardadas (2026-10-08, decisiones de Samuel: 1A elegir de Archivos

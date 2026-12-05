@@ -119,9 +119,9 @@ export function AssetsPanel({ projectId }: { projectId?: string | null }) {
               return (
                 <li key={a.id} className="border border-border rounded overflow-hidden bg-card text-xs">
                   <div className="h-28 bg-muted flex items-center justify-center overflow-hidden">
-                    {a.kind === 'document'
-                      ? <FileText size={32} className="text-muted-foreground" />
-                      : <img src={a.public_url} alt={a.original_name} className="max-h-full max-w-full object-contain" loading="lazy" />}
+                    {a.kind === 'image'
+                      ? <img src={a.public_url} alt={a.original_name} className="max-h-full max-w-full object-contain" loading="lazy" />
+                      : <FileText size={32} className="text-muted-foreground" />}
                   </div>
                   <div className="p-2 space-y-1">
                     <p className="truncate text-foreground" title={a.original_name}>{a.original_name}</p>
@@ -138,7 +138,7 @@ export function AssetsPanel({ projectId }: { projectId?: string | null }) {
                       </p>
                     )}
                     <div className="flex items-center gap-2 pt-1 flex-wrap">
-                      {a.kind === 'document' && !a.public_url ? (
+                      {!a.public_url ? (
                         <button type="button" onClick={() => openPrivate(a)} className="flex items-center gap-1 text-muted-foreground hover:text-foreground">
                           <ExternalLink size={12} />
                           {t('assets.open')}

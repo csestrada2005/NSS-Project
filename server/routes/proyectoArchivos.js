@@ -1,4 +1,4 @@
-import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, isPrivateDocument, processFavicon, processUpload, readingFolder, readingPath } from '../assets.js';
+import { ASSET_BUCKET, DOCUMENT_BUCKET, MAX_DOCUMENT_BYTES, PRIVATE_FILE_MIME, READING_MIME, SIGNED_URL_SECONDS, assetStoragePath, bucketFor, isPrivateDocument, processFavicon, processUpload, readingFolder, readingPath } from '../assets.js';
 
 export function registerProyectoArchivos(app, deps) {
   const { listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin } = deps;
@@ -26,15 +26,15 @@ export function registerProyectoArchivos(app, deps) {
       return res.status(err.status ?? 400).json({ error: err.message, code: err.code ?? 'BAD_FILE' });
     }
     const storagePath = assetStoragePath(projectId, name, processed.ext);
-    // Documentos: almacén PRIVADO por defecto (2026-10-08); fotos: el público.
-    const isDocument = processed.kind === 'document';
+    // Documentos y archivos del sitio (kind 'file'): almacén PRIVADO (2026-10-08 / 2026-12-05); fotos: el público.
+    const isDocument = processed.kind === 'document' || processed.kind === 'file';
     const bucket = isDocument ? DOCUMENT_BUCKET : ASSET_BUCKET;
     if (isDocument && !(await ensureDocumentBucket())) {
       return res.status(503).json({ error: 'No se pudo preparar el almacén privado', code: 'UPLOAD_FAILED' });
     }
     const { error: uploadError } = await supabaseAdmin.storage
       .from(bucket)
-      .upload(storagePath, processed.buffer, { contentType: processed.mime, upsert: false, cacheControl: '31536000' });
+      .upload(storagePath, processed.buffer, { contentType: processed.kind === 'file' ? PRIVATE_FILE_MIME : processed.mime, upsert: false, cacheControl: '31536000' });
     if (uploadError) {
       console.error('[assets] upload failed:', uploadError.message);
       return res.status(502).json({ error: 'No se pudo guardar el archivo', code: 'UPLOAD_FAILED' });
@@ -60,6 +60,8 @@ export function registerProyectoArchivos(app, deps) {
     if (insertError) {
       await supabaseAdmin.storage.from(bucket).remove([storagePath]).catch(() => {});
       console.error('[assets] insert failed:', insertError.message);
+      // 23514 = el CHECK de forge_assets.kind todavía no admite 'file'.
+      if (insertError.code === '23514' && processed.kind === 'file') return res.status(503).json({ error: 'Falta aplicar la migración 20240172', code: 'MIGRATION_MISSING' });
       return res.status(500).json({ error: 'No se pudo registrar el archivo', code: 'INSERT_FAILED' });
     }
     console.log(`[assets] ${projectId} · ${processed.kind}${isDocument ? ' (privado)' : ''} · ${name} · ${processed.originalSize} → ${processed.buffer.length} bytes`);
@@ -73,13 +75,14 @@ export function registerProyectoArchivos(app, deps) {
       documentBucketReady = (async () => {
         // PDFs + las lecturas guardadas (JSON). Un almacén creado antes sólo
         // aceptaba PDF: se le añade JSON sin hacerlo público.
-        const options = { public: false, fileSizeLimit: MAX_DOCUMENT_BYTES, allowedMimeTypes: ['application/pdf', READING_MIME] };
+        // 2026-12-05: + bytes sin tipo (archivos del sitio subidos por el clip; ver PRIVATE_FILE_MIME).
+        const options = { public: false, fileSizeLimit: MAX_DOCUMENT_BYTES, allowedMimeTypes: ['application/pdf', READING_MIME, PRIVATE_FILE_MIME] };
         const { data } = await supabaseAdmin.storage.getBucket(DOCUMENT_BUCKET);
         if (data) {
-          if (!(data.allowed_mime_types ?? []).includes(READING_MIME)) {
+          if (!options.allowedMimeTypes.every((m) => (data.allowed_mime_types ?? []).includes(m))) {
             const { error: updateError } = await supabaseAdmin.storage.updateBucket(DOCUMENT_BUCKET, options);
             if (updateError) throw updateError;
-            console.log(`[assets] almacén privado ${DOCUMENT_BUCKET} ahora acepta lecturas guardadas`);
+            console.log(`[assets] almacén privado ${DOCUMENT_BUCKET} ahora acepta lecturas guardadas y archivos del sitio`);
           }
           return true;
         }
@@ -110,8 +113,8 @@ export function registerProyectoArchivos(app, deps) {
     if (!supabaseAdmin) return res.status(503).json({ error: 'Storage not configured' });
     const row = await readAssetRow(projectId, assetId);
     if (!row) return res.status(404).json({ error: 'Not found' });
-    if (!isPrivateDocument(row)) return res.json({ url: row.public_url, expiresIn: null });
-    const { data, error } = await supabaseAdmin.storage.from(DOCUMENT_BUCKET).createSignedUrl(row.storage_path, SIGNED_URL_SECONDS);
+    if (row.public_url) return res.json({ url: row.public_url, expiresIn: null });
+    const { data, error } = await supabaseAdmin.storage.from(bucketFor(row)).createSignedUrl(row.storage_path, SIGNED_URL_SECONDS);
     if (error || !data?.signedUrl) {
       console.error('[assets] dirección temporal falló:', error?.message);
       return res.status(502).json({ error: 'No se pudo abrir el documento', code: 'SIGN_FAILED' });

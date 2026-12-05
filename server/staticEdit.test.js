@@ -398,6 +398,16 @@ test('nombre limpio: minúsculas, guiones, sin acentos, sufijos si ya existe', (
   taken.add('assets/negro.webp'); taken.add('assets/negro-2.webp');
   assert.equal(cleanAssetName('Negro.jpg', 'image/webp', taken), 'assets/negro-3.webp');
   assert.equal(cleanAssetName('a.pdf', 'application/pdf', taken), null);
+  // archivo del sitio (mime null): conserva su extensión
+  assert.equal(cleanAssetName('Favicon.ICO', null, taken), 'assets/favicon.ico');
+  taken.add('assets/favicon.ico');
+  assert.equal(cleanAssetName('favicon.ico', null, taken), 'assets/favicon-2.ico');
+  assert.equal(cleanAssetName('sin-extension', null, taken), null);
+});
+
+test('planAssets: un archivo del sitio (kind file) se copia con su extensión', () => {
+  const r = planAssets(['f'], [img('f', 'site.webmanifest', { kind: 'file', mime_type: 'application/manifest+json' })], []);
+  assert.deepEqual(r.items.map((i) => i.path), ['assets/site.webmanifest']);
 });
 
 test('planAssets: más de 6, documento, de otro proyecto, tamaño y total', () => {

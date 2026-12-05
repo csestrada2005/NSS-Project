@@ -48,7 +48,8 @@ export type TypecheckResult =
 /** Un archivo del proyecto (foto o documento) en el almacén de Wyrd. */
 export interface ProjectAsset {
   id: string;
-  kind: 'image' | 'document' | 'favicon';
+  /** 'file' = archivo del sitio subido tal cual (ico, fuente, manifest…), en el almacén privado hasta copiarse al sitio. */
+  kind: 'image' | 'document' | 'favicon' | 'file';
   public_url: string;
   mime_type: string;
   size_bytes: number;

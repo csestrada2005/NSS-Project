@@ -23,6 +23,7 @@ export const MSG = {
 
 import { STATIC_LIMITS, classifyPath, contentTypeFor, normalizePath } from '../src/utils/staticSite.js';
 import { supabaseSiteRepo } from './staticImport.js';
+import { bucketFor } from './assets.js';
 import { invalidateSitePreview } from './sitePreview.js';
 import { injectDbTags } from './staticDb.js';
 import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
@@ -47,7 +48,7 @@ export const MAX_REFS = 3;   // E2b: capturas de referencia («solo mostrársela
 // D3: el código del sitio que usa wyrdDb.auth exige cuentas encendidas (o que vengan en el mismo cambio). Detección por texto: la protección REAL son los modos de tabla.
 const AUTH_USE = /\bwyrdDb\s*\.\s*auth\b/;
 const ADMIN_USE = /\bwyrdAuth\s*\.\s*isAdmin\b/;
-const ONLY_IMAGES = 'Por ahora solo puedo usar imágenes en un sitio importado.';
+const ONLY_IMAGES = 'Por ahora no leo documentos (PDF) en un sitio importado; fotos y archivos del sitio sí.';
 MSG.aiOff = 'La IA para sitios no está activada todavía.';
 const FINE_TUNE = 'Puedes afinarla en Ajustes → IA.';
 
@@ -108,7 +109,7 @@ ${cur}`;
 /** Prompt de sistema, corto. Con fotos adjuntas desaparece la negativa por «foto sin adjuntar» (B2). */
 export function systemPrompt(hasImages, { dbOn = false, dbReady = true, aiOn = false, mailOn = false, services = {} } = {}) {
   const photos = hasImages
-    ? `\n- The user attached new images. They are ALREADY saved in the site at the paths listed in the message: use those exact relative paths (for example src="assets/photo.webp"); never invent other image files. Favicon: add or replace <link rel="icon" href="assets/…"> in <head>. Share image: set og:image, twitter:image and twitter:card (summary_large_image) in <head>; og:image must be an absolute URL when the message gives the published address.`
+    ? `\n- The user attached new files (images, icons, fonts, manifests…). They are ALREADY saved in the site at the paths listed in the message: use those exact relative paths (for example src="assets/photo.webp"); never invent other files. Favicon: add or replace <link rel="icon" href="assets/…"> in <head>; a .webmanifest goes in <link rel="manifest" href="assets/…">. Share image: set og:image, twitter:image and twitter:card (summary_large_image) in <head>; og:image must be an absolute URL when the message gives the published address.`
     : '';
   return `You edit an EXISTING static website (plain HTML, CSS and JS files) for a user who asks in plain words. You work with tools, one small change at a time; the server answers each call at once.
 How to work:
@@ -137,7 +138,8 @@ const VISIBLE_MIME = new Set(['image/webp', 'image/png', 'image/jpeg', 'image/gi
 
 /** assets/<nombre-limpio>.<ext>: minúsculas, guiones, sin acentos; si ya existe en `taken`, sufijo -2, -3… (null = tipo no admitido). */
 export function cleanAssetName(originalName, mime, taken) {
-  const ext = EXT_BY_MIME[mime];
+  // mime null = archivo del sitio (kind 'file'): conserva la extensión de su nombre.
+  const ext = mime === null ? /\.([a-z0-9]{1,12})$/i.exec(String(originalName ?? ''))?.[1]?.toLowerCase() : EXT_BY_MIME[mime];
   if (!ext) return null;
   const stem = String(originalName ?? '').replace(/\.[^.]*$/, '').normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'imagen';
@@ -162,8 +164,8 @@ export function planAssets(ids, rows, siteRows) {
   const items = [];
   for (const id of unique) {
     const row = byId.get(id);
-    if (row.kind !== 'image') return bad(400, 'NOT_IMAGE', ONLY_IMAGES);
-    const path = cleanAssetName(row.original_name, row.mime_type, taken);
+    if (row.kind !== 'image' && row.kind !== 'file') return bad(400, 'NOT_IMAGE', ONLY_IMAGES);
+    const path = cleanAssetName(row.original_name, row.kind === 'file' ? null : row.mime_type, taken);
     if (!path || classifyPath(path).action !== 'ok') return bad(400, 'NOT_IMAGE', ONLY_IMAGES);
     if (row.size_bytes > STATIC_LIMITS.fileBytes) return bad(413, 'TOO_LARGE', 'Una de las imágenes pesa más de 10 MB.');
     total += Number(row.size_bytes);
@@ -206,7 +208,7 @@ export function attachmentsNote(attachments, publishedUrl) {
   const addr = publishedUrl
     ? `Published site address: ${publishedUrl} (use it to build absolute og:image / twitter:image URLs).`
     : 'The site is not published yet: use a relative path for og:image / twitter:image and say in the summary that it will show when sharing after publishing (in the user\'s language).';
-  return `New image files available (already saved in the site; the attached images appear in this same order):\n${list}\n${addr}`;
+  return `New files available (already saved in the site at these paths; the images among them are attached in this same order):\n${list}\n${addr}`;
 }
 
 // IA-2: crear/cambiar/quitar funciones de IA del proyecto desde el mismo retoque. La validación es la de la pestaña (parseFn de siteAi.js).
@@ -1315,7 +1317,7 @@ export function supabaseEditRepo(db) {
       return r.data ?? [];
     },
     async downloadAsset(row) {
-      const { data, error } = await db.storage.from('project-assets').download(row.storage_path);
+      const { data, error } = await db.storage.from(bucketFor(row)).download(row.storage_path);
       if (error || !data) throw new Error(error?.message ?? 'sin datos');
       return Buffer.from(await data.arrayBuffer());
     },

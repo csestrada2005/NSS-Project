@@ -75,6 +75,8 @@ export const EMPTY_CHAT_LIVE: ChatLiveProgress = { lines: [], phaseTitle: null, 
 // distinga "chat intacto" de "chat con historial real", igual que antes.
 const INITIAL_GREETING = 'Hello! How can I help you today?';
 
+const chipKind = (asset: ProjectAsset): AttachmentChip['kind'] => (asset.kind === 'document' || asset.kind === 'file' ? asset.kind : 'image');
+
 interface ChatInterfaceProps {
   isLoading: boolean;
   onSendMessage: (
@@ -657,13 +659,14 @@ export function ChatInterface({
     if (!projectId || !files || files.length === 0) return;
     for (const file of Array.from(files)) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const kind: AttachmentChip['kind'] = file.type === 'application/pdf' ? 'document' : 'image';
+      // Provisional mientras sube; al terminar manda el kind que decidió el servidor.
+      const kind: AttachmentChip['kind'] = file.type === 'application/pdf' ? 'document' : /^image\/(jpeg|png|webp|svg\+xml)$/.test(file.type) ? 'image' : 'file';
       // E2b: en un sitio importado una imagen PEGADA nace como «solo mostrársela al editor»; una subida de archivo, como «usar en el sitio».
       const reference = Boolean(pointer) && Boolean(opts?.pasted) && kind === 'image';
       setAttachments((prev) => [...prev, { key, name: file.name, kind, mime: file.type, status: 'uploading', ...(reference ? { reference } : {}) }]);
       try {
         const asset = await platformService.uploadAsset(projectId, { name: file.name, type: file.type, data: await readAsBase64(file) });
-        setAttachments((prev) => prev.map((a) => (a.key === key ? { ...a, status: 'ready', asset, mime: asset.mime_type } : a)));
+        setAttachments((prev) => prev.map((a) => (a.key === key ? { ...a, status: 'ready', asset, mime: asset.mime_type, kind: chipKind(asset) } : a)));
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         setAttachments((prev) => prev.map((a) => (a.key === key ? { ...a, status: 'error', error } : a)));
@@ -679,7 +682,7 @@ export function ChatInterface({
       ...assets.map((asset) => ({
         key: `asset-${asset.id}`,
         name: asset.original_name,
-        kind: (asset.kind === 'document' ? 'document' : 'image') as AttachmentChip['kind'],
+        kind: chipKind(asset),
         mime: asset.mime_type,
         status: 'ready' as const,
         asset,

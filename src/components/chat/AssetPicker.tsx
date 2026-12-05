@@ -48,6 +48,7 @@ export function AssetPicker({
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const note = (a: ProjectAsset) => {
+    if (a.kind === 'file') return t('chat.attach.willSave');
     if (a.has_reading) return t('chat.attach.reused');
     if (!needsReading(a)) return t('chat.attach.urlOnly');
     return a.kind === 'document' ? t('chat.attach.willRead') : t('chat.attach.willSee');
@@ -77,9 +78,9 @@ export function AssetPicker({
                   onClick={() => toggle(a.id)}
                 >
                   <span className="fc-picker-mini">
-                    {a.kind === 'document'
-                      ? <FileText size={16} />
-                      : <img src={a.public_url} alt="" loading="lazy" />}
+                    {a.kind === 'image'
+                      ? <img src={a.public_url} alt="" loading="lazy" />
+                      : <FileText size={16} />}
                   </span>
                   <span className="fc-picker-texto">
                     <span className="fc-picker-nombre" title={a.original_name}>

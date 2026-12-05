@@ -31,8 +31,29 @@ test('PDF válido; formatos y tamaños fuera de regla se rechazan', async () => 
   const pdf = Buffer.from('%PDF-1.7\n...');
   assert.equal((await processUpload({ name: 'menu.pdf', type: 'application/pdf', buffer: pdf })).kind, 'document');
   await assert.rejects(processUpload({ name: 'fake.pdf', type: 'application/pdf', buffer: Buffer.from('hola') }), /no es un PDF/);
-  await assert.rejects(processUpload({ name: 'a.gif', type: 'image/gif', buffer: Buffer.from('GIF89a') }), /formato no permitido/);
   await assert.rejects(processUpload({ name: 'big.jpg', type: 'image/jpeg', buffer: Buffer.alloc(MAX_IMAGE_BYTES + 1) }), /10 MB/);
+});
+
+test('clip «acepta todo»: archivos del sitio entran tal cual como kind file; lo demás se rechaza con motivo', async () => {
+  const b = Buffer.from('x');
+  const ico = await processUpload({ name: 'favicon.ico', type: 'image/vnd.microsoft.icon', buffer: b });
+  assert.deepEqual([ico.kind, ico.mime, ico.ext, ico.buffer], ['file', 'image/x-icon', 'ico', b]);
+  assert.equal((await processUpload({ name: 'site.webmanifest', type: '', buffer: b })).mime, 'application/manifest+json');
+  assert.equal((await processUpload({ name: 'a.gif', type: 'image/gif', buffer: Buffer.from('GIF89a') })).kind, 'file');
+  assert.equal((await processUpload({ name: 'Fuente.WOFF2', type: 'font/woff2', buffer: b })).ext, 'woff2');
+  await assert.rejects(processUpload({ name: 'sitio.zip', type: 'application/zip', buffer: b }), /\.zip todavía no/);
+  await assert.rejects(processUpload({ name: 'otra.html', type: 'text/html', buffer: b }), /Reemplazar diseño/);
+  await assert.rejects(processUpload({ name: 'logo.psd', type: '', buffer: b }), /no puede usar «logo\.psd»/);
+  await assert.rejects(processUpload({ name: 'x.exe', type: '', buffer: b }), /no puede usar/);
+  await assert.rejects(processUpload({ name: '.env', type: '', buffer: b }), /no puede usar/);
+  await assert.rejects(processUpload({ name: 'LICENSE', type: '', buffer: b }), /no puede usar/);
+  await assert.rejects(processUpload({ name: 'x.svg', type: '', buffer: Buffer.from('<svg onload="x()"></svg>') }), /scripts/);
+  await assert.rejects(processUpload({ name: 'v.mp4', type: 'video/mp4', buffer: Buffer.alloc(MAX_IMAGE_BYTES + 1) }), /10 MB/);
+});
+
+test('kind file vive en el almacén privado', async () => {
+  const { bucketFor, DOCUMENT_BUCKET } = await import('./assets.js');
+  assert.equal(bucketFor({ kind: 'file', public_url: '' }), DOCUMENT_BUCKET);
 });
 
 test('la ruta del archivo es segura y legible', () => {

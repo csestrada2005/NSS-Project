@@ -586,8 +586,8 @@ export function StudioEngine() {
   const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string, kind?: string) => void, attachments: ProjectAsset[] = []): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string; closeCard?: CloseCard }> => {
     if (isReadOnly || !projectId) return { success: false, modifiedFiles: [] };
     persistChatMessage('user', message);
-    // B2: en un sitio importado solo sirven imágenes; un documento adjunto se contesta aquí, sin llamar al servidor ni cobrar.
-    if (attachments.some((a) => a.kind !== 'image')) return { success: true, modifiedFiles: [], chatResponse: t('studio.static.onlyImages') };
+    // B2: en un sitio importado sirven fotos y archivos del sitio; un documento (PDF) se contesta aquí, sin llamar al servidor ni cobrar.
+    if (attachments.some((a) => a.kind !== 'image' && a.kind !== 'file')) return { success: true, modifiedFiles: [], chatResponse: t('studio.static.onlyImages') };
     const sentTargets = pointedRef.current;   // E1: las fichas viajan con ESTE mensaje y se vacían
     if (sentTargets.length > 0 || pointing) { setPointed([]); stopPointing(); }
     setStaticEditing(true);

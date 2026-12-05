@@ -24,13 +24,13 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
  * Adjuntar (bloque 3, 2026-10-07): fotos y PDFs, en fichas encima de la barra.
  * Cada ficha dice si leerla gasta créditos (la IA mira las fotos y lee los
  * PDFs una vez al enviar; un SVG sólo aporta su dirección).
+ * 2026-12-05: el clip acepta cualquier archivo; el servidor decide si sirve (la ficha muestra el motivo si no).
  */
-const ATTACH_ACCEPT = 'image/jpeg,image/png,image/webp,image/svg+xml,application/pdf';
 
 export interface AttachmentChip {
   key: string;
   name: string;
-  kind: 'image' | 'document';
+  kind: 'image' | 'document' | 'file';
   mime: string;
   status: 'uploading' | 'ready' | 'error';
   /** E2b (sitio importado): true = solo se la muestra al editor, no se guarda en el sitio. */
@@ -106,6 +106,7 @@ export function Typebar({
     // Elegido de Archivos y ya leído antes: no se vuelve a pagar la lectura.
     if (a.asset?.has_reading) return t('chat.attach.reused');
     if (a.kind === 'document') return t('chat.attach.willRead');
+    if (a.kind === 'file') return t('chat.attach.willSave');
     return a.mime === 'image/svg+xml' ? t('chat.attach.urlOnly') : t('chat.attach.willSee');
   };
   return (
@@ -132,7 +133,7 @@ export function Typebar({
             <li key={a.key} className={`fc-adjunto ${a.status === 'error' ? 'fc-adjunto-error' : ''}`}>
               {a.status === 'uploading'
                 ? <LoadingSquares size={12} />
-                : a.kind === 'document' ? <FileText size={13} /> : <ImageIcon size={13} />}
+                : a.kind === 'image' ? <ImageIcon size={13} /> : <FileText size={13} />}
               <span className="fc-adjunto-nombre" title={a.name}>{a.name}</span>
               <span className="fc-adjunto-nota">{a.reference ? t('chat.attach.refNote') : chipNote(a)}</span>
               {onToggleReference && a.kind === 'image' && a.status === 'ready' && (
@@ -184,7 +185,6 @@ export function Typebar({
         <input
           ref={fileRef}
           type="file"
-          accept={ATTACH_ACCEPT}
           multiple
           hidden
           onChange={(e) => {

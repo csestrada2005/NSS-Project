@@ -14,7 +14,7 @@ const pdf: ProjectAsset = {
 };
 
 const fileInput = (container: HTMLElement) =>
-  container.querySelector('input[type="file"][accept*="application/pdf"]') as HTMLInputElement;
+  container.querySelector('input[type="file"]') as HTMLInputElement;
 
 describe('Adjuntos del chat', () => {
   afterEach(() => {
