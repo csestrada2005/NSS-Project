@@ -905,7 +905,7 @@ class PlatformService {
     return body.health;
   }
 
-  async getDeploymentStatus(projectId: string): Promise<{ url: string | null; lastDeployedAt: string | null; status: string; vercelUrl?: string | null; connectingDomain?: string | null }> {
+  async getDeploymentStatus(projectId: string): Promise<{ url: string | null; lastDeployedAt: string | null; status: string; vercelUrl?: string | null; connectingDomain?: string | null; needsDomain?: boolean }> {
     try {
       const headers = await this.getHeaders();
       const response = await fetch(`/api/deploy/${projectId}/status`, { headers });

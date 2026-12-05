@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Rocket, ExternalLink, Copy, RefreshCw, CheckCircle, ShieldAlert, AlertTriangle } from 'lucide-react';
+import { Rocket, ExternalLink, Copy, RefreshCw, CheckCircle, ShieldAlert, AlertTriangle, Globe } from 'lucide-react';
 import { platformService } from '../../services/PlatformService';
 import LoadingSquares from '../brand/LoadingSquares';
 import { FaviconPicker } from './FaviconPicker';
@@ -23,6 +23,8 @@ interface DeployManagerProps {
   isStatic?: boolean;
   /** W3: «Arreglar con el chat» deja el pedido escrito en la caja del chat, sin enviarlo. */
   onDraftInChat?: (text: string) => void;
+  /** CF2: «Ir a Dominio» cuando el proyecto aún no tiene dominio (sin dominio no se publica). */
+  onOpenDomains?: () => void;
 }
 
 // Lo último que se supo de la publicación de cada proyecto, por sesión del
@@ -55,7 +57,7 @@ const STAGE_MESSAGES: Partial<Record<DeployStage, ForgeKey>> = {
   live: 'deploy.stage.live',
 };
 
-export function DeployManager({ files, projectId: propProjectId, onOpenSecurity, isStatic, onDraftInChat }: DeployManagerProps) {
+export function DeployManager({ files, projectId: propProjectId, onOpenSecurity, isStatic, onDraftInChat, onOpenDomains }: DeployManagerProps) {
   const [stage, setStage] = useState<DeployStage>('idle');
   useBusy('publish', ['packaging', 'uploading', 'building'].includes(stage));
   const { t, tn, lang } = useForgeLang();
@@ -82,6 +84,8 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
   const [statusKnown, setStatusKnown] = useState(saved !== null || !projectId);
   // Dominio propio que se está conectando (Vercel aún no lo verifica): mientras tanto se muestra la URL de Vercel.
   const [connecting, setConnecting] = useState<string | null>(null);
+  // CF2: nunca publicado y sin dominio activo → en vez de «Publicar», el aviso para conectar el dominio.
+  const [needsDomain, setNeedsDomain] = useState(false);
   // Los archivos por ref: el handler los lee al publicar, no los del primer render.
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -100,6 +104,8 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
           setLastDeployedAt(next.lastDeployedAt);
         }
         setConnecting(status?.connectingDomain ?? null);
+        setNeedsDomain(status?.needsDomain === true);
+        if (status?.needsDomain) { setDeploymentUrl(null); setLastDeployedAt(null); }   // la dirección guardada ya no sirve (se quitó el dominio)
         if (status?.connectingDomain) timer = setTimeout(load, 10000); // se vuelve a mirar hasta que el dominio quede activo
       })
       .catch(() => { /* sin estado: se ofrece "Publicar" como siempre */ })
@@ -331,7 +337,21 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
           </div>
         )}
 
+        {needsDomain && !isBusy && (
+          <div data-testid="needs-domain" className="mb-4 p-3 bg-amber-950/40 border border-amber-700/40 rounded-lg text-sm text-amber-200 space-y-2">
+            <p className="flex items-start gap-2"><Globe size={16} className="shrink-0 mt-0.5 text-amber-400" />{t('deploy.needsDomain')}</p>
+            {connecting && <p className="text-xs">{t('deploy.connectingDomain', { domain: connecting })}</p>}
+            {onOpenDomains && (
+              <button type="button" onClick={onOpenDomains} className="nebu-cta inline-flex items-center gap-2 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium">
+                <Globe size={12} />
+                {t('deploy.goToDomain')}
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center gap-3 flex-wrap">
+          {!needsDomain && (
           <button
             onClick={() => { void handleDeploy(); }}
             disabled={isBusy || !statusKnown || auditing}
@@ -352,6 +372,7 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
               ? t('deploy.update')
               : t('settings.tab.deploy')}
           </button>
+          )}
 
           {isStatic && (
             <button

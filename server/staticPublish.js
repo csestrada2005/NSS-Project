@@ -250,7 +250,8 @@ export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFile
       return res.json({ url: origin, deploymentId: null });
     } catch (err) {
       logError('[sitios-cf] publicar falló:', err?.code ?? err?.message ?? err);
-      return res.status(502).json({ error: 'No se pudo publicar el sitio.', code: err?.code ?? 'PUBLISH_FAILED' });
+      // CF2: con código, el motivo de Cloudflare («r2 put 403») va a la pantalla; nunca lleva la llave.
+      return res.status(502).json({ error: `No se pudo publicar el sitio${err?.code ? ` (${err.message})` : ''}.`, code: err?.code ?? 'PUBLISH_FAILED' });
     }
   }
 }

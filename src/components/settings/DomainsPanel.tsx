@@ -6,6 +6,7 @@ import LoadingSquares from '../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import type { ForgeKey } from '@/i18n/forge/en';
+import { platformService } from '@/services/PlatformService';
 
 interface Domain {
   id: string;
@@ -18,6 +19,8 @@ interface Domain {
 
 interface DomainsPanelProps {
   projectId: string | null;
+  /** CF2: «Ir a Publicar» cuando el dominio ya está y el sitio aún no se publica. */
+  onOpenPublish?: () => void;
 }
 
 async function getAuthHeader() {
@@ -25,7 +28,7 @@ async function getAuthHeader() {
   return { 'Content-Type': 'application/json', Authorization };
 }
 
-export function DomainsPanel({ projectId }: DomainsPanelProps) {
+export function DomainsPanel({ projectId, onOpenPublish }: DomainsPanelProps) {
   const [domains, setDomains] = useState<Domain[]>([]);
   const { t } = useForgeLang();
   const [newDomain, setNewDomain] = useState('');
@@ -35,6 +38,9 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Dominios que el equipo de Nebu asignó a ESTE proyecto (los demás de la cuenta no se ven).
   const [assigned, setAssigned] = useState<string[]>([]);
+  // CF2: el sitio nunca se publicó (con dominio recién conectado, falta dar Publicar).
+  const [unpublished, setUnpublished] = useState(false);
+  const loadPublished = () => { if (projectId) platformService.getDeploymentStatus(projectId).then((s) => setUnpublished(s.status === 'never'), () => {}); };
 
   // Comprar un dominio (F4): buscar → elegir → escribir el nombre para confirmar → comprar → conectar.
   interface SearchResult { name: string; registrable: boolean; price: number | null; renewal: number | null; buyable: boolean; reason: string | null }
@@ -91,6 +97,7 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
     if (!projectId) { setIsLoading(false); return; }
     loadDomains();
     loadAssigned();
+    loadPublished();
     return () => { if (pollRef.current) clearTimeout(pollRef.current); };
   }, [projectId]);
 
@@ -134,11 +141,12 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
         const clash = Array.isArray(data.conflicts) && data.conflicts.length > 0
           ? ` (${data.conflicts.map((c: { type: string; name: string; content: string }) => `${c.type} ${c.name} → ${c.content}`).join('; ')})`
           : '';
-        setError((data.error || t('domains.connectFailed')) + clash);
+        setError((data.error || t('domains.connectFailed')) + (data.detail ? ` (${data.detail})` : '') + clash);
         return;
       }
       setNewDomain('');
       await Promise.all([loadDomains(), loadAssigned()]);
+      loadPublished();
     } catch (e: any) {
       setError(e?.message || t('domains.connectFailed'));
     } finally {
@@ -203,7 +211,16 @@ export function DomainsPanel({ projectId }: DomainsPanelProps) {
           <div className="min-w-0">
             <p className="text-sm font-semibold text-foreground">{t('domains.hasOwn')}</p>
             <a href={`https://${own.domain.replace(/^www\./, '')}`} target="_blank" rel="noreferrer" className="text-sm font-mono text-emerald-600 hover:underline break-all">{own.domain.replace(/^www\./, '')}</a>
-            <p className="text-xs text-muted-foreground mt-1">{t('domains.reviewAfter')}</p>
+            {unpublished ? (
+              <div className="mt-1 space-y-2">
+                <p className="text-xs text-foreground">{t('domains.nowPublish')}</p>
+                {onOpenPublish && (
+                  <button type="button" onClick={onOpenPublish} className="nebu-cta px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium">{t('domains.goToPublish')}</button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground mt-1">{t('domains.reviewAfter')}</p>
+            )}
           </div>
         </div>
       )}

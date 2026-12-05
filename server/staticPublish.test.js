@@ -302,6 +302,11 @@ test('CF1: proyecto de Cloudflare publica en el servidor de sitios con su domini
   const off = await startRoute({ host: 'cloudflare', cf: null, origin: 'https://uno.com' });
   assert.equal((await off.post()).j.code, 'SITES_UNAVAILABLE');
   off.close();
+  const failing = await startRoute({ host: 'cloudflare', cf: { publish: async () => { throw Object.assign(new Error('r2 put 403'), { code: 'R2_WRITE_FAILED' }); } }, origin: 'https://uno.com' });
+  const f = await failing.post();
+  assert.equal(f.s, 502);
+  assert.match(f.j.error, /\(r2 put 403\)/, 'CF2: el motivo de Cloudflare llega a la pantalla');
+  failing.close();
   const legacy = await startRoute({ host: 'throw', cf, origin: null });
   assert.equal((await legacy.post()).s, 200);
   assert.ok(legacy.w.calls.length > 0, 'sin poder leer la marca: Vercel como siempre');

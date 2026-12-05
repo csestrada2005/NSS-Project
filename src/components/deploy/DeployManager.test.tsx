@@ -98,3 +98,22 @@ describe('DeployManager — bloqueo por seguridad', () => {
     expect(onOpenSecurity).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('DeployManager — CF2: sin dominio no se publica', () => {
+  afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
+
+  it('needsDomain: aviso con «Ir a Dominio», sin botón Publicar; la dirección vieja guardada se olvida', async () => {
+    setForgeLang('es');
+    sessionStorage.setItem('wyrd_deploy_status:p', JSON.stringify({ url: 'https://vieja.com', lastDeployedAt: new Date().toISOString() }));
+    vi.spyOn(platformService, 'getDeploymentStatus').mockResolvedValue({ url: null, lastDeployedAt: null, status: 'never', needsDomain: true });
+    const deploy = vi.spyOn(platformService, 'deployProject');
+    const go = vi.fn();
+    render(<DeployManager files={new Map()} projectId="p" isStatic onOpenDomains={go} />);
+    expect(await screen.findByTestId('needs-domain')).toHaveTextContent('conecta el dominio del cliente');
+    expect(screen.queryByText('https://vieja.com')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Publicar|Actualizar)$/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Ir a Dominio' }));
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(deploy).not.toHaveBeenCalled();
+  });
+});

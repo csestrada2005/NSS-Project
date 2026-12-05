@@ -130,7 +130,8 @@ export function registerDominios(app, deps) {
         return res.status(409).json({ error: 'El dominio ya tiene registros DNS que chocan con el sitio. Quítalos y vuelve a intentar.', code, conflicts: err.conflicts ?? [] });
       }
       console.error('[Domains] no se pudo conectar:', err?.message ?? err);
-      res.status(502).json({ error: 'No se pudo conectar el dominio', code: code ?? 'CONNECT_FAILED', vercelCode: err?.vercelCode ?? null });
+      // CF2: con código, el motivo («r2 bucket 403») va a la pantalla; sin código podría ser cualquier texto y no se muestra.
+      res.status(502).json({ error: 'No se pudo conectar el dominio', code: code ?? 'CONNECT_FAILED', vercelCode: err?.vercelCode ?? null, detail: code ? err.message : null });
     }
   });
 
@@ -231,6 +232,9 @@ export function registerDominios(app, deps) {
         console.error('[Domains] no se pudo quitar del servidor de sitios:', err?.message ?? err);
       }
       await supabaseAdmin.from('forge_domains').delete().eq('id', domainId);
+      // CF2: sin dominio activo el sitio ya no se sirve: se olvida la dirección publicada y Publicar vuelve a pedir dominio.
+      const { data: left, error: leftErr } = await supabaseAdmin.from('forge_domains').select('id').eq('project_id', domain.project_id).eq('status', 'active');
+      if (!leftErr && !left?.length) await supabaseAdmin.from('forge_projects').update({ deployment_url: null }).eq('id', domain.project_id);
       return res.status(204).send();
     }
     // F2: se quita de Vercel y SÓLO los registros que Wyrd creó (con su marca); nada más de la zona se toca.

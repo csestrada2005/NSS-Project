@@ -658,6 +658,8 @@ export const es: Record<ForgeKey, string> = {
   'domains.autoDns': 'Wyrd escribe solo los registros DNS del sitio en Cloudflare (sin proxy) y quita únicamente los que él creó. No tienes que copiar nada.',
   'domains.hasOwn': 'Este proyecto ya tiene dominio propio',
   'domains.reviewAfter': 'Ya que conectaste el dominio, revisa el SEO y las analíticas.',
+  'domains.nowPublish': 'Listo. Ahora publica el sitio: hasta entonces el dominio muestra «Sitio no encontrado».',
+  'domains.goToPublish': 'Ir a Publicar',
   'domains.connectingOwn': 'Conectando {domain}… puede tardar unos minutos; esta pantalla se actualiza sola.',
   'domains.addAnother': 'Agregar otro dominio o comprar uno',
   'domains.assigned': 'Dominios asignados a este proyecto (toca uno para conectarlo):',
@@ -1300,6 +1302,8 @@ export const es: Record<ForgeKey, string> = {
 
   // Publicar: mientras se sabe si ya se publicó (2026-09-30)
   'deploy.checking': 'Revisando…',
+  'deploy.needsDomain': 'Para publicar, conecta el dominio del cliente. Mientras tanto se usa la vista previa.',
+  'deploy.goToDomain': 'Ir a Dominio',
 
   // Chat: migración pendiente de un turno anterior (2026-09-30)
   'chat.ddl.pending': 'Hay una migración pendiente de un cambio anterior: {names}',

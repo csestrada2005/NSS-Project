@@ -663,6 +663,8 @@ export const en = {
   'domains.autoDns': 'Wyrd writes the site DNS records in Cloudflare by itself (no proxy) and only removes the ones it created. You have nothing to copy.',
   'domains.hasOwn': 'This project already has its own domain',
   'domains.reviewAfter': 'Now that your domain is connected, review SEO and analytics.',
+  'domains.nowPublish': 'Done. Now publish the site: until then the domain shows "Site not found".',
+  'domains.goToPublish': 'Go to Publish',
   'domains.connectingOwn': 'Connecting {domain}… it can take a few minutes; this screen updates by itself.',
   'domains.addAnother': 'Add another domain or buy one',
   'domains.assigned': 'Domains assigned to this project (tap one to connect it):',
@@ -1305,6 +1307,8 @@ export const en = {
 
   // Publicar: mientras se sabe si ya se publicó (2026-09-30)
   'deploy.checking': 'Checking…',
+  'deploy.needsDomain': 'To publish, connect the client’s domain. Until then the preview is used.',
+  'deploy.goToDomain': 'Go to Domain',
 
   // Chat: migración pendiente de un turno anterior (2026-09-30)
   'chat.ddl.pending': 'A migration from an earlier change is still pending: {names}',

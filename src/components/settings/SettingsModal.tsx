@@ -230,6 +230,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
               onOpenSecurity={() => setActiveTab('security')}
               isStatic={isStatic}
               onDraftInChat={onDraftInChat}
+              onOpenDomains={() => setActiveTab('domains')}
             />
           )}
 
@@ -240,7 +241,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
           {/* Domains tab */}
           {activeTab === 'domains' && (
-            <DomainsPanel projectId={projectId} />
+            <DomainsPanel projectId={projectId} onOpenPublish={() => setActiveTab('deploy')} />
           )}
 
           {/* Email tab */}

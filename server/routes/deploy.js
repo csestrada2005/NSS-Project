@@ -51,6 +51,15 @@ export function registerDeploy(app, deps) {
 
   // A3 (2026-11-10): publicar un sitio importado ('static') SIN compilar. Va ANTES del endpoint de abajo, que no se tocó: para cualquier
   // proyecto que no sea 'static' este middleware llama a next() y todo sigue exactamente igual (server/staticPublish.js).
+  // CF2: con el servidor de sitios listo, un proyecto que nunca se publicó ya no va a Vercel: se publica solo con dominio.
+  // Lo que ya vive en Vercel sigue ahí (CF4). Sin poder leer el proyecto: lo de siempre.
+  const publishHostFor = async (id) => {
+    const h = await siteHostFor(id);
+    if (h === 'cloudflare' || !cfSites() || !supabaseAdmin) return h;
+    const { data, error } = await supabaseAdmin.from('forge_projects').select('deployment_url').eq('id', id).maybeSingle();
+    return error || !data || data.deployment_url ? h : 'cloudflare';
+  };
+
   app.post('/api/deploy/:projectId', createStaticDeploy({
     getKind: async (id) => {
       if (!supabaseAdmin) return null;
@@ -82,7 +91,7 @@ export function registerDeploy(app, deps) {
       void syncAuthSiteUrl(id, /^https?:\/\//.test(site) ? site : `https://${site}`);
     },
     siteUrlFor: (id, url) => siteUrlFor(id, url),
-    siteHostFor,   // CF1: 'cloudflare' → servidor de sitios
+    siteHostFor: publishHostFor,   // CF1: 'cloudflare' → servidor de sitios; CF2: lo nunca publicado también (sin dominio: NO_DOMAIN)
     cf: cfSites,
     ownOriginFor: (id) => siteUrlFor(id, null),   // W5: dominio propio activo o null
   }));
@@ -102,15 +111,20 @@ export function registerDeploy(app, deps) {
     // Dominio propio (2026-10-25): la URL publicada es el dominio activo; mientras se conecta se sigue mostrando la de Vercel
     // y se avisa cuál se está conectando.
     let connectingDomain = null;
+    let hasActive = false;
     try {
       const { data: rows } = await supabaseAdmin.from('forge_domains').select('*').eq('project_id', projectId).order('created_at', { ascending: true });
       const fresh = await refreshPendingDomains(projectId, rows ?? []);
       connectingDomain = fresh.find((d) => d.status === 'pending')?.domain ?? null;
+      hasActive = fresh.some((d) => d.status === 'active');
     } catch { /* sin dominios: se muestra la de Vercel */ }
+    // CF2: nunca publicado + servidor de sitios listo + sin dominio activo → Publicar pide primero el dominio.
+    const needsDomain = !data?.deployment_url && Boolean(cfSites()) && !hasActive;
     res.json({
       url: data?.deployment_url ? await siteUrlFor(projectId, data.deployment_url) : null,
       vercelUrl: data?.deployment_url ?? null,
       connectingDomain,
+      needsDomain,
       lastDeployedAt: data?.last_deployed_at ?? null,
       status: data?.deployment_url ? 'deployed' : 'never',
     });
