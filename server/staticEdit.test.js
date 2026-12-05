@@ -429,8 +429,9 @@ test('éxito con fotos: archivo + fila + HTML que la referencia, el modelo la ve
     const r = await w.send('úsalas', undefined, ['a1', 'a2']);
     assert.equal(r.status, 200);
     assert.match(w.s.files.get('index.html'), /assets\/negro\.webp/);
-    assert.deepEqual([...w.s.bin.keys()], ['assets/negro.webp']);                       // la de plata no se usó: se borró, nada huérfano
-    assert.deepEqual(w.s.extra.map((x) => [x.path, x.stored_in]), [['assets/negro.webp', 'bucket']]);
+    // CLIP1b (opción B): la de plata no se usó pero se queda; lo adjuntado para el sitio no se borra al guardar
+    assert.deepEqual([...w.s.bin.keys()], ['assets/negro.webp', 'assets/plata.webp']);
+    assert.deepEqual(w.s.extra.map((x) => [x.path, x.stored_in]), [['assets/negro.webp', 'bucket'], ['assets/plata.webp', 'bucket']]);
     const content = w.s.calls[0].messages.at(-1).content;
     assert.deepEqual(content.map((b) => b.type), ['image', 'image', 'text']);
     assert.match(content[2].text, /assets\/negro\.webp[\s\S]*assets\/plata\.webp[\s\S]*https:\/\/tienda\.example/);

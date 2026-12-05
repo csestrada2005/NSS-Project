@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Upload, FolderOpen, Crosshair } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
+import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Crosshair } from 'lucide-react';
 import type { ProjectAsset } from '@/services/PlatformService';
 import { targetFile, targetKind, type PickedTarget } from '@/utils/previewBridge';
 import type { ForgeKey } from '@/i18n/forge/en';
@@ -52,7 +52,6 @@ export function Typebar({
   onAttach,
   onToggleReference,
   onRemoveAttachment,
-  onPickExisting,
   pointer,
 }: {
   /** E1: «Señalar» (sitio importado con edición por chat): modo activo, fichas elegidas (máx. 3) y sus acciones. */
@@ -74,13 +73,9 @@ export function Typebar({
   /** E2b: cambia una imagen entre «Usar en el sitio» y «Solo mostrársela al editor». Solo en sitios importados. */
   onToggleReference?: (key: string) => void;
   onRemoveAttachment?: (key: string) => void;
-  /** Abre "Elegir de Archivos" (reusar lo ya subido). */
-  onPickExisting?: () => void;
 }) {
   const { t } = useForgeLang();
   const fileRef = useRef<HTMLInputElement>(null);
-  const clipRef = useRef<HTMLDivElement>(null);
-  const [clipOpen, setClipOpen] = useState(false);
 
   // Alto según el texto: se mide en cada cambio; el tope lo pone el CSS
   // (max-height) y pasado el tope la caja se desplaza por dentro.
@@ -91,14 +86,6 @@ export function Typebar({
     box.style.height = `${box.scrollHeight}px`;
   }, [value, inputRef]);
 
-  useEffect(() => {
-    if (!clipOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (!clipRef.current?.contains(e.target as Node)) setClipOpen(false);
-    };
-    document.addEventListener('click', onDocClick);
-    return () => document.removeEventListener('click', onDocClick);
-  }, [clipOpen]);
 
   const chipNote = (a: AttachmentChip) => {
     if (a.status === 'uploading') return t('chat.attach.uploading');
@@ -107,7 +94,7 @@ export function Typebar({
     if (a.asset?.has_reading) return t('chat.attach.reused');
     if (a.kind === 'document') return t('chat.attach.willRead');
     if (a.kind === 'file') return t('chat.attach.willSave');
-    return a.mime === 'image/svg+xml' ? t('chat.attach.urlOnly') : t('chat.attach.willSee');
+    return a.mime === 'image/svg+xml' ? t('chat.attach.willSave') : t('chat.attach.willSee');
   };
   return (
     <div className="fc-stack fc-stack-barra">
@@ -192,50 +179,18 @@ export function Typebar({
             e.target.value = '';
           }}
         />
-        {/* Clip (2026-10-08): subir nuevo o elegir de Archivos. Sin
-            onPickExisting abre directo el selector de archivos. */}
-        <div className="fc-clip" ref={clipRef}>
+        {/* Clip: abre directo el selector de archivos (2026-12-06, Samuel: «Elegir de Archivos» salió del clip). */}
+        <div className="fc-clip">
           <button
             type="button"
             className="fc-icon-btn"
             aria-label={t('chat.input.attach')}
-            aria-haspopup={onPickExisting ? 'true' : undefined}
-            aria-expanded={onPickExisting ? clipOpen : undefined}
             title={onAttach ? t('chat.input.attach') : t('common.comingSoon')}
             disabled={!onAttach || isBusy}
-            onClick={(e) => {
-              if (!onPickExisting) { fileRef.current?.click(); return; }
-              e.stopPropagation();
-              setClipOpen((v) => !v);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && clipOpen) { e.stopPropagation(); setClipOpen(false); }
-            }}
+            onClick={() => fileRef.current?.click()}
           >
             <Paperclip size={14} />
           </button>
-          {onPickExisting && (
-            <div className={`fc-modo-menu ${clipOpen ? 'fc-abierto' : ''}`} role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className="fc-modo-opt"
-                onClick={() => { setClipOpen(false); fileRef.current?.click(); }}
-              >
-                <Upload size={13} />
-                <span><strong>{t('chat.attach.menuUpload')}</strong></span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="fc-modo-opt"
-                onClick={() => { setClipOpen(false); onPickExisting(); }}
-              >
-                <FolderOpen size={13} />
-                <span><strong>{t('chat.attach.menuPick')}</strong></span>
-              </button>
-            </div>
-          )}
         </div>
         <button type="button" className="fc-icon-btn" aria-label={t('chat.input.dictate')} disabled title={t('common.comingSoon')}>
           <Mic size={14} />

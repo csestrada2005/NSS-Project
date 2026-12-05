@@ -680,7 +680,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       await r.removeBinary(projectId, list).catch((e) => logError('[staticEdit] no se pudo borrar lo copiado:', e?.message ?? e));
       await r.removeSiteFilesByPath(projectId, list).catch((e) => logError('[staticEdit] no se pudo borrar el índice:', e?.message ?? e));
     };
-    let copied = [];        // fotos nuevas ya copiadas al sitio; si el retoque no se guarda, se borran (nada huérfano)
+    const copied = [];      // adjuntos ya copiados al sitio; si el retoque no se guarda, se borran (nada huérfano)
     let keep = false;
     const t0 = now();
     const st = { ai: 0, db: 0, rows: 0, accounts: 0, roles: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, tools: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected', recipes: [] };
@@ -1151,9 +1151,8 @@ ${JSON.stringify(shown)}` };
         : accountsNew
           ? 'No se pudo guardar el cambio en el sitio, pero las cuentas SÍ se encendieron. Pide el cambio del sitio otra vez.'
           : 'No se pudo guardar el cambio. El sitio quedó como estaba.');
-      // Una foto que ningún archivo cambiado usa se borra: no se deja nada sin referencia.
-      const unused = copied.filter((p) => ![...changed.values()].some((c) => c.includes(p)));
-      if (unused.length > 0) { await removeCopied(unused); copied = copied.filter((p) => !unused.includes(p)); }
+      // CLIP1b (2026-12-06, Samuel, opción B): lo adjuntado «para el sitio» se queda aunque ningún archivo lo nombre
+      // (un manifest o un CSS pueden usarlo). Solo se borra si el retoque no se guarda (ver `keep`).
       // Funciones primero; si algo falla después, las creadas se borran y las cambiadas o borradas vuelven a su versión anterior.
       const done = [];
       const undoFns = async () => {
