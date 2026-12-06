@@ -21,7 +21,7 @@ export const MSG = {
   busy: 'Ya hay un cambio en curso',
 };
 
-import { STATIC_LIMITS, classifyPath, contentTypeFor, normalizePath } from '../src/utils/staticSite.js';
+import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, isReservedPath, normalizePath } from '../src/utils/staticSite.js';
 import { supabaseSiteRepo } from './staticImport.js';
 import { bucketFor } from './assets.js';
 import { invalidateSitePreview } from './sitePreview.js';
@@ -174,6 +174,41 @@ export function planAssets(ids, rows, siteRows) {
   }
   if (total > STATIC_LIMITS.totalBytes) return bad(413, 'TOO_LARGE', 'El sitio pasaría de 25 MB con esas imágenes.');
   if (siteRows.length + items.length > STATIC_LIMITS.files) return bad(413, 'TOO_MANY', `El sitio pasaría de ${STATIC_LIMITS.files} archivos.`);
+  return { items };
+}
+
+/**
+ * CLIP2: archivos de un zip, cada uno con SU ruta (`placed`: [{ id, path }]). Si la ruta ya existe se reemplaza (decisión R1a de Samuel).
+ * Mismas reglas de ruta y tipo que importar (el navegador no es de fiar). → { items: [{ row, path, old }] } | { error }
+ */
+export function planPlaced(placed, rows, siteRows) {
+  const bad = (status, code, message) => ({ error: { status, code, message } });
+  if (!Array.isArray(placed) || placed.length === 0) return { items: [] };
+  if (placed.length > STATIC_LIMITS.files) return bad(413, 'TOO_MANY', `El sitio pasaría de ${STATIC_LIMITS.files} archivos.`);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const site = new Map(siteRows.map((s) => [s.path, s]));
+  const seen = new Set();
+  const items = [];
+  let files = siteRows.length;
+  let total = siteRows.reduce((s, f) => s + Number(f.size_bytes), 0);
+  for (const p of placed) {
+    const row = byId.get(p?.id);
+    if (!row) return bad(400, 'FOREIGN_ASSET', 'Uno de los adjuntos no es de este proyecto.');
+    const n = normalizePath(p.path);
+    const path = n.path;
+    if (n.error || row.kind !== 'file' || classifyPath(path).action !== 'ok' || isReservedPath(path) || /\.html?$/i.test(path) || path === 'package.json' || path === NOTES_FILE) {
+      return bad(400, 'BAD_PATH', `«${String(p.path).slice(0, 80)}» no se puede poner en el sitio.`);
+    }
+    if (seen.has(path)) return bad(400, 'DUPLICATE', `«${path}» viene dos veces.`);
+    seen.add(path);
+    if (row.size_bytes > STATIC_LIMITS.fileBytes) return bad(413, 'TOO_LARGE', `«${path}» pesa más de 10 MB.`);
+    const old = site.get(path) ?? null;
+    files += old ? 0 : 1;
+    total += Number(row.size_bytes) - (old ? Number(old.size_bytes) : 0);
+    items.push({ row, path, old });
+  }
+  if (files > STATIC_LIMITS.files) return bad(413, 'TOO_MANY', `El sitio pasaría de ${STATIC_LIMITS.files} archivos.`);
+  if (total > STATIC_LIMITS.totalBytes) return bad(413, 'TOO_LARGE', 'El sitio pasaría de 25 MB con ese zip.');
   return { items };
 }
 
@@ -689,6 +724,31 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
       if (project.kind !== 'static') return fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.');
 
+      // CLIP2: archivos de un zip entran ANTES de leer el sitio (así el modelo ve la versión nueva de un texto reemplazado).
+      // Se quedan aunque el retoque falle, como una subida: un reemplazo nunca queda a medias.
+      const placedPaths = [];
+      if (Array.isArray(req.body?.placed) && req.body.placed.length > 0) {
+        const ids = req.body.placed.map((p) => p?.id).filter((x) => typeof x === 'string');
+        const planP = planPlaced(req.body.placed, await r.getAssets(projectId, ids), await r.listSiteFiles(projectId));
+        if (planP.error) return fail(res, planP.error.status, planP.error.code, planP.error.message);
+        addStep(L('Guardando los archivos del zip', 'Saving the zip files'), 'save');
+        for (const { row, path, old } of planP.items) {
+          const buf = await r.downloadAsset(row);
+          let text = null;
+          try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { /* binario */ }
+          const storedIn = chooseStore(path, buf.length, { utf8: text !== null });
+          const contentType = contentTypeFor(path);
+          if (old) {
+            await (old.stored_in === 'files' ? r.removeText(projectId, [path]) : r.removeBinary(projectId, [path]));
+            await r.removeSiteFilesByPath(projectId, [path]);
+          }
+          await (storedIn === 'files' ? r.putText(projectId, path, text) : r.putBinary(projectId, path, buf, contentType));
+          await r.addSiteFile({ project_id: projectId, path, size_bytes: buf.length, content_type: contentType, stored_in: storedIn });
+          placedPaths.push(path);
+        }
+        log(`[staticEdit] zip project=${projectId.slice(0, 8)} files=${placedPaths.length} replaced=${planP.items.filter((i) => i.old).length}`);
+      }
+
       const siteRows = await r.listSiteFiles(projectId);
       const paths = pickEditable(siteRows);
       if (paths.length === 0) return fail(res, 422, 'NO_FILES', 'Este sitio no tiene archivos que se puedan editar por chat.');
@@ -734,7 +794,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           attachments.push({ path, name: row.original_name, mime: row.mime_type, buf });
         }
       }
-      const withImages = attachments.length > 0;
+      const withImages = attachments.length > 0 || placedPaths.length > 0;
       // E2b: capturas de referencia. Solo se le muestran al modelo: no se copian al sitio ni a su almacén ni entran a la lista de archivos.
       const refIds = Array.isArray(req.body?.refIds) ? req.body.refIds.filter((x) => typeof x === 'string') : [];
       const refs = [];
@@ -862,7 +922,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       let userContent = message;
       if (withImages || refs.length > 0) {
         const note = [
-          withImages ? attachmentsNote(attachments, await Promise.resolve(publishedUrl(projectId)).catch(() => null)) : '',
+          attachments.length ? attachmentsNote(attachments, await Promise.resolve(publishedUrl(projectId)).catch(() => null)) : '',
+          placedPaths.length ? `Files added from a zip (already in the site at these exact paths; one with the same path was replaced): ${placedPaths.join(', ')}` : '',
           refs.length ? refsNote(refs.length) : '',
         ].filter(Boolean).join('\n\n');
         userContent = [

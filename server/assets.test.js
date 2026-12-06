@@ -51,6 +51,13 @@ test('clip «acepta todo»: archivos del sitio entran tal cual como kind file; l
   await assert.rejects(processUpload({ name: 'v.mp4', type: 'video/mp4', buffer: Buffer.alloc(MAX_IMAGE_BYTES + 1) }), /10 MB/);
 });
 
+test('CLIP2: raw (sacado de un zip) no convierte fotos ni PDFs: van como kind file', async () => {
+  const png = await processUpload({ name: 'assets/img/icono-192.png', type: 'image/png', buffer: Buffer.from('x'), raw: true });
+  assert.deepEqual([png.kind, png.mime, png.ext], ['file', 'image/png', 'png']);
+  assert.equal((await processUpload({ name: 'docs/menu.pdf', type: 'application/pdf', buffer: Buffer.from('%PDF-1.4'), raw: true })).kind, 'file');
+  await assert.rejects(processUpload({ name: 'a/otra.html', type: '', buffer: Buffer.from('x'), raw: true }), /Reemplazar diseño/);
+});
+
 test('kind file vive en el almacén privado', async () => {
   const { bucketFor, DOCUMENT_BUCKET } = await import('./assets.js');
   assert.equal(bucketFor({ kind: 'file', public_url: '' }), DOCUMENT_BUCKET);

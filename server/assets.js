@@ -32,6 +32,8 @@ export async function processUpload(file) {
   const { type, buffer } = file;
   const originalSize = buffer?.length ?? 0;
   if (!buffer || originalSize === 0) throw Object.assign(new Error('archivo vacío'), { status: 400, code: 'EMPTY' });
+  // CLIP2: un archivo sacado de un zip va tal cual (otro archivo lo busca por su nombre exacto: nada de WebP).
+  if (file.raw) return siteFile(file);
 
   if (DOCUMENT_IN.has(type)) {
     if (originalSize > MAX_DOCUMENT_BYTES) throw Object.assign(new Error('documento de más de 20 MB'), { status: 413, code: 'TOO_LARGE' });

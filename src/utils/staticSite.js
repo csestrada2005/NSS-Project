@@ -87,15 +87,64 @@ const mb = (n) => `${Math.round(n / (1024 * 1024))} MB`;
  * Devuelve { ok: true, files: [{ path, zipName, size }], discarded: [{ path, reason }] } o { ok: false, error } (en español, con el archivo y qué hacer).
  */
 export function planZip(entries) {
-  if (!Array.isArray(entries) || entries.length === 0) return { ok: false, error: 'El zip está vacío.' };
-  if (entries.length > STATIC_LIMITS.rawEntries) return { ok: false, error: `El zip trae demasiadas entradas (más de ${STATIC_LIMITS.rawEntries}). Sube sólo el sitio terminado.` };
+  const c = collectZip(entries);
+  if (c.error) return { ok: false, error: c.error };
+  const { kept, rejects, discarded } = c;
+
+  if (kept.some((f) => f.path === 'package.json')) {
+    return { ok: false, error: 'Este zip es un proyecto con código por compilar, no un sitio listo. Sube el sitio estático.' };
+  }
+  if (rejects.length > 0) return { ok: false, error: `«${rejects[0].path}» es de un tipo que Wyrd no acepta en un sitio. Quítalo del zip y vuelve a subirlo.` };
+  if (!kept.some((f) => f.path === 'index.html')) {
+    return { ok: false, error: 'El zip no trae index.html en la raíz. Wyrd necesita un sitio listo, con index.html a la entrada.' };
+  }
+  return checkSizes(kept, discarded);
+}
+
+/**
+ * CLIP2 (2026-12-06): un zip adjuntado en el chat agrega archivos a un sitio que YA existe, con su misma ruta.
+ * Mismas reglas de ruta y tipo que importar; lo que no sirve se salta (con motivo) en vez de rechazar el zip.
+ * Un zip con index.html en la raíz es un sitio completo: eso es «Reemplazar diseño».
+ */
+export function planAddZip(entries) {
+  const c = collectZip(entries);
+  if (c.error) return { ok: false, error: c.error };
+  if (c.kept.some((f) => f.path === 'index.html')) return { ok: false, error: 'Este zip trae un sitio completo: usa «Reemplazar diseño».' };
+  const discarded = [...c.discarded, ...c.rejects.map((f) => ({ path: f.path, reason: 'tipo que Wyrd no usa en un sitio' }))];
+  const kept = c.kept.filter((f) => {
+    if (!/\.html?$/i.test(f.path) && f.path !== 'package.json') return true;
+    discarded.push({ path: f.path, reason: /\.html?$/i.test(f.path) ? 'las páginas se cambian con «Reemplazar diseño»' : 'código por compilar' });
+    return false;
+  });
+  if (kept.length === 0) return { ok: false, error: 'El zip no trae archivos que Wyrd pueda usar en el sitio.' };
+  return checkSizes(kept, discarded);
+}
+
+function checkSizes(kept, discarded) {
+  const seen = new Set();
+  for (const f of kept) {
+    if (seen.has(f.path)) return { ok: false, error: `«${f.path}» aparece dos veces en el zip.` };
+    seen.add(f.path);
+  }
+  if (kept.length > STATIC_LIMITS.files) return { ok: false, error: `El sitio trae ${kept.length} archivos y el máximo es ${STATIC_LIMITS.files}.` };
+  const big = kept.find((f) => f.size > STATIC_LIMITS.fileBytes);
+  if (big) return { ok: false, error: `«${big.path}» pesa más de ${mb(STATIC_LIMITS.fileBytes)}. Comprímelo o quítalo.` };
+  const total = kept.reduce((s, f) => s + f.size, 0);
+  if (total > STATIC_LIMITS.totalBytes) return { ok: false, error: `El sitio pesa ${mb(total)} y el máximo es ${mb(STATIC_LIMITS.totalBytes)}.` };
+  return { ok: true, files: kept, discarded, totalBytes: total };
+}
+
+/** Lista del zip → { kept, rejects, discarded } con rutas limpias, sin la carpeta raíz única ni lo reservado; o { error }. */
+function collectZip(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return { error: 'El zip está vacío.' };
+  if (entries.length > STATIC_LIMITS.rawEntries) return { error: `El zip trae demasiadas entradas (más de ${STATIC_LIMITS.rawEntries}). Sube sólo el sitio terminado.` };
 
   const kept = [];
   const rejects = [];   // tipos no aceptados: se reportan DESPUÉS de package.json (un proyecto Lovable trae .tsx y debe oír «código por compilar»)
   const discarded = [];
   for (const e of entries) {
     const n = normalizePath(e.name);
-    if (n.error) return { ok: false, error: `El zip trae ${n.error}: «${String(e.name).slice(0, 80)}». Quítalo y vuelve a comprimir el sitio.` };
+    if (n.error) return { error: `El zip trae ${n.error}: «${String(e.name).slice(0, 80)}». Quítalo y vuelve a comprimir el sitio.` };
     if (e.dir) continue;
     const c = classifyPath(n.path);
     if (c.action === 'silent') continue;
@@ -121,23 +170,5 @@ export function planZip(entries) {
   for (let i = kept.length - 1; i >= 0; i--) {
     if (isReservedPath(kept[i].path)) { discarded.push({ path: kept[i].path, reason: RESERVED_REASON }); kept.splice(i, 1); }
   }
-
-  if (kept.some((f) => f.path === 'package.json')) {
-    return { ok: false, error: 'Este zip es un proyecto con código por compilar, no un sitio listo. Sube el sitio estático.' };
-  }
-  if (rejects.length > 0) return { ok: false, error: `«${rejects[0].path}» es de un tipo que Wyrd no acepta en un sitio. Quítalo del zip y vuelve a subirlo.` };
-  if (!kept.some((f) => f.path === 'index.html')) {
-    return { ok: false, error: 'El zip no trae index.html en la raíz. Wyrd necesita un sitio listo, con index.html a la entrada.' };
-  }
-  const seen = new Set();
-  for (const f of kept) {
-    if (seen.has(f.path)) return { ok: false, error: `«${f.path}» aparece dos veces en el zip.` };
-    seen.add(f.path);
-  }
-  if (kept.length > STATIC_LIMITS.files) return { ok: false, error: `El sitio trae ${kept.length} archivos y el máximo es ${STATIC_LIMITS.files}.` };
-  const big = kept.find((f) => f.size > STATIC_LIMITS.fileBytes);
-  if (big) return { ok: false, error: `«${big.path}» pesa más de ${mb(STATIC_LIMITS.fileBytes)}. Comprímelo o quítalo.` };
-  const total = kept.reduce((s, f) => s + f.size, 0);
-  if (total > STATIC_LIMITS.totalBytes) return { ok: false, error: `El sitio pesa ${mb(total)} y el máximo es ${mb(STATIC_LIMITS.totalBytes)}.` };
-  return { ok: true, files: kept, discarded, totalBytes: total };
+  return { kept, rejects, discarded };
 }

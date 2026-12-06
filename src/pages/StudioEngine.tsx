@@ -610,7 +610,8 @@ export function StudioEngine() {
           if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })), 'change');   // el arreglo automático de B3
           // B5.1: mientras el servidor trabaja, el chat muestra el paso real (no un texto fijo).
           const r = await withProgress(
-            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.filter((a) => !a.reference).map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets, repair ? [] : attachments.filter((a) => a.reference).map((a) => a.id)),
+            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.filter((a) => !a.reference && !a.sitePath).map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets, repair ? [] : attachments.filter((a) => a.reference).map((a) => a.id),
+              repair ? [] : attachments.flatMap((a) => (a.sitePath ? [{ id: a.id, path: a.sitePath }] : []))),
             (runId) => platformService.staticEditProgress(projectId, runId),
             (text, n, kind) => onProgress?.(n, n, 'index.html', text, kind),
           );

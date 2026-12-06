@@ -4,7 +4,7 @@ import http from 'node:http';
 import express from 'express';
 import { transform } from 'esbuild';
 import {
-  registerStaticEdit, pickEditable, createWorkspace, similarLines, inlineScripts, syntaxErrors, MSG, EDIT_LIMITS, LOOP_LIMITS, cleanAssetName, planAssets, buildTools, systemPrompt,
+  registerStaticEdit, pickEditable, createWorkspace, similarLines, inlineScripts, syntaxErrors, MSG, EDIT_LIMITS, LOOP_LIMITS, cleanAssetName, planAssets, planPlaced, buildTools, systemPrompt,
 } from './staticEdit.js';
 import { rep, view, fin, cannot, say, call, turn, lastResults } from './staticEditKit.js';
 
@@ -110,6 +110,8 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
     async putBinary(_p, path, buf) { s.bin.set(path, buf); },
     async removeBinary(_p, paths) { paths.forEach((p) => s.bin.delete(p)); },
     async addSiteFile(row) { s.extra.push({ path: row.path, size_bytes: row.size_bytes, stored_in: row.stored_in }); },
+    async putText(_p, path, text) { s.files.set(path, text); },
+    async removeText(_p, paths) { paths.forEach((p) => s.files.delete(p)); },
     async removeSiteFilesByPath(_p, paths) { s.extra = s.extra.filter((x) => !paths.includes(x.path)); },
     async readTexts(_p, paths) { return new Map(paths.filter((p) => s.files.has(p)).map((p) => [p, s.files.get(p)])); },
     async writeTexts(_p, map) {
@@ -604,4 +606,34 @@ test('WN5: recipe devuelve el texto, la lista va en el sistema y el registro tra
     assert.match(lastResults(f.s.calls[1]), /Unknown recipe/);
     assert.doesNotMatch(f.s.logs[0], /recipe=/);
   } finally { w.close(); f.close(); }
+});
+
+const zf = (id, name, extra = {}) => ({ id, kind: 'file', mime_type: 'application/octet-stream', size_bytes: 10, original_name: name, ...extra });
+
+test('CLIP2 planPlaced: ruta del zip, reemplazo marcado, y rutas/tipos prohibidos', () => {
+  const r = planPlaced([{ id: 'a', path: 'assets/img/i.png' }, { id: 'b', path: 'favicon.ico' }], [zf('a', 'x'), zf('b', 'y')], [{ path: 'favicon.ico', size_bytes: 5, stored_in: 'bucket' }]);
+  assert.deepEqual(r.items.map((i) => [i.path, Boolean(i.old)]), [['assets/img/i.png', false], ['favicon.ico', true]]);
+  for (const path of ['../x.png', 'index.html', 'wyrd/db.js', 'NOTAS.md', 'a.exe', 'package.json']) {
+    assert.equal(planPlaced([{ id: 'a', path }], [zf('a', 'x')], []).error.code, 'BAD_PATH', path);
+  }
+  assert.equal(planPlaced([{ id: 'a', path: 'a.png' }], [img('a', 'a.jpg')], []).error.code, 'BAD_PATH');      // solo kind file
+  assert.equal(planPlaced([{ id: 'z', path: 'a.png' }], [], []).error.code, 'FOREIGN_ASSET');
+  assert.equal(planPlaced([{ id: 'a', path: 'a.png' }, { id: 'a', path: 'a.png' }], [zf('a', 'x')], []).error.code, 'DUPLICATE');
+});
+
+test('CLIP2: los archivos del zip entran con su ruta, reemplazan, y se quedan aunque el retoque no se haga', async () => {
+  const w = await start({
+    assets: [zf('z1', 'assets/a.webp'), zf('z2', 'site.webmanifest')],
+    site: [{ path: 'assets/a.webp', size_bytes: 999, stored_in: 'bucket' }],
+    replies: [turn(cannot('no'))],
+  });
+  w.s.bin.set('assets/a.webp', Buffer.from('viejo'));
+  try {
+    const r = await w.post('/api/projects/p1/static-edit', { message: 'guarda el zip', placed: [{ id: 'z1', path: 'assets/a.webp' }, { id: 'z2', path: 'site.webmanifest' }] }, { 'x-forge-intent-id': 'i1' });
+    assert.equal(r.status, 200);
+    assert.equal(w.s.bin.get('assets/a.webp').toString(), 'bytes-de-z1');                    // reemplazado
+    assert.deepEqual(w.s.extra.filter((x) => x.path === 'assets/a.webp').map((x) => x.size_bytes), [11]);   // una sola fila, con el tamaño nuevo
+    assert.equal(w.s.files.get('site.webmanifest'), 'bytes-de-z2');                          // texto → editable por chat
+    assert.match(w.s.calls[0].messages.at(-1).content.at(-1).text, /Files added from a zip[^\n]*assets\/a\.webp, site\.webmanifest/);
+  } finally { w.close(); }
 });

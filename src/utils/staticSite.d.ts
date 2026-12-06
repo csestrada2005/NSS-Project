@@ -20,3 +20,4 @@ export type ZipPlan =
   | { ok: true; files: { path: string; zipName: string; size: number }[]; discarded: { path: string; reason: string }[]; totalBytes: number }
   | { ok: false; error: string };
 export function planZip(entries: ZipEntryInfo[]): ZipPlan;
+export function planAddZip(entries: ZipEntryInfo[]): ZipPlan;

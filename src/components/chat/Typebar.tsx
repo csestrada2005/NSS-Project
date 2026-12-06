@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Crosshair } from 'lucide-react';
+import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Crosshair, FileArchive } from 'lucide-react';
 import type { ProjectAsset } from '@/services/PlatformService';
 import { targetFile, targetKind, type PickedTarget } from '@/utils/previewBridge';
 import type { ForgeKey } from '@/i18n/forge/en';
@@ -30,12 +30,15 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 export interface AttachmentChip {
   key: string;
   name: string;
-  kind: 'image' | 'document' | 'file';
+  kind: 'image' | 'document' | 'file' | 'zip';
   mime: string;
   status: 'uploading' | 'ready' | 'error';
   /** E2b (sitio importado): true = solo se la muestra al editor, no se guarda en el sitio. */
   reference?: boolean;
   asset?: ProjectAsset;
+  /** CLIP2: un zip = una ficha; sus archivos ya subidos (cada uno con su sitePath) y los que se saltaron. */
+  files?: ProjectAsset[];
+  skipped?: string[];
   error?: string;
 }
 export function Typebar({
@@ -93,6 +96,10 @@ export function Typebar({
     // Elegido de Archivos y ya leído antes: no se vuelve a pagar la lectura.
     if (a.asset?.has_reading) return t('chat.attach.reused');
     if (a.kind === 'document') return t('chat.attach.willRead');
+    if (a.kind === 'zip') {
+      const note = t('chat.attach.zipNote', { count: a.files?.length ?? 0 });
+      return a.skipped?.length ? `${note} · ${t('chat.attach.zipSkipped', { count: a.skipped.length, names: a.skipped.slice(0, 3).join(', ') + (a.skipped.length > 3 ? '…' : '') })}` : note;
+    }
     if (a.kind === 'file') return t('chat.attach.willSave');
     return a.mime === 'image/svg+xml' ? t('chat.attach.willSave') : t('chat.attach.willSee');
   };
@@ -120,7 +127,7 @@ export function Typebar({
             <li key={a.key} className={`fc-adjunto ${a.status === 'error' ? 'fc-adjunto-error' : ''}`}>
               {a.status === 'uploading'
                 ? <LoadingSquares size={12} />
-                : a.kind === 'image' ? <ImageIcon size={13} /> : <FileText size={13} />}
+                : a.kind === 'image' ? <ImageIcon size={13} /> : a.kind === 'zip' ? <FileArchive size={13} /> : <FileText size={13} />}
               <span className="fc-adjunto-nombre" title={a.name}>{a.name}</span>
               <span className="fc-adjunto-nota">{a.reference ? t('chat.attach.refNote') : chipNote(a)}</span>
               {onToggleReference && a.kind === 'image' && a.status === 'ready' && (

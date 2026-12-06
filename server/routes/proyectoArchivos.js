@@ -21,7 +21,7 @@ export function registerProyectoArchivos(app, deps) {
     }
     let processed;
     try {
-      processed = await processUpload({ name, type, buffer: Buffer.from(data, 'base64') });
+      processed = await processUpload({ name, type, buffer: Buffer.from(data, 'base64'), raw: req.body.raw === true });
     } catch (err) {
       return res.status(err.status ?? 400).json({ error: err.message, code: err.code ?? 'BAD_FILE' });
     }

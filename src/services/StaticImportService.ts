@@ -14,8 +14,8 @@ export interface StaticZipPlan {
 
 type ZipEntry = JSZip.JSZipObject & { _data?: { uncompressedSize?: number } };
 
-/** Abre el zip y revisa su lista de archivos con las reglas de siempre. Devuelve el plan o un error en español. */
-export async function readStaticZip(file: File): Promise<{ ok: true; plan: StaticZipPlan } | { ok: false; error: string }> {
+/** Abre el zip y revisa su lista de archivos con las reglas de siempre (o las de CLIP2, planAddZip). Devuelve el plan o un error en español. */
+export async function readStaticZip(file: File, rules: typeof planZip = planZip): Promise<{ ok: true; plan: StaticZipPlan } | { ok: false; error: string }> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(file);
@@ -28,7 +28,7 @@ export async function readStaticZip(file: File): Promise<{ ok: true; plan: Stati
     const size = f.dir ? 0 : typeof declared === 'number' ? declared : (await f.async('uint8array')).length;
     return { name: f.name, dir: f.dir, size };
   }));
-  const plan = planZip(entries);
+  const plan = rules(entries);
   if (!plan.ok) return { ok: false, error: plan.error };
   return { ok: true, plan: { zip, files: plan.files, discarded: plan.discarded, totalBytes: plan.totalBytes } };
 }

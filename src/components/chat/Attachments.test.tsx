@@ -84,6 +84,35 @@ describe('Adjuntos del chat', () => {
     await screen.findByText('Se guardará en el sitio · la IA la mirará (gasta créditos)');
   });
 
+  it('CLIP2: un zip = una ficha; sus archivos suben tal cual y viajan con su ruta', async () => {
+    setForgeLang('es');
+    const JSZip = (await import('jszip')).default;
+    const z = new JSZip();
+    z.file('favicon.ico', 'ico');
+    z.file('assets/img/icono-192.png', 'png');
+    z.file('otra.html', '<p>x</p>');
+    const zipFile = new File([await z.generateAsync({ type: 'uint8array' })], 'seo.zip', { type: 'application/zip' });
+    const up = vi.spyOn(platformService, 'uploadAsset').mockImplementation(async (_p, f) => ({ ...pdf, id: f.name, kind: 'file', original_name: f.name }));
+    const onSend = vi.fn().mockResolvedValue({ success: true, modifiedFiles: [] });
+    const { container } = render(<ChatInterface isLoading={false} onSendMessage={onSend} selectedElement={null} projectId="p" />);
+    await userEvent.upload(fileInput(container), zipFile);
+    await screen.findByText('Zip · 2 archivos para el sitio · se saltan 1 (otra.html)');
+    expect(up.mock.calls.map((c) => [c[1].name, c[1].raw]).sort()).toEqual([['assets/img/icono-192.png', true], ['favicon.ico', true]]);
+    await userEvent.type(screen.getByPlaceholderText(/.+/), 'conecta el favicon{Enter}');
+    await waitFor(() => expect(onSend).toHaveBeenCalled());
+    expect(onSend.mock.calls[0][4].map((a: ProjectAsset) => a.sitePath).sort()).toEqual(['assets/img/icono-192.png', 'favicon.ico']);
+  });
+
+  it('CLIP2: un zip con sitio completo sale en rojo', async () => {
+    setForgeLang('es');
+    const JSZip = (await import('jszip')).default;
+    const z = new JSZip();
+    z.file('index.html', '<p>x</p>');
+    const { container } = render(<ChatInterface isLoading={false} onSendMessage={vi.fn()} selectedElement={null} projectId="p" />);
+    await userEvent.upload(fileInput(container), new File([await z.generateAsync({ type: 'uint8array' })], 'sitio.zip', { type: 'application/zip' }));
+    await screen.findByText(/sitio completo: usa «Reemplazar diseño»/);
+  });
+
   it('sin proyecto el clip queda inerte', () => {
     setForgeLang('es');
     render(<ChatInterface isLoading={false} onSendMessage={vi.fn()} selectedElement={null} />);

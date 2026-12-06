@@ -62,6 +62,8 @@ export interface ProjectAsset {
   has_reading?: boolean;
   /** Solo del estudio (nunca viene del servidor): E2b, captura «solo mostrársela al editor»; no se guarda en el sitio. */
   reference?: boolean;
+  /** Solo del estudio: CLIP2, archivo sacado de un zip; entra al sitio en ESTA ruta (reemplaza si ya existe). */
+  sitePath?: string;
 }
 
 /** Una llave del proyecto (server/projectSecrets.js): sólo nombre y estado. */
@@ -375,7 +377,7 @@ class PlatformService {
     return response.json();
   }
 
-  async uploadAsset(projectId: string, file: { name: string; type: string; data: string }): Promise<ProjectAsset> {
+  async uploadAsset(projectId: string, file: { name: string; type: string; data: string; raw?: boolean }): Promise<ProjectAsset> {
     const headers = await this.getHeaders();
     const response = await fetch(`/api/projects/${projectId}/assets`, { method: 'POST', headers, body: JSON.stringify(file) });
     this.handleAuthError(response);
@@ -451,11 +453,11 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = [], currentPage = '', runId = '', targets: object[] = [], refIds: string[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string; page?: string }[]; test?: string; changes?: { where: string; what: string }[]; notes?: string[] }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = [], currentPage = '', runId = '', targets: object[] = [], refIds: string[] = [], placed: { id: string; path: string }[] = []): Promise<{ summary: string; changed: string[]; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string; page?: string }[]; test?: string; changes?: { where: string; what: string }[]; notes?: string[] }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },
-      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}), ...(currentPage ? { currentPage } : {}), ...(runId ? { runId } : {}), ...(targets.length ? { targets } : {}), ...(refIds.length ? { refIds } : {}), lang: getForgeLang() }),
+      body: JSON.stringify({ message, assetIds, ...(diagnostics.length ? { diagnostics } : {}), ...(currentPage ? { currentPage } : {}), ...(runId ? { runId } : {}), ...(targets.length ? { targets } : {}), ...(refIds.length ? { refIds } : {}), ...(placed.length ? { placed } : {}), lang: getForgeLang() }),
     });
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));

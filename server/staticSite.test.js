@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, normalizePath, planZip } from '../src/utils/staticSite.js';
+import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, normalizePath, planAddZip, planZip } from '../src/utils/staticSite.js';
 
 // Carril estático, reglas puras (2026-11-10). La lista de entradas imita tienda-juul.zip real (36 entradas, una carpeta raíz).
 const e = (name, size = 100) => ({ name, dir: name.endsWith('/'), size: name.endsWith('/') ? 0 : size });
@@ -126,4 +126,16 @@ test('A5: una carpeta raíz con un README.md / .txt / LICENSE suelto al lado: se
   assert.equal(two.ok, false);
   // sin sueltos, igual que antes
   assert.deepEqual(planZip([e('tienda/index.html')]).files.map((f) => f.path), ['index.html']);
+});
+
+test('CLIP2 planAddZip: agrega con su ruta, salta lo que no sirve con motivo, y un sitio completo va a «Reemplazar diseño»', () => {
+  const seo = planAddZip([e('favicon.ico'), e('site.webmanifest'), e('assets/'), e('assets/img/'), e('assets/img/icono-192.png'), e('assets/img/buho.webp')]);
+  assert.deepEqual(seo.files.map((f) => f.path), ['favicon.ico', 'site.webmanifest', 'assets/img/icono-192.png', 'assets/img/buho.webp']);
+  const mixed = planAddZip([e('pack/assets/a.webp'), e('pack/otra.html'), e('pack/x.exe'), e('pack/logo.psd'), e('pack/wyrd/db.js')]);
+  assert.deepEqual(mixed.files.map((f) => f.path), ['assets/a.webp']);                                // carpeta raíz única quitada
+  assert.deepEqual(mixed.discarded.map((d) => d.path).sort(), ['logo.psd', 'otra.html', 'wyrd/db.js', 'x.exe']);
+  assert.match(planAddZip([e('index.html'), e('a.css')]).error, /sitio completo/);
+  assert.match(planAddZip([e('otra.html')]).error, /no trae archivos/);
+  assert.match(planAddZip([e('v.mp4', 11 * 1024 * 1024)]).error, /v\.mp4/);
+  assert.equal(planAddZip([]).ok, false);
 });

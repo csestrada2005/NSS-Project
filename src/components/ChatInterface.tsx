@@ -34,6 +34,8 @@ import './chat/forgeChat.css';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { t as tNow, tn as tnNow } from '@/i18n/forge/lang';
 import { platformService, type TypeIssue, type ProjectAsset } from '../services/PlatformService';
+import { readStaticZip } from '../services/StaticImportService';
+import { planAddZip } from '@/utils/staticSite.js';
 import type { PickedTarget } from '../utils/previewBridge';
 import { readAsBase64 } from './studio/AssetsPanel';
 import type { AttachmentChip } from './chat/Typebar';
@@ -375,7 +377,7 @@ export function ChatInterface({
   const sendMessage = async (text: string, sentChips: AttachmentChip[] = [], modeOverride?: ChatSendMode) => {
     const sentMode = modeOverride ?? mode;
     if (!text.trim() || isLoading || hasPendingPlan) return;
-    const sentAssets = sentChips.flatMap((c) => (c.asset ? [c.reference ? { ...c.asset, reference: true } : c.asset] : []));
+    const sentAssets = sentChips.flatMap((c) => c.files ?? (c.asset ? [c.reference ? { ...c.asset, reference: true } : c.asset] : []));
 
     const userMessage = text.trim();
     // La marca de modo va en el ECO local (y por eso también en lo persistido
@@ -657,6 +659,7 @@ export function ChatInterface({
     if (!projectId || !files || files.length === 0) return;
     for (const file of Array.from(files)) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      if (/\.zip$/i.test(file.name)) { await attachZip(file, key); continue; }
       // Provisional mientras sube; al terminar manda el kind que decidió el servidor.
       const kind: AttachmentChip['kind'] = file.type === 'application/pdf' ? 'document' : /^image\/(jpeg|png|webp|svg\+xml)$/.test(file.type) ? 'image' : 'file';
       // E2b: en un sitio importado una imagen PEGADA nace como «solo mostrársela al editor»; una subida de archivo, como «usar en el sitio».
@@ -669,6 +672,27 @@ export function ChatInterface({
         const error = e instanceof Error ? e.message : String(e);
         setAttachments((prev) => prev.map((a) => (a.key === key ? { ...a, status: 'error', error } : a)));
       }
+    }
+  };
+
+  // CLIP2: el zip se abre AQUÍ (planAddZip, las reglas de importar); cada archivo sube tal cual (raw) y viaja con su ruta.
+  const attachZip = async (file: File, key: string) => {
+    if (!projectId) return;
+    const set = (patch: Partial<AttachmentChip>) => setAttachments((prev) => prev.map((a) => (a.key === key ? { ...a, ...patch } : a)));
+    setAttachments((prev) => [...prev, { key, name: file.name, kind: 'zip', mime: 'application/zip', status: 'uploading' }]);
+    try {
+      const read = await readStaticZip(file, planAddZip);
+      if (!read.ok) throw new Error(read.error === 'readFailed' ? tNow('chat.attach.zipUnreadable') : read.error);
+      const placed: ProjectAsset[] = [];
+      for (const f of read.plan.files) {
+        const entry = read.plan.zip.file(f.zipName);
+        if (!entry) throw new Error(tNow('chat.attach.zipUnreadable'));
+        const asset = await platformService.uploadAsset(projectId, { name: f.path, type: '', data: await entry.async('base64'), raw: true });
+        placed.push({ ...asset, sitePath: f.path });
+      }
+      set({ status: 'ready', files: placed, skipped: read.plan.discarded.map((d) => d.path) });
+    } catch (e) {
+      set({ status: 'error', error: e instanceof Error ? e.message : String(e) });
     }
   };
 
