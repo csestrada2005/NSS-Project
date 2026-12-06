@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Rocket, ExternalLink, Copy, RefreshCw, CheckCircle, ShieldAlert, AlertTriangle, Globe } from 'lucide-react';
 import { platformService } from '../../services/PlatformService';
 import LoadingSquares from '../brand/LoadingSquares';
+import { SiteIconPicker } from './SiteIconPicker';
 import { FaviconPicker } from './FaviconPicker';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { formatRelativeDate } from '@/i18n/forge/format';
@@ -426,7 +427,7 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
 
       {projectId && isStatic && lastDeployedAt && <SiteHealthPanel projectId={projectId} />}
 
-      {projectId && <FaviconPicker projectId={projectId} autoSvg={files?.get('public/favicon.svg')} />}
+      {projectId && (isStatic ? <SiteIconPicker projectId={projectId} /> : <FaviconPicker projectId={projectId} autoSvg={files?.get('public/favicon.svg')} />)}
     </div>
   );
 }

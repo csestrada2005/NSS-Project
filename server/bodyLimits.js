@@ -7,6 +7,7 @@ const LIMITS = [
   [/^\/api\/client-error$/, '2kb'], // errores del navegador (B4)
   [new RegExp(`^${P}/static-(import|replace)/files$`), '14mb'], // 1 archivo de hasta 10 MB (STATIC_LIMITS.fileBytes)
   [new RegExp(`^${P}/favicon$`), '14mb'], // imagen de hasta 10 MB (MAX_IMAGE_BYTES)
+  [new RegExp(`^${P}/site-icon$`), '1500kb'], // UX2: ícono de hasta 1 MB (ICON_MAX_BYTES)
   [new RegExp(`^${P}/assets$`), '28mb'], // documento de hasta 20 MB (MAX_DOCUMENT_BYTES)
   [/^\/api\/public\/site\/[^/]+\/upload$/, '4300kb'], // 3 MB (SITE_LIMITS.maxUploadBytes)
   // shortcut: rutas que mandan el código completo de un proyecto de Wyrd; 10 MB sin haber medido el proyecto más grande, bajar si hay datos.

@@ -291,6 +291,13 @@ button, [role="button"], a { cursor: pointer; }
   --color-neutral-900: #EDEAE6;
   --color-neutral-950: #F5F2EF;
 
+  /* UX2: los avisos ámbar (textos de carga, «conecta el dominio») se leían pálidos sobre papel: tonos oscuros y fondo claro. */
+  --color-amber-200: #78350F;
+  --color-amber-300: #92400E;
+  --color-amber-400: #B45309;
+  --color-amber-500: #B45309;
+  --color-amber-950: #FEF3C7;
+
   --background: 30 17% 95%;
   --foreground: 0 0% 4%;
   --card: 30 20% 98%;

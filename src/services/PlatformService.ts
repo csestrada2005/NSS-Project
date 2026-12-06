@@ -46,6 +46,9 @@ export type TypecheckResult =
     };
 
 /** Un archivo del proyecto (foto o documento) en el almacén de Wyrd. */
+/** UX2: ícono del código del sitio: un archivo suyo (missing = la etiqueta apunta a algo que no está) o una dirección de afuera. */
+export type SiteIcon = { path: string; missing?: boolean } | { url: string };
+
 export interface ProjectAsset {
   id: string;
   /** 'file' = archivo del sitio subido tal cual (ico, fuente, manifest…), en el almacén privado hasta copiarse al sitio. */
@@ -745,6 +748,33 @@ class PlatformService {
     const response = await fetch(`/api/projects/${projectId}/assets/${assetId}`, { method: 'DELETE', headers });
     this.handleAuthError(response);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  }
+
+  /** UX2: el ícono que trae el código de un sitio importado (null = no tiene). */
+  async getSiteIcon(projectId: string): Promise<SiteIcon | null> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/site-icon`, { headers });
+    this.handleAuthError(response);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return (await response.json()).icon ?? null;
+  }
+
+  /** Miniatura del ícono del sitio (dirección blob: que el que llama debe soltar). */
+  async getSiteIconFile(projectId: string): Promise<string | null> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/site-icon/file`, { headers });
+    this.handleAuthError(response);
+    return response.ok ? URL.createObjectURL(await response.blob()) : null;
+  }
+
+  /** Pone el ícono en el sitio y actualiza todas sus páginas (sin IA). */
+  async setSiteIcon(projectId: string, file: { type: string; data: string }): Promise<{ icon: SiteIcon; pages: number }> {
+    const headers = await this.getHeaders();
+    const response = await fetch(`/api/projects/${projectId}/site-icon`, { method: 'PUT', headers, body: JSON.stringify(file) });
+    this.handleAuthError(response);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
+    return body;
   }
 
   /** Favicon propio (bloque 2): uno por proyecto; se aplica al publicar. null = automático. */

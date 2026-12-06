@@ -249,7 +249,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
             <EmailPanel projectId={projectId} />
           )}
 
-          {activeTab === 'ai' && isStatic && aiOn !== false && (aiOn === null ? TAB_LOADING : <div className="max-w-2xl"><SiteAiPanel projectId={projectId} /></div>)}
+          {activeTab === 'ai' && isStatic && aiOn !== false && (aiOn === null ? TAB_LOADING : <SiteAiPanel projectId={projectId} />)}
 
           {activeTab === 'notes' && isStatic && <div className="max-w-2xl"><StaticNotesPanel projectId={projectId} /></div>}
           {activeTab === 'design' && isStatic && <div className="max-w-2xl"><StaticDesignPanel projectId={projectId} onChanged={(c) => onDesignChanged?.(c)} /></div>}

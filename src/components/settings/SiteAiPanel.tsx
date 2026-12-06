@@ -55,72 +55,75 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
   const setSrc = (i: number, p: Partial<Src>) => setForm((f) => ({ ...f, data: f.data.map((x, j) => (j === i ? { ...x, ...p } : x)) }));
   const url = `${window.location.origin}/api/public/site/${projectId}/ai/${form.name || 'nombre'}`;
   const snippet = `const r = await fetch("${url}", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify({ input: "..." })\n});\nconst { ${form.kind === 'extract' ? 'data' : 'text'}, error } = await r.json();`;
-  const field = 'w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none';
+  const field = 'w-full bg-muted border border-border rounded px-3 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none';
   const label = 'block text-xs font-medium text-muted-foreground mb-1';
 
+  // UX2: dos columnas para que todo quepa sin bajar: a la izquierda qué es y quién la usa; a la derecha qué dice y el código.
   return (
-    <div className="space-y-4 max-w-3xl">
-      <div className="flex flex-wrap gap-2">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
         {fns.map((f) => (
           <button key={f.name} onClick={() => pick(f)} className={`px-3 py-1 text-xs rounded border ${form.name === f.name ? 'border-primary text-foreground' : 'border-border text-muted-foreground'}`}>{f.name}{f.enabled ? '' : ' ⏸'}</button>
         ))}
         <button onClick={() => pick(BLANK)} className="px-3 py-1 text-xs rounded border border-dashed border-border text-muted-foreground">+ {t('siteai.new')}</button>
+        {fns.length === 0 && <span className="text-xs text-muted-foreground">{t('siteai.empty')}</span>}
       </div>
-      {fns.length === 0 && <p className="text-xs text-muted-foreground">{t('siteai.empty')}</p>}
-      <div className="space-y-3 bg-background/50 rounded-lg p-4 border border-border">
-        <div><label className={label}>{t('siteai.name')}</label>
-          <input className={field} value={form.name} disabled={fns.some((f) => f.name === form.name)} onChange={(e) => set('name', e.target.value)} /></div>
-        <div className="grid grid-cols-2 gap-3">
-          <div><label className={label}>{t('siteai.kind')}</label>
-            <select className={field} value={form.kind} onChange={(e) => set('kind', e.target.value as Fn['kind'])}>
-              {(['chat', 'generate', 'extract'] as const).map((k) => <option key={k} value={k}>{t(`siteai.kind.${k}`)}</option>)}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="space-y-2.5 bg-background/50 rounded-lg p-3 border border-border">
+          <div className="grid grid-cols-3 gap-2">
+            <div><label className={label}>{t('siteai.name')}</label>
+              <input className={field} value={form.name} disabled={fns.some((f) => f.name === form.name)} onChange={(e) => set('name', e.target.value)} /></div>
+            <div><label className={label}>{t('siteai.kind')}</label>
+              <select className={field} value={form.kind} onChange={(e) => set('kind', e.target.value as Fn['kind'])}>
+                {(['chat', 'generate', 'extract'] as const).map((k) => <option key={k} value={k}>{t(`siteai.kind.${k}`)}</option>)}
+              </select></div>
+            <div><label className={label}>{t('siteai.model')}</label>
+              <select className={field} value={form.model} onChange={(e) => set('model', e.target.value as Fn['model'])}>
+                <option value="fast">{t('siteai.model.fast')}</option><option value="smart">{t('siteai.model.smart')}</option>
+              </select></div>
+          </div>
+          <div><label className={label}>{t('siteai.requires')}</label>
+            <select className={field} value={form.requires} onChange={(e) => set('requires', e.target.value as Fn['requires'])}>
+              {(['anyone', 'user', 'admin'] as const).map((k) => <option key={k} value={k}>{t(`siteai.requires.${k}`)}</option>)}
             </select></div>
-          <div><label className={label}>{t('siteai.model')}</label>
-            <select className={field} value={form.model} onChange={(e) => set('model', e.target.value as Fn['model'])}>
-              <option value="fast">{t('siteai.model.fast')}</option><option value="smart">{t('siteai.model.smart')}</option>
-            </select></div>
+          <div className="space-y-1.5"><label className={label}>{t('siteai.data')}</label>
+            {form.data.length === 0 && <p className="text-xs text-muted-foreground">{t('siteai.data.none')}</p>}
+            {form.data.map((d, i) => (
+              <div key={i} className="grid grid-cols-6 gap-2 items-center">
+                <input className={`${field} col-span-2`} placeholder={t('siteai.data.table')} value={d.table} onChange={(e) => setSrc(i, { table: e.target.value })} />
+                <input className={`${field} col-span-2`} placeholder={t('siteai.data.columns')} key={`${form.name}-${i}`} defaultValue={(d.columns ?? []).join(', ')} onBlur={(e) => { const c = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); setSrc(i, { columns: c.length ? c : null }); }} />
+                <input className={field} type="number" min={1} max={200} title={t('siteai.data.limit')} value={d.limit} onChange={(e) => setSrc(i, { limit: Number(e.target.value) || 1 })} />
+                <button type="button" onClick={() => set('data', form.data.filter((_, j) => j !== i))} className="text-xs text-muted-foreground">{t('siteai.data.remove')}</button>
+                <label className="col-span-6 flex items-center gap-2 text-xs text-foreground"><input type="checkbox" checked={d.by_id} onChange={(e) => setSrc(i, { by_id: e.target.checked })} />{t('siteai.data.byId')}</label>
+              </div>
+            ))}
+            {form.data.length < 3 && <button type="button" onClick={() => set('data', [...form.data, { table: '', columns: null, limit: 50, order_by: null, by_id: false }])} className="text-xs text-muted-foreground">{t('siteai.data.add')}</button>}
+          </div>
+          <div className="flex gap-4 text-sm text-foreground">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.accepts_images} onChange={(e) => set('accepts_images', e.target.checked)} />{t('siteai.images')}</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />{t('siteai.enabled')}</label>
+          </div>
+          {error && <p className="text-sm text-red-500">{error}</p>}
+          <div className="flex gap-2">
+            <button onClick={save} disabled={!form.name || !form.instructions.trim()} className="nebu-cta px-4 py-1.5 text-sm rounded-lg border border-border disabled:opacity-50">{t('siteai.save')}</button>
+            {fns.some((f) => f.name === form.name) && <button onClick={remove} className="px-4 py-1.5 text-sm rounded-lg border border-border text-muted-foreground">{t('siteai.delete')}</button>}
+          </div>
         </div>
-        <div><label className={label}>{t('siteai.instructions')}</label>
-          <textarea className={field} rows={4} value={form.instructions} onChange={(e) => set('instructions', e.target.value)} /></div>
-        <div><label className={label}>{t('siteai.knowledge')}</label>
-          <textarea className={field} rows={5} value={form.knowledge ?? ''} onChange={(e) => set('knowledge', e.target.value)} /></div>
-        {form.kind === 'extract' && (
-          <div><label className={label}>{t('siteai.schema')}</label>
-            <textarea className={`${field} font-mono`} rows={5} value={schemaText} onChange={(e) => setSchemaText(e.target.value)} /></div>
-        )}
-        <div><label className={label}>{t('siteai.requires')}</label>
-          <select className={field} value={form.requires} onChange={(e) => set('requires', e.target.value as Fn['requires'])}>
-            {(['anyone', 'user', 'admin'] as const).map((k) => <option key={k} value={k}>{t(`siteai.requires.${k}`)}</option>)}
-          </select></div>
-        <div className="space-y-2"><label className={label}>{t('siteai.data')}</label>
-          {form.data.length === 0 && <p className="text-xs text-muted-foreground">{t('siteai.data.none')}</p>}
-          {form.data.map((d, i) => (
-            <div key={i} className="grid grid-cols-6 gap-2 items-center">
-              <input className={`${field} col-span-2`} placeholder={t('siteai.data.table')} value={d.table} onChange={(e) => setSrc(i, { table: e.target.value })} />
-              <input className={`${field} col-span-2`} placeholder={t('siteai.data.columns')} key={`${form.name}-${i}`} defaultValue={(d.columns ?? []).join(', ')} onBlur={(e) => { const c = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); setSrc(i, { columns: c.length ? c : null }); }} />
-              <input className={field} type="number" min={1} max={200} title={t('siteai.data.limit')} value={d.limit} onChange={(e) => setSrc(i, { limit: Number(e.target.value) || 1 })} />
-              <button type="button" onClick={() => set('data', form.data.filter((_, j) => j !== i))} className="text-xs text-muted-foreground">{t('siteai.data.remove')}</button>
-              <label className="col-span-6 flex items-center gap-2 text-xs text-foreground"><input type="checkbox" checked={d.by_id} onChange={(e) => setSrc(i, { by_id: e.target.checked })} />{t('siteai.data.byId')}</label>
-            </div>
-          ))}
-          {form.data.length < 3 && <button type="button" onClick={() => set('data', [...form.data, { table: '', columns: null, limit: 50, order_by: null, by_id: false }])} className="text-xs text-muted-foreground">{t('siteai.data.add')}</button>}
-        </div>
-        <div className="flex gap-4 text-sm text-foreground">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={form.accepts_images} onChange={(e) => set('accepts_images', e.target.checked)} />{t('siteai.images')}</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />{t('siteai.enabled')}</label>
-        </div>
-        {error && <p className="text-sm text-red-400">{error}</p>}
-        <div className="flex gap-2">
-          <button onClick={save} disabled={!form.name || !form.instructions.trim()} className="nebu-cta px-4 py-2 text-sm rounded-lg border border-border disabled:opacity-50">{t('siteai.save')}</button>
-          {fns.some((f) => f.name === form.name) && <button onClick={remove} className="px-4 py-2 text-sm rounded-lg border border-border text-muted-foreground">{t('siteai.delete')}</button>}
+        <div className="space-y-2.5 bg-background/50 rounded-lg p-3 border border-border">
+          <div><label className={label}>{t('siteai.instructions')}</label>
+            <textarea className={field} rows={3} value={form.instructions} onChange={(e) => set('instructions', e.target.value)} /></div>
+          <div><label className={label}>{t('siteai.knowledge')}</label>
+            <textarea className={field} rows={form.kind === 'extract' ? 2 : 3} value={form.knowledge ?? ''} onChange={(e) => set('knowledge', e.target.value)} /></div>
+          {form.kind === 'extract' && (
+            <div><label className={label}>{t('siteai.schema')}</label>
+              <textarea className={`${field} font-mono`} rows={2} value={schemaText} onChange={(e) => setSchemaText(e.target.value)} /></div>
+          )}
+          {fns.some((f) => f.name === form.name) && (
+            <div><label className={label}>{t('siteai.snippet')}</label>
+              <pre className="text-[11px] leading-snug bg-muted rounded p-2 overflow-x-auto text-foreground">{snippet}</pre></div>
+          )}
         </div>
       </div>
-      {fns.some((f) => f.name === form.name) && (
-        <div className="space-y-3 bg-background/50 rounded-lg p-4 border border-border">
-          <h3 className="text-sm font-semibold text-foreground">{t('siteai.snippet')}</h3>
-          <pre className="text-xs bg-muted rounded p-3 overflow-x-auto text-foreground">{snippet}</pre>
-        </div>
-      )}
     </div>
   );
 }

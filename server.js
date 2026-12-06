@@ -54,6 +54,7 @@ import { registerStaticExport, connectionsMd, stripDbTags } from './server/stati
 import { NOTES_FILE } from './server/staticNotes.js';
 import { isReservedPath } from './src/utils/staticSite.js';
 import { registerStaticPerf, readAuditIssues } from './server/staticPerf.js';
+import { registerStaticIcon } from './server/staticIcon.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
 import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
@@ -1491,6 +1492,8 @@ async function mcpSiteDetails(projectId) {
 }
 // B9b: fotos que Google marcó → Wyrd las comprime (mismo nombre y formato) y guarda los originales para devolverlos. Mismo candado que el editor.
 registerStaticPerf(app, { repo: () => supabaseReplaceRepo(supabaseAdmin), db: supabaseAdmin, requireOwner: requireProjectOwnership, busy: siteEditLocks });
+// UX2: el ícono de la pestaña de un sitio importado es el de su código; cambiarlo reescribe las páginas (sin IA, mismo candado que el chat).
+registerStaticIcon(app, { repo: () => supabaseStaticDbRepo(supabaseAdmin), requireOwner: requireProjectOwnership, busy: siteEditLocks });
 // D3b: correo de cuenta (confirmar, recuperar) de un sitio importado: el MISMO sistema de E1 (llave de solo envío propia del proyecto creada con
 // RESEND_API_KEY, que no sale del servidor; remitente noreply@<dominio verificado>). Sin RESEND_API_KEY queda apagado.
 const staticSiteEmail = {
