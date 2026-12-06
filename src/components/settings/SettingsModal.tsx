@@ -86,6 +86,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   const projectId = propProjectId ?? sessionStorage.getItem('forge_project_id');
 
   // Analytics date range state
+  const [anSub, setAnSub] = useState<'visits' | 'speed' | 'seo' | 'gsc'>('visits');   // UX2b: Analíticas en subpestañas
   const [visitsKey, setVisitsKey] = useState(0);   // B7b: al mover «Contar visitas» se vuelve a leer el aviso
   const [dateRange, setDateRange] = useState(() => {
     const end = new Date().toISOString().slice(0, 10);
@@ -256,45 +257,47 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
           {/* Analytics tab */}
           {activeTab === 'analytics' && (
-            <div className="space-y-6">
-              {isStatic && <CountVisitsToggle projectId={projectId} onChange={() => setVisitsKey((k) => k + 1)} />}
-              <div className="flex items-center gap-3 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-muted-foreground">{t('settings.analytics.from')}</label>
-                  <input type="date" value={dateRange.start} onChange={(e) => setDateRange(prev => ({ ...prev, start: e.target.value }))}
-                    className="bg-muted border border-border rounded px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-muted-foreground">{t('settings.analytics.to')}</label>
-                  <input type="date" value={dateRange.end} onChange={(e) => setDateRange(prev => ({ ...prev, end: e.target.value }))}
-                    className="bg-muted border border-border rounded px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
-                </div>
-                <div className="flex gap-1">
-                  {[7, 30, 90].map(d => (
-                    <button key={d} onClick={() => setQuickRange(d)}
-                      className="px-2 py-1 text-xs bg-muted hover:bg-accent border border-border text-muted-foreground rounded transition-colors">
-                      {t('settings.analytics.days', { count: d })}
-                    </button>
-                  ))}
-                </div>
+            <div>
+              <div className="flex gap-1 border-b border-border mb-3 overflow-x-auto pb-px">
+                {([['visits', 'visits.visits'], ['speed', 'hub.tab.performance'], ...(isStatic ? [['seo', 'seo.title'], ['gsc', 'gsc.title']] : [])] as [typeof anSub, ForgeKey][]).map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => setAnSub(id)}
+                    className={`px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${anSub === id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                  >
+                    {t(label)}
+                  </button>
+                ))}
               </div>
-              <StaticVisitsPanel key={visitsKey} projectId={projectId} dateRange={dateRange} />
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('settings.analytics.audit')}</h3>
-                <LighthousePanel projectId={projectId} onFixInChat={isStatic ? onFixInChat : undefined} has3d={isStatic && !!files && has3d(files)} />
-              </div>
-              {isStatic && (
-                <div>
-                  <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('seo.title')}</h3>
-                  <SeoPanel projectId={projectId} files={files} onFixInChat={onFixInChat} />
+              {anSub === 'visits' && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs text-muted-foreground">{t('settings.analytics.from')}</label>
+                      <input type="date" value={dateRange.start} onChange={(e) => setDateRange(prev => ({ ...prev, start: e.target.value }))}
+                        className="bg-muted border border-border rounded px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs text-muted-foreground">{t('settings.analytics.to')}</label>
+                      <input type="date" value={dateRange.end} onChange={(e) => setDateRange(prev => ({ ...prev, end: e.target.value }))}
+                        className="bg-muted border border-border rounded px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
+                    </div>
+                    <div className="flex gap-1">
+                      {[7, 30, 90].map(d => (
+                        <button key={d} onClick={() => setQuickRange(d)}
+                          className="px-2 py-1 text-xs bg-muted hover:bg-accent border border-border text-muted-foreground rounded transition-colors">
+                          {t('settings.analytics.days', { count: d })}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <StaticVisitsPanel key={visitsKey} projectId={projectId} dateRange={dateRange}
+                    aside={isStatic ? <CountVisitsToggle projectId={projectId} onChange={() => setVisitsKey((k) => k + 1)} /> : undefined} />
                 </div>
               )}
-              {isStatic && (
-                <div>
-                  <h3 className="text-sm font-medium text-muted-foreground mb-3">{t('gsc.title')}</h3>
-                  <SearchConsolePanel projectId={projectId} />
-                </div>
-              )}
+              {anSub === 'speed' && <LighthousePanel projectId={projectId} onFixInChat={isStatic ? onFixInChat : undefined} has3d={isStatic && !!files && has3d(files)} />}
+              {anSub === 'seo' && isStatic && <SeoPanel projectId={projectId} files={files} onFixInChat={onFixInChat} />}
+              {anSub === 'gsc' && isStatic && <SearchConsolePanel projectId={projectId} />}
             </div>
           )}
 

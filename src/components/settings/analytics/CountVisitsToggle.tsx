@@ -29,7 +29,7 @@ export function CountVisitsToggle({ projectId, onChange }: { projectId: string |
   };
 
   return (
-    <div className="border border-border rounded-xl p-4 space-y-1">
+    <div className="border border-border rounded-xl px-3 py-2 space-y-1">
       <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
         <Switch checked={on} onCheckedChange={() => void toggle()} disabled={busy} aria-label={t('analytics.count')} />
         {t('analytics.count')}

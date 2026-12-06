@@ -589,7 +589,6 @@ export const es: Record<ForgeKey, string> = {
   'settings.analytics.from': 'Desde',
   'settings.analytics.to': 'Hasta',
   'settings.analytics.days': '{count}d',
-  'settings.analytics.audit': 'Auditoría de rendimiento',
   'settings.analytics.topPages': 'Páginas principales y velocidad',
   'analytics.count': 'Contar visitas',
   'analytics.countHint': 'Agrega al sitio publicado un contador de visitas muy pequeño (sin cookies y sin guardar IPs). Se aplica la próxima vez que publiques.',
