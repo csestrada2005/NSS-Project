@@ -4,7 +4,7 @@ Este archivo lo lee Claude Code al inicio de cada sesión. Es la fuente de verda
 La cola de trabajo vive en `QUEUE.md` (raíz del repo). Léela al empezar y actualízala al cerrar.
 
 ## Qué es esto
-Wyrd Forge: editor web con IA en el navegador. El usuario sube su sitio terminado en un .zip y lo edita por chat (retoques, base de datos, cuentas, cobros, IA del sitio); Wyrd lo sirve en vista previa y lo publica en Vercel.
+Wyrd Forge: editor web con IA en el navegador. El usuario sube su sitio terminado en un .zip y lo edita por chat (retoques, base de datos, cuentas, cobros, IA del sitio); Wyrd lo sirve en vista previa y lo publica en Cloudflare (Worker `wyrd-sitios` + R2; publicar exige dominio). Vercel se canceló en CF4 (2026-12-06).
 El camino viejo «generar un sitio desde un prompt» se retiró en W1 (2026-11-26): su código vive en la etiqueta `generador-final` de GitHub; los proyectos generados siguen en la base y se muestran «archivados».
 Stack: React/TS (Vite), Express (`server.js` en raíz), Supabase. Deploy en Render.
 El monorepo también contiene Nebu Studio (CRM, asistente Novy vía `/api/chat`). Deben seguir arquitectónicamente separados.
