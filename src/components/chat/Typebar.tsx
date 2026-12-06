@@ -77,7 +77,7 @@ export function Typebar({
   onToggleReference?: (key: string) => void;
   onRemoveAttachment?: (key: string) => void;
 }) {
-  const { t } = useForgeLang();
+  const { t, tn } = useForgeLang();
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Alto según el texto: se mide en cada cambio; el tope lo pone el CSS
@@ -97,8 +97,8 @@ export function Typebar({
     if (a.asset?.has_reading) return t('chat.attach.reused');
     if (a.kind === 'document') return t('chat.attach.willRead');
     if (a.kind === 'zip') {
-      const note = t('chat.attach.zipNote', { count: a.files?.length ?? 0 });
-      return a.skipped?.length ? `${note} · ${t('chat.attach.zipSkipped', { count: a.skipped.length, names: a.skipped.slice(0, 3).join(', ') + (a.skipped.length > 3 ? '…' : '') })}` : note;
+      const note = tn('chat.attach.zipNote', a.files?.length ?? 0);
+      return a.skipped?.length ? `${note} · ${tn('chat.attach.zipSkipped', a.skipped.length, { names: a.skipped.slice(0, 3).join(', ') + (a.skipped.length > 3 ? '…' : '') })}` : note;
     }
     if (a.kind === 'file') return t('chat.attach.willSave');
     return a.mime === 'image/svg+xml' ? t('chat.attach.willSave') : t('chat.attach.willSee');

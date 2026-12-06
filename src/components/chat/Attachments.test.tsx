@@ -96,7 +96,7 @@ describe('Adjuntos del chat', () => {
     const onSend = vi.fn().mockResolvedValue({ success: true, modifiedFiles: [] });
     const { container } = render(<ChatInterface isLoading={false} onSendMessage={onSend} selectedElement={null} projectId="p" />);
     await userEvent.upload(fileInput(container), zipFile);
-    await screen.findByText('Zip · 2 archivos para el sitio · se saltan 1 (otra.html)');
+    await screen.findByText('Zip · 2 archivos para el sitio · se salta 1 (otra.html)');
     expect(up.mock.calls.map((c) => [c[1].name, c[1].raw]).sort()).toEqual([['assets/img/icono-192.png', true], ['favicon.ico', true]]);
     await userEvent.type(screen.getByPlaceholderText(/.+/), 'conecta el favicon{Enter}');
     await waitFor(() => expect(onSend).toHaveBeenCalled());
@@ -111,6 +111,18 @@ describe('Adjuntos del chat', () => {
     const { container } = render(<ChatInterface isLoading={false} onSendMessage={vi.fn()} selectedElement={null} projectId="p" />);
     await userEvent.upload(fileInput(container), new File([await z.generateAsync({ type: 'uint8array' })], 'sitio.zip', { type: 'application/zip' }));
     await screen.findByText(/sitio completo: usa «Reemplazar diseño»/);
+  });
+
+  it('CLIP2: la ficha del zip dice «1 archivo» y «se salta 1» en singular', async () => {
+    setForgeLang('es');
+    const JSZip = (await import('jszip')).default;
+    const z = new JSZip();
+    z.file('assets/a.webp', 'w');
+    z.file('otra.html', 'x');
+    vi.spyOn(platformService, 'uploadAsset').mockImplementation(async (_p, f) => ({ ...pdf, id: f.name, kind: 'file', original_name: f.name }));
+    const { container } = render(<ChatInterface isLoading={false} onSendMessage={vi.fn()} selectedElement={null} projectId="p" />);
+    await userEvent.upload(fileInput(container), new File([await z.generateAsync({ type: 'uint8array' })], 'r.zip', { type: 'application/zip' }));
+    await screen.findByText('Zip · 1 archivo para el sitio · se salta 1 (otra.html)');
   });
 
   it('sin proyecto el clip queda inerte', () => {
