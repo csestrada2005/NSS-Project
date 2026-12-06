@@ -146,5 +146,22 @@ export function cfSites({ token, accountId, fetchImpl = fetch, log = console.log
     }
   }
 
-  return { ensureWorker, publish, attachDomain, detachDomain };
+  /**
+   * CF3: al borrar el proyecto, el sitio deja de servirse: se sueltan sus dominios y se borran sus archivos y manifiestos.
+   * Todo archivo vivo está en el manifiesto actual o en el anterior (publicar borra los demás). Nunca lanza.
+   * @param {{ projectId: string, domains: { domain: string, zone: { id: string, name: string } }[] }} a
+   */
+  async function removeSite({ projectId, domains = [] }) {
+    for (const d of domains) await detachDomain(d).catch(() => {});
+    const base = `sites/${projectId}`;
+    const current = await getJson(`${base}/manifest.json`).catch(() => null);
+    const prev = await getJson(`${base}/manifest.prev.json`).catch(() => null);
+    await delObj(`${base}/manifest.json`);   // primero el manifiesto: el sitio deja de servirse aunque falle lo demás
+    await delObj(`${base}/manifest.prev.json`);
+    const hashes = new Set([...Object.values(current?.files ?? {}), ...Object.values(prev?.files ?? {})].map((f) => f.h));
+    for (const h of hashes) await delObj(`${base}/f/${h}`);
+    log(`[sitios-cf] ${projectId} · sitio retirado (${domains.length} dominios, ${hashes.size} archivos)`);
+  }
+
+  return { ensureWorker, publish, attachDomain, detachDomain, removeSite };
 }

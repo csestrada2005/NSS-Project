@@ -1,6 +1,7 @@
 // Ciclo del proyecto: borrar proyecto (con su base), publicar y listar Edge Functions, logs y uso (Panel Cloud). Mudado de server.js (B5.10a) sin cambiar lógica: el texto de cada ruta es el original.
 // Lo compartido con server.js llega por `deps`.
 import { deleteProjectWithDatabase, refFromSupabaseUrl } from '../projectDelete.js';
+import { grantCovering } from '../domainGrants.js';
 import { deployEdgeFunctionViaManagement, validateEdgeFunctionDeployRequest } from '../edgeFunctionDeploy.js';
 import {
   validateProjectRefRequest,
@@ -11,7 +12,20 @@ import {
 } from '../projectManagementApi.js';
 
 export function registerProyectoCiclo(app, deps) {
-  const { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, requireProjectOwnership, supabaseAdmin } = deps;
+  const { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites, siteHostFor, requireProjectOwnership, supabaseAdmin } = deps;
+
+  /** CF3: dominios (con su zona) de un proyecto servido por Cloudflare; null si es de Vercel o no hay servidor de sitios. */
+  async function cfSiteOf(projectId) {
+    if (!cfSites?.() || (await siteHostFor(projectId)) !== 'cloudflare') return null;
+    const [{ data: ds, error: e1 }, { data: gs, error: e2 }] = await Promise.all([
+      supabaseAdmin.from('forge_domains').select('domain').eq('project_id', projectId),
+      supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').eq('project_id', projectId),
+    ]);
+    if (e1 || e2) throw new Error((e1 ?? e2).message);
+    const domains = (ds ?? []).map((d) => ({ d, g: grantCovering(gs ?? [], d.domain) })).filter((x) => x.g?.zone_id)
+      .map((x) => ({ domain: x.d.domain, zone: { id: x.g.zone_id, name: x.g.domain } }));
+    return { domains };
+  }
 
   app.delete('/api/projects/:projectId', async (req, res) => {
     const { projectId } = req.params;
@@ -23,6 +37,8 @@ export function registerProyectoCiclo(app, deps) {
       .eq('id', projectId)
       .single();
     const ref = project?.supabase_project_ref ?? null;
+    // CF3: se leen ANTES de borrar (las filas se van con el proyecto) para soltar sus dominios del servidor de sitios.
+    const cfSite = await cfSiteOf(projectId).catch((err) => { console.error(`[projects/delete] ${projectId} sin datos del sitio:`, err?.message ?? err); return null; });
     const { status, body } = await deleteProjectWithDatabase({
       ref,
       mainRef: refFromSupabaseUrl(SUPABASE_URL),
@@ -31,6 +47,7 @@ export function registerProyectoCiclo(app, deps) {
       deleteRow: () => supabaseAdmin.from('forge_projects').delete().eq('id', projectId),
     });
     console.log(`[projects/delete] ${projectId} ref=${ref ?? 'none'} → ${status}`);
+    if (status === 200 && cfSite) await cfSites().removeSite({ projectId, domains: cfSite.domains });
     res.status(status).json(body);
   });
 

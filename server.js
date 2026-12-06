@@ -1136,7 +1136,7 @@ function kickAutoEnsure(projectId) {
 }
 
 registerDb(app, { SUPABASE_MANAGEMENT_TOKEN, autoEnsureFailedAt, decryptAES256, executeProjectSql, kickAutoEnsure, provisionInFlight, requireProjectOwnership, runEnsure, supabaseAdmin });
-registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, requireProjectOwnership, supabaseAdmin });
+registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites: () => sitesCf, siteHostFor, requireProjectOwnership, supabaseAdmin });
 registerProyectoSeguridad(app, {
   readSecurityIgnored, requireProjectOwnership, runProjectSecurityCheck, supabaseAdmin,
   // B8a: revisión con IA tras «Revisar» (mismo modelo y mismo cobro por intent que el chat del sitio).

@@ -29,7 +29,7 @@ test('sirve el sitio del dominio pedido, 404 del sitio con código 404, www redi
   const home = await get('https://uno.com/');
   assert.equal(home.status, 200);
   assert.equal(await home.text(), 'INICIO');
-  assert.equal(home.headers.get('content-type'), 'text/html');
+  assert.equal(home.headers.get('content-type'), 'text/html; charset=utf-8');
   assert.equal(await (await get('https://uno.com/contacto')).text(), 'CONTACTO');
   const missing = await get('https://uno.com/no-existe');
   assert.equal(missing.status, 404);
@@ -43,8 +43,11 @@ test('sirve el sitio del dominio pedido, 404 del sitio con código 404, www redi
 
 test('ETag: misma huella → 304 sin cuerpo; HEAD sin cuerpo', async () => {
   const first = await get('https://uno.com/img/a.png');
-  assert.equal(first.headers.get('etag'), '"h5"');
-  assert.equal((await get('https://uno.com/img/a.png', { 'if-none-match': '"h5"' })).status, 304);
+  assert.equal(first.headers.get('etag'), 'W/"h5"');
+  assert.equal(first.headers.get('content-type'), 'image/png', 'binarios sin charset');
+  assert.equal((await get('https://uno.com/img/a.png', { 'if-none-match': 'W/"h5"' })).status, 304);
+  assert.equal((await get('https://uno.com/img/a.png', { 'if-none-match': '"h5"' })).status, 304, 'también la forma fuerte');
+  assert.equal((await get('https://uno.com/img/a.png', { 'if-none-match': 'W/"otra"' })).status, 200);
   const head = await get('https://uno.com/', {}, 'HEAD');
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');

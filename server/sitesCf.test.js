@@ -92,3 +92,16 @@ test('conectar falla en Cloudflare → se deshace; quitar el dominio deja todo l
   assert.equal(c.domains.length, 0);
   assert.equal([...c.objects.keys()].length, 0);
 });
+
+test('CF3 borrar el proyecto: suelta sus dominios y borra archivos y manifiestos; otro sitio no se toca', async () => {
+  const c = cloud();
+  await c.sites.attachDomain({ projectId: 'p1', domain: 'uno.com', zone });
+  await c.sites.publish({ projectId: 'p1', files: [f('index.html', 'v1')], fallback404: Buffer.from('404') });
+  await c.sites.publish({ projectId: 'p1', files: [f('index.html', 'v2')], fallback404: Buffer.from('404') });
+  await c.sites.publish({ projectId: 'p2', files: [f('index.html', 'otro')], fallback404: Buffer.from('404') });
+  await c.sites.removeSite({ projectId: 'p1', domains: [{ domain: 'uno.com', zone }] });
+  assert.equal(c.domains.length, 0);
+  assert.deepEqual([...c.objects.keys()].filter((k) => !k.startsWith('sites/p2/')), []);
+  assert.ok(c.objects.has('sites/p2/manifest.json'));
+  await c.sites.removeSite({ projectId: 'nunca-publicado' });   // sin nada que borrar: no lanza
+});

@@ -45,9 +45,13 @@ export default {
     const file = manifest.files[path ?? '404.html'];
     if (!file) return text(404, 'Página no encontrada');
 
-    const etag = `"${file.h}"`;
-    const headers = { 'content-type': file.t || 'application/octet-stream', 'cache-control': 'public, max-age=0, must-revalidate', etag };
-    if (status === 200 && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+    // CF3: ETag débil (Cloudflare quita los fuertes al comprimir el HTML) y charset en texto (no depender del <meta> del sitio).
+    const etag = `W/"${file.h}"`;
+    const type = file.t || 'application/octet-stream';
+    const textual = /^text\/|^application\/(javascript|json|manifest\+json|xml)|^image\/svg\+xml/.test(type) && !/charset=/i.test(type);
+    const headers = { 'content-type': textual ? `${type}; charset=utf-8` : type, 'cache-control': 'public, max-age=0, must-revalidate', etag };
+    const inm = request.headers.get('if-none-match') ?? '';
+    if (status === 200 && inm.split(',').map((x) => x.trim().replace(/^W\//, '')).includes(`"${file.h}"`)) return new Response(null, { status: 304, headers });
     const obj = await env.SITES.get(`sites/${entry.projectId}/f/${file.h}`);
     if (!obj) return text(502, 'Falta un archivo del sitio');
     return new Response(request.method === 'HEAD' ? null : obj.body, { status, headers });
