@@ -56,11 +56,11 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
   const url = `${window.location.origin}/api/public/site/${projectId}/ai/${form.name || 'nombre'}`;
   const snippet = `const r = await fetch("${url}", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify({ input: "..." })\n});\nconst { ${form.kind === 'extract' ? 'data' : 'text'}, error } = await r.json();`;
   const field = 'w-full bg-muted border border-border rounded px-3 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none';
-  const label = 'block text-xs font-medium text-muted-foreground mb-1';
+  const label = 'block text-xs font-medium text-muted-foreground mb-0.5';
 
   // UX2: dos columnas para que todo quepa sin bajar: a la izquierda qué es y quién la usa; a la derecha qué dice y el código.
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {fns.map((f) => (
           <button key={f.name} onClick={() => pick(f)} className={`px-3 py-1 text-xs rounded border ${form.name === f.name ? 'border-primary text-foreground' : 'border-border text-muted-foreground'}`}>{f.name}{f.enabled ? '' : ' ⏸'}</button>
@@ -69,7 +69,7 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
         {fns.length === 0 && <span className="text-xs text-muted-foreground">{t('siteai.empty')}</span>}
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <div className="space-y-2.5 bg-background/50 rounded-lg p-3 border border-border">
+        <div className="space-y-2 bg-background/50 rounded-lg p-2.5 border border-border">
           <div className="grid grid-cols-3 gap-2">
             <div><label className={label}>{t('siteai.name')}</label>
               <input className={field} value={form.name} disabled={fns.some((f) => f.name === form.name)} onChange={(e) => set('name', e.target.value)} /></div>
@@ -109,18 +109,18 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
             {fns.some((f) => f.name === form.name) && <button onClick={remove} className="px-4 py-1.5 text-sm rounded-lg border border-border text-muted-foreground">{t('siteai.delete')}</button>}
           </div>
         </div>
-        <div className="space-y-2.5 bg-background/50 rounded-lg p-3 border border-border">
+        <div className="space-y-2 bg-background/50 rounded-lg p-2.5 border border-border">
           <div><label className={label}>{t('siteai.instructions')}</label>
-            <textarea className={field} rows={3} value={form.instructions} onChange={(e) => set('instructions', e.target.value)} /></div>
+            <textarea className={field} rows={2} value={form.instructions} onChange={(e) => set('instructions', e.target.value)} /></div>
           <div><label className={label}>{t('siteai.knowledge')}</label>
-            <textarea className={field} rows={form.kind === 'extract' ? 2 : 3} value={form.knowledge ?? ''} onChange={(e) => set('knowledge', e.target.value)} /></div>
+            <textarea className={field} rows={2} value={form.knowledge ?? ''} onChange={(e) => set('knowledge', e.target.value)} /></div>
           {form.kind === 'extract' && (
             <div><label className={label}>{t('siteai.schema')}</label>
               <textarea className={`${field} font-mono`} rows={2} value={schemaText} onChange={(e) => setSchemaText(e.target.value)} /></div>
           )}
           {fns.some((f) => f.name === form.name) && (
             <div><label className={label}>{t('siteai.snippet')}</label>
-              <pre className="text-[11px] leading-snug bg-muted rounded p-2 overflow-x-auto text-foreground">{snippet}</pre></div>
+              <pre className="text-[10.5px] leading-tight bg-muted rounded p-2 overflow-x-auto text-foreground">{snippet}</pre></div>
           )}
         </div>
       </div>

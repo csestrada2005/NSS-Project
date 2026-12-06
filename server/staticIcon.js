@@ -28,14 +28,16 @@ export function relFrom(page, target) {
 }
 
 /**
- * El ícono que usa una página. → { path } (archivo del sitio) | { url } (dirección de afuera) | null.
+ * El ícono que usa una página. → { path } (archivo del sitio) | { url } (dirección de afuera) | { data } (escrito dentro de la página) | null.
  * Sin etiqueta, el navegador pide /favicon.ico: si el sitio lo trae, ese es.
  */
 export function findIcon(html, page, sitePaths) {
   for (const tag of html.match(ICON_LINK) ?? []) {
     const href = /\bhref\s*=\s*["']([^"']+)["']|\bhref\s*=\s*([^\s>]+)/i.exec(tag);
     const h = (href?.[1] ?? href?.[2] ?? '').trim();
-    if (!h || h.startsWith('data:')) continue;
+    if (!h) continue;
+    if (/^data:image\//i.test(h)) return { data: h };   // UX2a-fix: Juul lo trae así (check 2026-12-07)
+    if (/^data:/i.test(h)) continue;
     if (/^(https?:)?\/\//i.test(h)) return { url: h };
     const path = resolve(dirOf(page), h.split(/[?#]/)[0]);
     if (path) return { path };

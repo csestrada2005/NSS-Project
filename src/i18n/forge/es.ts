@@ -1517,6 +1517,8 @@ export const es: Record<ForgeKey, string> = {
   'siteIcon.none': 'Este sitio no tiene ícono.',
   'siteIcon.hint': 'PNG, JPG, WebP, SVG o ICO de hasta 1 MB. Mejor cuadrado. Cambia en todas las páginas al momento; en el sitio publicado, al pulsar Actualizar.',
   'siteIcon.done': 'Listo: {pages} páginas usan el ícono nuevo.',
+  'siteIcon.inline': 'El del sitio, escrito dentro de la página.',
+  'siteIcon.doneOne': 'Listo: la página usa el ícono nuevo.',
   'newProject.step3.title': 'Tu negocio',
   'newProject.price': 'Precio',
   'newProject.price.accessible': 'Accesible',

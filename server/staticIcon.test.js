@@ -75,3 +75,9 @@ test('rutas: sin ícono, ícono que falta, tipo raro, SVG con script, no importa
   const e = harness({ files: { 'index.html': '<head></head>' } });
   try { assert.deepEqual(await (await fetch(e.base)).json(), { icon: null }); } finally { e.close(); }
 });
+
+test('findIcon: el ícono escrito dentro de la página cuenta como del sitio', () => {
+  const html = `<head><link rel="icon" href="data:image/svg+xml,%3Csvg%3E%3C/svg%3E"></head>`;
+  assert.deepEqual(findIcon(html, 'index.html', []), { data: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E' });
+  assert.equal(findIcon('<link rel="icon" href="data:text/html,x">', 'index.html', []), null);
+});

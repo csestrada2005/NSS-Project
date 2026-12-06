@@ -47,7 +47,7 @@ export type TypecheckResult =
 
 /** Un archivo del proyecto (foto o documento) en el almacén de Wyrd. */
 /** UX2: ícono del código del sitio: un archivo suyo (missing = la etiqueta apunta a algo que no está) o una dirección de afuera. */
-export type SiteIcon = { path: string; missing?: boolean } | { url: string };
+export type SiteIcon = { path: string; missing?: boolean } | { url: string } | { data: string };
 
 export interface ProjectAsset {
   id: string;

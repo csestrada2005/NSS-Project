@@ -25,7 +25,8 @@ export function SiteIconPicker({ projectId }: { projectId: string }) {
   const load = useCallback(async () => {
     const i = await platformService.getSiteIcon(projectId).catch(() => null);
     setIcon(i);
-    const url = i && 'path' in i && !i.missing ? await platformService.getSiteIconFile(projectId).catch(() => null) : (i && 'url' in i ? i.url : null);
+    const url = i && 'path' in i && !i.missing ? await platformService.getSiteIconFile(projectId).catch(() => null)
+      : i && 'url' in i ? i.url : i && 'data' in i ? i.data : null;
     setSrc((old) => { if (old?.startsWith('blob:')) URL.revokeObjectURL(old); return url; });
   }, [projectId]);
   useEffect(() => { void load(); }, [load]);
@@ -48,6 +49,7 @@ export function SiteIconPicker({ projectId }: { projectId: string }) {
 
   const label = icon === undefined ? '' : !icon ? t('siteIcon.none')
     : 'url' in icon ? t('siteIcon.external', { url: icon.url })
+    : 'data' in icon ? t('siteIcon.inline')
     : icon.missing ? t('siteIcon.missing', { path: icon.path }) : t('siteIcon.fromSite', { path: icon.path });
 
   return (
@@ -73,9 +75,9 @@ export function SiteIconPicker({ projectId }: { projectId: string }) {
           {busy ? <LoadingSquares size={13} /> : <Upload size={13} />}
           {busy ? t('favicon.uploading') : t('favicon.change')}
         </button>
+        {done !== null && !error && <p className="text-xs text-foreground">{done === 1 ? t('siteIcon.doneOne') : t('siteIcon.done', { pages: done })}</p>}
+        {error && <p className="text-xs text-red-500">{error}</p>}
       </div>
-      {done !== null && !error && <p className="mt-2 text-xs text-foreground">{t('siteIcon.done', { pages: done })}</p>}
-      {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
     </div>
   );
 }

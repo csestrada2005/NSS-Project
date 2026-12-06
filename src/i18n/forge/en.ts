@@ -1522,6 +1522,8 @@ export const en = {
   'siteIcon.none': 'This site has no icon.',
   'siteIcon.hint': 'PNG, JPG, WebP, SVG or ICO up to 1 MB. Square works best. Every page changes right away; the published site, when you press Update.',
   'siteIcon.done': 'Done: {pages} pages use the new icon.',
+  'siteIcon.inline': 'From the site, written inside the page.',
+  'siteIcon.doneOne': 'Done: the page uses the new icon.',
   'newProject.step3.title': 'Your business',
   'newProject.price': 'Price',
   'newProject.price.accessible': 'Accessible',
