@@ -33,8 +33,9 @@ export function relFrom(page, target) {
  */
 export function findIcon(html, page, sitePaths) {
   for (const tag of html.match(ICON_LINK) ?? []) {
-    const href = /\bhref\s*=\s*["']([^"']+)["']|\bhref\s*=\s*([^\s>]+)/i.exec(tag);
-    const h = (href?.[1] ?? href?.[2] ?? '').trim();
+    // Hasta la MISMA comilla con que abre: un SVG escrito dentro trae comillas simples dentro de dobles (Juul).
+    const href = /\bhref\s*=\s*(["'])(.*?)\1|\bhref\s*=\s*([^\s>"']+)/i.exec(tag);
+    const h = (href?.[2] ?? href?.[3] ?? '').trim();
     if (!h) continue;
     if (/^data:image\//i.test(h)) return { data: h };   // UX2a-fix: Juul lo trae así (check 2026-12-07)
     if (/^data:/i.test(h)) continue;

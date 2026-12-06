@@ -81,3 +81,10 @@ test('findIcon: el ícono escrito dentro de la página cuenta como del sitio', (
   assert.deepEqual(findIcon(html, 'index.html', []), { data: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E' });
   assert.equal(findIcon('<link rel="icon" href="data:text/html,x">', 'index.html', []), null);
 });
+
+test('findIcon: comillas simples dentro de dobles (como Juul) no cortan el ícono', () => {
+  const data = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='11'/%3E%3C/svg%3E";
+  assert.deepEqual(findIcon(`<head><link rel="icon" href="${data}"></head>`, 'index.html', []), { data });
+  assert.deepEqual(findIcon(`<link rel='icon' href='img/i.png'>`, 'index.html', []), { path: 'img/i.png' });
+  assert.deepEqual(findIcon('<link rel=icon href=img/i.png>', 'index.html', []), { path: 'img/i.png' });
+});
