@@ -34,7 +34,8 @@ export function registerProyectoArchivos(app, deps) {
     }
     const { error: uploadError } = await supabaseAdmin.storage
       .from(bucket)
-      .upload(storagePath, processed.buffer, { contentType: processed.kind === 'file' ? PRIVATE_FILE_MIME : processed.mime, upsert: false, cacheControl: '31536000' });
+      // CLIP3: Word, Excel y CSV también van como bytes sin tipo (el almacén privado solo admite PDF, JSON y eso).
+      .upload(storagePath, processed.buffer, { contentType: processed.mime === 'application/pdf' || processed.kind === 'image' ? processed.mime : PRIVATE_FILE_MIME, upsert: false, cacheControl: '31536000' });
     if (uploadError) {
       console.error('[assets] upload failed:', uploadError.message);
       return res.status(502).json({ error: 'No se pudo guardar el archivo', code: 'UPLOAD_FAILED' });
@@ -131,7 +132,8 @@ export function registerProyectoArchivos(app, deps) {
     if (visibility !== 'public' && visibility !== 'private') return res.status(400).json({ error: 'visibility must be public|private' });
     const row = await readAssetRow(projectId, assetId);
     if (!row) return res.status(404).json({ error: 'Not found' });
-    if (row.kind !== 'document') return res.status(400).json({ error: 'Only documents change visibility', code: 'NOT_DOCUMENT' });
+    // CLIP3: Word, Excel y CSV son solo para leer: nunca se hacen públicos.
+    if (row.kind !== 'document' || row.mime_type !== 'application/pdf') return res.status(400).json({ error: 'Only documents change visibility', code: 'NOT_DOCUMENT' });
     const { storage_path: storagePath, ...publicRow } = row;
     const isPrivate = isPrivateDocument(row);
     if ((visibility === 'private') === isPrivate) return res.json(publicRow);

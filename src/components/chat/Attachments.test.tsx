@@ -29,7 +29,7 @@ describe('Adjuntos del chat', () => {
     const { container } = render(<ChatInterface isLoading={false} onSendMessage={onSend} selectedElement={null} projectId="p" />);
 
     await userEvent.upload(fileInput(container), new File(['%PDF-'], 'menu.pdf', { type: 'application/pdf' }));
-    await screen.findByText('La IA lo leerá · gasta créditos');
+    await screen.findByText('La IA lo leerá · no se publica · gasta créditos');
     screen.getByText('menu.pdf');
 
     await userEvent.type(screen.getByPlaceholderText(/.+/), 'Haz el menú con este PDF{Enter}');
@@ -47,7 +47,7 @@ describe('Adjuntos del chat', () => {
     const { container } = render(<ChatInterface isLoading={false} onSendMessage={onSend} selectedElement={null} projectId="p" />);
 
     await userEvent.upload(fileInput(container), new File(['%PDF-'], 'menu.pdf', { type: 'application/pdf' }));
-    await screen.findByText('La IA lo leerá · gasta créditos');
+    await screen.findByText('La IA lo leerá · no se publica · gasta créditos');
     const box = screen.getByPlaceholderText(/.+/) as HTMLInputElement;
     await userEvent.type(box, 'Haz el menú{Enter}');
 

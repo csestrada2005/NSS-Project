@@ -4,7 +4,7 @@ import http from 'node:http';
 import express from 'express';
 import { transform } from 'esbuild';
 import {
-  registerStaticEdit, pickEditable, createWorkspace, similarLines, inlineScripts, syntaxErrors, MSG, EDIT_LIMITS, LOOP_LIMITS, cleanAssetName, planAssets, planPlaced, buildTools, systemPrompt,
+  registerStaticEdit, pickEditable, createWorkspace, similarLines, inlineScripts, syntaxErrors, MSG, EDIT_LIMITS, LOOP_LIMITS, cleanAssetName, planAssets, planPlaced, buildTools, systemPrompt, planDocs, isLockedPdf,
 } from './staticEdit.js';
 import { rep, view, fin, cannot, say, call, turn, lastResults } from './staticEditKit.js';
 
@@ -636,4 +636,66 @@ test('CLIP2: los archivos del zip entran con su ruta, reemplazan, y se quedan au
     assert.equal(w.s.files.get('site.webmanifest'), 'bytes-de-z2');                          // texto → editable por chat
     assert.match(w.s.calls[0].messages.at(-1).content.at(-1).text, /Files added from a zip[^\n]*assets\/a\.webp, site\.webmanifest/);
   } finally { w.close(); }
+});
+
+// --- CLIP3: documentos para LEER (PDF, Word, Excel, CSV) ---
+const doc = (id, name, mime, extra = {}) => ({ id, kind: 'document', mime_type: mime, size_bytes: 1000, original_name: name, ...extra });
+const PDF = 'application/pdf';
+
+test('CLIP3: PDF y CSV se leen (bloques de documento, el último con caché) y, sin pedirlo, el PDF NO queda en el sitio', async () => {
+  const w = await start({ assets: [doc('p1', 'Menú.pdf', PDF), doc('c1', 'precios.csv', 'text/csv')], replies: [good] });
+  try {
+    const r = await w.post('/api/projects/p1/static-edit', { message: 'pon los precios del menú', docIds: ['p1', 'c1'] }, { 'x-forge-intent-id': 'i1' });
+    assert.equal(r.status, 200);
+    const content = w.s.calls[0].messages.at(-1).content;
+    assert.deepEqual(content.map((b) => b.type), ['document', 'document', 'text']);
+    assert.deepEqual([content[0].source.type, content[0].source.media_type, Buffer.from(content[0].source.data, 'base64').toString(), content[0].title], ['base64', PDF, 'bytes-de-p1', 'Menú.pdf']);
+    assert.deepEqual([content[1].source.type, content[1].source.data, content[1].cache_control?.type], ['text', 'bytes-de-c1', 'ephemeral']);
+    assert.equal(content[0].cache_control, undefined);
+    assert.match(content[2].text, /Documents attached for you to READ[\s\S]*1\. Menú\.pdf\n2\. precios\.csv\n[\s\S]*copy of Menú\.pdf is ready at assets\/menu\.pdf[\s\S]*ONLY if the user explicitly asks/);
+    assert.equal(w.s.bin.size, 0, 'la copia sin usar se borra');
+    assert.deepEqual(w.s.extra, []);
+  } finally { w.close(); }
+});
+
+test('CLIP3: si el pedido es ofrecer el PDF y el sitio lo enlaza, la copia se queda en assets/', async () => {
+  const link = turn(rep('index.html', 'Juul 600', 'Juul 600 <a href="assets/menu.pdf" download>Menú completo</a>'), fin('Puse el menú para descargar.'));
+  const w = await start({ assets: [doc('p1', 'Menú.pdf', PDF)], replies: [link] });
+  try {
+    const r = await w.post('/api/projects/p1/static-edit', { message: 'pon este PDF para descargar', docIds: ['p1'] }, { 'x-forge-intent-id': 'i1' });
+    assert.equal(r.status, 200);
+    assert.deepEqual([...w.s.bin.keys()], ['assets/menu.pdf']);
+    assert.deepEqual(w.s.extra.map((x) => [x.path, x.stored_in]), [['assets/menu.pdf', 'bucket']]);
+  } finally { w.close(); }
+});
+
+test('CLIP3: si el retoque no se guarda, la copia del PDF se borra', async () => {
+  const w = await start({ assets: [doc('p1', 'Menú.pdf', PDF)], replies: [turn(cannot('no'))] });
+  try {
+    await w.post('/api/projects/p1/static-edit', { message: 'x', docIds: ['p1'] });
+    assert.deepEqual([w.s.bin.size, w.s.extra.length], [0, 0]);
+  } finally { w.close(); }
+});
+
+test('CLIP3: documentos inválidos se rechazan sin llamar al modelo (4, foto como documento, ajeno, repetido como foto, Word dañado)', async () => {
+  const many = Array.from({ length: 4 }, (_, i) => doc(`d${i}`, `d${i}.pdf`, PDF));
+  const w = await start({ assets: [...many, img('i1', 'a.jpg'), doc('o', 'o.pdf', PDF, { project_id: 'otro' }), doc('w', 'roto.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')] });
+  try {
+    const go = (docIds, assetIds) => w.post('/api/projects/p1/static-edit', { message: 'x', docIds, assetIds });
+    assert.equal((await go(many.map((d) => d.id))).body.code, 'TOO_MANY_DOCS');
+    assert.equal((await go(['i1'])).body.code, 'NOT_DOCUMENT');
+    assert.equal((await go(['o'])).body.code, 'FOREIGN_ASSET');
+    assert.equal((await go(['i1'], ['i1'])).body.code, 'BAD_DOC');
+    const broken = await go(['w']);
+    assert.deepEqual([broken.status, broken.body.code], [400, 'DOC_UNREADABLE']);
+    assert.match(broken.body.error ?? broken.body.message ?? '', /roto\.docx/);
+    assert.equal(w.s.calls.length, 0);
+  } finally { w.close(); }
+});
+
+test('CLIP3: planDocs topa el peso total; un PDF con contraseña se reconoce', () => {
+  assert.equal(planDocs(['a', 'b'], [doc('a', 'a.pdf', PDF, { size_bytes: 8 * 1024 * 1024 }), doc('b', 'b.pdf', PDF, { size_bytes: 8 * 1024 * 1024 })]).error.code, 'TOO_LARGE');
+  assert.equal(planDocs([], []).items.length, 0);
+  assert.equal(isLockedPdf(Buffer.from('%PDF-1.7 ... /Encrypt 12 0 R')), true);
+  assert.equal(isLockedPdf(Buffer.from('%PDF-1.7 normal')), false);
 });

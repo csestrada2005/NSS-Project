@@ -93,8 +93,7 @@ export function Typebar({
   const chipNote = (a: AttachmentChip) => {
     if (a.status === 'uploading') return t('chat.attach.uploading');
     if (a.status === 'error') return t('chat.attach.failed', { message: a.error ?? '' });
-    // Elegido de Archivos y ya leído antes: no se vuelve a pagar la lectura.
-    if (a.asset?.has_reading) return t('chat.attach.reused');
+    // CLIP3: un documento se lee en cada mensaje (las lecturas guardadas eran del generador retirado).
     if (a.kind === 'document') return t('chat.attach.willRead');
     if (a.kind === 'zip') {
       const note = tn('chat.attach.zipNote', a.files?.length ?? 0);

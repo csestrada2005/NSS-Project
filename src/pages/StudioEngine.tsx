@@ -586,8 +586,6 @@ export function StudioEngine() {
   const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string, kind?: string) => void, attachments: ProjectAsset[] = []): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string; closeCard?: CloseCard }> => {
     if (isReadOnly || !projectId) return { success: false, modifiedFiles: [] };
     persistChatMessage('user', message);
-    // B2: en un sitio importado sirven fotos y archivos del sitio; un documento (PDF) se contesta aquí, sin llamar al servidor ni cobrar.
-    if (attachments.some((a) => a.kind !== 'image' && a.kind !== 'file')) return { success: true, modifiedFiles: [], chatResponse: t('studio.static.onlyImages') };
     const sentTargets = pointedRef.current;   // E1: las fichas viajan con ESTE mensaje y se vacían
     if (sentTargets.length > 0 || pointing) { setPointed([]); stopPointing(); }
     setStaticEditing(true);
@@ -610,8 +608,9 @@ export function StudioEngine() {
           if (repair) onProgress?.(2, 2, 'index.html', t(staticVerbKey({ message: msg, repair: true })), 'change');   // el arreglo automático de B3
           // B5.1: mientras el servidor trabaja, el chat muestra el paso real (no un texto fijo).
           const r = await withProgress(
-            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.filter((a) => !a.reference && !a.sitePath).map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets, repair ? [] : attachments.filter((a) => a.reference).map((a) => a.id),
-              repair ? [] : attachments.flatMap((a) => (a.sitePath ? [{ id: a.id, path: a.sitePath }] : []))),
+            (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.filter((a) => !a.reference && !a.sitePath && a.kind !== 'document').map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets, repair ? [] : attachments.filter((a) => a.reference).map((a) => a.id),
+              repair ? [] : attachments.flatMap((a) => (a.sitePath ? [{ id: a.id, path: a.sitePath }] : [])),
+              repair ? [] : attachments.filter((a) => a.kind === 'document').map((a) => a.id)),   // CLIP3: documentos para leer
             (runId) => platformService.staticEditProgress(projectId, runId),
             (text, n, kind) => onProgress?.(n, n, 'index.html', text, kind),
           );

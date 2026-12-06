@@ -7,6 +7,7 @@
 import sharp from 'sharp';
 import crypto from 'crypto';
 import { classifyPath, contentTypeFor } from '../src/utils/staticSite.js';
+import { CSV_MIME, DOCX_MIME, XLSX_MIME } from './docText.js';
 
 export const ASSET_BUCKET = 'project-assets';
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -16,6 +17,7 @@ const WEBP_QUALITY = 80;
 
 const IMAGE_IN = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml']);
 const DOCUMENT_IN = new Set(['application/pdf']);
+const READABLE_IN = { docx: DOCX_MIME, xlsx: XLSX_MIME, csv: CSV_MIME };
 
 /** Rechaza SVG con scripts o manejadores de eventos (se sirven públicos). */
 export function isSafeSvg(text) {
@@ -35,6 +37,15 @@ export async function processUpload(file) {
   // CLIP2: un archivo sacado de un zip va tal cual (otro archivo lo busca por su nombre exacto: nada de WebP).
   if (file.raw) return siteFile(file);
 
+  // CLIP3: Word, Excel y CSV son documentos para que la IA los LEA (privados, nunca se publican). Se deciden por la extensión.
+  const ext = /\.([a-z0-9]{1,8})$/i.exec(String(file.name ?? ''))?.[1]?.toLowerCase();
+  if (ext === 'doc' || ext === 'xls') throw Object.assign(new Error('Guárdalo como .docx, .xlsx o PDF y vuelve a adjuntarlo.'), { status: 400, code: 'OLD_OFFICE' });
+  if (READABLE_IN[ext]) {
+    if (originalSize > MAX_DOCUMENT_BYTES) throw Object.assign(new Error('documento de más de 20 MB'), { status: 413, code: 'TOO_LARGE' });
+    const ok = ext === 'csv' ? !buffer.includes(0) : buffer.subarray(0, 2).toString() === 'PK';
+    if (!ok) throw Object.assign(new Error(`no es un .${ext}`), { status: 400, code: 'BAD_TYPE' });
+    return { kind: 'document', buffer, mime: READABLE_IN[ext], ext, originalSize };
+  }
   if (DOCUMENT_IN.has(type)) {
     if (originalSize > MAX_DOCUMENT_BYTES) throw Object.assign(new Error('documento de más de 20 MB'), { status: 413, code: 'TOO_LARGE' });
     if (buffer.subarray(0, 5).toString() !== '%PDF-') throw Object.assign(new Error('no es un PDF'), { status: 400, code: 'BAD_TYPE' });

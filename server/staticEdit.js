@@ -24,6 +24,7 @@ export const MSG = {
 import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, isReservedPath, normalizePath } from '../src/utils/staticSite.js';
 import { supabaseSiteRepo } from './staticImport.js';
 import { bucketFor } from './assets.js';
+import { documentText } from './docText.js';
 import { invalidateSitePreview } from './sitePreview.js';
 import { injectDbTags } from './staticDb.js';
 import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
@@ -48,7 +49,11 @@ export const MAX_REFS = 3;   // E2b: capturas de referencia («solo mostrársela
 // D3: el código del sitio que usa wyrdDb.auth exige cuentas encendidas (o que vengan en el mismo cambio). Detección por texto: la protección REAL son los modos de tabla.
 const AUTH_USE = /\bwyrdDb\s*\.\s*auth\b/;
 const ADMIN_USE = /\bwyrdAuth\s*\.\s*isAdmin\b/;
-const ONLY_IMAGES = 'Por ahora no leo documentos (PDF) en un sitio importado; fotos y archivos del sitio sí.';
+const ONLY_IMAGES = 'Ese adjunto no se puede poner en el sitio.';
+// CLIP3: documentos que la IA LEE (PDF, Word, Excel, CSV). Topes por mensaje: 3 documentos y 15 MB entre todos (la petición a la IA tiene tope).
+export const MAX_DOCS = 3;
+export const DOC_BYTES = 15 * 1024 * 1024;
+const PDF_MIME = 'application/pdf';
 MSG.aiOff = 'La IA para sitios no está activada todavía.';
 const FINE_TUNE = 'Puedes afinarla en Ajustes → IA.';
 
@@ -232,6 +237,43 @@ export function planRefs(ids, rows, siteIds = []) {
     items.push(row);
   }
   return { items };
+}
+
+/**
+ * CLIP3: documentos para LEER. Son del proyecto, de tipo documento y no van a la vez como foto o referencia. → { items: [row] } | { error }
+ */
+export function planDocs(ids, rows, otherIds = []) {
+  const bad = (status, code, message) => ({ error: { status, code, message } });
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return { items: [] };
+  if (unique.length > MAX_DOCS) return bad(400, 'TOO_MANY_DOCS', `Puedo leer hasta ${MAX_DOCS} documentos por mensaje.`);
+  if (unique.some((id) => otherIds.includes(id))) return bad(400, 'BAD_DOC', 'Un documento no puede ir también como foto.');
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  if (unique.some((id) => typeof id !== 'string' || !byId.has(id))) return bad(400, 'FOREIGN_ASSET', 'Uno de los adjuntos no es de este proyecto.');
+  const items = unique.map((id) => byId.get(id));
+  if (items.some((row) => row.kind !== 'document')) return bad(400, 'NOT_DOCUMENT', 'Solo leo documentos PDF, Word (.docx), Excel (.xlsx) o CSV.');
+  if (items.reduce((s, r) => s + Number(r.size_bytes), 0) > DOC_BYTES) return bad(413, 'TOO_LARGE', 'Los documentos pesan demasiado juntos (hasta 15 MB por mensaje).');
+  return { items };
+}
+
+/** Un PDF con contraseña no se puede leer (la IA lo rechaza): se avisa antes, sin cobrar. */
+export const isLockedPdf = (buf) => buf.includes('/Encrypt');
+
+/**
+ * CLIP3: qué documentos son y cómo tratarlos. `copies`: PDF con copia en el sitio (solo se queda si un archivo cambiado la usa).
+ * @param {{ name: string, truncated?: boolean }[]} docs
+ * @param {{ name: string, path: string }[]} copies
+ */
+export function docsNote(docs, copies) {
+  const list = docs.map((d, i) => `${i + 1}. ${d.name}${d.truncated ? ' (TRUNCATED: only the first part was read; say so in the summary, in the user\'s language)' : ''}`).join('\n');
+  const lines = [
+    `Documents attached for you to READ, in this order (private: they are NOT site files):\n${list}`,
+    'Use their content exactly as written (names, prices, numbers, hours). Never link them or put them in the site, except as said below.',
+  ];
+  for (const c of copies) {
+    lines.push(`A copy of ${c.name} is ready at ${c.path}. Link it (for example <a href="${c.path}" download>) ONLY if the user explicitly asks to put, link or offer this document itself on the site for visitors to open or download. If they only want its content used, or it is unclear, do not reference ${c.path}: the copy is deleted.`);
+  }
+  return lines.join('\n');
 }
 
 /** E2b: aviso al modelo de cuáles son las capturas de referencia (van al final de las imágenes del mensaje). */
@@ -803,6 +845,43 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         if (planR.error) return fail(res, planR.error.status, planR.error.code, planR.error.message);
         for (const row of planR.items) refs.push({ mime: row.mime_type, buf: await r.downloadAsset(row) });
       }
+      // CLIP3: documentos para LEER (privados). Un PDF también deja una copia en el sitio por si el pedido es ofrecerlo; si ningún archivo
+      // cambiado la usa, se borra al guardar (decisión A de Samuel: solo se publica cuando el mensaje lo pide).
+      const docIds = Array.isArray(req.body?.docIds) ? req.body.docIds.filter((x) => typeof x === 'string') : [];
+      const docs = [];
+      const pdfCopies = [];
+      if (docIds.length > 0) {
+        const planD = planDocs(docIds, await r.getAssets(projectId, docIds), [...assetIds, ...refIds]);
+        if (planD.error) return fail(res, planD.error.status, planD.error.code, planD.error.message);
+        const taken = new Set([...siteRows.map((x) => x.path), ...attachments.map((a) => a.path)]);
+        let files = taken.size;
+        let total = siteRows.reduce((a, x) => a + Number(x.size_bytes), 0) + attachments.reduce((a, x) => a + x.buf.length, 0);
+        for (const row of planD.items) {
+          const name = row.original_name;
+          const buf = await r.downloadAsset(row);
+          if (row.mime_type !== PDF_MIME) {
+            try {
+              const t = await documentText({ name, mime: row.mime_type, buf });
+              docs.push({ name, text: t.text, truncated: t.truncated });
+            } catch (e) {
+              if (e.code === 'DOC_UNREADABLE' || e.code === 'DOC_EMPTY') return fail(res, 400, e.code, e.message);
+              throw e;
+            }
+            continue;
+          }
+          if (isLockedPdf(buf)) return fail(res, 400, 'DOC_LOCKED', `«${name}» tiene contraseña: quítasela y vuelve a adjuntarlo.`);
+          docs.push({ name, pdf: buf });
+          const path = cleanAssetName(name, null, taken);
+          if (!path || files + 1 > STATIC_LIMITS.files || total + buf.length > STATIC_LIMITS.totalBytes) continue;   // sin lugar: solo se lee
+          await r.putBinary(projectId, path, buf, PDF_MIME);
+          try {
+            await r.addSiteFile({ project_id: projectId, path, size_bytes: buf.length, content_type: PDF_MIME, stored_in: 'bucket' });
+          } catch (err) { await r.removeBinary(projectId, [path]).catch(() => {}); throw err; }
+          copied.push(path);
+          pdfCopies.push({ name, path, size: buf.length });
+          taken.add(path); files++; total += buf.length;
+        }
+      }
       const fileBlock = [...originals].map(([p, c]) => `=== ${p} ===\n${c}`).join('\n\n');
       // IA-2: con la pasarela encendida el modelo ve las funciones que ya existen y el contrato. Va DESPUÉS del bloque con caché.
       const aiRepo = siteAi.on() ? siteAi.repo() : null;
@@ -920,13 +999,24 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       };
 
       let userContent = message;
-      if (withImages || refs.length > 0) {
+      if (withImages || refs.length > 0 || docs.length > 0) {
         const note = [
+          docs.length ? docsNote(docs, pdfCopies) : '',
           attachments.length ? attachmentsNote(attachments, await Promise.resolve(publishedUrl(projectId)).catch(() => null)) : '',
           placedPaths.length ? `Files added from a zip (already in the site at these exact paths; one with the same path was replaced): ${placedPaths.join(', ')}` : '',
           refs.length ? refsNote(refs.length) : '',
         ].filter(Boolean).join('\n\n');
+        // CLIP3: los documentos van primero; el último lleva la marca de caché (el ciclo reenvía el mensaje en cada vuelta: se lee a 0.1×).
+        const docBlocks = docs.map((d) => ({
+          type: 'document',
+          title: d.name.slice(0, 200),
+          source: d.pdf
+            ? { type: 'base64', media_type: PDF_MIME, data: d.pdf.toString('base64') }
+            : { type: 'text', media_type: 'text/plain', data: d.text },
+        }));
+        if (docBlocks.length) docBlocks[docBlocks.length - 1].cache_control = { type: 'ephemeral' };
         userContent = [
+          ...docBlocks,
           ...[...attachments, ...refs].filter((a) => VISIBLE_MIME.has(a.mime))
             .map((a) => ({ type: 'image', source: { type: 'base64', media_type: a.mime, data: a.buf.toString('base64') } })),
           { type: 'text', text: `${message}\n\n${note}` },
@@ -945,9 +1035,9 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
 
       // ---- Estado del ciclo: nada de esto toca el mundo de afuera hasta que finish pasa ----
       const ws = createWorkspace(originals, {
-        taken: [...siteRows.map((x) => x.path), ...attachments.map((a) => a.path)],
-        files: siteRows.length + attachments.length,
-        bytes: siteRows.reduce((a, x) => a + Number(x.size_bytes), 0) + attachments.reduce((a, x) => a + x.buf.length, 0),
+        taken: [...siteRows.map((x) => x.path), ...attachments.map((a) => a.path), ...pdfCopies.map((c) => c.path)],
+        files: siteRows.length + attachments.length + pdfCopies.length,
+        bytes: siteRows.reduce((a, x) => a + Number(x.size_bytes), 0) + attachments.reduce((a, x) => a + x.buf.length, 0) + pdfCopies.reduce((a, c) => a + c.size, 0),
       });
       const allHtml = siteRows.map((x) => x.path).filter((p) => /\.html?$/i.test(p));
       let aiOps = [];          // operaciones de IA ya validadas (la última con el mismo nombre gana)
@@ -1274,6 +1364,9 @@ ${JSON.stringify(shown)}` };
           await db.accountMail.write(projectId, op.kind, op.subject, { ...cur.design, ...op.fields });
         } catch (e) { logError('[staticEdit] correo de cuenta no guardado:', op.kind, e?.message ?? e); }
       }
+      // CLIP3: la copia de un PDF solo se queda si algún archivo cambiado la enlaza (el pedido era ofrecerlo); si no, nada se publica.
+      const unusedPdfs = pdfCopies.map((c) => c.path).filter((p) => ![...changed.values()].some((text) => text.includes(p)));
+      if (unusedPdfs.length) await removeCopied(unusedPdfs);
       st.outcome = 'ok';
       keep = true;
       const aiChanged = [

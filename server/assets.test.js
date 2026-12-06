@@ -122,3 +122,14 @@ test('la lectura guardada vive en una carpeta por proyecto y se valida', async (
   assert.equal(isValidReading({ text: 'x', truncated: 'sí' }), false);
   assert.equal(isValidReading(null), false);
 });
+
+test('CLIP3: Word, Excel y CSV entran como documento privado (por la extensión); .doc/.xls viejos se rechazan con su motivo', async () => {
+  const pk = Buffer.concat([Buffer.from('PK'), Buffer.alloc(10)]);
+  const docx = await processUpload({ name: 'Menú.DOCX', type: '', buffer: pk });
+  assert.deepEqual([docx.kind, docx.ext, docx.mime], ['document', 'docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
+  assert.equal((await processUpload({ name: 'p.xlsx', type: 'application/octet-stream', buffer: pk })).kind, 'document');
+  assert.equal((await processUpload({ name: 'p.csv', type: 'text/csv', buffer: Buffer.from('a,b') })).mime, 'text/csv');
+  await assert.rejects(processUpload({ name: 'falso.docx', type: '', buffer: Buffer.from('hola') }), (e) => e.code === 'BAD_TYPE');
+  await assert.rejects(processUpload({ name: 'bin.csv', type: '', buffer: Buffer.from([0x61, 0, 0x62]) }), (e) => e.code === 'BAD_TYPE');
+  for (const name of ['viejo.doc', 'viejo.XLS']) await assert.rejects(processUpload({ name, type: '', buffer: pk }), (e) => e.code === 'OLD_OFFICE' && /\.docx, \.xlsx o PDF/.test(e.message));
+});

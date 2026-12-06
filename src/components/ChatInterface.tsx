@@ -661,7 +661,7 @@ export function ChatInterface({
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       if (/\.zip$/i.test(file.name)) { await attachZip(file, key); continue; }
       // Provisional mientras sube; al terminar manda el kind que decidió el servidor.
-      const kind: AttachmentChip['kind'] = file.type === 'application/pdf' ? 'document' : /^image\/(jpeg|png|webp|svg\+xml)$/.test(file.type) ? 'image' : 'file';
+      const kind: AttachmentChip['kind'] = file.type === 'application/pdf' || /\.(docx|xlsx|csv)$/i.test(file.name) ? 'document' : /^image\/(jpeg|png|webp|svg\+xml)$/.test(file.type) ? 'image' : 'file';
       // E2b: en un sitio importado una imagen PEGADA nace como «solo mostrársela al editor»; una subida de archivo, como «usar en el sitio».
       const reference = Boolean(pointer) && Boolean(opts?.pasted) && kind === 'image';
       setAttachments((prev) => [...prev, { key, name: file.name, kind, mime: file.type, status: 'uploading', ...(reference ? { reference } : {}) }]);
