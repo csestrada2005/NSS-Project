@@ -218,9 +218,6 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
           <Rocket className="text-primary" size={20} />
           {t('deploy.title')}
         </h3>
-        <p className="text-muted-foreground text-sm mb-4">
-          {t('deploy.intro')}
-        </p>
 
         {/* Progress indicator */}
         {isBusy && (

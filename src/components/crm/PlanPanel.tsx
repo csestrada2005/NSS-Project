@@ -18,6 +18,7 @@ type Lang = 'en' | 'es';
 
 const t = {
   title: { en: 'Client plan', es: 'Plan del cliente' },
+  myTitle: { en: 'My plan', es: 'Mi plan' },   // UX1: así lo ve el cliente
   month: { en: 'Month', es: 'Mes' },
   startsOn: { en: 'Started on', es: 'Arrancó el' },
   notIncluded: { en: 'Not included', es: 'No incluido' },
@@ -82,7 +83,7 @@ const day = (iso: string, lang: Lang) => new Date(`${iso.slice(0, 10)}T12:00:00`
  * El panel del plan de UN proyecto. Lo usan el admin y el vendedor (pantalla «Plan de clientes»), el dev (en su tarjeta) y el cliente
  * (en su portal). Qué ve y qué puede tocar cada quien lo decide la BASE (plan.access); aquí sólo se dibuja lo que llega.
  */
-export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject }: { groupId: string; lang: Lang; defaultOpen?: boolean; onOpenProject?: (projectId: string) => void }) => {
+export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject, mine = false }: { groupId: string; lang: Lang; defaultOpen?: boolean; onOpenProject?: (projectId: string) => void; mine?: boolean }) => {
   const [plan, setPlan] = useCachedState<PlanView | null | undefined>(`crm:plan:${groupId}`, undefined);   // undefined = cargando
   const [open, setOpen] = useState(defaultOpen);
   const load = useCallback(() => getPlan(groupId).then(setPlan), [groupId, setPlan]);
@@ -98,7 +99,7 @@ export const PlanPanel = ({ groupId, lang, defaultOpen = true, onOpenProject }: 
   return (
     <div className="rounded-lg border border-border bg-background">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left">
-        <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{t.title[lang]}</span>
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{(mine ? t.myTitle : t.title)[lang]}</span>
         <span className="text-xs text-muted-foreground">{t.month[lang]} {plan.month}</span>
       </button>
       {open && (

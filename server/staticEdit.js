@@ -600,8 +600,10 @@ export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
 const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save', account_email: 'save' };
 export const CHANGES_LIMITS = { max: 8, text: 140 };
 /** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
+/** UX1 (decisión de Samuel): lo que la IA le escribe al usuario va con comillas rectas, "así", nunca «así». */
+export const straightQuotes = (s) => s.replace(/[«»]/g, '"');
 export function cleanChanges(raw) {
-  const one = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, CHANGES_LIMITS.text) : '');
+  const one = (v) => (typeof v === 'string' ? straightQuotes(v.replace(/\s+/g, ' ').trim().slice(0, CHANGES_LIMITS.text)) : '');
   return (Array.isArray(raw) ? raw : []).slice(0, 50).flatMap((x) => {
     const where = one(x?.where), what = one(x?.what);
     return what ? [{ where, what }] : [];
@@ -1112,7 +1114,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const runTool = async (name, input) => {
         const i = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
         const bad = (text) => ({ error: true, text });
-        if (DOING_TOOLS.has(name)) addStep(i.doing, TOOL_KIND[name]);
+        if (DOING_TOOLS.has(name)) addStep(typeof i.doing === 'string' ? straightQuotes(i.doing) : i.doing, TOOL_KIND[name]);
         switch (name) {
           case 'view_file': { const v = ws.view(i.path, i.from_line, i.to_line); return v.ok ? { text: v.text } : bad(v.text); }
           case 'replace_in_file': { const v = ws.replace(i.path, i.old, i.new); return v.ok ? { text: v.text } : bad(v.text); }
@@ -1240,7 +1242,7 @@ ${JSON.stringify(shown)}` };
             return { text: 'ok (saved when finish is accepted)' };
           }
           case 'cannot': {
-            const m = typeof i.message === 'string' ? i.message.trim().slice(0, 500) : '';
+            const m = typeof i.message === 'string' ? straightQuotes(i.message.trim().slice(0, 500)) : '';
             return m ? { terminal: { kind: 'cannot', message: m } } : bad('cannot needs a "message".');
           }
           case 'start_test': {
@@ -1250,7 +1252,7 @@ ${JSON.stringify(shown)}` };
           }
           case 'finish': {
             if (typeof i.summary !== 'string' || !i.summary.trim()) return bad('finish needs a "summary" (one or two sentences, in the user\'s language).');
-            const summary = i.summary.trim().slice(0, 1500);
+            const summary = straightQuotes(i.summary.trim().slice(0, 1500));
             const s = await settle(payInput ? dropAcceptLine(summary) : summary);
             if (s.result) s.result.changes = cleanChanges(i.changes);
             return s.errors ? bad(`finish rejected, nothing was saved:\n- ${s.errors.join('\n- ')}\nFix it and call finish again.`) : { terminal: { kind: 'finish', result: s.result } };

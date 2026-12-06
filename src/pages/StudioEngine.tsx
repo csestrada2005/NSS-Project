@@ -305,7 +305,9 @@ export function StudioEngine() {
 
       // W1b: un generado (camino retirado) se muestra archivado y no carga nada.
       const { data: kindRow } = await supabase.from('forge_projects').select('kind').eq('id', projectId).maybeSingle();
-      if (kindRow?.kind === 'generated') { setIsArchived(true); return; }
+      // UX1: se reinicia al cambiar de proyecto sin recargar (la ruta reusa la pantalla).
+      setIsArchived(kindRow?.kind === 'generated');
+      if (kindRow?.kind === 'generated') return;
       setKindKnown(true);
 
       await loadFromSupabase(projectId);

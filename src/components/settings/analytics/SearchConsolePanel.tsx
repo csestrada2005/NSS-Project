@@ -61,7 +61,6 @@ export function SearchConsolePanel({ projectId }: { projectId: string | null }) 
   const btn = 'nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 text-white text-sm rounded-lg transition-colors disabled:opacity-50';
   return (
     <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3">
-      <p className="text-sm text-muted-foreground">{t('gsc.intro')}</p>
       {!info.url && <p className="text-sm text-foreground">{t('gsc.unpublished')}</p>}
       {info.url && info.configured === false && <p className="text-sm text-foreground">{t('gsc.notConfigured')}</p>}
       {info.url && info.moved && <p className="text-sm text-foreground">{t('gsc.moved', { url: info.url })}</p>}

@@ -26,7 +26,6 @@ export function SeoPanel({ projectId, files, onFixInChat }: { projectId: string 
 
   return (
     <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3">
-      <p className="text-sm text-muted-foreground">{t('seo.intro')}</p>
       {groups.length === 0 && <p className="text-sm text-foreground">{t('seo.allGood')}</p>}
       {groups.map((g) => {
         const fix = g.issues.filter((k) => !SEO_WARN_ONLY.includes(k));

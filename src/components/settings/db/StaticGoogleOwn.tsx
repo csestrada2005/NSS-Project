@@ -63,7 +63,6 @@ export function StaticGoogleOwn({ projectId, emailActive, onChanged }: { project
         <h3 className="text-sm font-medium text-foreground">{t('googleOwn.title')}</h3>
         <span className="text-xs text-muted-foreground">{own.configured ? t('googleOwn.statusOwn', { hint: own.clientIdHint ?? '' }) : t('googleOwn.statusWyrd')}</span>
       </div>
-      <p className="text-xs text-muted-foreground">{t('googleOwn.intro')}</p>
       <p className="text-xs text-foreground">{own.customDomain ? t('googleOwn.domainOk', { domain: own.customDomain }) : t('googleOwn.noDomain')}</p>
 
       {own.configured ? (

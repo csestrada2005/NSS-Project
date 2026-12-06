@@ -88,7 +88,6 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
           </div>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">{t('staticDb.intro')}</p>
             <Button size="sm" onClick={activate} disabled={!projectId}>{t('staticDb.activate')}</Button>
           </>
         )}

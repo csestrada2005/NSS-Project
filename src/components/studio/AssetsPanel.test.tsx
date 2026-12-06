@@ -28,7 +28,6 @@ describe('AssetsPanel', () => {
     expect(screen.getByText(/4\.2 MB → 380 KB \(−91%\) · 2560×1440/)).toBeInTheDocument();
     expect(screen.getByText('menu.pdf')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Copiar dirección/ })).toHaveLength(2);
-    expect(screen.getByText(/no usa IA ni gasta créditos/)).toBeInTheDocument();
   });
 
   it('PDF privado: se ve con dirección temporal y se hace público sólo tras confirmar', async () => {

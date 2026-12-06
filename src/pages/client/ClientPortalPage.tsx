@@ -30,11 +30,10 @@ const t = {
   version: { en: 'Latest version', es: 'Última versión' },
   noVersion: { en: 'There is no version to review yet. You will see it here when the team publishes it.', es: 'Aún no hay versión para revisar. La verás aquí cuando el equipo la publique.' },
   openSite: { en: 'Open site', es: 'Abrir sitio' },
-  siteNote: { en: 'This opens the site in a new tab, as a visitor would see it. It is a frozen copy: new changes appear only when the team publishes again. Anything saved in the browser (like the cart) empties when you reload.', es: 'Se abre el sitio en una pestaña nueva, tal como lo vería un visitante. Es una copia congelada: los cambios nuevos aparecen solo cuando el equipo publique otra vez. Lo que se guarda en el navegador (como el carrito) se vacía al recargar.' },
+  siteNote: { en: 'Note: anything saved in the browser (like the cart) empties when you reload.', es: 'Nota: lo que se guarda en el navegador (como el carrito) se vacía al recargar.' },
   siteUnavailable: { en: 'The site address is not available right now. Ask the team.', es: 'La dirección del sitio no está disponible por ahora. Pregunta al equipo.' },
   published: { en: 'Published', es: 'Publicada' },
   viewOnly: { en: 'View only: you can click around, but nothing here can be edited.', es: 'Solo para ver: puedes navegar, pero nada aquí se puede editar.' },
-  testData: { en: 'Note: this is a test version. Anything you type or send here (forms, sign-ups) is test data and is not a real request.', es: 'Aviso: esta es una versión de prueba. Lo que escribas o envíes aquí (formularios, registros) son datos de prueba y no cuentan como una solicitud real.' },
   change: { en: 'Ask for a change', es: 'Pedir un cambio' },
   changePh: { en: 'Describe what you would like to change…', es: 'Describe qué te gustaría cambiar…' },
   send: { en: 'Send request', es: 'Enviar petición' },
@@ -162,7 +161,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
       <h2 className="text-lg font-semibold text-foreground">{group.name}</h2>
 
       <GoogleProjectCard groupId={group.id} lang={lang} />
-      <PlanPanel groupId={group.id} lang={lang} />
+      <PlanPanel groupId={group.id} lang={lang} mine />
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t.progress[lang]}</h3>
@@ -185,7 +184,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
             {preview.site_token ? (
               <>
                 <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)}</p>
-                <p className="text-xs text-amber-500">{t.testData[lang]} {t.siteNote[lang]}</p>
+                <p className="text-xs text-amber-500">{t.siteNote[lang]}</p>
                 {previewHost ? (
                   <a href={`https://${preview.site_token}.${previewHost}/`} target="_blank" rel="noopener noreferrer" className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">{t.openSite[lang]}</a>
                 ) : <p className="text-xs text-muted-foreground">{t.siteUnavailable[lang]}</p>}
@@ -193,8 +192,8 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
             ) : (
               <>
                 <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)} · {t.viewOnly[lang]}</p>
+                <p className="text-xs text-amber-500">{t.siteNote[lang]}</p>
                 {/* Sin allow-same-origin: la página publicada no puede tocar la sesión ni los datos del cliente. */}
-                <p className="text-xs text-amber-500">{t.testData[lang]}</p>
                 <iframe title={group.name} srcDoc={preview.html} sandbox="allow-scripts allow-modals" className="w-full h-[70vh] rounded-md border border-border bg-white" />
               </>
             )}

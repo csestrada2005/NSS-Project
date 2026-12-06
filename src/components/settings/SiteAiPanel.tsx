@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { SupabaseService } from '@/services/SupabaseService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 
-// Pestaña «IA» de un sitio importado (IA-1): crear/editar funciones de IA, probarlas contra la dirección pública real y copiar el código.
+// Pestaña «IA» de un sitio importado (IA-1): crear/editar funciones de IA y copiar el código (UX1: sin «Probar» ni contador, decisión de Samuel).
 interface Src { table: string; columns: string[] | null; limit: number; order_by: { column: string; dir: 'asc' | 'desc' } | null; by_id: boolean }
 interface Fn { requires: 'anyone' | 'user' | 'admin'; data: Src[]; name: string; kind: 'chat' | 'generate' | 'extract'; instructions: string; knowledge: string | null; model: 'fast' | 'smart'; output_schema: unknown; accepts_images: boolean; enabled: boolean }
 const BLANK: Fn = { requires: 'anyone', data: [], name: '', kind: 'chat', instructions: '', knowledge: '', model: 'fast', output_schema: null, accepts_images: false, enabled: true };
@@ -25,15 +25,11 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
   const [form, setForm] = useState<Fn>(BLANK);
   const [schemaText, setSchemaText] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [usage, setUsage] = useState<{ calls: number; cap: number } | null>(null);
-  const [testInput, setTestInput] = useState('');
-  const [testOut, setTestOut] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!projectId) return;
-    const [l, u] = await Promise.all([api(`/api/projects/${projectId}/site-ai`), api(`/api/projects/${projectId}/site-ai-usage`)]);
+    const l = await api(`/api/projects/${projectId}/site-ai`);
     if (l.ok) setFns(l.data.functions ?? []);
-    if (u.ok) setUsage({ calls: u.data.today?.calls ?? 0, cap: u.data.dailyCap });
   }, [projectId]);
   useEffect(() => { void load(); }, [load]);
   // Un retoque por chat creó, cambió o quitó una función: se recarga la lista (IA-2).
@@ -43,7 +39,7 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
     return () => window.removeEventListener('wyrd:site-ai-changed', on);
   }, [load]);
 
-  const pick = (f: Fn) => { setForm({ ...f, requires: f.requires ?? 'anyone', data: f.data ?? [], knowledge: f.knowledge ?? '' }); setSchemaText(f.output_schema ? JSON.stringify(f.output_schema, null, 2) : ''); setError(null); setTestOut(null); };
+  const pick = (f: Fn) => { setForm({ ...f, requires: f.requires ?? 'anyone', data: f.data ?? [], knowledge: f.knowledge ?? '' }); setSchemaText(f.output_schema ? JSON.stringify(f.output_schema, null, 2) : ''); setError(null); };
   const set = <K extends keyof Fn>(k: K, v: Fn[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = async () => {
@@ -58,23 +54,12 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
 
   const setSrc = (i: number, p: Partial<Src>) => setForm((f) => ({ ...f, data: f.data.map((x, j) => (j === i ? { ...x, ...p } : x)) }));
   const url = `${window.location.origin}/api/public/site/${projectId}/ai/${form.name || 'nombre'}`;
-  const test = async () => {
-    setTestOut('…');
-    try {
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: testInput }) });
-      const d = await res.json();
-      setTestOut(d.error ?? (d.data !== undefined ? JSON.stringify(d.data, null, 2) : d.text));
-    } catch { setTestOut(t('siteai.saveFailed')); }
-    void load();
-  };
   const snippet = `const r = await fetch("${url}", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify({ input: "..." })\n});\nconst { ${form.kind === 'extract' ? 'data' : 'text'}, error } = await r.json();`;
   const field = 'w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none';
   const label = 'block text-xs font-medium text-muted-foreground mb-1';
 
   return (
     <div className="space-y-4 max-w-3xl">
-      <p className="text-sm text-muted-foreground">{t('siteai.intro')}</p>
-      {usage && <p className="text-xs text-muted-foreground">{t('siteai.usage', { calls: usage.calls, cap: usage.cap })}</p>}
       <div className="flex flex-wrap gap-2">
         {fns.map((f) => (
           <button key={f.name} onClick={() => pick(f)} className={`px-3 py-1 text-xs rounded border ${form.name === f.name ? 'border-primary text-foreground' : 'border-border text-muted-foreground'}`}>{f.name}{f.enabled ? '' : ' ⏸'}</button>
@@ -132,12 +117,6 @@ export function SiteAiPanel({ projectId }: { projectId: string | null }) {
       </div>
       {fns.some((f) => f.name === form.name) && (
         <div className="space-y-3 bg-background/50 rounded-lg p-4 border border-border">
-          <h3 className="text-sm font-semibold text-foreground">{t('siteai.test')}</h3>
-          {form.requires !== 'anyone' || form.data.length > 0 ? <p className="text-sm text-muted-foreground">{t('siteai.testRestricted')}</p> : <div className="flex gap-2">
-            <input className={field} placeholder={t('siteai.testPlaceholder')} value={testInput} onChange={(e) => setTestInput(e.target.value)} />
-            <button onClick={test} disabled={!testInput.trim()} className="px-4 py-2 text-sm rounded-lg border border-border disabled:opacity-50">{t('siteai.testRun')}</button>
-          </div>}
-          {testOut && <pre className="text-sm whitespace-pre-wrap text-foreground">{testOut}</pre>}
           <h3 className="text-sm font-semibold text-foreground">{t('siteai.snippet')}</h3>
           <pre className="text-xs bg-muted rounded p-3 overflow-x-auto text-foreground">{snippet}</pre>
         </div>

@@ -96,7 +96,6 @@ export function AssetsPanel({ projectId }: { projectId?: string | null }) {
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">
       <div className="p-4 border-b border-border flex items-center justify-between gap-3 flex-wrap">
-        <p className="text-xs text-muted-foreground max-w-xl">{t('assets.intro')}</p>
         <AssetUploadButton
           projectId={projectId}
           onStart={() => setError(null)}

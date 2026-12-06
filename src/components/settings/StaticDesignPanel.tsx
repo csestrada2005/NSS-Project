@@ -143,7 +143,6 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
   return (
     <div className="space-y-4 text-foreground">
       <h3 className="text-lg font-semibold">{t('design.title')}</h3>
-      <p className="text-sm">{t('design.intro')}</p>
       <input ref={fileRef} type="file" accept=".zip,application/zip" className="hidden" data-testid="design-zip"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f); }} />
       <div className="flex flex-wrap items-center gap-3">

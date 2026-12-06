@@ -101,7 +101,6 @@ export function StaticCodePanel({ projectId, name, onClose }: { projectId: strin
           </button>
         </div>
       </div>
-      <p className="mb-6 max-w-3xl text-sm text-muted-foreground">{t('code.intro')}</p>
 
       {error ? <p className="m-auto max-w-md text-center text-sm text-foreground" role="alert">{error}</p>
         : !data ? <div className="m-auto flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoadingSquares size={14} />{t('common.loading')}</div>

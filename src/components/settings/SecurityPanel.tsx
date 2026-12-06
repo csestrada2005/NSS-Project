@@ -159,7 +159,6 @@ export function SecurityPanel({
           <ShieldCheck className="text-primary" size={20} />
           {t('security.title')}
         </h3>
-        <p className="text-muted-foreground text-sm mb-4">{t('security.intro')}</p>
         <div className="flex items-center gap-3 flex-wrap">
           <button
             type="button"

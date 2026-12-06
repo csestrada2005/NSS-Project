@@ -4,7 +4,7 @@ import http from 'node:http';
 import express from 'express';
 import { transform } from 'esbuild';
 import {
-  registerStaticEdit, pickEditable, createWorkspace, similarLines, inlineScripts, syntaxErrors, MSG, EDIT_LIMITS, LOOP_LIMITS, cleanAssetName, planAssets, planPlaced, buildTools, systemPrompt, planDocs, isLockedPdf,
+  registerStaticEdit, pickEditable, createWorkspace, similarLines, inlineScripts, syntaxErrors, MSG, EDIT_LIMITS, LOOP_LIMITS, cleanAssetName, planAssets, planPlaced, buildTools, systemPrompt, planDocs, isLockedPdf, straightQuotes, cleanChanges,
 } from './staticEdit.js';
 import { rep, view, fin, cannot, say, call, turn, lastResults } from './staticEditKit.js';
 
@@ -698,4 +698,9 @@ test('CLIP3: planDocs topa el peso total; un PDF con contraseña se reconoce', (
   assert.equal(planDocs([], []).items.length, 0);
   assert.equal(isLockedPdf(Buffer.from('%PDF-1.7 ... /Encrypt 12 0 R')), true);
   assert.equal(isLockedPdf(Buffer.from('%PDF-1.7 normal')), false);
+});
+
+test('UX1: lo que la IA escribe al usuario va con comillas rectas', () => {
+  assert.equal(straightQuotes('Cambié «productos» por «tienda»'), 'Cambié "productos" por "tienda"');
+  assert.deepEqual(cleanChanges([{ where: 'Menú «Inicio»', what: 'texto «x»' }]), [{ where: 'Menú "Inicio"', what: 'texto "x"' }]);
 });
