@@ -28,7 +28,7 @@ const PLATFORM_LABELS: Record<string, ForgeKey> = {
   anthropic: 'platform.ai',
   googlePsi: 'platform.speed',
   cloudflare: 'platform.domains',
-  vercel: 'platform.publish',
+  sites: 'platform.publish',
   resend: 'platform.email',
   supabase: 'platform.db',
 };

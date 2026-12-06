@@ -7,7 +7,7 @@ import { registerAnaliticas } from './routes/analiticas.js';
 import { addToUserList, connectStep, injectHeadTag, searchConsoleClient, serviceAccount, signedAssertion, userAuthUrl, verifyTag } from './searchConsole.js';
 import { verifyState } from './googleConnector.js';
 import { rememberMine } from './routes/google.js';
-import { deployStaticSite } from './staticPublish.js';
+import { prepareStaticFiles } from './staticPublish.js';
 
 // B9c: lo que importa es que (1) solo un código limpio llega al HTML publicado, (2) no se le pide a Google verificar antes de publicar
 // con la etiqueta, (3) el sitemap se manda solo si existe, y (4) nadie fuera del dueño o el equipo lo toca.
@@ -115,19 +115,10 @@ test('addOwner conserva a los dueños que ya estaban', async () => {
 });
 
 test('publicar: la etiqueta va solo en el <head> de index.html', async () => {
-  const sent = new Map();
-  const vercel = {
-    token: 't', apiUrl: (p) => `https://api.vercel.test${p}`,
-    fetchImpl: async (url, opts) => {
-      if (url.endsWith('/v2/files')) { sent.set(opts.headers['x-vercel-digest'], Buffer.from(opts.body).toString()); return { ok: true, status: 200, json: async () => ({}) }; }
-      if (url.includes('/v13/deployments') && opts?.method === 'POST') return { ok: true, status: 200, json: async () => ({ id: 'd1', url: 'nebu-x.vercel.app', readyState: 'READY' }) };
-      return { ok: true, status: 200, json: async () => ({ id: 'd1', url: 'nebu-x.vercel.app', readyState: 'READY' }) };
-    },
-  };
   const texts = { 'index.html': '<html><head></head><body>a</body></html>', 'otra.html': '<html><head></head><body>b</body></html>' };
-  const r = await deployStaticSite({ projectId: 'p', rows: Object.keys(texts).map((path) => ({ path, content_type: 'text/html' })), readBytes: async (row) => Buffer.from(texts[row.path]), vercel, sleep: async () => {}, homeHeadTag: verifyTag(TOKEN) });
+  const r = await prepareStaticFiles({ projectId: 'p', rows: Object.keys(texts).map((path) => ({ path, content_type: 'text/html' })), readBytes: async (row) => Buffer.from(texts[row.path]), homeHeadTag: verifyTag(TOKEN) });
   assert.equal(r.ok, true, JSON.stringify(r.body));
-  const bodies = [...sent.values()];
+  const bodies = r.files.map((x) => x.bytes.toString());
   assert.ok(bodies.includes(`<html><head><meta name="google-site-verification" content="${TOKEN}" /></head><body>a</body></html>`));
   assert.ok(bodies.includes(texts['otra.html']));
 });

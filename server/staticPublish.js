@@ -4,21 +4,12 @@
 // nada de eso: se publica TAL CUAL, sin compilar. Este archivo NO toca el camino de los proyectos generados: el middleware se registra
 // ANTES del endpoint de siempre y solo atiende proyectos con kind = 'static'; para cualquier otro llama a next().
 //
-// Seguridad del paquete (decisión D1): TODO el sitio va bajo `public/` con outputDirectory = public. Vercel lee `vercel.json`, `package.json`
-// y la carpeta `api/` de la RAÍZ del despliegue; un zip con esos nombres queda como un archivo suelto más (public/vercel.json, public/api/x.js)
-// y no se ejecuta ni cambia la configuración. En la raíz solo van los archivos que arma este módulo (ninguno).
-//
-// Los archivos se suben UNO POR UNO por huella (POST /v2/files) y el despliegue solo lleva referencias: un sitio de 25 MB no cabe seguro
-// en el cuerpo de una sola petición.
-import crypto from 'node:crypto';
-import { pickProjectUrl } from './vercelDeployUrl.js';
+// Desde CF4 (2026-12-06) se publica solo en el servidor de sitios de Cloudflare (server/sitesCf.js); el camino de Vercel se quitó.
 import { isPublishable } from '../src/utils/staticSite.js';
 import { loggerFor } from './errorLog.js';
 import { injectVisitTag } from './siteVisits.js';
 import { injectHeadTag } from './searchConsole.js';
 const logError = loggerFor('sitio');
-
-export const PUBLISH_DIR = 'public';
 
 // ---------------------------------------------------------------------------
 // Revisión de secretos filtrados (decisión A1). El revisor de seguridad de Wyrd solo mira archivos bajo src/, así que en un sitio importado
@@ -58,51 +49,23 @@ export function scanSecrets(files) {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Paquete para Vercel
-// ---------------------------------------------------------------------------
 export const GENERIC_404 = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>404</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#222;background:#fafafa;text-align:center}a{color:inherit}</style></head>
 <body><main><h1>404</h1><p>Página no encontrada · Page not found</p><p><a href="/">Volver al inicio · Back to home</a></p></main></body></html>
 `;
 
-const sha1 = (bytes) => crypto.createHash('sha1').update(bytes).digest('hex');
-
-/** @param {{ path: string, bytes: Buffer }[]} files → [{ file: 'public/<ruta>', bytes, size, sha }]. Agrega un 404.html de Wyrd solo si el sitio no trae el suyo. */
-export function planStaticFiles(files) {
-  const list = files.map((f) => ({ path: f.path, bytes: f.bytes }));
-  if (!list.some((f) => f.path === '404.html')) list.push({ path: '404.html', bytes: Buffer.from(GENERIC_404, 'utf8') });
-  return list.map((f) => ({ file: `${PUBLISH_DIR}/${f.path}`, bytes: f.bytes, size: f.bytes.length, sha: sha1(f.bytes) }));
-}
-
-const POLL_MS = 3000;
-const POLL_TRIES = 20;
 const fail = (status, body) => ({ ok: false, status, body });
 
 /**
- * @param {{
- *   projectId: string,
- *   rows: { path: string, content_type: string, stored_in: string }[],
- *   readBytes: (row: object) => Promise<Buffer|null>,
- *   vercel: { token: string, apiUrl: (path: string) => string, fetchImpl?: typeof fetch },
- *   sleep?: (ms: number) => Promise<void>,
- *   now?: () => number,
- *   visitTag?: string | null,   // B7a: contador de visitas; va en cada .html publicado (null = apagado)
- *   homeHeadTag?: string | null,   // B9c: etiqueta de verificación de Google; solo en el <head> de index.html
- *   ownOrigin?: string | null,   // W5: dominio propio activo (https://dominio); null = sin dominio
- * }} a
- * @returns {Promise<{ ok: true, deploymentUrl: string, deploymentId: string, files: number } | { ok: false, status: number, body: object }>}
- */
-/**
- * Paso 1 de publicar, igual para Vercel y para Cloudflare (CF1): leer todo, revisar secretos y poner contador, etiqueta de Google y dominio.
+ * Preparar lo que se publica: leer todo, revisar secretos y poner contador, etiqueta de Google y dominio.
  * @returns {Promise<{ ok: true, files: { path: string, bytes: Buffer, textual: boolean, type: string }[] } | { ok: false, status: number, body: object }>}
  */
 export async function prepareStaticFiles({ projectId, rows: allRows, readBytes, now = Date.now, visitTag = null, homeHeadTag = null, ownOrigin = null }) {
   const rows = allRows.filter((r) => isPublishable(r.path));
   if (!rows.some((r) => r.path === 'index.html')) return fail(400, { error: 'El sitio importado no tiene index.html.', code: 'NO_INDEX' });
 
-  // 1. Leer todo (≤ 25 MB por las reglas de la importación) y revisar secretos ANTES de hablar con Vercel.
+  // 1. Leer todo (≤ 25 MB por las reglas de la importación) y revisar secretos ANTES de publicar.
   const files = [];
   for (const row of rows) {
     const bytes = await readBytes(row);
@@ -126,105 +89,24 @@ export async function prepareStaticFiles({ projectId, rows: allRows, readBytes, 
   return { ok: true, files };
 }
 
-export async function deployStaticSite({ projectId, rows: allRows, readBytes, vercel, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, visitTag = null, homeHeadTag = null, ownOrigin = null }) {
-  const fetchImpl = vercel.fetchImpl ?? fetch;
-  const prep = await prepareStaticFiles({ projectId, rows: allRows, readBytes, now, visitTag, homeHeadTag, ownOrigin });
-  if (!prep.ok) return prep;
-  const { files } = prep;
-
-  // 2. Subir cada archivo por huella (primero los archivos, después el despliegue).
-  const plan = planStaticFiles(files);
-  for (const f of plan) {
-    const up = await fetchImpl(vercel.apiUrl('/v2/files'), {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${vercel.token}`, 'Content-Type': 'application/octet-stream', 'x-vercel-digest': f.sha },
-      body: f.bytes,
-    });
-    if (!up.ok) {
-      logError(`[deploy] static ${projectId} · Vercel rechazó ${f.file}: ${up.status}`);
-      return fail(502, { error: `No se pudo subir «${f.file.slice(PUBLISH_DIR.length + 1)}» a Vercel.`, code: 'UPLOAD_FAILED' });
-    }
-  }
-
-  // 3. Crear el despliegue de producción: sin build, sin framework, sirviendo public/.
-  const dep = await fetchImpl(vercel.apiUrl('/v13/deployments'), {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${vercel.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: `nebu-${projectId}`,
-      files: plan.map((f) => ({ file: f.file, sha: f.sha, size: f.size })),
-      projectSettings: { framework: null, buildCommand: null, installCommand: null, outputDirectory: PUBLISH_DIR },
-      target: 'production',
-    }),
-  });
-  if (!dep.ok) {
-    const err = await dep.json().catch(() => ({}));
-    return fail(502, { error: err?.error?.message || 'Vercel deployment failed' });
-  }
-  const created = await dep.json();
-  const deploymentId = created.id;
-  const inspectorUrl = typeof created.inspectorUrl === 'string' ? created.inspectorUrl : null;
-
-  // 4. Esperar a READY (máx. 60 s). La dirección del proyecto es pública y fija; la de la versión queda tras el login de Vercel.
-  const status = async () => (await fetchImpl(vercel.apiUrl(`/v13/deployments/${deploymentId}`), { headers: { Authorization: `Bearer ${vercel.token}` } })).json();
-  for (let i = 0; i < POLL_TRIES; i++) {
-    await sleep(POLL_MS);
-    const s = await status();
-    if (s.readyState === 'READY') {
-      let projectUrl = pickProjectUrl(s);
-      if (!projectUrl) { await sleep(POLL_MS); projectUrl = pickProjectUrl(await status().catch(() => null)); }
-      return { ok: true, deploymentUrl: projectUrl ?? `https://${s.url}`, deploymentId, files: plan.length };
-    }
-    if (s.readyState === 'ERROR') return fail(502, { error: 'Vercel deployment failed during build', inspectorUrl });
-  }
-  return fail(504, { error: 'Deployment timed out', inspectorUrl });
-}
-
 /**
  * Middleware de POST /api/deploy/:projectId. Va ANTES del endpoint de siempre: un proyecto que no es 'static' pasa tal cual (next()).
  * @param {{
  *   getKind: (projectId: string) => Promise<string|null>,
  *   requireOwner: (req, res, projectId: string) => Promise<boolean>,
- *   vercel: () => ({ token: string, apiUrl: (p: string) => string, fetchImpl?: typeof fetch } | null),
  *   listSiteFiles: (projectId: string) => Promise<object[]>,
  *   readBytes: (projectId: string, row: object) => Promise<Buffer|null>,
  *   saveDeployment: (projectId: string, url: string) => Promise<void>,
- *   siteUrlFor: (projectId: string, deploymentUrl: string) => Promise<string>,
- *   sleep?: (ms: number) => Promise<void>,
+ *   cf: () => object | null,   // servidor de sitios (server/sitesCf.js); null = sin configurar
  * }} deps
  */
-export function createStaticDeploy({ getKind, requireOwner, vercel, listSiteFiles, readBytes, saveDeployment, siteUrlFor, sleep, beforeDeploy = null, visitTagFor = null, homeHeadTagFor = null, ownOriginFor = null, siteHostFor = null, cf = () => null }) {
+export function createStaticDeploy({ getKind, requireOwner, listSiteFiles, readBytes, saveDeployment, beforeDeploy = null, visitTagFor = null, homeHeadTagFor = null, ownOriginFor = null, cf = () => null }) {
   return async function staticDeploy(req, res, next) {
     const { projectId } = req.params;
     let kind = null;
     try { kind = await getKind(projectId); } catch { /* sin saber el tipo: el camino de siempre */ }
     if (kind !== 'static') return next();
-    // CF1: los proyectos marcados 'cloudflare' se publican en el servidor de sitios; sin poder leer la marca, Vercel como siempre.
-    const host = siteHostFor ? await siteHostFor(projectId).catch(() => null) : null;
-    if (host === 'cloudflare') return publishCf(req, res, projectId);
-    try {
-      const v = vercel();
-      if (!v) return res.status(503).json({ error: 'Deployment service not configured' });
-      if (!(await requireOwner(req, res, projectId))) return;
-      const started = Date.now();
-      // A5: la librería de la base siempre es la de Wyrd. Si no se pudo reescribir, se avisa en el registro y se sigue (publicar no se rompe).
-      if (beforeDeploy) await beforeDeploy(projectId).catch((e) => logError('[deploy] static: no se pudo actualizar la librería de la base:', e?.message ?? e));
-      const rows = await listSiteFiles(projectId);
-      const visitTag = visitTagFor ? await visitTagFor(projectId).catch(() => null) : null;   // sin poder leer el interruptor: se publica sin contador
-      const homeHeadTag = homeHeadTagFor ? await homeHeadTagFor(projectId).catch(() => null) : null;   // sin leerla: se publica sin verificación
-      const ownOrigin = ownOriginFor ? await ownOriginFor(projectId).catch(() => null) : null;   // sin leerlo: se publica tal cual
-      const r = await deployStaticSite({ projectId, rows, readBytes: (row) => readBytes(projectId, row), vercel: v, sleep, visitTag, homeHeadTag, ownOrigin });
-      if (!r.ok) {
-        console.log(`[deploy] static ${projectId} · no se publicó (${r.body.code ?? r.body.error})`);
-        return res.status(r.status).json(r.body);
-      }
-      await saveDeployment(projectId, r.deploymentUrl);
-      console.log(`[deploy] static ${projectId} · ${r.files} archivos publicados en ${Math.round((Date.now() - started) / 1000)}s`);
-      return res.json({ url: await siteUrlFor(projectId, r.deploymentUrl), deploymentId: r.deploymentId });
-    } catch (err) {
-      logError('[deploy] static error:', err?.message ?? err);
-      return res.status(500).json({ error: 'Deployment failed' });
-    }
+    return publishCf(req, res, projectId);
   };
 
   async function publishCf(req, res, projectId) {

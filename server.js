@@ -23,7 +23,7 @@ import { fetchSecurityReport, runSecurityCheck } from './server/securityCheck.js
 import { applyIgnored } from './server/securityIgnored.js';
 import { configureAuthSiteUrl } from './server/authSiteUrl.js';
 import { zoneInfo, grantCovering } from './server/domainGrants.js';
-import { verifyVercelDomain, siteTargets } from './server/domainSite.js';
+import { siteTargets } from './server/domainSite.js';
 
 
 import { canConnectGoogle } from './server/googleAccess.js';
@@ -58,7 +58,6 @@ import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
 import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
 import { readOwnGoogle } from './server/staticGoogleOwn.js';
-import { retireVercelAddressFor, restoreVercelAddressFor } from './server/vercelAddress.js';
 import { ASSET_BUCKET } from './server/assets.js';
 import { registerDominios } from './server/routes/dominios.js';
 import { cfSites } from './server/sitesCf.js';
@@ -110,16 +109,6 @@ const CLOUDFLARE_API_KEY = process.env.CLOUDFLARE_API_KEY;
 const sitesCf = process.env.CLOUDFLARE_SITES_TOKEN && process.env.CLOUDFLARE_ACCOUNT_ID
   ? cfSites({ token: process.env.CLOUDFLARE_SITES_TOKEN, accountId: process.env.CLOUDFLARE_ACCOUNT_ID })
   : null;
-// Nombre en Render: NEBU_STUDIO_VERCEL_TOKEN (VERCEL_TOKEN queda como respaldo).
-// Con plan Pro la cuenta es un Team: sin VERCEL_TEAM_ID las publicaciones irían
-// a la cuenta personal. vercelApiUrl() añade ?teamId= cuando está configurado.
-const VERCEL_TOKEN = process.env.NEBU_STUDIO_VERCEL_TOKEN || process.env.VERCEL_TOKEN;
-const VERCEL_TEAM_ID = process.env.VERCEL_TEAM_ID;
-function vercelApiUrl(pathname) {
-  const url = new URL(pathname, 'https://api.vercel.com');
-  if (VERCEL_TEAM_ID) url.searchParams.set('teamId', VERCEL_TEAM_ID);
-  return url.toString();
-}
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -469,7 +458,7 @@ async function siteOriginsOf(projectId) {
   try { return [new URL(/^https?:\/\//.test(url) ? url : `https://${url}`).origin]; } catch { return []; }
 }
 
-// Dominio propio conectado y activo del proyecto (el primero), o null si el sitio solo tiene la dirección de Vercel.
+// Dominio propio conectado y activo del proyecto (el primero), o null si no tiene.
 async function siteCustomDomainOf(projectId) {
   if (!supabaseAdmin) return null;
   try {
@@ -875,50 +864,16 @@ if (supabaseAdmin) {
 }
 
 
-registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, VERCEL_TOKEN });
+registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, sitesReady: Boolean(sitesCf) });
 
 // ---------------------------------------------------------------------------
-// Phase 3: Managed deployment via Vercel
+// Publicar sitios importados (servidor de sitios en Cloudflare, CF1-CF4)
 // ---------------------------------------------------------------------------
 
-const deployApi = registerDeploy(app, { VERCEL_TOKEN, appUrl: () => APP_URL, cfSites: () => sitesCf, siteHostFor, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl, vercelApiUrl });
+const deployApi = registerDeploy(app, { appUrl: () => APP_URL, cfSites: () => sitesCf, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl });
 registerSiteHealth(app, { db: supabaseAdmin, requireProjectOwnership, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });   // WN9
 
-registerDominios(app, { CLOUDFLARE_API_KEY, cfSites: () => sitesCf, siteHostFor, setSiteHost, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor });
-/** CF1: dónde vive el sitio publicado. Sin marca: Vercel. Sin la columna (migración 20240171 sin aplicar) lanza. */
-async function siteHostFor(projectId) {
-  const { data, error } = await supabaseAdmin.from('forge_projects').select('site_host').eq('id', projectId).maybeSingle();
-  if (error) throw Object.assign(new Error(error.message), { code: 'MIGRATION_MISSING' });
-  return data?.site_host ?? 'vercel';
-}
-/** CF1: marca el proyecto como del servidor de sitios. */
-async function setSiteHost(projectId, host) {
-  const { error } = await supabaseAdmin.from('forge_projects').update({ site_host: host }).eq('id', projectId);
-  if (error) throw Object.assign(new Error(error.message), { code: 'MIGRATION_MISSING' });
-}
-/** Config de Vercel para el proyecto publicado `nebu-<id>`; null si no hay token de Vercel. */
-function vercelFor(projectId) {
-  return VERCEL_TOKEN ? { token: VERCEL_TOKEN, teamId: VERCEL_TEAM_ID, projectName: `nebu-${projectId}` } : null;
-}
-
-/** V2 (2026-11-11): un dominio quedó ACTIVO (Vercel lo verificó) → se quita la dirección *.vercel.app y el dominio pasa a ser deployment_url. Mejor esfuerzo, no lanza (server/vercelAddress.js). */
-function retireVercelAddressSoon(projectId) {
-  void retireVercelAddressFor({
-    vercel: vercelFor(projectId),
-    siteUrlFor: () => siteUrlFor(projectId, null),
-    saveUrl: async (url) => { await supabaseAdmin.from('forge_projects').update({ deployment_url: url }).eq('id', projectId); },
-  });
-}
-
-/** W5: se quitó un dominio; si ya no queda ninguno activo, el sitio vuelve a su dirección de Vercel y Auth la conoce. No lanza. */
-async function restoreVercelAddress(projectId) {
-  if (!supabaseAdmin || (await siteUrlFor(projectId, null))) return;   // aún queda otro dominio activo
-  const r = await restoreVercelAddressFor({
-    vercel: vercelFor(projectId),
-    saveUrl: async (url) => { await supabaseAdmin.from('forge_projects').update({ deployment_url: url }).eq('id', projectId); },
-  });
-  if (r.done) void syncAuthSiteUrl(projectId, r.url);
-}
+registerDominios(app, { CLOUDFLARE_API_KEY, cfSites: () => sitesCf, refreshPendingDomains, requireProjectOwnership, supabaseAdmin, syncAuthSiteUrl });
 
 /** Supabase Auth del proyecto conoce el dominio propio (los enlaces de los correos de cuenta llevan al dominio). No lanza. */
 async function syncAuthSiteUrl(projectId, siteUrl) {
@@ -931,7 +886,7 @@ async function syncAuthSiteUrl(projectId, siteUrl) {
   }
 }
 
-/** Dirección principal del sitio: el dominio propio activo (sin www) o, si no hay, la de Vercel. */
+/** Dirección principal del sitio: el dominio propio activo (sin www) o, si no hay, la guardada. */
 async function siteUrlFor(projectId, deploymentUrl) {
   try {
     const { data } = await supabaseAdmin.from('forge_domains').select('domain').eq('project_id', projectId).eq('status', 'active').order('created_at', { ascending: true });
@@ -941,21 +896,18 @@ async function siteUrlFor(projectId, deploymentUrl) {
 }
 
 /**
- * F2: «activo» = Vercel dice que el dominio está verificado (no sólo que el nombre resuelva). Un dominio traído de afuera
- * muestra sus nameservers mientras Cloudflare no active la zona. Devuelve las filas con el estado al día.
+ * Un dominio traído de afuera se conecta al servidor de sitios cuando Cloudflare activa su zona; mientras, muestra sus nameservers. Devuelve las filas con el estado al día.
  */
 async function refreshPendingDomains(projectId, domains) {
   const { data: grants } = CLOUDFLARE_API_KEY
     ? await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id, source').eq('project_id', projectId)
     : { data: [] };
-  const v = vercelFor(projectId);
-  const onCf = sitesCf && (await siteHostFor(projectId).catch(() => 'vercel')) === 'cloudflare';
 
   return Promise.all(
     domains.map(async (d) => {
       if (d.status !== 'pending') return d;
       const g = grantCovering(grants ?? [], d.domain);
-      if (g?.zone_id && onCf) {   // CF1: dominio de afuera; se conecta cuando Cloudflare activa la zona
+      if (g?.zone_id && sitesCf) {   // CF1: dominio de afuera; se conecta cuando Cloudflare activa la zona
         const z = await zoneInfo({ token: CLOUDFLARE_API_KEY, zoneId: g.zone_id }).catch(() => null);
         if (z?.status !== 'active') return { ...d, nameServers: z?.nameServers ?? null };
         try {
@@ -969,16 +921,6 @@ async function refreshPendingDomains(projectId, domains) {
         }
       }
       if (g?.zone_id) {
-        if (v) {
-          let st = null;
-          try { st = await verifyVercelDomain({ v, domain: siteTargets(d.domain, g.domain).primary }); } catch { /* se queda pendiente */ }
-          if (st?.verified) {
-            await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', d.id);
-            void syncAuthSiteUrl(projectId, `https://${siteTargets(d.domain, g.domain).primary}`);
-            retireVercelAddressSoon(projectId);
-            return { ...d, status: 'active' };
-          }
-        }
         const z = g.source === 'external' ? await zoneInfo({ token: CLOUDFLARE_API_KEY, zoneId: g.zone_id }) : null;
         return { ...d, nameServers: z && z.status !== 'active' ? z.nameServers : null };
       }
@@ -1136,7 +1078,7 @@ function kickAutoEnsure(projectId) {
 }
 
 registerDb(app, { SUPABASE_MANAGEMENT_TOKEN, autoEnsureFailedAt, decryptAES256, executeProjectSql, kickAutoEnsure, provisionInFlight, requireProjectOwnership, runEnsure, supabaseAdmin });
-registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites: () => sitesCf, siteHostFor, requireProjectOwnership, supabaseAdmin });
+registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites: () => sitesCf, requireProjectOwnership, supabaseAdmin });
 registerProyectoSeguridad(app, {
   readSecurityIgnored, requireProjectOwnership, runProjectSecurityCheck, supabaseAdmin,
   // B8a: revisión con IA tras «Revisar» (mismo modelo y mismo cobro por intent que el chat del sitio).

@@ -1,11 +1,11 @@
 // Dominios del sitio (Cloudflare): buscar, comprar, conectar y quitar. Rutas de Wyrd (requieren sesión).
 // Mudado de server.js (B5) sin cambiar lógica: el texto de cada ruta es el original. Lo que comparte con el resto de server.js llega por `deps`.
 import { connectDomain, grantCovering } from '../domainGrants.js';
-import { connectSite, disconnectSite, siteTargets } from '../domainSite.js';
+import { siteTargets } from '../domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from '../domainPurchase.js';
 
 export function registerDominios(app, deps) {
-  const { CLOUDFLARE_API_KEY, cfSites, siteHostFor, setSiteHost, refreshPendingDomains, requireProjectOwnership, restoreVercelAddress, retireVercelAddressSoon, supabaseAdmin, syncAuthSiteUrl, vercelFor } = deps;
+  const { CLOUDFLARE_API_KEY, cfSites, refreshPendingDomains, requireProjectOwnership, supabaseAdmin, syncAuthSiteUrl } = deps;
 
   const CLOUDFLARE_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID;
 
@@ -26,27 +26,9 @@ export function registerDominios(app, deps) {
   
     if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
   
-    // Get project's deployment URL
-    const { data: project } = await supabaseAdmin
-      .from('forge_projects')
-      .select('deployment_url')
-      .eq('id', projectId)
-      .single();
-  
-    // CF1: un proyecto que nunca se publicó en Vercel se conecta al servidor de sitios (no hace falta publicar antes).
-    let host = null;
-    try { host = await siteHostFor(projectId); } catch { /* sin la columna: se decide abajo */ }
-    const useCf = host === 'cloudflare' || (!project?.deployment_url && Boolean(cfSites()));
-    if (useCf && !cfSites()) return res.status(503).json({ error: 'El servicio de sitios no está configurado.', code: 'SITES_UNAVAILABLE' });
-    if (useCf && host !== 'cloudflare') {
-      try { await setSiteHost(projectId, 'cloudflare'); } catch {
-        return res.status(503).json({ error: 'Falta aplicar la migración 20240171 (site_host).', code: 'MIGRATION_MISSING' });
-      }
-    }
-    if (!useCf && !project?.deployment_url) {
-      return res.status(400).json({ error: 'Deploy the project first before adding a domain' });
-    }
-  
+    // CF4: todo se conecta al servidor de sitios de Cloudflare (no hace falta publicar antes).
+    if (!cfSites()) return res.status(503).json({ error: 'El servicio de sitios no está configurado.', code: 'SITES_UNAVAILABLE' });
+
     if (!CLOUDFLARE_API_KEY) {
       // Insert as pending without CF record
       const { data: domainRow, error } = await supabaseAdmin
@@ -59,8 +41,8 @@ export function registerDominios(app, deps) {
     }
   
     // F1 (2026-10-25): sólo dominios ASIGNADOS a este proyecto (forge_domain_grants) o traídos de afuera; los demás dominios de
-    // la cuenta de Cloudflare de Nebu (de otros clientes) se rechazan sin escribir nada. F2: ya asignado, se registra en el
-    // proyecto de Vercel y se escriben (sin proxy) SÓLO los registros del sitio; «activo» llega cuando Vercel verifica.
+    // la cuenta de Cloudflare de Nebu (de otros clientes) se rechazan sin escribir nada. Ya asignado, se conecta al servidor de sitios
+    // (CF1) y queda «activo»; uno de afuera, cuando Cloudflare active su zona.
     if (!CLOUDFLARE_ACCOUNT_ID) return res.status(503).json({ error: 'Cloudflare account not configured', code: 'UNAVAILABLE' });
     let row = null;
     try {
@@ -88,8 +70,7 @@ export function registerDominios(app, deps) {
         },
       });
       let status = 'pending';
-      const v = useCf ? null : vercelFor(projectId);
-      if (useCf && !r.external) {   // de afuera: se conecta cuando Cloudflare active la zona (refreshPendingDomains)
+      if (!r.external) {   // de afuera: se conecta cuando Cloudflare active la zona (refreshPendingDomains)
         try {
           await cfSites().attachDomain({ projectId, domain: r.domain, zone: r.zone });
         } catch (siteErr) {
@@ -100,22 +81,7 @@ export function registerDominios(app, deps) {
         await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', row.id);
         void syncAuthSiteUrl(projectId, `https://${siteTargets(r.domain, r.zone.name).primary}`);
       }
-      if (v) {
-        try {
-          const site = await connectSite({ domain: r.domain, zone: r.zone, v, cfToken: CLOUDFLARE_API_KEY });
-          if (site.verified) status = 'active';
-        } catch (siteErr) {
-          // Sin sitio conectado no queda una fila a medias: se quita (lo que Wyrd escribió ya se deshizo dentro de connectSite).
-          if (row?.id) await supabaseAdmin.from('forge_domains').delete().eq('id', row.id);
-          throw siteErr;
-        }
-        if (status === 'active') {
-          await supabaseAdmin.from('forge_domains').update({ status: 'active' }).eq('id', row.id);
-          void syncAuthSiteUrl(projectId, `https://${siteTargets(r.domain, r.zone.name).primary}`);
-          retireVercelAddressSoon(projectId);
-        }
-      }
-      console.log(`[Domains] ${projectId} · ${r.domain} conectado (${r.external ? 'de afuera, zona nueva' : 'asignado'}, ${status}${useCf ? ', servidor de sitios' : v ? '' : ', sin Vercel configurado'})`);
+      console.log(`[Domains] ${projectId} · ${r.domain} conectado (${r.external ? 'de afuera, zona nueva' : 'asignado'}, ${status})`);
       res.json({ id: row?.id, domain: r.domain, status, nameServers: r.nameServers ?? null });
     } catch (err) {
       const code = err?.code;
@@ -131,7 +97,7 @@ export function registerDominios(app, deps) {
       }
       console.error('[Domains] no se pudo conectar:', err?.message ?? err);
       // CF2: con código, el motivo («r2 bucket 403») va a la pantalla; sin código podría ser cualquier texto y no se muestra.
-      res.status(502).json({ error: 'No se pudo conectar el dominio', code: code ?? 'CONNECT_FAILED', vercelCode: err?.vercelCode ?? null, detail: code ? err.message : null });
+      res.status(502).json({ error: 'No se pudo conectar el dominio', code: code ?? 'CONNECT_FAILED', detail: code ? err.message : null });
     }
   });
 
@@ -220,37 +186,18 @@ export function registerDominios(app, deps) {
       return res.status(403).json({ error: 'Forbidden' });
     }
   
-    // CF1: del servidor de sitios se quita el dominio y su entrada; no hay dirección de Vercel que regresar.
-    let host = 'vercel';
-    try { host = await siteHostFor(domain.project_id); } catch { /* sin la columna: Vercel */ }
-    if (host === 'cloudflare') {
-      try {
-        const { data: gs } = await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').eq('project_id', domain.project_id);
-        const g = grantCovering(gs ?? [], domain.domain);
-        if (g?.zone_id && cfSites()) await cfSites().detachDomain({ domain: domain.domain, zone: { id: g.zone_id, name: g.domain } });
-      } catch (err) {
-        console.error('[Domains] no se pudo quitar del servidor de sitios:', err?.message ?? err);
-      }
-      await supabaseAdmin.from('forge_domains').delete().eq('id', domainId);
-      // CF2: sin dominio activo el sitio ya no se sirve: se olvida la dirección publicada y Publicar vuelve a pedir dominio.
-      const { data: left, error: leftErr } = await supabaseAdmin.from('forge_domains').select('id').eq('project_id', domain.project_id).eq('status', 'active');
-      if (!leftErr && !left?.length) await supabaseAdmin.from('forge_projects').update({ deployment_url: null }).eq('id', domain.project_id);
-      return res.status(204).send();
+    // CF1: del servidor de sitios se quita el dominio y su entrada.
+    try {
+      const { data: gs } = await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').eq('project_id', domain.project_id);
+      const g = grantCovering(gs ?? [], domain.domain);
+      if (g?.zone_id && cfSites()) await cfSites().detachDomain({ domain: domain.domain, zone: { id: g.zone_id, name: g.domain } });
+    } catch (err) {
+      console.error('[Domains] no se pudo quitar del servidor de sitios:', err?.message ?? err);
     }
-    // F2: se quita de Vercel y SÓLO los registros que Wyrd creó (con su marca); nada más de la zona se toca.
-    const v = vercelFor(domain.project_id);
-    if (CLOUDFLARE_API_KEY && v) {
-      try {
-        const { data: gs } = await supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').eq('project_id', domain.project_id);
-        const g = grantCovering(gs ?? [], domain.domain);
-        if (g?.zone_id) await disconnectSite({ domain: domain.domain, zone: { id: g.zone_id, name: g.domain }, v, cfToken: CLOUDFLARE_API_KEY });
-      } catch (err) {
-        console.error('[Domains] no se pudo desconectar del sitio:', err?.message ?? err);
-      }
-    }
-  
     await supabaseAdmin.from('forge_domains').delete().eq('id', domainId);
-    await restoreVercelAddress(domain.project_id);   // W5: sin dominio activo, el sitio no se queda con una dirección muerta
-    res.status(204).send();
+    // CF2: sin dominio activo el sitio ya no se sirve: se olvida la dirección publicada y Publicar vuelve a pedir dominio.
+    const { data: left, error: leftErr } = await supabaseAdmin.from('forge_domains').select('id').eq('project_id', domain.project_id).eq('status', 'active');
+    if (!leftErr && !left?.length) await supabaseAdmin.from('forge_projects').update({ deployment_url: null }).eq('id', domain.project_id);
+    return res.status(204).send();
   });
 }

@@ -12,11 +12,11 @@ import {
 } from '../projectManagementApi.js';
 
 export function registerProyectoCiclo(app, deps) {
-  const { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites, siteHostFor, requireProjectOwnership, supabaseAdmin } = deps;
+  const { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites, requireProjectOwnership, supabaseAdmin } = deps;
 
-  /** CF3: dominios (con su zona) de un proyecto servido por Cloudflare; null si es de Vercel o no hay servidor de sitios. */
+  /** CF3: dominios (con su zona) del proyecto en el servidor de sitios; null si no hay servidor de sitios. */
   async function cfSiteOf(projectId) {
-    if (!cfSites?.() || (await siteHostFor(projectId)) !== 'cloudflare') return null;
+    if (!cfSites?.()) return null;
     const [{ data: ds, error: e1 }, { data: gs, error: e2 }] = await Promise.all([
       supabaseAdmin.from('forge_domains').select('domain').eq('project_id', projectId),
       supabaseAdmin.from('forge_domain_grants').select('domain, project_id, zone_id').eq('project_id', projectId),

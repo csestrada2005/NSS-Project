@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// sitesCf — publicar sitios importados en Cloudflare (CF1, 2026-12-05). Reemplaza a Vercel proyecto por proyecto:
-// solo los proyectos con forge_projects.site_host = 'cloudflare' pasan por aquí (los de Vercel siguen igual hasta su mudanza).
+// sitesCf — publicar sitios importados en Cloudflare (CF1, 2026-12-05). Desde CF4 (2026-12-06) es el único
+// lugar donde se publica (Vercel se quitó; la columna forge_projects.site_host ya no se lee).
 //  - un Worker (cloudflare/sitios-worker.js) sirve TODOS los sitios desde R2; se sube solo la primera vez que se usa en cada arranque;
 //  - publicar sube solo los archivos nuevos (por huella sha256) y escribe el manifiesto AL FINAL (el sitio cambia de golpe);
 //    se guarda el manifiesto anterior y se borra lo que ya no usa ni el actual ni el anterior;

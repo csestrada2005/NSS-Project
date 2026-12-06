@@ -1109,7 +1109,7 @@ export const en = {
   'googleOwn.title': 'Use this business\'s own Google',
   'googleOwn.intro': 'This way the Google card shows your business domain or brand instead of Wyrd.',
   'googleOwn.domainOk': 'Own domain connected: {domain}. The instructions below use that domain. If you connected it after creating the Google client, update the origins and the domain list there.',
-  'googleOwn.noDomain': 'This site still uses the Vercel address. It works for testing, but Google does not let you verify a brand on a Vercel address: the card will show that address. Once you connect your own domain, these instructions update by themselves.',
+  'googleOwn.noDomain': 'This site has no domain yet. Connect one in «Domains»: these instructions update by themselves.',
   'googleOwn.statusWyrd': 'Using Wyrd\'s Google',
   'googleOwn.statusOwn': 'Using this business\'s Google (…{hint})',
   'googleOwn.back': 'Go back to Wyrd\'s',
@@ -1276,8 +1276,6 @@ export const en = {
   'chat.types.more': '…and {count} more',
   'chat.types.fixPrompt': "Fix these TypeScript type errors so the project can be published, without removing any feature:\n{list}",
 
-  // Publicar: revisión de tipos previa y log de Vercel (bucket 6)
-  'deploy.viewLog': 'View the Vercel log',
 
   // Chat: mensaje final en texto llano (5.0)
   'chat.done.changed_one': 'Done. I changed 1 file: {names}',
@@ -1286,7 +1284,6 @@ export const en = {
   'chat.done.changedList_other': 'Done. I changed {count} files:',
   'chat.done.changedMore': '…and {count} more',
 
-  // Publicar: arreglar desde el log de Vercel (2026-09-30)
 
   // Chat: línea inicial en modo Automático (2026-09-30)
   'chat.progress.working': 'Working on your request…',
@@ -1298,8 +1295,6 @@ export const en = {
   'deploy.fixStep': '(step {step} of {total})',
   'deploy.fixFailed': "I couldn't fix that detail this time. Your site is unchanged: try again, or ask me in the chat.",
 
-  // Publicar: mensaje de errores de tipos del build (2026-09-30)
-  'deploy.typecheckFailedVercel': 'Your site is not published yet: there is a technical detail in the code I could not fix on my own. Nothing changed in what you already had published. "Fix now" tries again and publishes.',
   // Publicar: Actualizar un sitio ya publicado (2026-09-30)
   'deploy.update': 'Update',
   'deploy.lastDeployed': 'Last published {when}',

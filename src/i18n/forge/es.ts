@@ -1104,7 +1104,7 @@ export const es: Record<ForgeKey, string> = {
   'googleOwn.title': 'Usar el Google de este negocio',
   'googleOwn.intro': 'Así la tarjeta de Google muestra el dominio o la marca de tu negocio en vez de Wyrd.',
   'googleOwn.domainOk': 'Dominio propio conectado: {domain}. Las instrucciones de abajo usan ese dominio. Si lo conectaste después de crear el permiso en Google, actualiza ahí los orígenes y la lista de dominios.',
-  'googleOwn.noDomain': 'Este sitio todavía usa la dirección de Vercel. Sirve para probar, pero Google no deja verificar la marca con una dirección de Vercel: la tarjeta mostrará esa dirección. Cuando conectes un dominio propio, estas instrucciones se actualizan solas.',
+  'googleOwn.noDomain': 'Este sitio todavía no tiene dominio. Conecta uno en «Dominios»: estas instrucciones se actualizan solas.',
   'googleOwn.statusWyrd': 'Usando el Google de Wyrd',
   'googleOwn.statusOwn': 'Usando el Google de este negocio (…{hint})',
   'googleOwn.back': 'Volver al de Wyrd',
@@ -1271,8 +1271,6 @@ export const es: Record<ForgeKey, string> = {
   'chat.types.more': '…y {count} más',
   'chat.types.fixPrompt': "Arregla estos errores de tipos de TypeScript para que el proyecto se pueda publicar, sin quitar ninguna funcionalidad:\n{list}",
 
-  // Publicar: revisión de tipos previa y log de Vercel (bucket 6)
-  'deploy.viewLog': 'Ver el log de Vercel',
 
   // Chat: mensaje final en texto llano (5.0)
   'chat.done.changed_one': 'Listo. Cambié 1 archivo: {names}',
@@ -1281,7 +1279,6 @@ export const es: Record<ForgeKey, string> = {
   'chat.done.changedList_other': 'Listo. Cambié {count} archivos:',
   'chat.done.changedMore': '…y {count} más',
 
-  // Publicar: arreglar desde el log de Vercel (2026-09-30)
 
   // Chat: línea inicial en modo Automático (2026-09-30)
   'chat.progress.working': 'Trabajando en tu pedido…',
@@ -1293,8 +1290,6 @@ export const es: Record<ForgeKey, string> = {
   'deploy.fixStep': '(paso {step} de {total})',
   'deploy.fixFailed': 'No pude arreglar ese detalle esta vez. Tu sitio sigue como estaba: inténtalo de nuevo o pídemelo en el chat.',
 
-  // Publicar: mensaje de errores de tipos del build (2026-09-30)
-  'deploy.typecheckFailedVercel': 'Tu sitio todavía no se publicó: queda un detalle técnico en el código que no pude arreglar solo. Nada cambió en lo que ya tenías publicado. "Arreglar ahora" lo intenta otra vez y vuelve a publicar.',
   // Publicar: Actualizar un sitio ya publicado (2026-09-30)
   'deploy.update': 'Actualizar',
   'deploy.lastDeployed': 'Última publicación: {when}',

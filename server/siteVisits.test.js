@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { visitTag, injectVisitTag, parseVisit, sourceOf } from './siteVisits.js';
-import { deployStaticSite } from './staticPublish.js';
+import { prepareStaticFiles } from './staticPublish.js';
 
 // B7a (2026-11-27): contador de visitas. Lo que importa: el script es chico y apunta a Wyrd, entra SOLO en los .html publicados,
 // y el aviso solo cuenta lo que debe (sin robots ni páginas raras).
@@ -32,16 +32,9 @@ test('publicar con contador: entra en cada .html y en nada más; sin contador el
   const site = { 'index.html': Buffer.from('<body>i</body>'), 'b/p.html': Buffer.from('<body>p</body>'), 'app.js': Buffer.from('1') };
   const rows = Object.keys(site).map((path) => ({ path, content_type: path.endsWith('.js') ? 'text/javascript' : 'text/html', stored_in: 'files' }));
   const publish = async (visitTag) => {
-    const sent = {};
-    const fetchImpl = async (url, init = {}) => {
-      const p = new URL(url).pathname;
-      if (p === '/v2/files') { sent[init.headers['x-vercel-digest']] = init.body.toString('utf8'); return { ok: true, json: async () => ({}) }; }
-      if (p === '/v13/deployments') return { ok: true, json: async () => ({ id: 'd' }) };
-      return { ok: true, json: async () => ({ readyState: 'READY', url: 'x.vercel.app' }) };
-    };
-    const r = await deployStaticSite({ projectId: ID, rows, readBytes: async (x) => site[x.path], vercel: { token: 'T', apiUrl: (p) => `https://v.test${p}`, fetchImpl }, sleep: async () => {}, visitTag });
+    const r = await prepareStaticFiles({ projectId: ID, rows, readBytes: async (x) => site[x.path], visitTag });
     assert.equal(r.ok, true);
-    return Object.values(sent);
+    return r.files.map((x) => x.bytes.toString('utf8'));
   };
   const on = await publish('<i>V</i>');
   assert.ok(on.includes('<body>i<i>V</i></body>') && on.includes('<body>p<i>V</i></body>') && on.includes('1'));

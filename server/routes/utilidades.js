@@ -5,7 +5,7 @@ import { createLimiter } from '../formInbox.js';
 import { reportError, scrub, normalizeRoute } from '../errorLog.js';
 
 export function registerUtilidades(app, deps) {
-  const { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, VERCEL_TOKEN } = deps;
+  const { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY, RESEND_API_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, sitesReady } = deps;
 
   // B4: errores del navegador (window.onerror / unhandledrejection). Con sesión; 20 por persona por hora; cuerpo de 2 KB (server/bodyLimits.js).
   const clientErrorLimit = createLimiter(20);
@@ -190,7 +190,7 @@ export function registerUtilidades(app, deps) {
       anthropic: !!ANTHROPIC_API_KEY,
       googlePsi: !!GOOGLE_PSI_KEY,
       cloudflare: !!CLOUDFLARE_API_KEY,
-      vercel: !!VERCEL_TOKEN,
+      sites: Boolean(sitesReady),
       resend: !!RESEND_API_KEY,
       supabase: !!(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY),
     });
