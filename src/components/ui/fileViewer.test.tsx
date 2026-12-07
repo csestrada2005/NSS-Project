@@ -19,4 +19,9 @@ describe('UX5 visor de archivos', () => {
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(document.querySelector('[data-testid="file-viewer"]')).toBeNull();
   });
+
+  it('sin dirección dice que no se pudo abrir', async () => {
+    await act(async () => { openFileViewer({ name: 'site.webmanifest', url: '' }); });
+    expect(document.querySelector('[data-testid="file-viewer"]')?.textContent).toMatch(/No se pudo abrir|Could not open/);
+  });
 });

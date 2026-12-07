@@ -128,7 +128,7 @@ export function Typebar({
               {a.status === 'uploading'
                 ? <LoadingSquares size={12} />
                 : a.kind === 'image' ? (a.asset?.public_url ? <img src={a.asset.public_url} alt="" className="fc-adjunto-mini" /> : <ImageIcon size={13} />) : a.kind === 'zip' ? <FileArchive size={13} /> : <FileText size={13} />}
-              {a.asset && a.status === 'ready'
+              {a.asset?.public_url && a.status === 'ready'
                 ? <button type="button" className="fc-adjunto-nombre fc-adjunto-ver" title={a.name} data-testid="chip-view" onClick={() => openFileViewer({ name: a.name, url: a.asset!.public_url, mime: a.mime })}>{a.name}</button>
                 : <span className="fc-adjunto-nombre" title={a.name}>{a.name}</span>}
               <span className="fc-adjunto-nota">{a.reference ? t('chat.attach.refNote') : chipNote(a)}</span>

@@ -27,7 +27,7 @@ export function viewKind(name: string, mime?: string | null): ViewKind {
 
 function FileViewer({ name, url, mime, onClose }: FileViewerOptions & { onClose: () => void }) {
   const [href, setHref] = useState<string | null>(typeof url === 'string' ? url : null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(url === '');   // UX5-fix: dirección vacía = no se puede abrir (no «cargando» para siempre)
   const [text, setText] = useState<string | null>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
   const kind = viewKind(name, mime);
