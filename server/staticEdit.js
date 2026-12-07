@@ -126,6 +126,7 @@ How to work:
 - Do not add libraries, CDNs or external services unless the user asked. Never touch vendor, library or wyrd/ files.
 - Anything you write outside a tool call is thrown away: do not explain or narrate.
 - Every tool that reads or changes something takes a required "doing" field: one short phrase in the user's language, in the gerund, in plain words, with no file paths or function names (for example "Revisando dónde está el botón de cuenta", "Cambiando el precio en la base"). The user reads it as the progress of the work.
+- If the user only asks a question or wants an opinion and nothing must change, call answer { text } right away (read with view_file or search_files first only if the answer needs the files). Never change files to answer a question.
 - End with finish { summary }: one or two sentences in the user's language saying what changed. finish checks the whole files; if it lists errors, fix them and call finish again.${photos}
 
 Sites with several pages:
@@ -420,6 +421,8 @@ export function targetsNote(raw, files) {
 /** Reglas para componentes interactivos y pruebas (sin caché, después de los archivos). */
 export const TEST_PROMPT = 'TESTING. If the user ONLY asks to test, try out or verify how the site works (for example "prueba el flujo de compra") and does NOT ask to change anything, call start_test { goal } (the goal in one sentence, in the user language) and nothing else. If the message asks for any change, make the change as usual.';
 
+export const CHAT_ONLY_TEXT = 'CHAT MODE. The user chose Chat: ONLY answer. You cannot change anything (only reading tools exist). If the answer is already in the SITE FILES above or needs no file, call answer at once; read with view_file or search_files only what the answer needs. If the user asks for a change, answer briefly how it would be done and that they can switch to Automático to apply it. Always end with answer { text }.';
+
 export const CHECKS_PROMPT = String.raw`CHECKS. When your change adds or modifies something interactive (open/close, tabs, forms, cart, AI widgets) you MUST call set_checks { checks } (up to 5) before finish.
 Each check is {"type": T, "selector": CSS selector (max 200 chars)} with T one of: click, expectExists, expectVisible, expectHidden, expectClickable (visible AND not covered by anything else). Checks run in order in the preview, so write a story: expectClickable the opener, click it, expectVisible the panel, click the close button, expectHidden the panel. Text-only or style-only changes need no checks.
 Rules for interactive components:
@@ -611,7 +614,9 @@ export function cleanChanges(raw) {
 }
 const DOING_PROP = { type: 'string', description: "One short phrase in the user's language, gerund, plain words, no file paths or function names: what you are doing now." };
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
-export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false } = {}) {
+// UX3: modo Chat = solo contesta; el modelo ve únicamente herramientas que leen y answer.
+export const CHAT_TOOLS = new Set(['view_file', 'search_files', 'read_rows', 'answer']);
+export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false, chatOnly = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -637,9 +642,11 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
   tools.push(tool('recipe', 'Get the step-by-step guide of one RECIPE (see the list) before building that feature.', { name: { type: 'string', enum: [...RECIPES.keys()] } }, ['name']));
   tools.push(tool('note', `Write down ONE standing rule the site owner just gave for the future (for example "prices always with MXN", "never use exclamation marks"), up to ${NOTES_LIMITS.line} characters, in the owner's language. Use it ONLY for a rule that applies from now on, never to log what you did or for a one-time request. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { text: { type: 'string' } }, ['text']));
   tools.push(tool('cannot', 'The request cannot be done here. One short sentence for the user; nothing is changed.', { message: { type: 'string' } }, ['message']));
+  tools.push(tool('answer', 'The user asked a question or wants an opinion: nothing to change. Reply in the user\'s language, plain words, short. Ends the task; nothing is changed.', { text: { type: 'string' } }, ['text']));
   for (const t of tools) {
     if (DOING_TOOLS.has(t.name)) { t.input_schema.properties = { ...t.input_schema.properties, doing: DOING_PROP }; t.input_schema.required = [...t.input_schema.required, 'doing']; }
   }
+  if (chatOnly) return tools.filter((t) => CHAT_TOOLS.has(t.name));
   tools.push(tool('finish', 'End the task. The server checks the whole files; if it lists errors, fix them and call finish again. Optional `changes`: up to 8 lines { where, what } in the user language and plain words, one per thing that changed (where = page or section, e.g. "Inicio"; what = what the user will notice, e.g. "El botón ahora dice Pide ya").', { summary: { type: 'string' }, changes: { type: 'array', items: { type: 'object', properties: { where: { type: 'string' }, what: { type: 'string' } }, required: ['what'] } } }, ['summary']));
   return tools;
 }
@@ -737,6 +744,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     if (!enabled()) return fail(res, 404, 'DISABLED', 'Esta función no está disponible.');
     if (!(await requireOwner(req, res, projectId))) return;
     const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const chatOnly = req.body?.mode === 'chat';   // UX3: modo Chat del estudio, solo contesta
     if (message.length < 1 || message.length > EDIT_LIMITS.messageChars) return fail(res, 400, 'BAD_MESSAGE', `El mensaje debe tener entre 1 y ${EDIT_LIMITS.messageChars} caracteres.`);
     const r = repo();
     if (!r) return fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.');
@@ -796,7 +804,6 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const siteRows = await r.listSiteFiles(projectId);
       const paths = pickEditable(siteRows);
       if (paths.length === 0) return fail(res, 422, 'NO_FILES', 'Este sitio no tiene archivos que se puedan editar por chat.');
-      addStep(L('Leyendo tu sitio', 'Reading your site'), 'read');
       originals = await r.readTexts(projectId, paths);
       // E3: NOTAS.md (no es editable por el modelo: solo se lee aquí y se le agregan líneas con la herramienta note).
       const notesRow = siteRows.some((x) => x.path === NOTES_FILE);
@@ -986,7 +993,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         system.push({ type: 'text', text: paySystemText(payState, { guestOn: payGuestOn }) });
       }
       const securityOn = dbOk && dbReady && typeof db.securityFindings === 'function';
-      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn });
+      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn, chatOnly });
+      if (chatOnly) system.push({ type: 'text', text: CHAT_ONLY_TEXT });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
       const ask = async (msgs) => {
@@ -1245,6 +1253,10 @@ ${JSON.stringify(shown)}` };
             const m = typeof i.message === 'string' ? straightQuotes(i.message.trim().slice(0, 500)) : '';
             return m ? { terminal: { kind: 'cannot', message: m } } : bad('cannot needs a "message".');
           }
+          case 'answer': {
+            const a = typeof i.text === 'string' ? straightQuotes(i.text.trim().slice(0, 4000)) : '';
+            return a ? { terminal: { kind: 'answer', text: a } } : bad('answer needs a "text".');
+          }
           case 'start_test': {
             if (!testOn) return bad('start_test is not available.');
             const g = typeof i.goal === 'string' ? i.goal.trim().slice(0, 500) : '';
@@ -1291,6 +1303,7 @@ ${JSON.stringify(shown)}` };
       }
       if (limit) { st.outcome = 'limit'; return fail(res, 422, 'TOO_BIG', MSG.tooBig); }
       if (!terminal) return fail(res, 422, 'CANNOT_APPLY', MSG.failed);
+      if (terminal.kind === 'answer') { st.outcome = 'answer'; return res.json({ summary: terminal.text, changed: [], answer: true }); }
       if (terminal.kind === 'cannot') { st.outcome = 'no_puedo'; return res.json({ summary: terminal.message, changed: [] }); }
       if (terminal.kind === 'test') { st.outcome = 'test'; return res.json({ summary: '', changed: [], test: terminal.goal }); }   // el estudio arranca la prueba; aquí no se toca ningún archivo
       result = terminal.result;

@@ -84,8 +84,9 @@ test('view_file: tramo con números, máximo 200 líneas, fuera de rango y prote
 test('syntaxErrors y herramientas: set de herramientas según lo que el sitio tiene', async () => {
   assert.equal((await syntaxErrors('a.js', 'let a = (', transform)).length, 1);
   const names = (o) => buildTools(o).map((t) => t.name);
-  assert.deepEqual(names({}), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'recipe', 'note', 'cannot', 'finish']);
-  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'recipe', 'note', 'cannot', 'finish']);
+  assert.deepEqual(names({}), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
+  assert.deepEqual(names({ chatOnly: true, dbOn: true, aiOn: true }), ['view_file', 'search_files', 'answer']);   // UX3: Chat solo lee y contesta
+  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'recipe', 'note', 'cannot', 'answer', 'finish']);
 });
 
 test('el prompt: una sola sección «When to use cannot» y nada del formato viejo', () => {
@@ -162,7 +163,7 @@ test('éxito: guarda, actualiza tamaño y cobra tokens con intentType static_edi
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(w.s.files.get('index.html')));
     assert.deepEqual(w.s.acc, [{ id: 'i1', userId: 'u1', projectId: 'p1', intentType: 'static_edit', tokensInput: 100, tokensOutput: 10 }]);
     assert.ok(w.s.calls[0].system[1].cache_control);
-    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'recipe', 'note', 'cannot', 'finish']);
+    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
   } finally { w.close(); }
 });
 
@@ -703,4 +704,16 @@ test('CLIP3: planDocs topa el peso total; un PDF con contraseña se reconoce', (
 test('UX1: lo que la IA escribe al usuario va con comillas rectas', () => {
   assert.equal(straightQuotes('Cambié «productos» por «tienda»'), 'Cambié "productos" por "tienda"');
   assert.deepEqual(cleanChanges([{ where: 'Menú «Inicio»', what: 'texto «x»' }]), [{ where: 'Menú "Inicio"', what: 'texto "x"' }]);
+});
+
+// UX3: una pregunta se contesta con answer (nada se guarda); en modo Chat el modelo solo ve herramientas que leen.
+test('answer: contesta sin guardar nada; modo Chat = solo leer y contestar', async () => {
+  const w = await start({ replies: [turn(call('answer', { text: 'Tu sitio tiene «una» página.' }))] });
+  try {
+    const r = await w.post('/api/projects/p1/static-edit', { message: '¿cuántas páginas tiene?', mode: 'chat' }, { 'x-forge-intent-id': 'i1' });
+    assert.deepEqual([r.status, r.body], [200, { summary: 'Tu sitio tiene "una" página.', changed: [], answer: true }]);
+    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'answer']);
+    assert.ok(w.s.calls[0].system.some((b) => b.text.startsWith('CHAT MODE')));
+    assert.doesNotMatch(w.s.files.get('index.html'), /Juul 700/);
+  } finally { w.close(); }
 });

@@ -157,8 +157,8 @@ export function StudioEngine() {
   const [sendMode, setSendMode] = useState<ChatSendMode>(() => {
     try {
       const saved = sessionStorage.getItem('forge_send_mode');
-      if (saved === 'auto' || saved === 'plan' || saved === 'chat') return saved;
-      return sessionStorage.getItem('forge_plan_mode') === 'true' ? 'plan' : 'auto';
+      // UX3: «Plan» se quitó; quien lo tenía elegido pasa a Automático.
+      return saved === 'chat' ? 'chat' : 'auto';
     } catch { return 'auto'; }
   });
   // Ref: un botón "construir" en modo Chat cambia a Automático y envía en el
@@ -588,6 +588,7 @@ export function StudioEngine() {
   const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string, kind?: string) => void, attachments: ProjectAsset[] = []): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string; closeCard?: CloseCard }> => {
     if (isReadOnly || !projectId) return { success: false, modifiedFiles: [] };
     persistChatMessage('user', message);
+    const chatOnly = sendModeRef.current === 'chat';
     const sentTargets = pointedRef.current;   // E1: las fichas viajan con ESTE mensaje y se vacían
     if (sentTargets.length > 0 || pointing) { setPointed([]); stopPointing(); }
     setStaticEditing(true);
@@ -612,7 +613,8 @@ export function StudioEngine() {
           const r = await withProgress(
             (runId) => platformService.staticEdit(projectId, msg, repair ? [] : attachments.filter((a) => !a.reference && !a.sitePath && a.kind !== 'document').map((a) => a.id), diagnostics, previewBridge.current?.currentPage?.() ?? '', runId, repair ? [] : sentTargets, repair ? [] : attachments.filter((a) => a.reference).map((a) => a.id),
               repair ? [] : attachments.flatMap((a) => (a.sitePath ? [{ id: a.id, path: a.sitePath }] : [])),
-              repair ? [] : attachments.filter((a) => a.kind === 'document').map((a) => a.id)),   // CLIP3: documentos para leer
+              repair ? [] : attachments.filter((a) => a.kind === 'document').map((a) => a.id),   // CLIP3: documentos para leer
+              chatOnly ? 'chat' : 'auto'),
             (runId) => platformService.staticEditProgress(projectId, runId),
             (text, n, kind) => onProgress?.(n, n, 'index.html', text, kind),
           );
@@ -632,14 +634,18 @@ export function StudioEngine() {
           }
           return r;
         };
+        // UX3: modo Chat = solo contesta (sin pruebas ni revisión de acomodo: no cambia nada).
+        if (chatOnly) return { success: true, modifiedFiles: [], chatResponse: (await applyOne(message, [], false)).summary };
         const flow = await editWithChecks(message, {
           enabled: staticChecksOn,
           bridge: previewBridge.current,
           edit: applyOne,
           canRepair: async () => (await CreditService.canMakeCall(projectId)).allowed,
           extraDiagnostics: fix?.errors,
-          onLint: (phase) => onProgress?.(1, 1, 'index.html', t(phase === 'before' ? 'studio.lint.before' : 'studio.lint.checking'), 'check'),
+          // UX3: la medición de ANTES va callada (una pregunta no debe decir «Midiendo cómo se ve»).
+          onLint: (phase) => { if (phase === 'after') onProgress?.(1, 1, 'index.html', t('studio.lint.checking'), 'check'); },
         });
+        if (flow.result.answer) return { success: true, modifiedFiles: [], chatResponse: flow.result.summary };   // UX3: era una pregunta
         // B4: el carril de edición entendió «solo probar»: arranca la prueba (sin tocar archivos).
         if (staticTestOn && flow.result.test) return await runStaticTest(flow.result.test, onProgress, true);
         // Lo que falló, en palabras simples (las pruebas y los errores vienen del navegador: se muestran como texto).

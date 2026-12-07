@@ -34,8 +34,10 @@ export function ProcessCard({
         <span className="fc-pieza-titulo">{title}</span>
         <span className="fc-prompt-eco">{promptEcho}</span>
       </div>
+      {/* UX3: una sola línea, la del paso en curso (la lista completa queda en «Ver pasos completos» al terminar). */}
       <ul className="fc-pasos">
         {lines.map((line, i) => {
+          if (i !== (activeIndex >= 0 ? activeIndex : lines.length - 1)) return null;
           const cls =
             line.status === 'done' ? 'fc-listo' : i === activeIndex ? 'fc-activo' : '';
           return (

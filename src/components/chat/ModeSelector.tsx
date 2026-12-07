@@ -78,19 +78,6 @@ export function ModeSelector({
             <span>{t('chat.mode.autoHint')}</span>
           </span>
         </button>
-        <button
-          type="button"
-          className="fc-modo-opt"
-          role="menuitemradio"
-          aria-checked={mode === 'plan'}
-          onClick={() => select('plan')}
-        >
-          <span className="fc-glifo fc-plan" />
-          <span>
-            <strong>{t('chat.mode.plan')}</strong>
-            <span>{t('chat.mode.planHint')}</span>
-          </span>
-        </button>
         {/* Chat (2026-10-08): la IA sólo responde; el pipeline ni clasifica. */}
         <button
           type="button"

@@ -915,6 +915,7 @@ export function ChatInterface({
                 disabled={isReadOnly || isLoading}
                 onUndo={onUndo}
                 onProbe={(goal) => sendMessage(`${TEST_PROBE_PREFIX}${goal}`)}
+                onOpenHistory={() => setHistoryOpen(true)}
               />
             ) : lastAssistant?.reply ? (
               <RespuestaCard
@@ -957,6 +958,7 @@ export function ChatInterface({
                   disabled={isReadOnly || isLoading}
                   onUndo={onUndo}
                   onProbe={(goal) => sendMessage(`${TEST_PROBE_PREFIX}${goal}`)}
+                  onOpenHistory={() => setHistoryOpen(true)}
                 />
               ) : (
               <UltimoMensajeCard

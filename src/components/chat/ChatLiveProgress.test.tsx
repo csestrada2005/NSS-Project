@@ -64,7 +64,8 @@ describe('Progreso en vivo con el modal cerrado', () => {
     act(() => progress(2, 2, 'src/data/testimonios.ts', 'Datos de los clientes'));
 
     act(() => setOpen(true));
-    expect(container.textContent).toContain('Sección de testimonios');
+    // UX3: en vivo se ve solo el paso en curso (el de mientras estuvo cerrado); la lista entera queda en la tarjeta final.
+    expect(container.textContent).not.toContain('Sección de testimonios');
     expect(container.textContent).toContain('Datos de los clientes');
     expect(container.textContent).toContain('Agrega testimonios');
 

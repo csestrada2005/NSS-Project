@@ -8,9 +8,9 @@ import type { CloseCard } from './types';
  * lo que la revisión de acomodo dejó mal y los botones Deshacer y «Probar el flujo». Si el retoque falló, dice qué pasó y que no se guardó
  * nada. Los pasos quedan plegados en una línea («8 pasos · 41 s»). Texto en blanco/negro del chat, como las demás tarjetas.
  */
-export function RetoqueCard({ text, card, steps, kinds, seconds, disabled, onUndo, onProbe }: {
+export function RetoqueCard({ text, card, steps, kinds, seconds, disabled, onUndo, onProbe, onOpenHistory }: {
   text: string; card: CloseCard; steps: string[]; kinds?: string[]; seconds?: number; disabled?: boolean;
-  onUndo?: () => void; onProbe?: (goal: string) => void;
+  onUndo?: () => void; onProbe?: (goal: string) => void; onOpenHistory?: () => void;
 }) {
   const { t } = useForgeLang();
   if (card.failed) {
@@ -36,10 +36,11 @@ export function RetoqueCard({ text, card, steps, kinds, seconds, disabled, onUnd
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{card.layout.map((l) => <li key={l}>{l}</li>)}</ul>
         </div>
       )}
-      {((card.canUndo && onUndo) || (card.testGoal && onProbe)) && (
+      {((card.canUndo && onUndo) || (card.testGoal && onProbe) || onOpenHistory) && (
         <div className="fc-accion-fila" style={{ marginTop: 12 }}>
           {card.canUndo && onUndo && <button type="button" className="fc-accion-btn fc-secundario" disabled={disabled} onClick={onUndo} data-testid="retoque-undo">{t('chat.close.undo')}</button>}
           {card.testGoal && onProbe && <button type="button" className="fc-accion-btn fc-secundario" disabled={disabled} onClick={() => onProbe(card.testGoal!)} data-testid="retoque-probe">{t('chat.close.probe')}</button>}
+          {onOpenHistory && <button type="button" className="fc-accion-btn fc-secundario" onClick={onOpenHistory} data-testid="retoque-history">{t('chat.card.fullHistory')}</button>}
         </div>
       )}
       {steps.length > 0 && <><div className="fc-sep" /><StepsCollapse steps={steps} kinds={kinds} completedCount={steps.length} label={stepsLabel(t, steps.length, seconds)} /></>}
@@ -49,5 +50,5 @@ export function RetoqueCard({ text, card, steps, kinds, seconds, disabled, onUnd
 
 function stepsLabel(t: ReturnType<typeof useForgeLang>['t'], n: number, seconds?: number) {
   const base = n === 1 ? t('chat.close.step.one') : t('chat.close.step.many', { n });
-  return seconds != null && seconds > 0 ? `${base} · ${seconds} s` : base;
+  return `${t('chat.close.seeSteps')} · ${seconds != null && seconds > 0 ? `${base} · ${seconds} s` : base}`;   // UX3
 }

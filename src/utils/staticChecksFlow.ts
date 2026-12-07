@@ -7,7 +7,7 @@ export const REPAIR_HEADER = 'Arreglo automático: lo que acabas de cambiar no p
 const REPAIR_MAX = 1900;   // el servidor acepta mensajes de hasta 2000 caracteres
 
 export interface EditResult {
-  summary: string; changed: string[]; aiChanged?: { name: string; action: string }[]; checks?: PreviewCheck[]; test?: string;
+  summary: string; changed: string[]; /** UX3: fue una respuesta (nada cambió). */ answer?: boolean; aiChanged?: { name: string; action: string }[]; checks?: PreviewCheck[]; test?: string;
   /** E4: renglones «dónde / qué» que declaró el editor en finish. */
   changes?: { where: string; what: string }[];
   dbChanged?: { table: string; action: string }[]; accountsEnabled?: boolean; notes?: string[];
