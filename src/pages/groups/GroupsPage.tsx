@@ -170,7 +170,8 @@ const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { gr
   const [file, setFile] = useState<File | null>(null);
   const [mentionIds, setMentionIds] = useState<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
-  const mirror = useRef<HTMLDivElement>(null);   // UX4: capa de las menciones del cuadro de escribir
+  const mirror = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);   // UX4: capa de las menciones del cuadro de escribir
 
   const reloadPeople = useCallback(() => { getGroupPeople(group.id).then(setPeople); }, [group.id]);
   const markRead = useCallback(() => { markGroupRead(group.id).then(onRead); }, [group.id, onRead]);
@@ -270,8 +271,10 @@ const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { gr
   const mentionOptions = mention ? people.filter((p) => p.profile_id !== userId && (p.full_name || p.email || '').toLowerCase().includes(mention[1].toLowerCase())).slice(0, 5) : [];
   const pickMention = (p: GroupPerson) => {
     if (!mention) return;
-    setText(text.slice(0, text.length - mention[1].length - 1) + `@${p.full_name || p.email} `);
+    const next = text.slice(0, text.length - mention[1].length - 1) + `@${p.full_name || p.email} `;
+    setText(next);
     setMentionIds((ids) => [...ids, p.profile_id]);
+    requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.length, next.length); });
   };
 
   const removeMessage = async (m: GroupMessage) => {
@@ -391,11 +394,12 @@ const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { gr
         <input ref={fileInput} type="file" accept={GROUP_FILE_TYPES.join(',')} className="hidden" aria-label={t.attach[lang]} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; if (f.size > GROUP_FILE_MAX_BYTES || !GROUP_FILE_TYPES.includes(f.type)) return void toast.error(t.fileBad[lang]); setFile(f); }} />
         <Button type="button" variant="outline" aria-label={t.attach[lang]} onClick={() => fileInput.current?.click()} disabled={sending}><Paperclip size={14} /></Button>
         {/* UX4: las @menciones se ven azules y en negritas mientras se escribe (capa de atrás con el mismo texto; el textarea encima, con letra transparente). */}
-        <div className="relative flex-1 rounded-md border border-border bg-background focus-within:ring-2 focus-within:ring-primary">
-          <div ref={mirror} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden px-3 py-2 text-sm text-foreground whitespace-pre-wrap break-words">
+        <div className="relative flex-1">
+          <div ref={mirror} aria-hidden="true" className="wyrd-mention-mirror pointer-events-none absolute inset-0 overflow-hidden px-3 py-2 text-sm whitespace-pre-wrap break-words">
             {mentionPieces(text, names).map((mp, j) => mp.mention ? <strong key={j} className="wyrd-mention">{mp.text}</strong> : <span key={j}>{mp.text}</span>)}{'\u200b'}
           </div>
           <textarea
+            ref={input}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onScroll={(e) => { if (mirror.current) mirror.current.scrollTop = e.currentTarget.scrollTop; }}
@@ -405,7 +409,7 @@ const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { gr
             rows={1}
             maxLength={4000}
             disabled={sending}
-            className="relative block w-full resize-none bg-transparent px-3 py-2 text-sm text-transparent caret-foreground placeholder:text-muted-foreground focus:outline-none max-h-32 whitespace-pre-wrap break-words"
+            className="wyrd-mention-input relative block w-full resize-none bg-transparent px-3 py-2 text-sm text-transparent caret-foreground placeholder:text-muted-foreground focus:outline-none max-h-32 whitespace-pre-wrap break-words"
           />
         </div>
         <Button onClick={send} disabled={sending || (!text.trim() && !file)} aria-label={t.send[lang]} className="gap-1.5"><Send size={14} /></Button>

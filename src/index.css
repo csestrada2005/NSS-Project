@@ -357,3 +357,7 @@ button, [role="button"], a { cursor: pointer; }
 .wyrd-mention { color: #7DB8FF; font-weight: 700; }
 :root[data-theme="light"] .wyrd-mention { color: #1A5FB4; }
 .wyrd-mention-own { color: #D6EAFF; font-weight: 700; }
+/* UX4-fix: el estilo papel pinta todo textarea con letra y fondo propios; este debe quedar transparente para dejar ver la capa de atrás. */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) textarea.wyrd-mention-input.wyrd-mention-input { color: transparent; background-color: transparent; }
+/* shortcut: el borde transparente de 1.5px iguala al del textarea dentro del CRM; fuera de él el texto se correría 1.5px. */
+.wyrd-mention-mirror { border: 1.5px solid transparent; border-radius: .35rem; background-color: var(--np-paper, var(--background)); color: var(--np-text, var(--foreground)); }
