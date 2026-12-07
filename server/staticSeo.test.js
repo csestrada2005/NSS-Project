@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditSeo, robotsBlocksAll, pageUrl, sitemapXml, robotsTxt, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
-import { seoFixText } from './staticSeo.js';
+import { auditSeo, robotsBlocksAll, pageUrl, sitemapXml, robotsTxt, SEO_FIX_REQUEST, SEO_REVIEW_REQUEST } from '../src/utils/seoAudit.js';
+import { seoFixText, seoReviewText } from './staticSeo.js';
 
 const GOOD = (path, title, desc, url) => `<!doctype html><html lang="es"><head><title>${title}</title>
 <meta name="description" content="${desc}"><link rel="canonical" href="${url}">
@@ -111,4 +111,19 @@ test('SEO1 sitio de NEBU (forma real): 404 sin noindex, solo WebSite, pocas pala
   assert.ok(!b.site.includes('notfound_index'));
   assert.ok(!b.pages[0].issues.includes('business_missing') && !b.pages[0].issues.includes('site_name_missing'));
   assert.ok(b.pages[0].issues.includes('thin_text'));
+});
+
+test('SEO2: el pedido de revisión se reconoce y el texto lleva lo medido, el formato y lo que no debe recomendar', () => {
+  assert.ok(SEO_REVIEW_REQUEST.test('Revisión de SEO: revisa a fondo'));
+  assert.ok(SEO_REVIEW_REQUEST.test('SEO review: review in depth'));
+  assert.ok(!SEO_FIX_REQUEST.test('Revisión de SEO: revisa a fondo'));
+  const audit = auditSeo(new Map([['index.html', '<html lang="es"><head><title>NEBU Studio · Tu tienda</title></head><body>hola</body></html>']]), null);
+  const text = seoReviewText({ audit, images: [{ path: 'assets/img/buho.webp', bytes: 184320, width: 1185 }, { path: 'a.webp', bytes: 2048 }], perf: [{ title: 'Reduce unused JavaScript', display: '120 KiB' }] });
+  assert.match(text, /assets\/img\/buho\.webp 180 KB 1185px wide/);
+  assert.match(text, /index\.html: .*thin_text.*visible words in the HTML before JavaScript runs: 1\)/);
+  assert.match(text, /Reduce unused JavaScript \(120 KiB\)/);
+  assert.match(text, /\*\*Esto lo decides tú\*\*/);
+  assert.match(text, /Never recommend what Wyrd already does by itself: creating sitemap\.xml/);
+  assert.match(text, /not published yet/);
+  assert.match(seoReviewText({ audit, images: [], perf: null }), /none yet/);
 });

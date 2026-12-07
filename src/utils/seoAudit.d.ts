@@ -1,6 +1,7 @@
 /** Type surface for src/utils/seoAudit.js (node-test-importable JS). */
 export const SEO_WARN_ONLY: readonly string[];
 export const SEO_FIX_REQUEST: RegExp;
+export const SEO_REVIEW_REQUEST: RegExp;
 export const THIN_TEXT_WORDS: number;
 export function visibleWords(html: string): number;
 export function baseUrl(url: string | null | undefined): string | null;

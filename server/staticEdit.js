@@ -25,7 +25,7 @@ import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, isReservedPat
 import { supabaseSiteRepo } from './staticImport.js';
 import { bucketFor } from './assets.js';
 import { documentText } from './docText.js';
-import { invalidateSitePreview } from './sitePreview.js';
+import { invalidateSitePreview, SITE_BUCKET } from './sitePreview.js';
 import { injectDbTags } from './staticDb.js';
 import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
 import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from './staticServices.js';
@@ -35,8 +35,9 @@ import { loggerFor } from './errorLog.js';
 import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './sitePay.js';
 import { whatsappSystemText } from './siteWhatsapp.js';
 import { RECIPES, RECIPES_TEXT, recipeText } from './staticRecipes/index.js';
-import { auditSeo, SEO_FIX_REQUEST } from '../src/utils/seoAudit.js';
-import { seoFixText } from './staticSeo.js';
+import { auditSeo, SEO_FIX_REQUEST, SEO_REVIEW_REQUEST } from '../src/utils/seoAudit.js';
+import { seoFixText, seoReviewText, SEO_REVIEW_MAX_CHARS } from './staticSeo.js';
+import sharp from 'sharp';
 import { PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
 import { perfFixText, SCENE3D_FIX_TEXT } from './staticPerf.js';
 import { MAIL_EVENTS, MAIL_VARS, MAIL_LIMITS, validateMailTemplate } from '../src/utils/siteMailTemplate.js';
@@ -744,7 +745,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     if (!enabled()) return fail(res, 404, 'DISABLED', 'Esta función no está disponible.');
     if (!(await requireOwner(req, res, projectId))) return;
     const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
-    const chatOnly = req.body?.mode === 'chat';   // UX3: modo Chat del estudio, solo contesta
+    const seoReview = SEO_REVIEW_REQUEST.test(message);   // SEO2: la revisión a fondo solo lee, aunque el estudio esté en Automático
+    const chatOnly = req.body?.mode === 'chat' || seoReview;   // UX3: modo Chat del estudio, solo contesta
     if (message.length < 1 || message.length > EDIT_LIMITS.messageChars) return fail(res, 400, 'BAD_MESSAGE', `El mensaje debe tener entre 1 y ${EDIT_LIMITS.messageChars} caracteres.`);
     const r = repo();
     if (!r) return fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.');
@@ -967,6 +969,26 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (SEO_FIX_REQUEST.test(message)) {
         const seo = seoFixText(auditSeo(originals, await Promise.resolve(publishedUrl(projectId)).catch(() => null)));
         system.push({ type: 'text', text: seo || 'SEO FIX. The user pressed «Arreglar SEO» but Wyrd found nothing left to fix: change nothing and call finish saying so in the user\'s language.' });
+      }
+      // SEO2: «Revisión a fondo»: lo que Wyrd ya midió (revisión gratis, pesos y anchos de las fotos, última velocidad) para que el informe no adivine.
+      if (seoReview) {
+        const audit = auditSeo(originals, await Promise.resolve(publishedUrl(projectId)).catch(() => null));
+        const raster = siteRows.filter((row) => /\.(jpe?g|png|webp|gif|avif)$/i.test(row.path));
+        const images = [];
+        let measured = 0;
+        for (const row of [...raster].sort((x, y) => (Number(y.size_bytes) || 0) - (Number(x.size_bytes) || 0))) {
+          const bytes = Number(row.size_bytes) || 0;
+          let width = null;
+          // shortcut: solo se mide el ancho de las 15 fotos más pesadas de más de 100 KB (bajar cada foto cuesta); si hace falta en las chicas, subir el tope.
+          if (bytes > 100 * 1024 && measured < 15 && row.stored_in === 'bucket' && r.readBinary) {
+            measured++;
+            const buf = await r.readBinary(projectId, row.path).catch(() => null);
+            if (buf) width = (await sharp(buf).metadata().catch(() => ({}))).width ?? null;
+          }
+          images.push({ path: row.path, bytes, width });
+        }
+        const perfAudit = await Promise.resolve(auditIssues(projectId)).catch(() => null);
+        system.push({ type: 'text', text: seoReviewText({ audit, images, perf: perfAudit?.issues ?? null }) });
       }
       // B9b: «Arreglar lo auditado»: la lista de lo que Google marcó (sin fotos ni servidor) se arma aquí con la última medición.
       if (PERF_FIX_REQUEST.test(message)) {
@@ -1254,7 +1276,7 @@ ${JSON.stringify(shown)}` };
             return m ? { terminal: { kind: 'cannot', message: m } } : bad('cannot needs a "message".');
           }
           case 'answer': {
-            const a = typeof i.text === 'string' ? straightQuotes(i.text.trim().slice(0, 4000)) : '';
+            const a = typeof i.text === 'string' ? straightQuotes(i.text.trim().slice(0, seoReview ? SEO_REVIEW_MAX_CHARS : 4000)) : '';
             return a ? { terminal: { kind: 'answer', text: a } } : bad('answer needs a "text".');
           }
           case 'start_test': {
@@ -1498,6 +1520,12 @@ export function supabaseEditRepo(db) {
       const r = await db.from('forge_projects').select('id, user_id, kind').eq('id', id).maybeSingle();
       ok(r);
       return r.data ?? null;
+    },
+    // SEO2: bytes de una foto del sitio (para medir su ancho en la revisión a fondo). null si no se pudo.
+    async readBinary(projectId, path) {
+      const { data, error } = await db.storage.from(SITE_BUCKET).download(`${projectId}/${path}`);
+      if (error || !data) return null;
+      return Buffer.from(await data.arrayBuffer());
     },
     async listSiteFiles(projectId) {
       const r = await db.from('forge_site_files').select('path, size_bytes, stored_in').eq('project_id', projectId);

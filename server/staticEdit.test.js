@@ -717,3 +717,18 @@ test('answer: contesta sin guardar nada; modo Chat = solo leer y contestar', asy
     assert.doesNotMatch(w.s.files.get('index.html'), /Juul 700/);
   } finally { w.close(); }
 });
+
+test('SEO2 revisión a fondo: aunque el estudio esté en Automático solo lee, recibe lo medido y su informe puede ser largo', async () => {
+  const long = `Veredicto. ${'x'.repeat(6000)}`;
+  const w = await start({ replies: [turn(call('answer', { text: long }))] });
+  try {
+    const r = await w.post('/api/projects/p1/static-edit', { message: 'Revisión de SEO: revisa a fondo el SEO del sitio y dime qué harías.' }, { 'x-forge-intent-id': 'i1' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.answer, true);
+    assert.equal(r.body.summary.length, long.length);   // no se corta en 4000
+    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'answer']);
+    const sys = w.s.calls[0].system.map((b) => b.text);
+    assert.ok(sys.some((t) => t.startsWith('CHAT MODE')));
+    assert.ok(sys.some((t) => t.startsWith('SEO REVIEW') && /Free SEO check: /.test(t)));
+  } finally { w.close(); }
+});

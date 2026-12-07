@@ -61,3 +61,40 @@ Rules:
 - Use the addresses given here exactly; never invent other ones.${base ? '' : '\n- The site is not published yet: skip canonical, og:url and sitemap (they are added after publishing) and say so in the summary.'}
 - In the summary (user's language) list every item of this list with ✅ (done) or ❌ (not done, and why in a few words), one short line each.`;
 }
+
+// SEO2 «Revisión a fondo»: informe como el del chat de NEBU (2026-12-08). Solo lee (el servidor fuerza el modo Chat); aplicar es otro mensaje.
+export const SEO_REVIEW_MAX_CHARS = 9000;   // el informe es más largo que una respuesta normal (4000)
+
+/**
+ * @param {{ audit: ReturnType<import('../src/utils/seoAudit.js').auditSeo>, images: { path: string, bytes: number, width?: number|null }[], perf?: { title: string, display?: string|null }[] | null }} facts
+ */
+export function seoReviewText({ audit, images, perf }) {
+  const kb = (n) => `${Math.round(n / 1024)} KB`;
+  const found = [...audit.site.map((k) => `site: ${k}`), ...audit.pages.map((p) => `${p.path}: ${p.issues.join(', ') || 'ok'}${p.words !== undefined ? ` (visible words in the HTML before JavaScript runs: ${p.words})` : ''}`)];
+  const imgs = [...images].sort((a, b) => b.bytes - a.bytes).slice(0, 40).map((i) => `${i.path} ${kb(i.bytes)}${i.width ? ` ${i.width}px wide` : ''}`);
+  return `SEO REVIEW. The user pressed «Revisión a fondo» in the SEO tab. Read the whole site (view_file / search_files for what is not above) and reply with ONE answer: a review like a senior SEO consultant would write. You cannot change anything now.
+
+What Wyrd already measured (facts, do not contradict them):
+- Free SEO check: ${found.join(' | ')}
+- Site address: ${audit.base ?? 'not published yet'}
+- Images (size${images.some((i) => i.width) ? ', width' : ''}): ${imgs.join('; ') || 'none'}
+- Last speed test (Google PageSpeed): ${perf?.length ? perf.slice(0, 15).map((p) => `${p.title}${p.display ? ` (${p.display})` : ''}`).join('; ') : 'none yet'}
+
+Format (user's language, plain words for a non-technical owner; no headings, no emojis except ✅/❌; bold area names; short lines):
+1. Verdict: two or three sentences. What is fine, and the main reason the site will or will not be found on Google.
+2. One block per area, in this order: **Metadatos**, **Estructura y contenido**, **Imágenes**, **Rendimiento**, **Archivos técnicos** (translate the names if the user writes in English). In each: what is fine (one line) and what fails, with the concrete file, number or tag (e.g. "buho.webp pesa 180 KB y mide 1185 px, pero se ve a 44 px").
+3. **Lo que haría, en orden**: a numbered list of concrete actions, most important first.
+4. **Esto lo decides tú**: what changes visible text, the title's words, tracking or anything that trades one thing for another. Say the cost of each choice.
+5. Last line: offer to apply the numbered points ("Si quieres que aplique los puntos 1 a N, dímelo").
+
+What to look for beyond the free check:
+- Does the home <title> say what the business does and where, with words people would search? If you propose a new title, say it is a proposal and that nobody checked how many people search those words.
+- Is the main content (services, what they do, for whom, where) written in the HTML, or only created by JavaScript, or hidden (font-size: 0, display: none, off-screen)? Is there enough visible text to rank for anything?
+- Business card (JSON-LD): type and fields; never ask to add data the site does not show.
+- Images used much smaller than their file (compare the width above with how CSS shows them), images loaded late from CSS that should be preloaded, missing width/height.
+- Animations that never stop (requestAnimationFrame or intervals without pausing off-screen or on a hidden tab), heavy third-party scripts in <head> (tracking pixels: moving them is the owner's choice, it can lose data).
+- Logos of clients or links that should be links; one page per service or niche when the site offers several (that is where most search traffic comes from).
+
+Never recommend what Wyrd already does by itself: creating sitemap.xml or robots.txt, adding canonical/og:url/sitemap after publishing, hiding .md files (Wyrd never publishes them), counting visits. Never invent search volumes, rankings or numbers you did not measure. Do not repeat a point in two areas.
+The answer may be up to ${SEO_REVIEW_MAX_CHARS} characters; use what it needs, not more. End with answer { text }.`;
+}

@@ -165,3 +165,5 @@ export function auditSeo(files, siteUrl) {
 
 /** El pedido que manda «Arreglar SEO» empieza con esto (el servidor lo reconoce y agrega las instrucciones exactas). */
 export const SEO_FIX_REQUEST = /^(?:Arreglo de SEO:|SEO fix:)/;
+/** SEO2: «Revisión a fondo» (solo lee: el servidor la corre en modo Chat). */
+export const SEO_REVIEW_REQUEST = /^(?:Revisión de SEO:|SEO review:)/;

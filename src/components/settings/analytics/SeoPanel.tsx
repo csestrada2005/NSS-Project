@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Wrench } from 'lucide-react';
+import { Search, Wrench } from 'lucide-react';
 import { platformService } from '@/services/PlatformService';
 import { auditSeo, SEO_WARN_ONLY } from '@/utils/seoAudit.js';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
@@ -47,16 +47,29 @@ export function SeoPanel({ projectId, files, onFixInChat }: { projectId: string 
         );
       })}
       </div>
-      {audit.fixable > 0 && onFixInChat && (
+      {onFixInChat && (
         <div>
-          <button
-            type="button"
-            onClick={() => onFixInChat(t('seo.fixMessage'))}
-            className="nebu-cta px-4 py-1.5 bg-primary hover:bg-primary/90 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
-          >
-            <Wrench size={16} /> {t('seo.fix')}
-          </button>
-          <p className="mt-2 text-xs text-muted-foreground">{t('seo.fixHint')}</p>
+          <div className="flex flex-wrap gap-2">
+            {audit.fixable > 0 && (
+              <button
+                type="button"
+                onClick={() => onFixInChat(t('seo.fixMessage'))}
+                className="nebu-cta px-4 py-1.5 bg-primary hover:bg-primary/90 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
+              >
+                <Wrench size={16} /> {t('seo.fix')}
+              </button>
+            )}
+            {/* SEO2: informe como el de un consultor; solo lee (el servidor lo corre en modo Chat). */}
+            <button
+              type="button"
+              onClick={() => onFixInChat(t('seo.reviewMessage'))}
+              className="px-4 py-1.5 border border-border hover:bg-accent text-foreground text-sm rounded-lg transition-colors flex items-center gap-2"
+            >
+              <Search size={16} /> {t('seo.review')}
+            </button>
+          </div>
+          {audit.fixable > 0 && <p className="mt-2 text-xs text-muted-foreground">{t('seo.fixHint')}</p>}
+          <p className="mt-1 text-xs text-muted-foreground">{t('seo.reviewHint')}</p>
         </div>
       )}
     </div>
