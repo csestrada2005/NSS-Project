@@ -38,6 +38,8 @@ export function SiteIconPicker({ projectId }: { projectId: string }) {
       const type = file.type || (/\.ico$/i.test(file.name) ? 'image/x-icon' : '');
       const r = await platformService.setSiteIcon(projectId, { type, data: await readAsBase64(file) });
       setDone(r.pages);
+      // UX2a-fix3: el estudio relee esas páginas y guarda una versión (así Deshacer/Restaurar no quitan el ícono sin avisar).
+      window.dispatchEvent(new CustomEvent('wyrd:site-files-changed', { detail: { projectId, paths: r.paths ?? [], label: t('siteIcon.snapshot') } }));
       await load();
     } catch (e) {
       setError(t('favicon.failed', { message: e instanceof Error ? e.message : String(e) }));

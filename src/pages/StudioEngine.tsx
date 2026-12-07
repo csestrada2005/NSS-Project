@@ -585,6 +585,24 @@ export function StudioEngine() {
     }
   };
 
+  // UX2a-fix3: un cambio hecho fuera del chat (Cambiar ícono) avisa qué páginas tocó: se releen y queda una versión en el historial.
+  useEffect(() => {
+    const onChanged = (e: Event) => {
+      const d = (e as CustomEvent<{ projectId: string; paths: string[]; label: string }>).detail;
+      if (!projectId || d?.projectId !== projectId || !d.paths?.length) return;
+      void (async () => {
+        const { data } = await SupabaseService.getInstance().client
+          .from('forge_files').select('path, content').eq('project_id', projectId).in('path', d.paths);
+        const next = new Map(filesRef.current);
+        for (const row of data ?? []) { next.set(row.path, row.content ?? ''); updateLocalFile(row.path, row.content ?? ''); }
+        await saveSnapshot('manual_save', d.label, next);
+        window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));
+      })();
+    };
+    window.addEventListener('wyrd:site-files-changed', onChanged);
+    return () => window.removeEventListener('wyrd:site-files-changed', onChanged);
+  }, [projectId, saveSnapshot, updateLocalFile]);
+
   const handleStaticSend = async (message: string, onProgress?: (step: number, total: number, file: string, description?: string, kind?: string) => void, attachments: ProjectAsset[] = []): Promise<{ success: boolean; modifiedFiles: string[]; chatResponse?: string; error?: string; errorReason?: string; closeCard?: CloseCard }> => {
     if (isReadOnly || !projectId) return { success: false, modifiedFiles: [] };
     persistChatMessage('user', message);

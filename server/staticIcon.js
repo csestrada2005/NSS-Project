@@ -133,7 +133,7 @@ export function registerStaticIcon(app, { repo, requireOwner, busy = new Set() }
       }
       await r.writeTexts(projectId, changed);
       await r.setSizes(projectId, [...changed].map(([p, h]) => ({ path: p, size: Buffer.byteLength(h, 'utf8') })));
-      res.json({ icon: { path }, pages: changed.size });
+      res.json({ icon: { path }, pages: changed.size, paths: [...changed.keys()] });
     } catch (e) { fail(res, 500, 'ICON_FAILED', e.message); } finally { busy.delete(projectId); }
   });
 }

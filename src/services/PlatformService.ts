@@ -768,7 +768,7 @@ class PlatformService {
   }
 
   /** Pone el ícono en el sitio y actualiza todas sus páginas (sin IA). */
-  async setSiteIcon(projectId: string, file: { type: string; data: string }): Promise<{ icon: SiteIcon; pages: number }> {
+  async setSiteIcon(projectId: string, file: { type: string; data: string }): Promise<{ icon: SiteIcon; pages: number; paths?: string[] }> {
     const headers = await this.getHeaders();
     const response = await fetch(`/api/projects/${projectId}/site-icon`, { method: 'PUT', headers, body: JSON.stringify(file) });
     this.handleAuthError(response);

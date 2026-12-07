@@ -1518,6 +1518,7 @@ export const es: Record<ForgeKey, string> = {
   'siteIcon.done': 'Listo: {pages} páginas usan el ícono nuevo.',
   'siteIcon.inline': 'El del sitio, escrito dentro de la página.',
   'siteIcon.doneOne': 'Listo: la página usa el ícono nuevo.',
+  'siteIcon.snapshot': 'Cambié el ícono de la pestaña',
   'newProject.step3.title': 'Tu negocio',
   'newProject.price': 'Precio',
   'newProject.price.accessible': 'Accesible',

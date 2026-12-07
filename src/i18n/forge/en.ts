@@ -1523,6 +1523,7 @@ export const en = {
   'siteIcon.done': 'Done: {pages} pages use the new icon.',
   'siteIcon.inline': 'From the site, written inside the page.',
   'siteIcon.doneOne': 'Done: the page uses the new icon.',
+  'siteIcon.snapshot': 'Changed the tab icon',
   'newProject.step3.title': 'Your business',
   'newProject.price': 'Price',
   'newProject.price.accessible': 'Accessible',
