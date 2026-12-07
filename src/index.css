@@ -352,3 +352,8 @@ button, [role="button"], a { cursor: pointer; }
 }
 :root[data-theme="light"] .cso-root { background: #F5F2EF; }
 :root[data-theme="light"] .nebu-loader { fill: #141414; } /* el búho de carga, oscuro sobre fondo claro */
+
+/* UX4: @menciones de los grupos, azules y en negritas (Samuel: como WhatsApp). Sobre la burbuja roja propia, azul claro. */
+.wyrd-mention { color: #7DB8FF; font-weight: 700; }
+:root[data-theme="light"] .wyrd-mention { color: #1A5FB4; }
+.wyrd-mention-own { color: #D6EAFF; font-weight: 700; }

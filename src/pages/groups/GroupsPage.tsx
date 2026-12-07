@@ -170,6 +170,7 @@ const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { gr
   const [file, setFile] = useState<File | null>(null);
   const [mentionIds, setMentionIds] = useState<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
+  const mirror = useRef<HTMLDivElement>(null);   // UX4: capa de las menciones del cuadro de escribir
 
   const reloadPeople = useCallback(() => { getGroupPeople(group.id).then(setPeople); }, [group.id]);
   const markRead = useCallback(() => { markGroupRead(group.id).then(onRead); }, [group.id, onRead]);
@@ -264,6 +265,7 @@ const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { gr
   const activeCount = people.filter((p) => onlineIds.has(p.profile_id)).length;
 
   // @: se detecta al final del texto (donde se escribe); se ofrecen los demás miembros del grupo que coinciden.
+  const names = people.map((p) => p.full_name || p.email || '');
   const mention = /(?:^|\s)@([^\s@]{0,30})$/.exec(text);
   const mentionOptions = mention ? people.filter((p) => p.profile_id !== userId && (p.full_name || p.email || '').toLowerCase().includes(mention[1].toLowerCase())).slice(0, 5) : [];
   const pickMention = (p: GroupPerson) => {
@@ -366,7 +368,7 @@ const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { gr
             {m.deleted_at ? <p className="text-xs italic text-muted-foreground">{t.msgDeleted[lang]}</p> : m.file_path && m.body === m.file_name ? null : <p className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words ${m.author_id === userId ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
               {linkify(m.body).map((piece, i) => piece.type === 'link'
                 ? <a key={i} href={piece.href} target="_blank" rel="noopener noreferrer" className="underline">{piece.text}</a>
-                : mentionPieces(piece.text, people.map((p) => p.full_name || p.email || '')).map((mp, j) => mp.mention ? <strong key={`${i}-${j}`}>{mp.text}</strong> : <span key={`${i}-${j}`}>{mp.text}</span>))}
+                : mentionPieces(piece.text, names).map((mp, j) => mp.mention ? <strong key={`${i}-${j}`} className={m.author_id === userId ? 'wyrd-mention-own' : 'wyrd-mention'}>{mp.text}</strong> : <span key={`${i}-${j}`}>{mp.text}</span>))}
             </p>}
             {!m.deleted_at && (isAdmin || m.author_id === userId) && (
               <button type="button" aria-label={`${t.deleteMsg[lang]}: ${m.body.slice(0, 30)}`} onClick={() => removeMessage(m)} className="mt-0.5 text-[11px] text-muted-foreground underline opacity-0 focus:opacity-100 group-hover/msg:opacity-100">{t.deleteMsg[lang]}</button>
@@ -388,17 +390,24 @@ const Chat = ({ group, initialMsg, userId, isAdmin, lang, onBack, onRead }: { gr
       <div className="flex items-end gap-2 border-t border-border p-3">
         <input ref={fileInput} type="file" accept={GROUP_FILE_TYPES.join(',')} className="hidden" aria-label={t.attach[lang]} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; if (f.size > GROUP_FILE_MAX_BYTES || !GROUP_FILE_TYPES.includes(f.type)) return void toast.error(t.fileBad[lang]); setFile(f); }} />
         <Button type="button" variant="outline" aria-label={t.attach[lang]} onClick={() => fileInput.current?.click()} disabled={sending}><Paperclip size={14} /></Button>
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-          placeholder={t.placeholder[lang]}
-          aria-label={t.placeholder[lang]}
-          rows={1}
-          maxLength={4000}
-          disabled={sending}
-          className="flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary max-h-32"
-        />
+        {/* UX4: las @menciones se ven azules y en negritas mientras se escribe (capa de atrás con el mismo texto; el textarea encima, con letra transparente). */}
+        <div className="relative flex-1 rounded-md border border-border bg-background focus-within:ring-2 focus-within:ring-primary">
+          <div ref={mirror} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden px-3 py-2 text-sm text-foreground whitespace-pre-wrap break-words">
+            {mentionPieces(text, names).map((mp, j) => mp.mention ? <strong key={j} className="wyrd-mention">{mp.text}</strong> : <span key={j}>{mp.text}</span>)}{'\u200b'}
+          </div>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onScroll={(e) => { if (mirror.current) mirror.current.scrollTop = e.currentTarget.scrollTop; }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+            placeholder={t.placeholder[lang]}
+            aria-label={t.placeholder[lang]}
+            rows={1}
+            maxLength={4000}
+            disabled={sending}
+            className="relative block w-full resize-none bg-transparent px-3 py-2 text-sm text-transparent caret-foreground placeholder:text-muted-foreground focus:outline-none max-h-32 whitespace-pre-wrap break-words"
+          />
+        </div>
         <Button onClick={send} disabled={sending || (!text.trim() && !file)} aria-label={t.send[lang]} className="gap-1.5"><Send size={14} /></Button>
       </div>
     </>
