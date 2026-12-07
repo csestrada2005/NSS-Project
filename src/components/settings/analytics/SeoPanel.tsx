@@ -18,10 +18,10 @@ export function SeoPanel({ projectId, files, onFixInChat }: { projectId: string 
   const audit = useMemo(() => (files && url !== undefined ? auditSeo(files, url) : null), [files, url]);
   if (!audit || audit.pages.length === 0) return null;
 
-  const label = (k: string, imgs = 0) => t(`seo.k.${k}` as ForgeKey, { count: String(imgs) });
+  const label = (k: string, imgs = 0, words = 0) => t(`seo.k.${k}` as ForgeKey, { count: String(k === 'thin_text' ? words : imgs) });
   const groups = [
-    { name: t('seo.site'), issues: audit.site, imgs: 0 },
-    ...audit.pages.map((p) => ({ name: p.path, issues: p.issues, imgs: p.imgs })),
+    { name: t('seo.site'), issues: audit.site, imgs: 0, words: 0 },
+    ...audit.pages.map((p) => ({ name: p.path, issues: p.issues, imgs: p.imgs, words: p.words ?? 0 })),
   ].filter((g) => g.issues.length > 0);
 
   return (
@@ -35,12 +35,12 @@ export function SeoPanel({ projectId, files, onFixInChat }: { projectId: string 
           <div key={g.name}>
             <h4 className="text-sm font-medium text-foreground">{g.name}</h4>
             <ul className="mt-1 list-disc pl-5 text-xs text-foreground space-y-0.5">
-              {fix.map((k) => <li key={k} className={/^(noindex_home|robots_blocks_all)$/.test(k) ? 'text-red-500 font-medium' : ''}>{label(k, g.imgs)}</li>)}
+              {fix.map((k) => <li key={k} className={/^(noindex_home|robots_blocks_all)$/.test(k) ? 'text-red-500 font-medium' : ''}>{label(k, g.imgs, g.words)}</li>)}
             </ul>
             {warn.length > 0 && (
               <>
                 <p className="mt-1 text-xs text-muted-foreground">{t('seo.warnOnly')}</p>
-                <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">{warn.map((k) => <li key={k}>{label(k, g.imgs)}</li>)}</ul>
+                <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">{warn.map((k) => <li key={k}>{label(k, g.imgs, g.words)}</li>)}</ul>
               </>
             )}
           </div>

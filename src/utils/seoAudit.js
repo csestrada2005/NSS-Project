@@ -7,7 +7,25 @@
 // ---------------------------------------------------------------------------
 
 /** Lo que el botón no arregla solo: se avisa y el dueño decide. */
-export const SEO_WARN_ONLY = Object.freeze(['noindex_page', 'favicon_missing', 'favicon_svg', 'canonical_pending', 'sitemap_pending']);
+export const SEO_WARN_ONLY = Object.freeze(['noindex_page', 'favicon_missing', 'favicon_svg', 'canonical_pending', 'sitemap_pending', 'thin_text', 'manifest_missing']);
+
+/** SEO1: menos palabras que esto en el HTML del inicio (sin lo que pone el JavaScript) = Google tiene poco de qué posicionarlo. */
+export const THIN_TEXT_WORDS = 250;
+// Tipos de schema.org que no describen al negocio: con solo estos, falta la ficha.
+const NOT_BUSINESS = new Set(['WebSite', 'WebPage', 'BreadcrumbList', 'ListItem', 'SearchAction', 'ImageObject', 'EntryPoint']);
+
+/** Palabras visibles en el HTML tal como llega (sin scripts, estilos ni lo que agregue el JavaScript). */
+export function visibleWords(html) {
+  const body = (String(html).match(/<body\b[\s\S]*<\/body>/i) ?? [String(html)])[0]
+    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z#0-9]+;/gi, ' ');
+  return body.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}
+
+const ldTypes = (html) => (html.match(/<script\b[^>]*ld\+json[^>]*>[\s\S]*?<\/script>/gi) ?? [])
+  .flatMap((s) => [...s.matchAll(/"@type"\s*:\s*(?:"([^"]+)"|\[([^\]]*)\])/g)].flatMap((m) => m[1] ? [m[1]] : [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1])));
 
 const GENERIC_TITLES = /^(home|inicio|index|untitled|document|página|pagina|page|sin título|new page|mi sitio|my site|website)$/i;
 const EXCLUDED = /(^|\/)(vendor|lib|node_modules|wyrd)\//i;
@@ -66,7 +84,7 @@ const sitemapLocs = (xml) => [...String(xml ?? '').matchAll(/<loc>\s*([^<]+?)\s*
 /**
  * @param {Map<string,string> | Iterable<[string,string]>} files  ruta → texto (los binarios no hacen falta)
  * @param {string | null} siteUrl  dirección publicada (dominio activo o Vercel); null = sin publicar
- * @returns {{ base: string|null, site: string[], pages: { path: string, url: string|null, issues: string[], imgs: number }[], fixable: number, warnings: number }}
+ * @returns {{ base: string|null, site: string[], pages: { path: string, url: string|null, issues: string[], imgs: number, words?: number }[], fixable: number, warnings: number }}
  */
 export function auditSeo(files, siteUrl) {
   const map = files instanceof Map ? files : new Map(files);
@@ -102,14 +120,19 @@ export function auditSeo(files, siteUrl) {
     const imgs = tags(html, 'img').filter((t) => attr(t, 'alt') === null).length;   // alt="" es válido (imagen decorativa)
     if (imgs) issues.push('img_alt');
 
+    let words;
     if (home) {
       if (!tags(html, 'script').some((s) => /ld\+json/i.test(attr(s, 'type') ?? '')) || !/"@type"\s*:\s*"WebSite"/.test(html)) issues.push('site_name_missing');
+      if (!ldTypes(html).some((t) => !NOT_BUSINESS.has(t))) issues.push('business_missing');
+      words = visibleWords(html);
+      if (words < THIN_TEXT_WORDS) issues.push('thin_text');
+      if (!tags(html, 'link').some((l) => /(^|\s)manifest(\s|$)/i.test(attr(l, 'rel') ?? ''))) issues.push('manifest_missing');
       const icon = tags(html, 'link').find((l) => /(^|\s)(icon|apple-touch-icon)(\s|$)/i.test(attr(l, 'rel') ?? ''));
       const href = icon ? attr(icon, 'href') ?? '' : '';
       if (!icon) issues.push('favicon_missing');
       else if (/^data:image\/svg|\.svg(\?|$)/i.test(href)) issues.push('favicon_svg');
     }
-    return { path, url, issues, imgs, title, desc };
+    return { path, url, issues, imgs, words, title, desc };
   });
 
   // Títulos y descripciones repetidos entre páginas: Google dice que no ayudan.
@@ -120,6 +143,9 @@ export function auditSeo(files, siteUrl) {
   }
 
   const site = [];
+  // La página de error no debe salir en Google (si el servidor la entrega con 200, Google la toma por una página más).
+  const notFound = [...map.keys()].find((p) => /^404\.html?$/i.test(p));
+  if (notFound && !isNoindex(map.get(notFound) ?? '')) site.push('notfound_index');
   const robots = map.get('robots.txt');
   if (robots === undefined) site.push('robots_missing');
   else if (robotsBlocksAll(robots)) site.push('robots_blocks_all');
@@ -133,7 +159,7 @@ export function auditSeo(files, siteUrl) {
   }
 
   const all = [...site, ...pages.flatMap((p) => p.issues)];
-  const out = pages.map(({ path, url, issues, imgs }) => ({ path, url, issues, imgs }));
+  const out = pages.map(({ path, url, issues, imgs, words }) => ({ path, url, issues, imgs, ...(words === undefined ? {} : { words }) }));
   return { base, site, pages: out, fixable: all.filter((k) => !SEO_WARN_ONLY.includes(k)).length, warnings: all.filter((k) => SEO_WARN_ONLY.includes(k)).length };
 }
 
