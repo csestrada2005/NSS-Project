@@ -5,7 +5,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
 // B7a: interruptor «Contar visitas» de un sitio importado (forge_projects.count_visits). Se aplica en la próxima publicación.
-export function CountVisitsToggle({ projectId, onChange }: { projectId: string | null; onChange?: () => void }) {
+export function CountVisitsToggle({ projectId, onChange, compact = false }: { projectId: string | null; onChange?: () => void; compact?: boolean }) {
   const { t } = useForgeLang();
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,6 +28,12 @@ export function CountVisitsToggle({ projectId, onChange }: { projectId: string |
     onChange?.();
   };
 
+  if (compact) return (   // UX2b-fix: en Analíticas va en la fila de las fechas
+    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer" title={t('analytics.countHint')}>
+      <Switch checked={on} onCheckedChange={() => void toggle()} disabled={busy} aria-label={t('analytics.count')} />
+      {t('analytics.count')}
+    </label>
+  );
   return (
     <div className="border border-border rounded-xl px-3 py-2 space-y-1">
       <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">

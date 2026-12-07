@@ -258,7 +258,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {/* Analytics tab */}
           {activeTab === 'analytics' && (
             <div>
-              <div className="flex gap-1 border-b border-border mb-3 overflow-x-auto pb-px">
+              <div className="flex gap-1 border-b border-border mb-2 overflow-x-auto pb-px">
                 {([['visits', 'visits.visits'], ['speed', 'hub.tab.performance'], ...(isStatic ? [['seo', 'seo.title'], ['gsc', 'gsc.title']] : [])] as [typeof anSub, ForgeKey][]).map(([id, label]) => (
                   <button
                     key={id}
@@ -270,7 +270,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                 ))}
               </div>
               {anSub === 'visits' && (
-                <div className="space-y-3">
+                <div className="space-y-2">
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="flex items-center gap-2">
                       <label className="text-xs text-muted-foreground">{t('settings.analytics.from')}</label>
@@ -290,9 +290,9 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                         </button>
                       ))}
                     </div>
+                    {isStatic && <div className="ml-auto"><CountVisitsToggle compact projectId={projectId} onChange={() => setVisitsKey((k) => k + 1)} /></div>}
                   </div>
-                  <StaticVisitsPanel key={visitsKey} projectId={projectId} dateRange={dateRange}
-                    aside={isStatic ? <CountVisitsToggle projectId={projectId} onChange={() => setVisitsKey((k) => k + 1)} /> : undefined} />
+                  <StaticVisitsPanel key={visitsKey} projectId={projectId} dateRange={dateRange} />
                 </div>
               )}
               {anSub === 'speed' && <LighthousePanel projectId={projectId} onFixInChat={isStatic ? onFixInChat : undefined} has3d={isStatic && !!files && has3d(files)} />}
