@@ -361,3 +361,7 @@ button, [role="button"], a { cursor: pointer; }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) textarea.wyrd-mention-input.wyrd-mention-input { color: transparent; background-color: transparent; }
 /* shortcut: el borde transparente de 1.5px iguala al del textarea dentro del CRM; fuera de él el texto se correría 1.5px. */
 .wyrd-mention-mirror { border: 1.5px solid transparent; border-radius: .35rem; background-color: var(--np-paper, var(--background)); color: var(--np-text, var(--foreground)); }
+
+/* UX5: miniatura de la imagen adjunta en el chat de Wyrd; el nombre abre el visor. */
+.fc-adjunto-mini { width: 18px; height: 18px; object-fit: cover; border-radius: 3px; flex-shrink: 0; }
+.fc-adjunto-ver { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px; color: inherit; font: inherit; }

@@ -1,3 +1,4 @@
+import { openFileViewer } from '@/components/ui/fileViewer';
 import { useCachedState } from '@/utils/dataCache';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { InlineEdit } from '@/components/crm/InlineEdit';
@@ -186,8 +187,8 @@ const ProjectCard = ({ p, settings, costs, charges, forge, lang, onChange }: { p
   useEffect(() => { getProofs(p.group_id).then((r) => r && setProofs(r)); }, [p.group_id, setProofs, charges.length]);
   const proofOf = (chargeId: string) => proofs.find((x) => x.charge_id === chargeId && x.status === 'en_revision');
   const viewProof = async (pf: TransferProof) => {
-    const url = pf.path ? await getProofUrl(pf.path) : null;
-    if (url) window.open(url, '_blank', 'noopener,noreferrer'); else toast.error(t.error[lang]);
+    const path = pf.path;
+    if (path) openFileViewer({ name: pf.file_name, url: () => getProofUrl(path) }); else toast.error(t.error[lang]);
   };
   const confirmCharge = async (chargeId: string) => {
     if (!(await confirmTransfer(chargeId))) return void toast.error(t.error[lang]);

@@ -1,3 +1,4 @@
+import { openFileViewer } from '@/components/ui/fileViewer';
 import { useLayoutEffect, useRef } from 'react';
 import { Paperclip, Mic, ArrowUp, Square, X, FileText, Image as ImageIcon, Crosshair, FileArchive } from 'lucide-react';
 import type { ProjectAsset } from '@/services/PlatformService';
@@ -126,8 +127,10 @@ export function Typebar({
             <li key={a.key} className={`fc-adjunto ${a.status === 'error' ? 'fc-adjunto-error' : ''}`}>
               {a.status === 'uploading'
                 ? <LoadingSquares size={12} />
-                : a.kind === 'image' ? <ImageIcon size={13} /> : a.kind === 'zip' ? <FileArchive size={13} /> : <FileText size={13} />}
-              <span className="fc-adjunto-nombre" title={a.name}>{a.name}</span>
+                : a.kind === 'image' ? (a.asset?.public_url ? <img src={a.asset.public_url} alt="" className="fc-adjunto-mini" /> : <ImageIcon size={13} />) : a.kind === 'zip' ? <FileArchive size={13} /> : <FileText size={13} />}
+              {a.asset && a.status === 'ready'
+                ? <button type="button" className="fc-adjunto-nombre fc-adjunto-ver" title={a.name} data-testid="chip-view" onClick={() => openFileViewer({ name: a.name, url: a.asset!.public_url, mime: a.mime })}>{a.name}</button>
+                : <span className="fc-adjunto-nombre" title={a.name}>{a.name}</span>}
               <span className="fc-adjunto-nota">{a.reference ? t('chat.attach.refNote') : chipNote(a)}</span>
               {onToggleReference && a.kind === 'image' && a.status === 'ready' && (
                 <button type="button" className="fc-adjunto-quitar" style={{ width: 'auto', padding: '0 6px', fontSize: 11 }} disabled={isBusy} data-testid="ref-toggle" onClick={() => onToggleReference(a.key)}>

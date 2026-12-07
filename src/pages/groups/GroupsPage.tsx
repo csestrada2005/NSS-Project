@@ -17,6 +17,7 @@ import {
 } from '@/services/data/supabaseData';
 import { useGroupUnread, GROUPS_READ_EVENT } from '@/hooks/useGroupUnread';
 import { linkify } from '@/utils/linkify';
+import { openFileViewer } from '@/components/ui/fileViewer';
 import DevSuggestion from '@/components/crm/DevSuggestion';
 import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
 
@@ -77,7 +78,7 @@ const Attachment = ({ m, lang }: { m: GroupMessage; lang: Lang }) => {
   const isImage = !!m.file_type?.startsWith('image/');
   const [thumb, setThumb] = useState<string | null>(null);
   useEffect(() => { if (isImage && m.file_path) getGroupChatFileUrl(m.file_path).then(setThumb); }, [isImage, m.file_path]);
-  const openIt = async () => { const url = m.file_path ? await getGroupChatFileUrl(m.file_path) : null; if (url) window.open(url, '_blank', 'noopener'); else toast.error(t.error[lang]); };
+  const openIt = () => { const path = m.file_path; if (!path) return void toast.error(t.error[lang]); openFileViewer({ name: m.file_name ?? '', url: () => getGroupChatFileUrl(path), mime: m.file_type }); };
   return isImage
     ? <button type="button" onClick={openIt} aria-label={`${t.openFile[lang]}: ${m.file_name}`} className="block max-w-[240px] overflow-hidden rounded-lg border border-border">{thumb ? <img src={thumb} alt={m.file_name ?? ''} className="max-h-48 w-full object-cover" /> : <span className="block h-24 w-40 bg-muted" />}</button>
     : <button type="button" onClick={openIt} className="flex max-w-[85%] items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground underline"><FileText size={14} className="shrink-0" /><span className="truncate">{m.file_name}</span></button>;

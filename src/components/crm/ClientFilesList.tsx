@@ -6,6 +6,7 @@ import { Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
+import { openFileViewer } from '@/components/ui/fileViewer';
 import { getClientFiles, getClientFileUrl, deleteClientFile, type ClientFile } from '@/services/data/supabaseData';
 
 const T = {
@@ -23,8 +24,9 @@ export const ClientFilesList = ({ groupId, reloadKey = 0, empty }: { groupId: st
   useEffect(() => { getClientFiles(groupId).then(setFiles); }, [groupId, reloadKey]);
 
   const open = async (f: ClientFile) => {
-    const href = f.kind === 'link' ? f.url : f.path ? await getClientFileUrl(f.path) : null;
-    if (href) window.open(href, '_blank', 'noopener,noreferrer');
+    if (f.kind === 'link') { if (f.url) window.open(f.url, '_blank', 'noopener,noreferrer'); return; }
+    const path = f.path;
+    if (path) openFileViewer({ name: f.name, url: () => getClientFileUrl(path) });
   };
 
   const remove = async (f: ClientFile) => {
