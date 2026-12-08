@@ -32,6 +32,18 @@ describe('LighthousePanel: lista vieja', () => {
     expect(screen.queryByText('common.loading')).toBeNull();
   });
 
+  it('PI1: lo ignorado va gris con su motivo, fuera del botón; «Dejar de ignorar» lo devuelve', async () => {
+    const audit = { url: 'https://juul.mx', mobile: row('done', [issue('a', 'Bloquea el render')]), desktop: null, perfIgnored: [{ id: 'a', title: 'Bloquea el render', items: [], reason: 'Parpadearía.', by: 'ai', at: 'x' }] };
+    vi.stubGlobal('fetch', vi.fn(async (u: string, o?: { method?: string }) => ({ ok: true, json: async () => (u.endsWith('/photos') ? { originals: 0 } : o?.method === 'DELETE' ? { perfIgnored: [] } : audit) })));
+    render(<LighthousePanel projectId="p1" onFixInChat={() => {}} />);
+    const box = await screen.findByTestId('audit-ignored');
+    expect(box.textContent).toContain('Parpadearía.');
+    expect(screen.queryByText('audit.fix')).toBeNull();
+    screen.getByText('audit.unignore').click();
+    await waitFor(() => expect(screen.queryByTestId('audit-ignored')).toBeNull());
+    expect(screen.getByText(/audit.fix$/)).toBeTruthy();
+  });
+
   it('con los dos tipos fallidos todo es viejo y no hay botón', async () => {
     const audit = { url: 'https://juul.mx', mobile: row('failed', [issue('a', 'Viejo A')]), desktop: null };
     vi.stubGlobal('fetch', vi.fn(async (u: string) => ({ ok: true, json: async () => (u.endsWith('/photos') ? { originals: 0 } : audit) })));

@@ -53,7 +53,7 @@ import { registerStaticReplace, supabaseReplaceRepo } from './server/staticRepla
 import { registerStaticExport, connectionsMd, stripDbTags } from './server/staticExport.js';
 import { NOTES_FILE } from './server/staticNotes.js';
 import { isReservedPath } from './src/utils/staticSite.js';
-import { registerStaticPerf, readAuditIssues } from './server/staticPerf.js';
+import { registerStaticPerf, readAuditIssues, savePerfIgnored } from './server/staticPerf.js';
 import { registerStaticIcon } from './server/staticIcon.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
@@ -1416,7 +1416,8 @@ registerStaticEdit(app, {
     const url = await siteUrlFor(projectId, data.deployment_url);
     return /^https?:\/\//.test(url) ? url : `https://${url}`;
   },
-  auditIssues: (projectId) => readAuditIssues(supabaseAdmin, projectId),   // B9b: lo que Google marcó en la última medición
+  auditIssues: (projectId) => readAuditIssues(supabaseAdmin, projectId),
+  perfIgnore: (projectId, entries) => savePerfIgnored(supabaseAdmin, projectId, entries),   // PI1: lo que la IA decidió no arreglar   // B9b: lo que Google marcó en la última medición
   accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
   transform: esbuildTransform,
 });

@@ -6,7 +6,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { Wrench } from 'lucide-react';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
-import { isPhotoAudit, mergeIssues, PERF_WARN_ONLY, type PerfIssue } from '@/utils/perfAudit.js';
+import { isPhotoAudit, mergeIssues, PERF_WARN_ONLY, splitPerfIgnored, type PerfIgnored, type PerfIssue } from '@/utils/perfAudit.js';
 
 interface LighthousePanelProps {
   projectId: string | null;
@@ -64,7 +64,7 @@ function CWVRow({ label, values, unit, target, targetLabel }: CWV) {
 
 // B7b-2: el servidor elige la dirección (dominio activo o Vercel) y mide celular y computadora a la vez en segundo plano.
 // Mientras alguna dice «midiendo», se vuelve a preguntar cada 10 s; se puede cerrar y volver.
-async function call(projectId: string, method: 'GET' | 'POST', path = 'lighthouse') {
+async function call(projectId: string, method: 'GET' | 'POST' | 'DELETE', path = 'lighthouse') {
   const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
   const res = await fetch(`/api/projects/${projectId}/${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization } });
   return { ok: res.ok, data: await res.json().catch(() => ({})) };
@@ -76,7 +76,7 @@ type Row = {
   lcp_ms: number | null; tbt_ms: number | null; cls: number | null; ttfb_ms: number | null;
   issues?: PerfIssue[] | null;
 };
-type Audit = { url: string | null; lastDeployedAt?: string | null; mobile: Row | null; desktop: Row | null; readFailed?: boolean };
+type Audit = { url: string | null; lastDeployedAt?: string | null; mobile: Row | null; desktop: Row | null; readFailed?: boolean; perfIgnored?: PerfIgnored[] };
 const mb = (n: number) => (n / 1048576).toFixed(1);
 const STRATS = ['mobile', 'desktop'] as const;
 const ERR: Record<string, ForgeKey> = { QUOTA: 'audit.quota', TIMEOUT: 'audit.timeout', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished', PSI_ERROR: 'audit.psiError', NO_FCP: 'audit.noFcp', RUNNING: 'audit.measuring' };
@@ -114,7 +114,9 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
   });
   const serverOnly = issues.filter((i) => PERF_WARN_ONLY.includes(i.id));
   const photos = issues.filter((i) => isPhotoAudit(i.id));
-  const forChat = issues.filter((i) => !PERF_WARN_ONLY.includes(i.id) && !isPhotoAudit(i.id));
+  // PI1: lo que la IA decidió no arreglar sale del botón y va gris abajo (vuelve si Google nombra algo nuevo en ese punto).
+  const { active: notIgnored, hidden: ignored } = splitPerfIgnored(issues, audit?.perfIgnored);
+  const forChat = notIgnored.filter((i) => !PERF_WARN_ONLY.includes(i.id) && !isPhotoAudit(i.id));
   const lastMeasured = STRATS.map((s) => audit?.[s]?.measured_at).filter(Boolean).sort().pop() ?? null;
   const stale = !!lastMeasured && !!audit?.lastDeployedAt && audit.lastDeployedAt > lastMeasured;
   const saved = () => window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));   // la vista previa se recarga
@@ -141,6 +143,13 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
     } finally {
       setFixing(false);
     }
+  };
+
+  const unignore = async (id: string) => {
+    if (!projectId) return;
+    const { ok, data } = await call(projectId, 'DELETE', `lighthouse/ignored/${encodeURIComponent(id)}`).catch(() => ({ ok: false, data: {} }));
+    if (ok) setAudit((a) => (a ? { ...a, perfIgnored: data.perfIgnored ?? [] } : a));
+    else setError(t('audit.failed'));
   };
 
   const restorePhotos = async () => {
@@ -296,6 +305,19 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
                     <p className="text-xs text-muted-foreground">{t('audit.serverOnly')}</p>
                     <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">{serverOnly.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
                   </>
+                )}
+                {ignored.length > 0 && (
+                  <div data-testid="audit-ignored">
+                    <p className="text-xs text-muted-foreground">{t('audit.ignored', { count: String(ignored.length) })}</p>
+                    <ul className="pl-5 text-xs text-muted-foreground space-y-0.5 list-disc">
+                      {ignored.map((i) => (
+                        <li key={i.id}>
+                          {i.title} — {i.ignored.reason} <span className="italic">({t('audit.ignoredBy')})</span>{' '}
+                          <button type="button" onClick={() => void unignore(i.id)} disabled={fixing} className="underline hover:text-foreground disabled:opacity-50">{t('audit.unignore')}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
                 {onFixInChat && (forChat.length > 0 || photos.length > 0) && <p className="text-[11px] text-muted-foreground">{t('audit.fixHint')}</p>}
               </div>

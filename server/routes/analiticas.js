@@ -5,6 +5,7 @@ import { isTeamRole } from '../aiGuard.js';
 import { createLimiter } from '../formInbox.js';
 import { fillVisits, overviewRange, psiScores, visitRange } from '../siteVisits.js';
 import { psiIssues } from '../../src/utils/perfAudit.js';
+import { readPerfIgnored } from '../staticPerf.js';
 import { connectStep, searchConsoleClient, serviceAccount, userAuthUrl } from '../searchConsole.js';
 import { signState } from '../googleConnector.js';
 
@@ -106,9 +107,9 @@ export function registerAnaliticas(app, deps) {
   app.get('/api/projects/:projectId/lighthouse', async (req, res) => {
     const p = await projectFor(req, res);
     if (!p) return;
-    const [url, { data, error }] = await Promise.all([auditUrl(p), supabaseAdmin.from('forge_lighthouse').select(`strategy, status, error_code, started_at, issues, ${SCORE_COLS}`).eq('project_id', p.id)]);
+    const [url, { data, error }, perfIgnored] = await Promise.all([auditUrl(p), supabaseAdmin.from('forge_lighthouse').select(`strategy, status, error_code, started_at, issues, ${SCORE_COLS}`).eq('project_id', p.id), readPerfIgnored(supabaseAdmin, p.id)]);
     if (error) { logSitio('[lighthouse] read error:', error.message); return res.status(500).json({ error: 'Could not read audits' }); }
-    const out = { url, lastDeployedAt: p.last_deployed_at ?? null };   // B9b: publicado después de medir → «mide otra vez»
+    const out = { url, lastDeployedAt: p.last_deployed_at ?? null, perfIgnored };   // PI1: perfIgnored = lo que la IA decidió no arreglar. B9b: publicado después de medir → «mide otra vez»
     for (const s of STRATEGIES) {
       const r = (data ?? []).find((x) => x.strategy === s) ?? null;
       // Render se reinició a media medición: la fila se quedó en «midiendo».
@@ -134,6 +135,18 @@ export function registerAnaliticas(app, deps) {
     } catch (e) { running.delete(p.id); throw e; }
     res.status(202).json({ url, status: 'running' });
     void runBoth(p, url).catch((e) => logSitio('[lighthouse] run error:', e?.message)).finally(() => running.delete(p.id));
+  });
+
+  // PI1: «Dejar de ignorar» un punto de rendimiento (vuelve a la lista y al botón). DB principal, forge_projects.perf_ignored.
+  app.delete('/api/projects/:projectId/lighthouse/ignored/:auditId', async (req, res) => {
+    const p = await projectFor(req, res);
+    if (!p) return;
+    const list = await readPerfIgnored(supabaseAdmin, p.id);
+    const next = list.filter((x) => x?.id !== req.params.auditId);
+    if (next.length === list.length) return res.json({ perfIgnored: list });
+    const { error } = await supabaseAdmin.from('forge_projects').update({ perf_ignored: next }).eq('id', p.id);
+    if (error) { logSitio('[lighthouse] unignore error:', error.message); return res.status(500).json({ error: 'Could not save' }); }
+    res.json({ perfIgnored: next });
   });
 
   // B7c: resumen de todos los sitios importados, solo admin (decisión de Samuel). Visitas de 30 días contra los 30 anteriores,

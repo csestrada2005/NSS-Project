@@ -170,3 +170,16 @@ test('B9d: detecta 3D (three.js, WebGL directo, Babylon, A-Frame) y la receta tr
   assert.match(SCENE3D_FIX_TEXT, /no simpler or smaller model/);
   assert.match(SCENE3D_FIX_TEXT, /loading bars, gates/);   // el reloj de la animación sigue: la barra de carga de Juul no se congela
 });
+
+test('PI1: splitPerfIgnored esconde lo ignorado y lo devuelve si Google nombra algo nuevo; withPerfIgnored reemplaza el mismo punto', async () => {
+  const { splitPerfIgnored, withPerfIgnored, perfIgnoreEntry } = await import('../src/utils/perfAudit.js');
+  const a = { id: 'a', cat: 'performance', title: 'A', display: null, items: [{ url: 'https://x.mx/s.css' }] };
+  const e = perfIgnoreEntry(a, ' Se queda. ', new Date(0));
+  assert.deepEqual(e, { id: 'a', title: 'A', items: ['https://x.mx/s.css'], reason: 'Se queda.', by: 'ai', at: new Date(0).toISOString() });
+  assert.equal(perfIgnoreEntry(a, '  '), null);
+  assert.deepEqual(splitPerfIgnored([a], [e]).hidden.map((i) => i.id), ['a']);
+  const more = { ...a, items: [...a.items, { url: 'https://x.mx/otro.js' }] };
+  assert.deepEqual(splitPerfIgnored([more], [e]).active.map((i) => i.id), ['a']);   // algo nuevo → vuelve
+  assert.deepEqual(splitPerfIgnored([a], null).active.length, 1);
+  assert.deepEqual(withPerfIgnored([e, { id: 'b' }], [{ ...e, reason: 'otra' }]).map((x) => [x.id, x.reason]), [['b', undefined], ['a', 'otra']]);
+});

@@ -80,3 +80,29 @@ export function has3d(files) {
   for (const text of (files instanceof Map ? files.values() : Object.values(files ?? {}))) if (SCENE3D.test(String(text ?? ''))) return true;
   return false;
 }
+
+// PI1 (2026-12-08, Samuel: A): lo que la IA decidió no arreglar (forge_projects.perf_ignored) deja de ir al chat y al botón.
+// Un punto ignorado vuelve si Google nombra algo nuevo en él (una dirección o elemento que no estaba cuando se ignoró).
+const perfItemKey = (x) => x.url ?? x.selector;
+
+/** Entrada para perf_ignored a partir del punto actual; null si el punto no está en la lista o falta el motivo. */
+export function perfIgnoreEntry(issue, reason, at = new Date()) {
+  const why = String(reason ?? '').trim().slice(0, 400);
+  if (!issue?.id || !why) return null;
+  return { id: issue.id, title: issue.title, items: (issue.items ?? []).map(perfItemKey).filter(Boolean), reason: why, by: 'ai', at: at.toISOString() };
+}
+
+/** Separa lo que sigue pendiente de lo ignorado (este último lleva `ignored`, la entrada guardada). */
+export function splitPerfIgnored(issues, ignored) {
+  const active = [];
+  const hidden = [];
+  for (const i of issues ?? []) {
+    const e = (Array.isArray(ignored) ? ignored : []).find((x) => x?.id === i.id);
+    if (e && (i.items ?? []).every((x) => (e.items ?? []).includes(perfItemKey(x)))) hidden.push({ ...i, ignored: e });
+    else active.push(i);
+  }
+  return { active, hidden };
+}
+
+/** Lista nueva: reemplaza la entrada del mismo punto. */
+export const withPerfIgnored = (list, entries) => [...(Array.isArray(list) ? list : []).filter((x) => !entries.some((e) => e.id === x?.id)), ...entries];

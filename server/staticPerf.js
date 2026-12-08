@@ -6,7 +6,7 @@
 //  - el resto → instrucciones para el retoque del chat (perfFixText). Regla de Samuel: nunca quitar funciones, solo cargarlas mejor.
 import sharp from 'sharp';
 import { MAX_SIDE } from './assets.js';
-import { PERF_WARN_ONLY, isPhotoAudit, mergeIssues, sitePath } from '../src/utils/perfAudit.js';
+import { PERF_WARN_ONLY, isPhotoAudit, mergeIssues, sitePath, withPerfIgnored } from '../src/utils/perfAudit.js';
 import { loggerFor } from './errorLog.js';
 import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
@@ -25,11 +25,24 @@ const fail = (res, status, code, error) => res.status(status).json({ error, code
  * B9b-2: solo de los tipos cuya ÚLTIMA medición salió bien; la lista de un intento que falló es vieja y no va al chat ni a las fotos.
  */
 export async function readAuditIssues(db, projectId) {
-  const { data, error } = await db.from('forge_lighthouse').select('strategy, status, url, issues').eq('project_id', projectId);
+  const [{ data, error }, ignored] = await Promise.all([db.from('forge_lighthouse').select('strategy, status, url, issues').eq('project_id', projectId), readPerfIgnored(db, projectId)]);
   if (error) throw new Error(error.message);
   const rows = data ?? [];
   const fresh = rows.filter((r) => r.status === 'done');
-  return { url: rows.find((r) => r.url)?.url ?? null, issues: mergeIssues(...fresh.map((r) => (Array.isArray(r.issues) ? r.issues : []))) };
+  return { url: rows.find((r) => r.url)?.url ?? null, issues: mergeIssues(...fresh.map((r) => (Array.isArray(r.issues) ? r.issues : []))), ignored };
+}
+
+/** PI1: forge_projects.perf_ignored (DB principal). Sin columna (migración sin aplicar) o sin lectura: ninguno. */
+export async function readPerfIgnored(db, projectId) {
+  const r = await db.from('forge_projects').select('perf_ignored').eq('id', projectId).maybeSingle();
+  return !r.error && Array.isArray(r.data?.perf_ignored) ? r.data.perf_ignored : [];
+}
+
+/** PI1: suma las entradas (reemplaza el mismo punto). Lanza si no se pudo guardar. */
+export async function savePerfIgnored(db, projectId, entries) {
+  if (!entries.length) return;
+  const { error } = await db.from('forge_projects').update({ perf_ignored: withPerfIgnored(await readPerfIgnored(db, projectId), entries) }).eq('id', projectId);
+  if (error) throw new Error(error.message);
 }
 
 /** Foto más ligera (≤ 2560 px por lado, como Archivos) en su mismo formato; null si no baja al menos 10 % o no es JPG/PNG/WebP. */
@@ -56,7 +69,7 @@ Rules:
 - The first screen must look the same. Nothing visible changes except what an item asks (for example a missing label or low contrast).
 - Accessibility: add the missing names (aria-label, alt, <label>); fix contrast with the closest color of the site's own palette.
 - Items outside the site (another domain) cannot be edited: only change how the site loads them.
-- If an item cannot be fixed without removing a feature, skip it and say so.
+- If an item cannot be fixed without removing a feature or making the first screen worse (for example CSS the first screen needs), or it is outside the site, skip it: call audit_skip { id, reason } for it (Wyrd stops listing it) and say so. Fix what you can first; never skip an item only because it is long.
 - In the summary (user's language) say in two or three sentences what you changed and what you skipped and why, and remind the user to publish and measure again to see the new score.`;
 }
 

@@ -38,7 +38,7 @@ import { RECIPES, RECIPES_TEXT, recipeText } from './staticRecipes/index.js';
 import { auditSeo, SEO_FIX_REQUEST, SEO_REVIEW_REQUEST } from '../src/utils/seoAudit.js';
 import { seoFixText, seoReviewText, SEO_REVIEW_MAX_CHARS } from './staticSeo.js';
 import sharp from 'sharp';
-import { PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
+import { PERF_FIX_REQUEST, PERF_WARN_ONLY, SCENE3D_FIX_REQUEST, has3d, isPhotoAudit, perfIgnoreEntry, splitPerfIgnored } from '../src/utils/perfAudit.js';
 import { perfFixText, SCENE3D_FIX_TEXT } from './staticPerf.js';
 import { MAIL_EVENTS, MAIL_VARS, MAIL_LIMITS, validateMailTemplate } from '../src/utils/siteMailTemplate.js';
 import { normalizeDesign, defaultDesign } from '../src/utils/accountEmailDesign.js';
@@ -618,7 +618,7 @@ const DOING_PROP = { type: 'string', description: "One short phrase in the user'
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
 // UX3: modo Chat = solo contesta; el modelo ve únicamente herramientas que leen y answer.
 export const CHAT_TOOLS = new Set(['view_file', 'search_files', 'read_rows', 'answer']);
-export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false, chatOnly = false } = {}) {
+export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false, chatOnly = false, perfOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -643,6 +643,8 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
   tools.push(tool('recipe', 'Get the step-by-step guide of one RECIPE (see the list) before building that feature.', { name: { type: 'string', enum: [...RECIPES.keys()] } }, ['name']));
   tools.push(tool('note', `Write down ONE standing rule the site owner just gave for the future (for example "prices always with MXN", "never use exclamation marks"), up to ${NOTES_LIMITS.line} characters, in the owner's language. Use it ONLY for a rule that applies from now on, never to log what you did or for a one-time request. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { text: { type: 'string' } }, ['text']));
+  // PI1: solo en «Arreglar lo auditado»: lo que la IA decide no tocar deja de salir en la lista (forge_projects.perf_ignored).
+  if (perfOn) tools.push(tool('audit_skip', 'AUDIT FIX only: you decided NOT to fix one listed item (it would remove a feature, make the first screen worse, or it is outside the site). Wyrd stops listing it. One call per item; saved when finish is accepted.', { id: { type: 'string', description: 'the item id from the list' }, reason: { type: 'string', description: "one short sentence in the user's language: why it stays as is" } }, ['id', 'reason']));
   tools.push(tool('cannot', 'The request cannot be done here. One short sentence for the user; nothing is changed.', { message: { type: 'string' } }, ['message']));
   tools.push(tool('answer', 'The user asked a question or wants an opinion: nothing to change. Reply in the user\'s language, plain words, short. Ends the task; nothing is changed.', { text: { type: 'string' } }, ['text']));
   for (const t of tools) {
@@ -723,7 +725,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false }, whatsapp = { get: async () => null } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, perfIgnore = async () => {}, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false }, whatsapp = { get: async () => null } }) {
   // busy: un solo retoque a la vez por proyecto (en memoria: un solo servidor). «Reemplazar diseño» comparte este mismo conjunto.
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
   const runs = new Map();   // runId → { userId, projectId, steps: string[], kinds: string[], done }
@@ -952,6 +954,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const checksOn = Boolean(checks());
       const testOn = checksOn && Boolean(testing());   // B4: «prueba el flujo» pedido por chat
       const aiText = aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting });
+      let perfTodo = [];   // PI1: lo que «Arreglar lo auditado» manda a la IA (sin ignorados, fotos ni servidor)
       const system = [
         { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email, services: { ...svc, mailOn: mailTplOn } }) },
         { type: 'text', text: big
@@ -994,7 +997,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       // B9b: «Arreglar lo auditado»: la lista de lo que Google marcó (sin fotos ni servidor) se arma aquí con la última medición.
       if (PERF_FIX_REQUEST.test(message)) {
         const a = await Promise.resolve(auditIssues(projectId)).catch((e) => { logError('[staticEdit] auditoría no legible:', e?.message ?? e); return null; });
-        const perf = a ? perfFixText(a.issues, a.url) : '';
+        perfTodo = a ? splitPerfIgnored(a.issues, a.ignored).active.filter((i) => !PERF_WARN_ONLY.includes(i.id) && !isPhotoAudit(i.id)) : [];
+        const perf = a ? perfFixText(perfTodo, a.url) : '';
         system.push({ type: 'text', text: perf || 'AUDIT FIX. The user pressed «Arreglar lo auditado» but nothing left needs the editor (photos, if any, were handled by Wyrd; server items cannot be changed from the files): change nothing and call finish saying so in the user\'s language.' });
       }
       // B9d: «Aligerar el 3D»: receta fija (dos técnicas); sin escena 3D en los archivos no hay nada que hacer.
@@ -1016,7 +1020,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         system.push({ type: 'text', text: paySystemText(payState, { guestOn: payGuestOn }) });
       }
       const securityOn = dbOk && dbReady && typeof db.securityFindings === 'function';
-      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn, chatOnly });
+      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn, chatOnly, perfOn: perfTodo.length > 0 });
       if (chatOnly) system.push({ type: 'text', text: CHAT_ONLY_TEXT });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
@@ -1087,6 +1091,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       let result = null;
       const mailOps = new Map();  // WNN2: plantillas de correo ya validadas (una por evento; se guardan al aceptar finish)
       const acctOps = new Map();  // WNN2b: correos de cuenta ya validados (se escriben al aceptar finish, sobre el diseño vigente)
+      const perfSkips = new Map();   // PI1: id → entrada de perf_ignored (se guarda al aceptar finish)
       const notes = [];         // E3: reglas que el dueño dio para adelante (se guardan en NOTAS.md al aceptar finish)
 
       /** finish: revisiones de archivo completo y, sólo si pasan, cuentas → base. → { errors } | { result } */
@@ -1272,6 +1277,14 @@ ${JSON.stringify(shown)}` };
             addStep(L('Anotando esta regla para después', 'Writing this rule down for later'), 'save');
             return { text: 'ok (saved when finish is accepted)' };
           }
+          case 'audit_skip': {
+            const issue = perfTodo.find((x) => x.id === i.id);
+            if (!issue) return bad(`audit_skip: "${String(i.id ?? '').slice(0, 80)}" is not in the list. Use an id from the AUDIT FIX list.`);
+            const e = perfIgnoreEntry(issue, straightQuotes(String(i.reason ?? '')), new Date(now()));
+            if (!e) return bad('audit_skip needs a "reason" (one short sentence).');
+            perfSkips.set(e.id, e);
+            return { text: 'ok (Wyrd stops listing it when finish is accepted)' };
+          }
           case 'cannot': {
             const m = typeof i.message === 'string' ? straightQuotes(i.message.trim().slice(0, 500)) : '';
             return m ? { terminal: { kind: 'cannot', message: m } } : bad('cannot needs a "message".');
@@ -1392,6 +1405,8 @@ ${JSON.stringify(shown)}` };
           notesSaved = notes;
         } catch (e) { logError('[staticEdit] no se pudieron guardar las notas:', e?.message ?? e); }
       }
+      // PI1: lo que la IA decidió no arreglar. Un fallo aquí no deshace el retoque (la próxima vez vuelve a salir en la lista).
+      if (perfSkips.size) await Promise.resolve(perfIgnore(projectId, [...perfSkips.values()])).catch((e) => logError('[staticEdit] ignorados de rendimiento no guardados:', e?.message ?? e));
       // WNN2: las plantillas de correo se guardan con lo demás. Un fallo aquí no deshace el retoque (queda en el registro).
       for (const t of mailOps.values()) await siteMail.save(projectId, t).catch((e) => logError('[staticEdit] plantilla de correo no guardada:', t.event, e?.message ?? e));
       // WNN2b: sobre el diseño VIGENTE (las cuentas pudieron encenderse en este retoque): logo y pie se quedan como están.

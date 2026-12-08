@@ -100,7 +100,7 @@ test('el prompt: una sola sección «When to use cannot» y nada del formato vie
 });
 
 // --- Endpoint con repo y modelo falsos ---
-async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 'index.html': HTML }, replies = [], failWrite = 0, chat = [], assets = [], site = [], published = null, tick = 0, secNotes = null } = {}) {
+async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 'index.html': HTML }, replies = [], failWrite = 0, chat = [], assets = [], site = [], published = null, tick = 0, secNotes = null, audit = null } = {}) {
   const s = { files: new Map(Object.entries(files)), sizes: new Map(), writes: 0, calls: [], acc: [], replies: [...replies], bin: new Map(), extra: [...site], t: 1000 };
   const repo = {
     async getProject(id) { return id === 'p1' ? { id, user_id: owner, kind } : null; },
@@ -139,6 +139,7 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
       return { content, stopReason: content.stopReason, usage: s.usage ?? { input_tokens: 100, output_tokens: 10 } };
     },
     accumulate: (id, rec) => s.acc.push({ id, ...rec }),
+    ...(audit ? { auditIssues: async () => audit, perfIgnore: async (_p, entries) => { s.ignored = entries; } } : {}),
   });
   const server = http.createServer(app).listen(0);
   const port = server.address().port;
@@ -731,4 +732,27 @@ test('SEO2 revisión a fondo: aunque el estudio esté en Automático solo lee, r
     assert.ok(sys.some((t) => t.startsWith('CHAT MODE')));
     assert.ok(sys.some((t) => t.startsWith('SEO REVIEW') && /Free SEO check: /.test(t)));
   } finally { w.close(); }
+});
+
+test('PI1: «Arreglo de lo auditado» manda solo lo no ignorado; audit_skip guarda el punto al aceptar finish; id ajeno → error', async () => {
+  const css = { id: 'render-blocking-insight', cat: 'performance', title: 'Solicitudes que bloquean el renderizado', display: null, items: [{ url: 'https://juul.mx/styles.css' }] };
+  const tti = { id: 'interactive', cat: 'performance', title: 'Tiempo necesario para interactuar', display: '5,0 s', items: [] };
+  const old = { id: 'legacy-javascript-insight', cat: 'performance', title: 'JavaScript antiguo', display: null, items: [{ url: 'https://connect.facebook.net/fbevents.js' }] };
+  const audit = { url: 'https://juul.mx', issues: [css, tti, old], ignored: [{ id: old.id, title: old.title, items: ['https://connect.facebook.net/fbevents.js'], reason: 'Es de Facebook.', by: 'ai', at: 'x' }] };
+  const w = await start({ audit, replies: [turn(call('audit_skip', { id: old.id, reason: 'ya' })), turn(call('audit_skip', { id: css.id, reason: 'Sin él la primera pantalla parpadea.' }), fin('Lo dejé igual.'))] });
+  try {
+    const r = await w.send('Arreglo de lo auditado: lo que Google marcó');
+    assert.equal(r.status, 200);
+    const sys = JSON.stringify(w.s.calls[0].system);
+    assert.match(sys, /render-blocking-insight/);
+    assert.doesNotMatch(sys, /legacy-javascript-insight/);   // ya ignorado: no va a la IA
+    assert.ok(w.s.calls[0].tools.some((t) => t.name === 'audit_skip'));
+    assert.match(lastResults(w.s.calls[1]), /not in the list/);
+    assert.deepEqual(w.s.ignored.map((e) => [e.id, e.items, e.reason, e.by]), [[css.id, ['https://juul.mx/styles.css'], 'Sin él la primera pantalla parpadea.', 'ai']]);
+  } finally { w.close(); }
+  const plain = await start({ audit, replies: [good] });
+  try {
+    await plain.send();
+    assert.ok(!plain.s.calls[0].tools.some((t) => t.name === 'audit_skip'));   // un retoque normal no la ve
+  } finally { plain.close(); }
 });
