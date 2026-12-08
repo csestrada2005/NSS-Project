@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { SupabaseService } from '@/services/SupabaseService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { Working } from '../Working';
 
 type State = { site: string; status: 'needs_publish' | 'connected' | 'failed'; error?: string | null; sitemap?: string | null; mineEmail?: string | null };
 type Info = { configured?: boolean; url: string | null; hasSitemap: boolean; state: State | null; moved?: boolean };
@@ -20,14 +21,17 @@ export function SearchConsolePanel({ projectId }: { projectId: string | null }) 
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [ownerMsg, setOwnerMsg] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
 
   const load = useCallback(async () => {
     if (!projectId) return;
     const { ok, data } = await call(projectId).catch(() => ({ ok: false, data: {} }));
     if (ok) setInfo(data as Info);
+    else setReadFailed(true);
   }, [projectId]);
   useEffect(() => { void load(); }, [load]);
-  if (!projectId || !info) return null;
+  if (!projectId) return null;
+  if (!info) return readFailed ? <p className="text-sm text-red-500">{t('gsc.googleError')}</p> : <div className="flex justify-center py-6"><Working label={t('common.loading')} /></div>;
 
   const errText = (code?: string) => (code === 'NOT_CONFIGURED' ? t('gsc.notConfigured') : code === 'NOT_PUBLISHED' ? t('gsc.unpublished') : t('gsc.googleError'));
   const connect = async () => {

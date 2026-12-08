@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { SupabaseService } from '@/services/SupabaseService';
 import LoadingSquares from '../../brand/LoadingSquares';
+import { Working } from '../Working';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { Wrench } from 'lucide-react';
@@ -75,7 +76,7 @@ type Row = {
   lcp_ms: number | null; tbt_ms: number | null; cls: number | null; ttfb_ms: number | null;
   issues?: PerfIssue[] | null;
 };
-type Audit = { url: string | null; lastDeployedAt?: string | null; mobile: Row | null; desktop: Row | null };
+type Audit = { url: string | null; lastDeployedAt?: string | null; mobile: Row | null; desktop: Row | null; readFailed?: boolean };
 const mb = (n: number) => (n / 1048576).toFixed(1);
 const STRATS = ['mobile', 'desktop'] as const;
 const ERR: Record<string, ForgeKey> = { QUOTA: 'audit.quota', TIMEOUT: 'audit.timeout', LIMIT: 'audit.limit', NOT_PUBLISHED: 'audit.unpublished', PSI_ERROR: 'audit.psiError', NO_FCP: 'audit.noFcp', RUNNING: 'audit.measuring' };
@@ -94,6 +95,7 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
     if (!projectId) return;
     const { ok, data } = await call(projectId, 'GET').catch(() => ({ ok: false, data: {} }));
     if (ok) setAudit(data as Audit);
+    else setAudit((a) => a ?? { url: null, mobile: null, desktop: null, readFailed: true });   // sin datos: panel vacío con aviso, no carga eterna
   }, [projectId]);
 
   useEffect(() => { void load(); }, [load]);
@@ -185,6 +187,7 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
   const LABELS = [t('hub.tab.performance'), t('audit.accessibility'), t('audit.bestPractices'), 'SEO'];
   const SCORES: (keyof Row)[] = ['perf_score', 'a11y_score', 'best_practices_score', 'seo_score'];
   const cls = v('cls').map((c) => (c !== null ? Math.round(Number(c) * 1000) / 1000 : null)) as [number | null, number | null];
+  if (!audit) return <div className="flex justify-center py-6"><Working label={t('common.loading')} /></div>;
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
@@ -207,8 +210,8 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
       </div>
 
       {measuring && <p className="text-sm text-foreground">{t('audit.measuring')}</p>}
-      {error && (
-        <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-2 text-sm text-red-500">{error}</div>
+      {(error || audit.readFailed) && (
+        <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-2 text-sm text-red-500">{error ?? t('audit.failed')}</div>
       )}
       {/* Sin dirección publicada no hay nada que volver a medir (antes salía junto a «Publica el sitio…»). */}
       {stale && audit?.url && <p className="text-sm text-foreground">{t('audit.remeasure')}</p>}

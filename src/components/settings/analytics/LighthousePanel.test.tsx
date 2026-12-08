@@ -24,6 +24,14 @@ describe('LighthousePanel: lista vieja', () => {
     expect(screen.getByText('audit.fix')).toBeTruthy();
   });
 
+  it('carga: ícono mientras lee; si la lectura falla, aviso en vez de cargar para siempre', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    render(<LighthousePanel projectId="p1" />);
+    expect(screen.getByText('common.loading')).toBeTruthy();
+    expect(await screen.findByText('audit.failed')).toBeTruthy();
+    expect(screen.queryByText('common.loading')).toBeNull();
+  });
+
   it('con los dos tipos fallidos todo es viejo y no hay botón', async () => {
     const audit = { url: 'https://juul.mx', mobile: row('failed', [issue('a', 'Viejo A')]), desktop: null };
     vi.stubGlobal('fetch', vi.fn(async (u: string) => ({ ok: true, json: async () => (u.endsWith('/photos') ? { originals: 0 } : audit) })));

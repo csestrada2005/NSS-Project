@@ -3,6 +3,7 @@ import { Search, Wrench } from 'lucide-react';
 import { platformService } from '@/services/PlatformService';
 import { auditSeo, SEO_WARN_ONLY } from '@/utils/seoAudit.js';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { Working } from '../Working';
 import type { ForgeKey } from '@/i18n/forge/en';
 
 /** B9a: Analíticas → Google (SEO). La revisión es local y gratis (archivos del editor); «Arreglar SEO» manda el pedido al chat. */
@@ -16,6 +17,7 @@ export function SeoPanel({ projectId, files, onFixInChat }: { projectId: string 
     return () => { alive = false; };
   }, [projectId]);
   const audit = useMemo(() => (files && url !== undefined ? auditSeo(files, url) : null), [files, url]);
+  if (projectId && files && url === undefined) return <div className="flex justify-center py-6"><Working label={t('common.loading')} /></div>;
   if (!audit || audit.pages.length === 0) return null;
 
   const label = (k: string, imgs = 0, words = 0) => t(`seo.k.${k}` as ForgeKey, { count: String(k === 'thin_text' ? words : imgs) });

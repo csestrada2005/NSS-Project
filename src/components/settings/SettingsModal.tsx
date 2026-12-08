@@ -87,6 +87,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
   // Analytics date range state
   const [anSub, setAnSub] = useState<'visits' | 'speed' | 'seo' | 'gsc'>('visits');   // UX2b: Analíticas en subpestañas
+  const [anSeen, setAnSeen] = useState<Set<string>>(() => new Set(['visits']));   // subpestañas ya abiertas: se quedan montadas (volver es instantáneo)
   const [visitsKey, setVisitsKey] = useState(0);   // B7b: al mover «Contar visitas» se vuelve a leer el aviso
   const [dateRange, setDateRange] = useState(() => {
     const end = new Date().toISOString().slice(0, 10);
@@ -262,15 +263,15 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                 {([['visits', 'visits.visits'], ['speed', 'hub.tab.performance'], ...(isStatic ? [['seo', 'seo.title'], ['gsc', 'gsc.title']] : [])] as [typeof anSub, ForgeKey][]).map(([id, label]) => (
                   <button
                     key={id}
-                    onClick={() => setAnSub(id)}
+                    onClick={() => { setAnSub(id); setAnSeen((s) => (s.has(id) ? s : new Set(s).add(id))); }}
                     className={`px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${anSub === id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
                   >
                     {t(label)}
                   </button>
                 ))}
               </div>
-              {anSub === 'visits' && (
-                <div className="space-y-2">
+              {anSeen.has('visits') && (
+                <div className={`space-y-2 ${anSub === 'visits' ? '' : 'hidden'}`}>
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="flex items-center gap-2">
                       <label className="text-xs text-muted-foreground">{t('settings.analytics.from')}</label>
@@ -295,9 +296,9 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                   <StaticVisitsPanel key={visitsKey} projectId={projectId} dateRange={dateRange} />
                 </div>
               )}
-              {anSub === 'speed' && <LighthousePanel projectId={projectId} onFixInChat={isStatic ? onFixInChat : undefined} has3d={isStatic && !!files && has3d(files)} />}
-              {anSub === 'seo' && isStatic && <SeoPanel projectId={projectId} files={files} onFixInChat={onFixInChat} />}
-              {anSub === 'gsc' && isStatic && <SearchConsolePanel projectId={projectId} />}
+              {anSeen.has('speed') && <div className={anSub === 'speed' ? '' : 'hidden'}><LighthousePanel projectId={projectId} onFixInChat={isStatic ? onFixInChat : undefined} has3d={isStatic && !!files && has3d(files)} /></div>}
+              {anSeen.has('seo') && isStatic && <div className={anSub === 'seo' ? '' : 'hidden'}><SeoPanel projectId={projectId} files={files} onFixInChat={onFixInChat} /></div>}
+              {anSeen.has('gsc') && isStatic && <div className={anSub === 'gsc' ? '' : 'hidden'}><SearchConsolePanel projectId={projectId} /></div>}
             </div>
           )}
 
