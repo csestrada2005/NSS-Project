@@ -454,6 +454,9 @@ export function StudioEngine() {
   // Con el foco dentro de la vista previa la tecla no llega aquí: la sonda del marco la reenvía como «forge:chat-hotkey».
   useEffect(() => {
     const toggle = () => {
+      // El Espacio del atajo también «presiona» el botón con foco (el último clicado, p. ej. de la barra): se le quita el foco. Los campos de texto lo conservan.
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && !a.matches('input, textarea, select, [contenteditable="true"]')) a.blur();
       if (isCommandModalOpen) {
         setChatPeeking(v => !v);
       } else {
