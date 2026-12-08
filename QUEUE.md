@@ -14,6 +14,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 ## CHAT2 — Chat en dos cajas (propuesta D del lienzo, 2026-12-08)
 - HECHO (`9c9b7db`): pedido abajo a la izquierda (320 px, texto arriba y botones abajo) y respuesta abajo a la derecha (380 px, tope 50vh); en celular (<640 px) una sola columna. Ctrl+Espacio con el foco dentro de la vista previa: la sonda lo reenvía (`chat-hotkey`).
 - Check (bundle index-3bNu6OUE, PRUEBA-SEO1): M1 OK para la caja de escribir; M2, M4 y M5 OK. Sin medir: tarjetas reales en 380 px (M3 gasta créditos, Samuel decide) y M6 celular (la herramienta no achica la ventana; Samuel lo ve con F12).
+- Fix `a1a7b48`: el Espacio del atajo presionaba el último botón clicado (abría el menú ☰). Ahora el atajo le quita el foco (los campos de texto lo conservan). Check (bundle index-CiG0pvlr): N1 ☰/Chat/Vista no se activan, N2 en el marco OK, N3 texto y foco se quedan → OK.
+- Visto de paso (sin tocar): el menú ☰ no cierra con Escape, y sus botones ocultos reciben el foco con Tab.
 - Pendiente: si Ctrl+Espacio falla sin tocar el sitio = sospecha del teclado chino de Windows (no confirmada); la salida sería sumar Ctrl+K.
 
 ## UX — Notas de Samuel del 2026-12-06. Bloques: UX1 textos, UX2 favicon + Ajustes sin scroll, UX3 pasos del chat (y por qué salen pasos de «mirar el sitio» en preguntas simples), UX4 menciones azules en grupos, UX5 vista previa de archivos (opción B: chat de Wyrd, grupos, archivos del cliente y comprobantes). Textos explicativos: opción A (solo Ajustes de Wyrd)
