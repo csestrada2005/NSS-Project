@@ -61,5 +61,7 @@ describe('E1: elemento señalado', () => {
     expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'select-result', target: { ...ok, tag: '<img onerror>' } } }, frame)).toBeNull();
     expect(acceptPreviewMessage({ source: {}, data: { wyrd: 'select-result', target: ok } }, frame)).toBeNull();
     expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'select-end' } }, frame)).toEqual({ kind: 'selectEnd' });
+    expect(acceptPreviewMessage({ source: frame, data: { wyrd: 'chat-hotkey' } }, frame)).toEqual({ kind: 'chatHotkey' });
+    expect(acceptPreviewMessage({ source: {}, data: { wyrd: 'chat-hotkey' } }, frame)).toBeNull();
   });
 });

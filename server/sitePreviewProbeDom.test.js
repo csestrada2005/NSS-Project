@@ -238,3 +238,14 @@ test('si el elemento no está a la vista, primero se desplaza hasta él (centrad
   await actTimed(t, { kind: 'click', ref: refs.Lejos }, 'f');
   assert.deepEqual(calls[0], ['far', 'center']);
 });
+
+test('Ctrl+Espacio dentro del marco avisa al estudio (chat-hotkey); otras teclas no', () => {
+  const { w, out } = boot('<p>hola</p>');
+  const key = (init) => { const e = new w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); w.document.body.dispatchEvent(e); return e; };
+  key({ code: 'Space' });
+  key({ code: 'KeyK', ctrlKey: true });
+  assert.equal(out.filter((m) => m.wyrd === 'chat-hotkey').length, 0);
+  const e = key({ code: 'Space', ctrlKey: true });
+  assert.equal(out.filter((m) => m.wyrd === 'chat-hotkey').length, 1);
+  assert.equal(e.defaultPrevented, true);
+});

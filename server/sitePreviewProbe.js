@@ -25,6 +25,8 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
   var ce = console.error;
   console.error = function () { try { add('console.error: ' + Array.prototype.slice.call(arguments).map(String).join(' ')); } catch (x) {} return ce.apply(console, arguments); };
   window.addEventListener('load', function () { send(); post({ wyrd: 'probe-ready', path: location.pathname }); });
+  // Con el foco dentro del marco, el Ctrl+Espacio del estudio no llega a su ventana: se le avisa.
+  document.addEventListener('keydown', function (e) { if (e.ctrlKey && e.code === 'Space') { e.preventDefault(); post({ wyrd: 'chat-hotkey' }); } }, true);
 
   function pick(sel) { try { return document.querySelector(sel); } catch (e) { return null; } }
   function visible(el) {

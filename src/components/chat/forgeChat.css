@@ -76,6 +76,21 @@
    y no se veían. */
 .fc-stack.fc-stack-barra { max-height: none; overflow: visible; }
 
+/* 2026-12-08 (Samuel, propuesta D): dos cajas chiquitas en las esquinas de abajo y el centro del sitio libre.
+   Tu pedido a la izquierda (la barra va al final del DOM, por eso row-reverse) y la respuesta a la derecha;
+   cada una mide lo que trae, con tope. Solo dentro del chat: la tarjeta «edición apagada» sigue centrada. */
+.forge-chat > .fc-modal-layer { flex-direction: row-reverse; justify-content: space-between; align-items: flex-end; }
+.forge-chat > .fc-modal-layer > .fc-stack { width: min(380px, calc(50% - 6px)); max-height: 50vh; }
+.forge-chat > .fc-modal-layer > .fc-stack.fc-stack-barra { width: min(320px, calc(50% - 6px)); max-height: none; }
+.forge-chat .typebar { flex-wrap: wrap; }
+.forge-chat .typebar textarea { flex: 1 1 100%; order: -1; }
+.forge-chat .typebar .fc-enviar { margin-left: auto; }
+@media (max-width: 640px) {
+  /* En celular no caben dos cajas a los lados: una sola columna abajo, como antes. */
+  .forge-chat > .fc-modal-layer { flex-direction: column; align-items: stretch; }
+  .forge-chat > .fc-modal-layer > .fc-stack, .forge-chat > .fc-modal-layer > .fc-stack.fc-stack-barra { width: 100%; }
+}
+
 /* ---------- adjuntos (bloque 3) ---------- */
 .fc-adjuntos { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .fc-adjunto {

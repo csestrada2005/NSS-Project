@@ -451,18 +451,23 @@ export function StudioEngine() {
   // dentro de ChatInterface, así que sólo funcionaba después de abrir el chat
   // al menos una vez con click). Con el chat cerrado, abre; con el chat ya
   // abierto, alterna el "peek" (esconder typebar/tarjetas sin cerrar).
+  // Con el foco dentro de la vista previa la tecla no llega aquí: la sonda del marco la reenvía como «forge:chat-hotkey».
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey && e.code === 'Space')) return;
-      e.preventDefault();
+    const toggle = () => {
       if (isCommandModalOpen) {
         setChatPeeking(v => !v);
       } else {
         handleOpenChat();
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey && e.code === 'Space')) return;
+      e.preventDefault();
+      toggle();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('forge:chat-hotkey', toggle);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('forge:chat-hotkey', toggle); };
   }, [isCommandModalOpen, handleOpenChat]);
 
   // -------------------------------------------------------------------------

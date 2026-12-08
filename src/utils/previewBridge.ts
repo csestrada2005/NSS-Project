@@ -89,6 +89,7 @@ export type PreviewMessage =
   | { kind: 'ready'; path?: string }
   | { kind: 'select'; target: PickedTarget }
   | { kind: 'selectEnd' }
+  | { kind: 'chatHotkey' }
   | { kind: 'lint'; id: string; findings: LintFinding[] }
   | { kind: 'snapshot'; id: string; snapshot: PageSnapshot }
   | { kind: 'act'; id: string; ok: boolean; note: string; layout?: Record<string, unknown> };
@@ -118,6 +119,7 @@ export function acceptPreviewMessage(event: { source: unknown; data: unknown }, 
   }
   if (d.wyrd === 'select-result') { const target = cleanTarget(d.target); return target ? { kind: 'select', target } : null; }
   if (d.wyrd === 'select-end') return { kind: 'selectEnd' };
+  if (d.wyrd === 'chat-hotkey') return { kind: 'chatHotkey' };
   if (d.wyrd === 'lint-result') return typeof d.id === 'string' ? { kind: 'lint', id: d.id.slice(0, 64), findings: cleanFindings(d.findings, d.width) } : null;
   if (d.wyrd === 'snapshot-result') {
     if (typeof d.id !== 'string' || !d.snapshot || typeof d.snapshot !== 'object' || Array.isArray(d.snapshot)) return null;

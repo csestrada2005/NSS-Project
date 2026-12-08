@@ -136,6 +136,8 @@ export function StaticSitePreview({ projectId, viewportMode, onViewportChange, o
         reportWaiters.current.clear();
       } else if (m.kind === 'select') {
         onPickRef.current?.(m.target);
+      } else if (m.kind === 'chatHotkey') {
+        window.dispatchEvent(new Event('forge:chat-hotkey'));   // lo escucha StudioEngine, igual que el Ctrl+Espacio de su ventana
       } else if (m.kind === 'selectEnd') {
         onPickEndRef.current?.();
       } else if (m.kind === 'ready') {
