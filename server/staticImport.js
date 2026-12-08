@@ -5,6 +5,7 @@
 import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, normalizePath } from '../src/utils/staticSite.js';
 import { loggerFor } from './errorLog.js';
 import { invalidateSitePreview } from './sitePreview.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 export const SITE_BUCKET = 'site-files';
@@ -54,7 +55,7 @@ export function registerStaticImport(app, { repo, requireOwner, enabled, now = D
     const r = repo();
     if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
     const project = await r.getProject(projectId);
-    if (!project || project.user_id !== req.userId) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (!mayEditProject(req, project)) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
     if (project.kind !== 'generated') { fail(res, 409, 'NOT_EMPTY', 'Este proyecto ya es un sitio importado.'); return null; }
     const recent = await r.countRecentStatic(project.user_id, new Date(now() - DAY_MS).toISOString());
     if (recent >= STATIC_LIMITS.dailyImports) {
@@ -117,7 +118,7 @@ export function registerStaticImport(app, { repo, requireOwner, enabled, now = D
       const r = repo();
       if (!r) return fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.');
       const project = await r.getProject(projectId);
-      if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
+      if (!mayEditProject(req, project)) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
       if (project.kind !== 'generated') return fail(res, 409, 'ALREADY_STATIC', 'La importación ya terminó; no se puede cancelar.');
       const site = await r.listSiteFiles(projectId);
       await r.removeBinary(projectId, site.filter((s) => s.stored_in === 'bucket').map((s) => s.path));

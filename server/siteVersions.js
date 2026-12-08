@@ -9,6 +9,7 @@ import { STATIC_LIMITS, isPublishable } from '../src/utils/staticSite.js';
 import { SITE_BUCKET } from './staticImport.js';
 import { newToken } from './sitePreview.js';
 import { loggerFor } from './errorLog.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 const keyOf = (versionId, path) => `versions/${versionId}/${path}`;
@@ -42,7 +43,7 @@ export function registerSiteVersions(app, { repo, requireOwner, enabled, preview
       const r = repo();
       if (!r) return fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.');
       const project = await r.getProject(projectId);
-      if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
+      if (!mayEditProject(req, project)) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
       if (project.kind !== 'static') return fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.');
       if (busy.has(projectId)) return fail(res, 409, 'BUSY', 'Ya se está publicando este proyecto. Espera un momento.');
       busy.add(projectId); locked = true;
@@ -102,7 +103,7 @@ export function registerSiteVersions(app, { repo, requireOwner, enabled, preview
       const r = repo();
       if (!r) return fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.');
       const project = await r.getProject(projectId);
-      if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
+      if (!mayEditProject(req, project)) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
       const host = await r.getHost(token);
       if (!host || host.kind !== 'client' || host.project_id !== projectId) return fail(res, 404, 'NOT_FOUND', 'Copia no encontrada.');
       if (!host.revoked_at) await r.revokeHost(token);

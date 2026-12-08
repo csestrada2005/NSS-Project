@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import { MAX_SIDE } from './assets.js';
 import { PERF_WARN_ONLY, isPhotoAudit, mergeIssues, sitePath } from '../src/utils/perfAudit.js';
 import { loggerFor } from './errorLog.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 const ZONE = 'photo-originals';
@@ -81,7 +82,7 @@ export function registerStaticPerf(app, { repo, db, requireOwner, busy, log = co
     const r = repo();
     if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
     const p = await r.getProject(projectId);
-    if (!p || p.user_id !== req.userId) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (!mayEditProject(req, p)) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
     if (p.kind !== 'static') { fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.'); return null; }
     return r;
   }

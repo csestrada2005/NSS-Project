@@ -22,9 +22,11 @@ import { confirmProjectDelete } from '@/components/forge/confirmProjectDelete';
 import ArchivedProject from '@/components/forge/ArchivedProject';
 import { projectDBService } from '@/services/ProjectDBService';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface ForgeProject {
   id: string;
+  user_id?: string;
   name: string;
   description: string | null;
   created_at: string;
@@ -61,6 +63,7 @@ export default function ProjectHubPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
   const { lang, t } = useForgeLang();
+  const { user } = useAuth();
   const formatDate = (iso: string | null | undefined) => (iso ? formatRelativeDate(iso, lang) : t('hub.never'));
   const [project, setProject] = useState<ForgeProject | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -88,7 +91,7 @@ export default function ProjectHubPage() {
       const supabase = SupabaseService.getInstance().client;
       const { data } = await supabase
         .from('forge_projects')
-        .select('id, name, description, created_at, updated_at, deployment_url, last_deployed_at, last_active_at, ai_call_count, supabase_project_url, supabase_project_ref, kind')
+        .select('id, user_id, name, description, created_at, updated_at, deployment_url, last_deployed_at, last_active_at, ai_call_count, supabase_project_url, supabase_project_ref, kind')
         .eq('id', projectId)
         .single();
       if (data) {
@@ -99,6 +102,9 @@ export default function ProjectHubPage() {
       setIsLoading(false);
     }
   };
+
+  // SH1: un invitado edita el sitio, pero solo el dueño renombra y borra el proyecto.
+  const isOwner = !!project && project.user_id === user?.id;
 
   const handleDeleteProject = async () => {
     // 2026-10-13: el mismo borrado que la papelera del dashboard. Antes borraba
@@ -316,6 +322,7 @@ export default function ProjectHubPage() {
           <div className="max-w-xl space-y-8">
             <h2 className="text-lg font-bold text-foreground">{t('hub.tab.settings')}</h2>
 
+            {isOwner && <>
             {/* Rename */}
             <div className="space-y-3">
               <label className="block text-sm font-medium text-neutral-300">{t('newProject.nameLabel')}</label>
@@ -349,6 +356,7 @@ export default function ProjectHubPage() {
                 {isDeleting ? t('hub.deleting') : t('dashboard.deleteProject')}
               </button>
             </div>
+            </>}
           </div>
         )}
       </main>

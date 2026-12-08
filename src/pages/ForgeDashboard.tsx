@@ -36,6 +36,9 @@ interface ForgeProject {
   supabase_project_ref?: string | null;
   /** B6b: 'static' = sitio importado; su miniatura es la vista previa viva. */
   kind?: string | null;
+  /** SH1: proyecto de otro que me compartieron (no se borra ni se comparte desde aquí). */
+  shared?: boolean;
+  shared_by?: string | null;
 }
 
 // N6: la lista ya cargada se recuerda mientras la pestaña de Wyrd siga abierta: al volver a /forge se ve al instante y se revalida
@@ -108,6 +111,18 @@ const ForgeDashboard = () => {
 
   const supabase = SupabaseService.getInstance().client;
 
+  const loadShared = async (): Promise<ForgeProject[]> => {
+    try {
+      const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
+      const r = await fetch('/api/shared-projects', { headers: { Authorization } });
+      if (!r.ok) return [];
+      const body = await r.json();
+      return (body.projects ?? []).map((p: ForgeProject) => ({ ...p, shared: true }));
+    } catch {
+      return [];
+    }
+  };
+
   const loadProjects = async () => {
     if (!user) return;
     // N6: con lista a la vista se revalida en silencio (sin cargador, sin tirar la lista).
@@ -123,8 +138,11 @@ const ForgeDashboard = () => {
         .order("updated_at", { ascending: false });
       if (fetchError) throw fetchError;
       if (data) {
-        listCache = { userId: user.id, projects: data as ForgeProject[] };
-        setProjects(data as ForgeProject[]);
+        // SH1: más los que otros me compartieron; si esa lectura falla, se ven al menos los propios.
+        const shared = await loadShared();
+        const all = [...(data as ForgeProject[]), ...shared].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+        listCache = { userId: user.id, projects: all };
+        setProjects(all);
       }
     } catch (err) {
       // Revalidando en silencio, un fallo no tira la lista que ya se ve.
@@ -357,15 +375,15 @@ const ForgeDashboard = () => {
                     {t('dashboard.deleting')}
                   </div>
                 )}
-                {/* Delete button */}
-                <button
+                {/* Delete button (solo el dueño) */}
+                {!project.shared && <button
                   onClick={(e) => deleteProject(e, project.id)}
                   className="absolute top-3 right-3 z-10 p-1.5 rounded-md bg-background/80 text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-all"
                   title={t('dashboard.deleteProject')}
                   aria-label={t('dashboard.deleteProject')}
                 >
                   <Trash2 size={14} />
-                </button>
+                </button>}
 
                 {/* Miniatura: la vista previa viva del sitio importado (B6b). */}
                 <ProjectPreview project={project} title={t('dashboard.previewOf', { name: project.name })} />
@@ -375,7 +393,11 @@ const ForgeDashboard = () => {
                   <p className="text-xs text-muted-foreground mt-1">
                     {t('dashboard.updated', { when: formatDate(project.updated_at) })}
                   </p>
-                  <div className="h-4 mt-1" />
+                  {project.shared ? (
+                    <p className="h-4 mt-1 text-xs text-primary truncate">
+                      {project.shared_by ? t('dashboard.sharedBy', { name: project.shared_by }) : t('dashboard.shared')}
+                    </p>
+                  ) : <div className="h-4 mt-1" />}
 
                   {/* Action buttons */}
                   <div className="flex gap-2 mt-4 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity">
@@ -392,14 +414,14 @@ const ForgeDashboard = () => {
                       <LayoutDashboard size={11} />
                       Hub
                     </button>
-                    <button
+                    {!project.shared && <button
                       onClick={(e) => shareProjectFn(e, project)}
                       className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-accent text-muted-foreground hover:text-foreground rounded-lg transition-colors"
                       title={t('dashboard.shareProject')}
                       aria-label={t('dashboard.shareProject')}
                     >
                       <Share2 size={11} />
-                    </button>
+                    </button>}
                   </div>
                 </div>
               </div>

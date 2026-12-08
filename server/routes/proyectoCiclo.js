@@ -12,7 +12,7 @@ import {
 } from '../projectManagementApi.js';
 
 export function registerProyectoCiclo(app, deps) {
-  const { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites, requireProjectOwnership, supabaseAdmin } = deps;
+  const { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites, requireProjectOwner, requireProjectOwnership, supabaseAdmin } = deps;
 
   /** CF3: dominios (con su zona) del proyecto en el servidor de sitios; null si no hay servidor de sitios. */
   async function cfSiteOf(projectId) {
@@ -29,7 +29,7 @@ export function registerProyectoCiclo(app, deps) {
 
   app.delete('/api/projects/:projectId', async (req, res) => {
     const { projectId } = req.params;
-    if (!(await requireProjectOwnership(req, res, projectId))) return;
+    if (!(await requireProjectOwner(req, res, projectId))) return;
     if (!supabaseAdmin) return res.status(503).json({ error: 'Database not configured' });
     const { data: project } = await supabaseAdmin
       .from('forge_projects')

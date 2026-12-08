@@ -3,6 +3,7 @@
 import { connectDomain, grantCovering } from '../domainGrants.js';
 import { siteTargets } from '../domainSite.js';
 import { searchDomains, purchaseDomain, DEFAULT_MAX_PRICE_USD } from '../domainPurchase.js';
+import { isProjectMember } from '../projectAccess.js';
 
 export function registerDominios(app, deps) {
   const { CLOUDFLARE_API_KEY, cfSites, refreshPendingDomains, requireProjectOwnership, supabaseAdmin, syncAuthSiteUrl } = deps;
@@ -182,7 +183,7 @@ export function registerDominios(app, deps) {
       .single();
   
     if (!domain) return res.status(404).json({ error: 'Domain not found' });
-    if (domain.forge_projects?.user_id !== req.userId) {
+    if (domain.forge_projects?.user_id !== req.userId && !(await isProjectMember(supabaseAdmin, domain.project_id, req.userId))) {   // SH1: invitado también
       return res.status(403).json({ error: 'Forbidden' });
     }
   

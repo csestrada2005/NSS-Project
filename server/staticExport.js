@@ -9,6 +9,7 @@ import { isReservedPath } from '../src/utils/staticSite.js';
 import { scanConnections } from './staticReplace.js';
 import { NOTES_FILE } from './staticNotes.js';
 import { loggerFor } from './errorLog.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 export const EXPORT_MAX_BYTES = 25 * 1024 * 1024;
@@ -99,7 +100,7 @@ export function registerStaticExport(app, { repo, requireOwner, state = async ()
     const r = repo();
     if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
     const project = await r.getProject(projectId);
-    if (!project || project.user_id !== req.userId) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (!mayEditProject(req, project)) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
     if (project.kind !== 'static') { fail(res, 409, 'NOT_STATIC', 'Solo se puede descargar un sitio importado.'); return null; }
     const files = (await r.listSiteFilesFull(projectId)).filter((f) => !isReservedPath(f.path) && f.path !== CONNECTIONS_FILE).sort((a, b) => a.path.localeCompare(b.path));
     const total = files.reduce((n, f) => n + (f.size_bytes ?? 0), 0);

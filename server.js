@@ -77,6 +77,7 @@ import { registerProyectoSeguridad } from './server/routes/proyectoSeguridad.js'
 import { registerProyectoArchivos } from './server/routes/proyectoArchivos.js';
 import { registerProyectoAcceso } from './server/routes/proyectoAcceso.js';
 import { registerAnaliticas } from './server/routes/analiticas.js';
+import { isProjectMember } from './server/projectAccess.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -277,7 +278,8 @@ async function requireAuth(req, res, next) {
 // appropriate status/body to `res` and returns false, so callers do:
 //     if (!(await requireProjectOwnership(req, res, projectId))) return;
 // ---------------------------------------------------------------------------
-async function requireProjectOwnership(req, res, projectId, adminClient = supabaseAdmin) {
+// SH1: también pasa un invitado del proyecto (deja req.memberOf); con ownerOnly (borrar, compartir) solo el dueño.
+async function requireProjectOwnership(req, res, projectId, adminClient = supabaseAdmin, ownerOnly = false) {
   if (!projectId) {
     res.status(400).json({ error: 'projectId is required' });
     return false;
@@ -302,11 +304,16 @@ async function requireProjectOwnership(req, res, projectId, adminClient = supaba
     return false;
   }
   if (project.user_id !== req.userId) {
+    if (!ownerOnly && await isProjectMember(adminClient, projectId, req.userId)) {
+      req.memberOf = projectId;
+      return true;
+    }
     res.status(403).json({ error: 'Forbidden' });
     return false;
   }
   return true;
 }
+const requireProjectOwner = (req, res, projectId) => requireProjectOwnership(req, res, projectId, supabaseAdmin, true);
 
 // Webhook viejo de Wyrd (/api/credits/webhook) ELIMINADO el 2026-11-02 a pedido de Samuel: iba después de express.json(), así que la
 // firma de Stripe nunca verificó y nunca acreditó nada (0 compras en forge_credit_transactions). OJO: los creadores de sesiones de
@@ -1079,7 +1086,7 @@ function kickAutoEnsure(projectId) {
 }
 
 registerDb(app, { SUPABASE_MANAGEMENT_TOKEN, autoEnsureFailedAt, decryptAES256, executeProjectSql, kickAutoEnsure, provisionInFlight, requireProjectOwnership, runEnsure, supabaseAdmin });
-registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites: () => sitesCf, requireProjectOwnership, supabaseAdmin });
+registerProyectoCiclo(app, { SUPABASE_MANAGEMENT_TOKEN, SUPABASE_URL, cfSites: () => sitesCf, requireProjectOwner, requireProjectOwnership, supabaseAdmin });
 registerProyectoSeguridad(app, {
   readSecurityIgnored, requireProjectOwnership, runProjectSecurityCheck, supabaseAdmin,
   // B8a: revisión con IA tras «Revisar» (mismo modelo y mismo cobro por intent que el chat del sitio).
@@ -1087,7 +1094,7 @@ registerProyectoSeguridad(app, {
   accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
 });
 registerProyectoArchivos(app, { listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin });
-registerProyectoAcceso(app, { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwnership, siteServicesState, supabaseAdmin });
+registerProyectoAcceso(app, { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwner, requireProjectOwnership, siteServicesState, supabaseAdmin });
 registerAnaliticas(app, { supabaseAdmin, logSitio, requirePlatformAdmin, ENCRYPTION_SECRET, googleClientId, googleConfigured, googleRedirectUri });   // B7b: visitas y Lighthouse (dueño o equipo); B7c: resumen de sitios (admin)
 
 // Reparar / terminar una base a medias (2026-10-12, 2026-10-13): completa lo

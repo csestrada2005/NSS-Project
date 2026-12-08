@@ -3,6 +3,7 @@
 // Compuerta: banderas, dueño, proyecto 'static', una prueba a la vez por proyecto. Respuesta del modelo forzada con tool use.
 import { randomUUID } from 'node:crypto';
 import { loggerFor } from './errorLog.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 export const TEST_LIMITS = { goal: 500, steps: 15, totalMs: 90_000, snapshotBytes: 20 * 1024, maxTokens: 800, lockIdleMs: 10_000, say: 120, line: 300, list: 10, layoutBytes: 6000 };
@@ -197,7 +198,7 @@ export function registerStaticTest(app, { repo, requireOwner, enabled, callModel
     running.set(projectId, run);
     try {
       const project = await r.getProject(projectId);
-      if (!project || project.user_id !== req.userId) { running.delete(projectId); return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); }
+      if (!mayEditProject(req, project)) { running.delete(projectId); return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); }
       if (project.kind !== 'static') { running.delete(projectId); return fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.'); }
 
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();

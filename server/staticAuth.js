@@ -8,6 +8,7 @@ import { configureAuthSignup } from './authSignup.js';
 import { ROLES_SQL } from './staticDbChange.js';
 import { badCredentials, clientIdHint, disableOwnGoogle, enableOwnGoogle, googleValues, readOwnGoogle, requireNewPasswords, unverifiedUsers } from './staticGoogleOwn.js';
 import { loggerFor } from './errorLog.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 export const ACCOUNTS_MIN_PASSWORD = 8;
@@ -88,7 +89,7 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
     const r = repo();
     if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
     const project = await r.getProject(projectId);
-    if (!project || project.user_id !== req.userId) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (!mayEditProject(req, project)) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
     if (project.kind !== 'static') { fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.'); return null; }
     const t = await target(projectId);
     if (!t?.ref || !t?.url) { fail(res, 409, 'NO_DB', 'Este sitio todavía no tiene base de datos.'); return null; }

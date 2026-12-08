@@ -14,6 +14,7 @@ import { supabaseEditRepo } from './staticEdit.js';
 import { SITE_BUCKET } from './staticImport.js';
 import { planCellUpdate, adminSql, ADMIN_LEVELS, ROLES_SQL } from './staticDbChange.js';
 import { loggerFor } from './errorLog.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 export const DB_VENDOR_PATH = 'vendor/supabase.js';
@@ -260,7 +261,7 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
     const r = repo();
     if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
     const project = await r.getProject(projectId);
-    if (!project || project.user_id !== req.userId) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (!mayEditProject(req, project)) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
     if (project.kind !== 'static') { fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.'); return null; }
     return r;
   }

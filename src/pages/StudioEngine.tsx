@@ -226,6 +226,7 @@ export function StudioEngine() {
 
   const [isPublic, setIsPublic] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);   // SH1: solo el dueño comparte; un invitado edita pero no ve «Invitar»
   const [showPublishClient, setShowPublishClient] = useState(false);
   const [currentProjectName, setCurrentProjectName] = useState<string>('');
   // Avance de la barra de carga (StudioLoadOverlay). Ref y no state: persiste
@@ -260,6 +261,7 @@ export function StudioEngine() {
         .single();
 
       if (project?.name) setCurrentProjectName(project.name);
+      setIsOwner(project?.user_id === user.id);
 
       if (!project) {
         // Check public access
@@ -873,13 +875,13 @@ export function StudioEngine() {
                     <Download size={16} />
                     {t('studio.menu.export')}
                   </button>
-                  <button
+                  {isOwner && <button
                     onClick={() => { setIsMenuPanelOpen(false); setShowShareModal(true); }}
                     className="w-full flex items-center gap-3 px-5 py-3 text-sm text-foreground hover:bg-primary/10 hover:text-primary transition-colors"
                   >
                     <UserPlus size={16} />
                     {t('studio.menu.invite')}
-                  </button>
+                  </button>}
                   {projectId && !isReadOnly && (
                     <button
                       onClick={() => { setIsMenuPanelOpen(false); setShowPublishClient(true); }}

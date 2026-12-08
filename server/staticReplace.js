@@ -11,6 +11,7 @@ import { isReservedPath } from '../src/utils/staticSite.js';
 import { NOTES_FILE, notesSection, mergeNotes } from './staticNotes.js';
 import { DB_CONFIG_PATH, plugDb, readSupabaseUmd, supabaseStaticDbRepo } from './staticDb.js';
 import { loggerFor } from './errorLog.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
@@ -63,7 +64,7 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
     const r = repo();
     if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
     const project = await r.getProject(projectId);
-    if (!project || project.user_id !== req.userId) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (!mayEditProject(req, project)) { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
     if (project.kind !== 'static') { fail(res, 409, 'NOT_STATIC', 'Solo un sitio importado puede reemplazar su diseño.'); return null; }
     return r;
   }

@@ -43,6 +43,7 @@ import { perfFixText, SCENE3D_FIX_TEXT } from './staticPerf.js';
 import { MAIL_EVENTS, MAIL_VARS, MAIL_LIMITS, validateMailTemplate } from '../src/utils/siteMailTemplate.js';
 import { normalizeDesign, defaultDesign } from '../src/utils/accountEmailDesign.js';
 import { parseAccountTemplate } from './accountEmail.js';
+import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
@@ -775,7 +776,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
     const st = { ai: 0, db: 0, rows: 0, accounts: 0, roles: 0, checks: 0, repair: message.startsWith(AUTO_REPAIR_PREFIX) ? 1 : 0, started: false, calls: 0, tools: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, outcome: 'rejected', recipes: [] };
     try {
       const project = await r.getProject(projectId);
-      if (!project || project.user_id !== req.userId) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
+      if (!mayEditProject(req, project)) return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
       if (project.kind !== 'static') return fail(res, 409, 'NOT_STATIC', 'Este proyecto no es un sitio importado.');
 
       // CLIP2: archivos de un zip entran ANTES de leer el sitio (así el modelo ve la versión nueva de un texto reemplazado).
@@ -1435,7 +1436,7 @@ ${JSON.stringify(shown)}` };
     const r = repo();
     if (!r) { fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.'); return null; }
     const project = await r.getProject(projectId);
-    if (!project || project.user_id !== req.userId || project.kind !== 'static') { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
+    if (!mayEditProject(req, project) || project.kind !== 'static') { fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.'); return null; }
     return r;
   };
   app.get('/api/projects/:projectId/static-notes', async (req, res) => {
@@ -1476,7 +1477,7 @@ ${JSON.stringify(shown)}` };
       const r = repo();
       if (!r) return fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.');
       const project = await r.getProject(projectId);
-      if (!project || project.user_id !== req.userId || project.kind !== 'static') return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
+      if (!mayEditProject(req, project) || project.kind !== 'static') return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
       const rows = (await r.listSiteFiles(projectId)).filter((s) => s.stored_in === 'files');
       const texts = await r.readTexts(projectId, rows.map((s) => s.path));
       const diff = rows.filter((s) => texts.has(s.path) && bytes(texts.get(s.path)) !== Number(s.size_bytes))

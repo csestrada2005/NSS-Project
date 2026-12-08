@@ -4,10 +4,11 @@ import { createClient } from '@supabase/supabase-js';
 import { isEmail } from '../formInbox.js';
 import { normalizeWhatsapp } from '../siteWhatsapp.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from '../projectRoles.js';
+import { SHAREABLE_ROLES, pickInvitees } from '../projectAccess.js';
 import { deleteServerSecret, isValidSecretName, isValidSecretValue, listServerSecretNames, requiredSecretsFromFiles, secretsStatus, setServerSecret } from '../projectSecrets.js';
 
 export function registerProyectoAcceso(app, deps) {
-  const { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwnership, siteServicesState, supabaseAdmin } = deps;
+  const { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwner, requireProjectOwnership, siteServicesState, supabaseAdmin } = deps;
 
   // A dónde llega el formulario del sitio (Bloque 3): lo lee y lo cambia el dueño del proyecto; el cambio vale al instante, sin republicar.
   app.get('/api/projects/:projectId/form-destination', async (req, res) => {
@@ -193,5 +194,87 @@ export function registerProyectoAcceso(app, deps) {
     }
     console.log(`[secrets] ${projectId} · ${name} · borrada`);
     res.json({ ok: true });
+  });
+
+  // SH1 — Compartir proyecto: el dueño elige admins/devs del equipo y ellos editan el MISMO proyecto, sin aceptar nada.
+  // Las filas de forge_project_collaborators las escribe solo el servidor (la base no deja escribirlas desde el navegador).
+  const teamOf = async () => {
+    const { data, error } = await supabaseAdmin.from('profiles').select('id, full_name, email, role, avatar_url').in('role', SHAREABLE_ROLES).order('full_name');
+    return error ? null : data ?? [];
+  };
+  app.get('/api/projects/:projectId/share', async (req, res) => {
+    const { projectId } = req.params;
+    if (!(await requireProjectOwner(req, res, projectId))) return;
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
+    const [team, { data: rows, error }] = await Promise.all([
+      teamOf(),
+      supabaseAdmin.from('forge_project_collaborators').select('user_id').eq('project_id', projectId).eq('status', 'accepted'),
+    ]);
+    if (!team || error) return res.status(500).json({ error: 'Could not read' });
+    res.json({ team: team.filter((p) => p.id !== req.userId), members: (rows ?? []).map((r) => r.user_id) });
+  });
+  app.post('/api/projects/:projectId/share', async (req, res) => {
+    const { projectId } = req.params;
+    if (!(await requireProjectOwner(req, res, projectId))) return;
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
+    const team = await teamOf();
+    if (!team) return res.status(500).json({ error: 'Could not read' });
+    const ids = pickInvitees(req.body?.userIds, team, req.userId);
+    if (ids.length === 0) return res.status(400).json({ error: 'Nobody to share with' });
+    const { data: existing, error: readErr } = await supabaseAdmin.from('forge_project_collaborators').select('id, user_id, status, role').eq('project_id', projectId).in('user_id', ids);
+    if (readErr) return res.status(500).json({ error: 'Could not read' });
+    const had = new Map((existing ?? []).map((r) => [r.user_id, r]));
+    const fresh = ids.filter((id) => !had.has(id));
+    // Filas viejas (invitación pendiente o rechazada del modal anterior): pasan a aceptada y de edición.
+    const revived = ids.filter((id) => had.has(id) && had.get(id).status !== 'accepted');
+    const fix = ids.filter((id) => had.has(id) && (had.get(id).status !== 'accepted' || had.get(id).role !== 'edit')).map((id) => had.get(id).id);
+    if (fresh.length) {
+      const { error } = await supabaseAdmin.from('forge_project_collaborators').insert(fresh.map((user_id) => ({ project_id: projectId, user_id, invited_by: req.userId, role: 'edit', status: 'accepted' })));
+      if (error) { logSitio(`[share] ${projectId} · no se pudo compartir: ${error.message}`); return res.status(500).json({ error: 'Could not share' }); }
+    }
+    if (fix.length) {
+      const { error } = await supabaseAdmin.from('forge_project_collaborators').update({ status: 'accepted', role: 'edit' }).in('id', fix);
+      if (error) { logSitio(`[share] ${projectId} · no se pudo actualizar: ${error.message}`); return res.status(500).json({ error: 'Could not share' }); }
+    }
+    const told = [...fresh, ...revived];
+    if (told.length) {
+      const [{ data: project }, { data: me }] = await Promise.all([
+        supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
+        supabaseAdmin.from('profiles').select('full_name').eq('id', req.userId).maybeSingle(),
+      ]);
+      const { error } = await supabaseAdmin.from('notifications').insert(told.map((user_id) => ({
+        user_id, type: 'project_shared', title: 'Te compartieron un proyecto',
+        body: `${me?.full_name || 'Alguien del equipo'} compartió «${project?.name ?? 'un proyecto'}» contigo. Ya lo ves en tus proyectos de Wyrd.`,
+        payload: { project_id: projectId }, read: false,
+      })));
+      if (error) logSitio(`[share] ${projectId} · aviso no enviado: ${error.message}`);   // compartir ya quedó; el aviso es extra
+    }
+    console.log(`[share] ${projectId} · compartido con ${told.length} persona(s)`);
+    res.json({ ok: true, added: told.length });
+  });
+  app.delete('/api/projects/:projectId/share/:userId', async (req, res) => {
+    const { projectId, userId } = req.params;
+    if (!(await requireProjectOwner(req, res, projectId))) return;
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
+    const { error } = await supabaseAdmin.from('forge_project_collaborators').delete().eq('project_id', projectId).eq('user_id', userId);
+    if (error) return res.status(500).json({ error: 'Could not remove' });
+    console.log(`[share] ${projectId} · acceso quitado`);
+    res.json({ ok: true });
+  });
+  // Proyectos que otros compartieron conmigo (para la lista de Wyrd), con el nombre de quien los comparte.
+  app.get('/api/shared-projects', async (req, res) => {
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
+    const { data: rows, error } = await supabaseAdmin.from('forge_project_collaborators').select('project_id').eq('user_id', req.userId).eq('status', 'accepted');
+    if (error) return res.status(500).json({ error: 'Could not read' });
+    const ids = (rows ?? []).map((r) => r.project_id);
+    if (ids.length === 0) return res.json({ projects: [] });
+    const { data: projects, error: pErr } = await supabaseAdmin.from('forge_projects')
+      .select('id, name, description, created_at, updated_at, deployment_url, supabase_project_ref, kind, user_id')
+      .in('id', ids).eq('kind', 'static').neq('user_id', req.userId);
+    if (pErr) return res.status(500).json({ error: 'Could not read' });
+    const owners = [...new Set((projects ?? []).map((p) => p.user_id))];
+    const { data: people } = owners.length ? await supabaseAdmin.from('profiles').select('id, full_name, email').in('id', owners) : { data: [] };
+    const nameOf = new Map((people ?? []).map((p) => [p.id, p.full_name || p.email || null]));
+    res.json({ projects: (projects ?? []).map(({ user_id, ...p }) => ({ ...p, shared_by: nameOf.get(user_id) ?? null })) });
   });
 }
