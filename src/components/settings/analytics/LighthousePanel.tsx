@@ -113,10 +113,10 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
     return list.length && r?.measured_at ? [{ s, when: new Date(r.measured_at).toLocaleString(lang), list }] : [];
   });
   const serverOnly = issues.filter((i) => PERF_WARN_ONLY.includes(i.id));
-  const photos = issues.filter((i) => isPhotoAudit(i.id));
   // PI1: lo que la IA decidió no arreglar sale del botón y va gris abajo (vuelve si Google nombra algo nuevo en ese punto).
   const { active: notIgnored, hidden: ignored } = splitPerfIgnored(issues, audit?.perfIgnored);
   const forChat = notIgnored.filter((i) => !PERF_WARN_ONLY.includes(i.id) && !isPhotoAudit(i.id));
+  const photos = notIgnored.filter((i) => isPhotoAudit(i.id));
   const lastMeasured = STRATS.map((s) => audit?.[s]?.measured_at).filter(Boolean).sort().pop() ?? null;
   const stale = !!lastMeasured && !!audit?.lastDeployedAt && audit.lastDeployedAt > lastMeasured;
   const saved = () => window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));   // la vista previa se recarga
@@ -136,6 +136,7 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
         setPhotoMsg(parts.join(' '));
         toast.message(parts.join(' '));   // el chat puede tapar el panel enseguida
         if (data.compressed) saved();
+        if (data.ignored) await load();   // PI2: las fotos que ya no bajan pasan a Ignorados
       }
       if (forChat.length) onFixInChat(t('audit.fixMessage'));
     } catch {
@@ -312,7 +313,7 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
                     <ul className="pl-5 text-xs text-muted-foreground space-y-0.5 list-disc">
                       {ignored.map((i) => (
                         <li key={i.id}>
-                          {i.title} — {i.ignored.reason} <span className="italic">({t('audit.ignoredBy')})</span>{' '}
+                          {i.title} — {i.ignored.reason} <span className="italic">({t(i.ignored.by === 'wyrd' ? 'audit.ignoredByWyrd' : 'audit.ignoredBy')})</span>{' '}
                           <button type="button" onClick={() => void unignore(i.id)} disabled={fixing} className="underline hover:text-foreground disabled:opacity-50">{t('audit.unignore')}</button>
                         </li>
                       ))}

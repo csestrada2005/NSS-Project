@@ -5,7 +5,7 @@ import express from 'express';
 import sharp from 'sharp';
 import { fakeDb } from './fakeDb.js';
 import { psiIssues, mergeIssues, sitePath, isPhotoAudit, PERF_FIX_REQUEST, SCENE3D_FIX_REQUEST, has3d } from '../src/utils/perfAudit.js';
-import { perfFixText, shrinkPhoto, registerStaticPerf, readAuditIssues, SCENE3D_FIX_TEXT } from './staticPerf.js';
+import { perfFixText, shrinkPhoto, registerStaticPerf, readAuditIssues, readPerfIgnored, SCENE3D_FIX_TEXT } from './staticPerf.js';
 
 // B9b: lo que Google marcó se reparte entre el chat, Wyrd (fotos) y «es del servidor»; las fotos se comprimen solo si Google las nombró,
 // el original se guarda antes de tocar la del sitio y se puede devolver.
@@ -81,7 +81,7 @@ test('shrinkPhoto: mismo formato y más ligera; si ya no baja 10 % o no es JPG/P
 });
 
 function world({ issues = psiIssues(PSI), busy = new Set() } = {}) {
-  const db = fakeDb({ forge_lighthouse: [{ project_id: P, strategy: 'mobile', status: 'done', url: BASE, issues }, { project_id: P, strategy: 'desktop', status: 'failed', url: BASE, issues: [{ id: 'viejo', cat: 'performance', title: 'Viejo', display: null, items: [] }] }] });
+  const db = fakeDb({ forge_projects: [{ id: P, perf_ignored: [] }], forge_lighthouse: [{ project_id: P, strategy: 'mobile', status: 'done', url: BASE, issues }, { project_id: P, strategy: 'desktop', status: 'failed', url: BASE, issues: [{ id: 'viejo', cat: 'performance', title: 'Viejo', display: null, items: [] }] }] });
   const live = new Map();   // ruta → Buffer (almacén del sitio)
   const zone = new Map();   // ruta → Buffer (photo-originals)
   let manifest = null;
@@ -182,4 +182,19 @@ test('PI1: splitPerfIgnored esconde lo ignorado y lo devuelve si Google nombra a
   assert.deepEqual(splitPerfIgnored([more], [e]).active.map((i) => i.id), ['a']);   // algo nuevo → vuelve
   assert.deepEqual(splitPerfIgnored([a], null).active.length, 1);
   assert.deepEqual(withPerfIgnored([e, { id: 'b' }], [{ ...e, reason: 'otra' }]).map((x) => [x.id, x.reason]), [['b', undefined], ['a', 'otra']]);
+});
+
+test('PI2: si ninguna foto nombrada baja más, Wyrd las deja como ignoradas (by wyrd) y la vez siguiente no hay nada que comprimir', async () => {
+  const w = world();
+  try {
+    const hero = await shrinkPhoto(await noisy('jpeg'), 'image/jpeg');   // ya aligerada: no baja otro 10 %
+    w.live.set('img/hero.jpg', hero);
+    w.rows.push({ path: 'img/hero.jpg', size_bytes: hero.length, content_type: 'image/jpeg', stored_in: 'bucket' });
+    const c = await w.call('POST', 'photos/compress');
+    assert.deepEqual([c.s, c.j.compressed, c.j.ignored > 0], [200, 0, true]);
+    const saved = await readPerfIgnored(w.db, P);
+    assert.ok(saved.length > 0 && saved.every((e) => e.by === 'wyrd' && isPhotoAudit(e.id) && /aligerar/.test(e.reason)));
+    const again = await w.call('POST', 'photos/compress');
+    assert.deepEqual([again.j.named, again.j.ignored], [0, 0]);
+  } finally { w.close(); }
 });

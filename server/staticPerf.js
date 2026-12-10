@@ -6,7 +6,7 @@
 //  - el resto → instrucciones para el retoque del chat (perfFixText). Regla de Samuel: nunca quitar funciones, solo cargarlas mejor.
 import sharp from 'sharp';
 import { MAX_SIDE } from './assets.js';
-import { PERF_WARN_ONLY, isPhotoAudit, mergeIssues, sitePath, withPerfIgnored } from '../src/utils/perfAudit.js';
+import { PERF_WARN_ONLY, isPhotoAudit, mergeIssues, perfIgnoreEntry, sitePath, splitPerfIgnored, withPerfIgnored } from '../src/utils/perfAudit.js';
 import { loggerFor } from './errorLog.js';
 import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
@@ -135,8 +135,9 @@ export function registerStaticPerf(app, { repo, db, requireOwner, busy, log = co
 
   // Solo las fotos que Google nombró en un aviso de fotos y que son archivos del sitio.
   app.post('/api/projects/:projectId/photos/compress', locked(async (r, projectId, res) => {
-    const { url, issues } = await readAuditIssues(db, projectId);
-    const named = [...new Set(issues.filter((i) => isPhotoAudit(i.id)).flatMap((i) => i.items).map((x) => x.url).filter(Boolean))];
+    const { url, issues, ignored } = await readAuditIssues(db, projectId);
+    const photoIssues = splitPerfIgnored(issues, ignored).active.filter((i) => isPhotoAudit(i.id));
+    const named = [...new Set(photoIssues.flatMap((i) => i.items).map((x) => x.url).filter(Boolean))];
     const paths = [...new Set(named.map((u) => (url ? sitePath(u, url) : null)).filter(Boolean))];
     const outside = named.filter((u) => !url || !sitePath(u, url)).length;
     const site = new Map((await r.listSiteFilesFull(projectId)).map((f) => [f.path, f]));
@@ -158,8 +159,15 @@ export function registerStaticPerf(app, { repo, db, requireOwner, busy, log = co
       await replace(r, projectId, path, small, buf, f.content_type);
       before += buf.length; after += small.length; compressed += 1;
     }
-    log(`[photos] compress project=${projectId.slice(0, 8)} named=${named.length} compressed=${compressed} bytes=${before}->${after} outside=${outside}`);
-    res.json({ named: named.length, compressed, before, after, outside, originals: manifest.files.length });
+    // PI2: ninguna foto bajó → Wyrd lo deja como ignorado (sale del botón); vuelve si Google nombra otra foto. Un fallo aquí no tumba la respuesta.
+    let skipped = 0;
+    if (named.length && !compressed) {
+      const why = paths.length ? 'Ya no se pueden aligerar más sin perder calidad.' : 'Vienen de otra página y Wyrd no las puede tocar.';
+      const entries = photoIssues.map((i) => perfIgnoreEntry(i, why, new Date(), 'wyrd')).filter(Boolean);
+      await savePerfIgnored(db, projectId, entries).then(() => { skipped = entries.length; }).catch((e) => logError('[photos] ignorados no guardados:', e?.message ?? e));
+    }
+    log(`[photos] compress project=${projectId.slice(0, 8)} named=${named.length} compressed=${compressed} bytes=${before}->${after} outside=${outside} ignored=${skipped}`);
+    res.json({ named: named.length, compressed, before, after, outside, originals: manifest.files.length, ignored: skipped });
   }));
 
   app.post('/api/projects/:projectId/photos/restore', locked(async (r, projectId, res) => {

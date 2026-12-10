@@ -86,10 +86,10 @@ export function has3d(files) {
 const perfItemKey = (x) => x.url ?? x.selector;
 
 /** Entrada para perf_ignored a partir del punto actual; null si el punto no está en la lista o falta el motivo. */
-export function perfIgnoreEntry(issue, reason, at = new Date()) {
+export function perfIgnoreEntry(issue, reason, at = new Date(), by = 'ai') {
   const why = String(reason ?? '').trim().slice(0, 400);
   if (!issue?.id || !why) return null;
-  return { id: issue.id, title: issue.title, items: (issue.items ?? []).map(perfItemKey).filter(Boolean), reason: why, by: 'ai', at: at.toISOString() };
+  return { id: issue.id, title: issue.title, items: (issue.items ?? []).map(perfItemKey).filter(Boolean), reason: why, by, at: at.toISOString() };
 }
 
 /** Separa lo que sigue pendiente de lo ignorado (este último lleva `ignored`, la entrada guardada). */
