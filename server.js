@@ -344,7 +344,7 @@ const mcp = registerMcp(app, {
     notes: async (projectId) => (await supabaseReplaceRepo(supabaseAdmin).readTexts(projectId, [NOTES_FILE])).get(NOTES_FILE) ?? null,
   },
 });
-const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a) });
+const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a), appUrl: () => APP_URL });
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
 // Quién pone su Google. Con grupo del CRM: los clientes del grupo (interruptor del dev prendido). Brief G: un sitio importado ('static') SIN grupo usa

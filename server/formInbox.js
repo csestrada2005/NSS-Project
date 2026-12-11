@@ -48,16 +48,48 @@ export function parseSubmission(body) {
   return { ok: true, trap: false, replyTo, fields };
 }
 
-/** Correo para el dueño: una fila por campo. Todo el texto del visitante va escapado. */
-export function buildMail({ siteName, fields }) {
+/** Hasta 2 correos extra (además del destino): limpios, sin repetidos ni el destino. null = alguno no es un correo. */
+export const MAX_CC = 2;
+export function cleanCc(list, primary = '') {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const raw of list) {
+    const e = typeof raw === 'string' ? raw.trim() : '';
+    if (!e) continue;
+    if (!isEmail(e)) return null;
+    if (e.toLowerCase() !== String(primary).toLowerCase() && !out.some((x) => x.toLowerCase() === e.toLowerCase())) out.push(e);
+  }
+  return out.length > MAX_CC ? null : out;
+}
+
+/**
+ * Correo para el dueño (CM2: estilo Nebu, franja negra y logo de Nebu): una fila por campo. Todo el texto del visitante va escapado.
+ * `logo` = dirección https del logo de Nebu (o '' → el nombre en texto).
+ */
+export function buildMail({ siteName, fields, logo = '' }) {
   const site = cleanName(siteName);
+  const head = /^https:\/\/[^\s"'<>\\]+$/.test(logo)
+    ? `<img src="${esc(logo)}" alt="Nebu Studio" height="40" style="display:inline-block;height:40px;border:0;vertical-align:middle">`
+    : '<span style="font-size:18px;font-weight:bold;color:#ffffff">Nebu Studio</span>';
   const rows = fields
-    .map((f) => `<tr><td style="padding:6px 12px 6px 0;color:#666;vertical-align:top;white-space:nowrap">${esc(f.label)}</td><td style="padding:6px 0;white-space:pre-wrap">${esc(f.value)}</td></tr>`)
+    .map((f) => `<tr><td style="padding:12px 0;border-bottom:1px solid #eeeeee"><div style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#777777;margin-bottom:4px">${esc(f.label)}</div><div style="font-size:15px;line-height:1.5;color:#111111;white-space:pre-wrap">${esc(f.value)}</div></td></tr>`)
     .join('');
   return {
     subject: `Nuevo mensaje desde ${site}`,
-    html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#111"><p>Alguien llenó el formulario de <b>${esc(site)}</b>:</p><table>${rows}</table><p style="color:#666;font-size:13px">Si respondes a este correo, tu respuesta va directo a quien escribió.</p></div>`,
-    text: `Nuevo mensaje desde ${site}\n\n${fields.map((f) => `${f.label}: ${f.value}`).join('\n')}`,
+    html: `<div style="background:#f4f4f4;padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:6px;overflow:hidden;font-family:Arial,sans-serif;color:#111111">
+<tr><td bgcolor="#0d0d0d" style="background:#0d0d0d;padding:16px 28px">${head}</td></tr>
+<tr><td style="padding:28px">
+<p style="margin:0 0 4px;font-size:20px;font-weight:bold">Nuevo mensaje</p>
+<p style="margin:0 0 16px;font-size:14px;color:#555555">Alguien llenó el formulario de <b>${esc(site)}</b>.</p>
+<div style="height:3px;width:40px;background:#e0404f;margin:0 0 8px"></div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
+<p style="margin:20px 0 0;font-size:13px;color:#777777">Si respondes a este correo, tu respuesta va directo a quien escribió.</p>
+</td></tr>
+<tr><td style="padding:14px 28px;background:#fafafa;font-size:11px;color:#999999">Enviado con Nebu Studio</td></tr>
+</table>
+</div>`,
+    text: `Nuevo mensaje desde ${site}\n\n${fields.map((f) => `${f.label}: ${f.value}`).join('\n')}\n\n—\nEnviado con Nebu Studio`,
   };
 }
 
@@ -76,12 +108,13 @@ export function createLimiter(max, windowMs = 3600_000, now = Date.now) {
 }
 
 /** @returns {Promise<boolean>} true sólo si Resend aceptó el correo. */
-export async function sendFormMail({ resendKey, to, siteName, fields, replyTo, fetchImpl = fetch }) {
-  const mail = buildMail({ siteName, fields });
+/** `to` = un correo o una lista (destino + extras). */
+export async function sendFormMail({ resendKey, to, siteName, fields, replyTo, logo = '', fetchImpl = fetch }) {
+  const mail = buildMail({ siteName, fields, logo });
   const res = await fetchImpl('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: fromHeader(siteName), to: [to], subject: mail.subject, html: mail.html, text: mail.text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+    body: JSON.stringify({ from: fromHeader(siteName), to: [].concat(to), subject: mail.subject, html: mail.html, text: mail.text, ...(replyTo ? { reply_to: replyTo } : {}) }),
   }).catch(() => null);
   return !!res?.ok;
 }

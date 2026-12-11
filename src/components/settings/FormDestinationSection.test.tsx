@@ -32,7 +32,7 @@ describe('FormDestinationSection (Ajustes → Correo)', () => {
     vi.stubGlobal('fetch', f);
     render(<FormDestinationSection projectId="p1" />);
     await waitFor(() => expect(f).toHaveBeenCalled());
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('');
     expect(screen.queryByText(/email\.form\.google/)).toBeNull();
   });
 });

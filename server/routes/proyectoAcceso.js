@@ -1,7 +1,7 @@
 // Acceso al sitio de un proyecto: destino del formulario, roles/usuarios del sitio y llaves (secretos). Mudado de server.js (B5.10e) sin cambiar lógica: el texto de cada ruta es el original.
 // El valor de un secreto entra y nunca sale (ver server/projectSecrets.js). siteServicesState se queda en server.js (lo usan otras partes) y llega por `deps`.
 import { createClient } from '@supabase/supabase-js';
-import { isEmail } from '../formInbox.js';
+import { cleanCc, isEmail } from '../formInbox.js';
 import { normalizeWhatsapp } from '../siteWhatsapp.js';
 import { readRolesState, createProjectUser, setUserRole, deleteProjectUser } from '../projectRoles.js';
 import { SHAREABLE_ROLES, pickInvitees } from '../projectAccess.js';
@@ -15,11 +15,12 @@ export function registerProyectoAcceso(app, deps) {
     const { projectId } = req.params;
     if (!(await requireProjectOwnership(req, res, projectId))) return;
     if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
-    const { data, error } = await supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle();
+    // `*`: la columna `cc` (CM2) puede no existir si la migración 20240175 no se ha aplicado.
+    const { data, error } = await supabaseAdmin.from('forge_form_destinations').select('*').eq('project_id', projectId).maybeSingle();
     if (error) return res.status(500).json({ error: 'Could not read' });
     // Brief G: si no hay destino guardado y el sitio tiene Google conectado, llega al correo de esa cuenta: se muestra como valor por defecto.
     const g = await siteServicesState(projectId).catch(() => null);
-    res.json({ email: data?.email ?? '', googleEmail: g?.googleOn ? g.googleEmail : null });
+    res.json({ email: data?.email ?? '', cc: Array.isArray(data?.cc) ? data.cc : [], googleEmail: g?.googleOn ? g.googleEmail : null });
   });
   app.put('/api/projects/:projectId/form-destination', async (req, res) => {
     const { projectId } = req.params;
@@ -27,7 +28,14 @@ export function registerProyectoAcceso(app, deps) {
     if (!supabaseAdmin) return res.status(503).json({ error: 'Not configured' });
     const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
     if (!isEmail(email)) return res.status(400).json({ error: 'Invalid email' });
-    const { error } = await supabaseAdmin.from('forge_form_destinations').upsert({ project_id: projectId, email, updated_at: new Date().toISOString() });
+    const cc = cleanCc(req.body?.cc, email);   // CM2: hasta 2 correos más
+    if (!cc) return res.status(400).json({ error: 'Invalid extra emails', code: 'BAD_CC' });
+    const row = { project_id: projectId, email, updated_at: new Date().toISOString() };
+    let { error } = await supabaseAdmin.from('forge_form_destinations').upsert({ ...row, cc });
+    // Sin la migración 20240175 la columna no existe: un destino solo se guarda igual que antes; con extras se avisa.
+    const noColumn = error && /\bcc\b/.test(error.message ?? '');
+    if (noColumn && !cc.length) ({ error } = await supabaseAdmin.from('forge_form_destinations').upsert(row));
+    else if (noColumn) { logSitio('[form] falta la migración 20240175 (cc)'); return res.status(409).json({ error: 'Missing migration', code: 'NO_MIGRATION' }); }
     if (error) { logSitio('[form] destination save error:', error.message); return res.status(500).json({ error: 'Could not save' }); }
     res.json({ ok: true });
   });

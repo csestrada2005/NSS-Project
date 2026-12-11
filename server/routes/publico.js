@@ -3,14 +3,16 @@
 import crypto from 'crypto';
 import express from 'express';
 import { accessTokenFor, createMeetEvent, sendGmail } from '../googleConnector.js';
-import { createLimiter, FORM_LIMITS, formRecipient, parseSubmission, sendFormMail, buildMail, cleanName } from '../formInbox.js';
+import { createLimiter, FORM_LIMITS, formRecipient, parseSubmission, sendFormMail, buildMail, cleanName, cleanCc } from '../formInbox.js';
 import { SITE_LIMITS, busyBlocks, slotConflicts, parseAvailability, parseBooking, parseUpload, visitorBookingMail, bookingRow, formRow, BOOKING_HEADERS, FORM_HEADERS, createSheet, appendRow, createFolder, uploadFile } from '../googleSite.js';
 import { clientIp } from '../clientIp.js';
 import { parseVisit } from '../siteVisits.js';
 import { mxDate, orderValues } from '../siteMail.js';
 
 export function registerPublico(app, deps) {
-  const { RESEND_API_KEY, decryptAES256, googleClientId, googleConfigured, logSitio, siteGoogleCandidates, supabaseAdmin, siteMail = { on: () => false }, siteSql } = deps;
+  const { RESEND_API_KEY, decryptAES256, googleClientId, googleConfigured, logSitio, siteGoogleCandidates, supabaseAdmin, siteMail = { on: () => false }, siteSql, appUrl = () => '' } = deps;
+  // CM2: el aviso al dueño lleva el logo de Nebu (public/logo.png) cuando Wyrd tiene dirección https.
+  const nebuLogo = () => { const b = String(appUrl() || '').replace(/\/+$/, ''); return /^https:\/\//.test(b) ? `${b}/logo.png` : ''; };
 
   // Buzón de formularios de los sitios publicados (Bloque 3, destino «correo»). PÚBLICO a propósito: lo llama el navegador
   // de un visitante desde otro dominio (Vercel), sin sesión; por eso va ANTES de requireAuth y con CORS abierto sin cookies.
@@ -35,15 +37,19 @@ export function registerPublico(app, deps) {
     const ip = clientIp(req);
     if (!formSiteLimit(projectId) || !formIpLimit(`${projectId}|${ip}`)) return res.status(429).json({ error: 'Too many submissions. Try again later.' });
     const [{ data: dest, error: destErr }, { data: project }] = await Promise.all([
-      supabaseAdmin.from('forge_form_destinations').select('email').eq('project_id', projectId).maybeSingle(),
+      // `*`: la columna `cc` (CM2) puede no existir aún si la migración no se ha aplicado; así el formulario sigue igual.
+      supabaseAdmin.from('forge_form_destinations').select('*').eq('project_id', projectId).maybeSingle(),
       supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
     ]);
     if (destErr) { logSitio('[form] destination read error:', destErr.message); return res.status(500).json({ error: 'Could not send' }); }
+    const logo = nebuLogo();
+    const extra = (main) => [main, ...(cleanCc(dest?.cc, main) ?? [])];   // destino + hasta 2 correos más
     // Bloque 4: si el dueño del sitio conectó su Google (y su equipo lo prendió), el correo sale de SU Gmail y la respuesta queda en su hoja.
     const g = await siteGoogleFor(projectId);
     if (g.ok) {
-      const mail = buildMail({ siteName: project?.name, fields: parsed.fields });
-      const gSent = await sendGmail({ accessToken: g.accessToken, to: formRecipient(dest?.email, g), subject: mail.subject, html: mail.html, replyTo: parsed.replyTo });
+      const mail = buildMail({ siteName: project?.name, fields: parsed.fields, logo });
+      const gTo = formRecipient(dest?.email, g);
+      const gSent = gTo && await sendGmail({ accessToken: g.accessToken, to: extra(gTo).join(', '), subject: mail.subject, html: mail.html, replyTo: parsed.replyTo });
       if (gSent) {
         saveRow(g, projectId, 'forms_sheet_id', `Formulario · ${cleanName(project?.name)}`, FORM_HEADERS, formRow(parsed.fields));
         ackForm(projectId, project, parsed, g, dest?.email);
@@ -55,7 +61,7 @@ export function registerPublico(app, deps) {
     if (!RESEND_API_KEY) return res.status(503).json({ error: 'Form email is not configured' });
     const to = formRecipient(dest?.email, g);   // sin destino guardado, el de la cuenta de Google conectada (aunque su Gmail no haya aceptado el envío)
     if (!to) return res.status(404).json({ error: 'This form has no destination yet' });
-    const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to, siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo });
+    const sent = await sendFormMail({ resendKey: RESEND_API_KEY, to: extra(to), siteName: project?.name, fields: parsed.fields, replyTo: parsed.replyTo, logo });
     if (!sent) { logSitio(`[form] ${projectId} · Resend no aceptó el correo`); return res.status(502).json({ error: 'Could not send' }); }
     ackForm(projectId, project, parsed, g, to);
     res.json({ ok: true });

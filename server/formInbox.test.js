@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSubmission, buildMail, fromHeader, createLimiter, sendFormMail, cleanName, FORM_LIMITS, formRecipient } from './formInbox.js';
+import { parseSubmission, buildMail, fromHeader, createLimiter, sendFormMail, cleanName, FORM_LIMITS, formRecipient, cleanCc } from './formInbox.js';
 
 test('envío normal: campos limpios y reply_to = correo del visitante', () => {
   const r = parseSubmission({ fields: { nombre: ' Ana ', correo: 'ana@x.com', mensaje: 'Hola', vacio: '  ' } });
@@ -68,4 +68,17 @@ test('formRecipient: el destino guardado manda; sin él, el correo de la cuenta 
   assert.equal(formRecipient(undefined, { ok: false, ownerEmail: 'x@y.test' }), null);   // Google no utilizable: no se usa su correo
   assert.equal(formRecipient('no-es-correo', g), 'dueno@gmail.com');            // un destino roto no se usa
   assert.equal(formRecipient(undefined, { ok: true, ownerEmail: 'roto' }), null);
+});
+
+test('CM2: correos extra limpios (máx. 2, sin repetir el destino) y el aviso con estilo Nebu', async () => {
+  assert.deepEqual(cleanCc([' b@x.com ', '', 'A@x.com', 'b@X.com'], 'a@x.com'), ['b@x.com']);
+  assert.equal(cleanCc(['b@x.com', 'c@x.com', 'd@x.com']), null);
+  assert.equal(cleanCc(['no es correo']), null);
+  assert.deepEqual(cleanCc(undefined), []);
+  const m = buildMail({ siteName: 'Nebu', fields: [{ label: 'Área', value: 'Página' }], logo: 'https://app.x/logo.png' });
+  assert.ok(m.html.includes('src="https://app.x/logo.png"') && m.html.includes('#0d0d0d') && m.html.includes('Enviado con Nebu Studio'));
+  assert.ok(!buildMail({ siteName: 'N', fields: [{ label: 'a', value: 'b' }], logo: 'javascript:x' }).html.includes('javascript:'));
+  let sent;
+  await sendFormMail({ resendKey: 'k', to: ['a@x.com', 'b@x.com'], siteName: 'N', fields: [{ label: 'a', value: 'b' }], fetchImpl: async (_u, o) => { sent = JSON.parse(o.body); return { ok: true }; } });
+  assert.deepEqual(sent.to, ['a@x.com', 'b@x.com']);
 });

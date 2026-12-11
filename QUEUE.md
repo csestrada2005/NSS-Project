@@ -3,9 +3,10 @@ Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive 
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
 ## CM — Correos tras la plática del sitio NebuStudio (2026-12-12). Samuel: pie A (se queda, texto por correo), destinatarios A (hasta 3). Orden CM1 → CM2 → CM3
-- CM1 (EN CHECK): Ajustes → Correo resalta solo lo que el sitio usa (cobro = `wyrd-pago`; formulario = `/api/public/form/`; agenda = `/booking` en sus archivos); lo demás en gris con aviso. Muestra y pie por correo; «Sin franja» = banda `#ffffff` (sin migración).
-- Mundos CM1: M0 bundle nuevo; M1 NebuStudio abre en Acuse, Pedido/Cita en gris; M2 Juul con Pedido activo; M3 vista previa del acuse con mensaje de ejemplo y pie «porque nos escribiste»; M4 «Sin franja» cabecera blanca (sin guardar); M5 sitio sin nada → los 3 en gris. Fallo previsto: formulario con otra dirección → M1 todo gris.
-- CM2: aviso «Nuevo mensaje» al dueño con estilo Nebu + hasta 3 destinos (migración a mano). CM3: Wyrd manda a Ajustes para logo/franja, pregunta ≠ cambio, prueba fallida ≠ sitio roto, sin «se encima» detrás de una ventana abierta.
+- CM1 (hecho, `5466ad0`): Ajustes → Correo resalta solo lo que el sitio usa (cobro = `wyrd-pago`; formulario = `/api/public/form/`; agenda = `/booking` en sus archivos); lo demás en gris con aviso. Muestra y pie por correo; «Sin franja» = banda `#ffffff` (sin migración).
+- CM2 (hecho): aviso «Nuevo mensaje» al dueño con estilo Nebu (franja negra, logo `APP_URL/logo.png`, pie «Enviado con Nebu Studio»). Ajustes → Correo: «También le llega a» con 2 correos extra (`forge_form_destinations.cc`), solo para el formulario (no citas ni pedidos).
+- A mano (Samuel): migración `20240175000000_forge_form_cc.sql` (DB principal). Sin ella el formulario y guardar un solo destino siguen igual; con extras Ajustes avisa «falta la migración».
+- CM3: Wyrd manda a Ajustes para logo/franja, pregunta ≠ cambio, prueba fallida ≠ sitio roto, sin «se encima» detrás de una ventana abierta.
 
 ## PERF — Notas de Samuel 2026-12-08: Analíticas lentas/sin ícono (AN1) y el ciclo de «Lo que Google marcó» (PI1). Samuel: A y A
 - AN1 HECHO, SIN CHECK: ícono «Cargando…» en Rendimiento, Google (SEO) y Search Console (antes: tabla vacía o en blanco); si la lectura falla, aviso rojo en vez de cargar para siempre; una subpestaña ya abierta se queda montada (volver no vuelve a pedir nada; se refresca al reabrir Analíticas).
