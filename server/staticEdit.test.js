@@ -228,8 +228,8 @@ test('texto suelto se descarta: ni en la respuesta, ni en lo guardado, ni en el 
   } finally { w.close(); }
 });
 
-test('sin herramientas: un recordatorio, una sola vez; después 422 y nada guardado', async () => {
-  const w = await start({ replies: [turn(say('hola')), turn(say('sigo hablando'))] });
+test('sin herramientas: un recordatorio, una sola vez; sin texto, 422 y nada guardado', async () => {
+  const w = await start({ replies: [turn(), turn()] });
   const w2 = await start({ replies: [turn(say('hola')), turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('ya'))] });
   try {
     const r = await w.send();
@@ -238,6 +238,21 @@ test('sin herramientas: un recordatorio, una sola vez; después 422 y nada guard
     assert.match(w.s.calls[1].messages.at(-1).content, /Use the tools/);
     assert.equal(w.s.writes, 0);
     assert.equal((await w2.send()).status, 200);
+  } finally { w.close(); w2.close(); }
+});
+
+// CM3: «¿se puede que le llegue a otra persona?» contestado en texto, sin herramientas: es la respuesta, no «no pude aplicar ese cambio».
+test('CM3: texto suelto sin cambios = respuesta (el primero); si ya tocó archivos sin finish, sigue el 422 y nada guardado', async () => {
+  const w = await start({ replies: [turn(say('Hoy solo hay un destino.')), turn(say('otra cosa'))] });
+  const w2 = await start({ replies: [turn(rep('index.html', 'Juul 600', 'Juul 700')), turn(say('Listo, cambié el precio.')), turn(say('ya'))] });
+  try {
+    const r = await w.send();
+    assert.deepEqual([r.status, r.body], [200, { summary: 'Hoy solo hay un destino.', changed: [], answer: true }]);
+    assert.equal(w.s.writes, 0);
+    const r2 = await w2.send();
+    assert.deepEqual([r2.status, r2.body.error], [422, MSG.failed]);
+    assert.equal(w2.s.writes, 0);
+    assert.doesNotMatch(w2.s.files.get('index.html'), /Juul 700/);
   } finally { w.close(); w2.close(); }
 });
 
@@ -379,7 +394,7 @@ test('los tokens de caché se suman a la entrada que se cobra', async () => {
 
 test('una línea de registro por retoque: éxito y fallo, con tools= y turns=', async () => {
   const w = await start({ replies: [good] });
-  const f = await start({ replies: [turn(say('a')), turn(say('b'))] });
+  const f = await start({ replies: [turn(), turn()] });
   w.s.usage = { input_tokens: 100, output_tokens: 10, cache_creation_input_tokens: 7, cache_read_input_tokens: 3 };
   try {
     await w.send(); await f.send();

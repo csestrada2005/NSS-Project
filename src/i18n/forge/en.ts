@@ -268,6 +268,7 @@ export const en = {
   'studio.test.fixToast': 'The test found problems.',
   'studio.test.fix': 'Fix',
   'studio.test.fixMessage': 'Fix what failed in the test:',
+  'studio.test.fixPartial': 'Note: the test was cut short, so these failures may come from the test, not the site. Check the code first; if the site already does this right, tell me and change nothing.',
   'studio.test.noBridge': 'I cannot test right now: the preview is not ready.',
   'studio.test.error': 'The test could not continue: {message}',
   'studio.test.missing': 'That is not built on the site yet. If you want it, ask me in the chat.',

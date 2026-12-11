@@ -192,7 +192,9 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
     return s;
   }
   // measure: ¿hay texto desbordado, cortado, encimado o diminuto? Máx. 400 elementos y 300 ms; si se corta, truncated:true.
-  function ownText(el) { var t = ''; for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) t += c.nodeValue; return squash(t, 200); }
+  // CM3: la capa de un texto = su ancestro fijo/pegado más cercano (ventana emergente, barra). Textos de capas distintas no se comparan.
+  function layer(el) { for (var p = el; p && p.nodeType === 1 && p !== document.body; p = p.parentElement) { var ps = getComputedStyle(p).position; if (ps === 'fixed' || ps === 'sticky') return p; } return null; }
+  function ownText(el) { var t = '';for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) t += c.nodeValue; return squash(t, 200); }
   function measure() {
     var t0 = Date.now(), truncated = false, clipped = [], tiny = [], overlaps = [], boxes = [];
     var all = document.body ? document.body.querySelectorAll('*') : [], n = all.length;
@@ -204,7 +206,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
       var own = ownText(el), cs = getComputedStyle(el);
       if (own) {
         if (parseFloat(cs.fontSize) < 11 && tiny.length < 15) tiny.push(squash(own, 60) + ' (' + cs.fontSize + ')');
-        boxes.push({ el: el, r: el.getBoundingClientRect(), t: squash(own, 60) });
+        boxes.push({ el: el, r: el.getBoundingClientRect(), t: squash(own, 60), L: layer(el) });
       }
       if (clipped.length < 15 && squash(el.innerText, 1)) {
         var side = el.scrollWidth > el.clientWidth + 1, tall = el.scrollHeight > el.clientHeight + 1 && cs.overflow !== 'visible' && cs.overflowY !== 'visible';
@@ -215,7 +217,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
       if (Date.now() - t0 > 300) { truncated = true; break; }
       for (var b = a + 1; b < boxes.length && overlaps.length < 15; b++) {
         var A = boxes[a], B = boxes[b];
-        if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
+        if (A.el.contains(B.el) || B.el.contains(A.el) || A.L !== B.L) continue;   // CM3: una ventana o barra fija encima de la página no «se encima»
         var w = Math.min(A.r.left + A.r.width, B.r.left + B.r.width) - Math.max(A.r.left, B.r.left);
         var h = Math.min(A.r.top + A.r.height, B.r.top + B.r.height) - Math.max(A.r.top, B.r.top);
         if (w <= 0 || h <= 0) continue;
@@ -317,7 +319,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
       var label = own || el.getAttribute('alt') || '';
       if ((r.right > innerWidth + 1 || r.left < -1) && cs.position !== 'fixed' && !clippedByParent(el)) add('offscreen', el, label, Math.round(r.left) + '..' + Math.round(r.right) + ' / ' + innerWidth);
       if (!own) continue;
-      boxes.push({ el: el, r: r, t: label });
+      boxes.push({ el: el, r: r, t: label, L: layer(el) });
       var hid = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.overflowY === 'hidden' || cs.overflowY === 'clip';
       if (hid && cs.textOverflow !== 'ellipsis' && el.clientHeight > 0 && (el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2)) add('clipped', el, label, el.scrollWidth + 'x' + el.scrollHeight + ' in ' + el.clientWidth + 'x' + el.clientHeight);
       var fg = rgba(cs.color), bg = fg && fg.a >= 1 ? solidBg(el) : null;
@@ -327,7 +329,7 @@ export const PROBE_SCRIPT = String.raw`(function () { try {
       if (Date.now() - t0 > 300) break;
       for (var b = a + 1; b < boxes.length && out.length < 10; b++) {
         var A = boxes[a], B = boxes[b];
-        if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
+        if (A.el.contains(B.el) || B.el.contains(A.el) || A.L !== B.L) continue;   // CM3: una ventana o barra fija encima de la página no «se encima»
         var w = Math.min(A.r.right, B.r.right) - Math.max(A.r.left, B.r.left), h = Math.min(A.r.bottom, B.r.bottom) - Math.max(A.r.top, B.r.top);
         if (w <= 0 || h <= 0) continue;
         var small = Math.min(A.r.width * A.r.height, B.r.width * B.r.height);

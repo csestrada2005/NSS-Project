@@ -89,7 +89,7 @@ export function mailSystemText(existing = []) {
   const have = existing.length ? existing.map((t) => `- ${t.event}${t.event === 'form_ack' ? (t.enabled ? ' (ON)' : ' (OFF)') : ''}: subject "${t.subject}"`).join('\n') : '- none yet';
   return `BUYER E-MAILS (fixed templates). Wyrd sends three fixed e-mails to the site's buyers/visitors; the site never sends e-mail text itself and you never write e-mail code:
 - order_paid: when a card payment is confirmed (needs payments set up). - form_ack: acknowledgment to whoever fills the contact form (only if the owner wants it; enabled true/false). - booking_confirmed: confirmation of a booked call.
-Call mail_template { event, subject, body, band, enabled } to write one. PLAIN TEXT only (no HTML, no links); subject up to ${MAIL_LIMITS.subject} characters, body up to ${MAIL_LIMITS.body}. Variables, only these: ${MAIL_VARS.map((v) => `{{${v}}}`).join(' ')} (nombre = buyer's name, may be empty; negocio = business; pedido = order number; total = amount paid; fecha = date; resumen = order lines, the message sent, or the booking length). band = the site's main brand color as #rrggbb, taken from its CSS. Wyrd adds the logo, the frame and a fixed footer that cannot be removed.
+Call mail_template { event, subject, body, band, enabled } to write one. PLAIN TEXT only (no HTML, no links); subject up to ${MAIL_LIMITS.subject} characters, body up to ${MAIL_LIMITS.body}. Variables, only these: ${MAIL_VARS.map((v) => `{{${v}}}`).join(' ')} (nombre = buyer's name, may be empty; negocio = business; pedido = order number; total = amount paid; fecha = date; resumen = order lines, the message sent, or the booking length). band = the site's main brand color as #rrggbb, taken from its CSS. Wyrd adds the logo, the frame and a fixed footer that cannot be removed (its text says why the person got it). The owner CAN change the logo (upload one, pick one from the site files or «Usar el logo de Nebu») and remove the color band («Sin franja») in Ajustes → Correo → Correos al comprador: when asked for a logo or to remove the band, tell them exactly where; never say it cannot be done.
 - When this task sets up payments, a contact form or a booking page and that event has NO template yet, ALSO call mail_template for it, written in the site's own tone and language (form_ack with enabled false unless the owner asked to send an acknowledgment). Never replace an existing template unless the owner asked to change it.
 - Free-text e-mails to anyone, newsletters, mass e-mails or attachments do not exist.
 - The finish summary says which e-mail was written and that it can be edited in Ajustes → Correo.
@@ -1313,6 +1313,9 @@ ${JSON.stringify(shown)}` };
       let terminal = null;
       let reminded = false;
       let limit = false;
+      let wrote = false;   // usó alguna herramienta que no es solo de lectura
+      let said = '';       // primer texto suelto del modelo
+      const READ_ONLY = new Set(['view_file', 'search_files', 'read_rows']);
       st.started = true;
       while (!terminal && !limit) {
         if (st.calls >= loop.turns || now() - t0 >= LOOP_LIMITS.ms) { limit = true; break; }
@@ -1321,7 +1324,12 @@ ${JSON.stringify(shown)}` };
         // Un turno cortado por tamaño puede traer una llamada a medias: no se usa. Texto suelto: se descarta.
         const uses = out.stopReason === 'max_tokens' ? [] : (Array.isArray(out.content) ? out.content : []).filter((b) => b?.type === 'tool_use');
         if (uses.length === 0) {
-          if (reminded) break;   // dos turnos sin herramientas: no se guarda nada
+          // CM3: si solo leyó y contestó en texto (una pregunta), ese texto es la respuesta, en vez de «no pude aplicar ese cambio».
+          if (!said && out.stopReason !== 'max_tokens') said = (Array.isArray(out.content) ? out.content : []).filter((b) => b?.type === 'text').map((b) => b.text).join('\n').trim();
+          if (reminded) {   // dos turnos sin herramientas: no se guarda nada
+            if (said && !wrote) terminal = { kind: 'answer', text: said.slice(0, 4000) };
+            break;
+          }
           reminded = true;
           messages = [...messages, { role: 'assistant', content: [{ type: 'text', text: '(no tool call)' }] },
             { role: 'user', content: out.stopReason === 'max_tokens' ? 'Your last answer was cut off (too long). Make smaller calls, then call finish.' : 'Use the tools. Call finish { summary } when the work is done, or cannot { message } if it cannot be done.' }];
@@ -1330,6 +1338,7 @@ ${JSON.stringify(shown)}` };
         const results = [];
         for (const u of uses) {
           if (++st.tools > loop.tools) { limit = true; break; }
+          if (!READ_ONLY.has(u.name)) wrote = true;
           const o = await runTool(u.name, u.input);
           results.push({ type: 'tool_result', tool_use_id: u.id, content: o.text ?? '', ...(o.error ? { is_error: true } : {}) });
           if (o.terminal) { terminal = o.terminal; break; }

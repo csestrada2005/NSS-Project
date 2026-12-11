@@ -263,6 +263,7 @@ export const es: Record<ForgeKey, string> = {
   'studio.test.fixToast': 'La prueba encontró fallos.',
   'studio.test.fix': 'Arreglar',
   'studio.test.fixMessage': 'Arregla lo que falló en la prueba:',
+  'studio.test.fixPartial': 'Ojo: la prueba se cortó antes de terminar, así que estos fallos pueden ser de la prueba y no del sitio. Revisa el código primero; si el sitio ya hace eso bien, dímelo y no cambies nada.',
   'studio.test.noBridge': 'No puedo probar ahora: la vista previa no está lista.',
   'studio.test.error': 'La prueba no pudo continuar: {message}',
   'studio.test.missing': 'Eso todavía no está construido. Si lo quieres, pídemelo en el chat.',

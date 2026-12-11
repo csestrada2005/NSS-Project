@@ -6,7 +6,7 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 - CM1 (hecho, `5466ad0`): Ajustes → Correo resalta solo lo que el sitio usa (cobro = `wyrd-pago`; formulario = `/api/public/form/`; agenda = `/booking` en sus archivos); lo demás en gris con aviso. Muestra y pie por correo; «Sin franja» = banda `#ffffff` (sin migración).
 - CM2 (hecho): aviso «Nuevo mensaje» al dueño con estilo Nebu (franja negra, logo `APP_URL/logo.png`, pie «Enviado con Nebu Studio»). Ajustes → Correo: «También le llega a» con 2 correos extra (`forge_form_destinations.cc`), solo para el formulario (no citas ni pedidos).
 - A mano (Samuel): migración `20240175000000_forge_form_cc.sql` (DB principal). Sin ella el formulario y guardar un solo destino siguen igual; con extras Ajustes avisa «falta la migración».
-- CM3: Wyrd manda a Ajustes para logo/franja, pregunta ≠ cambio, prueba fallida ≠ sitio roto, sin «se encima» detrás de una ventana abierta.
+- CM3 (hecho): el editor manda a Ajustes → Correo para logo y «Sin franja»; una pregunta contestada en texto sale como respuesta (antes «No pude aplicar ese cambio…»; si ya tocó archivos sigue el error); «Arreglar» tras una prueba cortada avisa que el fallo puede ser de la prueba; «se encima» ya no compara texto de una ventana o barra fija con la página de atrás.
 
 ## PERF — Notas de Samuel 2026-12-08: Analíticas lentas/sin ícono (AN1) y el ciclo de «Lo que Google marcó» (PI1). Samuel: A y A
 - AN1 HECHO, SIN CHECK: ícono «Cargando…» en Rendimiento, Google (SEO) y Search Console (antes: tabla vacía o en blanco); si la lectura falla, aviso rojo en vez de cargar para siempre; una subpestaña ya abierta se queda montada (volver no vuelve a pedir nada; se refresca al reabrir Analíticas).

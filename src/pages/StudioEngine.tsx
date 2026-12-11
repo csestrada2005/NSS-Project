@@ -583,7 +583,9 @@ export function StudioEngine() {
       if (run.result === 'error') return { success: true, modifiedFiles: [] as string[], chatResponse: t('studio.test.error', { message: run.error ?? '' }) };
       if (run.report.failed.length > 0) {
         // «Arreglar» NO es automático: manda al carril de edición los fallos y los errores de la página.
-        const message = [t('studio.test.fixMessage'), ...run.report.failed.map((f) => `- ${f}`)].join('\n').slice(0, 1900);
+        // CM3: una prueba cortada (límite o detenida) puede fallar por sí misma: el carril de edición recibe las notas y el aviso.
+        const partial = run.result === 'stopped' || (run.result === 'limit' && run.report.complete === false);
+        const message = [t('studio.test.fixMessage'), ...run.report.failed.map((f) => `- ${f}`), ...(partial ? [`${t('studio.test.notes')} ${run.report.notes.join(' ')}`.trim(), t('studio.test.fixPartial')] : [])].join('\n').slice(0, 1900);
         toast.message(t('studio.test.fixToast'), { duration: 60000, action: { label: t('studio.test.fix'), onClick: () => { pendingFix.current = { message, errors: run.pageErrors }; setPendingChatSend(message); } } });
       }
       const labels = { title: t('studio.test.title'), notes: t('studio.test.notes'), stopped: t('studio.test.stopped'), limit: t('studio.test.limit'), missing: t('studio.test.missing'), unverified: t('studio.test.unverified') };

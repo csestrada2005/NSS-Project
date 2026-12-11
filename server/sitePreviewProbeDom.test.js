@@ -249,3 +249,9 @@ test('Ctrl+Espacio dentro del marco avisa al estudio (chat-hotkey); otras teclas
   assert.equal(out.filter((m) => m.wyrd === 'chat-hotkey').length, 1);
   assert.equal(e.defaultPrevented, true);
 });
+
+test('CM3 measure: una ventana fija encima del texto de la página no cuenta como «se encima»; dentro de la ventana sí', async () => {
+  const t = boot('<h1 data-box="10,10,300,40">Tu tienda en línea</h1><div style="position:fixed"><label data-box="20,20,300,40">Tienda completa</label><span data-box="25,25,300,40">Encimado adentro</span></div>');
+  const L = JSON.parse(JSON.stringify((await t.act({ type: 'measure' })).layout));
+  assert.deepEqual(L.overlaps, [['Tienda completa', 'Encimado adentro']]);
+});
