@@ -19,11 +19,19 @@ export const MAIL_DEFAULTS = {
 
 /** Valores de muestra para la vista previa y la prueba. */
 export const SAMPLE_VALUES = { nombre: 'Ana', pedido: 'A1B2C3D4', total: '$60.00 MXN', fecha: '30 de noviembre de 2026, 12:00', resumen: '1 × Producto de ejemplo — $60.00' };
+/** Muestra de cada correo: el acuse y la cita no hablan de un pedido. */
+export const sampleFor = (event) => ({
+  ...SAMPLE_VALUES,
+  ...(event === 'form_ack' ? { resumen: 'Mensaje: Hola, quiero más información.\nCorreo: ana@ejemplo.com' } : event === 'booking_confirmed' ? { resumen: 'Duración: 30 minutos' } : {}),
+});
+/** «Sin franja»: la cabecera va en blanco (la columna exige un color, así que no hace falta migración). */
+export const NO_BAND = '#ffffff';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const oneLine = (s) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim();
 
-export const mailFooter = (negocio) => `Recibiste este correo por tu pedido o mensaje en ${oneLine(negocio) || 'este sitio'}.`;
+const FOOTER_WHY = { order_paid: 'por tu pedido en', form_ack: 'porque nos escribiste en', booking_confirmed: 'por tu cita en' };
+export const mailFooter = (negocio, event) => `Recibiste este correo ${FOOTER_WHY[event] ?? 'por tu pedido o mensaje en'} ${oneLine(negocio) || 'este sitio'}.`;
 
 /** Variables que no están en la lista (o llaves sueltas). [] = todo bien. */
 export function unknownVars(text) {
@@ -70,7 +78,8 @@ export function renderSiteMail(t, values = {}, link = null) {
   const band = HEX.test(t.band ?? '') ? t.band : DEFAULT_BAND;
   const subject = oneLine(fill(t.subject, v)).slice(0, 200);
   const body = fill(t.body, v).replace(/\n{3,}/g, '\n\n').trim();
-  const footer = mailFooter(v.negocio);
+  const footer = mailFooter(v.negocio, t.event);
+  const btnBg = band === NO_BAND ? DEFAULT_BAND : band;
   const okLink = link && /^https:\/\/[^\s"'<>\\]+$/.test(String(link.url)) ? link : null;
   const paras = body.split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#111111">${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
   const header = t.logo
@@ -78,10 +87,10 @@ export function renderSiteMail(t, values = {}, link = null) {
     : `<span style="font-size:18px;font-weight:bold;color:${onColor(band)}">${esc(v.negocio)}</span>`;
   const html = `<div style="background:#f4f4f4;padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:6px;overflow:hidden;font-family:Arial,sans-serif;color:#111111">
-<tr><td bgcolor="${band}" style="background:${band};padding:16px 28px">${header}</td></tr>
+<tr><td bgcolor="${band}" style="background:${band};padding:16px 28px${band === NO_BAND ? ';border-bottom:1px solid #eeeeee' : ''}">${header}</td></tr>
 <tr><td style="padding:28px">
 ${paras}
-${okLink ? `<p style="margin:10px 0 0"><a href="${esc(okLink.url)}" style="display:inline-block;background:${band};color:${onColor(band)};padding:12px 22px;border-radius:4px;text-decoration:none;font-weight:bold;font-size:15px">${esc(okLink.label)}</a></p>` : ''}
+${okLink ? `<p style="margin:10px 0 0"><a href="${esc(okLink.url)}" style="display:inline-block;background:${btnBg};color:${onColor(btnBg)};padding:12px 22px;border-radius:4px;text-decoration:none;font-weight:bold;font-size:15px">${esc(okLink.label)}</a></p>` : ''}
 </td></tr>
 <tr><td style="padding:14px 28px;background:#fafafa;font-size:11px;color:#777777">${esc(footer)}</td></tr>
 </table>

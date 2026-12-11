@@ -6,7 +6,8 @@ import { emailLogoUrl } from '../emailLogo.js';
 import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccountTemplate, sendAccountTest, accountKeyCreatedAt } from '../accountEmail.js';
 import { readAccountsState } from '../staticAuth.js';
 import { ASSET_BUCKET } from '../assets.js';
-import { MAIL_DEFAULTS, MAIL_EVENTS, SAMPLE_VALUES, validateMailTemplate } from '../../src/utils/siteMailTemplate.js';
+import { PAY_FN_PATH } from '../sitePay.js';
+import { MAIL_DEFAULTS, MAIL_EVENTS, sampleFor, validateMailTemplate } from '../../src/utils/siteMailTemplate.js';
 
 export function registerCorreo(app, deps) {
   const { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin, siteMail = { on: () => false }, siteGoogleFor = async () => ({ ok: false }), ensurePayNotify = async () => false } = deps;
@@ -375,9 +376,17 @@ export function registerCorreo(app, deps) {
     if (!(await requireProjectOwnership(req, res, projectId))) return;
     if (!siteMail.on()) return res.json({ on: false });
     try {
-      const rows = await siteMail.list(projectId);
-      const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
-      res.json({ on: true, negocio: project?.name ?? '', defaults: MAIL_DEFAULTS, sample: SAMPLE_VALUES, templates: Object.fromEntries(MAIL_EVENTS.map((e) => [e, rows.find((r) => r.event === e) ?? null])) });
+      const files = () => supabaseAdmin.from('forge_files').select('path', { count: 'exact', head: true }).eq('project_id', projectId);
+      const [rows, { data: project }, pay, form, booking] = await Promise.all([
+        siteMail.list(projectId),
+        supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
+        files().eq('path', PAY_FN_PATH),
+        files().ilike('content', '%/api/public/form/%'),
+        files().ilike('content', '%/api/public/site/%/booking%'),
+      ]);
+      // Qué usa el sitio hoy (por sus archivos): Ajustes resalta solo esos correos. Si una cuenta falla, se muestra como usado.
+      const uses = { order_paid: pay.count !== 0, form_ack: form.count !== 0, booking_confirmed: booking.count !== 0 };
+      res.json({ on: true, negocio: project?.name ?? '', defaults: MAIL_DEFAULTS, sample: Object.fromEntries(MAIL_EVENTS.map((e) => [e, sampleFor(e)])), uses, templates: Object.fromEntries(MAIL_EVENTS.map((e) => [e, rows.find((r) => r.event === e) ?? null])) });
     } catch (err) {
       console.warn(`[correo-sitio] ${projectId} · plantillas no legibles:`, err?.message ?? err);
       res.status(502).json({ error: 'No se pudieron leer las plantillas', code: 'READ_FAILED' });
@@ -423,7 +432,7 @@ export function registerCorreo(app, deps) {
     const { data: project } = await supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle();
     const g = await siteGoogleFor(projectId);
     const link = event === 'booking_confirmed' ? { label: 'Entrar a Google Meet', url: 'https://meet.google.com/' } : null;
-    const r = await siteMail.send({ projectId, event, to, test: true, template: t.template, google: g, link, values: { ...SAMPLE_VALUES, negocio: project?.name } });
+    const r = await siteMail.send({ projectId, event, to, test: true, template: t.template, google: g, link, values: { ...sampleFor(event), negocio: project?.name } });
     console.log(`[correo-sitio] ${projectId} · prueba «${event}» ${r.sent ? `enviada (${r.via})` : 'NO enviada'}`);
     if (!r.sent) return res.status(502).json({ error: 'No se pudo enviar la prueba', code: 'TEST_FAILED' });
     res.json({ sent: true, via: r.via });

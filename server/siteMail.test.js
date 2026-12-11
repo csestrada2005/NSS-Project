@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { validateMailTemplate, renderSiteMail, MAIL_DEFAULTS } from '../src/utils/siteMailTemplate.js';
+import { validateMailTemplate, renderSiteMail, MAIL_DEFAULTS, NO_BAND, sampleFor } from '../src/utils/siteMailTemplate.js';
 import { createSiteMail, orderValues } from './siteMail.js';
 import { registerPublico } from './routes/publico.js';
 import { payFunctionCode, payConfigFromCode } from './sitePay.js';
@@ -34,6 +34,16 @@ test('armado: un nombre con etiquetas llega como texto; el pie fijo siempre va',
   assert.ok(m.text.endsWith('Recibiste este correo por tu pedido o mensaje en Juul.'));
   // sin nombre no queda «Hola ,»
   assert.ok(renderSiteMail({ subject: 's', body: 'Hola {{nombre}}, listo' }, { negocio: 'Juul' }).text.startsWith('Hola, listo'));
+});
+
+test('pie y muestra según el correo; «sin franja» deja la cabecera blanca y el botón oscuro', () => {
+  const ack = renderSiteMail({ event: 'form_ack', ...MAIL_DEFAULTS.form_ack, band: NO_BAND }, { ...sampleFor('form_ack'), negocio: 'Nebu' }, { label: 'Ir', url: 'https://x.com/' });
+  assert.ok(ack.text.endsWith('Recibiste este correo porque nos escribiste en Nebu.'));
+  assert.ok(ack.text.includes('Mensaje: Hola') && !ack.text.includes('Producto de ejemplo'));
+  assert.ok(ack.html.includes('background:#ffffff;padding:16px 28px;border-bottom'));
+  assert.ok(ack.html.includes('background:#111111;color:#ffffff'));
+  assert.ok(renderSiteMail({ event: 'order_paid', subject: 's', body: 'b' }, { negocio: 'Juul' }).text.endsWith('por tu pedido en Juul.'));
+  assert.ok(renderSiteMail({ event: 'booking_confirmed', subject: 's', body: 'b' }, { negocio: 'Juul' }).text.endsWith('por tu cita en Juul.'));
 });
 
 test('pedido: total y resumen salen del pedido', () => {

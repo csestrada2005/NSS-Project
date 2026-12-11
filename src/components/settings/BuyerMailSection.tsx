@@ -3,7 +3,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { SupabaseService } from '@/services/SupabaseService';
 import { useBusy } from '@/utils/busyRegistry';
-import { DEFAULT_BAND, MAIL_EVENTS, MAIL_LIMITS, MAIL_VARS, renderSiteMail, unknownVars, type MailEvent, type SiteMailTemplate } from '@/utils/siteMailTemplate.js';
+import { DEFAULT_BAND, MAIL_EVENTS, NO_BAND, MAIL_LIMITS, MAIL_VARS, renderSiteMail, unknownVars, type MailEvent, type SiteMailTemplate } from '@/utils/siteMailTemplate.js';
 import { LogoField } from './AccountEmailSection';
 import { Working } from './Working';
 
@@ -12,7 +12,7 @@ const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border bor
 const label = 'text-xs font-medium text-muted-foreground';
 
 type Draft = Omit<SiteMailTemplate, 'event'>;
-interface Loaded { negocio: string; sample: Record<string, string>; saved: Record<MailEvent, boolean>; drafts: Record<MailEvent, Draft> }
+interface Loaded { negocio: string; sample: Record<MailEvent, Record<string, string>>; uses: Record<MailEvent, boolean>; saved: Record<MailEvent, boolean>; drafts: Record<MailEvent, Draft> }
 
 async function call(path: string, init: RequestInit = {}) {
   const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
@@ -44,7 +44,9 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
         ? { subject: s.subject, body: s.body, band: s.band, logo: s.logo, enabled: s.enabled }
         : { ...b.defaults[e], band: style?.band ?? DEFAULT_BAND, logo: style?.logo ?? '', enabled: e !== 'form_ack' };
     }
-    setData({ negocio: b.negocio, sample: b.sample, saved, drafts });
+    const uses = (b.uses ?? Object.fromEntries(MAIL_EVENTS.map((e) => [e, true]))) as Record<MailEvent, boolean>;
+    setEvent(MAIL_EVENTS.find((e) => uses[e]) ?? 'order_paid');
+    setData({ negocio: b.negocio, sample: b.sample, uses, saved, drafts });
   };
   useEffect(() => { void load(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -57,7 +59,7 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
   const patchStyle = (p: Partial<Pick<Draft, 'band' | 'logo'>>) =>
     setData({ ...data, drafts: Object.fromEntries(MAIL_EVENTS.map((e) => [e, { ...data.drafts[e], ...p }])) as Record<MailEvent, Draft> });
   const bad = [...new Set([...unknownVars(d.subject), ...unknownVars(d.body)])];
-  const mail = renderSiteMail(d, { ...data.sample, negocio: data.negocio }, event === 'booking_confirmed' ? { label: 'Entrar a Google Meet', url: 'https://meet.google.com/' } : null);
+  const mail = renderSiteMail({ ...d, event }, { ...data.sample[event], negocio: data.negocio }, event === 'booking_confirmed' ? { label: 'Entrar a Google Meet', url: 'https://meet.google.com/' } : null);
   const errText = (b: { code?: string; detail?: string }) =>
     b.code === 'UNKNOWN_VARIABLE' ? t('email.buyer.err.UNKNOWN_VARIABLE', { vars: b.detail ?? '' }) : t(`email.buyer.err.${b.code ?? 'SAVE_FAILED'}` as ForgeKey);
 
@@ -85,9 +87,10 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
       </div>
       <div className="flex flex-wrap gap-2">
         {MAIL_EVENTS.map((e) => (
-          <button key={e} onClick={() => { setEvent(e); setNote(null); }} className={`${btn} ${event === e ? 'border-primary' : ''}`}>{t(`email.buyer.event.${e}` as ForgeKey)}</button>
+          <button key={e} onClick={() => { setEvent(e); setNote(null); }} className={`${btn} ${event === e ? 'border-primary' : ''} ${data.uses[e] ? '' : 'opacity-60'}`}>{t(`email.buyer.event.${e}` as ForgeKey)}</button>
         ))}
       </div>
+      {!data.uses[event] && <p className="text-xs text-foreground">{t(`email.buyer.unused.${event}` as ForgeKey)}</p>}
       <p className="text-xs text-muted-foreground">{t(`email.buyer.when.${event}` as ForgeKey)}{data.saved[event] ? '' : ` ${t(event === 'booking_confirmed' ? 'email.buyer.unsavedBooking' : 'email.buyer.unsaved')}`}</p>
 
       {event === 'form_ack' && (
@@ -111,6 +114,10 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
       <label className="block space-y-1 max-w-[12rem]">
         <span className={label}>{t('email.buyer.band')}</span>
         <input type="color" className="h-9 w-full bg-muted border border-border rounded" value={d.band} onChange={(e) => patchStyle({ band: e.target.value })} />
+      </label>
+      <label className="flex items-center gap-2 text-sm text-foreground">
+        <input type="checkbox" checked={d.band === NO_BAND} onChange={(e) => patchStyle({ band: e.target.checked ? NO_BAND : DEFAULT_BAND })} />
+        {t('email.buyer.noBand')}
       </label>
       <LogoField projectId={projectId} logo={d.logo} onChange={(url) => patchStyle({ logo: url })} />
 

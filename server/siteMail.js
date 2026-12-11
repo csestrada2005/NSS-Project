@@ -66,7 +66,7 @@ export function createSiteMail({ db, resendKey, enabled, sendGmail, log = consol
       if (!perSite(projectId)) { log(`[correo-sitio] ${projectId} · ${event} · tope de ${SITE_MAIL_CAPS.perSiteDay} al día: no se mandó`); return { sent: false, reason: 'capped' }; }
     }
     const v = row ? validateMailTemplate({ ...row, event }) : null;
-    const t = v?.template ?? { ...MAIL_DEFAULTS[event], band: row?.band, logo: row?.logo };
+    const t = v?.template ?? { ...MAIL_DEFAULTS[event], event, band: row?.band, logo: row?.logo };
     const mail = renderSiteMail(t, values, link);
     const subject = test ? `[Prueba] ${mail.subject}` : mail.subject;
     if (google?.ok && sendGmail) {
