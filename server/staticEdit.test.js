@@ -437,8 +437,8 @@ test('planAssets: más de 6, documento, de otro proyecto, tamaño y total', () =
   assert.equal(planAssets(['d'], [img('d', 'x.pdf', { kind: 'document', mime_type: 'application/pdf' })], []).error.code, 'NOT_IMAGE');
   assert.equal(planAssets(['x'], [], []).error.code, 'FOREIGN_ASSET');
   assert.equal(planAssets(['b'], [img('b', 'b.jpg', { size_bytes: 11 * 1024 * 1024 })], []).error.code, 'TOO_LARGE');
-  assert.equal(planAssets(['c'], [img('c', 'c.jpg', { size_bytes: 5 * 1024 * 1024 })], [{ path: 'v.mp4', size_bytes: 22 * 1024 * 1024 }]).error.code, 'TOO_LARGE');
-  const full = Array.from({ length: 300 }, (_, i) => ({ path: `f${i}.css`, size_bytes: 1 }));
+  assert.equal(planAssets(['c'], [img('c', 'c.jpg', { size_bytes: 5 * 1024 * 1024 })], [{ path: 'v.mp4', size_bytes: 77 * 1024 * 1024 }]).error.code, 'TOO_LARGE');
+  const full = Array.from({ length: 3000 }, (_, i) => ({ path: `f${i}.css`, size_bytes: 1 }));
   assert.equal(planAssets(['c'], [img('c', 'c.jpg')], full).error.code, 'TOO_MANY');
 });
 

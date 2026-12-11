@@ -83,10 +83,10 @@ test('create_file: reglas de ruta, extensión, existentes (sin importar mayúscu
   assert.match(no('d.json', '{}').text, /at most 3 new files/);
   assert.deepEqual([...ws.created], ['faq.html', 'b.css', 'c.js']);
   assert.deepEqual([...ws.changed().keys()], ['faq.html', 'b.css', 'c.js']);
-  const full = createWorkspace(new Map(), { taken: [], files: 300, bytes: 0 });
-  assert.match(full.create('a.html', 'x').text, /300 files/);
-  const heavy = createWorkspace(new Map(), { taken: [], files: 1, bytes: 25 * 1024 * 1024 });
-  assert.match(heavy.create('a.html', 'x').text, /25 MB/);
+  const full = createWorkspace(new Map(), { taken: [], files: 3000, bytes: 0 });
+  assert.match(full.create('a.html', 'x').text, /3000 files/);
+  const heavy = createWorkspace(new Map(), { taken: [], files: 1, bytes: 80 * 1024 * 1024 });
+  assert.match(heavy.create('a.html', 'x').text, /80 MB/);
   // un archivo nuevo se puede seguir editando y leyendo
   assert.equal(ws.replace('faq.html', '<p>x</p>', '<p>y</p>').ok, true);
   assert.match(ws.view('faq.html', 1, 1).text, /<p>y<\/p>/);

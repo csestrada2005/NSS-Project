@@ -142,7 +142,7 @@ test('lista para el panel Código: sin archivos de Wyrd, con CONEXIONES.md', asy
   } finally { t.close(); }
 });
 
-test('más de 25 MB → 413 sin leer el almacén; generado → 409', async () => {
+test('más de 80 MB → 413 sin leer el almacén; generado → 409', async () => {
   const big = await start({ bigPhoto: true });
   try { assert.equal((await big.get('/api/projects/p1/static-export')).status, 413); } finally { big.close(); }
   const gen = await start({ kind: 'generated' });

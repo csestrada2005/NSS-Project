@@ -312,8 +312,8 @@ test('si la llave que devuelve la base fuera de servicio, no se escribe ningún 
   w.close();
 });
 
-test('sin sitio de sobra para los tres archivos (300) responde 413', async () => {
-  const files = Array.from({ length: 299 }, (_, i) => ({ path: `p${i}.html`, size_bytes: 1, stored_in: 'files' }));
+test('sin sitio de sobra para los tres archivos (3000) responde 413', async () => {
+  const files = Array.from({ length: 2999 }, (_, i) => ({ path: `p${i}.html`, size_bytes: 1, stored_in: 'files' }));
   const w = await start({ files });
   assert.equal((await w.connect()).status, 413);
   w.close();

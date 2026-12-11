@@ -74,12 +74,12 @@ test('extensiones fuera de la lista rechazan el zip y nombran el archivo; los ar
   assert.equal(classifyPath('Makefile').action, 'reject');
 });
 
-test('topes: más de 300 archivos, más de 25 MB, un archivo de más de 10 MB, vacíos descartados', () => {
-  const many = [e('index.html'), ...Array.from({ length: 300 }, (_, i) => e(`a/${i}.css`))];
-  assert.match(planZip(many).error, /301 archivos/);
-  assert.equal(planZip([e('index.html'), ...Array.from({ length: 299 }, (_, i) => e(`a/${i}.css`))]).ok, true);
+test('topes: más de 3000 archivos, más de 80 MB, un archivo de más de 10 MB, vacíos descartados', () => {
+  const many = [e('index.html'), ...Array.from({ length: 3000 }, (_, i) => e(`a/${i}.css`))];
+  assert.match(planZip(many).error, /3001 archivos/);
+  assert.equal(planZip([e('index.html'), ...Array.from({ length: 2999 }, (_, i) => e(`a/${i}.css`))]).ok, true);
   assert.match(planZip([e('index.html'), e('a.mp4', 11 * 1024 * 1024)]).error, /a\.mp4/);
-  assert.match(planZip([e('index.html'), e('a.mp4', 9e6), e('b.mp4', 9e6), e('c.mp4', 9e6)]).error, /máximo es 25 MB/);
+  assert.match(planZip([e('index.html'), ...Array.from({ length: 9 }, (_, i) => e(`v${i}.mp4`, 9.5 * 1024 * 1024))]).error, /máximo es 80 MB/);
   const empty = planZip([e('index.html'), e('lucy.webp', 0)]);
   assert.equal(empty.ok, true);
   assert.deepEqual(empty.discarded, [{ path: 'lucy.webp', reason: 'archivo vacío' }]);

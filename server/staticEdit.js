@@ -180,7 +180,7 @@ export function planAssets(ids, rows, siteRows) {
     taken.add(path);
     items.push({ row, path });
   }
-  if (total > STATIC_LIMITS.totalBytes) return bad(413, 'TOO_LARGE', 'El sitio pasaría de 25 MB con esas imágenes.');
+  if (total > STATIC_LIMITS.totalBytes) return bad(413, 'TOO_LARGE', `El sitio pasaría de ${STATIC_LIMITS.totalBytes / 1048576} MB con esas imágenes.`);
   if (siteRows.length + items.length > STATIC_LIMITS.files) return bad(413, 'TOO_MANY', `El sitio pasaría de ${STATIC_LIMITS.files} archivos.`);
   return { items };
 }
@@ -216,7 +216,7 @@ export function planPlaced(placed, rows, siteRows) {
     items.push({ row, path, old });
   }
   if (files > STATIC_LIMITS.files) return bad(413, 'TOO_MANY', `El sitio pasaría de ${STATIC_LIMITS.files} archivos.`);
-  if (total > STATIC_LIMITS.totalBytes) return bad(413, 'TOO_LARGE', 'El sitio pasaría de 25 MB con ese zip.');
+  if (total > STATIC_LIMITS.totalBytes) return bad(413, 'TOO_LARGE', `El sitio pasaría de ${STATIC_LIMITS.totalBytes / 1048576} MB con ese zip.`);
   return { items };
 }
 
@@ -556,7 +556,7 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
       if (size > NEW_FILE_LIMITS.bytes) return bad(`create_file: at most ${NEW_FILE_LIMITS.bytes / 1024} KB per new file.`);
       if (created.size >= NEW_FILE_LIMITS.count) return bad(`create_file: at most ${NEW_FILE_LIMITS.count} new files per task.`);
       if (site.files + created.size + 1 > STATIC_LIMITS.files) return bad(`create_file: the site would pass ${STATIC_LIMITS.files} files.`);
-      if (site.bytes + createdBytes + size > STATIC_LIMITS.totalBytes) return bad('create_file: the site would pass 25 MB.');
+      if (site.bytes + createdBytes + size > STATIC_LIMITS.totalBytes) return bad(`create_file: the site would pass ${STATIC_LIMITS.totalBytes / 1048576} MB.`);
       work.set(path, content);
       created.add(path);
       taken.add(path.toLowerCase());

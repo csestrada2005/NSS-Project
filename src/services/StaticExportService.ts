@@ -8,7 +8,7 @@ export async function exportFiles(projectId: string): Promise<ExportFiles> {
   return (await platformService.staticExport(projectId, '/files')).json();
 }
 
-/** Baja el ZIP con el nombre del proyecto. Lanza con el mensaje del servidor (p. ej. «pesa más de 25 MB»). */
+/** Baja el ZIP con el nombre del proyecto. Lanza con el mensaje del servidor (p. ej. «pesa más de 80 MB»). */
 export async function downloadStaticSite(projectId: string, name: string): Promise<void> {
   const blob = await (await platformService.staticExport(projectId, '')).blob();
   const slug = name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'sitio';

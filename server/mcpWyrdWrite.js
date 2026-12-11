@@ -122,7 +122,7 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
 
     tool('wyrd_create_site', {
       title: 'Crear un sitio desde un ZIP',
-      description: 'Crea un sitio importado nuevo con el ZIP subido (mismas reglas que «Subir zip» en Wyrd: index.html en la raíz, hasta 300 archivos y 25 MB). No publica nada.',
+      description: 'Crea un sitio importado nuevo con el ZIP subido (mismas reglas que «Subir zip» en Wyrd: index.html en la raíz, hasta 3000 archivos y 80 MB descomprimido). No publica nada.',
       inputSchema: { nombre: z.string().trim().min(1).max(80).describe('nombre del sitio en Wyrd'), upload_id: z.string().max(64) },
       annotations: ann('Crear un sitio desde un ZIP'),
     }, 'wyrd:write', async ({ nombre, upload_id }) => {

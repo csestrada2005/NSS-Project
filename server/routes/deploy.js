@@ -15,7 +15,7 @@ export function registerDeploy(app, deps) {
     const obj = await src.openObject(row.path);
     if (!obj) return null;
     const chunks = [];
-    for await (const c of obj.stream) chunks.push(c);   // un archivo a la vez (≤ 10 MB); el sitio completo ≤ 25 MB
+    for await (const c of obj.stream) chunks.push(c);   // un archivo a la vez (≤ 10 MB); el sitio completo ≤ 80 MB
     return Buffer.concat(chunks);
   };
 

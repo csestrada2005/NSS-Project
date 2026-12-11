@@ -89,17 +89,17 @@ test('rutas malas, tipos fuera de lista, package.json y archivos vacíos se rech
   } finally { w.close(); }
 });
 
-test('topes del servidor: 301.º archivo, 10 MB por archivo, 25 MB en total, duplicado', async () => {
+test('topes del servidor: 3001.º archivo, 10 MB por archivo, 80 MB en total, duplicado', async () => {
   const w = await start();
   try {
     assert.equal((await w.put('a.css', 'a')).status, 200);
     assert.equal((await w.put('a.css', 'b')).body.code, 'DUPLICATE');
     assert.equal((await w.put('big.mp4', Buffer.alloc(10 * 1024 * 1024 + 1, 1))).body.code, 'TOO_LARGE');
     w.s.text.clear();
-    w.s.site = Array.from({ length: 300 }, (_, i) => ({ path: `f${i}.css`, size_bytes: 1, stored_in: 'bucket' }));
+    w.s.site = Array.from({ length: 3000 }, (_, i) => ({ path: `f${i}.css`, size_bytes: 1, stored_in: 'bucket' }));
     assert.equal((await w.put('uno-mas.css', 'a')).body.code, 'TOO_MANY');
-    w.s.site = [{ path: 'v1.mp4', size_bytes: 9 * 1024 * 1024, stored_in: 'bucket' }, { path: 'v2.mp4', size_bytes: 9 * 1024 * 1024, stored_in: 'bucket' }];
-    assert.equal((await w.put('v3.mp4', Buffer.alloc(8 * 1024 * 1024, 1))).body.code, 'TOO_LARGE');   // 26 MB > 25 MB
+    w.s.site = [{ path: 'v1.mp4', size_bytes: 75 * 1024 * 1024, stored_in: 'bucket' }];
+    assert.equal((await w.put('v3.mp4', Buffer.alloc(8 * 1024 * 1024, 1))).body.code, 'TOO_LARGE');   // 83 MB > 80 MB
   } finally { w.close(); }
 });
 

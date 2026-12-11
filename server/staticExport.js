@@ -5,14 +5,14 @@
 // Wyrd y al aplicar vuelve a enchufar la base). Lleva NOTAS.md tal cual y CONEXIONES.md, que escribe el servidor con el estado real.
 // Sin llaves, sin correos y sin filas de las tablas.
 import JSZip from 'jszip';
-import { isReservedPath } from '../src/utils/staticSite.js';
+import { STATIC_LIMITS, isReservedPath } from '../src/utils/staticSite.js';
 import { scanConnections } from './staticReplace.js';
 import { NOTES_FILE } from './staticNotes.js';
 import { loggerFor } from './errorLog.js';
 import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
 
-export const EXPORT_MAX_BYTES = 25 * 1024 * 1024;
+export const EXPORT_MAX_BYTES = STATIC_LIMITS.totalBytes;   // descargar = lo mismo que se puede importar
 export const CONNECTIONS_FILE = 'CONEXIONES.md';
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
 const isHtml = (p) => /\.html?$/i.test(p);
@@ -104,7 +104,7 @@ export function registerStaticExport(app, { repo, requireOwner, state = async ()
     if (project.kind !== 'static') { fail(res, 409, 'NOT_STATIC', 'Solo se puede descargar un sitio importado.'); return null; }
     const files = (await r.listSiteFilesFull(projectId)).filter((f) => !isReservedPath(f.path) && f.path !== CONNECTIONS_FILE).sort((a, b) => a.path.localeCompare(b.path));
     const total = files.reduce((n, f) => n + (f.size_bytes ?? 0), 0);
-    if (total > EXPORT_MAX_BYTES) { fail(res, 413, 'TOO_BIG', `El sitio pesa ${(total / 1048576).toFixed(1)} MB; la descarga admite hasta 25 MB.`); return null; }
+    if (total > EXPORT_MAX_BYTES) { fail(res, 413, 'TOO_BIG', `El sitio pesa ${(total / 1048576).toFixed(1)} MB; la descarga admite hasta ${EXPORT_MAX_BYTES / 1048576} MB.`); return null; }
     const paths = files.filter((f) => f.stored_in === 'files').map((f) => f.path);
     const texts = new Map();
     for (let i = 0; i < paths.length; i += 100) for (const [p, t] of await r.readTexts(projectId, paths.slice(i, i + 100))) texts.set(p, isHtml(p) ? stripDbTags(t) : t);
@@ -137,7 +137,7 @@ export function registerStaticExport(app, { repo, requireOwner, state = async ()
         zip.file(f.path, buf, { compression: 'STORE' });
       }
       zip.file(CONNECTIONS_FILE, p.md);
-      // shortcut: los archivos se leen a memoria antes de enviar (tope 25 MB); solo la salida va por partes. Si el tope sube, leer por flujo.
+      // shortcut: los archivos se leen a memoria antes de enviar (tope = STATIC_LIMITS.totalBytes, 80 MB); solo la salida va por partes. Si el tope sube, leer por flujo.
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', 'attachment; filename="sitio.zip"');
       res.setHeader('Cache-Control', 'no-store');

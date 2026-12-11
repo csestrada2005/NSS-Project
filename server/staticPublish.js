@@ -65,7 +65,7 @@ export async function prepareStaticFiles({ projectId, rows: allRows, readBytes, 
   const rows = allRows.filter((r) => isPublishable(r.path));
   if (!rows.some((r) => r.path === 'index.html')) return fail(400, { error: 'El sitio importado no tiene index.html.', code: 'NO_INDEX' });
 
-  // 1. Leer todo (≤ 25 MB por las reglas de la importación) y revisar secretos ANTES de publicar.
+  // 1. Leer todo (≤ 80 MB por las reglas de la importación) y revisar secretos ANTES de publicar.
   const files = [];
   for (const row of rows) {
     const bytes = await readBytes(row);

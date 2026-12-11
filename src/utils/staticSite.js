@@ -2,12 +2,12 @@
 // y el servidor (que vuelve a validar todo; el navegador no es de fiar). Nada de aquí ejecuta ni importa nada del zip.
 
 export const STATIC_LIMITS = {
-  totalBytes: 25 * 1024 * 1024,
-  files: 300,
+  totalBytes: 80 * 1024 * 1024,
+  files: 3000,
   fileBytes: 10 * 1024 * 1024,
   textBytes: 300 * 1024,
   htmlBytes: 2 * 1024 * 1024,
-  rawEntries: 1000,
+  rawEntries: 6000,
   dailyImports: 10,
 };
 
