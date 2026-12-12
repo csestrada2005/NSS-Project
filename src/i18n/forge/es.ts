@@ -691,6 +691,7 @@ export const es: Record<ForgeKey, string> = {
   'email.buyer.unused.booking_confirmed': "Tu sitio todavía no agenda citas: este correo no se manda. Pídeselo al chat si quieres una agenda.",
   'email.buyer.style': "Estilo (igual en los tres correos)",
   'email.buyer.band': "Color de los enlaces",
+  'email.buyer.bg': "Color de fondo",
   'email.buyer.logoAuto': "El logo y la letra salen de tu sitio: su ícono de pestaña y su tipografía.",
   'email.buyer.locked': "Para escribir este correo, primero pídele a Wyrd en el chat que lo prepare. Cuando esté listo, aquí podrás editarlo.",
   'email.buyer.previewClient': "Le llega a tu cliente",

@@ -3,7 +3,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { SupabaseService } from '@/services/SupabaseService';
 import { useBusy } from '@/utils/busyRegistry';
-import { DEFAULT_BAND, MAIL_EVENTS, MAIL_LIMITS, MAIL_VARS, renderSiteMail, unknownVars, type MailEvent, type SiteLook, type SiteMailTemplate } from '@/utils/siteMailTemplate.js';
+import { DEFAULT_BAND, DEFAULT_BG, MAIL_EVENTS, MAIL_LIMITS, MAIL_VARS, renderSiteMail, unknownVars, type MailEvent, type SiteLook, type SiteMailTemplate } from '@/utils/siteMailTemplate.js';
 import { Working } from './Working';
 
 const input = 'w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none';
@@ -40,8 +40,8 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
       const s = b.templates[e];
       saved[e] = Boolean(s);
       drafts[e] = s
-        ? { subject: s.subject, body: s.body, band: s.band, logo: s.logo, enabled: s.enabled }
-        : { ...b.defaults[e], band: style?.band ?? DEFAULT_BAND, logo: style?.logo ?? '', enabled: e !== 'form_ack' };
+        ? { subject: s.subject, body: s.body, band: s.band, bg: s.bg ?? style?.bg ?? DEFAULT_BG, logo: s.logo, enabled: s.enabled }
+        : { ...b.defaults[e], band: style?.band ?? DEFAULT_BAND, bg: style?.bg ?? DEFAULT_BG, logo: style?.logo ?? '', enabled: e !== 'form_ack' };
     }
     const uses = (b.uses ?? Object.fromEntries(MAIL_EVENTS.map((e) => [e, true]))) as Record<MailEvent, boolean>;
     setEvent(MAIL_EVENTS.find((e) => uses[e]) ?? 'order_paid');
@@ -55,7 +55,7 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
   const d = data.drafts[event];
   const patch = (p: Partial<Draft>) => setData({ ...data, drafts: { ...data.drafts, [event]: { ...d, ...p } } });
   // El color es del sitio: se ve igual en los tres correos (el servidor también lo reparte al guardar).
-  const patchStyle = (p: Partial<Pick<Draft, 'band'>>) =>
+  const patchStyle = (p: Partial<Pick<Draft, 'band' | 'bg'>>) =>
     setData({ ...data, drafts: Object.fromEntries(MAIL_EVENTS.map((e) => [e, { ...data.drafts[e], ...p }])) as Record<MailEvent, Draft> });
   const bad = [...new Set([...unknownVars(d.subject), ...unknownVars(d.body)])];
   const mail = renderSiteMail({ ...d, event }, { ...data.sample[event], negocio: data.negocio }, event === 'booking_confirmed' ? { label: 'Entrar a Google Meet', url: 'https://meet.google.com/' } : null, data.look);
@@ -118,10 +118,16 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
           {bad.length > 0 && <p role="alert" className="text-xs text-red-600">{t('email.buyer.err.UNKNOWN_VARIABLE', { vars: bad.join(', ') })}</p>}
 
           <p className="text-xs font-medium text-foreground pt-1">{t('email.buyer.style')}</p>
-          <label className="block space-y-1 max-w-[12rem]">
-            <span className={label}>{t('email.buyer.band')}</span>
-            <input type="color" className="h-9 w-full bg-muted border border-border rounded" value={d.band} onChange={(e) => patchStyle({ band: e.target.value })} />
-          </label>
+          <div className="flex flex-wrap gap-3">
+            <label className="block space-y-1 w-[12rem]">
+              <span className={label}>{t('email.buyer.band')}</span>
+              <input type="color" className="h-9 w-full bg-muted border border-border rounded" value={d.band} onChange={(e) => patchStyle({ band: e.target.value })} />
+            </label>
+            <label className="block space-y-1 w-[12rem]">
+              <span className={label}>{t('email.buyer.bg')}</span>
+              <input type="color" className="h-9 w-full bg-muted border border-border rounded" value={d.bg} onChange={(e) => patchStyle({ bg: e.target.value })} />
+            </label>
+          </div>
           <p className="text-xs text-muted-foreground">{t('email.buyer.logoAuto')}</p>
         </>
       )}

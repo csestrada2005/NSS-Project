@@ -12,7 +12,9 @@ import { MAIL_DEFAULTS, renderSiteMail, validateMailTemplate } from '../src/util
 
 export const SITE_MAIL_CAPS = { perRecipientHour: { order_paid: 5, form_ack: 1, booking_confirmed: 2 }, perSiteDay: 200 };
 const TABLE = 'forge_site_mail_templates';
-const COLS = 'event, subject, body, band, logo, enabled, updated_at';
+// `*`: la columna `bg` (CORREOS-BG) puede no existir aún si la migración 20240178 no se ha aplicado.
+const COLS = '*';
+const noBg = (e) => /bg/.test(String(e?.message ?? ''));
 
 /** `<negocio>` <noreply@…>: una línea, sin comillas ni ángulos. */
 export const noreplyFrom = (siteName) => `"${String(siteName ?? '').replace(/[\r\n\t"<>]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 60) || 'Tu sitio'}" <noreply@${FORM_MAIL_DOMAIN}>`;
@@ -43,12 +45,21 @@ export function createSiteMail({ db, resendKey, enabled, sendGmail, log = consol
     if (error) throw new Error(error.message);
     return data ?? null;
   };
-  /** Guarda una plantilla ya validada; el color de acento es del sitio: se copia a sus otras plantillas. */
+  /** Guarda una plantilla ya validada; los colores (enlace y fondo) son del sitio: se copian a sus otras plantillas. */
   const save = async (projectId, t) => {
     const at = new Date(now()).toISOString();
-    const { error } = await db.from(TABLE).upsert({ project_id: projectId, ...t, updated_at: at }, { onConflict: 'project_id,event' });
+    const put = (row) => db.from(TABLE).upsert({ project_id: projectId, ...row, updated_at: at }, { onConflict: 'project_id,event' });
+    const copy = (style) => db.from(TABLE).update(style).eq('project_id', projectId).neq('event', t.event);
+    let { error } = await put(t);
+    let style = { band: t.band, bg: t.bg, logo: t.logo };
+    if (error && noBg(error)) {   // sin la migración 20240178: se guarda todo menos el fondo
+      log(`[correo-sitio] ${projectId} · sin columna bg (falta la migración 20240178): el fondo no se guardó`);
+      const { bg: _bg, ...rest } = t;
+      ({ error } = await put(rest));
+      ({ bg: _bg, ...style } = style);
+    }
     if (error) throw new Error(error.message);
-    const { error: e2 } = await db.from(TABLE).update({ band: t.band, logo: t.logo }).eq('project_id', projectId).neq('event', t.event);
+    const { error: e2 } = await copy(style);
     if (e2) log(`[correo-sitio] ${projectId} · estilo no copiado: ${e2.message}`);
   };
 
@@ -66,7 +77,7 @@ export function createSiteMail({ db, resendKey, enabled, sendGmail, log = consol
       if (!perSite(projectId)) { log(`[correo-sitio] ${projectId} · ${event} · tope de ${SITE_MAIL_CAPS.perSiteDay} al día: no se mandó`); return { sent: false, reason: 'capped' }; }
     }
     const v = row ? validateMailTemplate({ ...row, event }) : null;
-    const t = v?.template ?? { ...MAIL_DEFAULTS[event], event, band: row?.band, logo: row?.logo };
+    const t = v?.template ?? { ...MAIL_DEFAULTS[event], event, band: row?.band, bg: row?.bg, logo: row?.logo };
     // La letra y el logo salen del propio sitio (server/siteLook.js); si no se pueden leer, el correo sale igual con letra base.
     const lk = await look(projectId).catch((e) => { log(`[correo-sitio] ${projectId} · estilo del sitio no legible: ${e?.message ?? e}`); return {}; });
     const mail = renderSiteMail(t, values, link, lk);

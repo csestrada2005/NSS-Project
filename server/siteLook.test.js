@@ -29,7 +29,7 @@ test('renderSiteMail (diseño C): letra y logo del sitio, sin franja, acento en 
   assert.match(m.html, /<link href="https:\/\/fonts\.googleapis\.com/);
   assert.match(m.html, /<img src="https:\/\/s\.x\/email-logo\/a\.png"/);
   assert.match(m.html, /color:#c0392b/);
-  assert.ok(!m.html.includes('bgcolor'));
+  assert.ok(!/<td bgcolor/.test(m.html) && m.html.includes('background:#ffffff'));   // sin franja; fondo blanco por defecto
   const w = renderSiteMail({ event: 'form_ack', ...MAIL_DEFAULTS.form_ack, band: '#ffffff' }, { negocio: 'Luna' }, { label: 'Ver', url: 'https://x.com/' }, { fonts: { body: 'x"><b>' } });
   assert.match(w.html, /color:#111111;font-size:16px;font-weight:bold/);
   assert.ok(!w.html.includes('x"><b>') && !w.html.includes('<img'));
@@ -88,4 +88,17 @@ test('createSiteLook: el ícono SVG o .ico del sitio se vuelve PNG y se sube; un
   assert.equal((await sharp(uploads[1].png).metadata()).height, 96);
   const c = await createSiteLook({ repo: repo('favicon.ico', Buffer.from([0, 0, 1, 0, 1, 0, 9, 9])), upload })('p3');
   assert.equal(c.logo, '');
+});
+
+test('renderSiteMail: fondo negro → textos claros y enlace legible; un enlace sin contraste cae a blanco', async () => {
+  const { validateMailTemplate } = await import('../src/utils/siteMailTemplate.js');
+  const v = validateMailTemplate({ event: 'form_ack', ...MAIL_DEFAULTS.form_ack, band: '#111111', bg: '#000000' });
+  assert.equal(v.template.bg, '#000000');
+  assert.equal(validateMailTemplate({ event: 'form_ack', ...MAIL_DEFAULTS.form_ack, bg: 'negro' }).error, 'color');
+  assert.equal(validateMailTemplate({ event: 'form_ack', ...MAIL_DEFAULTS.form_ack }).template.bg, '#ffffff');
+  const m = renderSiteMail(v.template, { negocio: 'Luna' }, { label: 'Ver', url: 'https://x.com/' });
+  assert.match(m.html, /<body style="margin:0;padding:0;background:#000000" bgcolor="#000000">/);
+  assert.match(m.html, /font-weight:400;color:#ffffff">/);
+  assert.match(m.html, /color:#ffffff;font-size:16px;font-weight:bold/);   // #111111 sobre negro no se lee → blanco
+  assert.match(renderSiteMail({ ...v.template, band: '#e63946' }, { negocio: 'Luna' }, { label: 'Ver', url: 'https://x.com/' }).html, /color:#e63946;font-size:16px/);
 });

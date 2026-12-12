@@ -696,6 +696,7 @@ export const en = {
   'email.buyer.unused.booking_confirmed': "Your site doesn't take bookings yet, so this email isn't sent. Ask the chat if you want a booking page.",
   'email.buyer.style': "Style (same in all three emails)",
   'email.buyer.band': "Link color",
+  'email.buyer.bg': "Background color",
   'email.buyer.logoAuto': "The logo and font come from your site: its tab icon and its typeface.",
   'email.buyer.locked': "To write this email, first ask Wyrd in the chat to set it up. Once it is ready you can edit it here.",
   'email.buyer.previewClient': "What your customer gets",
