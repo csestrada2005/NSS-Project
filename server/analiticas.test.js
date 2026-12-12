@@ -36,13 +36,14 @@ const RPC = {
 
 const GOOD = { status: 200, body: { lighthouseResult: { categories: { performance: { score: 0.87 }, accessibility: { score: 1 }, 'best-practices': { score: 0.5 }, seo: { score: 0.9 } }, audits: { 'largest-contentful-paint': { numericValue: 2100.4 }, 'cumulative-layout-shift': { numericValue: 0.012345 } } } } };
 
-function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [], lighthouse = [], logs = [], psiTimeoutMs = { mobile: 240_000, desktop: 480_000 }, visits = null, extraProjects = [], psiWindowMs, maxTries } = {}) {
+function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [], lighthouse = [], logs = [], psiTimeoutMs = { mobile: 240_000, desktop: 480_000 }, visits = null, extraProjects = [], psiWindowMs, maxTries, tables = {} } = {}) {
   const db = fakeDb({
     forge_projects: [{ id: P, name: 'Juul', user_id: 'owner', kind: 'static', deployment_url: deployed, count_visits: true }, ...extraProjects],
     profiles: [{ id: 'dev1', role: 'dev' }, { id: 'cli', role: 'cliente' }, { id: 'owner', role: 'cliente' }, { id: 'adm', role: 'admin' }],
     forge_site_visits: visits ?? [v('2026-11-27', '/', 'direct', 'desktop', 5, 3), v('2026-11-27', '/menu.html', 'internal', 'desktop', 2, 0), v('2026-11-28', '/', 'search', 'mobile', 1, 1), { ...v('2026-11-28', '/', 'direct', 'desktop', 9, 9), project_id: OTHER }],
     forge_domains: domains.map((d) => ({ project_id: P, created_at: '2026-11-01T00:00:00Z', ...d })),
     forge_lighthouse: lighthouse,
+    ...tables,
   }, { rpc: RPC });
   const psiCalls = [];
   const app = express();
@@ -287,4 +288,47 @@ test('B9b: la medición buena guarda lo que Google marcó (en español) y el GET
     assert.equal(j.lastDeployedAt, '2026-11-29T10:00:00Z');
     assert.ok(w.psiCalls.every((u) => u.includes('locale=es')));
   } finally { w.close(); }
+});
+
+// Analíticas en el panel del cliente (2026-12-12): el cliente del grupo y su socio leen; nadie más; sin sitio ligado = linked:false.
+const G = 'aaaaaaaa-2222-3333-4444-555555555555';
+const G2 = 'bbbbbbbb-2222-3333-4444-555555555555';
+const crm = (over = {}) => ({
+  crm_groups: [{ id: G, kind: 'project', deal_id: 'd1' }, { id: G2, kind: 'project', deal_id: 'd2' }],
+  deals: [{ id: 'd1', client_profile_id: 'cli' }, { id: 'd2', client_profile_id: 'otro' }],
+  crm_deal_partners: [{ deal_id: 'd1', profile_id: 'socio' }],
+  crm_project_links: [{ group_id: G, forge_project_id: P }],
+  crm_client_previews: [],
+  ...over,
+});
+const scored = [{ project_id: P, strategy: 'mobile', status: 'done', perf_score: 81, a11y_score: 95, best_practices_score: 100, seo_score: 92, measured_at: '2026-12-01T00:00:00Z' },
+  { project_id: P, strategy: 'desktop', status: 'running', perf_score: null, a11y_score: null, best_practices_score: null, seo_score: null, measured_at: null }];
+
+test('panel del cliente: el cliente y su socio ven visitas y calificaciones de SU sitio; otros reciben 404', async () => {
+  const w = world({ tables: crm(), lighthouse: scored });
+  try {
+    for (const who of ['cli', 'socio']) {
+      const r = await w.call('GET', `/api/client/groups/${G}/visits?from=2026-11-26&to=2026-11-28`, who);
+      assert.equal(r.s, 200, who);
+      assert.deepEqual([r.j.linked, r.j.totals], [true, { visits: 4, views: 8 }]);
+      const s = await w.call('GET', `/api/client/groups/${G}/scores`, who);
+      assert.deepEqual(s.j, { linked: true, mobile: { perf: 81, a11y: 95, best: 100, seo: 92, measuredAt: '2026-12-01T00:00:00Z' }, desktop: null });   // midiendo = no se enseña
+    }
+    for (const who of ['otro', 'dev1', 'owner', 'nadie']) assert.equal((await w.call('GET', `/api/client/groups/${G}/visits`, who)).s, 404, String(who));
+    assert.equal((await w.call('GET', `/api/client/groups/${G2}/scores`, 'socio')).s, 404);               // socio de d1, no de d2
+    assert.equal((await w.call('GET', '/api/client/groups/nope/scores', 'cli')).s, 404);
+  } finally { w.close(); }
+});
+
+test('panel del cliente: sin sitio ligado no truena (linked:false); con solo la versión publicada usa ese sitio', async () => {
+  const none = world({ tables: crm({ crm_project_links: [] }) });
+  try {
+    const r = await none.call('GET', `/api/client/groups/${G}/visits?from=2026-11-26&to=2026-11-28`, 'cli');
+    assert.deepEqual([r.s, r.j.linked, r.j.published, r.j.totals], [200, false, false, { visits: 0, views: 0 }]);
+    assert.deepEqual((await none.call('GET', `/api/client/groups/${G}/scores`, 'cli')).j, { linked: false, mobile: null, desktop: null });
+  } finally { none.close(); }
+  const prev = world({ tables: crm({ crm_project_links: [], crm_client_previews: [{ group_id: G, forge_project_id: P }] }) });
+  try {
+    assert.equal((await prev.call('GET', `/api/client/groups/${G}/visits?from=2026-11-26&to=2026-11-28`, 'cli')).j.totals.visits, 4);
+  } finally { prev.close(); }
 });

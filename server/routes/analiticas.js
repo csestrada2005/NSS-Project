@@ -151,6 +151,50 @@ export function registerAnaliticas(app, deps) {
 
   // B7c: resumen de todos los sitios importados, solo admin (decisión de Samuel). Visitas de 30 días contra los 30 anteriores,
   // contador, dirección (dominio activo o Vercel) y la última auditoría de celular y computadora.
+  // ANALÍTICAS EN EL PANEL DEL CLIENTE (2026-12-12): el cliente del proyecto o su socio ven, SOLO LEYENDO, las visitas y las últimas
+  // calificaciones del sitio ligado a su grupo (crm_project_links; si no, la versión publicada). Nunca miden ni cambian nada.
+  // Quien no es cliente de ese grupo recibe 404 (no se revela si existe). Sin sitio ligado: { linked: false }.
+  async function clientSiteFor(req, res) {
+    const { groupId } = req.params;
+    if (!/^[0-9a-f-]{36}$/i.test(groupId)) { res.status(404).json({ error: 'Not found' }); return null; }
+    if (!supabaseAdmin) { res.status(503).json({ error: 'Database not configured' }); return null; }
+    const { data: g, error } = await supabaseAdmin.from('crm_groups').select('kind, deal_id').eq('id', groupId).maybeSingle();
+    if (error) { res.status(500).json({ error: 'Could not read project' }); return null; }
+    const { data: d } = g?.kind === 'project' && g.deal_id ? await supabaseAdmin.from('deals').select('id, client_profile_id').eq('id', g.deal_id).maybeSingle() : { data: null };
+    const isPartner = async () => Boolean((await supabaseAdmin.from('crm_deal_partners').select('profile_id').eq('deal_id', d.id).eq('profile_id', req.userId).maybeSingle()).data);
+    if (!d || (d.client_profile_id !== req.userId && !(await isPartner()))) { res.status(404).json({ error: 'Not found' }); return null; }
+    const [{ data: link }, { data: prev }] = await Promise.all([
+      supabaseAdmin.from('crm_project_links').select('forge_project_id').eq('group_id', groupId).maybeSingle(),
+      supabaseAdmin.from('crm_client_previews').select('forge_project_id').eq('group_id', groupId).maybeSingle(),
+    ]);
+    const pid = link?.forge_project_id ?? prev?.forge_project_id ?? null;
+    const { data: p } = pid ? await supabaseAdmin.from('forge_projects').select('id, deployment_url, count_visits').eq('id', pid).maybeSingle() : { data: null };
+    return { p: p ?? null };
+  }
+
+  app.get('/api/client/groups/:groupId/visits', async (req, res) => {
+    const range = visitRange(req.query);
+    if (!range) return res.status(400).json({ error: 'Invalid range' });
+    const site = await clientSiteFor(req, res);
+    if (!site) return;
+    const { p } = site;
+    if (!p) return res.json({ ...range, linked: false, since: null, countOn: true, published: false, ...fillVisits(null, range) });
+    const { data: agg, error } = await supabaseAdmin.rpc('forge_visits_summary', { p_project: p.id, p_from: range.from, p_to: range.to });
+    if (error) { logSitio('[client visits] read error:', error.message); return res.status(500).json({ error: 'Could not read visits' }); }
+    res.json({ ...range, linked: true, since: agg?.since ?? null, countOn: p.count_visits === true, published: Boolean(p.deployment_url), ...fillVisits(agg, range) });
+  });
+
+  app.get('/api/client/groups/:groupId/scores', async (req, res) => {
+    const site = await clientSiteFor(req, res);
+    if (!site) return;
+    if (!site.p) return res.json({ linked: false, mobile: null, desktop: null });
+    const { data, error } = await supabaseAdmin.from('forge_lighthouse').select(`strategy, ${SCORE_COLS}`).eq('project_id', site.p.id);
+    if (error) { logSitio('[client scores] read error:', error.message); return res.status(500).json({ error: 'Could not read scores' }); }
+    // Solo calificaciones ya medidas: un intento en curso o fallido no se le enseña al cliente.
+    const pick = (s) => { const r = (data ?? []).find((x) => x.strategy === s && x.measured_at); return r ? { perf: r.perf_score, a11y: r.a11y_score, best: r.best_practices_score, seo: r.seo_score, measuredAt: r.measured_at } : null; };
+    res.json({ linked: true, mobile: pick('mobile'), desktop: pick('desktop') });
+  });
+
   app.get('/api/analytics/sites', async (req, res) => {
     if (!(await requirePlatformAdmin(req, res))) return;
     const r = overviewRange();

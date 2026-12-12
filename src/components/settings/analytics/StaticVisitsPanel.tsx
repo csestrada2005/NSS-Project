@@ -36,7 +36,8 @@ function Shares({ title, parts }: { title: string; parts: [string, number][] }) 
   );
 }
 
-export function StaticVisitsPanel({ projectId, dateRange }: { projectId: string | null; dateRange: { start: string; end: string } }) {
+/** `endpoint` + `pendingText`: el panel del cliente lee su propia ruta y, si aún no hay visitas que contar, enseña SU aviso (sin «publica de nuevo»). */
+export function StaticVisitsPanel({ projectId, dateRange, endpoint, pendingText }: { projectId: string | null; dateRange: { start: string; end: string }; endpoint?: string; pendingText?: string }) {
   const { t, lang } = useForgeLang();
   const [data, setData] = useState<Visits | null>(null);
   const [failed, setFailed] = useState(false);
@@ -48,19 +49,19 @@ export function StaticVisitsPanel({ projectId, dateRange }: { projectId: string 
     void (async () => {
       try {
         const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
-        const res = await fetch(`/api/projects/${projectId}/visits?from=${dateRange.start}&to=${dateRange.end}`, { headers: { Authorization } });
+        const res = await fetch(`${endpoint ?? `/api/projects/${projectId}/visits`}?from=${dateRange.start}&to=${dateRange.end}`, { headers: { Authorization } });
         if (!res.ok) throw new Error(String(res.status));
         const j = await res.json() as Visits;
         if (live) setData(j);
       } catch { if (live) setFailed(true); }
     })();
     return () => { live = false; };
-  }, [projectId, dateRange.start, dateRange.end]);
+  }, [projectId, endpoint, dateRange.start, dateRange.end]);
 
   if (failed) return <p className="text-sm text-muted-foreground">{t('visits.error')}</p>;
   if (!data) return <div className="flex justify-center py-6"><Working label={t('common.loading')} /></div>;
 
-  const notice = !data.countOn ? t('visits.off') : !data.published ? t('visits.unpublished') : !data.since ? t('visits.republish') : null;
+  const notice = pendingText ? ((!data.countOn || !data.published || !data.since) ? pendingText : null) : !data.countOn ? t('visits.off') : !data.published ? t('visits.unpublished') : !data.since ? t('visits.republish') : null;
   const empty = data.totals.views === 0;
   const since = data.since ? t('visits.since', { date: fmtDay(data.since, lang, true) }) : null;
   const noticeBox = notice && <div className="border border-border border-l-4 border-l-primary rounded-xl px-3 py-1.5 text-sm text-foreground">{notice}</div>;
