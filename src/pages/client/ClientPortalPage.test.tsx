@@ -52,7 +52,7 @@ describe('ClientPortalPage', () => {
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(screen.queryByTitle('Sitio Luna')).toBeNull();
-    expect(screen.getByText(/se vacía al recargar|se vacía/)).toBeTruthy();
+    expect(screen.queryByText(/se vacía/)).toBeNull();
   });
 
   it('copia congelada pero el servidor no da el host: no inventa una dirección', async () => {
@@ -70,11 +70,11 @@ describe('ClientPortalPage', () => {
     expect(screen.queryByTitle('Sitio Luna')).toBeNull();
   });
 
-  it('muestra los transcripts del proyecto como cliente: el equipo aparece como «Equipo» y no se consulta a los miembros', async () => {
+  it('el panel del cliente ya no muestra los transcripts de llamadas', async () => {
     render(<ClientPortalPage />);
-    expect(await screen.findByText('Kickoff')).toBeTruthy();
-    expect(screen.getByText(/Equipo/)).toBeTruthy();
-    expect(svc.getGroupPeople).not.toHaveBeenCalled();
+    expect(await screen.findByText('Sitio Luna')).toBeTruthy();
+    expect(screen.queryByText(/Transcripts de llamadas/)).toBeNull();
+    expect(svc.getTranscripts).not.toHaveBeenCalled();
   });
 
   it('mientras llegan los avances y los cambios pedidos NO dice «vacío» (antes mentía unos segundos); al llegar, muestra lo real', async () => {

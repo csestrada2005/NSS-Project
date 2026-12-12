@@ -15,7 +15,7 @@ import {
   type CrmGroup, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
 import { ClientFilesList } from '@/components/crm/ClientFilesList';
-import { TranscriptsPanel } from '@/components/crm/TranscriptsPanel';
+import { EmptyNote } from '@/components/crm/EmptyNote';
 import { PlanPanel } from '@/components/crm/PlanPanel';
 import { ClientAnalytics } from '@/components/crm/ClientAnalytics';
 import { GoogleProjectCard, reportGoogleReturn } from '@/components/crm/GoogleProject';
@@ -31,7 +31,6 @@ const t = {
   version: { en: 'Latest version', es: 'Última versión' },
   noVersion: { en: 'There is no version to review yet. You will see it here when the team publishes it.', es: 'Aún no hay versión para revisar. La verás aquí cuando el equipo la publique.' },
   openSite: { en: 'Open site', es: 'Abrir sitio' },
-  siteNote: { en: 'Note: anything saved in the browser (like the cart) empties when you reload.', es: 'Nota: lo que se guarda en el navegador (como el carrito) se vacía al recargar.' },
   siteUnavailable: { en: 'The site address is not available right now. Ask the team.', es: 'La dirección del sitio no está disponible por ahora. Pregunta al equipo.' },
   published: { en: 'Published', es: 'Publicada' },
   viewOnly: { en: 'View only: you can click around, but nothing here can be edited.', es: 'Solo para ver: puedes navegar, pero nada aquí se puede editar.' },
@@ -167,7 +166,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t.progress[lang]}</h3>
         {updates === null && <Skeleton lines={2} />}
-        {updates && updates.length === 0 && <p className="text-xs text-muted-foreground">{t.noUpdates[lang]}</p>}
+        {updates && updates.length === 0 && <EmptyNote>{t.noUpdates[lang]}</EmptyNote>}
         {updates?.map((u) => (
           <div key={u.id} className="border-t border-border pt-2">
             <p className="text-sm text-foreground whitespace-pre-wrap">{u.body}</p>
@@ -179,21 +178,19 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t.version[lang]}</h3>
         {preview === undefined ? <Skeleton lines={2} /> : preview === null ? (
-          <p className="text-xs text-muted-foreground">{t.noVersion[lang]}</p>
+          <EmptyNote>{t.noVersion[lang]}</EmptyNote>
         ) : (
           <>
             {preview.site_token ? (
               <>
                 <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)}</p>
-                <p className="text-xs text-amber-500">{t.siteNote[lang]}</p>
                 {previewHost ? (
-                  <a href={`https://${preview.site_token}.${previewHost}/`} target="_blank" rel="noopener noreferrer" className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">{t.openSite[lang]}</a>
-                ) : <p className="text-xs text-muted-foreground">{t.siteUnavailable[lang]}</p>}
+                  <div><Button asChild><a href={`https://${preview.site_token}.${previewHost}/`} target="_blank" rel="noopener noreferrer">{t.openSite[lang]}</a></Button></div>
+                ) : <EmptyNote>{t.siteUnavailable[lang]}</EmptyNote>}
               </>
             ) : (
               <>
                 <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)} · {t.viewOnly[lang]}</p>
-                <p className="text-xs text-amber-500">{t.siteNote[lang]}</p>
                 {/* Sin allow-same-origin: la página publicada no puede tocar la sesión ni los datos del cliente. */}
                 <iframe title={group.name} srcDoc={preview.html} sandbox="allow-scripts allow-modals" className="w-full h-[70vh] rounded-md border border-border bg-white" />
               </>
@@ -209,7 +206,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
         <textarea aria-label={t.changePh[lang]} value={request} onChange={(e) => setRequest(e.target.value)} maxLength={4000} rows={3} placeholder={t.changePh[lang]} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
         <Button size="sm" onClick={sendRequest} loading={sending} disabled={!request.trim()}>{t.send[lang]}</Button>
         {requests === null && <Skeleton lines={2} />}
-        {requests && requests.length === 0 && <p className="text-xs text-muted-foreground">{t.noChanges[lang]}</p>}
+        {requests && requests.length === 0 && <EmptyNote>{t.noChanges[lang]}</EmptyNote>}
         {requests?.map((r) => (
           <RequestRow key={r.id} r={r} lang={lang} mine={r.author_id === user?.id} open={!(updates ?? []).some((u) => u.created_at > r.created_at)} onSave={saveRequest} onCancel={() => cancelRequest(r)} />
         ))}
@@ -227,7 +224,6 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
           <Button size="sm" variant="outline" onClick={addLink} disabled={!linkName.trim() || !linkUrl.trim()}>{t.addLink[lang]}</Button>
         </div>
       </div>
-      {user && <TranscriptsPanel groupId={group.id} userId={user.id} isAdmin={false} isClient lang={lang} />}
     </section>
   );
 };

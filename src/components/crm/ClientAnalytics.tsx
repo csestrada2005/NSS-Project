@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { SupabaseService } from '@/services/SupabaseService';
+import { EmptyNote } from '@/components/crm/EmptyNote';
 import { StaticVisitsPanel } from '@/components/settings/analytics/StaticVisitsPanel';
 
 // Analíticas en el panel del cliente (2026-12-12): siempre aparece; solo lee visitas y las últimas calificaciones del sitio ligado.
@@ -75,8 +76,8 @@ export function ClientAnalytics({ groupId, lang }: { groupId: string; lang: Lang
       </div>
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground">{t.scores[lang]}</p>
-        {scores === null ? <Skeleton lines={2} /> : scores === 'error' ? <p className="text-xs text-muted-foreground">{t.error[lang]}</p>
-          : !scores.mobile && !scores.desktop ? <p className="text-xs text-muted-foreground">{t.noScores[lang]}</p>
+        {scores === null ? <Skeleton lines={2} /> : scores === 'error' ? <EmptyNote>{t.error[lang]}</EmptyNote>
+          : !scores.mobile && !scores.desktop ? <EmptyNote>{t.noScores[lang]}</EmptyNote>
           : <div className="grid gap-2 sm:grid-cols-2">{card(t.mobile[lang], scores.mobile)}{card(t.desktop[lang], scores.desktop)}</div>}
       </div>
     </div>

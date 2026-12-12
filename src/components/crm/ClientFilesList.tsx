@@ -1,3 +1,4 @@
+import { EmptyNote } from '@/components/crm/EmptyNote';
 import { useEffect } from 'react';
 import { useCachedState } from '@/utils/dataCache';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -36,7 +37,7 @@ export const ClientFilesList = ({ groupId, reloadKey = 0, empty }: { groupId: st
   };
 
   if (!files) return <Skeleton lines={2} />;
-  if (files.length === 0) return <p className="text-xs text-muted-foreground">{empty}</p>;
+  if (files.length === 0) return <EmptyNote>{empty}</EmptyNote>;
   return (
     <ul className="space-y-1">
       {files.map((f) => (
