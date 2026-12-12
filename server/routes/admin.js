@@ -8,7 +8,7 @@ import { planUserDelete, isForeignKeyError } from '../userDelete.js';
 import { runAnalyst, anthropicAnalystAI } from '../analystRun.js';
 import { runDailyAlerts } from '../dailyAlerts.js';
 import { planReassign } from '../reassign.js';
-import { planClientInvite, planDealInvite, inviteEmail, normalizeEmail } from '../clientInvite.js';
+import { planClientInvite, planDealInvite, planPartnerInvite, inviteEmail, normalizeEmail } from '../clientInvite.js';
 import { findOrphanDatabases } from '../ensureProjectDb.js';
 import { refFromSupabaseUrl } from '../projectDelete.js';
 
@@ -275,6 +275,7 @@ export function registerAdmin(app, deps) {
     const dealId = req.body?.dealId;
     const projectId = dealId ? dealId : req.body?.projectId;
     const target = dealId ? 'deals' : 'projects';
+    const partner = Boolean(dealId) && req.body?.partner === true;   // «Agregar otra persona»: socio del cliente en el mismo panel
     const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 120) : '';
     if (!/^[0-9a-f-]{36}$/i.test(String(projectId ?? ''))) return res.status(400).json({ error: dealId ? 'dealId is required' : 'projectId is required' });
 
@@ -286,7 +287,7 @@ export function registerAdmin(app, deps) {
       logCrm('[admin] client-invite read error:', profErr || projErr);
       return res.status(500).json({ error: 'Could not load invite data' });
     }
-    const plan = dealId ? planDealInvite({ email, dealId }, profile, project) : planClientInvite({ email, projectId }, profile, project);
+    const plan = partner ? planPartnerInvite({ email, dealId }, profile, project) : dealId ? planDealInvite({ email, dealId }, profile, project) : planClientInvite({ email, projectId }, profile, project);
     if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
 
     const { data: link, error: linkErr } = await supabaseAdmin.auth.admin.generateLink({
@@ -307,7 +308,9 @@ export function registerAdmin(app, deps) {
       logCrm('[admin] client-invite role error:', roleErr);
       return res.status(500).json({ error: 'Could not set the client role' });
     }
-    const { error: linkProjErr } = await supabaseAdmin.from(target).update({ client_profile_id: userId }).eq('id', projectId);
+    const { error: linkProjErr } = partner
+      ? await supabaseAdmin.from('crm_deal_partners').upsert({ deal_id: dealId, profile_id: userId, added_by: req.userId }, { onConflict: 'deal_id,profile_id', ignoreDuplicates: true })
+      : await supabaseAdmin.from(target).update({ client_profile_id: userId }).eq('id', projectId);
     if (linkProjErr) {
       logCrm('[admin] client-invite project error:', linkProjErr);
       return res.status(500).json({ error: 'Could not link the project' });
@@ -325,6 +328,16 @@ export function registerAdmin(app, deps) {
       return res.status(502).json({ error: 'Client linked, but the email could not be sent. Try again.' });
     }
     res.json({ ok: true, clientId: userId });
+  });
+
+  // Quitar a un socio del panel: deja de ver el proyecto en ese momento (la cuenta se queda; puede ser cliente de otro proyecto).
+  app.post('/api/admin/clients/partner/remove', async (req, res) => {
+    if (!(await requirePlatformAdmin(req, res))) return;
+    const { dealId, profileId } = req.body ?? {};
+    if (![dealId, profileId].every((v) => /^[0-9a-f-]{36}$/i.test(String(v ?? '')))) return res.status(400).json({ error: 'dealId and profileId are required' });
+    const { error } = await supabaseAdmin.from('crm_deal_partners').delete().eq('deal_id', dealId).eq('profile_id', profileId);
+    if (error) { logCrm('[admin] partner remove error:', error); return res.status(500).json({ error: 'Could not remove the person' }); }
+    res.json({ ok: true });
   });
 
   // Bases `nebu-…` en Supabase que ningún proyecto reclama (2026-10-13). Sólo

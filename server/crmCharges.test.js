@@ -293,3 +293,12 @@ test('webhook por HTTP: sin llaves responde 503 y si el servidor truena responde
     assert.equal((await post(s2.address().port, '/api/crm/stripe/webhook', JSON.stringify(evt()), { 'stripe-signature': 'good' })).status, 500);
   } finally { s1.close(); s2.close(); }
 });
+
+test('pagar: el socio del cliente (crm_deal_partners) paga; el socio de OTRO proyecto no', async () => {
+  const st = fakeStripe();
+  const mine = chargeWorldUuid({ crm_deal_partners: [{ deal_id: 'd1', profile_id: 'socio' }] });
+  assert.equal((await startCheckout({ db: dbOf(mine), stripe: st, userId: 'socio', paymentId: P1, appUrl: 'https://app' })).status, 200);
+  const other = chargeWorldUuid({ crm_deal_partners: [{ deal_id: 'd2', profile_id: 'socio' }] });
+  assert.equal((await startCheckout({ db: dbOf(other), stripe: st, userId: 'socio', paymentId: P1, appUrl: 'https://app' })).status, 403);
+  assert.equal(st.calls.length, 1);
+});

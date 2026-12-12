@@ -1669,6 +1669,8 @@ export const createDirectClient = async (input: { name: string; wants?: string; 
 export interface WonDealClient {
   id: string; title: string; contact_name: string | null; contact_email: string | null; company: string | null;
   client_profile_id: string | null; client_email: string | null; client_name: string | null;
+  /** Otras personas en el panel (socios). Sin la migración 20240176: siempre []. */
+  partners: { id: string; email: string | null; full_name: string | null }[];
   other_services: string | null; other_quoted: number | null; other_monthly: number | null;
 }
 
@@ -1676,7 +1678,10 @@ export const getWonDealsForClients = async (): Promise<WonDealClient[] | null> =
   const { data, error } = await supabase.from('deals').select('id, title, client_profile_id, other_services, other_quoted, other_monthly, contacts(name, email, company)').eq('stage', 'closed_won').order('created_at', { ascending: false }).limit(500);
   if (error) { console.error('Error fetching won deals:', error); return null; }
   const rows = (data ?? []) as unknown as { id: string; title: string; client_profile_id: string | null; other_services: string | null; other_quoted: number | null; other_monthly: number | null; contacts: { name: string | null; email: string | null; company: string | null } | null }[];
-  const ids = [...new Set(rows.map((r) => r.client_profile_id).filter((v): v is string => !!v))];
+  const { data: pr, error: prErr } = rows.length ? await supabase.from('crm_deal_partners').select('deal_id, profile_id').in('deal_id', rows.map((r) => r.id)) : { data: [], error: null };
+  if (prErr) console.error('Error fetching deal partners:', prErr);
+  const partnerRows = (pr ?? []) as { deal_id: string; profile_id: string }[];
+  const ids = [...new Set([...rows.map((r) => r.client_profile_id), ...partnerRows.map((p) => p.profile_id)].filter((v): v is string => !!v))];
   const people = new Map<string, { email: string | null; full_name: string | null }>();
   if (ids.length) {
     const { data: ps, error: pErr } = await supabase.from('profiles').select('id, email, full_name').in('id', ids);
@@ -1687,6 +1692,7 @@ export const getWonDealsForClients = async (): Promise<WonDealClient[] | null> =
     id: r.id, title: r.title, other_services: r.other_services ?? null, other_quoted: r.other_quoted ?? null, other_monthly: r.other_monthly ?? null, contact_name: r.contacts?.name ?? null, contact_email: r.contacts?.email ?? null, company: r.contacts?.company ?? null,
     client_profile_id: r.client_profile_id, client_email: r.client_profile_id ? people.get(r.client_profile_id)?.email ?? null : null,
     client_name: r.client_profile_id ? people.get(r.client_profile_id)?.full_name ?? null : null,
+    partners: partnerRows.filter((p) => p.deal_id === r.id).map((p) => ({ id: p.profile_id, email: people.get(p.profile_id)?.email ?? null, full_name: people.get(p.profile_id)?.full_name ?? null })),
   }));
 };
 

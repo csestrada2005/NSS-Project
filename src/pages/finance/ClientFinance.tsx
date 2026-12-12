@@ -97,17 +97,19 @@ const ClientFinance = () => {
         .select('id')
         .eq('client_profile_id', user.id);
       const projectIdsFromProjects = (projectData ?? []).map((p) => p.id);
+      // Socio del cliente: también ve los cobros de esos deals (sin la migración 20240176 la lectura falla y queda []).
+      const { data: partnerData } = await supabase.from('crm_deal_partners').select('deal_id').eq('profile_id', user.id);
+      const partnerDeals = (partnerData ?? []).map((p) => p.deal_id);
 
       let query = supabase
         .from('payments')
         .select('*, projects(title)')
         .order('created_at', { ascending: false });
 
-      if (projectIdsFromProjects.length > 0) {
-        query = query.or(`recipient_profile_id.eq.${user.id},project_id.in.(${projectIdsFromProjects.join(',')})`);
-      } else {
-        query = query.eq('recipient_profile_id', user.id);
-      }
+      const ors = [`recipient_profile_id.eq.${user.id}`];
+      if (projectIdsFromProjects.length > 0) ors.push(`project_id.in.(${projectIdsFromProjects.join(',')})`);
+      if (partnerDeals.length > 0) ors.push(`deal_id.in.(${partnerDeals.join(',')})`);
+      query = ors.length > 1 ? query.or(ors.join(',')) : query.eq('recipient_profile_id', user.id);
 
       const { data: paymentData } = await query;
 

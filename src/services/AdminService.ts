@@ -98,7 +98,17 @@ export const AdminService = {
   },
 
   /** `dealId` = un deal ganado (pestaña «Clientes»); `projectId` = proyecto de la tabla vieja. */
-  async inviteClient(input: { email: string; fullName: string; dealId?: string; projectId?: string }): Promise<void> {
+  /** Quita a un socio del panel de un deal: deja de ver el proyecto. */
+  async removePartner(dealId: string, profileId: string): Promise<void> {
+    const response = await fetch('/api/admin/clients/partner/remove', { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ dealId, profileId }) });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data?.error || `remove ${response.status}`);
+    }
+  },
+
+  /** `partner: true` = otra persona en el panel de un deal que ya tiene cliente (socio). */
+  async inviteClient(input: { email: string; fullName: string; dealId?: string; projectId?: string; partner?: boolean }): Promise<void> {
     const response = await fetch('/api/admin/clients/invite', { method: 'POST', headers: await authHeaders(), body: JSON.stringify(input) });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));

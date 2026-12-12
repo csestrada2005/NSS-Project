@@ -2,16 +2,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({ getWonDealsForClients: vi.fn(), createDirectClient: vi.fn() }));
-const admin = vi.hoisted(() => ({ inviteClient: vi.fn() }));
+const admin = vi.hoisted(() => ({ inviteClient: vi.fn(), removePartner: vi.fn() }));
+const confirm = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/services/data/supabaseData', () => svc);
 vi.mock('@/services/AdminService', () => ({ AdminService: admin }));
 vi.mock('sonner', () => ({ toast }));
+vi.mock('@/components/ui/wyrdDialog', () => ({ wyrdConfirm: confirm }));
 vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
 
 import ClientsPage from './ClientsPage';
 
-const deal = (o: object) => ({ id: 'd1', title: 'Sitio Luna', contact_name: 'Lucía', contact_email: 'lucia@luna.com', company: 'Luna SA', client_profile_id: null, client_email: null, client_name: null, ...o });
+const deal = (o: object) => ({ id: 'd1', title: 'Sitio Luna', contact_name: 'Lucía', contact_email: 'lucia@luna.com', company: 'Luna SA', client_profile_id: null, client_email: null, client_name: null, partners: [], ...o });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -21,6 +23,27 @@ beforeEach(() => {
 });
 
 describe('ClientsPage', () => {
+  it('socio: «Agregar otra persona» solo con cliente; manda partner con correo vacío al empezar; quitar pide confirmación', async () => {
+    svc.getWonDealsForClients.mockResolvedValue([deal({}), deal({ id: 'd2', title: 'Panadería', client_profile_id: 'c9', client_email: 'beto@pan.com', partners: [{ id: 'p1', email: 'socia@pan.com', full_name: null }] })]);
+    admin.removePartner.mockResolvedValue(undefined);
+    render(<ClientsPage />);
+    expect(await screen.findByText(/socia@pan\.com/)).toBeTruthy();
+    expect(screen.getAllByText('Agregar otra persona')).toHaveLength(1);        // el deal sin cliente no lo ofrece
+    fireEvent.click(screen.getByText('Agregar otra persona'));
+    const mail = screen.getByLabelText('Correo de la otra persona Panadería') as HTMLInputElement;
+    expect(mail.value).toBe('');
+    fireEvent.change(mail, { target: { value: 'socio@pan.com' } });
+    fireEvent.click(screen.getByText('Enviar invitación'));
+    await waitFor(() => expect(admin.inviteClient).toHaveBeenCalledWith({ email: 'socio@pan.com', fullName: '', dealId: 'd2', partner: true }));
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByLabelText('Quitar socia@pan.com'));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(admin.removePartner).not.toHaveBeenCalled();
+    confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByLabelText('Quitar socia@pan.com'));
+    await waitFor(() => expect(admin.removePartner).toHaveBeenCalledWith('d2', 'p1'));
+  });
+
   it('lista los deals ganados: sin cliente avisa, con cliente muestra su correo', async () => {
     render(<ClientsPage />);
     expect(await screen.findByText('Sitio Luna')).toBeTruthy();

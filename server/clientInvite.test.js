@@ -52,3 +52,15 @@ test('deal ganado: invita (nuevo → invite, cliente existente → magiclink); s
   assert.equal(planDealInvite({ email: 'a@b.co', dealId: '' }, null, won).error, 'dealId is required');
   assert.equal(planDealInvite({ email: 'a@nebustudio.com', dealId: 'd1' }, { id: 'u1', role: 'dev' }, won).status, 409);
 });
+
+test('socio: solo con cliente principal ya ligado, nunca el mismo cliente ni alguien del equipo', async () => {
+  const { planPartnerInvite } = await import('./clientInvite.js');
+  const deal = { id: 'd1', stage: 'closed_won', client_profile_id: 'main' };
+  assert.deepEqual(planPartnerInvite({ email: ' Socio@Gmail.com ', dealId: 'd1' }, null, deal), { ok: true, email: 'socio@gmail.com', linkType: 'invite' });
+  assert.equal(planPartnerInvite({ email: 's@gmail.com', dealId: 'd1' }, { id: 'u2', role: 'cliente' }, deal).linkType, 'magiclink');
+  assert.equal(planPartnerInvite({ email: 's@gmail.com', dealId: 'd1' }, null, { ...deal, client_profile_id: null }).error, 'Invite the main client first');
+  assert.equal(planPartnerInvite({ email: 's@gmail.com', dealId: 'd1' }, { id: 'main', role: 'cliente' }, deal).error, 'That email is already the main client');
+  assert.equal(planPartnerInvite({ email: 'd@nebustudio.com', dealId: 'd1' }, { id: 'u3', role: 'dev' }, deal).status, 409);
+  assert.equal(planPartnerInvite({ email: 's@gmail.com', dealId: 'd1' }, null, { ...deal, stage: 'proposal' }).status, 409);
+  assert.equal(planPartnerInvite({ email: 's@gmail.com', dealId: 'd1' }, null, null).status, 404);
+});

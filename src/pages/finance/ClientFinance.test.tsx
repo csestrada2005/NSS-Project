@@ -15,7 +15,7 @@ vi.mock('@/services/SupabaseService', () => ({
     getInstance: () => ({
       client: {
         auth: { getUser: async () => ({ data: { user: { id: 'c1' } } }) },
-        from: (table: string) => (table === 'projects'
+        from: (table: string) => (table === 'projects' || table === 'crm_deal_partners'
           ? { select: () => ({ eq: async () => ({ data: [] }) }) }
           : { select: () => ({ order: () => ({ eq: async () => ({ data: rows.payments }) }) }) }),
       },

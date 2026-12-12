@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { AdminService } from '@/services/AdminService';
+import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { createDirectClient, getWonDealsForClients, type WonDealClient } from '@/services/data/supabaseData';
 
 type Lang = 'en' | 'es';
@@ -26,6 +27,14 @@ const t = {
   sent: { en: 'Invitation sent.', es: 'Invitación enviada.' },
   hint: { en: 'The client gets an email to set up access and will only see this project.', es: 'El cliente recibe un correo para entrar y solo verá este proyecto.' },
   mailRequired: { en: 'Write a valid email.', es: 'Escribe un correo válido.' },
+  addPartner: { en: 'Add another person', es: 'Agregar otra persona' },
+  partner: { en: 'Also sees the panel', es: 'También ve el panel' },
+  partnerEmail: { en: 'Email of the other person', es: 'Correo de la otra persona' },
+  partnerHint: { en: 'They get their own access and see this same panel: progress, changes, files and payments. Only this project.', es: 'Recibe su propio acceso y ve este mismo panel: avances, cambios, archivos y pagos. Solo este proyecto.' },
+  remove: { en: 'Remove', es: 'Quitar' },
+  removeConfirm: { en: 'Remove this person from the panel? They will stop seeing the project right away.', es: '¿Quitar a esta persona del panel? Deja de ver el proyecto de inmediato.' },
+  removed: { en: 'Removed from the panel.', es: 'Se quitó del panel.' },
+  removeFail: { en: 'Could not remove the person.', es: 'No se pudo quitar a la persona.' },
   failed: { en: 'Could not send the invitation.', es: 'No se pudo enviar la invitación.' },
   loadFail: { en: 'Could not load the clients.', es: 'No se pudieron cargar los clientes.' },
   empty: { en: 'No won deals yet. When a seller marks a deal as won, it shows up here.', es: 'Aún no hay deals ganados. Cuando un vendedor marque uno como ganado, aparece aquí.' },
@@ -129,13 +138,23 @@ const DealRow = ({ deal, lang, open, onOpen, onClose, onDone }: { deal: WonDealC
   const [email, setEmail] = useState(deal.client_email ?? deal.contact_email ?? '');
   const [name, setName] = useState(deal.client_name ?? deal.contact_name ?? '');
   const [busy, setBusy] = useState(false);
+  // «Agregar otra persona» (socio): mismo formulario, correo vacío y la invitación va con partner.
+  const [asPartner, setAsPartner] = useState(false);
+  const openPartner = () => { setAsPartner(true); setEmail(''); setName(''); onOpen(); };
+  const close = () => { setAsPartner(false); setEmail(deal.client_email ?? deal.contact_email ?? ''); setName(deal.client_name ?? deal.contact_name ?? ''); onClose(); };
+
+  const removePartner = async (p: WonDealClient['partners'][number]) => {
+    if (!(await wyrdConfirm({ message: `${t.removeConfirm[lang]} (${p.email ?? '—'})`, confirmLabel: t.remove[lang], cancelLabel: t.cancel[lang], danger: true }))) return;
+    try { await AdminService.removePartner(deal.id, p.id); toast.success(t.removed[lang]); onDone(); } catch { toast.error(t.removeFail[lang]); }
+  };
 
   const send = async () => {
     if (!EMAIL.test(email.trim())) return void toast.error(t.mailRequired[lang]);
     setBusy(true);
     try {
-      await AdminService.inviteClient({ email: email.trim(), fullName: name.trim(), dealId: deal.id });
+      await AdminService.inviteClient({ email: email.trim(), fullName: name.trim(), dealId: deal.id, ...(asPartner ? { partner: true } : {}) });
       toast.success(t.sent[lang]);
+      setAsPartner(false);
       onDone();
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t.failed[lang]);
@@ -157,16 +176,27 @@ const DealRow = ({ deal, lang, open, onOpen, onClose, onDone }: { deal: WonDealC
             {linked ? `${t.client[lang]}: ${deal.client_email ?? '✓'}` : t.none[lang]}
           </span>
           {!open && <Button size="sm" variant={linked ? 'outline' : 'default'} onClick={onOpen}>{linked ? t.resend[lang] : t.invite[lang]}</Button>}
+          {!open && linked && <Button size="sm" variant="outline" onClick={openPartner}>{t.addPartner[lang]}</Button>}
         </div>
       </div>
+      {deal.partners.length > 0 && (
+        <ul className="space-y-1">
+          {deal.partners.map((p) => (
+            <li key={p.id} className="flex items-center justify-end gap-3 text-xs text-foreground">
+              <span>{t.partner[lang]}: {p.email ?? p.full_name ?? '—'}</span>
+              <Button size="sm" variant="ghost" onClick={() => removePartner(p)} aria-label={`${t.remove[lang]} ${p.email ?? ''}`}>{t.remove[lang]}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
       {open && (
         <div className="space-y-3 max-w-md">
-          <p className="text-xs text-muted-foreground">{t.hint[lang]}</p>
-          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t.email[lang]} aria-label={`${t.email[lang]} ${deal.title}`} disabled={busy || linked} />
+          <p className="text-xs text-muted-foreground">{asPartner ? t.partnerHint[lang] : t.hint[lang]}</p>
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={asPartner ? t.partnerEmail[lang] : t.email[lang]} aria-label={`${asPartner ? t.partnerEmail[lang] : t.email[lang]} ${deal.title}`} disabled={busy || (linked && !asPartner)} />
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.name[lang]} aria-label={`${t.name[lang]} ${deal.title}`} disabled={busy} />
           <div className="flex gap-2">
-            <Button onClick={send} disabled={busy || !email.trim()}>{linked ? t.resend[lang] : t.send[lang]}</Button>
-            <Button variant="ghost" onClick={onClose} loading={busy}>{t.cancel[lang]}</Button>
+            <Button onClick={send} disabled={busy || !email.trim()}>{linked && !asPartner ? t.resend[lang] : t.send[lang]}</Button>
+            <Button variant="ghost" onClick={close} loading={busy}>{t.cancel[lang]}</Button>
           </div>
         </div>
       )}

@@ -102,7 +102,7 @@ export async function createCharge({ db, userId, input, now = new Date() }) {
     return { status: 500, body: { error: 'No se pudo crear el cobro.' } };
   }
 
-  await notify(db, [deal.client_profile_id], 'charge_created', 'Tienes un pago pendiente', `${concept}: ${money(amount)}`, { payment_id: payment.id });
+  await notify(db, [deal.client_profile_id], 'charge_created', 'Tienes un pago pendiente', `${concept}: ${money(amount)}`, { payment_id: payment.id, group_id: groupId });   // group_id: el aviso se copia a los socios
   return { status: 201, body: { charge } };
 }
 
@@ -113,7 +113,10 @@ export async function startCheckout({ db, stripe, userId, paymentId, appUrl }) {
   const { data: charge } = await db.from('crm_charges').select('*').eq('payment_id', paymentId).maybeSingle();
   if (!charge) return { status: 404, body: { error: 'NOT_A_CRM_CHARGE', message: 'Este pago no se cobra desde aquí.' } };
   const { data: payment } = await db.from('payments').select('id, amount, status, recipient_profile_id').eq('id', paymentId).maybeSingle();
-  if (!payment || payment.recipient_profile_id !== userId) return { status: 403, body: { error: 'Este cobro no es tuyo.' } };
+  // El socio del cliente (crm_deal_partners) también paga; el cobro sigue a nombre del cliente principal.
+  const partner = payment && payment.recipient_profile_id !== userId && charge.deal_id
+    ? (await db.from('crm_deal_partners').select('profile_id').eq('deal_id', charge.deal_id).eq('profile_id', userId).maybeSingle()).data : null;
+  if (!payment || (payment.recipient_profile_id !== userId && !partner)) return { status: 403, body: { error: 'Este cobro no es tuyo.' } };
   if (charge.status === 'paid' || payment.status === 'paid') return { status: 409, body: { error: 'ALREADY_PAID', message: 'Este cobro ya está pagado.' } };
   if (toCents(payment.amount) !== toCents(charge.amount)) return { status: 409, body: { error: 'AMOUNT_MISMATCH', message: 'El monto de este cobro cambió. Avisa a tu contacto.' } };
 

@@ -50,6 +50,18 @@ export function planDealInvite({ email, dealId }, profile, deal) {
   return plan.ok || plan.error !== 'projectId is required' ? plan : { ...plan, error: 'dealId is required' };
 }
 
+/**
+ * Otra persona en el panel (socio, 2026-12-12): el deal ganado ya tiene cliente principal y este correo es de alguien más.
+ * Mismas reglas de correo y de «nunca alguien del equipo». No toca deals.client_profile_id: va a crm_deal_partners.
+ */
+export function planPartnerInvite({ email, dealId }, profile, deal) {
+  const plan = planDealInvite({ email, dealId }, profile, deal ? { ...deal, client_profile_id: null } : deal);
+  if (!plan.ok) return plan;
+  if (!deal.client_profile_id) return { ok: false, status: 409, error: 'Invite the main client first' };
+  if (profile && profile.id === deal.client_profile_id) return { ok: false, status: 409, error: 'That email is already the main client' };
+  return plan;
+}
+
 /** Correo de invitación con el estilo Nebu (banda oscura, acento rojo). */
 export function inviteEmail({ name, projectName, link }) {
   const who = name ? `Hola ${esc(name)},` : 'Hola,';
