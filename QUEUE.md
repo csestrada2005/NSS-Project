@@ -17,7 +17,7 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 ## PANEL — Retoques del panel del cliente (2026-12-12, `b45c756`, check OK con agente, bundle `index-D1jneGfA.js`)
 - «Abrir sitio» con el botón estándar; sin nota del carrito; sin «Transcripts de llamadas» (el equipo los sigue viendo); avisos de vacío en recuadro punteado (`EmptyNote`).
 - Proyectos viejos (Lovable) sin venta: Clientes → «Nuevo cliente» (venta de $0 automática) → «Invitar cliente» → Finanzas → Proyectos para ligar a Wyrd. Nunca agregar al cliente como miembro del equipo.
-- Pendiente de decisión: el aviso de Visitas sigue con barra roja (no punteado). Residuo: `PRUEBA-check.txt` subido en «PRUEBA-CN4 Cliente».
+- Aviso de Visitas del panel también punteado (Samuel, sin check). Residuo: `PRUEBA-check.txt` subido en «PRUEBA-CN4 Cliente».
 
 ## CM — Correos tras la plática del sitio NebuStudio (2026-12-12). Samuel: pie A (se queda, texto por correo), destinatarios A (hasta 3). Orden CM1 → CM2 → CM3
 - CM1 (hecho, `5466ad0`): Ajustes → Correo resalta solo lo que el sitio usa (cobro = `wyrd-pago`; formulario = `/api/public/form/`; agenda = `/booking` en sus archivos); lo demás en gris con aviso. Muestra y pie por correo; «Sin franja» = banda `#ffffff` (sin migración).

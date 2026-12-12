@@ -4,6 +4,7 @@ import { SupabaseService } from '@/services/SupabaseService';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { Working } from '../Working';
+import { EmptyNote } from '@/components/crm/EmptyNote';
 
 // B7b: visitas de un sitio importado (forge_site_visits), leídas por el servidor (GET /api/projects/:id/visits).
 type Counts = { visits: number; views: number };
@@ -64,7 +65,8 @@ export function StaticVisitsPanel({ projectId, dateRange, endpoint, pendingText 
   const notice = pendingText ? ((!data.countOn || !data.published || !data.since) ? pendingText : null) : !data.countOn ? t('visits.off') : !data.published ? t('visits.unpublished') : !data.since ? t('visits.republish') : null;
   const empty = data.totals.views === 0;
   const since = data.since ? t('visits.since', { date: fmtDay(data.since, lang, true) }) : null;
-  const noticeBox = notice && <div className="border border-border border-l-4 border-l-primary rounded-xl px-3 py-1.5 text-sm text-foreground">{notice}</div>;
+  // El panel del cliente (pendingText) usa el mismo recuadro punteado que sus otros avisos.
+  const noticeBox = notice && pendingText ? <EmptyNote>{notice}</EmptyNote> : notice && <div className="border border-border border-l-4 border-l-primary rounded-xl px-3 py-1.5 text-sm text-foreground">{notice}</div>;
 
   if (empty) return <div className="space-y-2 max-w-2xl">{noticeBox}{since && <p className="text-xs text-muted-foreground">{since}</p>}{data.since && <p className="text-sm text-muted-foreground">{t('visits.emptyRange')}</p>}</div>;
   // UX2b: una pantalla: a la izquierda números, gráfica y páginas (la lista baja por dentro); a la derecha de dónde llegan y el aparato.
