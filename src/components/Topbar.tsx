@@ -37,6 +37,11 @@ const PAGE_NAMES: Record<string, Record<"en" | "es", string>> = {
   "/forge":         { en: "Forge",         es: "Forge" },
   "/settings":      { en: "Settings",      es: "Ajustes" },
   "/contacts":      { en: "Contacts",      es: "Contactos" },
+  "/meetings":      { en: "Meetings",      es: "Juntas" },
+  "/folders":       { en: "Folders",       es: "Carpetas" },
+  "/rules":         { en: "Wyrd rules",    es: "Reglas de Wyrd" },
+  "/approvals":     { en: "Approvals",     es: "Aprobaciones" },
+  "/proposals":     { en: "Proposals",     es: "Propuestas" },
 };
 
 export const Topbar = ({ onToggleSidebar, onRefresh }: TopbarProps) => {

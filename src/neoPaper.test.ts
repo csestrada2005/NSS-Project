@@ -47,14 +47,13 @@ describe('neoPaper.css', () => {
     expect(light).toMatch(/--np-red: oklch\(58% \.23 25\)/);
   });
 
-  it('oscuro: fondo negro, bordes y sombras rojos (el negro se vuelve rojo), TEXTO BLANCO, y la sombra del botón rojo en un rojo más oscuro', () => {
+  it('oscuro (2026-12-12, Samuel: A): paleta de nebustudio.com — noche, bordes y sombras café grisáceo (no rojos), texto hueso, rojo de marca sólo en lo principal', () => {
     const dark = blocks.find((b) => b.selector.startsWith(':root:not([data-theme="light"]) :is('))!.body;
-    expect(dark).toMatch(/--np-paper: #0D0D0D/);
-    expect(dark).toMatch(/--np-ink: oklch\(58% \.23 25\)/);
-    expect(dark).toMatch(/--np-red: oklch\(58% \.23 25\)/);
-    expect(dark).toMatch(/--np-text: oklch\(95\.8% \.007 55\)/);          // blanco
-    expect(dark).toMatch(/--np-on-red: oklch\(98\.5% 0 0\)/);
-    expect(dark).toMatch(/--np-shadow-red: oklch\(36% \.15 25\)/);        // distinto del rojo del botón: si no, se funde con él
+    expect(dark).toMatch(/--np-paper: #0D0B0B/);
+    expect(dark).toMatch(/--np-ink: #4A4240/);                              // bordes: ya no rojos
+    expect(dark).toMatch(/--np-red: oklch\(58% \.23 25\)/);               // el mismo rojo que en claro
+    expect(dark).toMatch(/--np-text: #F3EEE6/);                             // hueso
+    expect(dark).toMatch(/--np-shadow-red: var\(--np-ink\)/);              // distinto del rojo del botón: si no, se funde con él
   });
 
   it('los botones se levantan al pasar el mouse y respetan «reducir movimiento»', () => {

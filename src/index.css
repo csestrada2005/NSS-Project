@@ -35,34 +35,35 @@
 
 @layer base {
   :root {
-    --background: 0 0% 5%;
-    --foreground: 0 0% 95%;
-    --card: 0 0% 8%;
-    --card-foreground: 0 0% 95%;
-    --popover: 0 0% 8%;
-    --popover-foreground: 0 0% 95%;
+    /* Oscuro = paleta de nebustudio.com (2026-12-12, Samuel): noche #0D0B0B, carbón #161313, línea #2A2424, hueso #F3EEE6, humo #A39B92. El rojo es el de marca de siempre. */
+    --background: 0 8% 5%;
+    --foreground: 37 38% 93%;
+    --card: 0 8% 8%;
+    --card-foreground: 37 38% 93%;
+    --popover: 0 8% 8%;
+    --popover-foreground: 37 38% 93%;
     --primary: 0 69% 48%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 240 10% 10%;
-    --secondary-foreground: 0 0% 90%;
-    --muted: 240 6% 10%;
-    --muted-foreground: 240 5% 50%;
-    --accent: 240 10% 12%;
-    --accent-foreground: 0 0% 95%;
+    --secondary: 0 7% 12%;
+    --secondary-foreground: 36 17% 82%;
+    --muted: 0 7% 11%;
+    --muted-foreground: 32 8% 61%;
+    --accent: 0 7% 13%;
+    --accent-foreground: 37 38% 93%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
-    --border: 240 6% 14%;
-    --input: 240 6% 14%;
+    --border: 0 8% 15%;
+    --input: 0 8% 15%;
     --ring: 0 69% 48%;
     --radius: 0.625rem;
 
-    --sidebar-background: 240 10% 4%;
-    --sidebar-foreground: 0 0% 90%;
+    --sidebar-background: 0 8% 4%;
+    --sidebar-foreground: 36 17% 82%;
     --sidebar-primary: 0 69% 48%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 10% 10%;
-    --sidebar-accent-foreground: 0 0% 95%;
-    --sidebar-border: 240 6% 14%;
+    --sidebar-accent: 0 7% 11%;
+    --sidebar-accent-foreground: 37 38% 93%;
+    --sidebar-border: 0 8% 15%;
     --sidebar-ring: 0 69% 48%;
   }
 
@@ -128,19 +129,23 @@ button, [role="button"], a { cursor: pointer; }
 .nebu-modal,
 .wyrd-root,
 .nebu-crm {
-  --color-background: #0D0D0D;         /* negro profundo */
-  --color-card: #1A1A1A;               /* carbón */
-  --color-card-foreground: #E8E8E8;    /* gris claro */
-  --color-foreground: #E8E8E8;
-  --color-muted: #1A1A1A;              /* carbón */
-  --color-muted-foreground: #9A9A9A;   /* derivado: gris intermedio para texto secundario, contraste AA sobre negro/carbón */
-  --color-secondary: #242424;          /* derivado: carbón un poco más claro, para distinguir superficies secundarias */
-  --color-secondary-foreground: #E8E8E8;
-  --color-accent: #242424;             /* derivado (hover) */
-  --color-accent-foreground: #E8E8E8;
-  --color-border: #2A2A2A;             /* derivado: línea sutil sobre negro/carbón */
-  --color-input: #2A2A2A;
-  --color-primary: #D62828;            /* rojo primario oficial — sin cambios */
+  /* Oscuro = paleta de nebustudio.com (2026-12-12): negro cálido, texto hueso, rojo sólo en lo principal. Mismas letras que la página. */
+  --font-display: "Archivo Black", sans-serif;
+  font-family: "Hind", system-ui, sans-serif;
+  color: hsl(var(--foreground));
+  --color-background: #0D0B0B;         /* noche */
+  --color-card: #161313;               /* carbón */
+  --color-card-foreground: #F3EEE6;    /* hueso */
+  --color-foreground: #F3EEE6;
+  --color-muted: #1C1818;
+  --color-muted-foreground: #A39B92;   /* humo */
+  --color-secondary: #211C1C;
+  --color-secondary-foreground: #D9D3CA;
+  --color-accent: #211C1C;             /* hover */
+  --color-accent-foreground: #F3EEE6;
+  --color-border: #2A2424;             /* línea */
+  --color-input: #2A2424;
+  --color-primary: #D62828;            /* el rojo de marca de siempre (themeTokens.test: mismo rojo en claro y oscuro) */
   --color-primary-foreground: #FFFFFF;
   --color-ring: #D62828;
 }

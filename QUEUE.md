@@ -2,6 +2,11 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## CERO — Estilo, grupos sin clientes y oscuro de nebustudio.com (2026-12-12). Samuel: oscuro A; luego limpieza a «estado 0»
+- CERO1 (hecho, sin check): etiquetas de campo y encabezados de tabla con el estilo de etiqueta de nebustudio.com (arriba del campo, mayúsculas, humo); nombres que faltaban en la barra de arriba y en Oficina (Juntas, Carpetas, Reglas…). Oscuro = paleta de nebustudio.com (noche/carbón/línea/hueso, bordes café, rojo de marca igual); texto del chat sigue blanco (B4.1). Grupos: «Agregar persona» ya no ofrece clientes; migración **20240177 (la aplica Samuel)**: candado + saca a clientes de todo grupo.
+- Mundos: M1 Juntas → «DÍA / HORA / DURACIÓN» arriba de cada campo; M2 Oficina/barra dicen «Juntas», «Plan de clientes», no «meetings»/«plans»; M3 oscuro sin bordes rojos, fondo negro cálido; M4 Grupos → Agregar persona sin clientes. Fallo = STOP.
+- CERO2 (pendiente, tras el check): limpieza. Inventario solo lectura → Samuel revisa → frase tecleada → borrar. Quedan: NebuStudio, Spicy, Blog E-commerce, Clínica Ser; csestrada2005 y j.cuatrecasas@nebustudio.com; Finanzas en 0.
+
 ## TOPES — Zip más grande para un sitio de ~1,660 archivos y ~31 MB (2026-12-12). Samuel: descarga A (también 80 MB)
 - HECHO, SIN CHECK (`7b21423`): `STATIC_LIMITS` 3,000 archivos, 80 MB, 6,000 entradas de zip (10 MB por archivo igual); descargar el zip hasta 80 MB. Subir por MCP sigue en 25 MB comprimido.
 - TOPES2 (hecho, check OK 2026-12-12: Samuel subió «Clínica Ser» a mano y funcionó): el zip grande fallaba con «ya tiene archivos» porque Supabase corta cada lectura en 1,000 filas. `server/selectAll.js` lee por páginas (importar, vista previa/Publicar, versiones, editar, reemplazar, salud, seguridad); borrados y `.in()` van en grupos de 100. Mismo check M1 + vista previa de un archivo pasado el n.º 1,000. Fallo = STOP.

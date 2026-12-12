@@ -5,8 +5,8 @@
  * pestañas ni íconos, ni los casilleros, interruptores y selectores de archivo.
  *
  * Claro: igual que la landing (papel cálido, tinta casi negra, rojo de Nebu).
- * Oscuro (regla de Samuel): el blanco se vuelve negro, el negro se vuelve rojo y el rojo se queda rojo; el TEXTO va en blanco.
- *   Un botón rojo con sombra del mismo rojo se funde en una mancha, así que ahí la sombra es un rojo más oscuro.
+ * Oscuro (2026-12-12, Samuel: A): la paleta de nebustudio.com. Bordes y sombras en un café grisáceo discreto, texto hueso y el rojo
+ *   sólo en el botón principal y en el campo que se está escribiendo (antes los bordes eran rojos y cansaban la vista).
  *
  * Reglas SIN @layer, a propósito (mismo criterio que index.css): ganan sobre las utilidades de Tailwind sin usar !important.
  * Se carga DESPUÉS de index.css (main.tsx) para ganar también a .nebu-modal .nebu-cta.
@@ -27,28 +27,36 @@
   --np-on-ink: var(--np-paper);        /* texto sobre una opción elegida (fondo de tinta) */
 }
 :root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu, .np-toaster) {
-  --np-paper: #0D0D0D;                 /* el «blanco» pasa a negro (el mismo fondo del tema oscuro) */
-  --np-ink: oklch(58% .23 25);         /* el «negro» pasa a rojo: bordes y sombras */
-  --np-red: oklch(58% .23 25);
-  --np-muted: oklch(22% .04 25);
-  --np-text: oklch(95.8% .007 55);     /* texto en blanco */
-  --np-on-red: oklch(98.5% 0 0);
-  --np-on-ink: oklch(98.5% 0 0);
-  --np-shadow-red: oklch(36% .15 25);
+  --np-paper: #0D0B0B;                 /* noche */
+  --np-ink: #4A4240;                   /* bordes y sombras: café grisáceo, se ve sin gritar */
+  --np-red: oklch(58% .23 25);         /* el mismo rojo que en claro */
+  --np-muted: #2A2424;                 /* línea */
+  --np-text: #F3EEE6;                  /* hueso */
+  --np-on-red: #FFFFFF;
+  --np-on-ink: #F3EEE6;
+  --np-shadow-red: var(--np-ink);
   --nebu-owl: var(--np-red);
-  --np-soft: oklch(78% .01 55);
-  --np-on-ink: oklch(98.5% 0 0);
+  --np-soft: #A39B92;                  /* humo */
 }
 
-/* ── El chat de Wyrd (la ventana): en oscuro, tarjetas negras, líneas rojas y texto blanco; en claro no cambia ── */
+/* ── El chat de Wyrd (la ventana): en oscuro, la paleta de nebustudio.com; en claro no cambia ── */
 :root:not([data-theme="light"]) .forge-chat {
-  --carbon: #0D0D0D;
-  --linea: rgba(214, 40, 40, .45);
-  --linea-fuerte: rgba(214, 40, 40, .8);
+  --negro: #0D0B0B;
+  --crema: #fff;
+  --carbon: #161313;
+  --linea: #2A2424;
+  --linea-fuerte: #4A4240;
   --fc-texto: #fff;
   --fc-texto-2: #fff;
-  --fc-texto-3: #fff;   /* B4.1: texto del chat en blanco puro, sin grises */
+  --fc-texto-3: #fff;   /* B4.1: el texto del chat sigue en blanco puro, sin grises */
 }
+
+/* ── Etiquetas de campo y encabezados de tabla (2026-12-12): como las etiquetas de nebustudio.com. Una etiqueta que envuelve
+   su campo (casillas, interruptores, selector de archivo) no entra. «block» pone la etiqueta ARRIBA del campo (en línea quedaba pegada al lado). ── */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) :is(label:not(:has(input, textarea, select, button, [role])), thead th) {
+  font-size: .7rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; line-height: 1.3; color: var(--np-soft);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) label:not(:has(input, textarea, select, button, [role])) { display: block; }
 
 /* ── Botones de los componentes (Button): CRM, Wyrd y sus ventanas ── */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"], [data-variant="outline"], [data-variant="secondary"]) {
