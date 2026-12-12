@@ -12,7 +12,12 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 ## SOCIO + ANALÍTICAS — Panel del cliente (2026-12-12). Samuel: A + A1; analíticas = visitas y calificaciones
 - SOCIO (hecho, `682e8e4`; migración 20240176 aplicada por Samuel): Clientes → «Agregar otra persona»: el socio ve y hace lo mismo que el cliente en ese proyecto (avances, cambios, archivos, plan, pagos, avisos). «Quitar» le corta el acceso. Check del socio: lo hace Samuel.
 - ANALÍTICAS (hecho, `cf7e639`): «Mi proyecto» siempre trae Analíticas: visitas (7/30/90 días) y las últimas calificaciones, solo lectura, vía `/api/client/groups/:id/{visits,scores}` (cliente o socio; los demás reciben 404).
-  Check: el apartado aparece; con «PRUEBA cliente» (Ver como) visits/scores dan 404 → «No se pudieron leer…». Por confirmar: posible residuo del fixture (cliente como miembro del grupo, no ligado al trato). Samuel decide si se confirma.
+  Check: el apartado aparece; con «PRUEBA cliente» (Ver como) visits/scores dan 404 → «No se pudieron leer…». CONFIRMADO residuo del fixture y ARREGLADO (2026-12-12): «PRUEBA-CN4 Cliente» tenía el trato sin cliente y la cuenta como miembro del equipo; se invitó desde Clientes y se quitó del equipo. Tras eso, peticiones y archivos funcionan.
+
+## PANEL — Retoques del panel del cliente (2026-12-12, `b45c756`, check OK con agente, bundle `index-D1jneGfA.js`)
+- «Abrir sitio» con el botón estándar; sin nota del carrito; sin «Transcripts de llamadas» (el equipo los sigue viendo); avisos de vacío en recuadro punteado (`EmptyNote`).
+- Proyectos viejos (Lovable) sin venta: Clientes → «Nuevo cliente» (venta de $0 automática) → «Invitar cliente» → Finanzas → Proyectos para ligar a Wyrd. Nunca agregar al cliente como miembro del equipo.
+- Pendiente de decisión: el aviso de Visitas sigue con barra roja (no punteado). Residuo: `PRUEBA-check.txt` subido en «PRUEBA-CN4 Cliente».
 
 ## CM — Correos tras la plática del sitio NebuStudio (2026-12-12). Samuel: pie A (se queda, texto por correo), destinatarios A (hasta 3). Orden CM1 → CM2 → CM3
 - CM1 (hecho, `5466ad0`): Ajustes → Correo resalta solo lo que el sitio usa (cobro = `wyrd-pago`; formulario = `/api/public/form/`; agenda = `/booking` en sus archivos); lo demás en gris con aviso. Muestra y pie por correo; «Sin franja» = banda `#ffffff` (sin migración).
