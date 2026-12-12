@@ -2,6 +2,11 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## CORREOS — Diseño nuevo de todos los correos y Ajustes más limpio (2026-12-12). Samuel: cliente C con la letra del sitio, Nebu A sin aviso
+- HECHO, SIN CHECK (`be88c3e`): correo al cliente (pago, acuse, cita) en blanco, sin franja, con la letra del CSS del sitio y su ícono de pestaña en PNG (.ico → solo el nombre); el color guardado ahora pinta el enlace. Aviso al dueño, invitación, juntas, propuesta y alertas con el marco papel y tinta de Nebu (búho en tinta `public/email-owl.png`). Ajustes sin la franja «Cerrar». Correo: un correo que el sitio no usa queda bloqueado («pídeselo al chat»); en el acuse se ven los dos correos lado a lado.
+- No tocado: correos de cuenta (confirmar/recuperar): cambiar su dibujo rompería los ya guardados.
+- Mundos: M1 Ajustes sin «Cerrar» abajo; M2 Correo: lo no usado bloqueado, sin «Sin franja» ni selector de logo; M3 vista del cliente blanca con letra e ícono del sitio; M4 acuse con vista del dueño (hueso, NEBU, «Ana escribió en…», sin aviso de responder). Fallo = STOP.
+
 ## CERO — Estilo, grupos sin clientes y oscuro de nebustudio.com (2026-12-12). Samuel: oscuro A; luego limpieza a «estado 0»
 - CERO1 (hecho, sin check): etiquetas de campo y encabezados de tabla con el estilo de etiqueta de nebustudio.com (arriba del campo, mayúsculas, humo); nombres que faltaban en la barra de arriba y en Oficina (Juntas, Carpetas, Reglas…). Oscuro = paleta de nebustudio.com (noche/carbón/línea/hueso, bordes café, rojo de marca igual); texto del chat sigue blanco (B4.1). Grupos: «Agregar persona» ya no ofrece clientes; migración **20240177 (la aplica Samuel)**: candado + saca a clientes de todo grupo.
 - Mundos: M1 Juntas → «DÍA / HORA / DURACIÓN» arriba de cada campo; M2 Oficina/barra dicen «Juntas», «Plan de clientes», no «meetings»/«plans»; M3 oscuro sin bordes rojos, fondo negro cálido; M4 Grupos → Agregar persona sin clientes. Fallo = STOP.
