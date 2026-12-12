@@ -6,14 +6,10 @@
 // La regla vive aquí (pura, testeable con `node --test`); server.js sólo lee, llama y escribe.
 // ---------------------------------------------------------------------------
 
+import { nebuShell, nebuEyebrow, nebuTitle, nebuText, nebuButton } from './nebuMail.js';
+
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-/** Banda negra de los correos con el búho blanco (`public/logo.png`, servido por el propio sitio: Gmail sólo muestra imágenes con URL pública). */
-export function emailBand(text) {
-  const base = (process.env.APP_URL || 'https://nebustudio.app').replace(/\/+$/, '');
-  return `<tr><td style="background:#0d0d0d;padding:16px 28px"><img src="${base}/logo.png" alt="NEBU" width="56" style="display:inline-block;vertical-align:middle;border:0;height:auto"><span style="vertical-align:middle;margin-left:12px;color:#fff;font-size:18px;font-weight:bold">${text}</span></td></tr>`;
-}
 
 export const normalizeEmail = (e) => (typeof e === 'string' ? e.trim().toLowerCase() : '');
 
@@ -62,20 +58,12 @@ export function planPartnerInvite({ email, dealId }, profile, deal) {
   return plan;
 }
 
-/** Correo de invitación con el estilo Nebu (banda oscura, acento rojo). */
+/** Correo de invitación con el estilo Nebu (papel y tinta, diseño A). */
 export function inviteEmail({ name, projectName, link }) {
-  const who = name ? `Hola ${esc(name)},` : 'Hola,';
-  const html = `<!doctype html><html><body style="margin:0;background:#f4f4f4;font-family:Arial,sans-serif;color:#111">
-<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
-<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:6px;overflow:hidden">
-${emailBand('Nebu Studio')}
-<tr><td style="padding:28px">
-<p style="margin:0 0 12px;font-size:16px">${who}</p>
-<p style="margin:0 0 20px;font-size:15px;line-height:1.5">Te invitamos a seguir el desarrollo de <b>${esc(projectName || 'tu proyecto')}</b>: avances, pagos y mensajes en un solo lugar.</p>
-<p style="margin:0 0 24px"><a href="${esc(link)}" style="background:#e0404f;color:#fff;text-decoration:none;padding:12px 22px;border-radius:4px;font-weight:bold;display:inline-block">Entrar a mi proyecto</a></p>
-<p style="margin:0;font-size:12px;color:#777">Si no esperabas este correo, puedes ignorarlo.</p>
-</td></tr>
-<tr><td style="padding:14px 28px;background:#fafafa;font-size:11px;color:#999">Enviado con Nebu Studio</td></tr>
-</table></td></tr></table></body></html>`;
+  const html = nebuShell(`${nebuEyebrow('Invitación')}
+${nebuTitle(`Sigue <span style="color:#D62828">${esc(projectName || 'tu proyecto')}</span> desde un solo lugar`)}
+${nebuText(name ? `Hola ${esc(name)}, te invitamos a ver los avances, pagos y mensajes de tu proyecto.` : 'Hola, te invitamos a ver los avances, pagos y mensajes de tu proyecto.')}
+${/^https:\/\//.test(String(link ?? '')) ? nebuButton('Entrar a mi proyecto', link) : `<p style="margin:24px 0 0"><a href="${esc(link)}" style="color:#D62828;font-weight:bold">Entrar a mi proyecto</a></p>`}`,
+  { note: 'Si no esperabas este correo, puedes ignorarlo.' });
   return { subject: `Te invitamos a ${projectName || 'tu proyecto'} en Nebu Studio`, html };
 }

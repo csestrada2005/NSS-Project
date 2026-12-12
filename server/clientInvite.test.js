@@ -33,11 +33,11 @@ test('el correo escapa nombre y proyecto', () => {
   assert.match(subject, /A & B/);
 });
 
-test('los correos llevan el búho blanco (logo público) en la banda negra', async () => {
+test('los correos llevan el búho en tinta (logo público) del marco papel y tinta', async () => {
   const { proposalEmail } = await import('./crmProposals.js');
   const inv = inviteEmail({ name: 'Ana', projectName: 'Luna', link: 'https://x.test/' }).html;
   const prop = proposalEmail({ proposal: { promo_monthly: 25000, list_monthly: 30000, client_company: 'Luna', valid_days: 5, components: {} }, preparedBy: 'V', sentOn: '2026-11-05', validUntil: '2026-11-12' }).html;
-  for (const html of [inv, prop]) assert.match(html, /<img src="https:\/\/[^"]+\/logo\.png" alt="NEBU"/);
+  for (const html of [inv, prop]) assert.match(html, /<img src="https:\/\/[^"]+\/email-owl\.png"/);
 });
 
 test('deal ganado: invita (nuevo → invite, cliente existente → magiclink); sólo closed_won; un deal con otro cliente se rechaza', async () => {

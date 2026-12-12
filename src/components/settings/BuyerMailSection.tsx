@@ -3,8 +3,7 @@ import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import type { ForgeKey } from '@/i18n/forge/en';
 import { SupabaseService } from '@/services/SupabaseService';
 import { useBusy } from '@/utils/busyRegistry';
-import { DEFAULT_BAND, MAIL_EVENTS, NO_BAND, MAIL_LIMITS, MAIL_VARS, renderSiteMail, unknownVars, type MailEvent, type SiteMailTemplate } from '@/utils/siteMailTemplate.js';
-import { LogoField } from './AccountEmailSection';
+import { DEFAULT_BAND, MAIL_EVENTS, MAIL_LIMITS, MAIL_VARS, renderSiteMail, unknownVars, type MailEvent, type SiteLook, type SiteMailTemplate } from '@/utils/siteMailTemplate.js';
 import { Working } from './Working';
 
 const input = 'w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none';
@@ -12,7 +11,7 @@ const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border bor
 const label = 'text-xs font-medium text-muted-foreground';
 
 type Draft = Omit<SiteMailTemplate, 'event'>;
-interface Loaded { negocio: string; sample: Record<MailEvent, Record<string, string>>; uses: Record<MailEvent, boolean>; saved: Record<MailEvent, boolean>; drafts: Record<MailEvent, Draft> }
+interface Loaded { negocio: string; look: SiteLook; owner: { subject: string; html: string } | null; sample: Record<MailEvent, Record<string, string>>; uses: Record<MailEvent, boolean>; saved: Record<MailEvent, boolean>; drafts: Record<MailEvent, Draft> }
 
 async function call(path: string, init: RequestInit = {}) {
   const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
@@ -46,7 +45,7 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
     }
     const uses = (b.uses ?? Object.fromEntries(MAIL_EVENTS.map((e) => [e, true]))) as Record<MailEvent, boolean>;
     setEvent(MAIL_EVENTS.find((e) => uses[e]) ?? 'order_paid');
-    setData({ negocio: b.negocio, sample: b.sample, uses, saved, drafts });
+    setData({ negocio: b.negocio, look: b.look ?? {}, owner: b.ownerPreview ?? null, sample: b.sample, uses, saved, drafts });
   };
   useEffect(() => { void load(); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -55,11 +54,14 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
 
   const d = data.drafts[event];
   const patch = (p: Partial<Draft>) => setData({ ...data, drafts: { ...data.drafts, [event]: { ...d, ...p } } });
-  // Franja y logo son del sitio: se ven iguales en los tres correos (el servidor también los reparte al guardar).
-  const patchStyle = (p: Partial<Pick<Draft, 'band' | 'logo'>>) =>
+  // El color es del sitio: se ve igual en los tres correos (el servidor también lo reparte al guardar).
+  const patchStyle = (p: Partial<Pick<Draft, 'band'>>) =>
     setData({ ...data, drafts: Object.fromEntries(MAIL_EVENTS.map((e) => [e, { ...data.drafts[e], ...p }])) as Record<MailEvent, Draft> });
   const bad = [...new Set([...unknownVars(d.subject), ...unknownVars(d.body)])];
-  const mail = renderSiteMail({ ...d, event }, { ...data.sample[event], negocio: data.negocio }, event === 'booking_confirmed' ? { label: 'Entrar a Google Meet', url: 'https://meet.google.com/' } : null);
+  const mail = renderSiteMail({ ...d, event }, { ...data.sample[event], negocio: data.negocio }, event === 'booking_confirmed' ? { label: 'Entrar a Google Meet', url: 'https://meet.google.com/' } : null, data.look);
+  // Sin preparar desde el chat (el sitio no usa este correo) no se edita: solo se ve.
+  const locked = !data.uses[event];
+  const owner = event === 'form_ack' ? data.owner : null;
   const errText = (b: { code?: string; detail?: string }) =>
     b.code === 'UNKNOWN_VARIABLE' ? t('email.buyer.err.UNKNOWN_VARIABLE', { vars: b.detail ?? '' }) : t(`email.buyer.err.${b.code ?? 'SAVE_FAILED'}` as ForgeKey);
 
@@ -90,44 +92,59 @@ export function BuyerMailSection({ projectId }: { projectId: string }) {
           <button key={e} onClick={() => { setEvent(e); setNote(null); }} className={`${btn} ${event === e ? 'border-primary' : ''} ${data.uses[e] ? '' : 'opacity-60'}`}>{t(`email.buyer.event.${e}` as ForgeKey)}</button>
         ))}
       </div>
-      {!data.uses[event] && <p className="text-xs text-foreground">{t(`email.buyer.unused.${event}` as ForgeKey)}</p>}
       <p className="text-xs text-muted-foreground">{t(`email.buyer.when.${event}` as ForgeKey)}{data.saved[event] ? '' : ` ${t(event === 'booking_confirmed' ? 'email.buyer.unsavedBooking' : 'email.buyer.unsaved')}`}</p>
+      {locked ? (
+        <div className="rounded border border-dashed border-border p-3 space-y-1">
+          <p className="text-xs text-foreground">{t(`email.buyer.unused.${event}` as ForgeKey)}</p>
+          <p className="text-xs text-muted-foreground">{t('email.buyer.locked')}</p>
+        </div>
+      ) : (
+        <>
+          {event === 'form_ack' && (
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input type="checkbox" checked={d.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
+              {t('email.buyer.ackOn')}
+            </label>
+          )}
+          <label className="block space-y-1">
+            <span className={label}>{t('email.buyer.subject')} ({d.subject.length}/{MAIL_LIMITS.subject})</span>
+            <input className={input} maxLength={MAIL_LIMITS.subject} value={d.subject} onChange={(e) => patch({ subject: e.target.value })} />
+          </label>
+          <label className="block space-y-1">
+            <span className={label}>{t('email.buyer.body')} ({d.body.length}/{MAIL_LIMITS.body})</span>
+            <textarea className={`${input} resize-y`} rows={8} maxLength={MAIL_LIMITS.body} value={d.body} onChange={(e) => patch({ body: e.target.value })} />
+          </label>
+          <p className="text-xs text-muted-foreground">{t('email.buyer.vars', { vars: MAIL_VARS.map((v) => `{{${v}}}`).join(' ') })}</p>
+          {bad.length > 0 && <p role="alert" className="text-xs text-red-600">{t('email.buyer.err.UNKNOWN_VARIABLE', { vars: bad.join(', ') })}</p>}
 
-      {event === 'form_ack' && (
-        <label className="flex items-center gap-2 text-sm text-foreground">
-          <input type="checkbox" checked={d.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
-          {t('email.buyer.ackOn')}
-        </label>
+          <p className="text-xs font-medium text-foreground pt-1">{t('email.buyer.style')}</p>
+          <label className="block space-y-1 max-w-[12rem]">
+            <span className={label}>{t('email.buyer.band')}</span>
+            <input type="color" className="h-9 w-full bg-muted border border-border rounded" value={d.band} onChange={(e) => patchStyle({ band: e.target.value })} />
+          </label>
+          <p className="text-xs text-muted-foreground">{t('email.buyer.logoAuto')}</p>
+        </>
       )}
-      <label className="block space-y-1">
-        <span className={label}>{t('email.buyer.subject')} ({d.subject.length}/{MAIL_LIMITS.subject})</span>
-        <input className={input} maxLength={MAIL_LIMITS.subject} value={d.subject} onChange={(e) => patch({ subject: e.target.value })} />
-      </label>
-      <label className="block space-y-1">
-        <span className={label}>{t('email.buyer.body')} ({d.body.length}/{MAIL_LIMITS.body})</span>
-        <textarea className={`${input} resize-y`} rows={8} maxLength={MAIL_LIMITS.body} value={d.body} onChange={(e) => patch({ body: e.target.value })} />
-      </label>
-      <p className="text-xs text-muted-foreground">{t('email.buyer.vars', { vars: MAIL_VARS.map((v) => `{{${v}}}`).join(' ') })}</p>
-      {bad.length > 0 && <p role="alert" className="text-xs text-red-600">{t('email.buyer.err.UNKNOWN_VARIABLE', { vars: bad.join(', ') })}</p>}
 
-      <p className="text-xs font-medium text-foreground pt-1">{t('email.buyer.style')}</p>
-      <label className="block space-y-1 max-w-[12rem]">
-        <span className={label}>{t('email.buyer.band')}</span>
-        <input type="color" className="h-9 w-full bg-muted border border-border rounded" value={d.band} onChange={(e) => patchStyle({ band: e.target.value })} />
-      </label>
-      <label className="flex items-center gap-2 text-sm text-foreground">
-        <input type="checkbox" checked={d.band === NO_BAND} onChange={(e) => patchStyle({ band: e.target.checked ? NO_BAND : DEFAULT_BAND })} />
-        {t('email.buyer.noBand')}
-      </label>
-      <LogoField projectId={projectId} logo={d.logo} onChange={(url) => patchStyle({ logo: url })} />
-
-      <p className={label}>{t('email.buyer.preview')} · {mail.subject}</p>
-      <iframe title={t('email.buyer.preview')} sandbox="" srcDoc={mail.html} className="w-full h-[420px] rounded border border-border bg-white" />
-
-      <div className="flex gap-2">
-        <button onClick={save} disabled={busy !== null || bad.length > 0} className={btn}>{t('common.save')}</button>
-        <button onClick={test} disabled={busy !== null || bad.length > 0} className={btn}>{t('email.buyer.sendTest')}</button>
+      <div className={`grid gap-3 ${owner ? 'md:grid-cols-2' : ''}`}>
+        <div className="space-y-1 min-w-0">
+          <p className={label}>{owner ? t('email.buyer.previewClient') : t('email.buyer.preview')} · {mail.subject}</p>
+          <iframe title={t('email.buyer.previewClient')} sandbox="" srcDoc={mail.html} className="w-full h-[480px] rounded border border-border bg-white" />
+        </div>
+        {owner && (
+          <div className="space-y-1 min-w-0">
+            <p className={label}>{t('email.buyer.previewOwner')} · {owner.subject}</p>
+            <iframe title={t('email.buyer.previewOwner')} sandbox="" srcDoc={owner.html} className="w-full h-[480px] rounded border border-border bg-white" />
+          </div>
+        )}
       </div>
+
+      {!locked && (
+        <div className="flex gap-2">
+          <button onClick={save} disabled={busy !== null || bad.length > 0} className={btn}>{t('common.save')}</button>
+          <button onClick={test} disabled={busy !== null || bad.length > 0} className={btn}>{t('email.buyer.sendTest')}</button>
+        </div>
+      )}
       {busy && <Working label={t(busy === 'save' ? 'email.buyer.saving' : 'email.buyer.testing')} />}
       {note && !busy && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
     </div>

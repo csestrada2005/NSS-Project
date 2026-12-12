@@ -12,7 +12,7 @@ import { mxDate, orderValues } from '../siteMail.js';
 export function registerPublico(app, deps) {
   const { RESEND_API_KEY, decryptAES256, googleClientId, googleConfigured, logSitio, siteGoogleCandidates, supabaseAdmin, siteMail = { on: () => false }, siteSql, appUrl = () => '' } = deps;
   // CM2: el aviso al dueño lleva el logo de Nebu (public/logo.png) cuando Wyrd tiene dirección https.
-  const nebuLogo = () => { const b = String(appUrl() || '').replace(/\/+$/, ''); return /^https:\/\//.test(b) ? `${b}/logo.png` : ''; };
+  const nebuLogo = () => { const b = String(appUrl() || '').replace(/\/+$/, ''); return /^https:\/\//.test(b) ? `${b}/email-owl.png` : ''; };
 
   // Buzón de formularios de los sitios publicados (Bloque 3, destino «correo»). PÚBLICO a propósito: lo llama el navegador
   // de un visitante desde otro dominio (Vercel), sin sesión; por eso va ANTES de requireAuth y con CORS abierto sin cookies.

@@ -1,6 +1,6 @@
 // Solicitar junta (Conectores, bloque 2). Reglas puras: validar la petición y decidir si una junta se puede confirmar.
 // server.js lee/escribe, habla con Google y manda los avisos.
-import { emailBand } from './clientInvite.js';
+import { nebuShell, nebuEyebrow, nebuTitle, nebuText, nebuButton } from './nebuMail.js';
 
 export const DURATIONS = [15, 30, 45, 60];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -29,15 +29,10 @@ const WHEN = (iso) => new Date(iso).toLocaleString('es-MX', { timeZone: 'America
 
 /** Correo de confirmación (sale de la cuenta de Gmail de quien confirmó). */
 export function confirmationEmail({ name, topic, proposedAt, durationMin, meetUrl, confirmerName }) {
-  const html = `<!doctype html><html><body style="margin:0;background:#f4f4f4;font-family:Arial,sans-serif;color:#111">
-<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
-<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:6px;overflow:hidden">
-${emailBand('Nebu Studio')}
-<tr><td style="padding:28px">
-<p style="margin:0 0 12px;font-size:16px">${name ? `Hola ${esc(name)},` : 'Hola,'}</p>
-<p style="margin:0 0 16px;font-size:15px;line-height:1.5">Tu junta <b>${esc(topic)}</b> quedó confirmada${confirmerName ? ` por ${esc(confirmerName)}` : ''}.</p>
-<p style="margin:0 0 20px;font-size:15px;line-height:1.5">${esc(WHEN(proposedAt))} (hora del centro de México) · ${durationMin} min</p>
-<p style="margin:0 0 24px"><a href="${esc(meetUrl)}" style="background:#e0404f;color:#fff;text-decoration:none;padding:12px 22px;border-radius:4px;font-weight:bold;display:inline-block">Entrar a la videollamada</a></p>
-</td></tr></table></td></tr></table></body></html>`;
+  const html = nebuShell(`${nebuEyebrow('Junta confirmada')}
+${nebuTitle(esc(topic))}
+${nebuText(`${name ? `Hola ${esc(name)}, tu` : 'Tu'} junta quedó confirmada${confirmerName ? ` por ${esc(confirmerName)}` : ''}.`)}
+${nebuText(`<b>${esc(WHEN(proposedAt))}</b><br>Hora del centro de México · ${esc(durationMin)} min`, 'margin:0')}
+${nebuButton('Entrar a la videollamada', meetUrl)}`);
   return { subject: `Junta confirmada: ${topic}`, html };
 }

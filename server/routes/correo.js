@@ -7,10 +7,12 @@ import { setupAccountEmail, accountEmailStatus, readAccountTemplates, writeAccou
 import { readAccountsState } from '../staticAuth.js';
 import { ASSET_BUCKET } from '../assets.js';
 import { PAY_FN_PATH } from '../sitePay.js';
+import { buildMail } from '../formInbox.js';
+import { nebuLogoUrl } from '../nebuMail.js';
 import { MAIL_DEFAULTS, MAIL_EVENTS, sampleFor, validateMailTemplate } from '../../src/utils/siteMailTemplate.js';
 
 export function registerCorreo(app, deps) {
-  const { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin, siteMail = { on: () => false }, siteGoogleFor = async () => ({ ok: false }), ensurePayNotify = async () => false } = deps;
+  const { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin, siteMail = { on: () => false }, siteLook = async () => ({}), siteGoogleFor = async () => ({ ok: false }), ensurePayNotify = async () => false } = deps;
 
   // El logo va en PNG (Outlook de escritorio no muestra WebP): si es un WebP del almacén del proyecto se crea la copia PNG.
   async function pngLogo(projectId, logo) {
@@ -386,7 +388,10 @@ export function registerCorreo(app, deps) {
       ]);
       // Qué usa el sitio hoy (por sus archivos): Ajustes resalta solo esos correos. Si una cuenta falla, se muestra como usado.
       const uses = { order_paid: pay.count !== 0, form_ack: form.count !== 0, booking_confirmed: booking.count !== 0 };
-      res.json({ on: true, negocio: project?.name ?? '', defaults: MAIL_DEFAULTS, sample: Object.fromEntries(MAIL_EVENTS.map((e) => [e, sampleFor(e)])), uses, templates: Object.fromEntries(MAIL_EVENTS.map((e) => [e, rows.find((r) => r.event === e) ?? null])) });
+      // Vista previa: la letra y el ícono del sitio (diseño C) y el aviso que le llega al dueño (diseño A, solo lectura).
+      const look = await siteLook(projectId).catch((e) => { console.warn(`[correo-sitio] ${projectId} · estilo del sitio no legible:`, e?.message ?? e); return {}; });
+      const owner = buildMail({ siteName: project?.name, logo: nebuLogoUrl(), fields: [{ label: 'Nombre', value: 'Ana' }, { label: 'Correo', value: 'ana@ejemplo.com' }, { label: 'Mensaje', value: 'Hola, quiero más información.' }] });
+      res.json({ on: true, negocio: project?.name ?? '', look, ownerPreview: { subject: owner.subject, html: owner.html }, defaults: MAIL_DEFAULTS, sample: Object.fromEntries(MAIL_EVENTS.map((e) => [e, sampleFor(e)])), uses, templates: Object.fromEntries(MAIL_EVENTS.map((e) => [e, rows.find((r) => r.event === e) ?? null])) });
     } catch (err) {
       console.warn(`[correo-sitio] ${projectId} · plantillas no legibles:`, err?.message ?? err);
       res.status(502).json({ error: 'No se pudieron leer las plantillas', code: 'READ_FAILED' });

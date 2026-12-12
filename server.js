@@ -55,6 +55,7 @@ import { NOTES_FILE } from './server/staticNotes.js';
 import { isReservedPath } from './src/utils/staticSite.js';
 import { registerStaticPerf, readAuditIssues, savePerfIgnored } from './server/staticPerf.js';
 import { registerStaticIcon } from './server/staticIcon.js';
+import { createSiteLook } from './server/siteLook.js';
 import { SCHEMA_QUERY, shapeSchema } from './server/staticDbChange.js';
 import { enableAccounts, readAccountsState, registerStaticAuth } from './server/staticAuth.js';
 import { forgetMode, registerStaticGoogle } from './server/staticGoogle.js';
@@ -332,7 +333,17 @@ app.get('/api/health', (req, res) => {
 });
 
 // WNN2: correos al comprador con plantillas fijas. Cuesta dinero y podría usarse para spam: apagado salvo SITE_MAIL_EVENTS_ENABLED=1.
-const siteMail = createSiteMail({ db: supabaseAdmin, resendKey: RESEND_API_KEY, enabled: () => process.env.SITE_MAIL_EVENTS_ENABLED === '1', sendGmail, log: (...a) => logSitio(...a) });
+// Diseño C: el correo al cliente usa la letra y el ícono (en PNG) del propio sitio.
+const siteLook = createSiteLook({
+  repo: () => supabaseStaticDbRepo(supabaseAdmin),
+  upload: async (path, png) => {
+    const store = supabaseAdmin.storage.from(ASSET_BUCKET);
+    const { error } = await store.upload(path, png, { contentType: 'image/png', upsert: true, cacheControl: '31536000' });
+    if (error) throw new Error(error.message);
+    return store.getPublicUrl(path).data.publicUrl;
+  },
+});
+const siteMail = createSiteMail({ db: supabaseAdmin, resendKey: RESEND_API_KEY, enabled: () => process.env.SITE_MAIL_EVENTS_ENABLED === '1', sendGmail, log: (...a) => logSitio(...a), look: siteLook });
 // WN6: conector MCP para Claude (apagado salvo MCP_ENABLED=1). Antes de requireAuth: OAuth y /mcp tienen su propia puerta.
 // M1: herramientas de solo lectura. Las funciones se llaman en cada herramienta (ya con todo el servidor armado), no al arrancar.
 const mcp = registerMcp(app, {
@@ -1585,7 +1596,7 @@ async function removeFaviconRows(projectId, rows) {
 
 
 
-registerCorreo(app, { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin, siteMail, siteGoogleFor: publico.siteGoogleFor, ensurePayNotify });
+registerCorreo(app, { CLOUDFLARE_API_KEY, RESEND_API_KEY, SUPABASE_MANAGEMENT_TOKEN, requireProjectOwnership, supabaseAdmin, siteMail, siteLook, siteGoogleFor: publico.siteGoogleFor, ensurePayNotify });
 
 // ---------------------------------------------------------------------------
 // Deal negotiation endpoints

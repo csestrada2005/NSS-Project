@@ -11,4 +11,5 @@ export const NO_BAND: string;
 export function mailFooter(negocio: string, event?: MailEvent): string;
 export function unknownVars(text: string): string[];
 export function validateMailTemplate(input: unknown): { error: string; detail?: string; template?: undefined } | { template: SiteMailTemplate; error?: undefined };
-export function renderSiteMail(t: { event?: MailEvent; subject: string; body: string; band?: string; logo?: string }, values?: Record<string, string>, link?: { label: string; url: string } | null): { subject: string; html: string; text: string };
+export function renderSiteMail(t: { event?: MailEvent; subject: string; body: string; band?: string; logo?: string }, values?: Record<string, string>, link?: { label: string; url: string } | null, look?: SiteLook): { subject: string; html: string; text: string };
+export interface SiteLook { logo?: string; fonts?: { heading?: string; body?: string; href?: string | null } }

@@ -66,35 +66,45 @@ const lum = (hex) => {
   const [r, g, b] = [1, 3, 5].map((p) => parseInt(hex.slice(p, p + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
-const onColor = (hex) => (lum(hex) > 0.4 ? '#111111' : '#ffffff');
+const FONT = /^[\w\s',-]{1,200}$/;
+const FONT_HREF = /^https:\/\/fonts\.googleapis\.com\/css2?\?[^\s"'<>\\]+$/;
+const HTTPS = /^https:\/\/[^\s"'<>\\]+$/;
 
 /**
- * Arma el correo. `t` debe venir de validateMailTemplate (o MAIL_DEFAULTS). `values` = las variables (texto suelto, sin escapar).
- * `link` opcional { label, url } (solo https): botón fijo debajo del cuerpo (p. ej. la llamada de Meet de una cita).
+ * Arma el correo (diseño C «Editorial», 2026-12-12: blanco, sin franja, la letra del sitio, enlace en su color).
+ * `t` debe venir de validateMailTemplate (o MAIL_DEFAULTS); `t.band` es ahora el color de acento (un color casi blanco cae a negro).
+ * `values` = las variables (texto suelto, sin escapar). `link` opcional { label, url } (solo https): enlace fijo debajo del cuerpo.
+ * `look` opcional = lo que se toma del sitio (server/siteLook.js): { logo (PNG https), fonts: { heading, body, href } }.
  * → { subject, html, text }
  */
-export function renderSiteMail(t, values = {}, link = null) {
+export function renderSiteMail(t, values = {}, link = null, look = {}) {
   const v = { ...values, negocio: oneLine(values.negocio) || 'tu sitio' };
   const band = HEX.test(t.band ?? '') ? t.band : DEFAULT_BAND;
+  const accent = lum(band) > 0.8 ? DEFAULT_BAND : band;
   const subject = oneLine(fill(t.subject, v)).slice(0, 200);
   const body = fill(t.body, v).replace(/\n{3,}/g, '\n\n').trim();
   const footer = mailFooter(v.negocio, t.event);
-  const btnBg = band === NO_BAND ? DEFAULT_BAND : band;
-  const okLink = link && /^https:\/\/[^\s"'<>\\]+$/.test(String(link.url)) ? link : null;
-  const paras = body.split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#111111">${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
-  const header = t.logo
-    ? `<img src="${esc(t.logo)}" alt="${esc(v.negocio)}" height="40" style="display:inline-block;height:40px;border:0;vertical-align:middle">`
-    : `<span style="font-size:18px;font-weight:bold;color:${onColor(band)}">${esc(v.negocio)}</span>`;
-  const html = `<div style="background:#f4f4f4;padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:6px;overflow:hidden;font-family:Arial,sans-serif;color:#111111">
-<tr><td bgcolor="${band}" style="background:${band};padding:16px 28px${band === NO_BAND ? ';border-bottom:1px solid #eeeeee' : ''}">${header}</td></tr>
-<tr><td style="padding:28px">
+  const okLink = link && HTTPS.test(String(link.url)) ? link : null;
+  const fonts = look?.fonts ?? {};
+  const bodyFont = FONT.test(fonts.body ?? '') ? fonts.body : 'Arial, Helvetica, sans-serif';
+  const headFont = FONT.test(fonts.heading ?? '') ? fonts.heading : bodyFont;
+  const logo = HTTPS.test(look?.logo ?? '') ? look.logo : '';
+  const paras = body.split(/\n{2,}/).map((p) => `<p style="margin:0 0 16px;font-size:16px;line-height:1.7;color:#3A3A3A">${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${FONT_HREF.test(fonts.href ?? '') ? `<link href="${esc(fonts.href)}" rel="stylesheet">` : ''}</head>
+<body style="margin:0;padding:0;background:#ffffff">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff"><tr><td align="center" style="padding:0 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;font-family:${bodyFont};color:#3A3A3A">
+<tr><td style="padding:44px 28px 0">${logo ? `<img src="${esc(logo)}" alt="" width="32" height="32" style="display:inline-block;width:32px;height:32px;border:0;border-radius:6px;vertical-align:middle;margin-right:10px">` : ''}<span style="font-size:14px;font-weight:bold;color:#111111;vertical-align:middle">${esc(v.negocio)}</span></td></tr>
+<tr><td style="padding:48px 28px 0">
+<h1 style="margin:0 0 24px;font-family:${headFont};font-size:32px;line-height:1.2;font-weight:400;color:#111111">${esc(subject)}</h1>
 ${paras}
-${okLink ? `<p style="margin:10px 0 0"><a href="${esc(okLink.url)}" style="display:inline-block;background:${btnBg};color:${onColor(btnBg)};padding:12px 22px;border-radius:4px;text-decoration:none;font-weight:bold;font-size:15px">${esc(okLink.label)}</a></p>` : ''}
+${okLink ? `<p style="margin:24px 0 0"><a href="${esc(okLink.url)}" style="color:${accent};font-size:16px;font-weight:bold;text-decoration:none;border-bottom:2px solid ${accent};padding-bottom:2px">${esc(okLink.label)} &rarr;</a></p>` : ''}
 </td></tr>
-<tr><td style="padding:14px 28px;background:#fafafa;font-size:11px;color:#777777">${esc(footer)}</td></tr>
-</table>
-</div>`;
+<tr><td style="padding:44px 28px 44px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="border-top:1px solid #E6E6E3;padding-top:20px">
+<p style="margin:0 0 6px;font-size:13px;color:#555555">El equipo de ${esc(v.negocio)}</p>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#8A8A86">${esc(footer)}</p>
+</td></tr></table></td></tr>
+</table></td></tr></table></body></html>`;
   const text = `${body}${okLink ? `\n\n${okLink.label}: ${okLink.url}` : ''}\n\n—\n${footer}`;
   return { subject, html, text };
 }

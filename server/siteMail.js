@@ -28,7 +28,7 @@ export function orderValues(order) {
   return { pedido: String(order.id).slice(0, 8).toUpperCase(), total: money(order.total, order.moneda || 'MXN'), fecha: mxDate(order.pagado_at || Date.now()), resumen };
 }
 
-export function createSiteMail({ db, resendKey, enabled, sendGmail, log = console.log, now = Date.now, fetchImpl = fetch }) {
+export function createSiteMail({ db, resendKey, enabled, sendGmail, log = console.log, now = Date.now, fetchImpl = fetch, look = async () => ({}) }) {
   const recipient = Object.fromEntries(Object.entries(SITE_MAIL_CAPS.perRecipientHour).map(([e, n]) => [e, createLimiter(n, 3600_000, now)]));
   const perSite = createLimiter(SITE_MAIL_CAPS.perSiteDay, 86400_000, now);
   const on = () => Boolean(enabled() && db && resendKey);
@@ -43,7 +43,7 @@ export function createSiteMail({ db, resendKey, enabled, sendGmail, log = consol
     if (error) throw new Error(error.message);
     return data ?? null;
   };
-  /** Guarda una plantilla ya validada; el estilo (franja y logo) es del sitio: se copia a sus otras plantillas. */
+  /** Guarda una plantilla ya validada; el color de acento es del sitio: se copia a sus otras plantillas. */
   const save = async (projectId, t) => {
     const at = new Date(now()).toISOString();
     const { error } = await db.from(TABLE).upsert({ project_id: projectId, ...t, updated_at: at }, { onConflict: 'project_id,event' });
@@ -67,7 +67,9 @@ export function createSiteMail({ db, resendKey, enabled, sendGmail, log = consol
     }
     const v = row ? validateMailTemplate({ ...row, event }) : null;
     const t = v?.template ?? { ...MAIL_DEFAULTS[event], event, band: row?.band, logo: row?.logo };
-    const mail = renderSiteMail(t, values, link);
+    // La letra y el logo salen del propio sitio (server/siteLook.js); si no se pueden leer, el correo sale igual con letra base.
+    const lk = await look(projectId).catch((e) => { log(`[correo-sitio] ${projectId} · estilo del sitio no legible: ${e?.message ?? e}`); return {}; });
+    const mail = renderSiteMail(t, values, link, lk);
     const subject = test ? `[Prueba] ${mail.subject}` : mail.subject;
     if (google?.ok && sendGmail) {
       if (await sendGmail({ accessToken: google.accessToken, to, subject, html: mail.html, replyTo })) return { sent: true, via: 'gmail' };

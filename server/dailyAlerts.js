@@ -6,7 +6,7 @@
 // ---------------------------------------------------------------------------
 import { buildFindings, dismissFilter } from './analyst.js';
 import { gatherAnalystData } from './analystData.js';
-import { emailBand } from './clientInvite.js';
+import { nebuShell, nebuEyebrow, nebuTitle, nebuText, nebuButton } from './nebuMail.js';
 import { registerClock, mexicoClock } from './clock.js';
 
 export const DAILY_HOUR = 8;
@@ -58,17 +58,12 @@ export function dailyEmail({ name, items, summary = false, base = process.env.AP
   const rest = items.length - shown.length;
   const n = items.length;
   const subject = summary ? `Resumen del equipo: ${n} alerta${n === 1 ? '' : 's'} en el CRM` : `Tienes ${n} alerta${n === 1 ? '' : 's'} en el CRM`;
-  const li = shown.map((f) => `<li style="margin:0 0 12px"><strong>${esc(f.title)}</strong><br><span style="color:#555">${esc(f.detail)}</span></li>`).join('');
-  const html = `<!doctype html><html><body style="margin:0;background:#f4f4f4;font-family:Arial,sans-serif;color:#111">
-<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
-<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:6px;overflow:hidden">
-${emailBand('Nebu Studio')}
-<tr><td style="padding:28px">
-<p style="margin:0 0 16px">${name ? `Hola ${esc(name)},` : 'Hola,'} ${summary ? 'esto es lo que se está escapando en el equipo hoy:' : 'esto es lo que se te está escapando hoy:'}</p>
-<ul style="padding-left:18px;margin:0 0 16px">${li}</ul>${rest > 0 ? `<p style="color:#555">Y ${rest} más en el CRM.</p>` : ''}
-<p style="margin:20px 0 0"><a href="${esc(base)}" style="background:#0d0d0d;color:#fff;padding:10px 18px;text-decoration:none;border-radius:4px">Abrir el CRM</a></p>
-<p style="margin:24px 0 0;font-size:12px;color:#888">Puedes apagar este correo en Ajustes → Notificaciones.</p>
-</td></tr></table></td></tr></table></body></html>`;
+  const li = shown.map((f) => `<tr><td style="padding:12px 0;border-top:1px solid #E2DFDB"><div style="font-size:15px;font-weight:bold;color:#141313">${esc(f.title)}</div><div style="font-size:14px;line-height:1.5;color:#5E5E5E;margin-top:2px">${esc(f.detail)}</div></td></tr>`).join('');
+  const html = nebuShell(`${nebuEyebrow(summary ? 'Resumen del equipo' : 'Alertas de hoy')}
+${nebuTitle(`${n} alerta${n === 1 ? '' : 's'} en el CRM`)}
+${nebuText(`${name ? `Hola ${esc(name)}, ` : 'Hola, '}${summary ? 'esto es lo que se está escapando en el equipo hoy:' : 'esto es lo que se te está escapando hoy:'}`)}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-bottom:1px solid #E2DFDB">${li}</table>${rest > 0 ? nebuText(`Y ${rest} más en el CRM.`, 'margin:12px 0 0;color:#5E5E5E') : ''}
+${nebuButton('Abrir el CRM', base)}`, { note: 'Puedes apagar este correo en Ajustes → Notificaciones.' });
   return { subject, html };
 }
 

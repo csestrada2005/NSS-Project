@@ -76,7 +76,10 @@ test('CM2: correos extra limpios (máx. 2, sin repetir el destino) y el aviso co
   assert.equal(cleanCc(['no es correo']), null);
   assert.deepEqual(cleanCc(undefined), []);
   const m = buildMail({ siteName: 'Nebu', fields: [{ label: 'Área', value: 'Página' }], logo: 'https://app.x/logo.png' });
-  assert.ok(m.html.includes('src="https://app.x/logo.png"') && m.html.includes('#0d0d0d') && m.html.includes('Enviado con Nebu Studio'));
+  assert.ok(m.html.includes('src="https://app.x/logo.png"') && m.html.includes('#F5F2EF') && m.html.includes('Hecho con Nebu Studio'));
+  // Diseño A (2026-12-12): sin franja negra ni aviso de «responder»; el nombre de quien escribió va en el título.
+  assert.ok(!m.html.includes('#0d0d0d') && !/respond/i.test(m.html));
+  assert.match(buildMail({ siteName: 'Luna', fields: [{ label: 'Nombre', value: 'Ana' }, { label: 'Mensaje', value: 'hola' }] }).html, /Ana escribió en Luna/);
   assert.ok(!buildMail({ siteName: 'N', fields: [{ label: 'a', value: 'b' }], logo: 'javascript:x' }).html.includes('javascript:'));
   let sent;
   await sendFormMail({ resendKey: 'k', to: ['a@x.com', 'b@x.com'], siteName: 'N', fields: [{ label: 'a', value: 'b' }], fetchImpl: async (_u, o) => { sent = JSON.parse(o.body); return { ok: true }; } });

@@ -2,6 +2,8 @@
 // Wyrd y Wyrd lo reenvía por Resend al correo del dueño. Sin base de datos para los envíos. El remitente es siempre
 // `contacto@<dominio de Wyrd>` con el nombre del negocio al frente; «Responder» va al visitante (reply_to).
 
+import { nebuShell, nebuEyebrow, nebuTitle } from './nebuMail.js';
+
 export const FORM_MAIL_DOMAIN = 'nebustudio.com';
 export const FORM_LIMITS = { perSiteHour: 20, perIpHour: 5, maxFields: 12, maxValue: 2000, maxKey: 60 };
 /** Campo trampa: los bots lo llenan, las personas no lo ven. */
@@ -63,33 +65,25 @@ export function cleanCc(list, primary = '') {
 }
 
 /**
- * Correo para el dueño (CM2: estilo Nebu, franja negra y logo de Nebu): una fila por campo. Todo el texto del visitante va escapado.
- * `logo` = dirección https del logo de Nebu (o '' → el nombre en texto).
+ * Correo para el dueño (diseño A «papel y tinta», 2026-12-12): una fila por campo. Todo el texto del visitante va escapado.
+ * `logo` = dirección https del búho de Nebu (o '' → solo la palabra NEBU). Sin aviso al pie: responder ya le contesta a quien escribió.
  */
-export function buildMail({ siteName, fields, logo = '' }) {
+export function buildMail({ siteName, fields, logo = '', now = new Date() }) {
   const site = cleanName(siteName);
-  const head = /^https:\/\/[^\s"'<>\\]+$/.test(logo)
-    ? `<img src="${esc(logo)}" alt="Nebu Studio" height="40" style="display:inline-block;height:40px;border:0;vertical-align:middle">`
-    : '<span style="font-size:18px;font-weight:bold;color:#ffffff">Nebu Studio</span>';
+  const who = fields.find((f) => /^(nombre|name|tu nombre|nombre completo)$/i.test(f.label.trim()))?.value;
+  const name = who ? oneLine(who).slice(0, 60) : '';
+  const date = now.toLocaleString('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'long', timeStyle: 'short' });
   const rows = fields
-    .map((f) => `<tr><td style="padding:12px 0;border-bottom:1px solid #eeeeee"><div style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#777777;margin-bottom:4px">${esc(f.label)}</div><div style="font-size:15px;line-height:1.5;color:#111111;white-space:pre-wrap">${esc(f.value)}</div></td></tr>`)
+    .map((f) => `<tr><td style="padding:12px 0;border-top:1px solid #E2DFDB"><div style="font-size:11px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:#6B6B6B;margin-bottom:4px">${esc(f.label)}</div><div style="font-size:15px;line-height:1.5;color:#141313;white-space:pre-wrap">${esc(f.value)}</div></td></tr>`)
     .join('');
+  const inner = `${nebuEyebrow('Nuevo mensaje')}
+${nebuTitle(name ? `${esc(name)} escribió en ${esc(site)}` : `Alguien escribió en ${esc(site)}`)}
+<p style="margin:0 0 20px;font-size:14px;color:#5E5E5E">${esc(date)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:2px solid #141313;border-bottom:1px solid #E2DFDB">${rows.replace('border-top:1px solid #E2DFDB', 'border-top:0')}</table>`;
   return {
     subject: `Nuevo mensaje desde ${site}`,
-    html: `<div style="background:#f4f4f4;padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:6px;overflow:hidden;font-family:Arial,sans-serif;color:#111111">
-<tr><td bgcolor="#0d0d0d" style="background:#0d0d0d;padding:16px 28px">${head}</td></tr>
-<tr><td style="padding:28px">
-<p style="margin:0 0 4px;font-size:20px;font-weight:bold">Nuevo mensaje</p>
-<p style="margin:0 0 16px;font-size:14px;color:#555555">Alguien llenó el formulario de <b>${esc(site)}</b>.</p>
-<div style="height:3px;width:40px;background:#e0404f;margin:0 0 8px"></div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
-<p style="margin:20px 0 0;font-size:13px;color:#777777">Si respondes a este correo, tu respuesta va directo a quien escribió.</p>
-</td></tr>
-<tr><td style="padding:14px 28px;background:#fafafa;font-size:11px;color:#999999">Enviado con Nebu Studio</td></tr>
-</table>
-</div>`,
-    text: `Nuevo mensaje desde ${site}\n\n${fields.map((f) => `${f.label}: ${f.value}`).join('\n')}\n\n—\nEnviado con Nebu Studio`,
+    html: nebuShell(inner, { logo }),
+    text: `Nuevo mensaje desde ${site}\n\n${fields.map((f) => `${f.label}: ${f.value}`).join('\n')}\n\n—\nHecho con Nebu Studio`,
   };
 }
 

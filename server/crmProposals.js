@@ -9,7 +9,7 @@
 import { proposalPricing, SCHEME_KEYS, addBusinessDays, addMonths, scopeText, MONTHS } from '../src/utils/proposalPricing.js';
 import { PAYMENT_NOTE, HOSTING_NOTE, NEXT_STEPS, longDate, includedComponents, sectionNumbers } from './proposalContent.js';
 import { buildProposalPdf } from './proposalPdf.js';
-import { emailBand } from './clientInvite.js';
+import { nebuShell } from './nebuMail.js';
 import { loggerFor } from './errorLog.js';
 const logError = loggerFor('crm');
 
@@ -31,18 +31,13 @@ export function proposalEmail({ proposal, preparedBy, sentOn, validUntil }) {
   const agency = String(proposal.agency_note ?? '').trim();
   const hasAds = proposal.components?.anuncios !== false;
   const n = sectionNumbers({ diagnostico: said.length + analysis.length > 0, plan: true, pautas: hasAds || ads.length > 0, inversion: true, agencia: !!agency, pasos: true });
-  const h = (t) => `<p style="margin:22px 0 6px;font-size:11px;font-weight:bold;letter-spacing:1px;color:#e0404f;text-transform:uppercase">${esc(t)}</p>`;
+  const h = (t) => `<p style="margin:22px 0 6px;font-size:11px;font-weight:bold;letter-spacing:1px;color:#D62828;text-transform:uppercase">${esc(t)}</p>`;
   const ul = (items) => `<ul style="margin:0 0 6px 18px;padding:0;font-size:14px;line-height:1.5">${items.map((i) => `<li style="margin:0 0 4px">${esc(i)}</li>`).join('')}</ul>`;
   const cell = 'padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;text-align:left';
   const rows = SCHEME_KEYS.map((k) => `<tr><td style="${cell}">${esc(SCHEME_LABEL[k])}</td><td style="${cell};background:#f6f6f6">${esc(payText(k, p.promo[k]))}</td><td style="${cell}">${esc(payText(k, p.list[k]))}</td></tr>`).join('');
   const to = proposal.client_contact ? `${esc(proposal.client_contact)} · ${esc(proposal.client_company)}` : esc(proposal.client_company);
-  const html = `<!doctype html><html><body style="margin:0;background:#f4f4f4;font-family:Arial,sans-serif;color:#111">
-<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
-<table width="620" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:6px;overflow:hidden">
-${emailBand('NEBU <span style="color:#e0404f">·</span> Plan NEBU')}
-<tr><td style="padding:28px">
-<p style="margin:0;font-size:11px;font-weight:bold;letter-spacing:1px;color:#e0404f">PROPUESTA</p>
-<p style="margin:4px 0 4px;font-size:26px;font-weight:bold">Plan NEBU para <span style="color:#e0404f">${esc(proposal.client_company)}</span></p>
+  const html = nebuShell(`<p style="margin:0;font-size:11px;font-weight:bold;letter-spacing:1px;color:#D62828">PROPUESTA</p>
+<p style="margin:4px 0 4px;font-size:26px;font-weight:bold">Plan NEBU para <span style="color:#D62828">${esc(proposal.client_company)}</span></p>
 <p style="margin:0 0 16px;font-size:14px;color:#666">Tu departamento digital completo: construimos, lanzamos, medimos y mejoramos.</p>
 <p style="margin:0;font-size:13px;line-height:1.6"><b>Para</b> ${to}<br><b>Fecha</b> ${esc(longDate(sentOn))}<br><b>Preparó</b> ${esc(preparedBy)} · NEBU Studio<br><b>Vigencia</b> Hasta el ${esc(longDate(validUntil))} (${esc(proposal.valid_days)} días hábiles)</p>
 ${n.diagnostico ? h(`${n.diagnostico} / Diagnóstico`) : ''}
@@ -50,21 +45,19 @@ ${said.length ? `<p style="margin:0 0 4px;font-size:14px;font-weight:bold">Lo qu
 ${analysis.length ? `<p style="margin:10px 0 4px;font-size:14px;font-weight:bold">Lo que analizamos</p>${ul(analysis)}` : ''}
 ${h(`${n.plan} / Qué vamos a hacer`)}
 <p style="margin:0 0 8px;font-size:14px">Un contrato de ${MONTHS} meses de implementación. Construimos, lanzamos y medimos.</p>
-<table width="100%" cellpadding="0" cellspacing="0" style="border-top:2px solid #111">${on.map((c) => `<tr><td style="${cell};font-weight:bold;width:150px">${esc(c.es)}</td><td style="${cell}">${esc(c.detail)}</td></tr>`).join('')}<tr><td style="${cell};font-weight:bold">Reporte y junta mensual</td><td style="${cell}">Reporte ejecutivo de una página y junta de estrategia cada mes.</td></tr></table>
+<table width="100%" cellpadding="0" cellspacing="0" style="border-top:2px solid #141313">${on.map((c) => `<tr><td style="${cell};font-weight:bold;width:150px">${esc(c.es)}</td><td style="${cell}">${esc(c.detail)}</td></tr>`).join('')}<tr><td style="${cell};font-weight:bold">Reporte y junta mensual</td><td style="${cell}">Reporte ejecutivo de una página y junta de estrategia cada mes.</td></tr></table>
 <p style="margin:6px 0 0;font-size:12px;color:#777">${esc(HOSTING_NOTE)}</p>
 ${n.pautas ? `${h(`${n.pautas} / Plan de Ads`)}${ul([...ads, ...(hasAds && !ads.some((l) => /no (est[áa] )?incluid/i.test(l)) ? ['La inversión en anuncios no está incluida en la mensualidad: la pagas directo a cada plataforma.'] : [])])}` : ''}
 ${h(`${n.inversion} / Inversión`)}
 <p style="margin:0 0 8px;font-size:14px">Elige cómo pagar</p>
-<table width="100%" cellpadding="0" cellspacing="0"><tr style="background:#0d0d0d;color:#fff"><td style="padding:8px 10px;font-size:12px;font-weight:bold">FORMA DE PAGO</td><td style="padding:8px 10px;font-size:12px;font-weight:bold">SI PAGAS ANTES DEL ${esc(longDate(validUntil).toUpperCase())}</td><td style="padding:8px 10px;font-size:12px;font-weight:bold">DESPUÉS</td></tr>${rows}
-<tr><td style="${cell}">Lo que te ahorras de contado</td><td style="${cell};background:#f6f6f6;color:#e0404f;font-weight:bold">${esc(mxn(p.promo.contado.saves))} + IVA</td><td style="${cell}">${esc(mxn(p.list.contado.saves))} + IVA</td></tr></table>
+<table width="100%" cellpadding="0" cellspacing="0"><tr style="background:#141313;color:#fff"><td style="padding:8px 10px;font-size:12px;font-weight:bold">FORMA DE PAGO</td><td style="padding:8px 10px;font-size:12px;font-weight:bold">SI PAGAS ANTES DEL ${esc(longDate(validUntil).toUpperCase())}</td><td style="padding:8px 10px;font-size:12px;font-weight:bold">DESPUÉS</td></tr>${rows}
+<tr><td style="${cell}">Lo que te ahorras de contado</td><td style="${cell};background:#f6f6f6;color:#D62828;font-weight:bold">${esc(mxn(p.promo.contado.saves))} + IVA</td><td style="${cell}">${esc(mxn(p.list.contado.saves))} + IVA</td></tr></table>
 <p style="margin:6px 0 0;font-size:12px;color:#777">Pagando dentro de la vigencia ahorras además ${esc(mxn(p.monthlySavings))} + IVA cada mes frente al precio de lista. Si no necesitas factura, no lleva IVA. ${esc(PAYMENT_NOTE)} Después de los primeros ${MONTHS} meses, la mensualidad se define contigo.</p>
 ${agency ? `${h(`${n.agencia} / Tu agencia actual`)}<p style="margin:0;font-size:14px;line-height:1.5">${esc(agency).replace(/\n/g, '<br>')}</p>` : ''}
 ${h(`${n.pasos} / Siguientes pasos`)}
 <ol style="margin:0 0 6px 18px;padding:0;font-size:14px;line-height:1.6">${NEXT_STEPS(longDate(validUntil)).map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
 <p style="margin:18px 0 0;font-size:14px;font-weight:bold">${esc(preparedBy)} · NEBU Studio · Puebla, México</p>
-</td></tr>
-<tr><td style="padding:14px 28px;background:#fafafa;font-size:11px;color:#999">Adjuntamos la propuesta en PDF. Responde a este correo para cualquier duda.</td></tr>
-</table></td></tr></table></body></html>`;
+`, { width: 620, note: 'Adjuntamos la propuesta en PDF. Responde a este correo para cualquier duda.' });
   return { subject: `Plan NEBU para ${proposal.client_company}`, html };
 }
 

@@ -36,12 +36,11 @@ test('armado: un nombre con etiquetas llega como texto; el pie fijo siempre va',
   assert.ok(renderSiteMail({ subject: 's', body: 'Hola {{nombre}}, listo' }, { negocio: 'Juul' }).text.startsWith('Hola, listo'));
 });
 
-test('pie y muestra según el correo; «sin franja» deja la cabecera blanca y el botón oscuro', () => {
+test('pie y muestra según el correo; un acento blanco (el viejo «sin franja») deja el enlace oscuro', () => {
   const ack = renderSiteMail({ event: 'form_ack', ...MAIL_DEFAULTS.form_ack, band: NO_BAND }, { ...sampleFor('form_ack'), negocio: 'Nebu' }, { label: 'Ir', url: 'https://x.com/' });
   assert.ok(ack.text.endsWith('Recibiste este correo porque nos escribiste en Nebu.'));
   assert.ok(ack.text.includes('Mensaje: Hola') && !ack.text.includes('Producto de ejemplo'));
-  assert.ok(ack.html.includes('background:#ffffff;padding:16px 28px;border-bottom'));
-  assert.ok(ack.html.includes('background:#111111;color:#ffffff'));
+  assert.ok(ack.html.includes('color:#111111;font-size:16px;font-weight:bold;text-decoration:none;border-bottom:2px solid #111111'));
   assert.ok(renderSiteMail({ event: 'order_paid', subject: 's', body: 'b' }, { negocio: 'Juul' }).text.endsWith('por tu pedido en Juul.'));
   assert.ok(renderSiteMail({ event: 'booking_confirmed', subject: 's', body: 'b' }, { negocio: 'Juul' }).text.endsWith('por tu cita en Juul.'));
 });
