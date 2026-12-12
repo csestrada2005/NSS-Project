@@ -12,6 +12,7 @@ import { NOTES_FILE, notesSection, mergeNotes } from './staticNotes.js';
 import { DB_CONFIG_PATH, plugDb, readSupabaseUmd, supabaseStaticDbRepo } from './staticDb.js';
 import { loggerFor } from './errorLog.js';
 import { mayEditProject } from './projectAccess.js';
+import { selectAll } from './selectAll.js';
 const logError = loggerFor('sitio');
 
 const fail = (res, status, code, error) => res.status(status).json({ error, code });
@@ -318,7 +319,7 @@ export function supabaseReplaceRepo(db) {
   return {
     ...supabaseStaticDbRepo(db),
     async listSiteFilesFull(projectId) {
-      const r = await db.from('forge_site_files').select('path, size_bytes, content_type, stored_in').eq('project_id', projectId);
+      const r = await selectAll(() => db.from('forge_site_files').select('path, size_bytes, content_type, stored_in').eq('project_id', projectId));
       ok(r);
       return r.data ?? [];
     },

@@ -7,6 +7,7 @@
 // ---------------------------------------------------------------------------
 import tls from 'node:tls';
 import { registerClock, mexicoClock } from './clock.js';
+import { selectAll } from './selectAll.js';
 
 export const HEALTH = { TIMEOUT_MS: 10_000, MAX_PAGES: 20, CERT_DAYS: 14, START_HOUR: 6, GAP_MS: 20 * 3_600_000 };
 const DAY = 86_400_000;
@@ -108,7 +109,7 @@ export async function runOne(db, project, io, now = new Date()) {
   const q = async (p) => { const { data, error } = await p; if (error) throw new Error(error.message); return data; };
   const [doms, files, dest, ais, prev] = await Promise.all([
     q(db.from('forge_domains').select('domain').eq('project_id', project.id).eq('status', 'active').order('created_at', { ascending: true })),
-    q(db.from('forge_files').select('path, content').eq('project_id', project.id)),
+    q(selectAll(() => db.from('forge_files').select('path, content').eq('project_id', project.id))),
     q(db.from('forge_form_destinations').select('email').eq('project_id', project.id).maybeSingle()),
     q(db.from('forge_site_ai').select('name').eq('project_id', project.id)),
     q(db.from('forge_site_health').select('status').eq('project_id', project.id).maybeSingle()),

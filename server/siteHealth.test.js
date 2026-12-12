@@ -95,7 +95,7 @@ function fakeDb(state) {
         return { data: table === 'forge_domains' || table === 'forge_site_ai' ? [] : null, error: null };
       };
       const chain = {
-        select: () => chain, eq: () => chain, order: () => chain, not: () => chain,
+        select: () => chain, eq: () => chain, order: () => chain, not: () => chain, range: () => chain,
         maybeSingle: () => Promise.resolve(result()),
         then: (ok, ko) => Promise.resolve(result()).then(ok, ko),
         upsert: (row) => { state.health = { ...state.health, ...row }; return Promise.resolve({ error: null }); },

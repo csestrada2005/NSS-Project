@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildIgnoreEntry, withEntry, withoutKey, findingKey, applyIgnored } from '../securityIgnored.js';
 import { TRIAGE_SYSTEM, buildTriageMessage, decideTriage } from '../securityTriage.js';
+import { selectAll } from '../selectAll.js';
 
 export function registerProyectoSeguridad(app, deps) {
   const { readSecurityIgnored, requireProjectOwnership, runProjectSecurityCheck, supabaseAdmin, callModel, accumulate } = deps;
@@ -62,7 +63,7 @@ export function registerProyectoSeguridad(app, deps) {
     if (check.findings.length === 0 || !callModel) return res.json({ ...base, triage: 'skipped' });
     let decision;
     try {
-      const { data: rows } = await supabaseAdmin.from('forge_files').select('path, content').eq('project_id', projectId);
+      const { data: rows } = await selectAll(() => supabaseAdmin.from('forge_files').select('path, content').eq('project_id', projectId));
       const files = new Map((rows ?? []).map((r) => [r.path, r.content ?? '']));
       const lang = req.body?.lang === 'en' ? 'en' : 'es';
       const out = await callModel({ system: [{ type: 'text', text: TRIAGE_SYSTEM }], messages: [{ role: 'user', content: buildTriageMessage(check.findings, files, check.ignored, lang) }], tools: [], timeoutMs: 60000 });

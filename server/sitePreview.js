@@ -17,6 +17,7 @@ import zlib from 'node:zlib';
 import { normalizePath } from '../src/utils/staticSite.js';
 import { injectProbe, PROBE_VERSION } from './sitePreviewProbe.js';
 import { loggerFor } from './errorLog.js';
+import { selectAll } from './selectAll.js';
 const logError = loggerFor('sitio');
 
 export const SITE_BUCKET = 'site-files';
@@ -307,7 +308,7 @@ export function supabasePreviewStore({ getDb, getSupabaseUrl, getServiceKey, fet
 
   /** El índice completo del sitio (lo usa Publicar, A3): ruta, tamaño, tipo y dónde vive cada archivo. */
   async function listSiteFiles(projectId) {
-    const r = await db().from('forge_site_files').select('path, size_bytes, content_type, stored_in').eq('project_id', projectId);
+    const r = await selectAll(() => db().from('forge_site_files').select('path, size_bytes, content_type, stored_in').eq('project_id', projectId));
     must(r);
     return r.data ?? [];
   }

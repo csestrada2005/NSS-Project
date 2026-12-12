@@ -6,6 +6,7 @@ import { STATIC_LIMITS, chooseStore, classifyPath, contentTypeFor, normalizePath
 import { loggerFor } from './errorLog.js';
 import { invalidateSitePreview } from './sitePreview.js';
 import { mayEditProject } from './projectAccess.js';
+import { chunks, selectAll } from './selectAll.js';
 const logError = loggerFor('sitio');
 
 export const SITE_BUCKET = 'site-files';
@@ -161,12 +162,12 @@ export function supabaseSiteRepo(db) {
       return r.count ?? 0;
     },
     async listSiteFiles(projectId) {
-      const r = await db.from('forge_site_files').select('path, size_bytes, stored_in').eq('project_id', projectId);
+      const r = await selectAll(() => db.from('forge_site_files').select('path, size_bytes, stored_in').eq('project_id', projectId));
       ok(r);
       return r.data ?? [];
     },
     async listFilePaths(projectId) {
-      const r = await db.from('forge_files').select('path').eq('project_id', projectId);
+      const r = await selectAll(() => db.from('forge_files').select('path').eq('project_id', projectId));
       ok(r);
       return (r.data ?? []).map((x) => x.path);
     },
@@ -176,7 +177,7 @@ export function supabaseSiteRepo(db) {
     },
     async removeText(projectId, paths) {
       if (paths.length === 0) return;
-      ok(await db.from('forge_files').delete().eq('project_id', projectId).in('path', paths));
+      for (const part of chunks(paths)) ok(await db.from('forge_files').delete().eq('project_id', projectId).in('path', part));
       invalidateSitePreview(projectId);
     },
     async putBinary(projectId, path, buffer, contentType) {
@@ -187,7 +188,7 @@ export function supabaseSiteRepo(db) {
     async removeBinary(projectId, paths) {
       if (paths.length === 0) return;
       await ensureBucket();
-      ok(await db.storage.from(SITE_BUCKET).remove(paths.map((p) => keyOf(projectId, p))));
+      for (const part of chunks(paths)) ok(await db.storage.from(SITE_BUCKET).remove(part.map((p) => keyOf(projectId, p))));
       invalidateSitePreview(projectId);
     },
     async addSiteFile(row) { ok(await db.from('forge_site_files').insert(row)); invalidateSitePreview(row.project_id); },

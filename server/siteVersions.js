@@ -10,6 +10,7 @@ import { SITE_BUCKET } from './staticImport.js';
 import { newToken } from './sitePreview.js';
 import { loggerFor } from './errorLog.js';
 import { mayEditProject } from './projectAccess.js';
+import { selectAll } from './selectAll.js';
 const logError = loggerFor('sitio');
 
 const keyOf = (versionId, path) => `versions/${versionId}/${path}`;
@@ -163,7 +164,7 @@ export function supabaseVersionsRepo(db) {
       return r.data ?? null;
     },
     async listSiteFiles(projectId) {
-      const r = await db.from('forge_site_files').select('path, size_bytes, content_type, stored_in').eq('project_id', projectId);
+      const r = await selectAll(() => db.from('forge_site_files').select('path, size_bytes, content_type, stored_in').eq('project_id', projectId));
       ok(r);
       return r.data ?? [];
     },

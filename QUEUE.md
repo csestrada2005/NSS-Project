@@ -4,6 +4,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 
 ## TOPES — Zip más grande para un sitio de ~1,660 archivos y ~31 MB (2026-12-12). Samuel: descarga A (también 80 MB)
 - HECHO, SIN CHECK (`7b21423`): `STATIC_LIMITS` 3,000 archivos, 80 MB, 6,000 entradas de zip (10 MB por archivo igual); descargar el zip hasta 80 MB. Subir por MCP sigue en 25 MB comprimido.
+- TOPES2 (hecho, sin check): el zip grande fallaba con «ya tiene archivos» porque Supabase corta cada lectura en 1,000 filas. `server/selectAll.js` lee por páginas (importar, vista previa/Publicar, versiones, editar, reemplazar, salud, seguridad); borrados y `.in()` van en grupos de 100. Mismo check M1 + vista previa de un archivo pasado el n.º 1,000. Fallo = STOP.
+- Aparte: `scripts/routes.reference.txt` ya estaba viejo (194 vs 208, también sin este cambio).
 - Mundos: M1 su zip en «Nuevo proyecto» → resumen ~1,660 archivos / ~31 MB y se crea; M2 zip de más de 3,000 archivos → «el máximo es 3000»; M3 descargar ese sitio da el zip. Fallo posible: subida cortada a medias = STOP.
 
 ## CM — Correos tras la plática del sitio NebuStudio (2026-12-12). Samuel: pie A (se queda, texto por correo), destinatarios A (hasta 3). Orden CM1 → CM2 → CM3

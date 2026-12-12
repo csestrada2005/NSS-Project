@@ -44,6 +44,7 @@ import { MAIL_EVENTS, MAIL_VARS, MAIL_LIMITS, validateMailTemplate } from '../sr
 import { normalizeDesign, defaultDesign } from '../src/utils/accountEmailDesign.js';
 import { parseAccountTemplate } from './accountEmail.js';
 import { mayEditProject } from './projectAccess.js';
+import { chunks, selectAll } from './selectAll.js';
 const logError = loggerFor('sitio');
 
 export const MAX_IMAGES = 6;
@@ -1553,15 +1554,19 @@ export function supabaseEditRepo(db) {
       return Buffer.from(await data.arrayBuffer());
     },
     async listSiteFiles(projectId) {
-      const r = await db.from('forge_site_files').select('path, size_bytes, stored_in').eq('project_id', projectId);
+      const r = await selectAll(() => db.from('forge_site_files').select('path, size_bytes, stored_in').eq('project_id', projectId));
       ok(r);
       return r.data ?? [];
     },
     async readTexts(projectId, paths) {
       if (paths.length === 0) return new Map();
-      const r = await db.from('forge_files').select('path, content').eq('project_id', projectId).in('path', paths);
-      ok(r);
-      return new Map((r.data ?? []).map((x) => [x.path, x.content ?? '']));
+      const out = new Map();
+      for (const part of chunks(paths)) {
+        const r = await db.from('forge_files').select('path, content').eq('project_id', projectId).in('path', part);
+        ok(r);
+        for (const x of r.data ?? []) out.set(x.path, x.content ?? '');
+      }
+      return out;
     },
     async writeTexts(projectId, map) {
       if (map.size === 0) return;
