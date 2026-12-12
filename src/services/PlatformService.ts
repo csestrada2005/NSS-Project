@@ -452,7 +452,8 @@ class PlatformService {
     this.handleAuthError(response);
     if (response.ok) return;
     const body = await response.json().catch(() => ({}));
-    throw new Error(body?.error || `HTTP ${response.status}`);
+    // status y code viajan con el error: la subida decide si reintentar (red o 5xx) o si un DUPLICATE tras reintento ya es éxito.
+    throw Object.assign(new Error(body?.error || `HTTP ${response.status}`), { status: response.status, code: body?.code as string | undefined });
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */

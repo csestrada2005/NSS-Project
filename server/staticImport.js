@@ -63,10 +63,12 @@ export function registerStaticImport(app, { repo, requireOwner, enabled, now = D
       fail(res, 429, 'DAILY_LIMIT', `Llegaste al límite de ${STATIC_LIMITS.dailyImports} sitios importados por día. Intenta mañana.`);
       return null;
     }
-    // «Vacío»: ningún archivo en forge_files que no sea de esta misma importación.
+    // «Vacío»: ningún archivo en forge_files que no sea de esta misma importación. Se revisa al EMPEZAR (aún sin archivos de la
+    // importación): el navegador sube el primero solo y luego 4 a la vez, y a media subida un archivo recién guardado en forge_files
+    // pero aún sin su fila en forge_site_files parecería «ajeno».
     const site = await r.listSiteFiles(projectId);
     const ours = new Set(site.filter((s) => s.stored_in === 'files').map((s) => s.path));
-    if ((await r.listFilePaths(projectId)).some((p) => !ours.has(p))) { fail(res, 409, 'NOT_EMPTY', 'Este proyecto ya tiene archivos; sólo se importa a un proyecto vacío.'); return null; }
+    if (site.length === 0 && (await r.listFilePaths(projectId)).some((p) => !ours.has(p))) { fail(res, 409, 'NOT_EMPTY', 'Este proyecto ya tiene archivos; sólo se importa a un proyecto vacío.'); return null; }
     return { r, project, site };
   }
 
@@ -102,6 +104,9 @@ export function registerStaticImport(app, { repo, requireOwner, enabled, now = D
       if (!g) return;
       const { site } = g;
       if (!site.some((s) => s.path === 'index.html')) return fail(res, 400, 'NO_INDEX', 'Falta index.html en la raíz del sitio.');
+      // Con 4 archivos a la vez, el tope por archivo puede pasarse por unos pocos: aquí se cuenta el total de verdad.
+      if (site.length > STATIC_LIMITS.files) return fail(res, 413, 'TOO_MANY', `El sitio pasa de ${STATIC_LIMITS.files} archivos.`);
+      if (site.reduce((s, f) => s + Number(f.size_bytes), 0) > STATIC_LIMITS.totalBytes) return fail(res, 413, 'TOO_LARGE', `El sitio pasa de ${STATIC_LIMITS.totalBytes / (1024 * 1024)} MB.`);
       if (!(await g.r.markStatic(req.params.projectId))) return fail(res, 409, 'NOT_EMPTY', 'Este proyecto ya es un sitio importado.');
       res.json({ ok: true, files: site.length });
     } catch (err) {

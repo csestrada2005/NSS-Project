@@ -175,3 +175,17 @@ test('si el índice falla tras guardar el archivo, el archivo se limpia y respon
     assert.equal(w.s.bin.size, 0);
   } finally { w.close(); }
 });
+
+test('4 a la vez: a media subida un archivo guardado sin su fila aún NO da «ya tiene archivos»; al terminar se cuentan los topes de verdad', async () => {
+  const w = await start();
+  try {
+    assert.equal((await w.put('index.html', '<h1>hola</h1>')).status, 200);            // el primero va solo: aquí se revisó «vacío»
+    w.s.text.set('b.css', 'x');                                                          // otro archivo en camino: guardado, sin fila
+    assert.equal((await w.put('a.css', 'body{}')).status, 200);
+    w.s.text.delete('b.css');
+    // Tres que llegaron juntos pasaron el tope por archivo: finish lo atrapa.
+    for (let i = 0; i < 3000; i++) w.s.site.push({ path: `x${i}.css`, size_bytes: 1, stored_in: 'files' });
+    const fin = await w.call('POST', '/api/projects/p1/static-import/finish');
+    assert.deepEqual([fin.status, fin.body.code, w.s.project.kind], [413, 'TOO_MANY', 'generated']);
+  } finally { w.close(); }
+});

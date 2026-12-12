@@ -33,16 +33,54 @@ export async function readStaticZip(file: File, rules: typeof planZip = planZip)
   return { ok: true, plan: { zip, files: plan.files, discarded: plan.discarded, totalBytes: plan.totalBytes } };
 }
 
-/** Sube archivo por archivo (de uno en uno: los topes se cuentan bien) y termina. Lanza con el motivo si algo falla. */
-export async function uploadStaticSite(projectId: string, plan: StaticZipPlan, onProgress?: (done: number, total: number) => void): Promise<void> {
+export const UPLOAD_PARALLEL = 4;
+export const RETRY_WAITS_MS = [2000, 5000, 10_000, 20_000, 30_000];   // ~1 min: un corte de internet de segundos no tira la subida
+
+type StepError = Error & { status?: number; code?: string };
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** Red caída (fetch lanza sin status) o el servidor tropezó (5xx): vale la pena reintentar. Un 4xx (tope, archivo no permitido) no. */
+const retryable = (e: StepError) => e.status === undefined || e.status >= 500;
+
+/** Un paso con reintentos. Si un intento llegó al servidor pero se perdió la respuesta, el reintento contesta DUPLICATE: ya quedó. */
+async function stepWithRetry(projectId: string, step: 'files' | 'finish', payload: { path: string; data: string } | undefined, waits: number[]): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await platformService.staticImportStep(projectId, step, payload);
+      return;
+    } catch (e) {
+      const err = e as StepError;
+      if (attempt > 0 && err.code === 'DUPLICATE') return;
+      if (attempt >= waits.length || !retryable(err)) throw err;
+      await sleep(waits[attempt]);
+    }
+  }
+}
+
+/**
+ * Sube los archivos y termina. El primero va solo (el servidor revisa «proyecto vacío» al empezar); el resto, 4 a la vez.
+ * Si uno falla tras sus reintentos, ya no se empiezan más y se espera a los que iban en camino antes de lanzar: así el modal limpia
+ * sin que llegue un archivo después de la limpieza.
+ */
+export async function uploadStaticSite(projectId: string, plan: StaticZipPlan, onProgress?: (done: number, total: number) => void, waits: number[] = RETRY_WAITS_MS): Promise<void> {
   let done = 0;
-  for (const f of plan.files) {
+  let next = 0;
+  let failure: unknown = null;
+  const one = async (f: StaticZipPlan['files'][number]) => {
     const entry = plan.zip.file(f.zipName);
     if (!entry) throw new Error(`No se pudo leer «${f.path}» del zip.`);
-    await platformService.staticImportStep(projectId, 'files', { path: f.path, data: await entry.async('base64') });
+    await stepWithRetry(projectId, 'files', { path: f.path, data: await entry.async('base64') }, waits);
     onProgress?.(++done, plan.files.length);
-  }
-  await platformService.staticImportStep(projectId, 'finish');
+  };
+  const worker = async () => {
+    while (failure === null && next < plan.files.length) {
+      const f = plan.files[next++];
+      try { await one(f); } catch (e) { failure ??= e; }
+    }
+  };
+  if (plan.files.length > 0) { next = 1; await one(plan.files[0]); }
+  await Promise.all(Array.from({ length: UPLOAD_PARALLEL }, worker));
+  if (failure !== null) throw failure;
+  await stepWithRetry(projectId, 'finish', undefined, waits);
 }
 
 /** Importación a medias: limpia lo subido (el modal borra después el proyecto). Nunca lanza. */

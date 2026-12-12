@@ -5,8 +5,13 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 ## TOPES — Zip más grande para un sitio de ~1,660 archivos y ~31 MB (2026-12-12). Samuel: descarga A (también 80 MB)
 - HECHO, SIN CHECK (`7b21423`): `STATIC_LIMITS` 3,000 archivos, 80 MB, 6,000 entradas de zip (10 MB por archivo igual); descargar el zip hasta 80 MB. Subir por MCP sigue en 25 MB comprimido.
 - TOPES2 (hecho, sin check): el zip grande fallaba con «ya tiene archivos» porque Supabase corta cada lectura en 1,000 filas. `server/selectAll.js` lee por páginas (importar, vista previa/Publicar, versiones, editar, reemplazar, salud, seguridad); borrados y `.in()` van en grupos de 100. Mismo check M1 + vista previa de un archivo pasado el n.º 1,000. Fallo = STOP.
+- SUBIDA (hecho, sin check): cada archivo se reintenta ~1 min si cae la red o el servidor da 5xx (DUPLICATE tras reintento = ya quedó); el primero va solo y el resto 4 a la vez. «Vacío» se revisa solo al empezar; `finish` recuenta los topes.
 - Aparte: `scripts/routes.reference.txt` ya estaba viejo (194 vs 208, también sin este cambio).
 - Mundos: M1 su zip en «Nuevo proyecto» → resumen ~1,660 archivos / ~31 MB y se crea; M2 zip de más de 3,000 archivos → «el máximo es 3000»; M3 descargar ese sitio da el zip. Fallo posible: subida cortada a medias = STOP.
+
+## SOCIO + ANALÍTICAS — Panel del cliente (2026-12-12). Samuel: A + A1; analíticas = visitas y calificaciones
+- SOCIO (hecho, `682e8e4`; migración 20240176 aplicada por Samuel): Clientes → «Agregar otra persona»: el socio ve y hace lo mismo que el cliente en ese proyecto (avances, cambios, archivos, plan, pagos, avisos). «Quitar» le corta el acceso. Check del socio: lo hace Samuel.
+- ANALÍTICAS (hecho, `cf7e639`): «Mi proyecto» siempre trae Analíticas: visitas (7/30/90 días) y las últimas calificaciones, solo lectura, vía `/api/client/groups/:id/{visits,scores}` (cliente o socio; los demás reciben 404).
 
 ## CM — Correos tras la plática del sitio NebuStudio (2026-12-12). Samuel: pie A (se queda, texto por correo), destinatarios A (hasta 3). Orden CM1 → CM2 → CM3
 - CM1 (hecho, `5466ad0`): Ajustes → Correo resalta solo lo que el sitio usa (cobro = `wyrd-pago`; formulario = `/api/public/form/`; agenda = `/booking` en sus archivos); lo demás en gris con aviso. Muestra y pie por correo; «Sin franja» = banda `#ffffff` (sin migración).
