@@ -755,10 +755,10 @@ export function StudioEngine() {
     await loadFromSupabase(projectId);
     window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));
     window.dispatchEvent(new Event('wyrd:site-db-changed'));
-    const reconnect = c.kind === 'replaced' ? reconnectText(c.report) : '';
+    const reconnect = c.kind === 'replaced' && c.report ? reconnectText(c.report) : '';
     const content = c.kind === 'restored'
       ? t('design.chat.restored')
-      : t('design.chat.done') + (reconnect ? `\n\n${t('design.chat.reconnect', { list: c.report.lost.map((l) => l.label).join('; ') })}` : '');
+      : t('design.chat.done') + (reconnect ? `\n\n${t('design.chat.reconnect', { list: (c.report?.lost ?? []).map((l) => l.label).join('; ') })}` : '');
     setChatHistory((prev) => [...prev, { role: 'assistant', content, ...(reconnect ? { reconnect } : {}) } as Message].slice(-30));
     persistChatMessage('assistant', content);
   }, [projectId, loadFromSupabase, t, persistChatMessage]);

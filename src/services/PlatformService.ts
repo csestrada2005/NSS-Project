@@ -21,6 +21,9 @@ export interface CompileErrorDetail {
 
 /** Un error de la revisión de tipos (server/typecheck.js), como lo imprime tsc. */
 /** W3: un hallazgo de la revisión antes de publicar (server/siteAudit.js). */
+/** Reemplazar diseño: pending = el último cambio no terminó (sitio quizá incompleto); job = el último aplicar/restaurar del servidor. */
+export interface StaticReplaceJob { kind: 'apply' | 'restore'; state: 'running' | 'ok' | 'restored' | 'failed'; done: number; total: number; code?: string; error?: string }
+export interface StaticReplaceStatus { backup: { created_at: string; files: number; pending?: boolean } | null; job: StaticReplaceJob | null }
 export interface SiteAuditFinding { tipo: string; gravedad: 'antes' | 'espera'; donde: string; detalle: string }
 export interface SiteAudit { findings: SiteAuditFinding[]; peso: { total: number; inicio: number } }
 
@@ -431,12 +434,13 @@ class PlatformService {
     return body as T;
   }
 
-  /** C2: el respaldo del diseño anterior (null = no hay, o no se pudo leer). */
-  async staticReplaceBackup(projectId: string): Promise<{ created_at: string; files: number } | null> {
+  /** C2: el respaldo del diseño anterior y el último aplicar/restaurar (corre en segundo plano). null = no se pudo leer. */
+  async staticReplaceStatus(projectId: string): Promise<StaticReplaceStatus | null> {
     try {
       const response = await fetch(`/api/projects/${projectId}/static-replace/status`, { headers: await this.getHeaders() });
       if (!response.ok) return null;
-      return (await response.json())?.backup ?? null;
+      const body = await response.json();
+      return { backup: body?.backup ?? null, job: body?.job ?? null };
     } catch {
       return null;
     }

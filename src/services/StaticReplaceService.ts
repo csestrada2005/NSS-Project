@@ -1,4 +1,4 @@
-import { platformService } from './PlatformService';
+import { platformService, type StaticReplaceJob } from './PlatformService';
 import { uploadZipFiles, type StaticZipPlan } from './StaticImportService';
 
 // Reemplazar el diseño de un sitio importado (C2). El zip ya se abrió en el navegador (readStaticZip); aquí se sube a la zona de espera
@@ -22,6 +22,23 @@ export async function uploadReplacement(projectId: string, plan: StaticZipPlan, 
   } catch (e) {
     await abortReplacement(projectId);
     throw e;
+  }
+}
+
+/**
+ * Aplicar y restaurar corren en segundo plano en el servidor: aquí se pregunta cada `pollMs` hasta que termina. Un corte de red no corta el
+ * trabajo, así que se sigue preguntando (~5 min sin respuesta antes de rendirse: code 'LOST'). Si el servidor contesta pero ya no conoce el
+ * trabajo, se reinició a la mitad: code 'INTERRUPTED'.
+ */
+export async function waitDesignJob(projectId: string, onProgress: (done: number, total: number) => void, pollMs = 2000): Promise<StaticReplaceJob> {
+  for (let misses = 0; ;) {
+    await new Promise((ok) => setTimeout(ok, pollMs));
+    const s = await platformService.staticReplaceStatus(projectId);
+    if (!s) { if (++misses * pollMs > 5 * 60_000) throw Object.assign(new Error('LOST'), { code: 'LOST' }); continue; }
+    misses = 0;
+    if (!s.job) throw Object.assign(new Error('INTERRUPTED'), { code: 'INTERRUPTED' });
+    if (s.job.state !== 'running') return s.job;
+    onProgress(s.job.done, s.job.total);
   }
 }
 

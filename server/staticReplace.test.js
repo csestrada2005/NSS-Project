@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
-import { registerStaticReplace, scanConnections } from './staticReplace.js';
+import { eachLimit, registerStaticReplace, scanConnections } from './staticReplace.js';
 
 // «Reemplazar diseño» (C1): el endpoint con un repositorio EN MEMORIA que imita el almacén real:
 // sitio vivo = forge_files (texto) + bucket (binarios) + forge_site_files (filas); zonas incoming/backup = carpetas con manifest.
@@ -78,6 +78,18 @@ async function start({ enabled = true, kept, busy = new Set(), ...opts } = {}) {
     status: () => call('GET', `${base}/status`),
     abort: () => call('POST', `${base}/abort`),
   };
+  // Aplicar/restaurar corren en segundo plano: se manda el paso y se pregunta por /status hasta que el trabajo deja de estar «running».
+  const settle = async (r) => {
+    if (r.status !== 202) return { ...r, job: null };
+    for (;;) {
+      const job = (await api.status()).body.job;
+      if (job.state !== 'running') return { ...r, job };
+      await new Promise((ok) => setTimeout(ok, 2));
+    }
+  };
+  api.settle = settle;
+  api.applied = async () => settle(await api.apply());
+  api.restored = async () => settle(await api.restore());
   return { ...w, call, api, logs, busy, close: () => server.close() };
 }
 
@@ -142,8 +154,8 @@ test('cambio correcto: todo reemplazado, wyrd/ y vendor/ son los de Wyrd, la bas
   const w = await start(connectedSite());
   try {
     await upload(w, { 'index.html': '<html><head></head><body>NUEVO</body></html>', 'css/a.css': 'a{}' });
-    const r = await w.api.apply();
-    assert.deepEqual([r.status, r.body.ok, r.body.files], [200, true, 2]);
+    const r = await w.api.applied();
+    assert.deepEqual([r.status, r.job.state, r.job.files], [202, 'ok', 2]);
     assert.ok(!w.s.text.has('sobre.html') && !w.s.text.has('README.md'));                 // nada de lo viejo sobrevive
     assert.ok(!w.s.bin.has('img/a.png'));
     assert.equal(w.s.text.get('wyrd/config.js'), CFG);                                    // la config de Wyrd, no la del ZIP
@@ -161,7 +173,7 @@ test('sin base conectada el cambio no agrega archivos de Wyrd', async () => {
   const w = await start({ live: { 'index.html': 'a' } });
   try {
     await upload(w, { 'index.html': 'b' });
-    assert.equal((await w.api.apply()).status, 200);
+    assert.equal((await w.api.applied()).job.state, 'ok');
     assert.deepEqual([...w.s.text.keys()], ['index.html']);
     assert.equal(w.s.text.get('index.html'), 'b');
   } finally { w.close(); }
@@ -173,9 +185,9 @@ test('FALLO a medias: se restaura desde el respaldo y el sitio queda igual que a
     await upload(w, { 'index.html': 'NUEVO', 'otra.html': 'otra' });
     const before = JSON.stringify([...w.s.text].sort());
     w.s.failOn = 'otra.html';                                                             // falla al poner el segundo archivo nuevo
-    const r = await w.api.apply();
+    const r = await w.api.applied();
     w.s.failOn = null;
-    assert.deepEqual([r.status, r.body.code], [502, 'APPLY_FAILED']);
+    assert.deepEqual([r.job.state, r.job.code], ['restored', 'APPLY_FAILED']);
     assert.equal(JSON.stringify([...w.s.text].sort()), before);
     assert.deepEqual(w.s.bin.get('img/a.png'), Buffer.from('PNG'));
     assert.equal(w.s.rows.size, 7);
@@ -188,10 +200,10 @@ test('restaurar vuelve al sitio viejo y consume el respaldo', async () => {
   const w = await start(connectedSite());
   try {
     await upload(w, { 'index.html': 'NUEVO' });
-    await w.api.apply();
+    await w.api.applied();
     assert.equal(w.s.text.get('index.html').includes('NUEVO'), true);
-    const r = await w.api.restore();
-    assert.deepEqual([r.status, r.body.ok], [200, true]);
+    const r = await w.api.restored();
+    assert.deepEqual([r.status, r.job.state], [202, 'ok']);
     assert.ok(w.s.text.get('index.html').includes('wyrdDb.from("mensajes")') && !w.s.text.get('index.html').includes('NUEVO'));
     assert.ok(w.s.text.get('sobre.html') && w.s.text.get('README.md') && w.s.bin.has('img/a.png'));
     assert.equal((await w.api.status()).body.backup, null);
@@ -231,7 +243,8 @@ test('una edición del chat en curso rechaza el cambio sin tocar nada; el reempl
     assert.equal(w.s.text.get('index.html'), 'a');
     w.busy.delete('p1');
     const [a, b] = await Promise.all([w.api.apply(), w.api.apply()]);
-    assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+    assert.deepEqual([a.status, b.status].sort(), [202, 409]);
+    assert.equal((await w.api.settle(a.status === 202 ? a : b)).job.state, 'ok');
     assert.equal(w.s.text.get('index.html'), 'b');
   } finally { w.close(); }
 });
@@ -252,16 +265,16 @@ test('E3: las Notas de Wyrd pasan al NOTAS.md nuevo (con o sin NOTAS.md en el ZI
   const w = await start({ live: { 'index.html': 'a', 'NOTAS.md': NOTES_OLD } });
   try {
     await upload(w, { 'index.html': 'b', 'NOTAS.md': '# Del nuevo\n' });
-    assert.equal((await w.api.apply()).status, 200);
+    assert.equal((await w.api.applied()).job.state, 'ok');
     assert.equal(w.s.text.get('NOTAS.md'), '# Del nuevo\n\n## Notas de Wyrd\n- 2026-11-01: precios con MXN\n');
     assert.equal(w.s.rows.get('NOTAS.md').size_bytes, Buffer.byteLength(w.s.text.get('NOTAS.md')));
-    assert.equal((await w.api.restore()).status, 200);
+    assert.equal((await w.api.restored()).job.state, 'ok');
     assert.equal(w.s.text.get('NOTAS.md'), NOTES_OLD);
   } finally { w.close(); }
   const w2 = await start({ live: { 'index.html': 'a', 'NOTAS.md': NOTES_OLD } });
   try {
     await upload(w2, { 'index.html': 'b' });
-    assert.equal((await w2.api.apply()).status, 200);
+    assert.equal((await w2.api.applied()).job.state, 'ok');
     assert.equal(w2.s.text.get('NOTAS.md'), '## Notas de Wyrd\n- 2026-11-01: precios con MXN\n');
     assert.equal(w2.s.rows.get('NOTAS.md').stored_in, 'files');
   } finally { w2.close(); }
@@ -271,7 +284,7 @@ test('E3: un sitio viejo sin Notas de Wyrd no agrega ningún NOTAS.md', async ()
   const w = await start({ live: { 'index.html': 'a', 'NOTAS.md': '# solo del diseñador\n' } });
   try {
     await upload(w, { 'index.html': 'b' });
-    assert.equal((await w.api.apply()).status, 200);
+    assert.equal((await w.api.applied()).job.state, 'ok');
     assert.equal(w.s.text.has('NOTAS.md'), false);
   } finally { w.close(); }
 });
@@ -294,4 +307,77 @@ test('SUBIDA: 12 archivos a la vez quedan todos en la lista; el mismo archivo do
     assert.equal(w.s.zones.get('incoming/p1').files.has('otra.css'), true);               // el DUPLICATE no borra el archivo bueno
     assert.equal((await w.api.analyze()).body.files, 13);
   } finally { w.close(); }
+});
+
+// 2026-12-15: aplicar un sitio de 1 651 archivos tardó >10 min, el navegador cortó y el servidor se cayó a la mitad (sitio sin CSS).
+test('SEGUNDO PLANO: aplicar contesta 202 de inmediato, /status da el avance y el sitio no cambia hasta que se escribe', async () => {
+  const w = await start({ live: { 'index.html': 'a' } });
+  let open;
+  const gate = new Promise((ok) => { open = ok; });
+  const { putText } = w.repo;
+  w.repo.putText = async (...a) => { await gate; return putText(...a); };
+  try {
+    await upload(w, { 'index.html': 'b', 'x.css': 'x' });
+    const r = await w.api.apply();
+    assert.deepEqual([r.status, r.body], [202, { started: true, total: 2 }]);
+    const mid = (await w.api.status()).body;
+    assert.deepEqual([mid.job.state, mid.job.done, mid.job.total, mid.backup.pending], ['running', 0, 2, true]);
+    assert.equal((await w.api.start()).body.code, 'BUSY');                                // la zona de espera no se toca mientras corre
+    open();
+    const end = await w.api.settle(r);
+    assert.deepEqual([end.job.state, end.job.done], ['ok', 2]);
+    assert.equal((await w.api.status()).body.backup.pending, false);
+    assert.equal(w.s.text.get('index.html'), 'b');
+    assert.equal(w.busy.size, 0);
+  } finally { open(); w.close(); }
+});
+
+test('CAMBIO A MEDIAS (servidor caído): aplicar otro ZIP conserva el respaldo bueno y lee de él la base y las notas', async () => {
+  const w = await start({ ...connectedSite(), live: { ...OLD, 'NOTAS.md': NOTES_OLD } });
+  try {
+    await upload(w, { 'index.html': '<html><head></head><body>PRIMERO</body></html>' });
+    await w.api.applied();
+    // Simula la caída: el respaldo (diseño viejo) quedó «pending» y el sitio vivo a medias, sin config ni notas.
+    const b = await w.repo.getZone('backup', 'p1');
+    await w.repo.putZoneManifest('backup', 'p1', { ...b, pending: true });
+    for (const p of ['wyrd/config.js', 'NOTAS.md']) { w.s.text.delete(p); w.s.rows.delete(p); }
+    await upload(w, { 'index.html': '<html><head></head><body>SEGUNDO</body></html>' });
+    const r = await w.api.applied();
+    assert.equal(r.job.state, 'ok');
+    assert.ok(w.s.text.get('index.html').includes('SEGUNDO'));
+    assert.equal(w.s.text.get('wyrd/config.js'), CFG);                                    // la base, leída del respaldo
+    assert.ok(w.s.text.get('NOTAS.md').includes('precios con MXN'));                      // las notas, leídas del respaldo
+    const st = (await w.api.status()).body.backup;
+    assert.deepEqual([st.files, st.pending], [8, false]);                                 // el respaldo sigue siendo el viejo
+    assert.ok((await w.repo.readZoneFile('backup', 'p1', 'index.html')).toString().includes('wyrdDb.from("mensajes")'));
+    assert.match(w.logs.at(-1), /result=ok backup=kept$/);
+  } finally { w.close(); }
+});
+
+test('restaurar que falla conserva el respaldo y lo deja «pending»: un aplicar después no lo pisa', async () => {
+  const w = await start(connectedSite());
+  try {
+    await upload(w, { 'index.html': 'NUEVO' });
+    await w.api.applied();
+    w.s.failOn = 'sobre.html';
+    const r = await w.api.restored();
+    w.s.failOn = null;
+    assert.deepEqual([r.job.state, r.job.code], ['failed', 'RESTORE_FAILED']);
+    assert.deepEqual([(await w.api.status()).body.backup.files, (await w.api.status()).body.backup.pending], [7, true]);
+    assert.equal(w.busy.size, 0);
+  } finally { w.close(); }
+});
+
+test('eachLimit: N a la vez; si uno falla no empieza más, espera a los que iban y lanza', async () => {
+  let live = 0, peak = 0;
+  const seen = [];
+  await assert.rejects(eachLimit([1, 2, 3, 4, 5, 6, 7, 8], async (n) => {
+    live += 1; peak = Math.max(peak, live);
+    await new Promise((ok) => setTimeout(ok, n === 2 ? 1 : 10));
+    seen.push(n); live -= 1;
+    if (n === 2) throw new Error('x');
+  }, 3), /x/);
+  assert.equal(peak, 3);
+  assert.equal(live, 0);                                                                  // nadie sigue escribiendo después del error
+  assert.deepEqual(seen.sort(), [1, 2, 3]);
 });

@@ -2,6 +2,12 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## APLICAR2 — Aplicar/Restaurar diseño en segundo plano (2026-12-15). SIN CHECK
+- Por qué: Clinica Ser (1 651 archivos) tardó >10 min en «Aplicar», el navegador cortó y el servidor se cayó a la mitad (797 archivos, sin CSS). Respaldo (diseño viejo, 1 650) y zona de espera (zip nuevo, 1 651) intactos.
+- Hecho: apply/restore contestan 202 y corren en el servidor (8 archivos a la vez); /status da `job` (avance) y `backup.pending`. Respaldo «pending» = cambio sin terminar: Aplicar no lo pisa y lee de él la base y las notas. Pantalla: «N de M archivos», retoma al recargar, aviso si quedó a medias.
+- Clinica: su respaldo es de antes (sin `pending`); hay que marcarlo `pending:true` una vez (Samuel aprueba) antes de volver a aplicar, o se respaldaría el sitio roto.
+- Mundos: M1 Clinica: subir zip → Aplicar → «N de 1651» avanza, termina OK, sitio con CSS, respaldo sigue con fecha 2026-12-14 17:21 UTC (diseño viejo); M2 cerrar la pestaña a la mitad y volver → retoma el avance; M3 proyecto de prueba chico: Aplicar y Restaurar OK como antes. Fallo = STOP.
+
 ## SUBIDA2 + NOTAS — Reemplazar diseño rápido y NOTAS.md al día (2026-12-14). SIN CHECK
 - Ajustes → Diseño sube el zip como al crear proyecto (4 a la vez, reintentos ~1 min; `uploadZipFiles` compartido). Servidor: los archivos se guardan en paralelo y solo la lista se anota de uno en uno; topes y «ya se subió» con la lista de ahora.
 - Chat: herramienta `note_fix` corrige UNA frase de NOTAS.md que el retoque volvió falsa (máx. 3, exacta, sin tocar el encabezado de Wyrd); se guarda solo con finish aceptado y el resumen lo dice. Cambios hechos con botones de Ajustes no la actualizan.

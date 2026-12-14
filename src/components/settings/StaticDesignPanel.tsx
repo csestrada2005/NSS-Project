@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import LoadingSquares from '../brand/LoadingSquares';
 import { Button } from '@/components/ui/button';
-import { platformService } from '@/services/PlatformService';
+import { platformService, type StaticReplaceJob, type StaticReplaceStatus } from '@/services/PlatformService';
 import { readStaticZip, type StaticZipPlan } from '@/services/StaticImportService';
-import { abortReplacement, uploadReplacement, type ReplaceReport } from '@/services/StaticReplaceService';
+import { abortReplacement, uploadReplacement, waitDesignJob, type ReplaceReport } from '@/services/StaticReplaceService';
 import { DownloadSiteButton } from '@/components/studio/StaticCodePanel';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { useBusy } from '@/utils/busyRegistry';
 import { wyrdToast as toast } from '@/utils/wyrdToast';
 
-export type DesignChange = { kind: 'replaced'; report: ReplaceReport } | { kind: 'restored' };
+/** report falta cuando el cambio se retomó tras recargar la página (el informe solo vivía en la pestaña que lo pidió). */
+export type DesignChange = { kind: 'replaced'; report?: ReplaceReport } | { kind: 'restored' };
 
 type Step =
   | { name: 'idle' }
   | { name: 'uploading'; done: number; total: number }
   | { name: 'report'; report: ReplaceReport; plan: StaticZipPlan }
-  | { name: 'applying' }
-  | { name: 'restoring' };
+  | { name: 'applying' | 'restoring'; done: number; total: number };
 
 /**
  * C2: Ajustes → Diseño de un sitio importado. «Reemplazar diseño» sube un zip nuevo a la zona de espera, muestra qué se conserva y qué se pierde
@@ -25,13 +25,48 @@ type Step =
 export function StaticDesignPanel({ projectId, onChanged }: { projectId: string | null; onChanged: (c: DesignChange) => void }) {
   const { t, lang } = useForgeLang();
   const [step, setStep] = useState<Step>({ name: 'idle' });
-  const [backup, setBackup] = useState<{ created_at: string; files: number } | null>(null);
+  const [backup, setBackup] = useState<StaticReplaceStatus['backup']>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const onChangedRef = useRef(onChanged);   // el padre manda una función nueva en cada render: con ref, retomar el avance corre una sola vez
+  onChangedRef.current = onChanged;
   const working = step.name !== 'idle' && step.name !== 'report';
   useBusy('design', working);
 
-  const refresh = useCallback(async () => { if (projectId) setBackup(await platformService.staticReplaceBackup(projectId)); }, [projectId]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  const refresh = useCallback(async () => {
+    if (!projectId) return null;
+    const s = await platformService.staticReplaceStatus(projectId);
+    setBackup(s?.backup ?? null);
+    return s;
+  }, [projectId]);
+
+  // Aplicar/restaurar corren en el servidor en segundo plano: se espera aquí con el avance en pantalla y luego se avisa cómo terminó.
+  const follow = useCallback(async (kind: StaticReplaceJob['kind'], report?: ReplaceReport) => {
+    if (!projectId) return;
+    const name = kind === 'apply' ? 'applying' : 'restoring';
+    let job: StaticReplaceJob;
+    try {
+      job = await waitDesignJob(projectId, (done, total) => setStep({ name, done, total }));
+    } catch (e) {
+      toast.error(t((e as { code?: string }).code === 'INTERRUPTED' ? 'design.interrupted' : 'design.lost'));
+      setStep({ name: 'idle' });
+      void refresh();
+      return;
+    }
+    setStep({ name: 'idle' });
+    void refresh();
+    if (job.state === 'ok') onChangedRef.current(kind === 'apply' ? { kind: 'replaced', report } : { kind: 'restored' });
+    else toast.error(job.error || t(kind === 'apply' ? 'design.failed' : 'design.restoreFailed'));
+  }, [projectId, refresh, t]);
+
+  // Al abrir el panel: si hay un cambio corriendo (otra pestaña, o se recargó la página), se retoma su avance.
+  useEffect(() => {
+    void refresh().then((s) => {
+      const job = s?.job;
+      if (job?.state !== 'running') return;
+      setStep({ name: job.kind === 'apply' ? 'applying' : 'restoring', done: job.done, total: job.total });
+      void follow(job.kind);
+    });
+  }, [refresh, follow]);
 
   const pick = async (file: File | undefined) => {
     if (!file || !projectId) return;
@@ -55,30 +90,28 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
   const apply = async () => {
     if (!projectId || step.name !== 'report') return;
     const { report } = step;
-    setStep({ name: 'applying' });
+    setStep({ name: 'applying', done: 0, total: report.files });
     try {
       await platformService.staticReplaceStep(projectId, 'apply');
-      setStep({ name: 'idle' });
-      void refresh();
-      onChanged({ kind: 'replaced', report });
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t('design.failed'));
       setStep({ name: 'idle' });
+      return;
     }
+    await follow('apply', report);
   };
 
   const restore = async () => {
     if (!projectId) return;
-    setStep({ name: 'restoring' });
+    setStep({ name: 'restoring', done: 0, total: backup?.files ?? 0 });
     try {
       await platformService.staticReplaceStep(projectId, 'restore');
-      void refresh();
-      onChanged({ kind: 'restored' });
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t('design.restoreFailed'));
-    } finally {
       setStep({ name: 'idle' });
+      return;
     }
+    await follow('restore');
   };
 
   if (!projectId) return null;
@@ -86,8 +119,9 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
   if (step.name === 'uploading') {
     return <Working text={t('design.uploading', { done: String(step.done), total: String(step.total) })} />;
   }
-  if (step.name === 'applying') return <Working text={t('design.applying')} />;
-  if (step.name === 'restoring') return <Working text={t('design.restoring')} />;
+  if (step.name === 'applying' || step.name === 'restoring') {
+    return <Working text={t(step.name === 'applying' ? 'design.applying' : 'design.restoring', { done: String(step.done), total: String(step.total) })} />;
+  }
 
   if (step.name === 'report') {
     const { report, plan } = step;
@@ -151,6 +185,7 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
         {backup && <Button variant="outline" onClick={() => void restore()}>{t('design.restore')}</Button>}
       </div>
       {backup && <p className="text-sm">{t('design.restoreDate', { date: new Date(backup.created_at).toLocaleString(lang) })}</p>}
+      {backup?.pending && <p className="text-sm text-destructive" data-testid="design-pending">{t('design.pending')}</p>}
     </div>
   );
 }

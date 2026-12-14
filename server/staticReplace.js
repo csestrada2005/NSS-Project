@@ -56,6 +56,7 @@ const countMarkers = (texts) => {
 
 export function registerStaticReplace(app, { repo, requireOwner, enabled, busy = new Set(), keptInfo = async () => ({}), readUmd = readSupabaseUmd, now = Date.now, log = console.log }) {
   const zoneBusy = new Set();   // una operación de zona de espera / cambio a la vez por proyecto
+  const jobs = new Map();       // proyecto → último aplicar/restaurar { kind, state: running|ok|restored|failed, done, total, code?, error? } (en memoria)
 
   // Compuerta: interruptor, dueño, almacén y proyecto importado (kind='static'). Devuelve r o null (ya respondió).
   async function gate(req, res) {
@@ -96,7 +97,8 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
       const r = await gate(req, res);
       if (!r) return;
       const b = await r.getZone('backup', req.params.projectId);
-      res.json({ backup: b ? { created_at: b.created_at, files: b.files.length } : null });
+      // pending sin trabajo en curso = el último cambio no terminó (el servidor se reinició a la mitad): el sitio puede verse incompleto.
+      res.json({ backup: b ? { created_at: b.created_at, files: b.files.length, pending: b.pending === true } : null, job: jobs.get(req.params.projectId) ?? null });
     } catch (err) {
       logError('[static-replace] status failed:', err?.message ?? err);
       fail(res, 502, 'STATUS_FAILED', 'No se pudo leer el estado.');
@@ -205,21 +207,22 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
   }));
 
   /** Borra el sitio vivo y pone `files` (leídos de la zona). Si algo falla lanza; quien llama decide cómo recuperarse. */
-  async function loadLive(r, projectId, zone, files) {
+  async function loadLive(r, projectId, zone, files, onFile = () => {}) {
     const old = await r.listSiteFilesFull(projectId);
     await r.removeBinary(projectId, old.filter((f) => f.stored_in === 'bucket').map((f) => f.path));
     await r.removeText(projectId, old.filter((f) => f.stored_in === 'files').map((f) => f.path));
     await r.removeSiteFiles(projectId);
-    for (const f of files) {
+    await eachLimit(files, async (f) => {
       const buf = await r.readZoneFile(zone, projectId, f.path);
       if (!buf) throw new Error(`falta ${f.path} en ${zone}`);
       if (f.stored_in === 'files') await r.putText(projectId, f.path, buf.toString('utf8'));
       else await r.putBinary(projectId, f.path, buf, f.content_type);
       await r.addSiteFile({ project_id: projectId, path: f.path, size_bytes: f.size_bytes, content_type: f.content_type, stored_in: f.stored_in });
-    }
+      onFile();
+    });
   }
 
-  /** Copia el sitio vivo a la zona `zone` (borrando lo que hubiera). */
+  /** Copia el sitio vivo a la zona `zone` (borrando lo que hubiera). El respaldo nace «pending»: el cambio aún no termina. */
   async function snapshotLive(r, projectId, zone) {
     const files = await r.listSiteFilesFull(projectId);
     await r.clearZone(zone, projectId);
@@ -227,13 +230,13 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
       for (let i = 0; i < files.length; i += 50) {
         const chunk = files.slice(i, i + 50);
         const texts = await r.readTexts(projectId, chunk.filter((f) => f.stored_in === 'files').map((f) => f.path));
-        for (const f of chunk) {
+        await eachLimit(chunk, async (f) => {
           const buf = f.stored_in === 'files' ? (texts.has(f.path) ? Buffer.from(texts.get(f.path), 'utf8') : null) : await r.readBinary(projectId, f.path);
           if (!buf) throw new Error(`falta ${f.path}`);
           await r.putZoneFile(zone, projectId, f.path, buf, f.content_type);
-        }
+        });
       }
-      await r.putZoneManifest(zone, projectId, { created_at: new Date(now()).toISOString(), files });
+      await r.putZoneManifest(zone, projectId, { created_at: new Date(now()).toISOString(), files, pending: true });
     } catch (err) {
       await r.clearZone(zone, projectId).catch(() => {});
       throw err;
@@ -245,10 +248,10 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
    * E3: las «Notas de Wyrd» del sitio viejo pasan al final del NOTAS.md del diseño nuevo (el archivo de la zona de espera se reescribe ANTES
    * del cambio; el respaldo conserva el viejo tal cual). Un fallo aquí no frena el cambio de diseño: se registra y se sigue.
    */
-  async function carryNotes(r, projectId, site, keep) {
+  async function carryNotes(r, projectId, site, keep, readOld) {
     try {
       if (!site.some((f) => f.path === NOTES_FILE)) return keep;
-      const section = notesSection((await r.readTexts(projectId, [NOTES_FILE])).get(NOTES_FILE) ?? '');
+      const section = notesSection((await readOld(NOTES_FILE)) ?? '');
       if (!section) return keep;
       const had = keep.some((f) => f.path === NOTES_FILE);
       const cur = had ? (await r.readZoneFile('incoming', projectId, NOTES_FILE))?.toString('utf8') ?? '' : '';
@@ -262,7 +265,10 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
     }
   }
 
-  const liveConfig = async (r, projectId, site) => (site.some((f) => f.path === DB_CONFIG_PATH) ? (await r.readTexts(projectId, [DB_CONFIG_PATH])).get(DB_CONFIG_PATH) ?? null : null);
+  const liveConfig = async (site, read) => (site.some((f) => f.path === DB_CONFIG_PATH) ? (await read(DB_CONFIG_PATH)) ?? null : null);
+  const readLive = (r, projectId) => async (p) => (await r.readTexts(projectId, [p])).get(p) ?? null;
+  const readBackup = (r, projectId) => async (p) => (await r.readZoneFile('backup', projectId, p))?.toString('utf8') ?? null;
+  const markBackup = async (r, projectId, pending) => { const m = await r.getZone('backup', projectId); if (m) await r.putZoneManifest('backup', projectId, { ...m, pending }); };
 
   /** El candado de edición por chat es el mismo conjunto `busy`. */
   const takeLive = (projectId, res) => {
@@ -271,70 +277,129 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
     return true;
   };
 
-  // Paso 4: el cambio. Respaldo → borrar → poner el nuevo → (si hay base) volver a conectar. Si falla, el respaldo vuelve a poner el sitio.
-  app.post('/api/projects/:projectId/static-replace/apply', guarded('APPLY_FAILED', 'No se pudo reemplazar el diseño.', async (r, req, res) => {
+  // Aplicar y restaurar tardan minutos con sitios grandes (2026-12-15: 1 651 archivos, >10 min, el navegador cortó y el sitio quedó a
+  // medias). Por eso corren en SEGUNDO PLANO: el servidor contesta 202 de inmediato y el navegador pregunta por /status cada pocos segundos.
+  // Validaciones y candados se revisan ANTES de contestar; zoneBusy y busy se sueltan cuando el trabajo termina.
+  async function startJob(req, res, code, failMsg, prepare, work) {
     const { projectId } = req.params;
+    let started = false;
+    try {
+      const r = await gate(req, res);
+      if (!r) return;
+      if (zoneBusy.has(projectId)) return fail(res, 409, 'BUSY', 'Ya hay un reemplazo en curso. Espera un momento.');
+      zoneBusy.add(projectId);
+      try {
+        const ctx = await prepare(r, projectId, res);
+        if (!ctx || !takeLive(projectId, res)) return;
+        started = true;
+        const job = { kind: code === 'APPLY_FAILED' ? 'apply' : 'restore', state: 'running', done: 0, total: ctx.total };
+        jobs.set(projectId, job);
+        res.status(202).json({ started: true, total: ctx.total });
+        work(r, projectId, ctx, job).finally(() => { busy.delete(projectId); zoneBusy.delete(projectId); });
+      } finally {
+        if (!started) zoneBusy.delete(projectId);
+      }
+    } catch (err) {
+      logError(`[static-replace] ${code} failed:`, err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, code, failMsg);
+    }
+  }
+
+  // Paso 4: el cambio. Respaldo → borrar → poner el nuevo → (si hay base) volver a conectar. Si falla, el respaldo vuelve a poner el sitio.
+  // Si el cambio anterior quedó a medias (respaldo «pending»), el sitio vivo puede estar incompleto: NO se respalda, se conserva el respaldo
+  // bueno y la configuración y las notas se leen de él.
+  async function applyJob(r, projectId, inc, job) {
     const t0 = now();
-    const inc = await incomingReady(r, projectId, res);
-    if (!inc) return;
-    if (!takeLive(projectId, res)) return;
     let filesOld = 0;
     let result = 'ok';
+    const prev = await r.getZone('backup', projectId).catch(() => null);
+    const keepBackup = prev?.pending === true;
     try {
       const site = await r.listSiteFilesFull(projectId);
       filesOld = site.length;
-      const cfg = await liveConfig(r, projectId, site);
-      const backup = await snapshotLive(r, projectId, 'backup');
+      const oldSite = keepBackup ? prev.files : site;
+      const readOld = keepBackup ? readBackup(r, projectId) : readLive(r, projectId);
+      const cfg = await liveConfig(oldSite, readOld);
+      const backup = keepBackup ? prev.files : await snapshotLive(r, projectId, 'backup');
       try {
-        await loadLive(r, projectId, 'incoming', await carryNotes(r, projectId, site, inc.keep));
+        await loadLive(r, projectId, 'incoming', await carryNotes(r, projectId, oldSite, inc.keep, readOld), () => { job.done += 1; });
         if (cfg) await plugDb(r, projectId, await r.listSiteFilesFull(projectId), cfg, readUmd);
       } catch (err) {
         logError('[static-replace] cambio a medias, restaurando:', err?.message ?? err);
+        Object.assign(job, { done: 0, total: backup.length });
         try {
-          await loadLive(r, projectId, 'backup', backup);
+          await loadLive(r, projectId, 'backup', backup, () => { job.done += 1; });
+          await markBackup(r, projectId, false).catch(() => {});
           result = 'restored';
-          return fail(res, 502, 'APPLY_FAILED', 'No se pudo reemplazar el diseño. Tu sitio quedó como estaba.');
+          return Object.assign(job, { state: 'restored', code: 'APPLY_FAILED', error: 'No se pudo reemplazar el diseño. Tu sitio quedó como estaba.' });
         } catch (err2) {
           result = 'restore_failed';
           logError('[static-replace] la restauración también falló:', err2?.message ?? err2);
-          return fail(res, 500, 'RESTORE_FAILED', 'No se pudo reemplazar el diseño y el sitio quedó incompleto. Pulsa «Restaurar diseño anterior».');
+          return Object.assign(job, { state: 'failed', code: 'RESTORE_FAILED', error: 'No se pudo reemplazar el diseño y el sitio quedó incompleto. Pulsa «Restaurar diseño anterior».' });
         }
       }
+      await markBackup(r, projectId, false);
       await r.clearZone('incoming', projectId).catch(() => {});
-      res.json({ ok: true, files: inc.keep.length });
+      Object.assign(job, { state: 'ok', files: inc.keep.length });
+    } catch (err) {
+      result = 'failed';
+      logError('[static-replace] APPLY_FAILED failed:', err?.message ?? err);
+      Object.assign(job, { state: 'failed', code: 'APPLY_FAILED', error: 'No se pudo reemplazar el diseño.' });
     } finally {
-      busy.delete(projectId);
-      log(`[static-replace] project=${projectId.slice(0, 8)} files_old=${filesOld} files_new=${inc.keep.length} ms=${now() - t0} result=${result}`);
+      log(`[static-replace] project=${projectId.slice(0, 8)} files_old=${filesOld} files_new=${inc.keep.length} ms=${now() - t0} result=${result}${keepBackup ? ' backup=kept' : ''}`);
     }
-  }));
+  }
 
-  // Restaurar el diseño anterior (el respaldo se consume).
-  app.post('/api/projects/:projectId/static-replace/restore', guarded('RESTORE_FAILED', 'No se pudo restaurar el diseño anterior.', async (r, req, res) => {
-    const { projectId } = req.params;
+  app.post('/api/projects/:projectId/static-replace/apply', (req, res) => startJob(req, res, 'APPLY_FAILED', 'No se pudo reemplazar el diseño.',
+    async (r, projectId, res2) => { const inc = await incomingReady(r, projectId, res2); return inc && { ...inc, total: inc.keep.length }; },
+    applyJob));
+
+  // Restaurar el diseño anterior (el respaldo se consume). Mientras corre, el respaldo queda «pending»: si se cae, Aplicar no lo pisa.
+  async function restoreJob(r, projectId, { backup }, job) {
     const t0 = now();
-    const backup = await r.getZone('backup', projectId);
-    if (!backup) return fail(res, 404, 'NO_BACKUP', 'No hay un diseño anterior para restaurar.');
-    if (!takeLive(projectId, res)) return;
     let filesOld = 0;
     let result = 'restore_ok';
     try {
       const site = await r.listSiteFilesFull(projectId);
       filesOld = site.length;
-      const cfg = await liveConfig(r, projectId, site);
-      try {
-        await loadLive(r, projectId, 'backup', backup.files);
-        if (cfg) await plugDb(r, projectId, await r.listSiteFilesFull(projectId), cfg, readUmd);   // la base se conectó después del respaldo: se vuelve a enchufar
-      } catch (err) {
-        result = 'restore_failed';
-        throw err;                                                    // el respaldo se conserva para reintentar
-      }
+      const cfg = await liveConfig(site, readLive(r, projectId));
+      await markBackup(r, projectId, true);
+      await loadLive(r, projectId, 'backup', backup.files, () => { job.done += 1; });
+      if (cfg) await plugDb(r, projectId, await r.listSiteFilesFull(projectId), cfg, readUmd);   // la base se conectó después del respaldo: se vuelve a enchufar
       await r.clearZone('backup', projectId).catch(() => {});
-      res.json({ ok: true, files: backup.files.length });
+      Object.assign(job, { state: 'ok', files: backup.files.length });
+    } catch (err) {
+      result = 'restore_failed';                                         // el respaldo se conserva para reintentar
+      logError('[static-replace] RESTORE_FAILED failed:', err?.message ?? err);
+      Object.assign(job, { state: 'failed', code: 'RESTORE_FAILED', error: 'No se pudo restaurar el diseño anterior.' });
     } finally {
-      busy.delete(projectId);
       log(`[static-replace] project=${projectId.slice(0, 8)} files_old=${filesOld} files_new=${backup.files.length} ms=${now() - t0} result=${result}`);
     }
-  }));
+  }
+
+  app.post('/api/projects/:projectId/static-replace/restore', (req, res) => startJob(req, res, 'RESTORE_FAILED', 'No se pudo restaurar el diseño anterior.',
+    async (r, projectId, res2) => {
+      const backup = await r.getZone('backup', projectId);
+      if (!backup) { fail(res2, 404, 'NO_BACKUP', 'No hay un diseño anterior para restaurar.'); return null; }
+      return { backup, total: backup.files.length };
+    },
+    restoreJob));
+}
+
+/** Corre fn sobre items, POOL a la vez. Si uno falla ya no se empiezan más, se espera a los que iban en camino y luego lanza el primer error
+ *  (así nadie escribe después de que quien llama empieza a recuperar). */
+const POOL = 8;
+export async function eachLimit(items, fn, pool = POOL) {
+  let next = 0;
+  let failed = null;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const item = items[next++];
+      try { await fn(item); } catch (err) { failed ??= err; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(pool, items.length) }, worker));
+  if (failed) throw failed;
 }
 
 /** El acceso real: el de la base del sitio más listar con content_type y las zonas (incoming/backup) del almacén. */
