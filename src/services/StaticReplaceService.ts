@@ -1,5 +1,5 @@
 import { platformService } from './PlatformService';
-import type { StaticZipPlan } from './StaticImportService';
+import { uploadZipFiles, type StaticZipPlan } from './StaticImportService';
 
 // Reemplazar el diseño de un sitio importado (C2). El zip ya se abrió en el navegador (readStaticZip); aquí se sube a la zona de espera
 // del servidor (el sitio vivo no cambia), se pide el informe y, solo si el dueño acepta, se aplica.
@@ -13,17 +13,11 @@ export interface ReplaceReport {
   files: number;
 }
 
-/** Sube el zip a la zona de espera, archivo por archivo, y devuelve el informe. Si algo falla limpia la zona y lanza con el motivo. */
+/** Sube el zip a la zona de espera (4 a la vez, con reintentos, igual que al importar) y devuelve el informe. Si algo falla limpia la zona y lanza con el motivo. */
 export async function uploadReplacement(projectId: string, plan: StaticZipPlan, onProgress: (done: number, total: number) => void): Promise<ReplaceReport> {
   try {
     await platformService.staticReplaceStep(projectId, 'start');
-    let done = 0;
-    for (const f of plan.files) {
-      const entry = plan.zip.file(f.zipName);
-      if (!entry) throw new Error(`No se pudo leer «${f.path}» del zip.`);
-      await platformService.staticReplaceStep(projectId, 'files', { path: f.path, data: await entry.async('base64') });
-      onProgress(++done, plan.files.length);
-    }
+    await uploadZipFiles(plan, (payload) => platformService.staticReplaceStep(projectId, 'files', payload), onProgress);
     return await platformService.staticReplaceStep<ReplaceReport>(projectId, 'analyze');
   } catch (e) {
     await abortReplacement(projectId);

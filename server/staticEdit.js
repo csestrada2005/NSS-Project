@@ -29,7 +29,7 @@ import { invalidateSitePreview, SITE_BUCKET } from './sitePreview.js';
 import { injectDbTags } from './staticDb.js';
 import { parseFn, checkFnData, SITE_AI_LIMITS } from './siteAi.js';
 import { servicesCannot, servicesSystemText, USES_SERVICES, SERVICES_MSG } from './staticServices.js';
-import { NOTES_FILE, NOTES_LIMITS, cleanNote, notesPrompt, appendNotes } from './staticNotes.js';
+import { NOTES_FILE, NOTES_LIMITS, cleanNote, notesPrompt, appendNotes, fixNote } from './staticNotes.js';
 import { planDbChange, planRowsRead, planRowUpdates, planSecurityFixes, dbSystemText, NO_BASE_MESSAGE, ROW_LIMITS } from './staticDbChange.js';
 import { loggerFor } from './errorLog.js';
 import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './sitePay.js';
@@ -619,7 +619,7 @@ const DOING_PROP = { type: 'string', description: "One short phrase in the user'
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
 // UX3: modo Chat = solo contesta; el modelo ve únicamente herramientas que leen y answer.
 export const CHAT_TOOLS = new Set(['view_file', 'search_files', 'read_rows', 'answer']);
-export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false, chatOnly = false, perfOn = false } = {}) {
+export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false, chatOnly = false, perfOn = false, notesOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -644,6 +644,7 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
   if (testOn) tools.push(tool('start_test', 'The user only wants to test the site: nothing is changed.', { goal: { type: 'string' } }, ['goal']));
   tools.push(tool('recipe', 'Get the step-by-step guide of one RECIPE (see the list) before building that feature.', { name: { type: 'string', enum: [...RECIPES.keys()] } }, ['name']));
   tools.push(tool('note', `Write down ONE standing rule the site owner just gave for the future (for example "prices always with MXN", "never use exclamation marks"), up to ${NOTES_LIMITS.line} characters, in the owner's language. Use it ONLY for a rule that applies from now on, never to log what you did or for a one-time request. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { text: { type: 'string' } }, ['text']));
+  if (notesOn) tools.push(tool('note_fix', `ONLY when THIS task made a statement in the project notes false (for example the notes say "no Meta pixel" and you just added it): replace that exact text with the corrected fact, one line up to ${NOTES_LIMITS.line} characters, in the notes' language. Never use it to change the owner's rules or preferences, and never for anything this task did not change. Max ${NOTES_LIMITS.perTask} per task. Saved when finish is accepted.`, { old: { type: 'string', description: 'the outdated text, copied exactly from the notes (one line)' }, new: { type: 'string', description: 'the corrected text' } }, ['old', 'new']));
   // PI1: solo en «Arreglar lo auditado»: lo que la IA decide no tocar deja de salir en la lista (forge_projects.perf_ignored).
   if (perfOn) tools.push(tool('audit_skip', 'AUDIT FIX only: you decided NOT to fix one listed item (it would remove a feature, make the first screen worse, or it is outside the site). Wyrd stops listing it. One call per item; saved when finish is accepted.', { id: { type: 'string', description: 'the item id from the list' }, reason: { type: 'string', description: "one short sentence in the user's language: why it stays as is" } }, ['id', 'reason']));
   tools.push(tool('cannot', 'The request cannot be done here. One short sentence for the user; nothing is changed.', { message: { type: 'string' } }, ['message']));
@@ -811,7 +812,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const paths = pickEditable(siteRows);
       if (paths.length === 0) return fail(res, 422, 'NO_FILES', 'Este sitio no tiene archivos que se puedan editar por chat.');
       originals = await r.readTexts(projectId, paths);
-      // E3: NOTAS.md (no es editable por el modelo: solo se lee aquí y se le agregan líneas con la herramienta note).
+      // E3: NOTAS.md (el modelo no lo edita: se le agregan líneas con note y note_fix corrige una frase que el retoque volvió falsa).
       const notesRow = siteRows.some((x) => x.path === NOTES_FILE);
       const notesText = notesRow ? ((await r.readTexts(projectId, [NOTES_FILE]).catch((e) => { logError('[staticEdit] NOTAS.md no legible:', e?.message ?? e); return new Map(); })).get(NOTES_FILE) ?? '') : '';
       let total = 0;
@@ -1021,7 +1022,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         system.push({ type: 'text', text: paySystemText(payState, { guestOn: payGuestOn }) });
       }
       const securityOn = dbOk && dbReady && typeof db.securityFindings === 'function';
-      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn, chatOnly, perfOn: perfTodo.length > 0 });
+      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn, chatOnly, perfOn: perfTodo.length > 0, notesOn: Boolean(notesText.trim()) });
       if (chatOnly) system.push({ type: 'text', text: CHAT_ONLY_TEXT });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
@@ -1094,6 +1095,8 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const acctOps = new Map();  // WNN2b: correos de cuenta ya validados (se escriben al aceptar finish, sobre el diseño vigente)
       const perfSkips = new Map();   // PI1: id → entrada de perf_ignored (se guarda al aceptar finish)
       const notes = [];         // E3: reglas que el dueño dio para adelante (se guardan en NOTAS.md al aceptar finish)
+      let notesFixedText = null;   // frases de NOTAS.md que este retoque volvió falsas, ya corregidas (se guardan al aceptar finish)
+      let notesFixed = 0;
 
       /** finish: revisiones de archivo completo y, sólo si pasan, cuentas → base. → { errors } | { result } */
       const settle = async (summary) => {
@@ -1278,6 +1281,17 @@ ${JSON.stringify(shown)}` };
             addStep(L('Anotando esta regla para después', 'Writing this rule down for later'), 'save');
             return { text: 'ok (saved when finish is accepted)' };
           }
+          case 'note_fix': {
+            if (!notesText.trim()) return bad('There are no project notes to fix.');
+            if (notesFixed >= NOTES_LIMITS.perTask) return bad(`At most ${NOTES_LIMITS.perTask} note fixes per task.`);
+            const f = fixNote(notesFixedText ?? notesText, i.old, i.new);
+            if (f.error) return bad(`note_fix: ${f.error}`);
+            if (bytes(f.text) > NOTES_LIMITS.file) return bad('The project notes are full.');
+            notesFixedText = f.text;
+            notesFixed += 1;
+            addStep(L('Corrigiendo una nota que ya no es cierta', 'Fixing a note that is no longer true'), 'save');
+            return { text: 'ok (saved when finish is accepted)' };
+          }
           case 'audit_skip': {
             const issue = perfTodo.find((x) => x.id === i.id);
             if (!issue) return bad(`audit_skip: "${String(i.id ?? '').slice(0, 80)}" is not in the list. Use an id from the AUDIT FIX list.`);
@@ -1406,13 +1420,15 @@ ${JSON.stringify(shown)}` };
       }
       // E3: las notas se guardan con lo demás (si algo de arriba falló ya salimos sin guardarlas). Un fallo aquí no deshace el retoque.
       let notesSaved = [];
-      if (notes.length > 0) {
+      let notesUpdated = false;
+      if (notes.length > 0 || notesFixedText !== null) {
         try {
-          const next = appendNotes(notesText, notes, new Date(now()).toISOString().slice(0, 10));
+          const next = appendNotes(notesFixedText ?? notesText, notes, new Date(now()).toISOString().slice(0, 10));
           await r.writeTexts(projectId, new Map([[NOTES_FILE, next]]));
           if (notesRow) await r.setSizes(projectId, [{ path: NOTES_FILE, size: bytes(next) }]);
           else await r.addSiteFile({ project_id: projectId, path: NOTES_FILE, size_bytes: bytes(next), content_type: 'text/markdown', stored_in: 'files' });
           notesSaved = notes;
+          notesUpdated = notesFixedText !== null;
         } catch (e) { logError('[staticEdit] no se pudieron guardar las notas:', e?.message ?? e); }
       }
       // PI1: lo que la IA decidió no arreglar. Un fallo aquí no deshace el retoque (la próxima vez vuelve a salir en la lista).
@@ -1439,7 +1455,7 @@ ${JSON.stringify(shown)}` };
       st.ai = aiChanged.length;
       st.db = dbDone.length;
       st.checks = result.checks.length;
-      res.json({ ...(result.changes?.length ? { changes: result.changes } : {}), summary: `${result.summary || 'Listo.'}${notesSaved.length ? ` ${notesSaved.length > 1 ? L('Anoté estas reglas para después.', 'I noted these rules for later.') : L('Anoté esta regla para después.', 'I noted this rule for later.')}` : ''}`, ...(notesSaved.length ? { notes: notesSaved } : {}), changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
+      res.json({ ...(result.changes?.length ? { changes: result.changes } : {}), summary: `${result.summary || 'Listo.'}${notesSaved.length ? ` ${notesSaved.length > 1 ? L('Anoté estas reglas para después.', 'I noted these rules for later.') : L('Anoté esta regla para después.', 'I noted this rule for later.')}` : ''}${notesUpdated ? ` ${L('Actualicé en NOTAS.md lo que este cambio dejó desactualizado.', 'I updated what this change made outdated in NOTAS.md.')}` : ''}`, ...(notesSaved.length ? { notes: notesSaved } : {}), changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
     } catch (err) {
       logError('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');

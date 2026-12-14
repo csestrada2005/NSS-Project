@@ -427,7 +427,7 @@ class PlatformService {
     });
     this.handleAuthError(response);
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(body?.error || `HTTP ${response.status}`), { status: response.status, code: body?.code as string | undefined });
     return body as T;
   }
 

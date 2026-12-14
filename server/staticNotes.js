@@ -48,6 +48,23 @@ export function appendLines(text, lines) {
   return `${before}${eol}${body.replace(/\s+$/, '').replace(/^[\r\n]+/, '')}${body.trim() ? eol : ''}${add}${tail}`;
 }
 
+/**
+ * Corrige UNA frase de NOTAS.md que un retoque volvió falsa («no tiene pixel» → «tiene pixel de Meta»). `old` debe aparecer
+ * una sola vez y en una sola línea; el encabezado de Wyrd no se toca. → { text } o { error } (motivo para el modelo, en inglés).
+ */
+export function fixNote(text, old, next) {
+  const src = String(text ?? '');
+  const o = typeof old === 'string' ? old.trim() : '';
+  const n = cleanNote(next);
+  if (!o || /[\r\n]/.test(o) || o.length > 2 * NOTES_LIMITS.line) return { error: 'old must be ONE line of the notes, copied exactly.' };
+  if (!n) return { error: `new must be one line, up to ${NOTES_LIMITS.line} characters.` };
+  if (HEADING.test(o)) return { error: 'The heading of the notes cannot be changed.' };
+  const at = src.indexOf(o);
+  if (at < 0) return { error: 'old is not in the notes: copy it exactly.' };
+  if (src.indexOf(o, at + 1) >= 0) return { error: 'old appears more than once: copy more of the line.' };
+  return { text: src.slice(0, at) + n + src.slice(at + o.length) };
+}
+
 /** «- 2026-11-17: texto» por cada nota. */
 export const appendNotes = (text, notes, date) => appendLines(text, notes.map((n) => `- ${date}: ${n}`));
 

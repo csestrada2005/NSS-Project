@@ -555,6 +555,30 @@ test('E3: sin NOTAS.md se crea al guardar la primera nota (también si el retoqu
   } finally { bad.close(); }
 });
 
+test('note_fix: corrige la frase que el retoque volvió falsa (exacta, una vez; el encabezado no); sin NOTAS.md no se ofrece', async () => {
+  const fix = (o, n) => call('note_fix', { old: o, new: n });
+  const NOTAS = '# Reglas\nUsar rojo.\nEl sitio no tiene pixel de Meta.\n\n## Notas de Wyrd\n- 2026-11-01: tono formal\n';
+  const w = await start({ files: { 'index.html': HTML, 'NOTAS.md': NOTAS }, replies: [turn(fix('no está', 'x'), fix('## Notas de Wyrd', 'x'), fix('El sitio no tiene pixel de Meta.', 'El sitio tiene pixel de Meta (123).'), note('pixel siempre en todas las páginas'), rep('index.html', 'Juul 600', 'Juul 700'), fin('Listo.'))] });
+  try {
+    const r = await w.send('agrega el pixel de Meta 123');
+    assert.equal(r.status, 200);
+    assert.match(w.s.files.get('NOTAS.md'), /^# Reglas\nUsar rojo\.\nEl sitio tiene pixel de Meta \(123\)\.\n\n## Notas de Wyrd\n- 2026-11-01: tono formal\n- \d{4}-\d\d-\d\d: pixel siempre en todas las páginas\n$/);
+    assert.equal(w.s.sizes.get('NOTAS.md'), Buffer.byteLength(w.s.files.get('NOTAS.md')));
+    assert.match(r.body.summary, /Actualicé en NOTAS\.md/);
+    assert.deepEqual(r.body.changed, ['index.html']);
+  } finally { w.close(); }
+  const none = await start({ replies: [turn(fin('Listo.'))] });
+  try {
+    await none.send('x');
+    assert.equal(none.s.calls[0].tools.some((t) => t.name === 'note_fix'), false);
+  } finally { none.close(); }
+  const rejected = await start({ files: { 'index.html': HTML, 'NOTAS.md': NOTAS }, replies: [turn(fix('El sitio no tiene pixel de Meta.', 'tiene'), cannot('No puedo.'))] });
+  try {
+    await rejected.send('x');
+    assert.equal(rejected.s.files.get('NOTAS.md'), NOTAS);   // sin finish aceptado no se guarda
+  } finally { rejected.close(); }
+});
+
 test('resync recalcula size_bytes desde forge_files', async () => {
   const w = await start();
   try {

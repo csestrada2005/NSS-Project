@@ -111,23 +111,51 @@ export function registerStaticReplace(app, { repo, requireOwner, enabled, busy =
     res.json({ ok: true });
   }));
 
-  // Paso 2: un archivo a la zona de espera. Mismas validaciones y topes que la importación.
-  app.post('/api/projects/:projectId/static-replace/files', guarded('UPLOAD_FAILED', 'No se pudo guardar el archivo.', async (r, req, res) => {
-    const { projectId } = req.params;
-    const manifest = await r.getZone('incoming', projectId);
-    if (!manifest) return fail(res, 409, 'NO_UPLOAD', 'Primero empieza la subida.');
-    const v = checkUpload(req.body, manifest.files);
-    if (v.error) return fail(res, v.status, v.code, v.error);
-    const { n, buffer, stored_in, content_type } = v;
-    await r.putZoneFile('incoming', projectId, n.path, buffer, content_type);
+  // Paso 2: un archivo a la zona de espera. Mismas validaciones y topes que la importación. El navegador manda 4 a la vez: los archivos se
+  // guardan en paralelo y solo la lista (manifest) se anota de uno en uno, releyéndola, para que dos archivos juntos no se pisen.
+  const manifestQueue = new Map();   // proyecto → promesa de la última anotación
+  const inQueue = (projectId, fn) => {
+    const run = (manifestQueue.get(projectId) ?? Promise.resolve()).then(fn, fn);
+    const tail = run.catch(() => {});
+    manifestQueue.set(projectId, tail);
+    tail.then(() => { if (manifestQueue.get(projectId) === tail) manifestQueue.delete(projectId); });
+    return run;
+  };
+  app.post('/api/projects/:projectId/static-replace/files', async (req, res) => {
     try {
-      await r.putZoneManifest('incoming', projectId, { ...manifest, files: [...manifest.files, { path: n.path, size_bytes: buffer.length, content_type, stored_in }] });
+      const r = await gate(req, res);
+      if (!r) return;
+      const { projectId } = req.params;
+      if (zoneBusy.has(projectId)) return fail(res, 409, 'BUSY', 'Ya hay un reemplazo en curso. Espera un momento.');
+      const first = await r.getZone('incoming', projectId);
+      if (!first) return fail(res, 409, 'NO_UPLOAD', 'Primero empieza la subida.');
+      const v = checkUpload(req.body, first.files);
+      if (v.error) return fail(res, v.status, v.code, v.error);
+      const { n, buffer, stored_in, content_type } = v;
+      await r.putZoneFile('incoming', projectId, n.path, buffer, content_type);
+      const out = await inQueue(projectId, async () => {
+        const manifest = await r.getZone('incoming', projectId);
+        if (!manifest) { await r.removeZoneFile('incoming', projectId, n.path).catch(() => {}); return { status: 409, code: 'NO_UPLOAD', error: 'La subida se canceló.' }; }
+        const again = checkUpload(req.body, manifest.files);   // los topes y «ya se subió» con la lista de ahora
+        if (again.error) {
+          if (again.code !== 'DUPLICATE') await r.removeZoneFile('incoming', projectId, n.path).catch(() => {});
+          return again;
+        }
+        try {
+          await r.putZoneManifest('incoming', projectId, { ...manifest, files: [...manifest.files, { path: n.path, size_bytes: buffer.length, content_type, stored_in }] });
+        } catch (err) {
+          await r.removeZoneFile('incoming', projectId, n.path).catch(() => {});
+          throw err;
+        }
+        return null;
+      });
+      if (out) return fail(res, out.status, out.code, out.error);
+      res.json({ ok: true, path: n.path, stored_in });
     } catch (err) {
-      await r.removeZoneFile('incoming', projectId, n.path).catch(() => {});
-      throw err;
+      logError('[static-replace] UPLOAD_FAILED failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'UPLOAD_FAILED', 'No se pudo guardar el archivo.');
     }
-    res.json({ ok: true, path: n.path, stored_in });
-  }));
+  });
 
   // Cancelar: borra la zona de espera. El sitio vivo no se toca.
   app.post('/api/projects/:projectId/static-replace/abort', guarded('ABORT_FAILED', 'No se pudo limpiar la subida.', async (r, req, res) => {

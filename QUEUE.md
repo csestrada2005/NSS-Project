@@ -2,6 +2,11 @@
 Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive en `QUEUE_ARCHIVE.md` (copia exacta de la cola anterior): `§` = sección, `L` = línea de ese archivo.
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 
+## SUBIDA2 + NOTAS — Reemplazar diseño rápido y NOTAS.md al día (2026-12-14). SIN CHECK
+- Ajustes → Diseño sube el zip como al crear proyecto (4 a la vez, reintentos ~1 min; `uploadZipFiles` compartido). Servidor: los archivos se guardan en paralelo y solo la lista se anota de uno en uno; topes y «ya se subió» con la lista de ahora.
+- Chat: herramienta `note_fix` corrige UNA frase de NOTAS.md que el retoque volvió falsa (máx. 3, exacta, sin tocar el encabezado de Wyrd); se guarda solo con finish aceptado y el resumen lo dice. Cambios hechos con botones de Ajustes no la actualizan.
+- Mundos: M1 zip ~20 archivos en proyecto de prueba → varias `files` a la vez, informe con el conteo correcto, Cancelar deja el sitio igual; M2 zip sobre el tope → error claro; M3 NOTAS «no tiene pixel» + «agrega el pixel de Meta» → línea corregida y resumen lo menciona; M4 retoque sin relación → NOTAS igual. Fallo = STOP.
+
 ## CORREOS — Diseño nuevo de todos los correos y Ajustes más limpio (2026-12-12). Samuel: cliente C con la letra del sitio, Nebu A sin aviso
 - HECHO (`be88c3e`): correo al cliente (pago, acuse, cita) en blanco, sin franja, con la letra del CSS del sitio y su ícono de pestaña en PNG (.ico → solo el nombre); el color guardado ahora pinta el enlace. Aviso al dueño, invitación, juntas, propuesta y alertas con el marco papel y tinta de Nebu (búho en tinta `public/email-owl.png`). Ajustes sin la franja «Cerrar». Correo: un correo que el sitio no usa queda bloqueado («pídeselo al chat»); en el acuse se ven los dos correos lado a lado.
 - Check OK (2026-12-12, bundle `index-XImfV-6f.js`, NebuStudio solo mirando): M1–M4 como se esperaba. NebuStudio tiene `favicon.ico` → sin logo; ICO (`83fff4b`, Samuel: A): el .ico se abre en código propio (PNG dentro o mapa de bits 1–32 bits) y su imagen más grande va a PNG; check OK, el búho de NebuStudio ya sale en el correo; letra «Hind» leída de su CSS, sin enlace de Google Fonts.

@@ -275,3 +275,23 @@ test('E3: un sitio viejo sin Notas de Wyrd no agrega ningún NOTAS.md', async ()
     assert.equal(w.s.text.has('NOTAS.md'), false);
   } finally { w.close(); }
 });
+
+test('SUBIDA: 12 archivos a la vez quedan todos en la lista; el mismo archivo dos veces a la vez entra una sola vez', async () => {
+  const w = await start({ live: { 'index.html': 'a' } });
+  const { getZone, putZoneManifest } = w.repo;
+  const nap = () => new Promise((ok) => setTimeout(ok, 5));
+  w.repo.getZone = async (...a) => { await nap(); return getZone(...a); };                        // almacén lento: así dos anotaciones se cruzarían
+  w.repo.putZoneManifest = async (...a) => { await nap(); return putZoneManifest(...a); };
+  try {
+    await w.api.start();
+    const names = ['index.html', ...Array.from({ length: 11 }, (_, i) => `f${i}.css`)];
+    const res = await Promise.all(names.map((p) => w.api.put(p, `/* ${p} */`)));
+    assert.deepEqual(res.map((r) => r.status), names.map(() => 200));
+    assert.equal((await getZone('incoming', 'p1')).files.length, 12);
+    const dup = await Promise.all([w.api.put('otra.css', 'x'), w.api.put('otra.css', 'x')]);
+    assert.deepEqual(dup.map((r) => r.status).sort(), [200, 409]);
+    assert.equal((await getZone('incoming', 'p1')).files.filter((f) => f.path === 'otra.css').length, 1);
+    assert.equal(w.s.zones.get('incoming/p1').files.has('otra.css'), true);               // el DUPLICATE no borra el archivo bueno
+    assert.equal((await w.api.analyze()).body.files, 13);
+  } finally { w.close(); }
+});
