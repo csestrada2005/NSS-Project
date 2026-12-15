@@ -14,7 +14,6 @@ const ContactsPage = lazy(() => import('./pages/ContactsPage'));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
 const FinancePage = lazy(() => import('./pages/FinancePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
-const LegacyDealsPage = lazy(() => import('./pages/DealsPage'));
 const DealsPage = lazy(() => import('./pages/deals/DealsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const ClientProjectPage = lazy(() => import('./pages/ClientProjectPage'));
@@ -87,9 +86,8 @@ function App() {
           <Route path="settings" element={<SettingsPage />} />
           <Route path="ai-studio" element={<Navigate to="/forge" replace />} />
           <Route path="deals" element={<DealsPage />} />
-          {/* Versión anterior: sólo para enviar al cliente y revisiones hasta que el bloque del cliente la reemplace. */}
           <Route path="deals/:dealId/proposal" element={<ProposalPage />} />
-          <Route path="deals/legacy" element={<LegacyDealsPage />} />
+          <Route path="deals/legacy" element={<Navigate to="/deals" replace />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="proposals" element={<Navigate to="/" replace />} /> {/* el cliente ya no acepta propuestas en la app: pide cambios en Mi proyecto */}
           <Route path="project/:projectId/status" element={<ClientProjectPage />} />

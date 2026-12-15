@@ -57,7 +57,6 @@ const t = {
   error: { en: 'Could not save. Try again.', es: 'No se pudo guardar. Intenta de nuevo.' },
   history: { en: 'History', es: 'Historial' },
   depositNote: { en: 'The deposit is 50% of the price and is charged when the client accepts.', es: 'El anticipo es el 50% del precio y se cobra cuando el cliente acepta.' },
-  legacy: { en: 'Send to client / revisions (previous version)', es: 'Enviar al cliente / revisiones (versión anterior)' },
   loadFail: { en: 'Could not load deals.', es: 'No se pudieron cargar los deals.' },
   lead: { en: 'Lead', es: 'Lead' },
   openProposal: { en: 'Open proposal', es: 'Abrir propuesta' },
@@ -200,7 +199,6 @@ const DealsPage = () => {
 };
 
 const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSaved: (d: Deal) => void }) => {
-  const navigate = useNavigate();
   const [f, setF] = useState({
     title: deal.title,
     value: String(deal.value ?? ''),
@@ -313,7 +311,6 @@ const ManualForm = ({ deal, lang, onSaved }: { deal: DealRow; lang: Lang; onSave
           </div>
         )}
 
-        <button onClick={() => navigate('/deals/legacy')} className="text-xs text-muted-foreground underline hover:text-foreground">{t.legacy[lang]}</button>
     </div>
   );
 };

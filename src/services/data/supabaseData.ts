@@ -607,15 +607,6 @@ export const deleteDeal = async (id: string): Promise<boolean> => {
   return (data?.length ?? 0) > 0;     // 0 filas = la base no lo permitió
 };
 
-export const getDealRevisions = async (dealId: string) => {
-  const { data } = await supabase
-    .from('deal_revisions')
-    .select('*, profiles!submitted_by(full_name, role)')
-    .eq('deal_id', dealId)
-    .order('revision_number', { ascending: false });
-  return data ?? [];
-};
-
 // ── Leads (CRM bloque 2b-1) ────────────────────────────────────────────────────────────────────────────────────
 // Un lead es un contacto en el Pool (sin dueño). Tomarlo y soltarlo pasan por funciones de la base (atómicas).
 export type LeadResult<T> = { ok: true; data: T } | { ok: false; reason: 'taken' | 'missing_migration' | 'forbidden' | 'error' };

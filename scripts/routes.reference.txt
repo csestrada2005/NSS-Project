@@ -186,9 +186,6 @@ DELETE /api/email/:projectId/templates/:templateId
 GET /api/projects/:projectId/site-mail
 PUT /api/projects/:projectId/site-mail/:event
 POST /api/projects/:projectId/site-mail/:event/test
-POST /api/deals/:dealId/send-to-client
-POST /api/deals/:dealId/revise
-POST /api/deals/:dealId/accept
 USE serveStatic /
 GET *
 USE <anonymous> /
