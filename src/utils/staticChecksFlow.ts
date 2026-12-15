@@ -1,10 +1,12 @@
 // Retoque con pruebas (B3): editar → recargar la vista previa → correr las pruebas del modelo → UN arreglo automático si algo falla.
 // Pura y probada con un puente falso. Nunca hay más de un arreglo por mensaje del usuario.
 import type { CheckResult, PreviewBridge, PreviewCheck } from './previewBridge';
-import { lintLine, newFindings, type LintFinding } from './layoutLint';
+import { keyOf, lintLine, newFindings, type LintFinding } from './layoutLint';
 
 export const REPAIR_HEADER = 'Arreglo automático: lo que acabas de cambiar no pasa estas pruebas';
 const REPAIR_MAX = 1900;   // el servidor acepta mensajes de hasta 2000 caracteres
+// C3a: archivos que no se ven en la página (sitemap, robots, notas): cambiarlos no mueve el acomodo.
+const UNSEEN = /\.(xml|txt|md)$/i;
 
 export interface EditResult {
   summary: string; changed: string[]; /** UX3: fue una respuesta (nada cambió). */ answer?: boolean; aiChanged?: { name: string; action: string }[]; checks?: PreviewCheck[]; test?: string;
@@ -79,23 +81,35 @@ async function verify(bridge: PreviewBridge, checks: PreviewCheck[], baseline: s
   return { ok: failed.length === 0 && (results === null || newErrors.length === 0), failed, newErrors };
 }
 
+/** C3a: dos medidas del acomodo. union = lo que sale en alguna; both = solo lo que sale en las dos. null si la sonda no contesta. */
+async function measureTwice(live: PreviewBridge, mode: 'union' | 'both'): Promise<LintFinding[] | null> {
+  const a = await live.lint?.(); if (!a) return a ?? null;
+  const b = (await live.lint?.()) ?? [];
+  const inB = new Set(b.map(keyOf));
+  if (mode === 'both') return a.filter((f) => inB.has(keyOf(f)));
+  const inA = new Set(a.map(keyOf));
+  return [...a, ...b.filter((f) => !inA.has(keyOf(f)))];
+}
+
 export async function editWithChecks(message: string, deps: Deps): Promise<FlowResult> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const live = deps.enabled && deps.bridge ? deps.bridge : null;
   const baseline = live ? live.report() : [];
   const none = { failed: [], newErrors: [], layout: [] };
   // E2a: el acomodo se mide ANTES de mandar el cambio (null = la sonda no contestó: no se revisa y no se molesta).
-  const lintBefore = live?.lint ? await (deps.onLint?.('before'), live.lint()) : null;
+  // C3a: dos medidas juntas: lo que se mueve (órbitas, carruseles) cuenta como «ya estaba» aunque una sola medida no lo vea.
+  const lintBefore = live?.lint ? await (deps.onLint?.('before'), measureTwice(live, 'union')) : null;
   const first = await deps.edit(message, [...(deps.extraDiagnostics ?? []), ...baseline].slice(0, 10), false);
   const hasChecks = Boolean(first.checks?.length);
-  const doLint = Boolean(live?.lint) && lintBefore !== null && first.changed.length > 0;
+  const doLint = Boolean(live?.lint) && lintBefore !== null && first.changed.some((p) => !UNSEEN.test(p));
   if (!live || (!hasChecks && !doLint)) return { firstSummary: first.summary, result: first, outcome: 'plain', problems: none, changed: first.changed, edits: [first] };
 
   // Revisión completa de lo que hay en la vista previa: pruebas del modelo (si las hay) + acomodo nuevo.
   const review = async (checks: PreviewCheck[] | undefined) => {
     const v = checks?.length ? await verify(live, checks, baseline, sleep) : (await live.reload(), { ok: true, failed: [] as PreviewCheck[], newErrors: [] as string[] });
     if (doLint) deps.onLint?.('after');
-    const layout = doLint ? newFindings(lintBefore ?? [], (await live.lint?.()) ?? []) : [];
+    // C3a: después, solo lo que sale en las dos medidas (un logo que pasa por ahí en una sola no es un problema nuevo).
+    const layout = doLint ? newFindings(lintBefore ?? [], (await measureTwice(live, 'both')) ?? []) : [];
     return { ok: v.ok && layout.length === 0, problems: { failed: v.failed, newErrors: v.newErrors, layout } };
   };
   const a = await review(first.checks);

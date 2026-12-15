@@ -17,7 +17,7 @@ export function cleanFindings(raw: unknown, width: unknown): LintFinding[] {
   });
 }
 
-const keyOf = (f: LintFinding) => `${f.type}|${f.width <= MOBILE_MAX ? 'm' : 'd'}|${f.tag}|${f.text}`;
+export const keyOf = (f: LintFinding) => `${f.type}|${f.width <= MOBILE_MAX ? 'm' : 'd'}|${f.tag}|${f.text}`;
 
 /** Los hallazgos de `after` que no estaban en `before` (misma clase, mismo tamaño de pantalla, mismo elemento). */
 export function newFindings(before: LintFinding[], after: LintFinding[]): LintFinding[] {

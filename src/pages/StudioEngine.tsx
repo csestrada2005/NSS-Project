@@ -685,7 +685,8 @@ export function StudioEngine() {
         let chatResponse = flow.result.summary;
         if (flow.outcome === 'repaired') chatResponse = `${flow.firstSummary}\n\n${t('studio.checks.fixed', { what })}`;
         if (flow.outcome === 'failing') {
-          chatResponse = `${flow.result.summary}\n\n${t('studio.checks.stillBroken', { what })}`;
+          // C3a: si hubo arreglo, también va el resumen del retoque original (antes solo quedaba el del arreglo).
+          chatResponse = `${flow.edits.length > 1 ? `${flow.firstSummary}\n\n` : ''}${flow.result.summary}\n\n${t('studio.checks.stillBroken', { what })}`;
           // «Deshacer» abre el historial: ahí se elige la versión anterior.
           toast.error(t('studio.checks.undoToast'), { duration: 20000, action: { label: t('studio.checks.undo'), onClick: () => setIsHistoryOpen(true) } });
         }

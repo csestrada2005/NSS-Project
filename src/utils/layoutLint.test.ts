@@ -41,7 +41,7 @@ describe('editWithChecks + acomodo', () => {
   it('un desborde nuevo dispara UNA reparación con la línea del hallazgo', async () => {
     const bad = F('offscreen', 390);
     const e = edits('A', 'B');
-    const r = await editWithChecks('título a 200 px', deps(mk([[], [bad], []]), e));
+    const r = await editWithChecks('título a 200 px', deps(mk([[], [], [bad], [bad], [], []]), e));   // C3a: cada revisión mide 2 veces
     expect(r.outcome).toBe('repaired'); expect(e).toHaveBeenCalledTimes(2);
     expect(e.mock.calls[1][0]).toBe(repairMessage([], [bad]));
     expect(r.problems.layout).toEqual([bad]);
@@ -49,8 +49,28 @@ describe('editWithChecks + acomodo', () => {
   it('si tras la reparación sigue, queda fallando y no hay tercer intento', async () => {
     const bad = F('offscreen', 390);
     const e = edits('A', 'B', 'C');
-    const r = await editWithChecks('x', deps(mk([[], [bad], [bad]]), e));
+    const r = await editWithChecks('x', deps(mk([[], [], [bad], [bad], [bad], [bad]]), e));
     expect(r.outcome).toBe('failing'); expect(e).toHaveBeenCalledTimes(2); expect(r.problems.layout).toEqual([bad]);
+  });
+  // C3a (2026-12-15): en NebuStudio la órbita de logos (animada) se midió encimada solo después y disparó un arreglo no pedido.
+  it('algo animado: lo que sale en una de las dos medidas de antes ya estaba; sin reparación', async () => {
+    const logo = F('overlap', 390, 'Marcas');
+    const e = edits('Fechas.');
+    const r = await editWithChecks('x', deps(mk([[], [logo], [logo], [logo]]), e));
+    expect(r.outcome).toBe('passed'); expect(e).toHaveBeenCalledTimes(1);
+  });
+  it('después solo cuenta lo que sale en las dos medidas', async () => {
+    const logo = F('overlap', 390, 'Marcas');
+    const e = edits('A');
+    const r = await editWithChecks('x', deps(mk([[], [], [logo], []]), e));
+    expect(r.outcome).toBe('passed'); expect(e).toHaveBeenCalledTimes(1);
+  });
+  it('solo cambió sitemap.xml / robots.txt: no se mide el acomodo después ni hay reparación', async () => {
+    const bridge = mk([[], [], [F('overlap', 390)], [F('overlap', 390)]]);
+    const e = vi.fn(async () => ({ summary: 'Fechas.', changed: ['sitemap.xml', 'robots.txt'] }));
+    const r = await editWithChecks('x', deps(bridge, e as unknown as ReturnType<typeof edits>));
+    expect(r.outcome).toBe('plain'); expect(e).toHaveBeenCalledTimes(1);
+    expect(bridge.lint).toHaveBeenCalledTimes(2);   // solo las dos medidas de antes
   });
   it('la sonda no contesta antes: no se revisa y el retoque sigue normal', async () => {
     const e = edits('A');

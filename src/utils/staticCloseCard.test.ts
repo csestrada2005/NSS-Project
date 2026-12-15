@@ -20,6 +20,10 @@ describe('buildCloseCard', () => {
     expect(c.changes.map((x) => x.where)).toEqual(['index.html', 'sobre.html']);
     expect(c.testGoal).toBe('chat.close.probeGoal');
   });
+  it('C3a: el arreglo automático sin renglones propios igual aparece con sus archivos', () => {
+    const c = buildCloseCard(flow({ outcome: 'failing', changed: ['sitemap.xml', 'app.js'], edits: [{ summary: 'Fechas.', changed: ['sitemap.xml'], changes: [{ where: 'sitemap.xml', what: 'Fechas' }] }, { summary: 'Órbita.', changed: ['app.js'] }] }), tr, { layoutLines: [], canProbe: false });
+    expect(c.changes.map((x) => x.where)).toEqual(['sitemap.xml', 'app.js']);
+  });
   it('el acomodo que quedó mal solo aparece si el retoque terminó fallando; sin cambios de archivo no hay Deshacer', () => {
     const base = { edits: [{ summary: 's', changed: [] as string[] }], changed: [] as string[] };
     expect(buildCloseCard(flow({ ...base, outcome: 'failing' }), tr, { layoutLines: ['En celular el título se sale'], canProbe: false })).toMatchObject({ layout: ['En celular el título se sale'] });
