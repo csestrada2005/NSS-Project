@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
@@ -72,8 +72,8 @@ function WyrdDialog(props: DialogProps & { onExited: () => void }) {
     else props.onDone(confirmed ? value : null);
   };
 
-  useEffect(() => {
-    // Como el nativo: el foco entra al diálogo. En lo destructivo, en Cancelar.
+  useLayoutEffect(() => {
+    // Como el nativo: el foco entra al diálogo (antes de pintarse, para que nunca se vea sin foco). En lo destructivo, en Cancelar.
     const target = props.kind === 'prompt' ? inputRef.current : danger ? cancelRef.current : confirmRef.current;
     target?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps

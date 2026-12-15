@@ -4,11 +4,11 @@ USE middleware /
 USE <anonymous> /vendor
 USE serveStatic /vendor
 POST /api/crm/stripe/webhook
-USE <anonymous> /api/compile/?(?=/|$)|^/api/typecheck/?(?=/|$)|^/api/ai-action/?(?=/|$)|^/api/embed-and-search/?(?=/|$)|^/api/images/search/?(?=/|$)|^/api/projects(?:/([^/]+?))/images/downloads/?(?=/|$)|^/api/projects(?:/([^/]+?))/lint-runs/?(?=/|$)|^/api/projects(?:/([^/]+?))/own-row-tables/?(?=/|$)|^/api/projects(?:/([^/]+?))/pending-generation/?(?=/|$)|^/api/projects(?:/([^/]+?))/pending-visual-review
 USE jsonBody /
 USE <anonymous> /
 USE <anonymous> /
 GET /api/health
+USE <anonymous> /mcp/?(?=/|$)|^/mcp-upload/?(?=/|$)|^/mcp-download/?(?=/|$)|^/\.well-known/oauth-protected-resource/?(?=/|$)|^/\.well-known/oauth-authorization-server/?(?=/|$)|^/authorize/?(?=/|$)|^/token/?(?=/|$)|^/register/?(?=/|$)|^/revoke
 OPTIONS /api/public/form/:projectId
 POST /api/public/form/:projectId
 POST /api/public/site/:projectId/availability
@@ -27,6 +27,7 @@ GET /api/public/site-google/callback
 GET /api/public/site/:projectId/google/mode
 GET /api/file/:bucket/*
 USE requireAuth /api
+USE <anonymous> /api/mcp
 GET /api/google/status
 POST /api/google/connect
 DELETE /api/google/connection
@@ -55,6 +56,7 @@ POST /api/admin/analyst/run
 POST /api/admin/alerts/run
 POST /api/admin/reassign
 POST /api/admin/clients/invite
+POST /api/admin/clients/partner/remove
 GET /api/admin/orphan-databases
 POST /api/chat
 POST /api/credits/check
@@ -68,6 +70,8 @@ GET /api/deploy/:projectId/audit
 POST /api/deploy/:projectId
 POST /api/deploy/:projectId
 GET /api/deploy/:projectId/status
+GET /api/projects/:projectId/site-health
+POST /api/projects/:projectId/site-health/run
 POST /api/domains/:projectId
 GET /api/domains/:projectId/search
 POST /api/domains/:projectId/purchase
@@ -110,9 +114,16 @@ DELETE /api/projects/:projectId/roles/users/:userId
 GET /api/projects/:projectId/secrets
 PUT /api/projects/:projectId/secrets
 DELETE /api/projects/:projectId/secrets/:name
+GET /api/projects/:projectId/share
+POST /api/projects/:projectId/share
+DELETE /api/projects/:projectId/share/:userId
+GET /api/shared-projects
 GET /api/projects/:projectId/visits
 GET /api/projects/:projectId/lighthouse
 POST /api/projects/:projectId/lighthouse
+DELETE /api/projects/:projectId/lighthouse/ignored/:auditId
+GET /api/client/groups/:groupId/visits
+GET /api/client/groups/:groupId/scores
 GET /api/analytics/sites
 GET /api/projects/:projectId/search-console
 POST /api/projects/:projectId/search-console
@@ -150,9 +161,14 @@ POST /api/projects/:projectId/static-replace/abort
 POST /api/projects/:projectId/static-replace/analyze
 POST /api/projects/:projectId/static-replace/apply
 POST /api/projects/:projectId/static-replace/restore
+GET /api/projects/:projectId/static-export/files
+GET /api/projects/:projectId/static-export
 GET /api/projects/:projectId/photos
 POST /api/projects/:projectId/photos/compress
 POST /api/projects/:projectId/photos/restore
+GET /api/projects/:projectId/site-icon
+GET /api/projects/:projectId/site-icon/file
+PUT /api/projects/:projectId/site-icon
 GET /api/projects/:projectId/static-auth/status
 POST /api/projects/:projectId/static-auth/email/setup
 PUT /api/projects/:projectId/static-auth/confirmation
