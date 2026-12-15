@@ -769,6 +769,21 @@ test('answer: contesta sin guardar nada; modo Chat = solo leer y contestar', asy
   } finally { w.close(); }
 });
 
+test('modo Chat atorado: el recordatorio pide answer (no finish/cannot), el texto suelto se muestra aunque fallara answer, y sin nada el mensaje nunca dice «romper el sitio»', async () => {
+  const chat = { mode: 'chat' };
+  const a = await start({ replies: [turn(call('answer', { text: '' })), turn(say('Sí: agrega otro correo en Ajustes → Correo.')), turn(say('otra'))] });
+  const b = await start({ replies: [turn(), turn()] });
+  try {
+    const ra = await a.post('/api/projects/p1/static-edit', { message: '¿le puede llegar a otra persona?', ...chat }, { 'x-forge-intent-id': 'i1' });
+    assert.deepEqual([ra.status, ra.body.summary, ra.body.answer], [200, 'Sí: agrega otro correo en Ajustes → Correo.', true]);
+    assert.match(JSON.stringify(a.s.calls[2].messages.at(-1).content), /Call answer \{ text \}/);
+    assert.doesNotMatch(JSON.stringify(a.s.calls[2].messages.at(-1).content), /finish|cannot/);
+    const rb = await b.post('/api/projects/p1/static-edit', { message: '¿qué?', ...chat }, { 'x-forge-intent-id': 'i2' });
+    assert.deepEqual([rb.status, rb.body.error], [422, MSG.chatFailed]);
+    assert.ok(a.s.calls[0].system.some((x) => /home page \(index\.html\) can never be deleted/.test(x.text)));
+  } finally { a.close(); b.close(); }
+});
+
 test('SEO2 revisión a fondo: aunque el estudio esté en Automático solo lee, recibe lo medido y su informe puede ser largo', async () => {
   const long = `Veredicto. ${'x'.repeat(6000)}`;
   const w = await start({ replies: [turn(call('answer', { text: long }))] });

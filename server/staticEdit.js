@@ -20,6 +20,7 @@ export const MSG = {
   tooHeavy: 'Este sitio trae archivos muy pesados para editarse por chat todavía (por ejemplo imágenes incrustadas en el HTML). Llega en un siguiente bloque.',
   failed: 'No pude aplicar ese cambio sin romper el sitio. Intenta pedirlo de otra forma.',
   tooBig: 'El cambio era demasiado grande para un solo paso. Pídemelo en partes.',
+  chatFailed: 'No alcancé a contestarte. Pregúntamelo otra vez, con otras palabras si puedes.',   // modo Chat: nunca cambia nada
   busy: 'Ya hay un cambio en curso',
 };
 
@@ -137,7 +138,7 @@ How to work:
 Sites with several pages:
 - The site may show only a map (path, size, lines, each page's <title> and internal links): read what you need with view_file; find things with search_files (literal text).
 - create_file makes a NEW .html, .css, .js or .json (max ${NEW_FILE_LIMITS.count} per task, never inside vendor/ or wyrd/, never over an existing file). A new page copies the structure, <head>, navigation and footer of an existing page of the site (read it first): same design, same language.
-- Never create draft, temporary, backup or helper files (.tmp, .bak, copies): change the real file directly with replace_in_file. delete_file removes a site file when the owner asks, or a file left by mistake; never delete pages, styles, scripts or images the site still uses, and say in the summary which files you deleted.
+- Never create draft, temporary, backup or helper files (.tmp, .bak, copies): change the real file directly with replace_in_file. delete_file removes a site file when the owner asks, or a file left by mistake; never delete pages, styles, scripts or images the site still uses, and say in the summary which files you deleted. A home page (index.html) can never be deleted: if asked, say so plainly.
 - When you add a page, add its link to the navigation of EVERY page that has one.
 - A change to something repeated (menu, footer, header, shared styles) goes in ALL the pages: find them with search_files and say how many in the summary ("lo cambié en 5 páginas").
 - Internal links are always relative and point to files that exist.
@@ -427,7 +428,7 @@ export function targetsNote(raw, files) {
 /** Reglas para componentes interactivos y pruebas (sin caché, después de los archivos). */
 export const TEST_PROMPT = 'TESTING. If the user ONLY asks to test, try out or verify how the site works (for example "prueba el flujo de compra") and does NOT ask to change anything, call start_test { goal } (the goal in one sentence, in the user language) and nothing else. If the message asks for any change, make the change as usual.';
 
-export const CHAT_ONLY_TEXT = 'CHAT MODE. The user chose Chat: ONLY answer. You cannot change anything (only reading tools exist). If the answer is already in the SITE FILES above or needs no file, call answer at once; read with view_file or search_files only what the answer needs. If the user asks for a change, answer briefly how it would be done and that they can switch to Automático to apply it. Always end with answer { text }.';
+export const CHAT_ONLY_TEXT = 'CHAT MODE. The user chose Chat: ONLY answer. You cannot change anything (only reading tools exist). If the answer is already in the SITE FILES above or needs no file, call answer at once; read with view_file or search_files only what the answer needs. If the user asks for a change, answer briefly how it would be done and that they can switch to Automático to apply it. A home page (index.html) can never be deleted, in any mode: say so plainly (it can be edited, or the whole design replaced in Ajustes → Diseño), never that Automático could delete it. Always end with answer { text }.';
 
 export const CHECKS_PROMPT = String.raw`CHECKS. When your change adds or modifies something interactive (open/close, tabs, forms, cart, AI widgets) you MUST call set_checks { checks } (up to 5) before finish.
 Each check is {"type": T, "selector": CSS selector (max 200 chars)} with T one of: click, expectExists, expectVisible, expectHidden, expectClickable (visible AND not covered by anything else). Checks run in order in the preview, so write a story: expectClickable the opener, click it, expectVisible the panel, click the close button, expectHidden the panel. Text-only or style-only changes need no checks.
@@ -1370,12 +1371,14 @@ ${JSON.stringify(shown)}` };
           // CM3: si solo leyó y contestó en texto (una pregunta), ese texto es la respuesta, en vez de «no pude aplicar ese cambio».
           if (!said && out.stopReason !== 'max_tokens') said = (Array.isArray(out.content) ? out.content : []).filter((b) => b?.type === 'text').map((b) => b.text).join('\n').trim();
           if (reminded) {   // dos turnos sin herramientas: no se guarda nada
-            if (said && !wrote) terminal = { kind: 'answer', text: said.slice(0, 4000) };
+            if (said && (!wrote || chatOnly)) terminal = { kind: 'answer', text: said.slice(0, 4000) };   // en modo Chat nada pudo cambiar
             break;
           }
           reminded = true;
           messages = [...messages, { role: 'assistant', content: [{ type: 'text', text: '(no tool call)' }] },
-            { role: 'user', content: out.stopReason === 'max_tokens' ? 'Your last answer was cut off (too long). Make smaller calls, then call finish.' : 'Use the tools. Call finish { summary } when the work is done, or cannot { message } if it cannot be done.' }];
+            { role: 'user', content: chatOnly   // modo Chat: finish y cannot no existen
+              ? (out.stopReason === 'max_tokens' ? 'Your last answer was cut off (too long). Call answer { text } with a SHORT reply.' : 'Call answer { text } with your reply.')
+              : out.stopReason === 'max_tokens' ? 'Your last answer was cut off (too long). Make smaller calls, then call finish.' : 'Use the tools. Call finish { summary } when the work is done, or cannot { message } if it cannot be done.' }];
           continue;
         }
         const results = [];
@@ -1389,8 +1392,8 @@ ${JSON.stringify(shown)}` };
         if (limit || terminal) break;
         messages = [...messages, { role: 'assistant', content: uses.map((u) => ({ type: 'tool_use', id: u.id, name: u.name, input: u.input })) }, { role: 'user', content: results }];
       }
-      if (limit) { st.outcome = 'limit'; return fail(res, 422, 'TOO_BIG', MSG.tooBig); }
-      if (!terminal) return fail(res, 422, 'CANNOT_APPLY', MSG.failed);
+      if (limit) { st.outcome = 'limit'; return fail(res, 422, 'TOO_BIG', chatOnly ? MSG.chatFailed : MSG.tooBig); }
+      if (!terminal) return fail(res, 422, 'CANNOT_APPLY', chatOnly ? MSG.chatFailed : MSG.failed);
       if (terminal.kind === 'answer') { st.outcome = 'answer'; return res.json({ summary: terminal.text, changed: [], answer: true }); }
       if (terminal.kind === 'cannot') { st.outcome = 'no_puedo'; return res.json({ summary: terminal.message, changed: [] }); }
       if (terminal.kind === 'test') { st.outcome = 'test'; return res.json({ summary: '', changed: [], test: terminal.goal }); }   // el estudio arranca la prueba; aquí no se toca ningún archivo
