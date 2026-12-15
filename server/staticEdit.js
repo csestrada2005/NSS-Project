@@ -13,6 +13,7 @@ export const VIEW_LIMITS = { lines: 200, lineChars: 500, chars: 30000, similar: 
 export const SEARCH_LIMITS = { matches: 30, line: 200, query: 200 };
 export const NEW_FILE_LIMITS = { count: 3, bytes: 200 * 1024 };
 const NEW_EXT = /\.(html|css|js|json)$/i;
+const DRAFT_NAME = /\.(tmp|temp|bak|orig|old)(\.|$)|~$|(^|\/)(copy|copia)[ _-]/i;   // C2: borradores que el chat no debe crear
 const SEO_FILES = /^(robots\.txt|sitemap\.xml)$/i;   // B9a: los únicos .txt/.xml que el chat ve, crea y cambia (en la raíz)
 export const EDIT_MODEL = 'claude-sonnet-5-5';   // STATIC_EDIT_MODEL lo sigue pudiendo cambiar
 export const MSG = {
@@ -136,6 +137,7 @@ How to work:
 Sites with several pages:
 - The site may show only a map (path, size, lines, each page's <title> and internal links): read what you need with view_file; find things with search_files (literal text).
 - create_file makes a NEW .html, .css, .js or .json (max ${NEW_FILE_LIMITS.count} per task, never inside vendor/ or wyrd/, never over an existing file). A new page copies the structure, <head>, navigation and footer of an existing page of the site (read it first): same design, same language.
+- Never create draft, temporary, backup or helper files (.tmp, .bak, copies): change the real file directly with replace_in_file. delete_file removes a site file when the owner asks, or a file left by mistake; never delete pages, styles, scripts or images the site still uses, and say in the summary which files you deleted.
 - When you add a page, add its link to the navigation of EVERY page that has one.
 - A change to something repeated (menu, footer, header, shared styles) goes in ALL the pages: find them with search_files and say how many in the summary ("lo cambié en 5 páginas").
 - Internal links are always relative and point to files that exist.
@@ -522,11 +524,13 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
   const work = new Map(originals);
   const taken = new Set([...site.taken, ...originals.keys()].map((p) => p.toLowerCase()));
   const created = new Set();
+  const deleted = new Set();   // C2: archivos del sitio que se borran al aceptar finish
   let createdBytes = 0;
   const notEditable = (path) => `${path}: file not editable (only the listed site files can change; never vendor/, lib/ or wyrd/).`;
   return {
     work,
     created,
+    deleted,
     /** Hasta SEARCH_LIMITS.matches coincidencias literales (sin distinguir mayúsculas) en las copias de trabajo → { ok, text }. */
     search(query) {
       const q = typeof query === 'string' ? query.trim() : '';
@@ -552,6 +556,8 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
       if (n.error) return bad(`create_file: invalid path (${n.error}).`);
       const path = n.path;
       if (taken.has(path.toLowerCase())) return bad(`create_file: ${path} already exists: change it with replace_in_file.`);
+      // C2: en NebuStudio el modelo dejó un «sitemap.xml.tmp.json» de borrador. Los cambios van directo al archivo real.
+      if (DRAFT_NAME.test(path)) return bad(`create_file: no draft, temporary or backup files (${path}); change the real file with replace_in_file.`);
       if (!(NEW_EXT.test(path) || SEO_FILES.test(path)) || classifyPath(path).action !== 'ok' || !isEditablePath(path)) return bad('create_file: only .html, .css, .js or .json files (or robots.txt / sitemap.xml at the root), never inside vendor/, lib/ or wyrd/ and never a .min file.');
       if (typeof content !== 'string' || content.trim() === '') return bad('create_file: "content" must be the whole text of the file.');
       const size = Buffer.byteLength(content, 'utf8');
@@ -564,6 +570,15 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
       taken.add(path.toLowerCase());
       createdBytes += size;
       return { ok: true, text: `ok: created ${path} (${content.split(/\r?\n/).length} lines)` };
+    },
+    /** C2: borra un archivo del sitio que ya existía (se aplica al aceptar finish). Nunca la página de inicio. → { ok, text } */
+    remove(path) {
+      if (typeof path === 'string' && created.has(path)) return { ok: false, text: `delete_file: ${path} was created in this task: simply do not create it.` };
+      if (typeof path !== 'string' || !work.has(path) || !originals.has(path)) return { ok: false, text: notEditable(path) };
+      if (/(^|\/)index\.html?$/i.test(path)) return { ok: false, text: `delete_file: ${path} is a home page and cannot be deleted.` };
+      work.delete(path);
+      deleted.add(path);
+      return { ok: true, text: `ok: ${path} will be deleted when finish is accepted.` };
     },
     /** → { ok, text }: el texto es lo que se le responde al modelo. */
     replace(path, oldS, newS) {
@@ -601,10 +616,10 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 
 // ---- Herramientas que ve el modelo ----
 // B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
-export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template', 'account_email']);
+export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'delete_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template', 'account_email']);
 // E4: tipo de cada paso visible (el estudio le pone ícono): leer, cambiar, base, IA, revisar, guardar.
 export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
-const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save', account_email: 'save' };
+const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', delete_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save', account_email: 'save' };
 export const CHANGES_LIMITS = { max: 8, text: 140 };
 /** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
 /** UX1 (decisión de Samuel): lo que la IA le escribe al usuario va con comillas rectas, "así", nunca «así». */
@@ -626,6 +641,7 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
     tool('replace_in_file', 'Replace ONE exact occurrence of `old` with `new` in a site file. Answers ok, not found (with similar lines) or how many times it appears.', { path: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' } }, ['path', 'old', 'new']),
     tool('create_file', 'Create a NEW .html, .css, .js or .json file (never over an existing one, never in vendor/ or wyrd/). Saved when finish is accepted.', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
+    tool('delete_file', 'Delete an existing site file (only the editable files listed; never the home page). Use it when the owner asks to delete a file, or to remove a file left by mistake. Finish is refused while another file still names it. Applied when finish is accepted; the owner can bring it back from the version history.', { path: { type: 'string' } }, ['path']),
   ];
   if (dbOn) tools.push(tool('db_change', 'Create tables, add columns, insert rows, turn accounts or administrator roles on, or raise the administrator access of tables. ONE call with everything; validated now, executed when finish is accepted.', { create_tables: { type: 'array', items: { type: 'object' } }, add_columns: { type: 'array', items: { type: 'object' } }, insert_rows: { type: 'array', items: { type: 'object' } }, accounts: { type: 'boolean' }, roles: { type: 'boolean' }, set_admin_access: { type: 'array', items: { type: 'object' } } }));
   if (rowsOn) {
@@ -1109,7 +1125,13 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         // Con la base conectada, un .html nuevo recibe las mismas etiquetas que los demás (idempotente: si ya las trae, no cambia).
         if (dbReady) for (const p of ws.created) if (/\.html?$/i.test(p) && changed.has(p)) changed.set(p, injectDbTags(changed.get(p), p).html);
         const errors = [];
-        if (changed.size > 0) addStep(L('Comprobando los archivos', 'Checking the files'), 'check');
+        if (changed.size > 0 || ws.deleted.size > 0) addStep(L('Comprobando los archivos', 'Checking the files'), 'check');
+        // C2: no se borra algo que otro archivo todavía nombra (un enlace o un <script> roto).
+        for (const p of ws.deleted) {
+          const name = p.split('/').pop();
+          const users = [...ws.work].filter(([, c]) => c.includes(name)).map(([q]) => q);
+          if (users.length) errors.push(`delete_file: ${p} is still named in ${users.slice(0, 5).join(', ')}: remove those references first, or do not delete it.`);
+        }
         for (const [path, content] of changed) {
           const bad = truncationError(path, originals.get(path) ?? '', content);
           if (bad) { errors.push(bad); continue; }
@@ -1153,7 +1175,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         // La frase de Ajustes → IA solo cuando una función de IA se creó o cambió.
         let text = String(summary).replace(/\s*Puedes afinarla en Ajustes\s*(→|->)\s*IA\.?/gi, '').trim();
         if (plan.saves.length) text = `${text} ${FINE_TUNE}`.trim();
-        return { result: { changed, plan, summary: text, checks: setChecks } };
+        return { result: { changed, deleted: [...ws.deleted], plan, summary: text, checks: setChecks } };
       };
 
       const runTool = async (name, input) => {
@@ -1165,6 +1187,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
           case 'replace_in_file': { const v = ws.replace(i.path, i.old, i.new); return v.ok ? { text: v.text } : bad(v.text); }
           case 'search_files': { const v = ws.search(i.query); return v.ok ? { text: v.text } : bad(v.text); }
           case 'create_file': { const v = ws.create(i.path, i.content); return v.ok ? { text: v.text } : bad(v.text); }
+          case 'delete_file': { const v = ws.remove(i.path); return v.ok ? { text: v.text } : bad(v.text); }
           case 'db_change': {
             if (!dbOk) return bad('db_change is not available.');
             if (!dbReady) return { terminal: { kind: 'cannot', message: NO_BASE_MESSAGE } };   // sin base activa el chat nunca la crea (cuesta dinero)
@@ -1374,6 +1397,7 @@ ${JSON.stringify(shown)}` };
       result = terminal.result;
 
       const { changed, plan } = result;
+      const deleted = result.deleted ?? [];   // C2
       // Si la base ya cambió, el mensaje lo dice con claridad (el cambio en la base solo agrega: se queda).
       const saveFailed = () => (dbDone.length && dbDone.every((d) => d.action === 'permission_removed' || d.action === 'protection_on')
         ? 'No se pudo guardar el cambio en el sitio, pero el arreglo de seguridad de la base SÍ se hizo. Pide el cambio del sitio otra vez.'
@@ -1400,15 +1424,18 @@ ${JSON.stringify(shown)}` };
         st.outcome = 'save_failed';
         return fail(res, 500, 'SAVE_FAILED', saveFailed());
       }
-      if (changed.size > 0) {
+      if (changed.size > 0 || deleted.length > 0) {
         // Archivos nuevos: forge_files + índice (forge_site_files). Si algo falla, los nuevos se borran y los que ya existían vuelven a su texto.
         const fresh = [...changed.keys()].filter((p) => !originals.has(p));
         const existing = [...changed].filter(([p]) => originals.has(p));
         addStep(L('Guardando los cambios', 'Saving the changes'), 'save');
+        let unindexed = false;   // C2: solo se devuelve al índice lo que de verdad salió
         try {
           await r.writeTexts(projectId, changed);
           for (const p of fresh) await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes(changed.get(p)), content_type: contentTypeFor(p), stored_in: 'files' });
           await r.setSizes(projectId, existing.map(([path, c]) => ({ path, size: bytes(c) })));
+          // C2: primero sale del índice (la vista previa deja de servirlo), luego su texto.
+          if (deleted.length) { await r.removeSiteFilesByPath(projectId, deleted); unindexed = true; await r.removeText(projectId, deleted); }
         } catch (err) {
           logError('[staticEdit] save failed, restoring:', err?.message ?? err);
           await undoFns();
@@ -1418,6 +1445,10 @@ ${JSON.stringify(shown)}` };
           if (fresh.length > 0) {
             await r.removeText(projectId, fresh).catch((e) => logError('[staticEdit] RESTORE FAILED (new files):', e?.message ?? e));
             await r.removeSiteFilesByPath(projectId, fresh).catch(() => {});
+          }
+          if (unindexed) {   // C2: lo que se iba a borrar vuelve (texto e índice)
+            await r.writeTexts(projectId, new Map(deleted.map((p) => [p, originals.get(p)]))).catch((e) => logError('[staticEdit] RESTORE FAILED (deleted):', e?.message ?? e));
+            for (const p of deleted) await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes(originals.get(p)), content_type: contentTypeFor(p), stored_in: 'files' }).catch(() => {});
           }
           st.outcome = 'save_failed';
           return fail(res, 500, 'SAVE_FAILED', saveFailed());
@@ -1460,7 +1491,7 @@ ${JSON.stringify(shown)}` };
       st.ai = aiChanged.length;
       st.db = dbDone.length;
       st.checks = result.checks.length;
-      res.json({ ...(result.changes?.length ? { changes: result.changes } : {}), summary: `${result.summary || 'Listo.'}${notesSaved.length ? ` ${notesSaved.length > 1 ? L('Anoté estas reglas para después.', 'I noted these rules for later.') : L('Anoté esta regla para después.', 'I noted this rule for later.')}` : ''}${notesUpdated ? ` ${L('Actualicé en NOTAS.md lo que este cambio dejó desactualizado.', 'I updated what this change made outdated in NOTAS.md.')}` : ''}`, ...(notesSaved.length ? { notes: notesSaved } : {}), changed: [...changed.keys()], aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
+      res.json({ ...(result.changes?.length ? { changes: result.changes } : {}), summary: `${result.summary || 'Listo.'}${notesSaved.length ? ` ${notesSaved.length > 1 ? L('Anoté estas reglas para después.', 'I noted these rules for later.') : L('Anoté esta regla para después.', 'I noted this rule for later.')}` : ''}${notesUpdated ? ` ${L('Actualicé en NOTAS.md lo que este cambio dejó desactualizado.', 'I updated what this change made outdated in NOTAS.md.')}` : ''}`, ...(notesSaved.length ? { notes: notesSaved } : {}), changed: [...changed.keys(), ...deleted], ...(deleted.length ? { deleted } : {}), aiChanged, ...(dbOk ? { dbChanged: dbDone, ...(accountsNew ? { accountsEnabled: true } : {}), ...(st.rows ? { rowsChanged: st.rows } : {}) } : {}), ...(checksOn ? { checks: result.checks } : {}) });
     } catch (err) {
       logError('[staticEdit] failed:', err?.message ?? err);
       fail(res, 502, 'EDIT_FAILED', 'No se pudo aplicar el cambio. Intenta de nuevo.');
@@ -1524,7 +1555,8 @@ ${JSON.stringify(shown)}` };
       if (!r) return fail(res, 503, 'NO_STORAGE', 'El almacén no está configurado.');
       const project = await r.getProject(projectId);
       if (!mayEditProject(req, project) || project.kind !== 'static') return fail(res, 404, 'NOT_FOUND', 'Proyecto no encontrado.');
-      const rows = (await r.listSiteFiles(projectId)).filter((s) => s.stored_in === 'files');
+      const all = await r.listSiteFiles(projectId);
+      const rows = all.filter((s) => s.stored_in === 'files');
       const texts = await r.readTexts(projectId, rows.map((s) => s.path));
       const diff = rows.filter((s) => texts.has(s.path) && bytes(texts.get(s.path)) !== Number(s.size_bytes))
         .map((s) => ({ path: s.path, size: bytes(texts.get(s.path)) }));
@@ -1533,7 +1565,15 @@ ${JSON.stringify(shown)}` };
       // Con un retoque en curso no se toca (un archivo nuevo tiene texto antes que fila, pero mejor no competir).
       const orphans = busy.has(projectId) ? [] : rows.filter((s) => !texts.has(s.path)).map((s) => s.path);
       if (orphans.length) await r.removeSiteFilesByPath(projectId, orphans);
-      res.json({ ok: true, updated: diff.length, removed: orphans.length });
+      // C2: lo contrario: restaurar devuelve el texto de un archivo que el chat borró, pero no su fila del índice. Solo archivos que
+      // el chat puede editar (nunca wyrd/, vendor/ ni la copia del código de cobro), para no publicar algo que nunca fue del sitio.
+      const indexed = new Set(all.map((s) => s.path));
+      const back = busy.has(projectId) ? [] : (await r.listFilePaths(projectId)).filter((p) => !indexed.has(p) && isEditablePath(p));
+      if (back.length) {
+        const backTexts = await r.readTexts(projectId, back);
+        for (const [p, c] of backTexts) await r.addSiteFile({ project_id: projectId, path: p, size_bytes: bytes(c), content_type: contentTypeFor(p), stored_in: 'files' });
+      }
+      res.json({ ok: true, updated: diff.length, removed: orphans.length, added: back.length });
     } catch (err) {
       logError('[staticEdit] resync failed:', err?.message ?? err);
       fail(res, 502, 'RESYNC_FAILED', 'No se pudo sincronizar.');

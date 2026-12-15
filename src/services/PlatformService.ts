@@ -461,7 +461,7 @@ class PlatformService {
   }
 
   /** Un retoque: el servidor lee los archivos, llama al modelo y guarda. Lanza con `.message` ya listo para mostrar al usuario. */
-  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = [], currentPage = '', runId = '', targets: object[] = [], refIds: string[] = [], placed: { id: string; path: string }[] = [], docIds: string[] = [], mode: 'auto' | 'chat' = 'auto'): Promise<{ summary: string; changed: string[]; answer?: boolean; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string; page?: string }[]; test?: string; changes?: { where: string; what: string }[]; notes?: string[] }> {
+  async staticEdit(projectId: string, message: string, assetIds: string[] = [], diagnostics: string[] = [], currentPage = '', runId = '', targets: object[] = [], refIds: string[] = [], placed: { id: string; path: string }[] = [], docIds: string[] = [], mode: 'auto' | 'chat' = 'auto'): Promise<{ summary: string; changed: string[]; answer?: boolean; aiChanged?: { name: string; action: 'created' | 'updated' | 'deleted' }[]; dbChanged?: { table: string; action: 'created' | 'columns_added' | 'rows_added' }[]; accountsEnabled?: boolean; checks?: { type: string; selector: string; page?: string }[]; test?: string; changes?: { where: string; what: string }[]; notes?: string[]; deleted?: string[] }> {
     const response = await fetch(`/api/projects/${projectId}/static-edit`, {
       method: 'POST',
       headers: { ...(await this.getHeaders()), ...this.getForgeIntentHeaders() },

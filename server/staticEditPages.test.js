@@ -93,7 +93,7 @@ test('create_file: reglas de ruta, extensión, existentes (sin importar mayúscu
 });
 
 // ---- Endpoint ----
-async function start({ files = SITE, replies = [], failWrite = 0, site = [], dbReady = null, checks = false, failAdd = false } = {}) {
+async function start({ files = SITE, replies = [], failWrite = 0, site = [], dbReady = null, checks = false, failAdd = false, failRemove = false } = {}) {
   const s = { files: new Map(Object.entries(files)), sizes: new Map(), writes: 0, calls: [], replies: [...replies], extra: [...site], index: new Map(), removed: [], logs: [] };
   const repo = {
     async getProject(id) { return id === 'p1' ? { id, user_id: 'u1', kind: 'static' } : null; },
@@ -101,7 +101,7 @@ async function start({ files = SITE, replies = [], failWrite = 0, site = [], dbR
     async readTexts(_p, paths) { return new Map(paths.filter((p) => s.files.has(p)).map((p) => [p, s.files.get(p)])); },
     async writeTexts(_p, map) { s.writes++; if (s.writes <= failWrite) throw new Error('boom'); for (const [k, v] of map) s.files.set(k, v); },
     async addSiteFile(row) { if (failAdd) throw new Error('index boom'); s.index.set(row.path, row); },
-    async removeText(_p, paths) { paths.forEach((p) => s.files.delete(p)); s.removed.push(...paths); },
+    async removeText(_p, paths) { if (failRemove && paths.some((p) => s.files.get(p) === '{}')) throw new Error('remove boom'); paths.forEach((p) => s.files.delete(p)); s.removed.push(...paths); },
     async removeSiteFilesByPath(_p, paths) { paths.forEach((p) => s.index.delete(p)); },
     async setSizes(_p, list) { list.forEach(({ path, size }) => s.sizes.set(path, size)); },
     async recentChat() { return []; },
@@ -275,4 +275,57 @@ test('set_checks con `page`: se valida contra las páginas del sitio (incluida u
     assert.match(JSON.stringify(w.s.calls[1].messages.at(-1).content), /page.{1,3} must be the path/);
     assert.deepEqual(r.body.checks, [{ ...ck, page: 'contacto.html' }, { ...ck, page: 'faq.html' }, ck]);
   } finally { w.close(); }
+});
+
+// ---- C2: delete_file y borradores ----
+test('C2 create_file: nunca borradores (.tmp, .bak, copias); remove: solo existentes, nunca index.html ni lo creado en el retoque', () => {
+  const ws = createWorkspace(new Map([...Object.entries(SITE), ['sitemap.xml.tmp.json', '{}']]));
+  for (const p of ['sitemap.xml.tmp.json.x.json', 'a.tmp.html', 'b.bak.css', 'c.orig.js', 'copia-index.html', 'x/copy_a.html']) assert.match(ws.create(p, 'x').text, /draft|already exists/);
+  assert.equal(ws.create('templos.html', 'x').ok, true);                          // «tmp» dentro de una palabra no cuenta
+  assert.match(ws.remove('templos.html').text, /created in this task/);
+  assert.match(ws.remove('index.html').text, /home page/);
+  assert.match(ws.remove('nada.html').text, /not editable/);
+  assert.equal(ws.remove('sitemap.xml.tmp.json').ok, true);
+  assert.deepEqual([...ws.deleted], ['sitemap.xml.tmp.json']);
+  assert.equal(ws.changed().has('sitemap.xml.tmp.json'), false);
+});
+
+test('C2 delete_file: al aceptar sale del índice y de forge_files, y vuelve en changed y deleted', async () => {
+  const w = await start({ files: { ...SITE, 'sitemap.xml.tmp.json': '{"a":1}' }, replies: [turn(call('delete_file', { path: 'sitemap.xml.tmp.json', doing: 'Borrando' }), fin('Borré el archivo.'))] });
+  try {
+    const r = await w.send('borra sitemap.xml.tmp.json');
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.body.changed, r.body.deleted], [['sitemap.xml.tmp.json'], ['sitemap.xml.tmp.json']]);
+    assert.equal(w.s.files.has('sitemap.xml.tmp.json'), false);
+    assert.deepEqual(w.s.removed, ['sitemap.xml.tmp.json']);
+    assert.equal(w.s.files.get('index.html'), SITE['index.html']);
+  } finally { w.close(); }
+});
+
+test('C2 delete_file: finish se rechaza mientras otro archivo lo nombra; quitado el enlace, sí', async () => {
+  const w = await start({ replies: [
+    turn(call('delete_file', { path: 'contacto.html', doing: 'Borrando' }), fin('ok')),
+    turn(rep('index.html', ' <a href="contacto.html">Contacto</a>', ''), fin('Borré contacto.')),
+  ] });
+  try {
+    const r = await w.send('borra la página de contacto');
+    assert.equal(r.status, 200);
+    assert.match(JSON.stringify(w.s.calls[1].messages.at(-1).content), /contacto\.html is still named in index\.html:/);
+    assert.equal(w.s.files.has('contacto.html'), false);
+  } finally { w.close(); }
+});
+
+test('C2 delete_file: si el guardado falla después de sacarlo del índice, vuelve (texto e índice); si falla antes, no se toca', async () => {
+  const mk = () => turn(call('delete_file', { path: 'sitemap.xml.tmp.json', doing: 'Borrando' }), rep('index.html', 'Bienvenido', 'Hola'), fin('ok'));
+  const a = await start({ files: { ...SITE, 'sitemap.xml.tmp.json': '{}' }, replies: [mk()], failWrite: 1 });
+  const b = await start({ files: { ...SITE, 'sitemap.xml.tmp.json': '{}' }, replies: [mk()], failRemove: true });
+  try {
+    for (const w of [a, b]) {
+      assert.equal((await w.send()).status, 500);
+      assert.equal(w.s.files.get('sitemap.xml.tmp.json'), '{}');
+      assert.equal(w.s.files.get('index.html'), SITE['index.html']);
+    }
+    assert.equal(a.s.index.has('sitemap.xml.tmp.json'), false);                 // nunca salió del índice: no se da de alta otra vez
+    assert.equal(b.s.index.get('sitemap.xml.tmp.json')?.stored_in, 'files');    // salió y volvió
+  } finally { a.close(); b.close(); }
 });

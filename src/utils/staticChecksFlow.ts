@@ -13,6 +13,8 @@ export interface EditResult {
   /** E4: renglones «dónde / qué» que declaró el editor en finish. */
   changes?: { where: string; what: string }[];
   dbChanged?: { table: string; action: string }[]; accountsEnabled?: boolean; notes?: string[];
+  /** C2: archivos que el retoque borró (también vienen en `changed`). */
+  deleted?: string[];
 }
 export type Outcome = 'plain' | 'passed' | 'repaired' | 'failing';
 export interface FlowResult {

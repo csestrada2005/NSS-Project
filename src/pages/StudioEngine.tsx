@@ -103,7 +103,7 @@ export function StudioEngine() {
   // -------------------------------------------------------------------------
   // File state (replaces WebContainer + FileSystemTree)
   // -------------------------------------------------------------------------
-  const { files, isLoading, loadFromSupabase, saveFile, deleteFile, updateLocalFile, flushPendingWrites } = useProjectFiles();
+  const { files, isLoading, loadFromSupabase, saveFile, deleteFile, updateLocalFile, removeLocalFile, flushPendingWrites } = useProjectFiles();
 
   // -------------------------------------------------------------------------
   // UI state
@@ -659,6 +659,7 @@ export function StudioEngine() {
               .from('forge_files').select('path, content').eq('project_id', projectId).in('path', r.changed);
             const next = new Map(filesRef.current);
             for (const row of data ?? []) { next.set(row.path, row.content ?? ''); updateLocalFile(row.path, row.content ?? ''); }
+            for (const p of r.deleted ?? []) { next.delete(p); removeLocalFile(p); }   // C2: borrado por el chat (la instantánea ya no lo trae)
             await saveSnapshot('ai_action', truncateLabel(r.summary, 80), next);
             window.dispatchEvent(new CustomEvent('forge:file-saved', { detail: { projectId } }));
           }

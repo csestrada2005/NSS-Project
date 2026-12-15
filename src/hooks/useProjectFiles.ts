@@ -62,6 +62,8 @@ export interface UseProjectFilesReturn {
   loadFromSupabase: (projectId: string) => Promise<void>;
   saveFile: (path: string, content: string) => Promise<void>;
   deleteFile: (path: string) => Promise<void>;
+  /** C2: quita un archivo solo de la lista local (el servidor ya lo borró). */
+  removeLocalFile: (path: string) => void;
   updateLocalFile: (path: string, content: string) => void;
   flushPendingWrites: () => Promise<void>;
 }
@@ -238,5 +240,9 @@ export function useProjectFiles(): UseProjectFilesReturn {
     setFiles(prev => new Map(prev).set(path, content));
   }, []);
 
-  return { files, isLoading, loadFromSupabase, saveFile, deleteFile, updateLocalFile, flushPendingWrites };
+  const removeLocalFile = useCallback((path: string) => {
+    setFiles(prev => { const next = new Map(prev); next.delete(path); return next; });
+  }, []);
+
+  return { files, isLoading, loadFromSupabase, saveFile, deleteFile, updateLocalFile, removeLocalFile, flushPendingWrites };
 }

@@ -84,9 +84,9 @@ test('view_file: tramo con números, máximo 200 líneas, fuera de rango y prote
 test('syntaxErrors y herramientas: set de herramientas según lo que el sitio tiene', async () => {
   assert.equal((await syntaxErrors('a.js', 'let a = (', transform)).length, 1);
   const names = (o) => buildTools(o).map((t) => t.name);
-  assert.deepEqual(names({}), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
+  assert.deepEqual(names({}), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'delete_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
   assert.deepEqual(names({ chatOnly: true, dbOn: true, aiOn: true }), ['view_file', 'search_files', 'answer']);   // UX3: Chat solo lee y contesta
-  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'recipe', 'note', 'cannot', 'answer', 'finish']);
+  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'delete_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'recipe', 'note', 'cannot', 'answer', 'finish']);
 });
 
 test('el prompt: una sola sección «When to use cannot» y nada del formato viejo', () => {
@@ -104,7 +104,8 @@ async function start({ enabled = true, kind = 'static', owner = 'u1', files = { 
   const s = { files: new Map(Object.entries(files)), sizes: new Map(), writes: 0, calls: [], acc: [], replies: [...replies], bin: new Map(), extra: [...site], t: 1000 };
   const repo = {
     async getProject(id) { return id === 'p1' ? { id, user_id: owner, kind } : null; },
-    async listSiteFiles() { return [...[...s.files.keys()].map((path) => ({ path, size_bytes: s.sizes.get(path) ?? 1, stored_in: 'files' })), ...s.extra]; },
+    async listFilePaths() { return [...s.files.keys()]; },
+    async listSiteFiles() { return [...[...s.files.keys()].filter((p) => !s.unindexed?.has(p)).map((path) => ({ path, size_bytes: s.sizes.get(path) ?? 1, stored_in: 'files' })), ...s.extra]; },
     // Almacén de assets del proyecto (sólo ESTE proyecto: la base real filtra por project_id) y almacén del sitio.
     async getAssets(_p, ids) { return assets.filter((a) => ids.includes(a.id) && (a.project_id ?? 'p1') === 'p1'); },
     async downloadAsset(row) { return Buffer.from(`bytes-de-${row.id}`); },
@@ -164,7 +165,7 @@ test('éxito: guarda, actualiza tamaño y cobra tokens con intentType static_edi
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(w.s.files.get('index.html')));
     assert.deepEqual(w.s.acc, [{ id: 'i1', userId: 'u1', projectId: 'p1', intentType: 'static_edit', tokensInput: 100, tokensOutput: 10 }]);
     assert.ok(w.s.calls[0].system[1].cache_control);
-    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
+    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'delete_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
   } finally { w.close(); }
 });
 
@@ -583,7 +584,7 @@ test('resync recalcula size_bytes desde forge_files', async () => {
   const w = await start();
   try {
     const r = await w.post('/api/projects/p1/static-edit/resync');
-    assert.deepEqual(r.body, { ok: true, updated: 1, removed: 0 });
+    assert.deepEqual(r.body, { ok: true, updated: 1, removed: 0, added: 0 });
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(HTML));
   } finally { w.close(); }
 });
@@ -595,6 +596,16 @@ test('B9a-2: tras restaurar, resync quita del índice los archivos de texto que 
     assert.equal(r.body.removed, 1);
     assert.deepEqual(w.s.extra.map((x) => x.path), ['foto.png']);
     assert.ok(w.s.files.has('index.html'));
+  } finally { w.close(); }
+});
+
+test('C2: tras restaurar, resync devuelve al índice los archivos editables que volvieron (nunca wyrd/ ni lo que no es del sitio)', async () => {
+  const w = await start({ files: { 'index.html': HTML, 'borrado.html': '<p>x</p>', 'wyrd/db.js': 'x', 'supabase/functions/pago/index.ts': 'x' } });
+  w.s.unindexed = new Set(['borrado.html', 'wyrd/db.js', 'supabase/functions/pago/index.ts']);
+  try {
+    const r = await w.post('/api/projects/p1/static-edit/resync');
+    assert.equal(r.body.added, 1);
+    assert.deepEqual(w.s.extra.map((x) => [x.path, x.size_bytes, x.stored_in]), [['borrado.html', 8, 'files']]);
   } finally { w.close(); }
 });
 
