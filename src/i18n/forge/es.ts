@@ -232,6 +232,7 @@ export const es: Record<ForgeKey, string> = {
   'chat.close.step.many': '{n} pasos',
   'chat.close.seeSteps': 'Ver pasos completos',
   'chat.close.pageChanged': 'Se actualizó esta página',
+  'chat.close.fileDeleted': 'Se borró este archivo',
   'chat.close.nothingSaved': 'No se guardó nada.',
   'chat.close.probeGoal': 'lo que acabas de cambiar',
   'chat.close.accounts': 'Cuentas de usuarios: activadas',

@@ -237,6 +237,7 @@ export const en = {
   'chat.close.step.many': '{n} steps',
   'chat.close.seeSteps': 'See all steps',
   'chat.close.pageChanged': 'This page was updated',
+  'chat.close.fileDeleted': 'This file was deleted',
   'chat.close.nothingSaved': 'Nothing was saved.',
   'chat.close.probeGoal': 'what you just changed',
   'chat.close.accounts': 'User accounts: turned on',

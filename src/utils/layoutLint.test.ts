@@ -72,6 +72,12 @@ describe('editWithChecks + acomodo', () => {
     expect(r.outcome).toBe('plain'); expect(e).toHaveBeenCalledTimes(1);
     expect(bridge.lint).toHaveBeenCalledTimes(2);   // solo las dos medidas de antes
   });
+  it('C2: solo borró un archivo (aunque sea .json o .css): no se mide el acomodo después', async () => {
+    const bridge = mk([[], [], [F('overlap', 390)], [F('overlap', 390)]]);
+    const e = vi.fn(async () => ({ summary: 'Borré.', changed: ['sitemap.xml.tmp.json', 'viejo.css'], deleted: ['sitemap.xml.tmp.json', 'viejo.css'] }));
+    const r = await editWithChecks('x', deps(bridge, e as unknown as ReturnType<typeof edits>));
+    expect(r.outcome).toBe('plain'); expect(bridge.lint).toHaveBeenCalledTimes(2);
+  });
   it('la sonda no contesta antes: no se revisa y el retoque sigue normal', async () => {
     const e = edits('A');
     const r = await editWithChecks('x', deps(mk([null]), e));

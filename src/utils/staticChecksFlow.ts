@@ -103,7 +103,7 @@ export async function editWithChecks(message: string, deps: Deps): Promise<FlowR
   const lintBefore = live?.lint ? await (deps.onLint?.('before'), measureTwice(live, 'union')) : null;
   const first = await deps.edit(message, [...(deps.extraDiagnostics ?? []), ...baseline].slice(0, 10), false);
   const hasChecks = Boolean(first.checks?.length);
-  const doLint = Boolean(live?.lint) && lintBefore !== null && first.changed.some((p) => !UNSEEN.test(p));
+  const doLint = Boolean(live?.lint) && lintBefore !== null && first.changed.some((p) => !UNSEEN.test(p) && !first.deleted?.includes(p));   // C2: lo borrado nadie lo nombraba (el servidor lo exige): no cambia cómo se ve
   if (!live || (!hasChecks && !doLint)) return { firstSummary: first.summary, result: first, outcome: 'plain', problems: none, changed: first.changed, edits: [first] };
 
   // Revisión completa de lo que hay en la vista previa: pruebas del modelo (si las hay) + acomodo nuevo.

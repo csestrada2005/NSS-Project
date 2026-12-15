@@ -8,8 +8,8 @@ const NOTES_FILE = 'NOTAS.md';
 /** Renglones de lo que cambió: los del editor y, si no vinieron, un renglón por página tocada. */
 export function buildCloseCard(flow: FlowResult, tr: Tr, opts: { layoutLines: string[]; canProbe: boolean }): CloseCard {
   // C3a: cada vuelta (retoque y arreglo) da sus renglones; si una no los declaró, salen sus archivos (antes el arreglo se perdía).
-  const byFile = (paths: string[]) => paths.filter((p) => p !== NOTES_FILE).map((p) => ({ where: p, what: tr('chat.close.pageChanged') }));
-  const perEdit = flow.edits.flatMap((e) => (e.changes?.length ? e.changes : byFile(e.changed ?? [])));
+  const byFile = (paths: string[], deleted: string[] = []) => paths.filter((p) => p !== NOTES_FILE).map((p) => ({ where: p, what: tr(deleted.includes(p) ? 'chat.close.fileDeleted' : 'chat.close.pageChanged') }));
+  const perEdit = flow.edits.flatMap((e) => (e.changes?.length ? e.changes : byFile(e.changed ?? [], e.deleted)));
   const changes = perEdit.length > 0 ? perEdit : byFile(flow.changed);
   const extras = [
     ...flow.edits.flatMap((e) => (e.aiChanged ?? []).map((a) => tr(`chat.close.ai.${a.action}`, { name: a.name }))),
