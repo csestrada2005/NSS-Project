@@ -2,6 +2,7 @@
 // Carril corto PROPIO: no usa el pipeline de generación ni /api/chat-forge. El navegador sólo manda el pedido; aquí se leen los
 // archivos de la base y el modelo trabaja en un ciclo (view_file, replace_in_file, db_change…) sobre una COPIA en memoria. Sólo cuando
 // llama a finish y las revisiones de archivo completo pasan, se guarda. Todo texto suelto del modelo se descarta. Nada del sitio se ejecuta.
+import { connectionsText, todayMx } from './staticConnections.js';
 import { randomUUID } from 'node:crypto';
 
 // fullBytes: hasta aquí el modelo recibe los archivos completos; más: sólo el mapa del sitio. fileBytes: tope de un archivo editable.
@@ -727,7 +728,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, perfIgnore = async () => {}, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false }, whatsapp = { get: async () => null } }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, perfIgnore = async () => {}, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false }, whatsapp = { get: async () => null }, connections = async () => null }) {
   // busy: un solo retoque a la vez por proyecto (en memoria: un solo servidor). «Reemplazar diseño» comparte este mismo conjunto.
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
   const runs = new Map();   // runId → { userId, projectId, steps: string[], kinds: string[], done }
@@ -1017,10 +1018,14 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       // WN2: cobros con la función fija wyrd-pago. El modelo ve el estado REAL (configurado o no, llave puesta o no; nunca la llave).
       const payOn = dbOk && dbReady && Boolean(pay.on());
       const payGuestOn = payOn && Boolean(pay.guestOn?.());
+      let payState = null;
       if (payOn) {
-        const payState = await pay.state(projectId).catch((e) => { logError('[staticEdit] estado de cobros no legible:', e?.message ?? e); return null; });
+        payState = await pay.state(projectId).catch((e) => { logError('[staticEdit] estado de cobros no legible:', e?.message ?? e); return null; });
         system.push({ type: 'text', text: paySystemText(payState, { guestOn: payGuestOn }) });
       }
+      // C1: fecha de hoy y lo que el proyecto tiene conectado (si no se lee el sitio, el bloque dice «unknown» y el retoque sigue).
+      const site = await Promise.resolve(connections(projectId)).catch((e) => { logError('[staticEdit] conexiones no legibles:', e?.message ?? e); return null; });
+      system.push({ type: 'text', text: connectionsText(todayMx(now()), { site, googleOn: svc.googleOn, hasDest: svc.hasDest, whatsapp: Boolean(waNumber), dbReady: dbOk && dbReady, accounts: Boolean(accountsOn), pay: payState?.config ?? null, buyerMails: mailExisting.map((t) => t.event), aiCount: aiExisting.length }) });
       const securityOn = dbOk && dbReady && typeof db.securityFindings === 'function';
       const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn, chatOnly, perfOn: perfTodo.length > 0, notesOn: Boolean(notesText.trim()) });
       if (chatOnly) system.push({ type: 'text', text: CHAT_ONLY_TEXT });

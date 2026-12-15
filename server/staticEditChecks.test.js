@@ -73,7 +73,9 @@ test('encendida: el modelo recibe las reglas y set_checks, el servidor devuelve 
   try {
     const r = await w.send('agrega un botón');
     assert.deepEqual(r.body.checks, CK);
-    assert.equal(w.s.calls[0].system.at(-1).text, CHECKS_PROMPT);
+    assert.ok(w.s.calls[0].system.some((b) => b.text === CHECKS_PROMPT));
+    // C1: la fecha y las conexiones van al final; sin lector de conexiones el sitio sale «unknown», sin afirmar nada.
+    assert.match(w.s.calls[0].system.at(-1).text, /^TODAY: \d{4}-\d{2}-\d{2} \(Mexico City\)[\s\S]*unknown right now/);
     assert.ok(w.s.calls[0].tools.some((t) => t.name === 'set_checks'));
     assert.match(w.s.logs[0], / checks=2 auto_repair=0$/);
     assert.deepEqual((await w.config()).body, { enabled: true, checks: true });

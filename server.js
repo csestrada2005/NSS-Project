@@ -1325,6 +1325,16 @@ registerStaticEdit(app, {
   // WN4: WhatsApp del negocio (Ajustes → Correo). Error de lectura = el retoque se detiene (no inventar número).
   whatsapp: { get: async (projectId) => { const { data, error } = await supabaseAdmin.from('forge_projects').select('whatsapp').eq('id', projectId).maybeSingle(); if (error?.code === '42703') return null; if (error) throw new Error(error.message); return data?.whatsapp ?? null; } },   // 42703 = migración 20240167 aún sin aplicar
   busy: siteEditLocks,   // C1: «Reemplazar diseño» comparte este candado
+  // C1 (chat, 2026-12-15): publicado, dominios y Search Console para la ficha «Conexiones del proyecto». Solo lectura; un error = «unknown».
+  connections: async (projectId) => {
+    const [p, d] = await Promise.all([
+      supabaseAdmin.from('forge_projects').select('deployment_url, last_deployed_at, search_console').eq('id', projectId).maybeSingle(),
+      supabaseAdmin.from('forge_domains').select('domain, status').eq('project_id', projectId),
+    ]);
+    if (p.error || d.error) throw new Error((p.error ?? d.error).message);
+    const sc = p.data?.search_console;
+    return { url: p.data?.deployment_url ?? null, lastDeployedAt: p.data?.last_deployed_at ?? null, domains: d.data ?? [], searchConsole: sc?.status ? { status: sc.status, sitemap: sc.sitemap ?? null } : null };
+  },
   // IA-2: crear/cambiar/quitar funciones de IA desde el mismo retoque (sólo con la pasarela encendida: interruptor + llave propia).
   siteAi: { on: () => siteAiDeps.flag() && !!siteAiDeps.apiKey(), repo: siteAiDeps.repo, appUrl: () => APP_URL },
   // D2: tablas desde el chat. Solo con la base activa del sitio (D1); el modelo no escribe SQL, lo arma server/staticDbChange.js.
