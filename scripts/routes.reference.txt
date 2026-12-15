@@ -27,8 +27,6 @@ GET /api/public/site-google/callback
 GET /api/public/site/:projectId/google/mode
 GET /api/file/:bucket/*
 USE requireAuth /api
-GET /api/impersonate/options
-POST /api/impersonate
 GET /api/google/status
 POST /api/google/connect
 DELETE /api/google/connection

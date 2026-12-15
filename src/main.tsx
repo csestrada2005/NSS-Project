@@ -8,6 +8,7 @@ import { Toaster } from 'sonner'
 import { installClientErrorReporting } from './utils/reportClientError'
 
 installClientErrorReporting()
+try { localStorage.removeItem('nebu:imp') } catch { /* sin almacenamiento */ } // «Ver como» se retiró (L2): guardaba la sesión del admin
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

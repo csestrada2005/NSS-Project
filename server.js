@@ -12,8 +12,6 @@ import { createIntentAccumulator } from './server/intentAccumulator.js';
 import { bootstrapProjectWithRetry } from './server/bootstrapProject.js';
 import { ensureProjectDb } from './server/ensureProjectDb.js';
 import { isPlatformAdmin } from './server/roleDecision.js';
-import { writeAudit } from './server/audit.js';
-import { impersonation } from './server/impersonate.js';
 import { startDailyAlerts, resendSender } from './server/dailyAlerts.js';
 import { registerSiteHealth, startSiteHealth } from './server/siteHealth.js';
 import { registerCrmStripeWebhook } from './server/crmCharges.js';
@@ -529,10 +527,6 @@ app.use("/api/", requireAuth);
 // WN6: «Conectar con Claude» usa la sesión del navegador solo para saber quién aprueba. Antes de «Ver como», a propósito: conecta la persona real.
 registerMcpConsent(app, { supabaseAdmin }, mcp);
 
-// «Ver como» (puerta temporal para los checks del CRM; apagada salvo IMPERSONATION_ENABLED=1 + IMPERSONATION_EMAILS). Ver server/impersonate.js.
-const imp = impersonation({ db: supabaseAdmin, enabled: process.env.IMPERSONATION_ENABLED === '1', allowedRaw: process.env.IMPERSONATION_EMAILS, writeAudit });
-app.get('/api/impersonate/options', imp.options);
-app.post('/api/impersonate', imp.start);
 
 registerGoogle(app, { ENCRYPTION_SECRET, canConnectGoogleNow, decryptAES256, googleClientId, googleConfigured, googleRedirectUri, supabaseAdmin });
 registerCrm(app, { ANTHROPIC_API_KEY, appUrl: () => APP_URL, callerIsAdmin, decryptAES256, getCrmStripe, googleClientId, googleConfigured, logCrm, requirePlatformAdmin, supabaseAdmin });
