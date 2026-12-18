@@ -17,6 +17,7 @@ export function RetoqueCard({ text, card, steps, kinds, seconds, disabled, onUnd
     return (
       <div className="fc-pieza" data-testid="retoque-card" data-failed="true">
         <div className="fc-accion-cuerpo fc-cuerpo-md"><MiniMarkdown text={card.failed} /></div>
+        {onOpenHistory && <div className="fc-accion-fila" style={{ marginTop: 12 }}><button type="button" className="fc-accion-btn fc-secundario" onClick={onOpenHistory} data-testid="retoque-history">{t('chat.card.fullHistory')}</button></div>}
         {steps.length > 0 && <><div className="fc-sep" /><StepsCollapse steps={steps} kinds={kinds} completedCount={steps.length} label={stepsLabel(t, steps.length, seconds)} /></>}
       </div>
     );

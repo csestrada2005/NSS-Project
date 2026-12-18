@@ -6,6 +6,8 @@ Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si 
 ## PUBLICAR — Clínica Ser no publica («request entity too large») y revisión/publicación lentas (2026-12-17)
 - P1 (`7ef9f75`, Samuel: A + B1): Publicar ya no manda el sitio en el pedido (el servidor nunca lo usaba; tope 10 MB); revisión, lectura y subida a Cloudflare de 8 en 8 (`server/mapLimit.js`). Local: tsc OK; server 1646/1646; UI 730/730.
 - Mundos (Render, Clínica Ser): P0 bundle nuevo; P1 «Revisar sitio» termina, más rápido; P2 Publicar (lo da Samuel: sitio de cliente) sin 413 y el dominio muestra lo nuevo. Fallo: 413 otra vez, o «r2 put 429» = STOP. Check pendiente.
+- P2 chat (Samuel: sí a todo): NebuStudio 2026-12-18 06:10 «demasiado grande» = reloj de 150 s (153 s, 25 pasos, 11 cambios tirados). Ahora 300 s y 24/30 vueltas; con 45 s (o 2 vueltas / 4 llamadas) de sobra se pide cerrar con lo completo y decir qué falta; mensaje «Se me acabó el tiempo…»; la tarjeta de error trae «Ver historial completo». Local: server 1647/1647, UI 730/730, tsc OK.
+- Mundos (Render, NebuStudio; Q1 cambia el sitio: lo autoriza Samuel): Q0 health + bundle; Q1 mismo pedido de contacto → tarjeta normal o «hice X, falta Y», nunca «No se guardó nada»; Q2 si sale error, trae el botón y el historial muestra el mensaje. Fallo = STOP. Check pendiente.
 
 ## LIMPIEZA — Código muerto y pendientes técnicos (2026-12-15). Samuel: el sistema ya está en producción. CERRADO (L1–L3 con check; L4 sin check de pantalla)
 - Código muerto: flujo viejo de tratos (`/deals/legacy`, `/api/deals/*` con `/accept`, `/revise`, `send-to-client`), «Ver como» (puerta temporal) y lo que quede del generador retirado.

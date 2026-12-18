@@ -277,12 +277,12 @@ test('finish sin ningún cambio: responde el resumen y no escribe nada', async (
   } finally { w.close(); }
 });
 
-test('topes: 40 llamadas a herramientas, 14 turnos y 150 s; nada guardado y mensaje fijo', async () => {
+test('topes: 40 llamadas a herramientas, 24 turnos y 300 s; nada guardado y mensaje fijo', async () => {
   const many = (n) => Array.from({ length: n }, () => view('index.html', 1, 1));
   const byTools = await start({ replies: [turn(...many(41))] });
   const byTools2 = await start({ replies: [turn(...many(20)), turn(...many(20)), turn(rep('index.html', 'Juul 600', 'Juul 700'), fin('ya'))] });   // la llamada 41 es el replace
-  const byTurns = await start({ replies: Array.from({ length: 20 }, () => turn(view('index.html', 1, 1))) });
-  const byTime = await start({ tick: 80000, replies: Array.from({ length: 5 }, () => turn(view('index.html', 1, 1))) });
+  const byTurns = await start({ replies: Array.from({ length: 30 }, () => turn(view('index.html', 1, 1))) });
+  const byTime = await start({ tick: 80000, replies: Array.from({ length: 6 }, () => turn(view('index.html', 1, 1))) });
   try {
     for (const w of [byTools, byTools2, byTurns, byTime]) {
       const r = await w.send();
@@ -291,9 +291,20 @@ test('topes: 40 llamadas a herramientas, 14 turnos y 150 s; nada guardado y mens
       assert.match(w.s.logs[0], /result=limit/);
     }
     assert.equal(byTurns.s.calls.length, LOOP_LIMITS.turns);
-    assert.equal(byTime.s.calls.length, 2);   // 80 s + 80 s ≥ 150 s
+    assert.equal(byTime.s.calls.length, 4);   // 4 × 80 s ≥ 300 s
     assert.equal(byTools2.s.files.get('index.html'), HTML);
   } finally { [byTools, byTools2, byTurns, byTime].forEach((w) => w.close()); }
+});
+
+test('P2: casi sin tiempo se pide cerrar una sola vez, y lo completo se guarda', async () => {
+  const w = await start({ tick: 130000, replies: [turn(view('index.html', 1, 1)), turn(rep('index.html', 'Juul 600', 'Juul 700')), turn(fin('Cambié el precio; falta el menú.'))] });
+  try {
+    const r = await w.send();
+    assert.equal(r.status, 200);
+    assert.match(w.s.files.get('index.html'), /Juul 700/);
+    const warned = (i) => JSON.stringify(w.s.calls[i].messages.at(-1).content).includes('TIME IS ALMOST UP');
+    assert.deepEqual([warned(1), warned(2)], [false, true]);   // a los 260 s (≥ 255 s), solo una vez
+  } finally { w.close(); }
 });
 
 test('una respuesta cortada por tamaño no ejecuta la llamada a medias', async () => {

@@ -8,7 +8,9 @@ import { randomUUID } from 'node:crypto';
 // fullBytes: hasta aquí el modelo recibe los archivos completos; más: sólo el mapa del sitio. fileBytes: tope de un archivo editable.
 export const EDIT_LIMITS = { fullBytes: 120 * 1024, fileBytes: 400 * 1024, messageChars: 2000, history: 6, maxShrink: 0.4 };
 // Topes del ciclo: llamadas a herramientas, turnos del modelo y milisegundos. `big` = sitio grande (más de fullBytes).
-export const LOOP_LIMITS = { tools: 40, turns: 14, ms: 150000, big: { tools: 60, turns: 20 } };
+// P2 (2026-12-17): 150 s y 14/20 vueltas cortaban retoques de varias partes a la mitad (NebuStudio: 25 pasos en 153 s, todo tirado).
+// closeMs: cuando quedan menos, se le pide cerrar con lo que ya está completo.
+export const LOOP_LIMITS = { tools: 40, turns: 24, ms: 300000, closeMs: 45000, big: { tools: 60, turns: 30 } };
 export const VIEW_LIMITS = { lines: 200, lineChars: 500, chars: 30000, similar: 3 };
 export const SEARCH_LIMITS = { matches: 30, line: 200, query: 200 };
 export const NEW_FILE_LIMITS = { count: 3, bytes: 200 * 1024 };
@@ -19,7 +21,7 @@ export const EDIT_MODEL = 'claude-sonnet-5-5';   // STATIC_EDIT_MODEL lo sigue p
 export const MSG = {
   tooHeavy: 'Este sitio trae archivos muy pesados para editarse por chat todavía (por ejemplo imágenes incrustadas en el HTML). Llega en un siguiente bloque.',
   failed: 'No pude aplicar ese cambio sin romper el sitio. Intenta pedirlo de otra forma.',
-  tooBig: 'El cambio era demasiado grande para un solo paso. Pídemelo en partes.',
+  tooBig: 'Se me acabó el tiempo antes de terminar. Pídemelo en partes más chicas.',
   chatFailed: 'No alcancé a contestarte. Pregúntamelo otra vez, con otras palabras si puedes.',   // modo Chat: nunca cambia nada
   busy: 'Ya hay un cambio en curso',
 };
@@ -1357,7 +1359,8 @@ ${JSON.stringify(shown)}` };
       let terminal = null;
       let reminded = false;
       let limit = false;
-      let wrote = false;   // usó alguna herramienta que no es solo de lectura
+      let closing = false;   // P2: ya se pidió cerrar
+      let wrote = false;  // usó alguna herramienta que no es solo de lectura
       let said = '';       // primer texto suelto del modelo
       const READ_ONLY = new Set(['view_file', 'search_files', 'read_rows']);
       st.started = true;
@@ -1390,6 +1393,11 @@ ${JSON.stringify(shown)}` };
           if (o.terminal) { terminal = o.terminal; break; }
         }
         if (limit || terminal) break;
+        // P2: casi sin tiempo, vueltas o llamadas → un solo aviso para cerrar con lo completo en vez de perderlo todo.
+        if (!chatOnly && !closing && (now() - t0 >= LOOP_LIMITS.ms - LOOP_LIMITS.closeMs || st.calls >= loop.turns - 2 || st.tools >= loop.tools - 4)) {
+          closing = true;
+          results.push({ type: 'text', text: 'TIME IS ALMOST UP. Do not start anything new. If the changes made so far are complete and leave the site working, call finish now; in the summary say what was done and what is still missing, so the owner can ask for it next. If they would leave the site half-broken, call cannot { message } explaining what is missing.' });
+        }
         messages = [...messages, { role: 'assistant', content: uses.map((u) => ({ type: 'tool_use', id: u.id, name: u.name, input: u.input })) }, { role: 'user', content: results }];
       }
       if (limit) { st.outcome = 'limit'; return fail(res, 422, 'TOO_BIG', chatOnly ? MSG.chatFailed : MSG.tooBig); }

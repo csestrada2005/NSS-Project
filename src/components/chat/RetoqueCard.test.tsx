@@ -36,12 +36,15 @@ describe('RetoqueCard (E4)', () => {
     expect(screen.queryByTestId('retoque-undo')).toBeNull();
     expect(screen.queryByTestId('retoque-probe')).toBeNull();
   });
-  it('si el retoque falló: una frase, sin botones ni lista de cambios', () => {
-    render(<RetoqueCard text="" card={{ changes: [], extras: [], layout: [], failed: 'No se pudo aplicar el cambio. No se guardó nada.' }} steps={[]} onUndo={() => {}} />);
+  it('si el retoque falló: una frase, sin Deshacer ni lista de cambios, pero con el historial (P2)', () => {
+    const open = vi.fn();
+    render(<RetoqueCard text="" card={{ changes: [], extras: [], layout: [], failed: 'No se pudo aplicar el cambio. No se guardó nada.' }} steps={[]} onUndo={() => {}} onOpenHistory={open} />);
     expect(screen.getByTestId('retoque-card').getAttribute('data-failed')).toBe('true');
     expect(screen.getByText(/No se guardó nada/)).toBeTruthy();
     expect(screen.queryByTestId('retoque-undo')).toBeNull();
     expect(screen.queryByTestId('retoque-changes')).toBeNull();
+    screen.getByTestId('retoque-history').click();
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });
 

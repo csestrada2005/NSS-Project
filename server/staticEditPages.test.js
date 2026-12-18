@@ -221,15 +221,15 @@ test('sitio grande (más de 120 KB): el modelo recibe SOLO el mapa, lee con herr
     assert.equal(w.s.calls[1].system[1].text, t);                            // el mapa no cambia durante el ciclo
     assert.match(w.s.files.get('js/app.js'), /var fin = 2;/);
   } finally { w.close(); }
-  assert.deepEqual([LOOP_LIMITS.big.tools, LOOP_LIMITS.big.turns, LOOP_LIMITS.ms], [60, 20, 150000]);
+  assert.deepEqual([LOOP_LIMITS.big.tools, LOOP_LIMITS.big.turns, LOOP_LIMITS.ms], [60, 30, 300000]);
   const many = (n) => Array.from({ length: n }, () => view('js/app.js', 2, 2));
   const ok = await start({ files: bigSite(), replies: [turn(...many(50)), turn(fin('listo'))] });          // 50 llamadas: en un sitio chico serían rechazadas
   const tooMany = await start({ files: bigSite(), replies: [turn(...many(61))] });
-  const turns = await start({ files: bigSite(), replies: Array.from({ length: 25 }, () => turn(view('js/app.js', 2, 2))) });
+  const turns = await start({ files: bigSite(), replies: Array.from({ length: 35 }, () => turn(view('js/app.js', 2, 2))) });
   const small = await start({ replies: [turn(...Array.from({ length: 41 }, () => view('index.html', 1, 1)))] });
   try {
     assert.equal((await ok.send()).status, 200);
-    for (const [w, n] of [[tooMany, 1], [turns, 20], [small, 1]]) {
+    for (const [w, n] of [[tooMany, 1], [turns, 30], [small, 1]]) {
       const r = await w.send();
       assert.deepEqual([r.status, r.body.error], [422, MSG.tooBig]);
       assert.equal(w.s.calls.length, n);
