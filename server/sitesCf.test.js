@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cfSites, SITES_WORKER } from './sitesCf.js';
 import { SITE_TAG } from './domainSite.js';
 
-function cloud({ dns = {}, attachStatus = 200 } = {}) {
+function cloud({ dns = {}, attachStatus = 200, busy = 0, sleep } = {}) {
   const objects = new Map();
   const domains = [];
   const calls = [];
@@ -17,6 +17,7 @@ function cloud({ dns = {}, attachStatus = 200 } = {}) {
     assert.equal(init.headers?.Authorization, 'Bearer T');
     const obj = /\/r2\/buckets\/wyrd-sitios\/objects\/(.+)$/.exec(p)?.[1];
     if (obj) {
+      if (m === 'PUT' && busy > 0 && obj.includes('/f/')) { busy--; return { ...json(429, {}), headers: new Headers(busy % 2 ? { 'retry-after': '3' } : {}) }; }
       if (m === 'PUT') { objects.set(obj, Buffer.from(init.body).toString('utf8')); return json(200, {}); }
       if (m === 'DELETE') { objects.delete(obj); return json(200, {}); }
       return objects.has(obj) ? json(200, JSON.parse(objects.get(obj))) : json(404, {});
@@ -37,7 +38,7 @@ function cloud({ dns = {}, attachStatus = 200 } = {}) {
     if (rec && m === 'DELETE') { for (const k of Object.keys(dns)) dns[k] = dns[k].filter((r) => r.id !== rec); return json(200, {}); }
     throw new Error(`llamada inesperada ${m} ${p}`);
   };
-  return { objects, domains, calls, dns, sites: cfSites({ token: 'T', accountId: 'A', fetchImpl, log: () => {} }) };
+  return { objects, domains, calls, dns, sites: cfSites({ token: 'T', accountId: 'A', fetchImpl, log: () => {}, ...(sleep ? { sleep } : {}) }) };
 }
 const zone = { id: 'z1', name: 'uno.com' };
 const f = (path, text, type = 'text/html') => ({ path, bytes: Buffer.from(text), type });
@@ -64,6 +65,18 @@ test('publicar: sube solo lo nuevo, el manifiesto va al final, guarda el anterio
   assert.notEqual(manifest(c).files['404.html'].h, manifest(c, 'p1', 'manifest.prev.json').files['404.html'].h, 'el 404 del sitio gana al genérico');
 });
 
+test('P3: con 429 de Cloudflare espera (Retry-After o 2, 4… s) y reintenta; un error que no es 429/5xx no se reintenta', async () => {
+  const waits = [];
+  const c = cloud({ busy: 3, sleep: async (ms) => { waits.push(ms); } });
+  const r = await c.sites.publish({ projectId: 'p1', files: [f('index.html', 'v1')], fallback404: Buffer.from('404') });
+  assert.equal(r.uploaded, 2);
+  assert.equal(blobs(c), 2);
+  assert.equal(waits.length, 3);
+  assert.ok(waits.every((ms) => ms >= 2000 && ms <= 60000));
+  assert.ok(waits.includes(3000), 'respeta Retry-After');
+  const never = cloud({ busy: 99, sleep: async () => {} });
+  await assert.rejects(never.sites.publish({ projectId: 'p1', files: [f('index.html', 'v1')], fallback404: Buffer.from('404') }), /r2 put 429/);
+});
 test('conectar: raíz + www al servidor de sitios, www redirige; quita registros viejos de Wyrd; un registro ajeno = choque y nada escrito', async () => {
   const c = cloud({ dns: { 'uno.com': [{ id: 'r1', type: 'A', name: 'uno.com', content: '76.76.21.21', comment: SITE_TAG }], 'www.uno.com': [{ id: 'r2', type: 'TXT', name: 'www.uno.com', content: 'x' }] } });
   assert.deepEqual(await c.sites.attachDomain({ projectId: 'p1', domain: 'uno.com', zone }), { primary: 'uno.com' });

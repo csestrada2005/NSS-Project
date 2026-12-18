@@ -27,7 +27,7 @@ const keyPath = (key) => key.split('/').map(encodeURIComponent).join('/');
 /**
  * @param {{ token: string, accountId: string, fetchImpl?: typeof fetch, log?: (l: string) => void }} c
  */
-export function cfSites({ token, accountId, fetchImpl = fetch, log = console.log }) {
+export function cfSites({ token, accountId, fetchImpl = fetch, log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const acc = `${CF}/accounts/${encodeURIComponent(accountId)}`;
   const auth = { Authorization: `Bearer ${token}` };
   const api = async (url, init = {}) => {
@@ -37,9 +37,16 @@ export function cfSites({ token, accountId, fetchImpl = fetch, log = console.log
     return { ok: r.ok, status: r.status, body };
   };
   const obj = (key) => `${acc}/r2/buckets/${SITES_BUCKET}/objects/${keyPath(key)}`;
+  // P3: la API de Cloudflare permite ~1200 pedidos cada 5 min; un sitio de 1600+ archivos (Clínica Ser) los rebasa en la 1.ª publicación.
+  // Con 429 (o 5xx) se espera lo que pide Retry-After (o 2, 4, 8… s, máx. 60) y se reintenta, hasta ~6 min por archivo.
   const putObj = async (key, bytes, type = 'application/octet-stream') => {
-    const r = await fetchImpl(obj(key), { method: 'PUT', headers: { ...auth, 'Content-Type': type }, body: bytes });
-    if (!r.ok) throw err('R2_WRITE_FAILED', `r2 put ${r.status}`);
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetchImpl(obj(key), { method: 'PUT', headers: { ...auth, 'Content-Type': type }, body: bytes });
+      if (r.ok) return;
+      if ((r.status !== 429 && r.status < 500) || attempt >= 9) throw err('R2_WRITE_FAILED', `r2 put ${r.status}`);
+      const after = Number(r.headers?.get?.('retry-after'));
+      await sleep(1000 * Math.min(60, after > 0 ? after : 2 ** (attempt + 1)));
+    }
   };
   const getJson = async (key) => {
     const r = await fetchImpl(obj(key), { headers: auth });
