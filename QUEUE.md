@@ -3,6 +3,10 @@ Solo lo PENDIENTE, un renglón cada uno. El historial completo, sin tocar, vive 
 Para checar: Ctrl+F5 y confirmar que el `index-*.js` de la consola es nuevo (si no, el mundo es «no medible»); si el cambio es solo del servidor, `/api/health` debe dar el commit subido. Una sesión por bloque; al cerrar, actualizar este archivo.
 2026-12-15 (Samuel): todo lo que decía «sin check» de noviembre y principios de diciembre se da por checado; ya no hay proyectos de prueba; Stripe no se prueba (Mercado Pago funciona); el clip con Word/Excel/CSV funciona.
 
+## PUBLICAR — Clínica Ser no publica («request entity too large») y revisión/publicación lentas (2026-12-17)
+- P1 (`7ef9f75`, Samuel: A + B1): Publicar ya no manda el sitio en el pedido (el servidor nunca lo usaba; tope 10 MB); revisión, lectura y subida a Cloudflare de 8 en 8 (`server/mapLimit.js`). Local: tsc OK; server 1646/1646; UI 730/730.
+- Mundos (Render, Clínica Ser): P0 bundle nuevo; P1 «Revisar sitio» termina, más rápido; P2 Publicar (lo da Samuel: sitio de cliente) sin 413 y el dominio muestra lo nuevo. Fallo: 413 otra vez, o «r2 put 429» = STOP. Check pendiente.
+
 ## LIMPIEZA — Código muerto y pendientes técnicos (2026-12-15). Samuel: el sistema ya está en producción. CERRADO (L1–L3 con check; L4 sin check de pantalla)
 - Código muerto: flujo viejo de tratos (`/deals/legacy`, `/api/deals/*` con `/accept`, `/revise`, `send-to-client`), «Ver como» (puerta temporal) y lo que quede del generador retirado.
 - Orden (Samuel: sí, y L2 = A quitar «Ver como»): L1 tratos viejos → L2 Ver como → L3 restos/archivos sin uso → L4 técnicos.
