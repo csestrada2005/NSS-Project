@@ -5,6 +5,7 @@ import { isPublishable } from '../../src/utils/staticSite.js';
 import { auditSite } from '../siteAudit.js';
 import { visitTag } from '../siteVisits.js';
 import { verifyTag } from '../searchConsole.js';
+import { mapLimit } from '../mapLimit.js';
 
 export function registerDeploy(app, deps) {
   const { appUrl, cfSites, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl } = deps;
@@ -22,8 +23,7 @@ export function registerDeploy(app, deps) {
   // W3: revisión antes de publicar (solo avisa; no llama a ningún modelo). La usan Publicar, «Revisar sitio» y el conector de Claude (WN6 M1).
   const auditProject = async (projectId) => {
     const rows = (await sitePreviewStore.listSiteFiles(projectId)).filter((r) => isPublishable(r.path));
-    const files = [];
-    for (const row of rows) {
+    const files = await mapLimit(rows, 8, async (row) => {
       const f = { path: row.path, size: Number(row.size_bytes) || 0 };
       const raster = /^image\/(jpeg|png|webp|gif|avif)$/i.test(row.content_type ?? '');
       if (isTextual(row.content_type) || raster) {
@@ -34,8 +34,8 @@ export function registerDeploy(app, deps) {
           else f.text = bytes.toString('utf8');
         }
       }
-      files.push(f);
-    }
+      return f;
+    });
     return auditSite(files);
   };
   app.get('/api/deploy/:projectId/audit', async (req, res) => {

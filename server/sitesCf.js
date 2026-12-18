@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mapLimit } from './mapLimit.js';
 import { fileURLToPath } from 'node:url';
 import { listRecords, removeTagged, siteTargets, SITE_TAG } from './domainSite.js';
 
@@ -79,15 +80,14 @@ export function cfSites({ token, accountId, fetchImpl = fetch, log = console.log
     const prev = await getJson(`${base}/manifest.prev.json`);
     const have = new Set(Object.values(current?.files ?? {}).map((f) => f.h));
     const manifest = { files: {} };
-    let uploaded = 0;
+    const todo = new Map();   // hash → bytes, solo lo que Cloudflare no tiene (un archivo repetido se sube una vez)
     for (const f of list) {
       const h = sha256(f.bytes);
       manifest.files[f.path] = { h, t: f.type || 'application/octet-stream' };
-      if (have.has(h)) continue;
-      await putObj(`${base}/f/${h}`, f.bytes);
-      have.add(h);
-      uploaded++;
+      if (!have.has(h)) todo.set(h, f.bytes);
     }
+    await mapLimit([...todo], 8, ([h, bytes]) => putObj(`${base}/f/${h}`, bytes));
+    const uploaded = todo.size;
     if (current) await putObj(`${base}/manifest.prev.json`, Buffer.from(JSON.stringify(current)), 'application/json');
     await putObj(`${base}/manifest.json`, Buffer.from(JSON.stringify(manifest)), 'application/json');   // aquí cambia el sitio
     const keep = new Set([...Object.values(manifest.files), ...Object.values(current?.files ?? {})].map((f) => f.h));

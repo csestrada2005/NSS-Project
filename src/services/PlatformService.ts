@@ -277,7 +277,7 @@ class PlatformService {
   }
 
   /** Trigger a managed Vercel deployment for the given project. */
-  async deployProject(projectId: string, files: Record<string, string>, projectName: string): Promise<{
+  async deployProject(projectId: string): Promise<{
     url?: string;
     deploymentId?: string;
     error?: string;
@@ -295,7 +295,7 @@ class PlatformService {
       const response = await fetch(`/api/deploy/${projectId}`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ files, projectName }),
+        body: '{}',   // el servidor lee los archivos guardados; mandar el sitio aquí rompía con «request entity too large»
       });
       this.handleAuthError(response);
       return response.json();

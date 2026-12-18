@@ -32,7 +32,7 @@ describe('DeployManager — arreglar y volver a publicar', () => {
     expect(screen.getByText(/Última publicación: hace 5 min/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Actualizar/ }));
     await waitFor(() => expect(deploy).toHaveBeenCalledTimes(1));
-    expect(deploy.mock.calls[0][1]).toEqual({ 'src/A.tsx': 'cambio nuevo' });
+    expect(deploy).toHaveBeenCalledWith('p');   // solo el id: el servidor lee los archivos guardados (sin «request entity too large»)
     expect(await screen.findByText('¡Publicado correctamente!')).toBeInTheDocument();
   });
 

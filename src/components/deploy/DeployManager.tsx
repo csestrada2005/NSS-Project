@@ -163,11 +163,8 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
     setSecurityBlock([]);
 
     try {
-      const current = filesRef.current;
-      const filesObj = current ? Object.fromEntries(current) : {};
-
       setStage('uploading');
-      const result = await platformService.deployProject(projectId, filesObj, `nebu-${projectId}`);
+      const result = await platformService.deployProject(projectId);
 
       if (result.error) {
         if (result.error === 'security' && result.findings?.length) {

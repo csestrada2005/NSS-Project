@@ -9,6 +9,7 @@ import { isPublishable } from '../src/utils/staticSite.js';
 import { loggerFor } from './errorLog.js';
 import { injectVisitTag } from './siteVisits.js';
 import { injectHeadTag } from './searchConsole.js';
+import { mapLimit } from './mapLimit.js';
 const logError = loggerFor('sitio');
 
 // ---------------------------------------------------------------------------
@@ -66,9 +67,10 @@ export async function prepareStaticFiles({ projectId, rows: allRows, readBytes, 
   if (!rows.some((r) => r.path === 'index.html')) return fail(400, { error: 'El sitio importado no tiene index.html.', code: 'NO_INDEX' });
 
   // 1. Leer todo (≤ 80 MB por las reglas de la importación) y revisar secretos ANTES de publicar.
+  const all = await mapLimit(rows, 8, readBytes);
   const files = [];
-  for (const row of rows) {
-    const bytes = await readBytes(row);
+  for (const [i, row] of rows.entries()) {
+    const bytes = all[i];
     if (!bytes) return fail(502, { error: `Falta el archivo «${row.path}» en el almacén del proyecto.`, code: 'MISSING_FILE' });
     files.push({ path: row.path, bytes, textual: isTextual(row.content_type), type: row.content_type });
   }
