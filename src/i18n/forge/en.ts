@@ -1811,7 +1811,6 @@ export const en = {
   'products.savedAsSaid': 'I saved your products with their exact names.',
   'chat.offerDecline': 'No, thanks',
   'chat.offerDeclined': 'Okay, we leave it as it is.',
-  'chat.yesToWhat': 'Yes to what? I have no open question. Tell me what you want me to do.',
   'products.noneYet': 'You have no saved products yet.',
   'facts.saved': 'Done: I saved {list}. It now shows on your site.',
   'facts.stillPending': 'Still missing: {list}.',

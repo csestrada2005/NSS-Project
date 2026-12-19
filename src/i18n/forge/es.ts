@@ -1806,7 +1806,6 @@ export const es: Record<ForgeKey, string> = {
   'products.savedAsSaid': 'Guardé tus productos con su nombre tal cual.',
   'chat.offerDecline': 'No, gracias',
   'chat.offerDeclined': 'Va, lo dejamos así.',
-  'chat.yesToWhat': '¿Sí a qué? No tengo ninguna pregunta abierta. Dime qué quieres que haga.',
   'products.noneYet': 'Aún no tienes productos guardados.',
   'facts.saved': 'Listo: guardé {list}. Ya aparece en tu sitio.',
   'facts.stillPending': 'Aún faltan: {list}.',

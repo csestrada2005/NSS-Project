@@ -104,14 +104,15 @@ describe('la pregunta abierta del mensaje', () => {
     expect(screen.getAllByText('Va, lo dejamos así.').length).toBeGreaterThan(0);
   });
 
-  it('"sí" SIN pregunta abierta → "¿Sí a qué?", no se adivina', async () => {
+  it('"sí" SIN offer → va a la IA tal cual (lee su último mensaje; ya no «¿Sí a qué?»)', async () => {
     setForgeLang('es');
-    const onSend = vi.fn();
+    const onSend = vi.fn(async () => ({ success: true, modifiedFiles: [] }));
     render(<Host onSend={onSend} sitePending={['phone']}
-      initial={[{ role: 'user', content: 'x' }, { role: 'assistant', content: 'Proyecto generado.', filesModifiedCount: 5, pendingData: ['phone'] }]} />);
-    await type('sí');
-    expect(onSend).not.toHaveBeenCalled();
-    expect(screen.getAllByText(/¿Sí a qué\?/).length).toBeGreaterThan(0);
+      initial={[{ role: 'user', content: 'x' }, { role: 'assistant', content: 'Puedo cambiar las páginas en tandas.', filesModifiedCount: 5, pendingData: ['phone'] }]} />);
+    await type('Si, hazlo');
+    expect(onSend).toHaveBeenCalled();
+    expect((onSend.mock.calls[0] as unknown[])[0]).toBe('Si, hazlo');
+    expect(screen.queryByText(/¿Sí a qué\?/)).toBeNull();
   });
 
   it('"sí, y cambia el color" ya es un pedido → va normal', async () => {

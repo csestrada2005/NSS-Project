@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { auditSeo, robotsBlocksAll, pageUrl, sitemapXml, robotsTxt, SEO_FIX_REQUEST, SEO_REVIEW_REQUEST } from '../src/utils/seoAudit.js';
-import { seoFixText, seoReviewText } from './staticSeo.js';
+import { seoFixText, seoSitemap, seoReviewText } from './staticSeo.js';
 
 const GOOD = (path, title, desc, url) => `<!doctype html><html lang="es"><head><title>${title}</title>
 <meta name="description" content="${desc}"><link rel="canonical" href="${url}">
@@ -63,9 +63,11 @@ test('publicado: canonical, og:url y sitemap usan las direcciones de Wyrd; el no
   const text = seoFixText(a);
   assert.match(text, /set href to exactly https:\/\/nuevo\.mx\/\./);
   assert.match(text, /REMOVE the noindex/);
-  assert.match(text, /<loc>https:\/\/nuevo\.mx\/<\/loc>/);
-  assert.match(text, /<loc>https:\/\/nuevo\.mx\/blog\/<\/loc>/);
-  assert.doesNotMatch(text, /oculta\.html<\/loc>/);
+  assert.match(text, /sitemap\.xml: Wyrd already wrote it with the 2 page addresses/);   // A+: el sitemap lo escribe Wyrd, no el modelo
+  const map = seoSitemap(a);
+  assert.match(map, /<loc>https:\/\/nuevo\.mx\/<\/loc>/);
+  assert.match(map, /<loc>https:\/\/nuevo\.mx\/blog\/<\/loc>/);
+  assert.doesNotMatch(map, /oculta\.html<\/loc>/);
   assert.match(text, /Sitemap: https:\/\/nuevo\.mx\/sitemap\.xml/);
 });
 
@@ -126,4 +128,13 @@ test('SEO2: el pedido de revisión se reconoce y el texto lleva lo medido, el fo
   assert.match(text, /Never recommend what Wyrd already does by itself: creating sitemap\.xml/);
   assert.match(text, /not published yet/);
   assert.match(seoReviewText({ audit, images: [], perf: null }), /none yet/);
+});
+
+test('A+: con más de 5 canonical equivocados va UNA instrucción con replace_everywhere y {url_path}; sin dirección no hay sitemap de Wyrd', () => {
+  const page = (n) => `<html lang="es"><head><title>Artículo número ${n} del blog</title><link rel="canonical" href="https://www.viejo.mx/a${n}.html"></head></html>`;
+  const files = new Map(Array.from({ length: 7 }, (_, n) => [`a${n}.html`, page(n)]));
+  const text = seoFixText(auditSeo(files, 'https://nuevo.mx'));
+  assert.match(text, /7 pages have a canonical pointing to another address[\s\S]*https:\/\/nuevo\.mx\/\{url_path\}[\s\S]*replace_everywhere/);
+  assert.doesNotMatch(text, /set href to exactly/);
+  assert.equal(seoSitemap(auditSeo(files, null)), null);
 });

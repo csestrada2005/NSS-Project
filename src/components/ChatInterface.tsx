@@ -637,13 +637,13 @@ export function ChatInterface({
     }
     // Una sola pregunta abierta por mensaje (2026-10-18, Samuel): un "sí"/"no" corto
     // responde ESA pregunta (guardada como offer, no como texto), sin IA. Un "sí" sin
-    // pregunta abierta no se adivina: "¿Sí a qué?".
+    // offer va a la IA (2026-12-18, Samuel): Forge ofrece cosas en texto («puedo hacerlo
+    // en tandas») y lee su último mensaje; antes la pantalla contestaba «¿Sí a qué?».
     const reply = chips.length === 0 && queue.length === 0 ? shortReply(text) : null;
     if (reply) {
       const open = last && last.role === 'assistant' ? last.offer : undefined;
       if (reply === 'yes' && open) { sendToBuild(open.action); return; }
       if (reply === 'no' && open) { answerLocally(text, tNow('chat.offerDeclined')); return; }
-      if (reply === 'yes') { answerLocally(text, tNow('chat.yesToWhat')); return; }
     }
     sendMessage(text, chips);
   };

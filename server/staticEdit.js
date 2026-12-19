@@ -41,7 +41,7 @@ import { planPaySetup, paySystemText, dropAcceptLine, PAY_PROVIDERS } from './si
 import { whatsappSystemText } from './siteWhatsapp.js';
 import { RECIPES, RECIPES_TEXT, recipeText } from './staticRecipes/index.js';
 import { auditSeo, SEO_FIX_REQUEST, SEO_REVIEW_REQUEST } from '../src/utils/seoAudit.js';
-import { seoFixText, seoReviewText, SEO_REVIEW_MAX_CHARS } from './staticSeo.js';
+import { seoFixText, seoSitemap, seoReviewText, SEO_REVIEW_MAX_CHARS } from './staticSeo.js';
 import sharp from 'sharp';
 import { PERF_FIX_REQUEST, PERF_WARN_ONLY, SCENE3D_FIX_REQUEST, has3d, isPhotoAudit, perfIgnoreEntry, splitPerfIgnored } from '../src/utils/perfAudit.js';
 import { perfFixText, SCENE3D_FIX_TEXT } from './staticPerf.js';
@@ -144,6 +144,7 @@ Sites with several pages:
 - When you add a page, add its link to the navigation of EVERY page that has one.
 - A change to something repeated (menu, footer, header, shared styles) goes in ALL the pages: find them with search_files and say how many in the summary ("lo cambié en 5 páginas").
 - Internal links are always relative and point to files that exist.
+- The same change in many files (a domain, a phone, a repeated menu or footer, each page's canonical): ONE replace_everywhere, never one replace_in_file per page. A request that touches hundreds of pages is not too big when the change is the same pattern everywhere.
 - When the message says which page the user has open, "this page" means that one.
 
 ${cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn, services })}`;
@@ -602,6 +603,43 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
       work.set(path, cur.slice(0, at) + n + cur.slice(at + o.length));   // slice, no String.replace: el `$` del texto nuevo no es especial
       return { ok: true, text: `ok (line ${cur.slice(0, at).split('\n').length})` };
     },
+    /**
+     * A+ (2026-12-18): el MISMO cambio en muchos archivos en una llamada (Clínica Ser: 580 páginas con www). Literal o patrón (regex, flag g);
+     * en `new`, {path} = ruta del archivo y {url_path} = su dirección (index.html → '', blog/index.html → 'blog/'). → { ok, text }
+     */
+    replaceEverywhere(oldS, newS, { regex = false, ext = '' } = {}) {
+      const bad = (text) => ({ ok: false, text: `replace_everywhere: ${text}` });
+      if (typeof oldS !== 'string' || oldS === '' || oldS.length > 1000 || typeof newS !== 'string') return bad('"old" must be 1-1000 characters and "new" a string.');
+      let re = null;
+      if (regex) {
+        // shortcut: solo frena el caso clásico de patrón que se cuelga ((a+)+, (.*)*); un patrón raro podría seguir siendo lento. Si pasa, correrlo en un worker con tiempo.
+        if (/\([^)]*[+*}][^)]*\)\s*[+*{]/.test(oldS)) return bad('no nested quantifiers like (a+)+ or (.*)*: write a simpler pattern.');
+        try { re = new RegExp(oldS, 'g'); } catch (e) { return bad(`invalid regex (${e.message}).`); }
+        if (new RegExp(oldS).test('')) return bad('the regex must not match empty text.');
+      }
+      const want = ext ? `.${String(ext).replace(/^\./, '').toLowerCase()}` : '';
+      let total = 0;
+      const files = [];
+      for (const [path, cur] of work) {
+        if (want && !path.toLowerCase().endsWith(want)) continue;
+        const urlPath = path === 'index.html' ? '' : path.endsWith('/index.html') ? path.slice(0, -'index.html'.length) : path;
+        // Con funciones: un `$` en la ruta nunca se lee como $1. En modo regex la ruta va escapada porque `new` sí admite $1.
+        const fill = (s, esc = (v) => v) => s.replaceAll('{path}', () => esc(path)).replaceAll('{url_path}', () => esc(urlPath));
+        let count; let next;
+        if (re) {
+          count = (cur.match(re) ?? []).length;
+          next = count ? cur.replace(re, fill(newS, (v) => v.replaceAll('$', '$$$$'))) : cur;
+        } else {
+          let o = oldS; let n = fill(newS);
+          if (cur.includes('\r\n') && !o.includes('\r')) { o = o.replace(/\n/g, '\r\n'); n = n.replace(/\n/g, '\r\n'); }
+          count = countOf(cur, o);
+          next = count ? cur.split(o).join(n) : cur;   // split/join: el `$` del texto nuevo no es especial
+        }
+        if (next !== cur) { work.set(path, next); total += count; files.push(path); }
+      }
+      if (!files.length) return { ok: true, text: `No matches${want ? ` in the ${want} files` : ''}: nothing changed.` };
+      return { ok: true, text: `ok: ${total} change${total === 1 ? '' : 's'} in ${files.length} file${files.length === 1 ? '' : 's'} (${files.slice(0, 8).join(', ')}${files.length > 8 ? ', …' : ''}). Check one with view_file.` };
+    },
     view(path, from, to) {
       if (typeof path !== 'string' || !work.has(path)) return { ok: false, text: notEditable(path) };
       const lines = work.get(path).split(/\r?\n/);
@@ -619,10 +657,10 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 
 // ---- Herramientas que ve el modelo ----
 // B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
-export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'create_file', 'delete_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template', 'account_email']);
+export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'replace_everywhere', 'create_file', 'delete_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template', 'account_email']);
 // E4: tipo de cada paso visible (el estudio le pone ícono): leer, cambiar, base, IA, revisar, guardar.
 export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
-const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', create_file: 'change', delete_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save', account_email: 'save' };
+const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', replace_everywhere: 'change', create_file: 'change', delete_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save', account_email: 'save' };
 export const CHANGES_LIMITS = { max: 8, text: 140 };
 /** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
 /** UX1 (decisión de Samuel): lo que la IA le escribe al usuario va con comillas rectas, "así", nunca «así». */
@@ -643,6 +681,7 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
     tool('replace_in_file', 'Replace ONE exact occurrence of `old` with `new` in a site file. Answers ok, not found (with similar lines) or how many times it appears.', { path: { type: 'string' }, old: { type: 'string' }, new: { type: 'string' } }, ['path', 'old', 'new']),
+    tool('replace_everywhere', 'The SAME change in many files in ONE call (a domain, a phone, a repeated block, each page\'s canonical). Replaces EVERY occurrence of `old` in every editable file, or only in files ending in `ext` (e.g. "html"). regex true = `old` is a JavaScript regular expression (flag g; $1 in `new` = first group; no nested quantifiers). In `new`, {path} = that file\'s path and {url_path} = its address path ("" for index.html, "blog/" for blog/index.html). Use it instead of many replace_in_file calls, then view_file one changed file to confirm.', { old: { type: 'string' }, new: { type: 'string' }, regex: { type: 'boolean' }, ext: { type: 'string' } }, ['old', 'new']),
     tool('create_file', 'Create a NEW .html, .css, .js or .json file (never over an existing one, never in vendor/ or wyrd/). Saved when finish is accepted.', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
     tool('delete_file', 'Delete an existing site file (only the editable files listed; never the home page). Use it when the owner asks to delete a file, or to remove a file left by mistake. Finish is refused while another file still names it. Applied when finish is accepted; the owner can bring it back from the version history.', { path: { type: 'string' } }, ['path']),
   ];
@@ -992,8 +1031,11 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       if (dbOk) system.push({ type: 'text', text: dbSystemText({ ready: dbReady, schema: dbSchema, accounts: accountsOn, mail, roles: Boolean(dbSchema.rolesOn) }) });
       if (svcState) system.push({ type: 'text', text: servicesSystemText({ base: services.appUrl(), projectId, state: svcState, firstTime: ![...originals.values()].some((c) => USES_SERVICES.test(c)) }) });
       // B9a: «Arreglar SEO» manda un pedido corto; la lista exacta (con las direcciones de Wyrd) se arma aquí con los archivos reales.
+      let seoMap = null;   // A+: sitemap.xml que escribe Wyrd (se pone en la copia de trabajo más abajo)
       if (SEO_FIX_REQUEST.test(message)) {
-        const seo = seoFixText(auditSeo(originals, await Promise.resolve(publishedUrl(projectId)).catch(() => null)));
+        const fixAudit = auditSeo(originals, await Promise.resolve(publishedUrl(projectId)).catch(() => null));
+        seoMap = seoSitemap(fixAudit);
+        const seo = seoFixText(fixAudit);
         system.push({ type: 'text', text: seo || 'SEO FIX. The user pressed «Arreglar SEO» but Wyrd found nothing left to fix: change nothing and call finish saying so in the user\'s language.' });
       }
       // SEO2: «Revisión a fondo»: lo que Wyrd ya midió (revisión gratis, pesos y anchos de las fotos, última velocidad) para que el informe no adivine.
@@ -1102,6 +1144,10 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         files: siteRows.length + attachments.length + pdfCopies.length,
         bytes: siteRows.reduce((a, x) => a + Number(x.size_bytes), 0) + attachments.reduce((a, x) => a + x.buf.length, 0) + pdfCopies.reduce((a, c) => a + c.size, 0),
       });
+      if (seoMap) {
+        if (ws.work.has('sitemap.xml')) ws.work.set('sitemap.xml', seoMap);
+        else { const c = ws.create('sitemap.xml', seoMap); if (!c.ok) logError('[static-edit] sitemap de Wyrd no se pudo crear:', c.text); }
+      }
       const allHtml = siteRows.map((x) => x.path).filter((p) => /\.html?$/i.test(p));
       let aiOps = [];          // operaciones de IA ya validadas (la última con el mismo nombre gana)
       // IA-3: contexto de la base para validar quién usa una función y qué lee (cuentas/roles que este mismo retoque enciende cuentan).
@@ -1188,6 +1234,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
         switch (name) {
           case 'view_file': { const v = ws.view(i.path, i.from_line, i.to_line); return v.ok ? { text: v.text } : bad(v.text); }
           case 'replace_in_file': { const v = ws.replace(i.path, i.old, i.new); return v.ok ? { text: v.text } : bad(v.text); }
+          case 'replace_everywhere': { const v = ws.replaceEverywhere(i.old, i.new, { regex: i.regex === true, ext: typeof i.ext === 'string' ? i.ext : '' }); return v.ok ? { text: v.text } : bad(v.text); }
           case 'search_files': { const v = ws.search(i.query); return v.ok ? { text: v.text } : bad(v.text); }
           case 'create_file': { const v = ws.create(i.path, i.content); return v.ok ? { text: v.text } : bad(v.text); }
           case 'delete_file': { const v = ws.remove(i.path); return v.ok ? { text: v.text } : bad(v.text); }

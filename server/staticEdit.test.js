@@ -84,9 +84,9 @@ test('view_file: tramo con números, máximo 200 líneas, fuera de rango y prote
 test('syntaxErrors y herramientas: set de herramientas según lo que el sitio tiene', async () => {
   assert.equal((await syntaxErrors('a.js', 'let a = (', transform)).length, 1);
   const names = (o) => buildTools(o).map((t) => t.name);
-  assert.deepEqual(names({}), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'delete_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
+  assert.deepEqual(names({}), ['view_file', 'search_files', 'replace_in_file', 'replace_everywhere', 'create_file', 'delete_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
   assert.deepEqual(names({ chatOnly: true, dbOn: true, aiOn: true }), ['view_file', 'search_files', 'answer']);   // UX3: Chat solo lee y contesta
-  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'delete_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'recipe', 'note', 'cannot', 'answer', 'finish']);
+  assert.deepEqual(names({ dbOn: true, aiOn: true, checksOn: true, testOn: true }), ['view_file', 'search_files', 'replace_in_file', 'replace_everywhere', 'create_file', 'delete_file', 'db_change', 'ai_function', 'ai_function_delete', 'set_checks', 'start_test', 'recipe', 'note', 'cannot', 'answer', 'finish']);
 });
 
 test('el prompt: una sola sección «When to use cannot» y nada del formato viejo', () => {
@@ -165,7 +165,7 @@ test('éxito: guarda, actualiza tamaño y cobra tokens con intentType static_edi
     assert.equal(w.s.sizes.get('index.html'), Buffer.byteLength(w.s.files.get('index.html')));
     assert.deepEqual(w.s.acc, [{ id: 'i1', userId: 'u1', projectId: 'p1', intentType: 'static_edit', tokensInput: 100, tokensOutput: 10 }]);
     assert.ok(w.s.calls[0].system[1].cache_control);
-    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'replace_in_file', 'create_file', 'delete_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
+    assert.deepEqual(w.s.calls[0].tools.map((t) => t.name), ['view_file', 'search_files', 'replace_in_file', 'replace_everywhere', 'create_file', 'delete_file', 'recipe', 'note', 'cannot', 'answer', 'finish']);
   } finally { w.close(); }
 });
 
@@ -265,6 +265,38 @@ test('cannot: se devuelve el mensaje y no se toca nada, aunque ya hubiera cambio
     assert.equal(w.s.writes, 0);
     assert.equal(w.s.files.get('index.html'), HTML);
     assert.match(w.s.logs[0], /result=no_puedo/);
+  } finally { w.close(); }
+});
+
+test('A+ replace_everywhere: literal en todos los archivos, patrón con {url_path} y $1, filtro por extensión y frenos', () => {
+  const ws = createWorkspace(new Map([
+    ['index.html', '<link rel="canonical" href="https://www.c.com/">\r\n<a href="https://www.c.com/x.html">'],
+    ['blog/index.html', '<link rel="canonical" href="https://www.c.com/old">'],
+    ['a$b.html', '<link rel="canonical" href="https://www.c.com/zz">'],
+    ['sitemap.xml', '<loc>https://www.c.com/</loc>'],
+  ]));
+  assert.match(ws.replaceEverywhere('https://www.c.com', 'https://c.com', { ext: 'xml' }).text, /1 change in 1 file/);
+  assert.equal(ws.work.get('sitemap.xml'), '<loc>https://c.com/</loc>');
+  assert.match(ws.work.get('index.html'), /www/, 'ext deja fuera los .html');
+  const r = ws.replaceEverywhere('<link rel="canonical" href="https://www\\.c\\.com/([^"]*)">', '<link rel="canonical" href="https://c.com/{url_path}" data-was="$1">', { regex: true, ext: 'html' });
+  assert.match(r.text, /3 changes in 3 files/);
+  assert.match(ws.work.get('index.html'), /^<link rel="canonical" href="https:\/\/c\.com\/" data-was="">\r\n/);
+  assert.match(ws.work.get('blog/index.html'), /href="https:\/\/c\.com\/blog\/" data-was="old"/);
+  assert.match(ws.work.get('a$b.html'), /href="https:\/\/c\.com\/a\$b\.html" data-was="zz"/, 'un $ en la ruta no se lee como $1');
+  assert.match(ws.replaceEverywhere('\n<a', '\n<b').text, /1 change/, 'el salto de línea se adapta a CRLF');
+  assert.match(ws.replaceEverywhere('no-existe', 'x').text, /No matches/);
+  for (const [old, why] of [['(a+)+', /nested/], ['x*', /empty/], ['(', /invalid regex/]]) assert.match(ws.replaceEverywhere(old, 'y', { regex: true }).text, why);
+  assert.equal(ws.replaceEverywhere('', 'y').ok, false);
+});
+
+test('A+ Arreglo de SEO: Wyrd escribe el sitemap con todas las páginas aunque el modelo no lo toque', async () => {
+  const w = await start({ files: { 'index.html': HTML, 'sitemap.xml': '<urlset><url><loc>https://www.viejo.mx/</loc></url></urlset>' }, published: 'https://c.mx', replies: [turn(fin('Listo.'))] });
+  try {
+    const r = await w.send('Arreglo de SEO: arregla lo que falta para que Google encuentre y muestre bien el sitio.');
+    assert.equal(r.status, 200);
+    assert.ok(r.body.changed.includes('sitemap.xml'));
+    assert.match(w.s.files.get('sitemap.xml'), /<loc>https:\/\/c\.mx\/<\/loc>/);
+    assert.match(JSON.stringify(w.s.calls[0].system), /Wyrd already wrote it/);
   } finally { w.close(); }
 });
 

@@ -30,11 +30,23 @@ const SITE_FIX = {
  * @param {ReturnType<import('../src/utils/seoAudit.js').auditSeo>} audit
  * @returns {string} '' si no hay nada que el retoque pueda arreglar
  */
+/** A+: el sitemap nuevo lo escribe Wyrd (580 direcciones no caben en una respuesta del modelo). null = no hace falta o no hay dirección. */
+export function seoSitemap(audit) {
+  const s = new Set(audit.site);
+  if (!audit.base || !(s.has('sitemap_missing') || s.has('sitemap_stale'))) return null;
+  return sitemapXml(audit.pages.filter((p) => !p.issues.includes('noindex_page')).map((p) => pageUrl(audit.base, p.path)));
+}
+
+const BULK_CANONICAL = 5;   // A+: con más páginas que esto, el canonical equivocado va en UNA instrucción (replace_everywhere) y no página por página
+
 export function seoFixText(audit) {
   const { base } = audit;
   const lines = [];
+  const wrongCanon = audit.pages.filter((p) => p.url && p.issues.includes('canonical_wrong'));
+  const bulk = wrongCanon.length > BULK_CANONICAL;
+  if (bulk) lines.push(`- ${wrongCanon.length} pages have a canonical pointing to another address. Each page's canonical href, and its og:url when it has one, must be exactly ${base}/{url_path} (its own address). Do it with replace_everywhere (regex true, ext "html", "new" using {url_path}): one call for the canonical tags, one for og:url. Then view_file two pages to confirm.`);
   for (const p of audit.pages) {
-    const todo = p.issues.filter((k) => PAGE_FIX[k]).map((k) => PAGE_FIX[k].replaceAll('{BIZ_URL}', base ? `url "${base}/"` : 'no url (the site is not published yet)').replaceAll('{URL}', p.url ?? '').replaceAll('{BASE}', base ?? '').replace(/^N /, `${p.imgs} `));
+    const todo = p.issues.filter((k) => PAGE_FIX[k] && !(bulk && k === 'canonical_wrong')).map((k) => PAGE_FIX[k].replaceAll('{BIZ_URL}', base ? `url "${base}/"` : 'no url (the site is not published yet)').replaceAll('{URL}', p.url ?? '').replaceAll('{BASE}', base ?? '').replace(/^N /, `${p.imgs} `));
     if (todo.length) lines.push(`- ${p.path}${p.url ? ` (URL ${p.url})` : ''}:\n${todo.map((x) => `  - ${x}`).join('\n')}`);
   }
   const s = new Set(audit.site);
@@ -44,7 +56,7 @@ export function seoFixText(audit) {
     if (s.has('robots_missing')) lines.push(`- Create robots.txt with exactly:\n${robotsTxt(base)}`);
     if (s.has('robots_blocks_all')) lines.push(`- robots.txt blocks the WHOLE site for every search engine: replace its content with exactly:\n${robotsTxt(base)}`);
     if (s.has('robots_no_sitemap')) lines.push(`- robots.txt: keep what it has and add the line "Sitemap: ${base}/sitemap.xml" at the end.`);
-    if (s.has('sitemap_missing') || s.has('sitemap_stale')) lines.push(`- ${s.has('sitemap_missing') ? 'Create' : 'Replace the content of'} sitemap.xml with exactly:\n${sitemapXml(urls)}`);
+    if (s.has('sitemap_missing') || s.has('sitemap_stale')) lines.push(`- sitemap.xml: Wyrd already wrote it with the ${urls.length} page addresses. Do not touch it; mark it ✅.`);
   } else {
     if (s.has('robots_missing')) lines.push('- Create robots.txt with exactly:\nUser-agent: *\nAllow: /\n');
     if (s.has('robots_blocks_all')) lines.push('- robots.txt blocks the WHOLE site for every search engine: replace its content with exactly:\nUser-agent: *\nAllow: /\n');
