@@ -157,6 +157,10 @@ GET /api/projects/:projectId/static-db/status
 GET /api/projects/:projectId/static-db/tables
 PUT /api/projects/:projectId/static-db/tables/:table/admin
 PATCH /api/projects/:projectId/static-db/rows
+GET /api/projects/:projectId/static-db/schema
+GET /api/projects/:projectId/static-db/rows
+POST /api/projects/:projectId/static-db/rows/update
+POST /api/projects/:projectId/static-db/rows/insert
 POST /api/projects/:projectId/static-db/connect
 GET /api/static-replace/config
 GET /api/projects/:projectId/static-replace/status
@@ -179,6 +183,7 @@ POST /api/projects/:projectId/static-auth/email/setup
 PUT /api/projects/:projectId/static-auth/confirmation
 GET /api/projects/:projectId/static-auth/users
 PUT /api/projects/:projectId/static-auth/users/:userId/admin
+POST /api/projects/:projectId/static-auth/admin-by-email
 PUT /api/projects/:projectId/static-auth/users/:userId/password
 PUT /api/projects/:projectId/static-auth/signup
 GET /api/projects/:projectId/static-auth/google-own

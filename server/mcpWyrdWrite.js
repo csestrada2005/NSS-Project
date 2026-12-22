@@ -314,6 +314,93 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
       return r.ok ? toolResult({ ok: true, ...r.body, siguiente: `Usa «${r.body.path}» en la página con wyrd_write_files (la ruta es desde la raíz del sitio; ajústala si la página está en una carpeta).` }) : toolError(errOf(r, 'No se pudo poner el archivo'));
     }));
 
+    // ---- B-2: datos y cuentas, con las reglas del chat (server/staticDbChange.js). Sin SQL libre ni cambios de forma de la base. ----
+    const listErr = (r, fallback) => `${errOf(r, fallback)}${r.body?.errors?.length ? `\n- ${r.body.errors.join('\n- ')}` : ''}`;
+    const tableArg = z.string().min(1).max(63).describe('nombre de la tabla (sale de wyrd_db_tables)');
+
+    tool('wyrd_db_tables', {
+      title: 'Tablas de la base del sitio',
+      description: 'Las tablas de la base del sitio con su acceso (catalog = público, private = solo el dueño, inbox = lo que mandan los visitantes, user/members = de cada usuario) y sus columnas. No gasta créditos.',
+      inputSchema: { project_id: siteId }, annotations: ro('Tablas de la base del sitio'),
+    }, 'wyrd:read', withSite(async (p) => {
+      const r = await api(await token(), 'GET', `/api/projects/${p.id}/static-db/schema`);
+      return r.ok ? fitResult(r.body) : toolError(errOf(r, 'No se pudieron leer las tablas'));
+    }));
+
+    tool('wyrd_read_rows', {
+      title: 'Leer filas',
+      description: 'Hasta 50 filas de una tabla catalog o private. De las tablas con datos de visitantes (inbox, user, members) solo dice cuántas filas hay: esos datos no salen de Wyrd. No gasta créditos.',
+      inputSchema: { project_id: siteId, table: tableArg, limite: z.number().int().min(1).max(50).optional() }, annotations: ro('Leer filas'),
+    }, 'wyrd:read', withSite(async (p, { table, limite }) => {
+      const r = await api(await token(), 'GET', `/api/projects/${p.id}/static-db/rows?table=${encodeURIComponent(table)}${limite ? `&limit=${limite}` : ''}`);
+      return r.ok ? fitResult(r.body) : toolError(errOf(r, 'No se pudieron leer las filas'));
+    }));
+
+    tool('wyrd_update_rows', {
+      title: 'Cambiar filas',
+      description: 'Cambia celdas de filas que ya existen en una tabla catalog o private (hasta 50 filas): changes = [{ id, set: { columna: valor } }]. id, created_at y user_id no se cambian. Todo o nada. Devuelve «antes» (cómo estaban): la base no tiene Historial, así que guárdalo por si hay que deshacer. No gasta créditos.',
+      inputSchema: { project_id: siteId, table: tableArg, changes: z.array(z.object({ id: z.string().uuid(), set: z.record(z.string(), z.any()) })).min(1).max(50) },
+      annotations: ann('Cambiar filas', true),
+    }, 'wyrd:write', withSite(async (p, { table, changes }) => {
+      const r = await api(await token(), 'POST', `/api/projects/${p.id}/static-db/rows/update`, { table, changes });
+      return r.ok ? fitResult(r.body) : toolError(listErr(r, 'No se pudieron cambiar las filas'));
+    }));
+
+    tool('wyrd_insert_rows', {
+      title: 'Agregar filas',
+      description: 'Agrega filas nuevas a una tabla (no a las de cada usuario): rows = [{ columna: valor }] sin id, created_at ni user_id (salen solos). Todo o nada. No crea tablas ni columnas: eso se hace desde Wyrd. No gasta créditos.',
+      inputSchema: { project_id: siteId, table: tableArg, rows: z.array(z.record(z.string(), z.any())).min(1).max(100) },
+      annotations: ann('Agregar filas'),
+    }, 'wyrd:write', withSite(async (p, { table, rows }) => {
+      const r = await api(await token(), 'POST', `/api/projects/${p.id}/static-db/rows/insert`, { table, rows });
+      return r.ok ? toolResult(r.body) : toolError(listErr(r, 'No se pudieron agregar las filas'));
+    }));
+
+    tool('wyrd_accounts', {
+      title: 'Cuentas del sitio',
+      description: 'Si las cuentas de visitantes están encendidas, si cualquiera puede registrarse, si se pide confirmar el correo y cuántas cuentas hay. No da los correos de los visitantes. No gasta créditos.',
+      inputSchema: { project_id: siteId }, annotations: ro('Cuentas del sitio'),
+    }, 'wyrd:read', withSite(async (p) => {
+      const t = await token();
+      const st = await api(t, 'GET', `/api/projects/${p.id}/static-auth/status`);
+      if (!st.ok) return toolError(errOf(st, 'No se pudo leer el estado de las cuentas'));
+      const us = await api(t, 'GET', `/api/projects/${p.id}/static-auth/users?page=1`);
+      const { email, ...state } = st.body;
+      return toolResult({ ...state, correo_de_cuentas_activo: Boolean(email?.active), ...(us.ok ? { cuentas: us.body.total, administradores_en_la_1a_pagina: (us.body.users ?? []).filter((u) => u.admin).length } : {}) });
+    }));
+
+    tool('wyrd_set_accounts', {
+      title: 'Ajustar el registro de cuentas',
+      description: 'registro_abierto: si cualquiera puede crear una cuenta en el sitio. confirmar_correo: si se pide confirmar el correo al registrarse (solo con el correo de cuentas activo). Manda uno o los dos. No gasta créditos.',
+      inputSchema: { project_id: siteId, registro_abierto: z.boolean().optional(), confirmar_correo: z.boolean().optional() },
+      annotations: ann('Ajustar el registro de cuentas'),
+    }, 'wyrd:write', withSite(async (p, { registro_abierto, confirmar_correo }) => {
+      if (registro_abierto === undefined && confirmar_correo === undefined) return toolError('Manda registro_abierto, confirmar_correo o los dos.');
+      const t = await token();
+      const out = {};
+      if (registro_abierto !== undefined) {
+        const r = await api(t, 'PUT', `/api/projects/${p.id}/static-auth/signup`, { open: registro_abierto });
+        if (!r.ok) return toolError(errOf(r, 'No se pudo cambiar el registro'));
+        out.registro_abierto = r.body.signupOpen;
+      }
+      if (confirmar_correo !== undefined) {
+        const r = await api(t, 'PUT', `/api/projects/${p.id}/static-auth/confirmation`, { on: confirmar_correo });
+        if (!r.ok) return toolError(`${errOf(r, 'No se pudo cambiar la confirmación')}${Object.keys(out).length ? ' (el registro sí cambió)' : ''}`);
+        out.confirmar_correo = r.body.confirmEmail;
+      }
+      return toolResult({ ok: true, ...out });
+    }));
+
+    tool('wyrd_set_admin', {
+      title: 'Hacer o quitar administrador',
+      description: 'Marca (on: true) o quita (on: false) como administrador del sitio a la cuenta con ese correo. La cuenta ya debe existir (la persona se registra en el sitio). Las contraseñas no se ponen desde aquí: eso se hace en Wyrd. No gasta créditos.',
+      inputSchema: { project_id: siteId, email: z.string().trim().email().max(254), on: z.boolean() },
+      annotations: ann('Hacer o quitar administrador'),
+    }, 'wyrd:write', withSite(async (p, { email, on }) => {
+      const r = await api(await token(), 'POST', `/api/projects/${p.id}/static-auth/admin-by-email`, { email, on });
+      return r.ok ? toolResult({ ok: true, admin: r.body.admin }) : toolError(errOf(r, 'No se pudo cambiar el administrador'));
+    }));
+
     return {
       /** Para wyrd_edit_status (registrado en mcp.js desde M1). */
       editStatus: async (editId) => {

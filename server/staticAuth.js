@@ -96,6 +96,11 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
     return t;
   }
   const token = () => mgmtToken();
+  /** D4: solo aquí se escribe en wyrd_roles (SQL del servidor; el id ya viene validado como uuid). */
+  const markAdmin = async (projectId, userId, on) => {
+    if (on) await sql(projectId, `${ROLES_SQL}\ninsert into public.wyrd_roles (user_id, role) values ('${userId}', 'admin') on conflict (user_id) do nothing;`);
+    else await sql(projectId, `delete from public.wyrd_roles where user_id = '${userId}';`).catch((e) => { if (!/wyrd_roles/.test(String(e?.message))) throw e; });   // sin tabla = ya no es administrador
+  };
 
   /** { enabled, signupOpen } del Auth del sitio. */
   app.get('/api/projects/:projectId/static-auth/status', async (req, res) => {
@@ -176,13 +181,35 @@ export function registerStaticAuth(app, { repo, requireOwner, mgmtToken, target,
       if (req.body.on) {
         const who = await emailsFor(t.url, t.serviceKey, [userId], fetchImpl);
         if (!who[userId]) return fail(res, 404, 'NO_USER', 'Ese usuario ya no existe.');
-        await sql(req.params.projectId, `${ROLES_SQL}\ninsert into public.wyrd_roles (user_id, role) values ('${userId}', 'admin') on conflict (user_id) do nothing;`);
-      } else {
-        await sql(req.params.projectId, `delete from public.wyrd_roles where user_id = '${userId}';`).catch((e) => { if (!/wyrd_roles/.test(String(e?.message))) throw e; });   // sin tabla = ya no es administrador
       }
+      await markAdmin(req.params.projectId, userId, req.body.on);
       res.json({ admin: req.body.on });
     } catch (err) {
       logError('[static-auth] admin mark failed:', err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'ADMIN_FAILED', 'No se pudo cambiar el administrador.');
+    }
+  });
+
+  // B-2 (MCP): lo mismo, por correo. Así Claude nunca recibe la lista de correos de los visitantes: solo «hecho» o «no existe».
+  // shortcut: recorre la lista de 50 en 50 hasta 40 páginas (2,000 cuentas); un sitio con más necesita buscar en la base de Auth.
+  app.post('/api/projects/:projectId/static-auth/admin-by-email', async (req, res) => {
+    try {
+      const t = await owned(req, res);
+      if (!t) return;
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return fail(res, 400, 'BAD_EMAIL', 'Correo no válido.');
+      if (typeof req.body?.on !== 'boolean') return fail(res, 400, 'BAD_BODY', 'Falta on (true o false).');
+      let id = null;
+      for (let page = 1; page <= 40 && !id; page++) {
+        const out = await listUsers(t.url, t.serviceKey, { page, perPage: USERS_PER_PAGE }, fetchImpl);
+        id = out.users.find((u) => (u.email ?? '').toLowerCase() === email)?.id ?? null;
+        if (out.users.length < USERS_PER_PAGE) break;
+      }
+      if (!id || !UUID_RE.test(id)) return fail(res, 404, 'NO_USER', 'No hay ninguna cuenta del sitio con ese correo.');
+      await markAdmin(req.params.projectId, id, req.body.on);
+      res.json({ admin: req.body.on });
+    } catch (err) {
+      logError('[static-auth] admin por correo:', err?.message ?? err);
       if (!res.headersSent) fail(res, 502, 'ADMIN_FAILED', 'No se pudo cambiar el administrador.');
     }
   });

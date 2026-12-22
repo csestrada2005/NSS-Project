@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { STATIC_LIMITS } from '../src/utils/staticSite.js';
 import { supabaseEditRepo } from './staticEdit.js';
 import { SITE_BUCKET } from './staticImport.js';
-import { planCellUpdate, adminSql, ADMIN_LEVELS, ROLES_SQL } from './staticDbChange.js';
+import { planCellUpdate, planRowsRead, planRowUpdates, planDbChange, adminSql, ADMIN_LEVELS, ROLES_SQL } from './staticDbChange.js';
 import { loggerFor } from './errorLog.js';
 import { mayEditProject } from './projectAccess.js';
 const logError = loggerFor('sitio');
@@ -22,7 +22,7 @@ export const DB_CONFIG_PATH = 'wyrd/config.js';
 export const DB_HELPER_PATH = 'wyrd/db.js';
 export const DB_TAG_ATTR = 'data-wyrd-db';
 const JS = 'text/javascript';
-const fail = (res, status, code, error) => res.status(status).json({ error, code });
+const fail = (res, status, code, error, extra = {}) => res.status(status).json({ error, code, ...extra });
 
 /** El ayudante: crea window.wyrdDb. Sin localStorage (vista previa aislada) guarda la sesión en memoria en vez de fallar. */
 export const DB_HELPER_JS = `// Generado por Wyrd. No lo edites: "Reconectar el sitio" lo vuelve a escribir.
@@ -347,6 +347,61 @@ export function registerStaticDb(app, { repo, requireOwner, runEnsure, appUrl = 
       if (!res.headersSent) fail(res, 502, 'UPDATE_FAILED', 'No se pudo guardar el cambio.');
     }
   });
+
+  // ---- B-2 (2026-12-22): filas desde el MCP, con las MISMAS reglas del chat (staticDbChange.js). Sin SQL libre y sin cambiar la forma de la
+  // base: no se crean tablas ni columnas, ni se encienden cuentas. Las tablas con datos de visitantes (Buzón, de cada usuario) solo dan su cuenta.
+  const withDb = async (req, res) => {
+    const r = await ownedStatic(req, res, req.params.projectId);
+    if (!r) return null;
+    const row = await r.getDbRow(req.params.projectId);
+    if (!row?.supabase_project_ref || !row?.supabase_anon_key) { fail(res, 409, 'NO_DB', 'Este sitio no tiene base de datos.'); return null; }
+    return readSchema(req.params.projectId);
+  };
+  const dbRoute = (label, handler) => async (req, res) => {
+    try {
+      const schema = await withDb(req, res);
+      if (schema) await handler(req, res, schema);
+    } catch (err) {
+      logError(`[static-db] ${label}:`, err?.message ?? err);
+      if (!res.headersSent) fail(res, 502, 'DB_FAILED', 'La base rechazó el pedido; no cambió nada.');
+    }
+  };
+
+  app.get('/api/projects/:projectId/static-db/schema', dbRoute('schema', async (_req, res, schema) => {
+    res.json({ tables: schema.map((t) => ({ name: t.name, access: t.access, columns: t.columns.map((c) => ({ name: c.name, type: c.type, ...(c.required ? { required: true } : {}) })) })) });
+  }));
+
+  app.get('/api/projects/:projectId/static-db/rows', dbRoute('leer filas', async (req, res, schema) => {
+    const plan = planRowsRead({ table: req.query.table, limit: Number.parseInt(String(req.query.limit ?? ''), 10) || undefined }, schema);
+    if (plan.error) return fail(res, 404, 'NO_TABLE', plan.error);
+    const projectId = req.params.projectId;
+    if (!plan.readable) {
+      const n = (await runSql(projectId, plan.countSql))?.[0]?.n ?? 0;
+      return res.json({ table: plan.table, columns: plan.columns, rows_count: n, note: 'Esta tabla guarda datos de visitantes: solo se dice cuántas filas hay. El dueño las ve en Wyrd.' });
+    }
+    res.json({ table: plan.table, columns: plan.columns, rows: (await runSql(projectId, plan.sql)) ?? [] });
+  }));
+
+  // Devuelve cómo estaban las celdas antes: la base no tiene «Historial», así un cambio se puede deshacer con otro.
+  app.post('/api/projects/:projectId/static-db/rows/update', dbRoute('cambiar filas', async (req, res, schema) => {
+    const plan = planRowUpdates({ table: req.body?.table, changes: req.body?.changes }, schema);
+    if (plan.errors.length) return fail(res, 400, 'CHANGE_REJECTED', 'Ningún cambio se guardó.', { errors: plan.errors });
+    const projectId = req.params.projectId;
+    const before = (await runSql(projectId, plan.beforeSql)) ?? [];
+    const found = new Set(before.map((x) => String(x.id)));
+    const missing = plan.ids.filter((id) => !found.has(id));
+    if (missing.length) return fail(res, 404, 'NO_ROW', `Estas filas no existen: ${missing.join(', ')}. Nada cambió.`);
+    await runSql(projectId, plan.sql);
+    const cols = new Set((req.body.changes ?? []).flatMap((c) => Object.keys(c.set ?? {})));
+    res.json({ ok: true, rows: plan.ids.length, antes: before.map((x) => Object.fromEntries([['id', String(x.id)], ...[...cols].map((c) => [c, x[c]])])) });
+  }));
+
+  app.post('/api/projects/:projectId/static-db/rows/insert', dbRoute('agregar filas', async (req, res, schema) => {
+    const plan = planDbChange({ insert_rows: [{ table: req.body?.table, rows: req.body?.rows }] }, schema);
+    if (plan.errors.length) return fail(res, 400, 'CHANGE_REJECTED', 'Ninguna fila se agregó.', { errors: plan.errors });
+    await runSql(req.params.projectId, plan.sql);
+    res.json({ ok: true, rows: req.body.rows.length });
+  }));
 
   /** Activa (crea la base si falta) y conecta el sitio. Idempotente. 202 mientras la base se prepara. */
   app.post('/api/projects/:projectId/static-db/connect', async (req, res) => {

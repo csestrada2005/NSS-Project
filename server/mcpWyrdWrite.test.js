@@ -130,3 +130,22 @@ test('B-1: archivos sin la IA de Wyrd — permisos, rutas, errores con su lista 
   assert.equal((await s.call('wyrd_write_files', { project_id: '22222222-2222-4222-8222-222222222222', changes: [{ path: 'x', old: 'a', new: 'b' }] })).error, 'Sitio no encontrado.');
   assert.deepEqual(s.calls.map((c) => c.slice(0, 2)), [['POST', '/api/projects/SITE/static-files/write'], ['POST', '/api/projects/SITE/static-files/add']]);
 });
+
+test('B-2: datos y cuentas — permisos, la cuenta nunca trae correos de visitantes, errores con su lista', async () => {
+  const s = setup({ routes: {
+    'static-auth/status': { status: 200, body: { enabled: true, signupOpen: true, confirmEmail: false, email: { available: true, active: true, sender: 'x' } } },
+    'static-auth/users': { status: 200, body: { total: 2, users: [{ id: 'a', email: 'visitante@x.test', admin: true }, { id: 'b', email: 'otra@x.test', admin: false }] } },
+    'rows/update': { status: 400, body: { error: 'Ningún cambio se guardó.', errors: ['changes[0]: the row id is not valid.'] } },
+  } });
+  for (const n of ['wyrd_update_rows', 'wyrd_insert_rows', 'wyrd_set_accounts', 'wyrd_set_admin']) assert.equal(s.tools[n].scope, 'wyrd:write', n);
+  for (const n of ['wyrd_db_tables', 'wyrd_read_rows', 'wyrd_accounts']) assert.equal(s.tools[n].scope, 'wyrd:read', n);
+  const acc = await s.call('wyrd_accounts', { project_id: SITE });
+  assert.equal(acc.cuentas, 2);
+  assert.equal(acc.administradores_en_la_1a_pagina, 1);
+  assert.ok(!JSON.stringify(acc).includes('@'));
+  const up = await s.call('wyrd_update_rows', { project_id: SITE, table: 'productos', changes: [{ id: '123e4567-e89b-12d3-a456-426614174000', set: { precio: 1 } }] });
+  assert.match(up.error, /Ningún cambio se guardó\.\n- changes\[0\]/);
+  assert.match((await s.call('wyrd_set_accounts', { project_id: SITE })).error, /Manda/);
+  await s.call('wyrd_set_admin', { project_id: SITE, email: 'a@x.test', on: true });
+  assert.deepEqual(s.calls.at(-1).slice(0, 2), ['POST', '/api/projects/SITE/static-auth/admin-by-email']);
+});

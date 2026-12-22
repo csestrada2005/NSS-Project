@@ -321,3 +321,20 @@ test('D4: el dueño le pone contraseña a un ADMINISTRADOR; a un usuario normal 
   assert.equal((await off.call('PUT', `${P}/users/${ID1}/password`, { password: PW })).status, 403);
   off.close();
 });
+
+test('B-2: administrador por correo (MCP): encuentra la cuenta sin devolver la lista; correo desconocido o inválido no toca la base', async () => {
+  const roles = fakeRoles();
+  const users = Array.from({ length: 60 }, (_, i) => ({ id: `${String(i).padStart(8, '0')}-e89b-12d3-a456-426614174000`, email: `u${i}@x.test` }));
+  const w = await start({ roles, users });
+  const r = await w.call('POST', `${P}/admin-by-email`, { email: 'U55@x.test', on: true });   // en la 2.ª página, sin distinguir mayúsculas
+  assert.deepEqual(r.body, { admin: true });
+  assert.ok(roles.state.admins.has(users[55].id));
+  const runs = roles.state.sqls.length;
+  assert.equal((await w.call('POST', `${P}/admin-by-email`, { email: 'nadie@x.test', on: true })).body.code, 'NO_USER');
+  assert.equal((await w.call('POST', `${P}/admin-by-email`, { email: 'no-es-correo', on: true })).status, 400);
+  assert.equal((await w.call('POST', `${P}/admin-by-email`, { email: 'u1@x.test', on: true }, { 'x-user': 'visitante' })).status, 404);
+  assert.equal(roles.state.sqls.length, runs);
+  assert.deepEqual((await w.call('POST', `${P}/admin-by-email`, { email: 'u55@x.test', on: false })).body, { admin: false });
+  assert.ok(!roles.state.admins.has(users[55].id));
+  w.close();
+});

@@ -236,7 +236,9 @@ export function planRowUpdates({ table, changes } = {}, schema) {
     if (!ids.includes(c.id)) ids.push(c.id);
   });
   if (errors.length) return { errors, sql: '', ids: [] };
-  return { errors: [], sql: statements.join('\n'), ids, table, existsSql: `select id::text as id from public.${quoteIdent(table)} where id in (${ids.map((x) => `${lit(x)}::uuid`).join(', ')})` };
+  const inIds = `id in (${ids.map((x) => `${lit(x)}::uuid`).join(', ')})`;
+  // beforeSql (B-2): las filas tal como están, para devolver cómo estaban antes del cambio.
+  return { errors: [], sql: statements.join('\n'), ids, table, existsSql: `select id::text as id from public.${quoteIdent(table)} where ${inIds}`, beforeSql: `select * from public.${quoteIdent(table)} where ${inIds}` };
 }
 
 /** Valida una lista de columnas del modelo. → { errors, cols: [{ name, type, required, max_length, references }] } */

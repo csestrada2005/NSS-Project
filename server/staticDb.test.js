@@ -145,7 +145,7 @@ async function start({ ensure, appUrl = '', ...opts } = {}) {
     readUmd: async () => Buffer.from('/* umd */'),
     readTables: async () => [{ name: 'productos', access: 'catalog' }, { name: 'pedidos', access: 'inbox' }],
     readSchema: async () => SCHEMA,
-    runSql: async (_p, sql) => { w.s.sqlRuns.push(sql); return /^select id/.test(sql) ? (w.s.rowExists ? [{ id: ROW }] : []) : []; },
+    runSql: async (_p, sql) => { w.s.sqlRuns.push(sql); if (w.s.sqlReply) return w.s.sqlReply(sql); return /^select id/.test(sql) ? (w.s.rowExists ? [{ id: ROW }] : []) : []; },
   });
   const server = http.createServer(app).listen(0);
   const call = (method, path, headers = {}) => new Promise((resolve, reject) => {
@@ -158,7 +158,11 @@ async function start({ ensure, appUrl = '', ...opts } = {}) {
     const rq = http.request({ port: server.address().port, method: 'PUT', path, headers: { 'content-type': 'application/json', ...headers } }, (res) => { let d = ''; res.on('data', (c) => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d ? JSON.parse(d) : null })); });
     rq.on('error', reject); rq.end(JSON.stringify(body));
   });
-  return { ...w, put, patch: (body, h = {}) => patchCall(server.address().port, body, h), connect: (h) => call('POST', '/api/projects/p1/static-db/connect', h), status: (h) => call('GET', '/api/projects/p1/static-db/status', h), tables: (h) => call('GET', '/api/projects/p1/static-db/tables', h), close: () => server.close() };
+  const send = (method, path, body) => new Promise((resolve, reject) => {
+    const rq = http.request({ port: server.address().port, method, path, headers: { 'content-type': 'application/json' } }, (res) => { let d = ''; res.on('data', (c) => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d ? JSON.parse(d) : null })); });
+    rq.on('error', reject); rq.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  return { ...w, send, put, patch: (body, h = {}) => patchCall(server.address().port, body, h), connect: (h) => call('POST', '/api/projects/p1/static-db/connect', h), status: (h) => call('GET', '/api/projects/p1/static-db/status', h), tables: (h) => call('GET', '/api/projects/p1/static-db/tables', h), close: () => server.close() };
 }
 
 test('connect: escribe los tres archivos, etiqueta cada .html editable, y deja el índice al día', async () => {
@@ -458,4 +462,48 @@ test('D4: el dueño cambia el acceso de administradores de una tabla (sube o baj
   assert.equal((await w.put(`${A}/productos/admin`, { level: 'read' }, { 'x-user': 'otro' })).status, 403);   // no es el dueño
   assert.equal(w.s.sqlRuns.length, n);
   } finally { w.close(); }
+});
+
+// B-2: filas desde el MCP con las reglas del chat.
+test('B-2: esquema y filas; las tablas de visitantes solo dan su cuenta; sin base = NO_DB', async (t) => {
+  const none = await start();
+  t.after(none.close);
+  assert.equal((await none.send('GET', '/api/projects/p1/static-db/schema')).body.code, 'NO_DB');
+  const w = await start({ dbRow: { supabase_project_ref: 'abcdefghijklmnopqrst', supabase_anon_key: ANON } });
+  t.after(w.close);
+  w.s.sqlReply = (sql) => (/count\(\*\)/.test(sql) ? [{ n: 7 }] : [{ id: ROW, nombre: 'Pan', precio: 10 }]);
+  const sch = await w.send('GET', '/api/projects/p1/static-db/schema');
+  assert.deepEqual(sch.body.tables.map((x) => [x.name, x.access]), [['productos', 'catalog'], ['pedidos', 'inbox']]);
+  assert.equal((await w.send('GET', '/api/projects/p1/static-db/rows?table=productos')).body.rows[0].nombre, 'Pan');
+  const inbox = await w.send('GET', '/api/projects/p1/static-db/rows?table=pedidos');
+  assert.equal(inbox.body.rows_count, 7);
+  assert.equal(inbox.body.rows, undefined);   // los datos de visitantes no salen
+});
+
+test('B-2: cambiar filas devuelve cómo estaban; fila inexistente o tabla de visitantes = nada cambia', async (t) => {
+  const w = await start({ dbRow: { supabase_project_ref: 'abcdefghijklmnopqrst', supabase_anon_key: ANON } });
+  t.after(w.close);
+  w.s.sqlReply = (sql) => (/^select \*/.test(sql) ? [{ id: ROW, nombre: 'Pan', precio: 10 }] : []);
+  const ok = await w.send('POST', '/api/projects/p1/static-db/rows/update', { table: 'productos', changes: [{ id: ROW, set: { precio: 12 } }] });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body.antes, [{ id: ROW, precio: 10 }]);
+  assert.match(w.s.sqlRuns.at(-1), /^update public\."?productos"? set "?precio"? = 12/);
+  const runs = w.s.sqlRuns.length;
+  w.s.sqlReply = () => [];
+  assert.equal((await w.send('POST', '/api/projects/p1/static-db/rows/update', { table: 'productos', changes: [{ id: ROW, set: { precio: 1 } }] })).body.code, 'NO_ROW');
+  const inbox = await w.send('POST', '/api/projects/p1/static-db/rows/update', { table: 'pedidos', changes: [{ id: ROW, set: { cliente: 'x' } }] });
+  assert.equal(inbox.body.code, 'CHANGE_REJECTED');
+  assert.equal(w.s.sqlRuns.length, runs + 1);   // solo la lectura del NO_ROW; ningún update
+});
+
+test('B-2: agregar filas valida columnas y no crea tablas', async (t) => {
+  const w = await start({ dbRow: { supabase_project_ref: 'abcdefghijklmnopqrst', supabase_anon_key: ANON } });
+  t.after(w.close);
+  const ok = await w.send('POST', '/api/projects/p1/static-db/rows/insert', { table: 'productos', rows: [{ nombre: 'Pan', precio: 10 }] });
+  assert.equal(ok.status, 200);
+  assert.match(w.s.sqlRuns.at(-1), /insert into public\."?productos"?/);
+  const bad = await w.send('POST', '/api/projects/p1/static-db/rows/insert', { table: 'productos', rows: [{ id: ROW, nombre: 'x' }] });
+  assert.equal(bad.body.code, 'CHANGE_REJECTED');
+  assert.equal((await w.send('POST', '/api/projects/p1/static-db/rows/insert', { table: 'nueva', rows: [{ a: 1 }] })).body.code, 'CHANGE_REJECTED');
+  assert.ok(!w.s.sqlRuns.some((q) => /create table/i.test(q)));
 });
