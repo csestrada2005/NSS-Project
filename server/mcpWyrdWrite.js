@@ -401,6 +401,109 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
       return r.ok ? toolResult({ ok: true, admin: r.body.admin }) : toolError(errOf(r, 'No se pudo cambiar el administrador'));
     }));
 
+    // ---- B-3: ajustes del sitio y analíticas (solo leer). Las rutas son las de Ajustes; aquí solo se arma el pedido. ----
+    tool('wyrd_settings', {
+      title: 'Ajustes del sitio',
+      description: 'A dónde llegan los formularios, el WhatsApp del negocio, el ícono del sitio y los correos al comprador (plantillas guardadas, las de fábrica y cuáles usa el sitio). No gasta créditos.',
+      inputSchema: { project_id: siteId }, annotations: ro('Ajustes del sitio'),
+    }, 'wyrd:read', withSite(async (p) => {
+      const t = await token();
+      const [form, wa, icon, mail] = await Promise.all(['form-destination', 'whatsapp', 'site-icon', 'site-mail'].map((x) => api(t, 'GET', `/api/projects/${p.id}/${x}`)));
+      const m = mail.ok ? mail.body : null;
+      return fitResult({
+        formulario: form.ok ? { correo: form.body.email || null, copias: form.body.cc ?? [], si_no_hay_correo_llega_a: form.body.googleEmail ?? null } : 'no se pudo leer',
+        whatsapp: wa.ok ? wa.body.number || null : 'no se pudo leer',
+        icono: icon.ok ? icon.body.icon : 'no se pudo leer',
+        correos_al_comprador: !m ? 'no se pudo leer' : m.on === false ? 'apagados en Wyrd' : { usa: m.uses, guardadas: m.templates, de_fabrica: m.defaults },
+      });
+    }));
+
+    tool('wyrd_set_form_destination', {
+      title: 'Cambiar a dónde llegan los formularios',
+      description: 'El correo que recibe lo que mandan los formularios del sitio, más hasta 2 copias. Vale al instante, sin publicar. No gasta créditos.',
+      inputSchema: { project_id: siteId, correo: z.string().trim().email().max(254), copias: z.array(z.string().trim().email().max(254)).max(2).optional() },
+      annotations: ann('Cambiar a dónde llegan los formularios'),
+    }, 'wyrd:write', withSite(async (p, { correo, copias = [] }) => {
+      const r = await api(await token(), 'PUT', `/api/projects/${p.id}/form-destination`, { email: correo, cc: copias });
+      return r.ok ? toolResult({ ok: true, correo, copias }) : toolError(errOf(r, 'No se pudo guardar el destino'));
+    }));
+
+    tool('wyrd_set_whatsapp', {
+      title: 'Cambiar el WhatsApp del negocio',
+      description: 'El número de WhatsApp con el que el sitio arma sus enlaces (con código de país, p. ej. +52 55 1234 5678). Vacío lo quita. No gasta créditos.',
+      inputSchema: { project_id: siteId, numero: z.string().trim().max(30) },
+      annotations: ann('Cambiar el WhatsApp del negocio'),
+    }, 'wyrd:write', withSite(async (p, { numero }) => {
+      const r = await api(await token(), 'PUT', `/api/projects/${p.id}/whatsapp`, { number: numero });
+      return r.ok ? toolResult({ ok: true, whatsapp: r.body.number || null }) : toolError(errOf(r, 'No se pudo guardar el número'));
+    }));
+
+    const ICON_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', ico: 'image/x-icon' };
+    tool('wyrd_set_site_icon', {
+      title: 'Cambiar el ícono del sitio',
+      description: 'Pone como ícono de la pestaña (favicon) la imagen subida con wyrd_upload_file (PNG, JPG, WebP, SVG o ICO; hasta 1 MB). Todas las páginas pasan a usarla. No gasta créditos.',
+      inputSchema: { project_id: siteId, upload_id: z.string().max(64), nombre: z.string().trim().min(1).max(120).describe('nombre con extensión, p. ej. icono.png') },
+      annotations: ann('Cambiar el ícono del sitio'),
+    }, 'wyrd:write', withSite(async (p, { upload_id, nombre }) => {
+      const type = ICON_MIME[nombre.split('.').pop().toLowerCase()];
+      if (!type) return toolError('Usa PNG, JPG, WebP, SVG o ICO.');
+      const up = takeUpload(upload_id);
+      if (up.error) return toolError(up.error);
+      const r = await api(await token(), 'PUT', `/api/projects/${p.id}/site-icon`, { type, data: up.buffer.toString('base64') });
+      return r.ok ? toolResult({ ok: true, ...r.body }) : toolError(errOf(r, 'No se pudo cambiar el ícono'));
+    }));
+
+    tool('wyrd_set_site_mail', {
+      title: 'Cambiar un correo al comprador',
+      description: 'Guarda la plantilla de un correo que el sitio manda al cliente: evento order_paid (pedido pagado), form_ack (acuse de formulario) o booking_confirmed (cita). asunto y cuerpo en texto plano con las variables {{…}} de las plantillas de fábrica (wyrd_settings); color_banda y fondo en #rrggbb; logo una dirección https; activo false lo apaga y, si no lo mandas, queda ENCENDIDO (revisa en wyrd_settings si estaba apagado). No gasta créditos.',
+      inputSchema: { project_id: siteId, evento: z.enum(['order_paid', 'form_ack', 'booking_confirmed']), asunto: z.string().max(200), cuerpo: z.string().max(5000), color_banda: z.string().max(7).optional(), fondo: z.string().max(7).optional(), logo: z.string().max(500).optional(), activo: z.boolean().optional() },
+      annotations: ann('Cambiar un correo al comprador'),
+    }, 'wyrd:write', withSite(async (p, { evento, asunto, cuerpo, color_banda, fondo, logo, activo }) => {
+      const r = await api(await token(), 'PUT', `/api/projects/${p.id}/site-mail/${evento}`, { subject: asunto, body: cuerpo, band: color_banda, bg: fondo, logo, enabled: activo });
+      return r.ok ? toolResult({ ok: true, evento }) : toolError(`${errOf(r, 'No se pudo guardar')}${r.body?.code ? ` (${r.body.code}${r.body.detail ? `: ${r.body.detail}` : ''})` : ''}`);
+    }));
+
+    tool('wyrd_account_mail', {
+      title: 'Correos de las cuentas del sitio',
+      description: 'Los textos de los correos de cuenta del sitio (confirmar correo, recuperar contraseña…) tal como están hoy. Solo si el sitio tiene cuentas. No gasta créditos.',
+      inputSchema: { project_id: siteId }, annotations: ro('Correos de las cuentas del sitio'),
+    }, 'wyrd:read', withSite(async (p) => {
+      const r = await api(await token(), 'GET', `/api/projects/${p.id}/email/account-templates`);
+      return r.ok ? fitResult(r.body) : toolError(errOf(r, 'No se pudieron leer los correos de cuenta'));
+    }));
+
+    tool('wyrd_set_account_mail', {
+      title: 'Cambiar un correo de cuenta',
+      description: 'Guarda un correo de cuenta del sitio (kind como lo devuelve wyrd_account_mail). Con design (los mismos campos que wyrd_account_mail devuelve en su diseño) Wyrd dibuja el correo; con html se usa tal cual y debe llevar {{enlace}}. No gasta créditos.',
+      inputSchema: { project_id: siteId, kind: z.string().min(1).max(40), subject: z.string().max(200), design: z.record(z.string(), z.any()).optional(), html: z.string().max(20000).optional() },
+      annotations: ann('Cambiar un correo de cuenta'),
+    }, 'wyrd:write', withSite(async (p, { kind, subject, design, html }) => {
+      if (!design === !html) return toolError('Manda design o html (uno de los dos).');
+      const r = await api(await token(), 'PUT', `/api/projects/${p.id}/email/account-templates`, { kind, subject, ...(design ? { design } : { html }) });
+      return r.ok ? toolResult({ ok: true, kind }) : toolError(`${errOf(r, 'No se pudo guardar el correo')}${r.body?.code ? ` (${r.body.code})` : ''}`);
+    }));
+
+    tool('wyrd_visits', {
+      title: 'Visitas del sitio',
+      description: 'Visitas y vistas por día, páginas, de dónde llegan y desde qué aparato (por defecto los últimos 30 días; desde/hasta en AAAA-MM-DD). Solo lectura; no gasta créditos.',
+      inputSchema: { project_id: siteId, desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() },
+      annotations: ro('Visitas del sitio'),
+    }, 'wyrd:read', withSite(async (p, { desde, hasta }) => {
+      const q = new URLSearchParams({ ...(desde ? { from: desde } : {}), ...(hasta ? { to: hasta } : {}) }).toString();
+      const r = await api(await token(), 'GET', `/api/projects/${p.id}/visits${q ? `?${q}` : ''}`);
+      return r.ok ? fitResult(r.body) : toolError(errOf(r, 'No se pudieron leer las visitas'));
+    }));
+
+    tool('wyrd_site_scores', {
+      title: 'Calificaciones y salud del sitio',
+      description: 'Las últimas calificaciones de Google (velocidad, accesibilidad, buenas prácticas y SEO, en celular y computadora) y la última revisión de salud del sitio publicado. No mide de nuevo. Solo lectura; no gasta créditos.',
+      inputSchema: { project_id: siteId }, annotations: ro('Calificaciones y salud del sitio'),
+    }, 'wyrd:read', withSite(async (p) => {
+      const t = await token();
+      const [lh, health] = await Promise.all([api(t, 'GET', `/api/projects/${p.id}/lighthouse`), api(t, 'GET', `/api/projects/${p.id}/site-health`)]);
+      return fitResult({ google: lh.ok ? lh.body : 'no se pudo leer', salud: health.ok ? health.body.health : 'no se pudo leer' });
+    }));
+
     return {
       /** Para wyrd_edit_status (registrado en mcp.js desde M1). */
       editStatus: async (editId) => {

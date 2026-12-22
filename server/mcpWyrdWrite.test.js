@@ -149,3 +149,25 @@ test('B-2: datos y cuentas — permisos, la cuenta nunca trae correos de visitan
   await s.call('wyrd_set_admin', { project_id: SITE, email: 'a@x.test', on: true });
   assert.deepEqual(s.calls.at(-1).slice(0, 2), ['POST', '/api/projects/SITE/static-auth/admin-by-email']);
 });
+
+test('B-3: ajustes y analíticas — permisos, rutas y lo que manda cada una', async () => {
+  const s = setup({ routes: {
+    'form-destination': { status: 200, body: { email: 'dueno@x.test', cc: [], googleEmail: null } },
+    whatsapp: { status: 200, body: { number: '5215512345678' } },
+    'site-icon': { status: 200, body: { icon: { path: 'favicon.ico' } } },
+    'site-mail': { status: 200, body: { on: true, uses: { form_ack: true }, templates: {}, defaults: {}, ownerPreview: { html: '<html>…</html>' } } },
+  } });
+  for (const n of ['wyrd_set_form_destination', 'wyrd_set_whatsapp', 'wyrd_set_site_icon', 'wyrd_set_site_mail', 'wyrd_set_account_mail']) assert.equal(s.tools[n].scope, 'wyrd:write', n);
+  for (const n of ['wyrd_settings', 'wyrd_account_mail', 'wyrd_visits', 'wyrd_site_scores']) assert.equal(s.tools[n].scope, 'wyrd:read', n);
+  const st = await s.call('wyrd_settings', { project_id: SITE });
+  assert.equal(st.formulario.correo, 'dueno@x.test');
+  assert.equal(st.whatsapp, '5215512345678');
+  assert.equal(st.correos_al_comprador.usa.form_ack, true);
+  assert.ok(!JSON.stringify(st).includes('ownerPreview'));   // la vista previa en HTML no viaja
+  assert.equal((await s.call('wyrd_set_site_icon', { project_id: SITE, upload_id: 'x', nombre: 'icono.gif' })).error, 'Usa PNG, JPG, WebP, SVG o ICO.');
+  assert.match((await s.call('wyrd_set_account_mail', { project_id: SITE, kind: 'confirmation', subject: 'Hola' })).error, /design o html/);
+  const before = s.calls.length;
+  await s.call('wyrd_set_site_mail', { project_id: SITE, evento: 'form_ack', asunto: 'Gracias', cuerpo: 'Hola {{nombre}}' });
+  await s.call('wyrd_visits', { project_id: SITE, desde: '2026-12-01' });
+  assert.deepEqual(s.calls.slice(before).map((c) => c.slice(0, 2)), [['PUT', '/api/projects/SITE/site-mail/form_ack'], ['GET', '/api/projects/SITE/visits?from=2026-12-01']]);
+});
