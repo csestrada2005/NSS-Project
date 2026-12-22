@@ -112,3 +112,21 @@ test('wyrd_edit_site: un retoque que tarda devuelve id y el estado lo sigue; uno
   assert.equal((await busy.call('wyrd_edit_site', { project_id: SITE, mensaje: 'Otro' })).error, 'Ya hay un retoque en curso en este sitio.');
   assert.equal(busy.w._state.edits.size, 0);
 });
+
+test('B-1: archivos sin la IA de Wyrd — permisos, rutas, errores con su lista y foto subida que se usa una vez', async () => {
+  const s = setup({ routes: {
+    'static-files/write': { status: 400, body: { error: 'Ningún cambio se guardó.', errors: ['cambio 1: Not found in index.html.'] } },
+    'static-files/add': { status: 200, body: { path: 'assets/foto.webp', bytes: 10 } },
+  } });
+  for (const n of ['wyrd_write_files', 'wyrd_upload_file', 'wyrd_add_file']) assert.equal(s.tools[n].scope, 'wyrd:write', n);
+  for (const n of ['wyrd_list_files', 'wyrd_read_file', 'wyrd_search_files']) assert.equal(s.tools[n].scope, 'wyrd:read', n);
+  const w = await s.call('wyrd_write_files', { project_id: SITE, changes: [{ path: 'index.html', old: 'a', new: 'b' }] });
+  assert.match(w.error, /Ningún cambio se guardó\.\n- cambio 1: Not found/);
+  const u = await s.call('wyrd_upload_file');
+  s.w._state.uploads.get(u.upload_id).buffer = Buffer.from('png');
+  const a = await s.call('wyrd_add_file', { project_id: SITE, upload_id: u.upload_id, nombre: 'foto.png' });
+  assert.equal(a.path, 'assets/foto.webp');
+  assert.match((await s.call('wyrd_add_file', { project_id: SITE, upload_id: u.upload_id, nombre: 'foto.png' })).error, /vencida/);   // un solo uso
+  assert.equal((await s.call('wyrd_write_files', { project_id: '22222222-2222-4222-8222-222222222222', changes: [{ path: 'x', old: 'a', new: 'b' }] })).error, 'Sitio no encontrado.');
+  assert.deepEqual(s.calls.map((c) => c.slice(0, 2)), [['POST', '/api/projects/SITE/static-files/write'], ['POST', '/api/projects/SITE/static-files/add']]);
+});

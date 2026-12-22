@@ -139,6 +139,11 @@ POST /api/projects/:projectId/static-edit
 GET /api/projects/:projectId/static-notes
 PUT /api/projects/:projectId/static-notes
 POST /api/projects/:projectId/static-edit/resync
+GET /api/projects/:projectId/static-files
+POST /api/projects/:projectId/static-files/read
+POST /api/projects/:projectId/static-files/search
+POST /api/projects/:projectId/static-files/write
+POST /api/projects/:projectId/static-files/add
 GET /api/site-ai/config
 GET /api/projects/:projectId/site-ai
 PUT /api/projects/:projectId/site-ai/:name

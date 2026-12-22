@@ -9,6 +9,8 @@ const LIMITS = [
   [new RegExp(`^${P}/favicon$`), '14mb'], // imagen de hasta 10 MB (MAX_IMAGE_BYTES)
   [new RegExp(`^${P}/site-icon$`), '1500kb'], // UX2: ícono de hasta 1 MB (ICON_MAX_BYTES)
   [new RegExp(`^${P}/assets$`), '28mb'], // documento de hasta 20 MB (MAX_DOCUMENT_BYTES)
+  [new RegExp(`^${P}/static-files/add$`), '28mb'], // B-1: igual que assets (un PDF de hasta 20 MB)
+  [new RegExp(`^${P}/static-files/write$`), '6mb'], // B-1: hasta 50 cambios con archivos completos
   [/^\/api\/public\/site\/[^/]+\/upload$/, '4300kb'], // 3 MB (SITE_LIMITS.maxUploadBytes)
   // shortcut: rutas que mandan el código completo de un proyecto de Wyrd; 10 MB sin haber medido el proyecto más grande, bajar si hay datos.
   [/^\/api\/(compile|typecheck|platform-check|chat-forge)$/, '10mb'],

@@ -1,6 +1,7 @@
 // WN6 M3: lo que Claude puede HACER en Wyrd (decisión 1A de Samuel): el conector hace lo mismo que el navegador del estudio, llamando a
 // las mismas rutas /api con la sesión de la persona. Así aplican solas las reglas que ya existen: dueño del sitio, topes de la importación,
-// un retoque a la vez, el cobro de créditos y «un dev no crea proyectos sueltos». Nunca publica, borra ni restaura.
+// un retoque a la vez, el cobro de créditos y «un dev no crea proyectos sueltos». Nunca publica ni restaura.
+// B-1 (2026-12-22): wyrd_*_file(s) cambian el sitio sin la IA de Wyrd (sin gastar créditos ni API); borran solo archivos de texto del sitio.
 import crypto from 'crypto';
 import { Readable } from 'stream';
 import JSZip from 'jszip';
@@ -55,13 +56,13 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
       if (req.method !== 'PUT' && req.method !== 'POST') return res.status(405).json({ error: 'Usa PUT o POST' });
       const slot = uploads.get(req.params.t);
       if (!slot || slot.buffer || slot.expires < now()) return res.status(410).json({ error: 'La dirección venció o ya se usó.' });
-      if (req.readableEnded) return res.status(415).json({ error: 'Manda el ZIP como cuerpo crudo (Content-Type: application/zip), no como JSON.' });
+      if (req.readableEnded) return res.status(415).json({ error: 'Manda el archivo como cuerpo crudo (Content-Type: application/zip u application/octet-stream), no como JSON.' });
       const chunks = [];
       let bytes = 0;
       let done = false;
       req.on('data', (c) => {
         bytes += c.length;
-        if (bytes > ZIP_MAX_BYTES && !done) { done = true; uploads.delete(req.params.t); res.status(413).json({ error: 'El ZIP pasa de 25 MB.' }); req.destroy(); return; }
+        if (bytes > ZIP_MAX_BYTES && !done) { done = true; uploads.delete(req.params.t); res.status(413).json({ error: 'El archivo pasa de 25 MB.' }); req.destroy(); return; }
         chunks.push(c);
       });
       req.on('end', () => {
@@ -102,23 +103,25 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
     };
     const takeUpload = (id) => {
       const u = uploads.get(id);
-      if (!u || u.userId !== userId || u.expires < now()) return { error: 'Subida no encontrada o vencida. Pide otra con wyrd_upload_zip.' };
-      if (!u.buffer) return { error: 'Esa subida todavía no tiene el ZIP: súbelo primero a la dirección que te dio wyrd_upload_zip.' };
+      if (!u || u.userId !== userId || u.expires < now()) return { error: 'Subida no encontrada o vencida. Pide otra dirección (wyrd_upload_zip o wyrd_upload_file).' };
+      if (!u.buffer) return { error: 'Esa subida todavía no tiene el archivo: súbelo primero a la dirección que te dieron.' };
       uploads.delete(id);
       return { buffer: u.buffer };
+    };
+    // Una ranura de subida por persona (cada una puede pesar 25 MB): pedir otra anula la anterior que no se haya usado.
+    const newUpload = (metodo, maximo_mb) => {
+      sweep(uploads);
+      for (const [k, v] of uploads) if (v.userId === userId) uploads.delete(k);
+      const id = newId();
+      uploads.set(id, { userId, expires: now() + UPLOAD_TTL_MS, buffer: null });
+      return toolResult({ upload_id: id, url: `${base}/mcp-upload/${id}`, metodo, vence_en_minutos: 30, maximo_mb });
     };
 
     tool('wyrd_upload_zip', {
       title: 'Subir un ZIP',
       description: 'Devuelve una dirección de un solo uso (30 minutos) para subir UN archivo .zip de hasta 25 MB con PUT y Content-Type: application/zip, desde la ejecución de código. Luego usa el upload_id en wyrd_create_site o wyrd_replace_design. Solo hay UNA subida pendiente por persona: pedir otra dirección anula la anterior que no se haya usado.',
       annotations: ann('Subir un ZIP'),
-    }, 'wyrd:write', async () => {
-      sweep(uploads);
-      for (const [k, v] of uploads) if (v.userId === userId) uploads.delete(k);   // una subida pendiente por persona (cada una puede pesar 25 MB)
-      const id = newId();
-      uploads.set(id, { userId, expires: now() + UPLOAD_TTL_MS, buffer: null });
-      return toolResult({ upload_id: id, url: `${base}/mcp-upload/${id}`, metodo: 'PUT con el ZIP como cuerpo crudo y Content-Type: application/zip', vence_en_minutos: 30, maximo_mb: 25 });
-    });
+    }, 'wyrd:write', async () => newUpload('PUT con el ZIP como cuerpo crudo y Content-Type: application/zip', 25));
 
     tool('wyrd_create_site', {
       title: 'Crear un sitio desde un ZIP',
@@ -218,7 +221,7 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
 
     tool('wyrd_edit_site', {
       title: 'Pedir un retoque',
-      description: 'GASTA CRÉDITOS de la persona. Arranca un retoque en el sitio con el mensaje dado (como escribirlo en el chat del estudio) y devuelve un edit_id; el resultado se consulta con wyrd_edit_status. Un retoque a la vez por sitio. No publica: el cambio queda en la vista previa.',
+      description: 'GASTA CRÉDITOS de la persona. Arranca un retoque en el sitio con el mensaje dado (como escribirlo en el chat del estudio) y devuelve un edit_id; el resultado se consulta con wyrd_edit_status. Un retoque a la vez por sitio. No publica: el cambio queda en la vista previa. Si falla (p. ej. la IA de Wyrd no está disponible), haz el cambio tú con wyrd_search_files, wyrd_read_file y wyrd_write_files: no gastan créditos.',
       inputSchema: { project_id: siteId, mensaje: z.string().trim().min(1).max(2000) }, annotations: ann('Pedir un retoque'),
     }, 'wyrd:write', withSite(async (p, { mensaje }) => {
       sweep(edits);
@@ -235,6 +238,80 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
       await Promise.race([call, sleep(EDIT_WAIT_MS)]);
       if (rec.state === 'falló') { edits.delete(id); return toolError(rec.error); }
       return toolResult({ edit_id: id, estado: rec.state, siguiente: 'Consulta wyrd_edit_status con este edit_id cada 15-30 segundos hasta que diga «terminado» o «falló».' });
+    }));
+
+    // ---- B-1: Claude cambia el sitio él mismo (sin la IA de Wyrd: no gasta créditos). Las reglas viven en server/staticFiles.js. ----
+    const ro = (title) => ({ title, readOnlyHint: true, destructiveHint: false, openWorldHint: false });
+    const LIST_PAGE = 250;
+
+    tool('wyrd_list_files', {
+      title: 'Archivos del sitio',
+      description: `Los archivos del sitio (ruta y tamaño), ${LIST_PAGE} por página. «editable: true» = texto que wyrd_read_file y wyrd_write_files pueden leer y cambiar; el resto son fotos, librerías o archivos de Wyrd. No gasta créditos.`,
+      inputSchema: { project_id: siteId, filtro: z.string().max(100).optional().describe('solo rutas que contengan este texto'), pagina: z.number().int().min(1).optional() },
+      annotations: ro('Archivos del sitio'),
+    }, 'wyrd:read', withSite(async (p, { filtro, pagina = 1 }) => {
+      const r = await api(await token(), 'GET', `/api/projects/${p.id}/static-files`);
+      if (!r.ok) return toolError(errOf(r, 'No se pudieron leer los archivos'));
+      const all = (r.body.files ?? []).filter((f) => !filtro || f.path.toLowerCase().includes(filtro.toLowerCase()));
+      const page = all.slice((pagina - 1) * LIST_PAGE, pagina * LIST_PAGE);
+      return fitResult({ total: all.length, pagina, archivos: page, ...(pagina * LIST_PAGE < all.length ? { siguiente_pagina: pagina + 1 } : {}) });
+    }));
+
+    tool('wyrd_read_file', {
+      title: 'Leer un archivo del sitio',
+      description: 'El texto de un archivo editable tal como Wyrd lo guarda (con sus marcas <script data-wyrd-db>: déjalas). Llega por partes de 15,000 caracteres: si trae next_from, vuelve a llamar con desde = next_from. No gasta créditos.',
+      inputSchema: { project_id: siteId, path: z.string().min(1).max(300), desde: z.number().int().min(0).optional() },
+      annotations: ro('Leer un archivo del sitio'),
+    }, 'wyrd:read', withSite(async (p, { path, desde = 0 }) => {
+      const r = await api(await token(), 'POST', `/api/projects/${p.id}/static-files/read`, { path, from: desde });
+      return r.ok ? fitResult(r.body) : toolError(errOf(r, 'No se pudo leer el archivo'));
+    }));
+
+    tool('wyrd_search_files', {
+      title: 'Buscar en el sitio',
+      description: 'Busca un texto literal (sin distinguir mayúsculas) en todos los archivos editables y devuelve archivo:línea de hasta 30 coincidencias. Útil para encontrar una sección antes de leerla. No gasta créditos.',
+      inputSchema: { project_id: siteId, texto: z.string().trim().min(1).max(200) },
+      annotations: ro('Buscar en el sitio'),
+    }, 'wyrd:read', withSite(async (p, { texto }) => {
+      const r = await api(await token(), 'POST', `/api/projects/${p.id}/static-files/search`, { query: texto });
+      return r.ok ? fitResult(r.body) : toolError(errOf(r, 'No se pudo buscar'));
+    }));
+
+    const change = z.object({
+      path: z.string().max(300).optional(),
+      content: z.string().optional().describe('archivo completo (nuevo, o reemplaza al existente)'),
+      old: z.string().optional().describe('fragmento exacto que aparece UNA vez (o con everywhere, en todo el sitio)'),
+      new: z.string().optional(),
+      delete: z.boolean().optional(),
+      everywhere: z.boolean().optional(), regex: z.boolean().optional(), ext: z.string().max(10).optional(),
+    });
+    tool('wyrd_write_files', {
+      title: 'Cambiar archivos del sitio',
+      description: 'Cambia el sitio SIN la IA de Wyrd (no gasta créditos): tú decides el cambio. Cada elemento de changes es UNO de: {path, old, new} (reemplaza un fragmento exacto que aparece una vez: lo más seguro), {path, content} (archivo completo: crea .html/.css/.js/.json o reemplaza uno existente), {path, delete: true} (borra un archivo de texto que nadie nombre; nunca index.html) o {everywhere: true, old, new, regex?, ext?} (el mismo cambio en todo el sitio; en new, {path} y {url_path}). Todo o nada: si un cambio no aplica o la revisión (sintaxis, páginas cortadas, enlaces a borrados) falla, no se guarda ninguno. Antes de guardar, Wyrd deja una versión «Antes del cambio por Claude» en Historial para deshacer. Queda en la vista previa; no publica.',
+      inputSchema: { project_id: siteId, changes: z.array(change).min(1).max(50) },
+      annotations: ann('Cambiar archivos del sitio', true),
+    }, 'wyrd:write', withSite(async (p, { changes }) => {
+      const r = await api(await token(), 'POST', `/api/projects/${p.id}/static-files/write`, { changes });
+      if (r.ok) return fitResult({ ok: true, ...r.body, siguiente: 'Listo en la vista previa de Wyrd. Para deshacer: Historial → «Antes del cambio por Claude».' });
+      return toolError(`${errOf(r, 'No se pudo cambiar')}${r.body?.errors?.length ? `\n- ${r.body.errors.join('\n- ')}` : ''}`);
+    }));
+
+    tool('wyrd_upload_file', {
+      title: 'Subir una foto o archivo',
+      description: 'Devuelve una dirección de un solo uso (30 minutos) para subir UNA foto (JPG, PNG, WebP, SVG) u otro archivo del sitio (PDF, fuente, video…) con PUT y el archivo como cuerpo crudo (Content-Type: application/octet-stream), desde la ejecución de código. Luego llama wyrd_add_file con el upload_id. No gasta créditos.',
+      annotations: ann('Subir una foto o archivo'),
+    }, 'wyrd:write', async () => newUpload('PUT con el archivo como cuerpo crudo y Content-Type: application/octet-stream', 25));
+
+    tool('wyrd_add_file', {
+      title: 'Poner una foto o archivo en el sitio',
+      description: 'Mete al sitio el archivo subido con wyrd_upload_file. Las fotos se pasan a WebP (máx. 2560 px; 10 MB de entrada) y quedan en assets/<nombre>.webp con nombre nuevo (nunca pisa otro). Devuelve la ruta: luego cámbiala en la página con wyrd_write_files (por ejemplo el src de la foto vieja por la nueva). No gasta créditos.',
+      inputSchema: { project_id: siteId, upload_id: z.string().max(64), nombre: z.string().trim().min(1).max(120).describe('nombre original con extensión, p. ej. recuperacion.jpg') },
+      annotations: ann('Poner una foto o archivo en el sitio'),
+    }, 'wyrd:write', withSite(async (p, { upload_id, nombre }) => {
+      const up = takeUpload(upload_id);
+      if (up.error) return toolError(up.error);
+      const r = await api(await token(), 'POST', `/api/projects/${p.id}/static-files/add`, { name: nombre, data: up.buffer.toString('base64') });
+      return r.ok ? toolResult({ ok: true, ...r.body, siguiente: `Usa «${r.body.path}» en la página con wyrd_write_files (la ruta es desde la raíz del sitio; ajústala si la página está en una carpeta).` }) : toolError(errOf(r, 'No se pudo poner el archivo'));
     }));
 
     return {

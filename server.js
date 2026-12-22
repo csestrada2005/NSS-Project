@@ -38,6 +38,7 @@ const logSitio = loggerFor('sitio');
 import { CHAT_MODEL_FAST, CHAT_MODEL_REPORT, aiDayLimit, checkMessages, isTeamRole } from './server/aiGuard.js';
 import { registerStaticImport, supabaseSiteRepo } from './server/staticImport.js';
 import { registerStaticEdit, supabaseEditRepo, anthropicModel } from './server/staticEdit.js';
+import { registerStaticFiles, supabaseSnapshot } from './server/staticFiles.js';
 import { registerSiteAiPublic, registerSiteAiOwner, supabaseSiteAiRepo, anthropicSiteModel } from './server/siteAi.js';
 import { transform as esbuildTransform } from 'esbuild';
 import { registerStaticTest, anthropicStepModel } from './server/staticTest.js';
@@ -1429,6 +1430,8 @@ registerStaticEdit(app, {
   accumulate: (intentId, rec, at) => { intentAccumulator.accumulate(intentId, rec, at); sweepIntents().catch((err) => console.error('[credits] lazy sweep error:', err)); },
   transform: esbuildTransform,
 });
+// B-1: archivos del sitio sin la IA de Wyrd (los usa el MCP). Mismo candado que el chat; versión en «Historial» antes de cada cambio.
+registerStaticFiles(app, { repo: () => supabaseEditRepo(supabaseAdmin), requireOwner: requireProjectOwnership, busy: siteEditLocks, transform: esbuildTransform, snapshot: supabaseSnapshot(supabaseAdmin) });
 registerSiteAiOwner(app, { ...siteAiDeps, requireOwner: requireProjectOwnership, dbContext: siteAiDbContext });
 // B4: el servidor contesta UN paso por llamada; el ciclo lo lleva el estudio. Llave del constructor (no la de sitios). STATIC_TEST_MODEL opcional.
 registerStaticTest(app, {
