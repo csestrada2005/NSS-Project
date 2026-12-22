@@ -171,3 +171,35 @@ test('B-3: ajustes y analíticas — permisos, rutas y lo que manda cada una', a
   await s.call('wyrd_visits', { project_id: SITE, desde: '2026-12-01' });
   assert.deepEqual(s.calls.slice(before).map((c) => c.slice(0, 2)), [['PUT', '/api/projects/SITE/site-mail/form_ack'], ['GET', '/api/projects/SITE/visits?from=2026-12-01']]);
 });
+
+test('B-4: publicar, volver a la anterior e IA del sitio solo con el informe del MISMO tipo, de un solo uso', async () => {
+  const s = setup({ routes: {
+    '/status': { status: 200, body: { url: 'https://uno.com', lastDeployedAt: '2026-12-20T00:00:00Z', needsDomain: false } },
+    '/audit': { status: 200, body: { findings: [{ tipo: 'pendiente', gravedad: 'antes', donde: 'index.html' }, { tipo: 'sin_alt', gravedad: 'espera', donde: 'a.html' }] } },
+    'POST /api/deploy/': { status: 200, body: { url: 'https://uno.com' } },
+    'GET /api/projects/': { status: 200, body: { functions: [{ name: 'chat', kind: 'chat' }], max: 10 } },
+  } });
+  for (const n of ['wyrd_publish', 'wyrd_rollback_publish', 'wyrd_set_site_ai', 'wyrd_delete_site_ai']) assert.equal(s.tools[n].scope, 'wyrd:write', n);
+  assert.equal(s.tools.wyrd_site_ai.scope, 'wyrd:read');
+  const rep = await s.call('wyrd_publish', { project_id: SITE });
+  assert.equal(rep.revision.arreglar_antes.length, 1);
+  assert.equal(rep.revision.puede_esperar, 1);
+  assert.ok(!s.calls.some((c) => c[0] === 'POST'), 'el paso 1 no publica');
+  // Un informe de otro tipo no sirve para publicar (ni uno de publicar para volver a la anterior).
+  const rb = await s.call('wyrd_rollback_publish', { project_id: SITE });
+  assert.match((await s.call('wyrd_publish', { project_id: SITE, report_id: rb.report_id, confirm: true })).error, /Informe no encontrado/);
+  assert.match((await s.call('wyrd_rollback_publish', { project_id: SITE, report_id: rep.report_id, confirm: true })).error, /Informe no encontrado/);
+  const pub = await s.call('wyrd_publish', { project_id: SITE, report_id: rep.report_id, confirm: true });
+  assert.equal(pub.estado, 'terminado');
+  assert.equal((await s.extra.editStatus(pub.edit_id)).resultado.publicado_en, 'https://uno.com');
+  assert.match((await s.call('wyrd_publish', { project_id: SITE, report_id: rep.report_id, confirm: true })).error, /Informe no encontrado/);   // un solo uso
+  assert.equal(s.calls.filter((c) => c[0] === 'POST' && c[1] === '/api/deploy/SITE').length, 1);
+  // IA del sitio: el paso 1 enseña cómo está hoy; el paso 2 guarda exactamente lo del informe.
+  const ai = await s.call('wyrd_set_site_ai', { project_id: SITE, name: 'chat', funcion: { kind: 'chat', instructions: 'Hola' } });
+  assert.equal(ai.hoy.name, 'chat');
+  assert.ok(!s.calls.some((c) => c[0] === 'PUT'));
+  assert.match((await s.call('wyrd_set_site_ai', { project_id: SITE, name: 'otra', report_id: ai.report_id, confirm: true })).error, /Informe no encontrado/);   // otro nombre
+  const ai2 = await s.call('wyrd_set_site_ai', { project_id: SITE, name: 'chat', funcion: { kind: 'chat', instructions: 'Hola' } });
+  await s.call('wyrd_set_site_ai', { project_id: SITE, name: 'chat', report_id: ai2.report_id, confirm: true });
+  assert.deepEqual(s.calls.filter((c) => c[0] === 'PUT').map((c) => c[1]), ['/api/projects/SITE/site-ai/chat']);
+});

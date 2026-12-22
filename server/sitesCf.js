@@ -144,6 +144,20 @@ export function cfSites({ token, accountId, fetchImpl = fetch, log = console.log
     return { primary: t.primary };
   }
 
+  /**
+   * B-4: vuelve a la publicación anterior en segundos. Intercambia los manifiestos (el actual pasa a ser «anterior», así se puede regresar);
+   * los archivos de los dos siguen en R2 porque publicar solo borra lo que ya no está en ninguno. El servidor de sitios tarda ≤10 s en verlo.
+   */
+  async function rollback({ projectId }) {
+    const base = `sites/${projectId}`;
+    const current = await getJson(`${base}/manifest.json`);
+    const prev = await getJson(`${base}/manifest.prev.json`);
+    if (!current || !prev) throw err('NO_PREVIOUS', 'no hay una publicación anterior');
+    await putObj(`${base}/manifest.prev.json`, Buffer.from(JSON.stringify(current)), 'application/json');
+    await putObj(`${base}/manifest.json`, Buffer.from(JSON.stringify(prev)), 'application/json');   // aquí cambia el sitio
+    log(`[sitios-cf] ${projectId} · vuelta a la publicación anterior`);
+  }
+
   /** Quita el dominio (y su www) del servidor de sitios. Nunca lanza. */
   async function detachDomain({ domain, zone }) {
     const t = siteTargets(domain, zone.name);
@@ -170,5 +184,5 @@ export function cfSites({ token, accountId, fetchImpl = fetch, log = console.log
     log(`[sitios-cf] ${projectId} · sitio retirado (${domains.length} dominios, ${hashes.size} archivos)`);
   }
 
-  return { ensureWorker, publish, attachDomain, detachDomain, removeSite };
+  return { ensureWorker, publish, rollback, attachDomain, detachDomain, removeSite };
 }

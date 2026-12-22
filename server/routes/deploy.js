@@ -84,6 +84,24 @@ export function registerDeploy(app, deps) {
     ownOriginFor: (id) => siteUrlFor(id, null),   // W5: dominio propio activo o null
   }));
 
+  // B-4 (Samuel 1A): volver a la publicación anterior (sitio importado ya publicado dos veces o más). Lo usa el conector de Claude.
+  app.post('/api/deploy/:projectId/rollback', async (req, res) => {
+    const { projectId } = req.params;
+    if (!(await requireProjectOwnership(req, res, projectId))) return;
+    const sites = cfSites();
+    if (!sites || !supabaseAdmin) return res.status(503).json({ error: 'El servicio de sitios no está configurado.', code: 'SITES_UNAVAILABLE' });
+    try {
+      const { data: p } = await supabaseAdmin.from('forge_projects').select('kind, deployment_url').eq('id', projectId).maybeSingle();
+      if (p?.kind !== 'static' || !p.deployment_url) return res.status(409).json({ error: 'Este sitio no está publicado.', code: 'NOT_PUBLISHED' });
+      await sites.rollback({ projectId });
+      res.json({ ok: true, url: p.deployment_url });
+    } catch (err) {
+      if (err?.code === 'NO_PREVIOUS') return res.status(409).json({ error: 'No hay una publicación anterior a la cual volver.', code: 'NO_PREVIOUS' });
+      console.error('[deploy] volver a la anterior:', err?.code ?? err?.message ?? err);
+      res.status(502).json({ error: 'No se pudo volver a la publicación anterior.', code: err?.code ?? 'ROLLBACK_FAILED' });
+    }
+  });
+
   // W1: publicar un generado (camino retirado) ya no se puede; los importados salen por la ruta de arriba.
   app.post('/api/deploy/:projectId', (req, res) => res.status(410).json({ error: 'gone', reason: 'El generador de sitios se retiró.' }));
 

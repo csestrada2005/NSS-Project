@@ -1,6 +1,6 @@
 // WN6 M3: lo que Claude puede HACER en Wyrd (decisión 1A de Samuel): el conector hace lo mismo que el navegador del estudio, llamando a
 // las mismas rutas /api con la sesión de la persona. Así aplican solas las reglas que ya existen: dueño del sitio, topes de la importación,
-// un retoque a la vez, el cobro de créditos y «un dev no crea proyectos sueltos». Nunca publica ni restaura.
+// un retoque a la vez, el cobro de créditos y «un dev no crea proyectos sueltos». B-4: publica y vuelve a la anterior SOLO en dos pasos (informe → confirm).
 // B-1 (2026-12-22): wyrd_*_file(s) cambian el sitio sin la IA de Wyrd (sin gastar créditos ni API); borran solo archivos de texto del sitio.
 import crypto from 'crypto';
 import { Readable } from 'stream';
@@ -41,7 +41,7 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
   const uploads = new Map();    // id → { userId, expires, buffer|null }
   const downloads = new Map();  // token → { connectionId, projectId, expires }
   const edits = new Map();      // id → { userId, projectId, connectionId, state, started, result?, error? }
-  const reports = new Map();    // id → { userId, projectId, expires }
+  const reports = new Map();    // id → { kind: 'replace'|'publish'|'rollback'|'ai_save'|'ai_delete', userId, projectId, expires, payload? }
   const sweep = (map) => { const t = now(); for (const [k, v] of map) if ((v.expires ?? v.started + EDIT_KEEP_MS) < t) map.delete(k); };
 
   const api = async (token, method, path, body) => {
@@ -164,7 +164,7 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
       sweep(reports);
       if (confirm === true) {
         const rep = reports.get(report_id ?? '');
-        if (!rep || rep.userId !== userId || rep.projectId !== p.id) return toolError('Informe no encontrado o vencido. Vuelve a empezar con el ZIP.');
+        if (!rep || rep.kind !== 'replace' || rep.userId !== userId || rep.projectId !== p.id) return toolError('Informe no encontrado o vencido. Vuelve a empezar con el ZIP.');
         reports.delete(report_id);
         // shortcut: si alguien empezó otra subida en el estudio después del informe, se aplicaría esa; el informe dura 30 min para acotarlo.
         const r = await api(t, 'POST', `/api/projects/${p.id}/static-replace/apply`);
@@ -190,7 +190,7 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
         return toolError(`${errOf(an, 'No se pudo analizar el ZIP')}. El sitio no cambió.`);
       }
       const id = newId();
-      reports.set(id, { userId, projectId: p.id, expires: now() + UPLOAD_TTL_MS });
+      reports.set(id, { kind: 'replace', userId, projectId: p.id, expires: now() + UPLOAD_TTL_MS });
       return fitResult({ report_id: id, informe: an.body, descartados: zip.discarded, siguiente: 'El sitio NO cambió. Muestra el informe a la persona y, solo si lo aprueba, llama otra vez con report_id y confirm: true.' });
     }));
 
@@ -504,13 +504,130 @@ export function createWyrdWrite({ base, fetchSelf, userToken, now = Date.now }) 
       return fitResult({ google: lh.ok ? lh.body : 'no se pudo leer', salud: health.ok ? health.body.health : 'no se pudo leer' });
     }));
 
+    // ---- B-4 (Samuel 1A + 2A): publicar, volver a la anterior e IA del sitio. Todo en DOS pasos: el 1.º solo informa y deja un report_id
+    // (30 min, un solo uso, de esa persona y ese sitio); el 2.º con confirm: true lo hace. Claude debe mostrar el informe y esperar el sí.
+    const pending = (kind, p, payload) => {
+      sweep(reports);
+      const id = newId();
+      reports.set(id, { kind, userId, projectId: p.id, expires: now() + UPLOAD_TTL_MS, payload });
+      return id;
+    };
+    const takeReport = (kind, p, id) => {
+      const rep = reports.get(id ?? '');
+      if (!rep || rep.kind !== kind || rep.userId !== userId || rep.projectId !== p.id || rep.expires < now()) return null;
+      reports.delete(id);
+      return rep;
+    };
+    const ASK = 'NO cambió nada todavía. Muestra este informe a la persona y, SOLO si dice que sí, llama otra vez con report_id y confirm: true.';
+    const twoStep = { report_id: z.string().max(64).optional(), confirm: z.boolean().optional() };
+
+    tool('wyrd_publish', {
+      title: 'Publicar el sitio',
+      description: 'Pasa la vista previa al sitio real (el dominio del cliente). Paso 1 (sin confirm): informe con la revisión del sitio, el dominio y la última publicación, y un report_id; NO publica. Paso 2 (report_id + confirm: true): publica en segundo plano y devuelve un id para seguirlo con wyrd_edit_status. Si algo sale mal: wyrd_rollback_publish. No gasta créditos.',
+      inputSchema: { project_id: siteId, ...twoStep }, annotations: ann('Publicar el sitio', true),
+    }, 'wyrd:write', withSite(async (p, { report_id, confirm }) => {
+      const t = await token();
+      if (confirm === true) {
+        if (!takeReport('publish', p, report_id)) return toolError('Informe no encontrado o vencido. Vuelve a pedir el informe (paso 1).');
+        if ([...edits.values()].some((e) => e.kind === 'publish' && e.projectId === p.id && e.state === 'en_curso')) return toolError('Ya se está publicando este sitio.');
+        sweep(edits);
+        const id = `mcp_pub_${newId()}`;
+        const rec = { kind: 'publish', userId, projectId: p.id, connectionId, state: 'en_curso', started: now() };
+        edits.set(id, rec);
+        const call = api(t, 'POST', `/api/deploy/${p.id}`)
+          .then((r) => Object.assign(rec, r.ok ? { state: 'terminado', ended: now(), result: { publicado_en: r.body.url } } : { state: 'falló', ended: now(), error: errOf(r, 'No se pudo publicar') }))
+          .catch(() => Object.assign(rec, { state: 'falló', ended: now(), error: 'No se pudo publicar.' }));
+        await Promise.race([call, sleep(EDIT_WAIT_MS)]);
+        if (rec.state === 'falló') { edits.delete(id); return toolError(rec.error); }
+        return toolResult({ edit_id: id, estado: rec.state, siguiente: 'Consulta wyrd_edit_status con este edit_id cada 30 segundos (un sitio grande tarda varios minutos).' });
+      }
+      const [st, audit] = await Promise.all([api(t, 'GET', `/api/deploy/${p.id}/status`), api(t, 'GET', `/api/deploy/${p.id}/audit`)]);
+      if (!st.ok) return toolError(errOf(st, 'No se pudo leer el estado de publicación'));
+      if (st.body.needsDomain) return toolError('Este sitio no tiene dominio conectado: conéctalo en Wyrd antes de publicar.');
+      const findings = audit.ok ? audit.body.findings ?? [] : null;
+      return fitResult({
+        report_id: pending('publish', p),
+        dominio: st.body.url ?? null, ultima_publicacion: st.body.lastDeployedAt ?? null,
+        revision: findings === null ? 'no se pudo revisar (se puede publicar igual)' : { arreglar_antes: findings.filter((f) => f.gravedad === 'antes'), puede_esperar: findings.filter((f) => f.gravedad === 'espera').length },
+        siguiente: ASK,
+      });
+    }));
+
+    tool('wyrd_rollback_publish', {
+      title: 'Volver a la publicación anterior',
+      description: 'Regresa el sitio real a como estaba en la publicación anterior, en segundos (se ve en ≤10 s). Volver a llamarla regresa a la más nueva. No cambia la vista previa. Paso 1 informa y da report_id; paso 2 con confirm: true lo hace. No gasta créditos.',
+      inputSchema: { project_id: siteId, ...twoStep }, annotations: ann('Volver a la publicación anterior', true),
+    }, 'wyrd:write', withSite(async (p, { report_id, confirm }) => {
+      const t = await token();
+      if (confirm === true) {
+        if (!takeReport('rollback', p, report_id)) return toolError('Informe no encontrado o vencido. Vuelve a empezar (paso 1).');
+        const r = await api(t, 'POST', `/api/deploy/${p.id}/rollback`);
+        return r.ok ? toolResult({ ok: true, sitio: r.body.url, nota: 'El sitio real volvió a la publicación anterior. La vista previa no cambió: si publicas otra vez, sale lo de la vista previa.' }) : toolError(errOf(r, 'No se pudo volver a la publicación anterior'));
+      }
+      const st = await api(t, 'GET', `/api/deploy/${p.id}/status`);
+      if (!st.ok) return toolError(errOf(st, 'No se pudo leer el estado de publicación'));
+      if (!st.body.url) return toolError('Este sitio no está publicado.');
+      return toolResult({ report_id: pending('rollback', p), sitio: st.body.url, publicado_ahora_desde: st.body.lastDeployedAt ?? null, que_pasa: 'Los visitantes verán la publicación anterior a esa.', siguiente: ASK });
+    }));
+
+    tool('wyrd_site_ai', {
+      title: 'IA del sitio',
+      description: 'Las funciones de IA del sitio (las que usan los visitantes, p. ej. un chat) con su configuración, y el uso de los últimos 7 días contra el tope diario. No gasta créditos.',
+      inputSchema: { project_id: siteId }, annotations: ro('IA del sitio'),
+    }, 'wyrd:read', withSite(async (p) => {
+      const t = await token();
+      const [fns, use] = await Promise.all([api(t, 'GET', `/api/projects/${p.id}/site-ai`), api(t, 'GET', `/api/projects/${p.id}/site-ai-usage`)]);
+      if (!fns.ok) return toolError(errOf(fns, 'No se pudo leer la IA del sitio'));
+      return fitResult({ ...fns.body, uso: use.ok ? use.body : 'no se pudo leer' });
+    }));
+
+    const aiName = z.string().regex(/^[a-z0-9-]{1,40}$/).describe('nombre de la función: minúsculas, números y guiones');
+    tool('wyrd_set_site_ai', {
+      title: 'Crear o cambiar una función de IA del sitio',
+      description: 'GASTA DINERO cada vez que un visitante la usa (con los topes fijos de Wyrd por visitante, por sitio y por día, que no se pueden subir). funcion = los mismos campos que devuelve wyrd_site_ai (kind, instructions, knowledge, model, output_schema, accepts_images, max_output_tokens, enabled, requires, data). Paso 1: muestra cómo está hoy y cómo quedaría, y da report_id; NO guarda. Paso 2: report_id + confirm: true la guarda.',
+      inputSchema: { project_id: siteId, name: aiName, funcion: z.record(z.string(), z.any()).optional(), ...twoStep },
+      annotations: ann('Crear o cambiar una función de IA del sitio', true),
+    }, 'wyrd:write', withSite(async (p, { name, funcion, report_id, confirm }) => {
+      const t = await token();
+      if (confirm === true) {
+        const rep = takeReport('ai_save', p, report_id);
+        if (!rep || rep.payload.name !== name) return toolError('Informe no encontrado o vencido. Vuelve a empezar (paso 1).');
+        const r = await api(t, 'PUT', `/api/projects/${p.id}/site-ai/${name}`, rep.payload.funcion);
+        return r.ok ? fitResult({ ok: true, funcion: r.body.function }) : toolError(errOf(r, 'No se pudo guardar la función'));
+      }
+      if (!funcion) return toolError('Falta funcion (paso 1) o report_id con confirm: true (paso 2).');
+      const cur = await api(t, 'GET', `/api/projects/${p.id}/site-ai`);
+      if (!cur.ok) return toolError(errOf(cur, 'No se pudo leer la IA del sitio'));
+      const hoy = (cur.body.functions ?? []).find((f) => f.name === name) ?? null;
+      return fitResult({ report_id: pending('ai_save', p, { name, funcion }), hoy: hoy ?? 'no existe: se crea nueva', quedaria: funcion, nota: 'Wyrd valida los campos al guardar (paso 2); si algo no vale, no se guarda nada.', siguiente: ASK });
+    }));
+
+    tool('wyrd_delete_site_ai', {
+      title: 'Quitar una función de IA del sitio',
+      description: 'Borra una función de IA del sitio: lo que en el sitio la use dejará de responder. Paso 1 muestra la función y da report_id; paso 2 con confirm: true la borra. No gasta créditos.',
+      inputSchema: { project_id: siteId, name: aiName, ...twoStep }, annotations: ann('Quitar una función de IA del sitio', true),
+    }, 'wyrd:write', withSite(async (p, { name, report_id, confirm }) => {
+      const t = await token();
+      if (confirm === true) {
+        const rep = takeReport('ai_delete', p, report_id);
+        if (!rep || rep.payload.name !== name) return toolError('Informe no encontrado o vencido. Vuelve a empezar (paso 1).');
+        const r = await api(t, 'DELETE', `/api/projects/${p.id}/site-ai/${name}`);
+        return r.ok ? toolResult({ ok: true, borrada: name }) : toolError(errOf(r, 'No se pudo borrar la función'));
+      }
+      const cur = await api(t, 'GET', `/api/projects/${p.id}/site-ai`);
+      if (!cur.ok) return toolError(errOf(cur, 'No se pudo leer la IA del sitio'));
+      const f = (cur.body.functions ?? []).find((x) => x.name === name);
+      if (!f) return toolError(`No existe la función «${name}».`);
+      return fitResult({ report_id: pending('ai_delete', p, { name }), se_borraria: f, siguiente: ASK });
+    }));
+
     return {
       /** Para wyrd_edit_status (registrado en mcp.js desde M1). */
       editStatus: async (editId) => {
         const rec = edits.get(editId);
         if (!rec || rec.userId !== userId) return null;
         let pasos = [];
-        if (rec.state === 'en_curso') {
+        if (rec.state === 'en_curso' && rec.kind !== 'publish') {   // B-4: una publicación no tiene pasos
           const pr = await api(await token(), 'GET', `/api/projects/${rec.projectId}/static-edit/progress/${encodeURIComponent(editId)}`).catch(() => null);
           pasos = pr?.ok ? pr.body.steps ?? [] : [];
         }

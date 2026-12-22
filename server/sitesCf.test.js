@@ -118,3 +118,19 @@ test('CF3 borrar el proyecto: suelta sus dominios y borra archivos y manifiestos
   assert.ok(c.objects.has('sites/p2/manifest.json'));
   await c.sites.removeSite({ projectId: 'nunca-publicado' });   // sin nada que borrar: no lanza
 });
+
+test('B-4 volver a la publicación anterior: intercambia manifiestos (se puede regresar); sin anterior no toca nada', async () => {
+  const c = cloud();
+  await assert.rejects(c.sites.rollback({ projectId: 'p1' }), (e) => e.code === 'NO_PREVIOUS');
+  await c.sites.publish({ projectId: 'p1', files: [f('index.html', 'v1')], fallback404: Buffer.from('404') });
+  await assert.rejects(c.sites.rollback({ projectId: 'p1' }), (e) => e.code === 'NO_PREVIOUS');   // solo una publicación
+  await c.sites.publish({ projectId: 'p1', files: [f('index.html', 'v2')], fallback404: Buffer.from('404') });
+  const v2 = manifest(c).files['index.html'].h;
+  const v1 = manifest(c, 'p1', 'manifest.prev.json').files['index.html'].h;
+  await c.sites.rollback({ projectId: 'p1' });
+  assert.equal(manifest(c).files['index.html'].h, v1);
+  assert.equal(manifest(c, 'p1', 'manifest.prev.json').files['index.html'].h, v2);
+  assert.ok(c.objects.has(`sites/p1/f/${v1}`) && c.objects.has(`sites/p1/f/${v2}`), 'los archivos de las dos siguen ahí');
+  await c.sites.rollback({ projectId: 'p1' });
+  assert.equal(manifest(c).files['index.html'].h, v2, 'y se puede regresar');
+});
