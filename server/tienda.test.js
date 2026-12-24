@@ -57,7 +57,7 @@ function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_f
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
   const common = { supabaseAdmin: db, decryptAES256: dec, encryptAES256: enc, fetchImpl, now: () => NOW, logSitio: (...a) => logs.push(a.join(' ')) };
-  registerTiendaPublica(app, { ...common, ipPepper: 'pimienta', ...(limits ? { limits } : {}) });
+  registerTiendaPublica(app, { ...common, ipPepper: 'pimienta', siteOrigins: async (pid) => (pid === P ? ['https://spic.mx', 'https://tbhyep.preview.nebustudio.app'] : []), ...(limits ? { limits } : {}) });
   registerTienda(app, common);
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body, headers = {}) => new Promise((resolve, reject) => {
@@ -117,6 +117,17 @@ test('checkout: el precio sale de Ajustes (no del navegador), con envío; pedido
   } finally { w.close(); }
 });
 
+test('checkout: a dónde regresa el comprador lo decide Wyrd (vista previa con Origin null, o sitio ajeno → sitio oficial)', async () => {
+  const w = world();
+  try {
+    const back = async (headers) => { await w.checkout(cart(), headers); return w.calls.filter((c) => c.path === '/checkout/preferences').pop().body.back_urls.success.split('?')[0]; };
+    assert.equal(await back({ origin: 'null' }), 'https://spic.mx/gracias.html');   // vista previa (no-referrer)
+    assert.equal(await back({}), 'https://spic.mx/gracias.html');
+    assert.equal(await back({ origin: 'https://ladron.example' }), 'https://spic.mx/gracias.html');
+    assert.equal(await back({ origin: 'https://tbhyep.preview.nebustudio.app' }), 'https://tbhyep.preview.nebustudio.app/gracias.html');
+  } finally { w.close(); }
+});
+
 test('checkout: rechazos sin pedido ni llamada a Mercado Pago', async () => {
   const w = world();
   try {
@@ -125,12 +136,15 @@ test('checkout: rechazos sin pedido ni llamada a Mercado Pago', async () => {
       [{ items: [{ id: 'gummy-pack', qty: 1 }] }, 400],
     ];
     for (const [body, s] of cases) assert.equal((await w.checkout(body)).s, s, JSON.stringify(body).slice(0, 80));
-    assert.equal((await w.checkout(cart(), { origin: 'http://inseguro.mx' })).s, 400);
-    assert.equal((await w.checkout(cart(), {})).s, 400);
     assert.equal((await w.checkout(cart(), { origin: 'https://x.mx' }, 'nope')).s, 404);
     assert.equal((await w.checkout(cart(), { origin: 'https://x.mx' }, P2)).s, 404);   // sitio sin tienda
     assert.deepEqual([(await w.orders()).length, w.calls.length], [0, 0]);
   } finally { w.close(); }
+  const nosite = world({ shop: { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_fee: 0 } });
+  try {
+    await nosite.db.from('forge_shop_settings').insert({ project_id: P2, mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_fee: 0 });
+    assert.deepEqual((await nosite.checkout(cart(), {}, P2)).j, { error: 'Esta tienda aún no tiene dirección' });   // sin publicar ni vista previa
+  } finally { nosite.close(); }
   const nokey = world({ shop: { mp_token_enc: null, catalog: CATALOG, shipping_fee: 0 } });
   try { assert.deepEqual((await nokey.checkout(cart())).j, { error: 'Esta tienda aún no recibe pagos' }); } finally { nokey.close(); }
   const down = world({ mp: { 'POST /checkout/preferences': () => ({ status: 500, body: null }) } });

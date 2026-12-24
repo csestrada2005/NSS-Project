@@ -352,7 +352,14 @@ const mcp = registerMcp(app, {
   },
 });
 const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a), appUrl: () => APP_URL });
-registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () => APP_URL, ipPepper: ENCRYPTION_SECRET });   // BX3a: pagar, confirmar y aviso de Mercado Pago (sin sesión)
+registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () => APP_URL, ipPepper: ENCRYPTION_SECRET,
+  siteOrigins: async (projectId) => {   // publicado (o dominio propio) primero; luego la vista previa
+    const out = await siteOriginsOf(projectId);
+    const c = sitePreview.config();
+    const host = c.enabled ? await sitePreviewStore.ensureHost(projectId).catch(() => null) : null;
+    if (host?.token) out.push(`https://${host.token}.${c.previewHost}`);
+    return out;
+  } });   // BX3a: pagar, confirmar y aviso de Mercado Pago (sin sesión)
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
 // Quién pone su Google. Con grupo del CRM: los clientes del grupo (interruptor del dev prendido). Brief G: un sitio importado ('static') SIN grupo usa

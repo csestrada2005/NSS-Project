@@ -106,7 +106,7 @@ async function markPaid(db, order, pay, now) {
 /** Rutas PÚBLICAS: van ANTES de requireAuth (las llama la página del sitio o Mercado Pago, sin sesión). */
 export function registerTiendaPublica(app, deps) {
   const { supabaseAdmin: db, decryptAES256, logSitio = () => {}, fetchImpl = fetch, now = () => Date.now(), appUrl = () => 'https://nebustudio.app',
-    ipPepper = '', limits = SHOP_LIMITS } = deps;
+    ipPepper = '', limits = SHOP_LIMITS, siteOrigins = async () => [] } = deps;
   const mp = makeMp(fetchImpl, logSitio);
   const ipLimit = createLimiter(limits.perIpHour);
   const siteLimit = createLimiter(limits.perSiteDay, 86_400_000);
@@ -130,11 +130,15 @@ export function registerTiendaPublica(app, deps) {
     const { projectId } = req.params;
     if (!UUID.test(projectId)) return res.status(404).json({ error: 'Tienda no encontrada' });
     if (!db) return res.status(503).json({ error: 'No se pudo crear el pedido' });
-    const origin = req.get('origin') ?? '';
-    if (!/^https:\/\/[^/\s]+$/.test(origin)) return res.status(400).json({ error: 'El pago solo funciona en un sitio con https' });
     const s = await settingsFor(projectId);
     if (s.error) return res.status(500).json({ error: 'No se pudo crear el pedido' });
     if (!s.token || !s.catalog.length) return res.status(404).json({ error: 'Esta tienda aún no recibe pagos' });
+    // A dónde regresa el comprador lo decide Wyrd (dominio publicado o vista previa), no el navegador: la vista previa
+    // manda «Origin: null» (no-referrer) y así otra página tampoco puede usar esta tienda para llevarse al comprador.
+    let sites = [];
+    try { sites = (await siteOrigins(projectId)).filter((o) => /^https:\/\/[^/\s]+$/.test(o)); } catch { sites = []; }
+    if (!sites.length) return res.status(404).json({ error: 'Esta tienda aún no tiene dirección' });
+    const origin = sites.includes(req.get('origin')) ? req.get('origin') : sites[0];
     const cart = priceCart(req.body?.items, s.catalog, s.shippingFee);
     if (cart.error) return res.status(400).json({ error: cart.error });
     const who = parseBuyer(req.body?.buyer);
