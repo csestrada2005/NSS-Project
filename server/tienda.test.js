@@ -36,7 +36,7 @@ function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_f
   const payments = new Map();   // id → pago de Mercado Pago
   const handlers = {
     'GET /users/me': () => ({ status: 200, body: { id: 987654, nickname: 'SPICY_TEST', site_id: 'MLM' } }),
-    'POST /checkout/preferences': () => ({ status: 201, body: { id: 'pref-1', init_point: 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=pref-1' } }),
+    'POST /checkout/preferences': () => ({ status: 201, body: { id: 'pref-1', init_point: 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=pref-1', sandbox_init_point: 'https://sandbox.mercadopago.com.mx/checkout/v1/redirect?pref_id=pref-1' } }),
     'GET /v1/payments/search': (u) => ({ status: 200, body: { results: [...payments.values()].filter((p) => p.external_reference === u.searchParams.get('external_reference')) } }),
     'GET /v1/payments/:id': (u) => { const p = payments.get(u.pathname.split('/').pop()); return p ? { status: 200, body: p } : { status: 404, body: { message: 'not found' } }; },
     ...mp,
@@ -99,7 +99,7 @@ test('checkout: el precio sale de Ajustes (no del navegador), con envío; pedido
     const r = await w.checkout({ ...cart([{ id: 'gummy-pack', qty: 2, price: 1 }, { id: 'fruits-gummy-pack', qty: 1, precio: 1 }]), total: 1 });
     assert.equal(r.s, 200);
     assert.equal(r.h['access-control-allow-origin'], '*');
-    assert.match(r.j.url, /^https:\/\/www\.mercadopago\.com\.mx\//);
+    assert.match(r.j.url, /^https:\/\/sandbox\.mercadopago\.com\.mx\//);   // llave TEST- → página de pruebas
     const [o] = await w.orders();
     assert.deepEqual([o.id, o.number, o.status, o.total, o.shipping, o.currency, o.mp_preference_id], [r.j.order_id, r.j.number, 'pendiente', 2710, 150, 'MXN', 'pref-1']);
     assert.match(o.number, /^W-[0-9A-F]{10}$/);
@@ -126,6 +126,11 @@ test('checkout: a dónde regresa el comprador lo decide Wyrd (vista previa con O
     assert.equal(await back({ origin: 'https://ladron.example' }), 'https://spic.mx/gracias.html');
     assert.equal(await back({ origin: 'https://tbhyep.preview.nebustudio.app' }), 'https://tbhyep.preview.nebustudio.app/gracias.html');
   } finally { w.close(); }
+});
+
+test('checkout: llave normal (APP_USR) → página de pago normal', async () => {
+  const w = world({ shop: { mp_token_enc: enc('APP_USR-1234567890-abcdef-real'), catalog: CATALOG, shipping_fee: 0 } });
+  try { assert.match((await w.checkout(cart())).j.url, /^https:\/\/www\.mercadopago\.com\.mx\//); } finally { w.close(); }
 });
 
 test('checkout: rechazos sin pedido ni llamada a Mercado Pago', async () => {

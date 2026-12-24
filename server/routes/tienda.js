@@ -168,12 +168,14 @@ export function registerTiendaPublica(app, deps) {
       back_urls: { success: back(okPath), failure: back(cancelPath), pending: back(okPath) },
       auto_return: 'approved',
     });
-    if (pref.status < 200 || pref.status >= 300 || typeof pref.body?.init_point !== 'string') {
+    // Llave de «Credenciales de prueba» (TEST-…) → página de pruebas de Mercado Pago; con la normal sale «una de las partes es de prueba».
+    const payUrl = s.token.startsWith('TEST-') ? pref.body?.sandbox_init_point : pref.body?.init_point;
+    if (pref.status < 200 || pref.status >= 300 || typeof payUrl !== 'string') {
       logSitio(`[tienda] ${projectId} preferencia ${pref.status}`);
       return res.status(502).json({ error: 'No se pudo iniciar el pago. Intenta de nuevo.' });
     }
     await db.from('forge_shop_orders').update({ mp_preference_id: String(pref.body.id ?? '') || null }).eq('id', id);
-    res.json({ url: pref.body.init_point, order_id: id, number: order.number });
+    res.json({ url: payUrl, order_id: id, number: order.number });
   });
 
   // Al regresar de Mercado Pago: ¿quedó pagado? Basta el id del pedido (aleatorio, viaja en el regreso) y solo responde sí/no.
