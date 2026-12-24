@@ -157,14 +157,16 @@ export function makeShopPaid({ db, siteMail, siteGoogleFor = async () => ({ ok: 
       ...(Number(order.shipping) > 0 ? [{ qty: 1, name: 'Envío', cents: Math.round(Number(order.shipping) * 100) }] : [])];
     const values = { ...orderValues({ id: order.number, total: order.total, moneda: 'MXN', items: lines, pagado_at: order.paid_at }), pedido: order.number };
     try {
-      const [{ data: project }, { data: dest }, g] = await Promise.all([
+      const [{ data: project }, { data: dest }, g, { data: track }] = await Promise.all([
         db.from('forge_projects').select('name').eq('id', pid).maybeSingle(),
         db.from('forge_form_destinations').select('email').eq('project_id', pid).maybeSingle(),
         siteGoogleFor(pid).catch(() => ({ ok: false })),
+        order.id ? db.from('forge_shop_orders').select('tracking_url').eq('id', order.id).maybeSingle() : { data: null },   // RT1: lo deja el almacén
       ]);
       const replyTo = dest?.email ?? (g?.ok ? g.ownerEmail : null);
       // Desde su Gmail la respuesta ya le llega al dueño; por Resend, solo si hay a dónde responder.
       const r = await siteMail.send({ projectId: pid, event: 'order_paid', to: order.buyer?.email, google: g, replyTo,
+        link: track?.tracking_url ? { url: track.tracking_url, label: 'Sigue tu pedido aquí' } : null,
         values: { ...values, nombre: order.buyer?.name ?? '', negocio: project?.name, ayuda: replyTo || g?.ok ? ORDER_HELP : '' } });
       if (!r?.sent) logSitio(`[tienda] ${pid} · correo de ${order.number} no salió: ${r?.reason ?? '?'}`);
     } catch (e) { logSitio(`[tienda] ${pid} · correo de ${order.number} falló: ${e?.message ?? e}`); }
@@ -506,13 +508,14 @@ export function registerTienda(app, deps) {
     if (!site.p) return res.json({ enabled: false, orders: [] });
     const [{ data: s }, { data: rows, error }] = await Promise.all([
       db.from('forge_shop_settings').select('mp_token_enc, stripe_key_enc').eq('project_id', site.p.id).maybeSingle(),
-      db.from('forge_shop_orders').select('number, created_at, status, total, shipping, items, buyer, fulfillment_status, fulfillment_error, canceled_at, delivery').eq('project_id', site.p.id).order('created_at', { ascending: false }).limit(50),
+      db.from('forge_shop_orders').select('number, created_at, status, total, shipping, items, buyer, fulfillment_status, fulfillment_error, canceled_at, delivery, tracking_url').eq('project_id', site.p.id).order('created_at', { ascending: false }).limit(50),
     ]);
     if (error) return res.status(500).json({ error: 'Could not read orders' });
     const orders = (rows ?? []).map((o) => ({
       number: o.number, createdAt: o.created_at, status: o.status, total: Number(o.total), shipping: Number(o.shipping),
       items: (o.items ?? []).map((l) => ({ name: l.name, qty: l.qty })), buyer: { name: o.buyer?.name ?? null, city: o.buyer?.city ?? null, state: o.buyer?.state ?? null },
       delivery: o.delivery ?? null,
+      tracking: o.tracking_url ?? null,
       warehouse: o.canceled_at ? { status: 'cancelado', error: null } : o.fulfillment_status ? { status: o.fulfillment_status, error: o.fulfillment_error ?? null } : null,
     }));
     res.json({ enabled: Boolean(s?.mp_token_enc || s?.stripe_key_enc) || orders.length > 0, orders });

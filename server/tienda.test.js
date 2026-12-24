@@ -309,6 +309,29 @@ test('BX3c: makeShopPaid manda el correo «pedido pagado» con número, producto
   assert.equal(JSON.stringify(n).includes('ana@example.com'), false);   // el correo del comprador no va a la campana
 });
 
+test('RT1: el correo «pedido pagado» lleva «Sigue tu pedido aquí» si el almacén ya dejó el enlace; sin enlace, sin botón; el cliente lo ve en Ventas', async () => {
+  const url = 'https://fulfillment.dev.biubox.io/pub/pedido/p1.prueba';
+  const db = fakeDb({
+    forge_projects: [{ id: P, name: 'S-PI-C' }], forge_form_destinations: [],
+    forge_shop_orders: [{ id: 'o-1', project_id: P, number: 'W-1', tracking_url: url }, { id: 'o-2', project_id: P, number: 'W-2', tracking_url: null }],
+    crm_project_links: [], crm_client_previews: [], crm_groups: [], deals: [], crm_deal_partners: [], notifications: [],
+  });
+  const sent = [];
+  const onPaid = makeShopPaid({ db, siteMail: { send: async (m) => { sent.push(m); return { sent: true }; } } });
+  const base = { project_id: P, total: 870, shipping: 150, paid_at: '2026-12-24T18:00:00Z', buyer: { name: 'Ana', email: 'ana@example.com' }, items: [] };
+  await onPaid({ ...base, id: 'o-1', number: 'W-1' });
+  await onPaid({ ...base, id: 'o-2', number: 'W-2' });
+  assert.deepEqual(sent[0].link, { url, label: 'Sigue tu pedido aquí' });
+  assert.equal(sent[1].link, null);
+  const w = world();
+  try {
+    const { j } = await w.checkout(cart());
+    await w.db.from('forge_shop_orders').update({ status: 'pagado', fulfillment_status: 'enviado', tracking_url: url }).eq('id', j.order_id);
+    const v = await w.call('GET', `/api/client/groups/${G}/shop/orders`, 'cli');
+    assert.equal(v.j.orders[0].tracking, url);
+  } finally { w.close(); }
+});
+
 test('BX3b: Ajustes lista los rechazados por el almacén y el equipo los reenvía; el cliente ve el estado del almacén en Ventas', async () => {
   const w = world();
   try {

@@ -14,7 +14,7 @@ const BUYER = { name: 'Ana López', street: 'Av. Reforma 123', neighborhood: 'Ju
 const ORDER = { id: 'o-1', project_id: P, number: 'W-CC50487C4F', status: 'pagado', paid_at: '2026-12-24T18:00:00.000Z', buyer: BUYER,
   items: [{ id: 'gummy-pack', sku: 'SPT-PACK-001', name: 'Gummy Pack', qty: 2, price: 720 }, { id: 'spicy-sampler', sku: 'SPT-PACK-004', name: 'Spicy Sampler', qty: 1, price: 1260 }] };
 
-function world({ biubox = true, replies = [] } = {}) {
+function world({ biubox = true, replies = [], tracking = { status: 200, body: { number: 'W-CC50487C4F', tracking_page_url: null } } } = {}) {
   let t = Date.parse('2026-12-24T18:00:00Z');
   const db = fakeDb({
     forge_biubox_connections: biubox ? [{ project_id: P, key_enc: enc(KEY) }] : [],
@@ -23,7 +23,13 @@ function world({ biubox = true, replies = [] } = {}) {
     crm_groups: [{ id: G, kind: 'project', deal_id: 'd1' }], deals: [{ id: 'd1', client_profile_id: 'cli' }], crm_deal_partners: [], notifications: [],
   });
   const calls = [];
+  const gets = [];
   const fetchImpl = async (url, o) => {
+    if (!o.method) {   // RT1: GET /orders/{n} para el enlace de rastreo
+      gets.push({ url, headers: o.headers });
+      if (tracking.throws) throw Object.assign(new Error('x'), { name: 'TimeoutError' });
+      return { ok: tracking.status < 300, status: tracking.status, json: async () => tracking.body };
+    }
     calls.push({ url, headers: o.headers, body: JSON.parse(o.body) });
     const r = replies.length > 1 ? replies.shift() : replies[0] ?? { status: 201, body: { number: 'W-CC50487C4F', status: 'pending', already_existed: false } };
     if (r.throws) throw Object.assign(new Error('x'), { name: 'TimeoutError' });
@@ -32,7 +38,7 @@ function world({ biubox = true, replies = [] } = {}) {
   const f = makeShopFulfill({ db, decryptAES256: dec, fetchImpl, now: () => t, apiBase: () => 'https://api.dev.biubox.io/fulfillment/v1' });
   const row = async () => (await db.from('forge_shop_orders').select('*')).data[0];
   const bells = async () => (await db.from('notifications').select('*')).data;
-  return { db, f, calls, row, bells, tick: (ms) => { t += ms; } };
+  return { db, f, calls, gets, row, bells, tick: (ms) => { t += ms; } };
 }
 
 test('el pedido como lo pide BiuBox: referencia W-…, SKU y cantidad, dirección completa, espera piezas si faltan', () => {
@@ -124,4 +130,35 @@ test('TG2: un pedido «sin envío» no va al almacén aunque BiuBox esté conect
   const f = makeShopFulfill({ db: { from() { throw new Error('no debe tocar la base'); } }, decryptAES256: (s) => s, fetchImpl: async () => { calls++; return { status: 201, json: async () => ({}) }; } });
   assert.equal(await f.start({ id: 'o1', project_id: 'p', delivery: 'ninguno' }), null);
   assert.equal(calls, 0);
+});
+
+// RT1: el enlace a la página de rastreo de BiuBox se pide justo después de crear el pedido y se guarda con él.
+test('RT1: BiuBox acepta → se pide GET /orders/{número} y se guarda tracking_page_url (solo https)', async () => {
+  const url = 'https://fulfillment.dev.biubox.io/pub/pedido/p1.prueba';
+  const w = world({ tracking: { status: 200, body: { number: 'W-CC50487C4F', tracking_page_url: url } } });
+  assert.equal(await w.f.start(ORDER), 'enviado');
+  assert.equal(w.gets[0].url, 'https://api.dev.biubox.io/fulfillment/v1/orders/W-CC50487C4F');
+  assert.equal(w.gets[0].headers['X-API-Key'], KEY);
+  assert.equal((await w.row()).tracking_url, url);
+  const bad = world({ tracking: { status: 200, body: { tracking_page_url: 'javascript:alert(1)' } } });
+  await bad.f.start(ORDER);
+  assert.equal((await bad.row()).tracking_url, null);
+});
+
+test('RT1: página apagada (null), BiuBox no contesta o responde error → el pedido queda «enviado» sin enlace', async () => {
+  for (const tracking of [{ status: 200, body: { tracking_page_url: null } }, { throws: true }, { status: 500, body: {} }]) {
+    const w = world({ tracking });
+    assert.equal(await w.f.start(ORDER), 'enviado');
+    const r = await w.row();
+    assert.deepEqual([r.fulfillment_status, r.tracking_url], ['enviado', null]);
+  }
+});
+
+test('RT1: sin envío o BiuBox rechaza → no se pide el enlace', async () => {
+  const none = world();
+  assert.equal(await none.f.start({ ...ORDER, delivery: 'ninguno' }), null);
+  assert.equal(none.gets.length, 0);
+  const rej = world({ replies: [{ status: 422, body: { message: 'SKU desconocido' } }] });
+  assert.equal(await rej.f.start(ORDER), 'rechazado');
+  assert.equal(rej.gets.length, 0);
 });

@@ -106,3 +106,15 @@ test('TG2 (20240186): las tiendas de hoy siguen con almacén; solo biubox/ningun
   await db.query("update public.forge_shop_orders set delivery = 'ninguno'");
   assert.equal(await rejected(db, "update public.forge_shop_settings set delivery = 'dron'"), true);
 });
+
+test('RT1 (20240187): enlace de rastreo opcional, solo https y corto; se puede correr dos veces', async () => {
+  const { db, p } = await world();
+  const mig7 = readFileSync(new URL('../supabase/migrations/20240187000000_forge_shop_tracking.sql', import.meta.url), 'utf8');
+  await db.query(order, [p, 'W1', 720]);
+  await db.exec(mig7);
+  await db.exec(mig7);
+  assert.equal((await db.query('select tracking_url from public.forge_shop_orders')).rows[0].tracking_url, null);
+  await db.query("update public.forge_shop_orders set tracking_url = 'https://fulfillment.biubox.io/pub/abc'");
+  assert.equal(await rejected(db, "update public.forge_shop_orders set tracking_url = 'javascript:alert(1)'"), true);
+  assert.equal(await rejected(db, `update public.forge_shop_orders set tracking_url = 'https://x.io/${'a'.repeat(600)}'`), true);
+});

@@ -366,7 +366,13 @@ const tiendaPublica = registerTiendaPublica(app, { supabaseAdmin, decryptAES256,
   },
   onPaid: (() => {   // BX3c correo + campana · BX3b al almacén (cada uno con su propio manejo de errores)
     const mail = makeShopPaid({ db: supabaseAdmin, siteMail, siteGoogleFor: publico.siteGoogleFor, logSitio });
-    return async (o) => { await Promise.all([mail(o), shopFulfill.start(o).catch((e) => logSitio(`[almacen] ${o.project_id} · inicio falló: ${e?.message ?? e}`))]); };
+    // RT1: primero al almacén (así el correo lleva el enlace de rastreo); si BiuBox tarda más de 12 s, el correo sale sin él.
+    return async (o) => {
+      const sent = shopFulfill.start(o).catch((e) => logSitio(`[almacen] ${o.project_id} · inicio falló: ${e?.message ?? e}`));
+      await Promise.race([sent, new Promise((r) => setTimeout(r, 12_000).unref())]);
+      await mail(o);
+      await sent;
+    };
   })() });
 // BX3b: reintentos de pedidos que BiuBox no contestó (cada 5 min; unref para no detener el cierre del proceso)
 if (supabaseAdmin) setInterval(() => { shopFulfill.sweep().catch((e) => logSitio(`[almacen] revisión falló: ${e?.message ?? e}`)); }, 5 * 60_000).unref();

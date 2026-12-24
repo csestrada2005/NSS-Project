@@ -27,6 +27,18 @@ describe('ClientSales', () => {
     expect(document.querySelector('table')).toBeNull();
   });
 
+  it('RT1: «Ver rastreo» abre la página de BiuBox en otra pestaña; sin enlace (o no https) no aparece', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ enabled: true, orders: [
+      { ...order('W-1', { status: 'enviado', error: null }), tracking: 'https://fulfillment.biubox.io/pub/pedido/p1.x' },
+      { ...order('W-2', { status: 'enviado', error: null }), tracking: 'javascript:alert(1)' }, order('W-3', null),
+    ] }))));
+    render(<ClientSales groupId="g1" lang="es" />);
+    const links = await screen.findAllByRole('link', { name: 'Ver rastreo' });
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toBe('https://fulfillment.biubox.io/pub/pedido/p1.x');
+    expect(links[0].getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
   it('sitio sin tienda → no se muestra', async () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ enabled: false, orders: [] })));
     vi.stubGlobal('fetch', f);

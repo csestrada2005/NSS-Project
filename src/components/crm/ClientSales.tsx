@@ -6,7 +6,7 @@ import { StatusPill, type Tone } from '@/components/crm/StatusPill';
 // BX3a (2026-12-23): ventas que Wyrd cobró por el sitio (Mercado Pago). Solo leer. Aparece si la tienda tiene Mercado Pago o ya hay ventas.
 type Lang = 'en' | 'es';
 type Order = { number: string; createdAt: string; status: 'pendiente' | 'pagado'; total: number; items: { name: string; qty: number }[]; buyer: { name: string | null; city: string | null; state: string | null };
-  delivery?: 'biubox' | 'ninguno' | null;
+  delivery?: 'biubox' | 'ninguno' | null; tracking?: string | null;
   warehouse?: { status: 'pendiente' | 'enviado' | 'rechazado' | 'cancelado'; error: string | null } | null };
 
 const t = {
@@ -18,6 +18,7 @@ const t = {
   whPending: { en: 'Sending to the warehouse', es: 'Enviando al almacén' }, whSent: { en: 'In the warehouse', es: 'En almacén' },
   whCanceled: { en: 'Canceled at the warehouse', es: 'Cancelado en el almacén' },
   noShipping: { en: 'No shipping', es: 'Sin envío' },
+  track: { en: 'See tracking', es: 'Ver rastreo' },
   whRejected: { en: 'Not accepted', es: 'No lo aceptó' },
   last: { en: 'Last 50.', es: 'Últimas 50.' },
 };
@@ -77,6 +78,7 @@ export function ClientSales({ groupId, lang }: { groupId: string; lang: Lang }) 
                         <StatusPill tone={o.status === 'pagado' ? 'ok' : 'warn'}>{o.status === 'pagado' ? t.paid[lang] : t.pending[lang]}</StatusPill>
                         {wh && <StatusPill tone={wh.tone}>{wh.text}</StatusPill>}
                       </div>
+                      {o.tracking && /^https:\/\//.test(o.tracking) && <a href={o.tracking} target="_blank" rel="noopener noreferrer" className="text-[13px] font-semibold text-foreground underline underline-offset-4">{t.track[lang]}</a>}
                     </div>
                   </li>
                 );

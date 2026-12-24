@@ -34,6 +34,17 @@ export function makeShopFulfill({ db, decryptAES256, fetchImpl = fetch, now = ()
     try { return decryptAES256(data.key_enc); } catch { return null; }
   }
 
+  /** RT1: el enlace a la página de rastreo de BiuBox (null si la página está apagada o BiuBox no contesta a tiempo). */
+  async function trackingUrl(base, key, number) {
+    try {
+      const res = await fetchImpl(`${base.replace(/\/$/, '')}/orders/${encodeURIComponent(number)}`, {
+        signal: AbortSignal.timeout(8_000), headers: { 'X-API-Key': key, Accept: 'application/json', 'Accept-Language': 'es' } });
+      if (!res.ok) return null;
+      const u = (await res.json().catch(() => null))?.tracking_page_url;
+      return typeof u === 'string' && /^https:\/\/[^\s"'<>\\]+$/.test(u) && u.length <= 500 ? u : null;
+    } catch { return null; }
+  }
+
   async function warn(order, reason) {
     try {
       const users = await clientsOf(db, order.project_id);
@@ -66,7 +77,9 @@ export function makeShopFulfill({ db, decryptAES256, fetchImpl = fetch, now = ()
     }
     const attempts = (Number(order.fulfillment_attempts) || 0) + 1;
     if (status >= 200 && status < 300) {
-      await save(order.id, { fulfillment_status: 'enviado', fulfillment_ref: clip(body?.number ?? order.number, 80), fulfillment_error: null, fulfillment_attempts: attempts, fulfillment_next_at: null });
+      const ref = clip(body?.number ?? order.number, 80);
+      const tracking_url = await trackingUrl(base, key, ref);
+      await save(order.id, { fulfillment_status: 'enviado', fulfillment_ref: ref, fulfillment_error: null, fulfillment_attempts: attempts, fulfillment_next_at: null, tracking_url });
       return 'enviado';
     }
     const retryable = status === 0 || status === 429 || status >= 500;
