@@ -255,7 +255,7 @@ export function registerTiendaPublica(app, deps) {
 
 /** Rutas con sesión: Ajustes (dueño o equipo) y las ventas en el panel del cliente. */
 export function registerTienda(app, deps) {
-  const { supabaseAdmin: db, encryptAES256, logSitio = () => {}, fetchImpl = fetch, now = () => Date.now(), appUrl = () => 'https://nebustudio.app' } = deps;
+  const { supabaseAdmin: db, encryptAES256, logSitio = () => {}, fetchImpl = fetch, now = () => Date.now(), appUrl = () => 'https://nebustudio.app', fulfill = null } = deps;
   const { projectFor, clientSiteFor } = makeSiteAccess(db);
   const mp = makeMp(fetchImpl, logSitio);
 
@@ -266,9 +266,11 @@ export function registerTienda(app, deps) {
     checkoutUrl: `${appUrl().replace(/\/$/, '')}/api/public/shop/${projectId}/checkout`,
   });
   const send = async (res, projectId) => {
-    const { data, error } = await read(projectId);
+    const [{ data, error }, { data: rej }] = await Promise.all([read(projectId),
+      // BX3b: pagados que el almacén no aceptó (para «Reenviar al almacén»)
+      db.from('forge_shop_orders').select('id, number, fulfillment_error').eq('project_id', projectId).eq('fulfillment_status', 'rechazado').order('created_at', { ascending: false }).limit(20)]);
     if (error) return res.status(500).json({ error: 'Could not read shop' });
-    res.json(view(data, projectId));
+    res.json({ ...view(data, projectId), rejected: (rej ?? []).map((o) => ({ id: o.id, number: o.number, error: o.fulfillment_error })) });
   };
 
   app.get('/api/projects/:projectId/shop', async (req, res) => {
@@ -314,6 +316,16 @@ export function registerTienda(app, deps) {
     await send(res, p.id);
   });
 
+  app.post('/api/projects/:projectId/shop/orders/:orderId/fulfill', async (req, res) => {
+    const p = await projectFor(req, res);
+    if (!p) return;
+    if (!fulfill || !UUID.test(req.params.orderId)) return res.status(404).json({ error: 'Pedido no encontrado' });
+    const r = await fulfill.retry(p.id, req.params.orderId).catch((e) => { logSitio('[almacen] reenvío falló:', e?.message ?? e); return undefined; });
+    if (r === undefined) return res.status(500).json({ error: 'Could not retry' });
+    if (r === null) return res.status(404).json({ error: 'Pedido no encontrado' });
+    await send(res, p.id);
+  });
+
   // Panel del cliente: sus últimas 50 ventas. Del comprador solo nombre y ciudad (la dirección completa la usa el almacén).
   app.get('/api/client/groups/:groupId/shop/orders', async (req, res) => {
     const site = await clientSiteFor(req, res);
@@ -321,12 +333,13 @@ export function registerTienda(app, deps) {
     if (!site.p) return res.json({ enabled: false, orders: [] });
     const [{ data: s }, { data: rows, error }] = await Promise.all([
       db.from('forge_shop_settings').select('mp_token_enc').eq('project_id', site.p.id).maybeSingle(),
-      db.from('forge_shop_orders').select('number, created_at, status, total, shipping, items, buyer').eq('project_id', site.p.id).order('created_at', { ascending: false }).limit(50),
+      db.from('forge_shop_orders').select('number, created_at, status, total, shipping, items, buyer, fulfillment_status, fulfillment_error').eq('project_id', site.p.id).order('created_at', { ascending: false }).limit(50),
     ]);
     if (error) return res.status(500).json({ error: 'Could not read orders' });
     const orders = (rows ?? []).map((o) => ({
       number: o.number, createdAt: o.created_at, status: o.status, total: Number(o.total), shipping: Number(o.shipping),
       items: (o.items ?? []).map((l) => ({ name: l.name, qty: l.qty })), buyer: { name: o.buyer?.name ?? null, city: o.buyer?.city ?? null, state: o.buyer?.state ?? null },
+      warehouse: o.fulfillment_status ? { status: o.fulfillment_status, error: o.fulfillment_error ?? null } : null,
     }));
     res.json({ enabled: Boolean(s?.mp_token_enc) || orders.length > 0, orders });
   });

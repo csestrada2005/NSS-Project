@@ -58,7 +58,7 @@ function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_f
   app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
   const common = { supabaseAdmin: db, decryptAES256: dec, encryptAES256: enc, fetchImpl, now: () => NOW, logSitio: (...a) => logs.push(a.join(' ')) };
   registerTiendaPublica(app, { ...common, onPaid: async (o) => globalThis.__shopPaid?.(o), ipPepper: 'pimienta', siteOrigins: async (pid) => (pid === P ? ['https://spic.mx', 'https://tbhyep.preview.nebustudio.app'] : []), ...(limits ? { limits } : {}) });
-  registerTienda(app, common);
+  registerTienda(app, { ...common, fulfill: { retry: async (p, o) => (globalThis.__retry ? globalThis.__retry(p, o) : null) } });
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body, headers = {}) => new Promise((resolve, reject) => {
     const req = http.request({ port: server.address().port, method, path, headers: { 'x-user': user ?? '', 'content-type': 'application/json', ...headers } }, (res) => {
@@ -296,4 +296,25 @@ test('BX3c: makeShopPaid manda el correo «pedido pagado» con número, producto
   assert.deepEqual([n.user_id, n.type, n.title, n.payload.open, n.read], ['cli', 'shop', 'Nueva venta: W-CC50487C4F', '/portal', false]);
   assert.match(n.body, /870.*1 × Gummy Pack/);
   assert.equal(JSON.stringify(n).includes('ana@example.com'), false);   // el correo del comprador no va a la campana
+});
+
+test('BX3b: Ajustes lista los rechazados por el almacén y el equipo los reenvía; el cliente ve el estado del almacén en Ventas', async () => {
+  const w = world();
+  try {
+    const { j } = await w.checkout(cart());
+    await w.db.from('forge_shop_orders').update({ status: 'pagado', fulfillment_status: 'rechazado', fulfillment_error: 'El SKU no existe' }).eq('id', j.order_id);
+    const s = await w.call('GET', `/api/projects/${P}/shop`, 'owner');
+    assert.deepEqual(s.j.rejected, [{ id: j.order_id, number: j.number, error: 'El SKU no existe' }]);
+    const v = await w.call('GET', `/api/client/groups/${G}/shop/orders`, 'cli');
+    assert.deepEqual(v.j.orders[0].warehouse, { status: 'rechazado', error: 'El SKU no existe' });
+    const asked = [];
+    globalThis.__retry = async (p, o) => { asked.push([p, o]); await w.db.from('forge_shop_orders').update({ fulfillment_status: 'enviado', fulfillment_error: null }).eq('id', o); return 'enviado'; };
+    for (const who of ['cli', 'nadie']) assert.equal((await w.call('POST', `/api/projects/${P}/shop/orders/${j.order_id}/fulfill`, who)).s, 403, who);
+    assert.equal((await w.call('POST', `/api/projects/${P}/shop/orders/nope/fulfill`, 'owner')).s, 404);
+    const r = await w.call('POST', `/api/projects/${P}/shop/orders/${j.order_id}/fulfill`, 'dev1');
+    assert.deepEqual([r.s, r.j.rejected, asked], [200, [], [[P, j.order_id]]]);
+    assert.deepEqual((await w.call('GET', `/api/client/groups/${G}/shop/orders`, 'cli')).j.orders[0].warehouse, { status: 'enviado', error: null });
+    globalThis.__retry = async () => null;
+    assert.equal((await w.call('POST', `/api/projects/${P}/shop/orders/${j.order_id}/fulfill`, 'owner')).s, 404);
+  } finally { delete globalThis.__retry; w.close(); }
 });

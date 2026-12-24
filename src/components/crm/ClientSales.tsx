@@ -4,7 +4,8 @@ import { EmptyNote } from '@/components/crm/EmptyNote';
 
 // BX3a (2026-12-23): ventas que Wyrd cobró por el sitio (Mercado Pago). Solo leer. Aparece si la tienda tiene Mercado Pago o ya hay ventas.
 type Lang = 'en' | 'es';
-type Order = { number: string; createdAt: string; status: 'pendiente' | 'pagado'; total: number; items: { name: string; qty: number }[]; buyer: { name: string | null; city: string | null; state: string | null } };
+type Order = { number: string; createdAt: string; status: 'pendiente' | 'pagado'; total: number; items: { name: string; qty: number }[]; buyer: { name: string | null; city: string | null; state: string | null };
+  warehouse?: { status: 'pendiente' | 'enviado' | 'rechazado'; error: string | null } | null };
 
 const t = {
   title: { en: 'Sales', es: 'Ventas' },
@@ -14,6 +15,9 @@ const t = {
   pending: { en: 'Payment pending', es: 'Pago pendiente' },
   number: { en: 'Order', es: 'Pedido' }, date: { en: 'Date', es: 'Fecha' }, buyer: { en: 'Buyer', es: 'Comprador' },
   products: { en: 'Products', es: 'Productos' }, total: { en: 'Total', es: 'Total' }, status: { en: 'Status', es: 'Estado' },
+  warehouse: { en: 'Warehouse', es: 'Almacén' },
+  whPending: { en: 'Sending to the warehouse', es: 'Enviando al almacén' }, whSent: { en: 'In the warehouse', es: 'En almacén' },
+  whRejected: { en: 'Not accepted', es: 'No lo aceptó' },
   last: { en: 'Last 50.', es: 'Últimas 50.' },
 };
 
@@ -49,7 +53,7 @@ export function ClientSales({ groupId, lang }: { groupId: string; lang: Lang }) 
             <div className="overflow-x-auto border border-border rounded-xl">
               <table className="w-full text-xs">
                 <thead><tr className="text-left text-muted-foreground border-b border-border">
-                  {(['number', 'date', 'buyer', 'products', 'total', 'status'] as const).map((k) => <th key={k} className="px-3 py-2 font-medium whitespace-nowrap">{t[k][lang]}</th>)}
+                  {(['number', 'date', 'buyer', 'products', 'total', 'status', 'warehouse'] as const).map((k) => <th key={k} className="px-3 py-2 font-medium whitespace-nowrap">{t[k][lang]}</th>)}
                 </tr></thead>
                 <tbody>
                   {data.orders.map((o) => (
@@ -60,6 +64,10 @@ export function ClientSales({ groupId, lang }: { groupId: string; lang: Lang }) 
                       <td className="px-3 py-2">{o.items.map((i) => `${i.qty} × ${i.name}`).join(', ')}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{money(o.total)}</td>
                       <td className={`px-3 py-2 whitespace-nowrap ${o.status === 'pagado' ? 'text-emerald-500' : 'text-amber-500'}`}>{o.status === 'pagado' ? t.paid[lang] : t.pending[lang]}</td>
+                      <td className={`px-3 py-2 ${o.warehouse?.status === 'rechazado' ? 'text-red-500' : ''}`}>{!o.warehouse ? '—'
+                        : o.warehouse.status === 'enviado' ? t.whSent[lang]
+                        : o.warehouse.status === 'pendiente' ? t.whPending[lang]
+                        : `${t.whRejected[lang]}${o.warehouse.error ? `: ${o.warehouse.error}` : ''}`}</td>
                     </tr>
                   ))}
                 </tbody>

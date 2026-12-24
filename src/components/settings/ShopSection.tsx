@@ -7,7 +7,7 @@ const input = 'w-full bg-muted border border-border rounded px-2 py-1.5 text-sm 
 const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm transition-colors disabled:opacity-50';
 
 type Product = { id: string; sku: string; name: string; price: string };
-type Shop = { connected: boolean; nickname: string | null; userId: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number };
+type Shop = { connected: boolean; nickname: string | null; userId: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number; rejected?: { id: string; number: string; error: string | null }[] };
 
 /** BX3a · Ajustes → Conectores: Wyrd cobra por el sitio con Mercado Pago. Los precios de aquí son los que se cobran (nunca los del navegador). */
 export function ShopSection({ projectId }: { projectId: string }) {
@@ -59,6 +59,15 @@ export function ShopSection({ projectId }: { projectId: string }) {
     } catch { setNote(t('shop.error')); }
     setBusy(false);
   };
+  const retry = async (orderId: string) => {
+    setBusy(true); setNote(null);
+    try {
+      const r = await fetch(`${url}/orders/${orderId}/fulfill`, { method: 'POST', headers: { Authorization: await auth() } });
+      const body = await r.json().catch(() => ({}));
+      if (r.ok) { load(body); setNote(t('shop.rejected.done')); } else setNote(t('shop.error'));
+    } catch { setNote(t('shop.error')); }
+    setBusy(false);
+  };
   const edit = (i: number, k: keyof Product, v: string) => setRows((old) => old.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
 
   return (
@@ -102,6 +111,20 @@ export function ShopSection({ projectId }: { projectId: string }) {
         <button onClick={saveCatalog} disabled={busy} className={btn} data-testid="shop-save">{t('common.save')}</button>
         {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
       </div>
+
+      {!!shop?.rejected?.length && (
+        <div className="space-y-2 pt-3 border-t border-border" data-testid="shop-rejected">
+          <p className="text-sm font-medium text-foreground">{t('shop.rejected.title')}</p>
+          <p className="text-xs text-muted-foreground">{t('shop.rejected.hint')}</p>
+          {shop.rejected.map((o) => (
+            <div key={o.id} className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium text-foreground">{o.number}</span>
+              <span className="text-muted-foreground flex-1 min-w-[10rem]">{o.error ?? '—'}</span>
+              <button className={btn} disabled={busy} onClick={() => retry(o.id)}>{t('shop.rejected.retry')}</button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

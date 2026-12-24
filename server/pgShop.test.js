@@ -41,3 +41,18 @@ test('ni un usuario con sesión ni un visitante leen o escriben la tienda', asyn
   }
   assert.equal(await asAnon(db, () => rejected(db, order, [p, 'W9', 1])), true);
 });
+
+test('BX3b (20240182): columnas del almacén; estado solo pendiente/enviado/rechazado; se puede correr dos veces', async () => {
+  const { db, p } = await world();
+  const mig2 = readFileSync(new URL('../supabase/migrations/20240182000000_forge_shop_fulfillment.sql', import.meta.url), 'utf8');
+  await db.query(order, [p, 'W1', 720]);
+  await db.exec(mig2);
+  await db.exec(mig2);
+  const [row] = (await db.query('select fulfillment_status, fulfillment_attempts from public.forge_shop_orders')).rows;
+  assert.deepEqual(row, { fulfillment_status: null, fulfillment_attempts: 0 });   // pedidos viejos: no van al almacén
+  await db.query("update public.forge_shop_orders set fulfillment_status = 'pendiente', fulfillment_next_at = now()");
+  await db.query("update public.forge_shop_orders set fulfillment_status = 'enviado', fulfillment_ref = 'W1'");
+  assert.equal(await rejected(db, "update public.forge_shop_orders set fulfillment_status = 'perdido'"), true);
+  assert.equal(await rejected(db, 'update public.forge_shop_orders set fulfillment_attempts = -1'), true);
+  assert.equal(await rejected(db, "update public.forge_shop_orders set fulfillment_error = repeat('x', 301)"), true);
+});

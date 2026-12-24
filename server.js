@@ -79,6 +79,7 @@ import { registerProyectoAcceso } from './server/routes/proyectoAcceso.js';
 import { registerAnaliticas } from './server/routes/analiticas.js';
 import { createBiuboxCache, registerBiubox, registerBiuboxWebhook } from './server/routes/biubox.js';
 import { makeShopPaid, registerTienda, registerTiendaPublica } from './server/routes/tienda.js';
+import { makeShopFulfill } from './server/shopFulfill.js';
 import { isProjectMember } from './server/projectAccess.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -352,6 +353,7 @@ const mcp = registerMcp(app, {
   },
 });
 const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a), appUrl: () => APP_URL });
+const shopFulfill = makeShopFulfill({ db: supabaseAdmin, decryptAES256, logSitio });
 registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () => APP_URL, ipPepper: ENCRYPTION_SECRET,
   siteOrigins: async (projectId) => {   // publicado (o dominio propio) primero; luego la vista previa
     const out = await siteOriginsOf(projectId);
@@ -360,7 +362,12 @@ registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () 
     if (host?.token) out.push(`https://${host.token}.${c.previewHost}`);
     return out;
   },
-  onPaid: makeShopPaid({ db: supabaseAdmin, siteMail, siteGoogleFor: publico.siteGoogleFor, logSitio }) });   // BX3a: pagar, confirmar y aviso de Mercado Pago (sin sesión)
+  onPaid: (() => {   // BX3c correo + campana · BX3b al almacén (cada uno con su propio manejo de errores)
+    const mail = makeShopPaid({ db: supabaseAdmin, siteMail, siteGoogleFor: publico.siteGoogleFor, logSitio });
+    return async (o) => { await Promise.all([mail(o), shopFulfill.start(o).catch((e) => logSitio(`[almacen] ${o.project_id} · inicio falló: ${e?.message ?? e}`))]); };
+  })() });
+// BX3b: reintentos de pedidos que BiuBox no contestó (cada 5 min; unref para no detener el cierre del proceso)
+if (supabaseAdmin) setInterval(() => { shopFulfill.sweep().catch((e) => logSitio(`[almacen] revisión falló: ${e?.message ?? e}`)); }, 5 * 60_000).unref();   // BX3a: pagar, confirmar y aviso de Mercado Pago (sin sesión)
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
 // Quién pone su Google. Con grupo del CRM: los clientes del grupo (interruptor del dev prendido). Brief G: un sitio importado ('static') SIN grupo usa
@@ -1109,7 +1116,7 @@ registerProyectoArchivos(app, { listFaviconRows, removeFaviconRows, requireProje
 registerProyectoAcceso(app, { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwner, requireProjectOwnership, siteServicesState, supabaseAdmin });
 registerAnaliticas(app, { supabaseAdmin, logSitio, requirePlatformAdmin, ENCRYPTION_SECRET, googleClientId, googleConfigured, googleRedirectUri });   // B7b: visitas y Lighthouse (dueño o equipo); B7c: resumen de sitios (admin)
 registerBiubox(app, { supabaseAdmin, logSitio, encryptAES256, decryptAES256, cache: biuboxCache, appUrl: () => APP_URL });
-registerTienda(app, { supabaseAdmin, logSitio, encryptAES256, appUrl: () => APP_URL });   // BX3a: Ajustes de la tienda y ventas en el panel del cliente   // BX1: almacén BiuBox (llave en Ajustes; el cliente solo lee)
+registerTienda(app, { supabaseAdmin, logSitio, encryptAES256, appUrl: () => APP_URL, fulfill: shopFulfill });   // BX3a: Ajustes de la tienda y ventas en el panel del cliente   // BX1: almacén BiuBox (llave en Ajustes; el cliente solo lee)
 
 // Reparar / terminar una base a medias (2026-10-12, 2026-10-13): completa lo
 // que falte en ESA base (llaves, contrato). Nunca crea otra ni cobra más.
