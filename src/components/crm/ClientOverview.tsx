@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Globe, Package, ShoppingBag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SupabaseService } from '@/services/SupabaseService';
+import { StatusPill as Pill } from '@/components/crm/StatusPill';
 
 // CP1 (2026-12-24, Samuel: opción A + pestañas): «General» del panel del cliente. Una tarjeta por lo que el proyecto TIENE
 // (página siempre; tienda y almacén solo si existen) con una frase y verde/naranja. Lee lo mismo que ya pide el panel.
@@ -89,12 +90,6 @@ export function lowStock(rows: Record<string, unknown>[]) {
     .filter((p) => p.name && Number.isFinite(p.qty) && p.qty <= LOW_STOCK)
     .sort((a, b) => a.qty - b.qty);
 }
-
-const Pill = ({ tone, children }: { tone: 'ok' | 'warn' | 'idle'; children: ReactNode }) => (
-  <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${tone === 'ok' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : tone === 'warn' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-400' : 'bg-muted text-muted-foreground'}`}>
-    <span className={`h-2 w-2 rounded-full ${tone === 'ok' ? 'bg-emerald-600' : tone === 'warn' ? 'bg-amber-600' : 'bg-muted-foreground'}`} />{children}
-  </span>
-);
 
 const Card = ({ icon, title, pill, headline, detail, children, testId }: { icon: ReactNode; title: string; pill: ReactNode; headline: string; detail?: string; children: ReactNode; testId: string }) => (
   <section data-testid={testId} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5">

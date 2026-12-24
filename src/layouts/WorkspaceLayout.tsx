@@ -96,7 +96,8 @@ export function WorkspaceLayout() {
           <AppSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
           <div className="flex-1 flex flex-col overflow-hidden">
             <Topbar onToggleSidebar={() => setSidebarOpen((p) => !p)} onRefresh={() => setRefreshKey((k) => k + 1)} />
-            <main className="nebu-crm-main flex-1 overflow-y-auto p-6 md:p-8 pb-20 lg:pb-8">
+            {/* CP2: en el panel del cliente nada que se lea va en 12 px; el equipo no cambia. */}
+            <main className={`nebu-crm-main flex-1 overflow-y-auto p-6 md:p-8 pb-20 lg:pb-8${profile?.role === 'cliente' ? ' [&_.text-xs]:text-sm' : ''}`}>
               <div className="animate-fade-in">
                 <Suspense fallback={<PageLoading />}><Outlet key={refreshKey} /></Suspense>
               </div>

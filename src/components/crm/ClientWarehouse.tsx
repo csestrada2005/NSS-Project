@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { SupabaseService } from '@/services/SupabaseService';
 import { EmptyNote } from '@/components/crm/EmptyNote';
+import { StatusPill, type Tone } from '@/components/crm/StatusPill';
 
 // BX1 (2026-12-23): almacén BiuBox en el panel del cliente. Solo aparece si el sitio del grupo tiene la llave conectada (Ajustes en Wyrd).
 // Solo lee: seis listas de BiuBox por el servidor de Wyrd. Las columnas conocidas van primero; si BiuBox manda otras, se muestran igual.
@@ -80,6 +81,27 @@ export function cellText(key: string, v: unknown, lang: Lang): string {
   if (key === 'object_type' && typeof v === 'string' && lang === 'es') return OBJECT_TYPE[v] ?? v;
   if (typeof v === 'object') return '…';
   return String(v);
+}
+
+// CP2: cada fila de BiuBox como renglón tipo tarjeta: título, cifra grande, estado con color y lo demás en gris.
+const TITLE = ['name', 'description', 'number'];
+const FIGURE = ['total', 'available_quantity', 'quantity'];
+const OK = ['delivered', 'completed', 'received', 'closed', 'shipped', 'in_transit', 'packed', 'picked', 'allocated'];
+const BAD = ['canceled', 'out_of_stock'];
+const statusTone = (v: unknown): Tone => (typeof v === 'string' && OK.includes(v) ? 'ok' : typeof v === 'string' && BAD.includes(v) ? 'bad' : 'idle');
+const stockPill = (n: number, lang: Lang): { tone: Tone; text: string } =>
+  n <= 0 ? { tone: 'bad', text: lang === 'es' ? 'Agotado' : 'Sold out' } : n <= 10 ? { tone: 'warn', text: lang === 'es' ? 'Por acabarse' : 'Running low' } : { tone: 'ok', text: lang === 'es' ? 'Bien' : 'OK' };
+
+export function rowCard(cols: string[], r: Row, lang: Lang) {
+  const title = TITLE.find((c) => cols.includes(c) && r[c] != null && r[c] !== '');
+  const figure = FIGURE.find((c) => cols.includes(c) && r[c] != null);
+  const qty = Number(r.available_quantity);
+  const pill = cols.includes('available_quantity') && Number.isFinite(qty) ? stockPill(qty, lang)
+    : cols.includes('status') && r.status ? { tone: statusTone(r.status), text: cellText('status', r.status, lang) } : null;
+  const rest = cols.filter((c) => c !== title && c !== figure && c !== 'status' && r[c] != null && r[c] !== '')
+    .map((c) => `${LABELS[c]?.[lang] ?? c}: ${cellText(c, r[c], lang)}`);
+  const fig = figure && (figure === 'total' ? cellText(figure, r[figure], lang) : `${cellText(figure, r[figure], lang)} ${lang === 'es' ? 'piezas' : 'pcs'}`);
+  return { title: title ? cellText(title, r[title], lang) : rest.shift() ?? '—', figure: fig || null, pill, rest };
 }
 
 type Page = { rows: Row[]; next: string | null; wait: number };
@@ -171,22 +193,27 @@ export function ClientWarehouse({ groupId, lang }: { groupId: string; lang: Lang
           <Button key={s} size="sm" role="tab" aria-selected={s === section} variant={s === section ? 'default' : 'outline'} onClick={() => setSection(s)}>{t[s][lang]}</Button>
         ))}
       </div>
-      {section === 'orders' && <p className="text-xs text-muted-foreground">{t.ordersHint[lang]}</p>}
+      {section === 'orders' && <p className="text-[13px] text-muted-foreground">{t.ordersHint[lang]}</p>}
       {rows === null && !fail ? <Skeleton lines={3} />
         : rows && rows.length === 0 && !fail ? <EmptyNote>{t.empty[lang]}</EmptyNote>
         : rows && rows.length > 0 && (
-          <div className="overflow-x-auto border border-border rounded-xl">
-            <table className="w-full text-xs">
-              <thead><tr className="text-left text-muted-foreground border-b border-border">{cols.map((c) => <th key={c} className="px-3 py-2 font-medium whitespace-nowrap">{LABELS[c]?.[lang] ?? c}</th>)}</tr></thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={String(r.order_key ?? r.number ?? r.sku ?? i) + ':' + i} className="border-b border-border last:border-0">
-                    {cols.map((c) => <td key={c} className="px-3 py-2 text-foreground whitespace-nowrap">{cellText(c, r[c], lang)}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+            {rows.map((r, i) => {
+              const c = rowCard(cols, r, lang);
+              return (
+                <li key={String(r.order_key ?? r.number ?? r.sku ?? i) + ':' + i} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 py-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-base font-semibold text-foreground">{c.title}</p>
+                    {c.rest.length > 0 && <p className="text-[13px] text-muted-foreground">{c.rest.join(' · ')}</p>}
+                  </div>
+                  <div className="flex flex-col items-end gap-1.5">
+                    {c.figure && <span className="text-base font-semibold text-foreground">{c.figure}</span>}
+                    {c.pill && <StatusPill tone={c.pill.tone}>{c.pill.text}</StatusPill>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       {fail && (
         <div className="flex flex-wrap items-center gap-2">

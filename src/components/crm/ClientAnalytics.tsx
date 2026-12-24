@@ -58,7 +58,7 @@ export function ClientAnalytics({ groupId, lang }: { groupId: string; lang: Lang
           <span key={k} className="flex justify-between gap-2 text-muted-foreground">{t[k][lang]} <b className={tone(s[k])}>{s[k] ?? '—'}</b></span>
         ))}
       </div>
-      <p className="text-[11px] text-muted-foreground">{t.measured[lang]}: {new Date(s.measuredAt).toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+      <p className="text-[13px] text-muted-foreground">{t.measured[lang]}: {new Date(s.measuredAt).toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })}</p>
     </div>
   );
 

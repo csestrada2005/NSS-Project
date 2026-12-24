@@ -20,10 +20,11 @@ describe('ClientSales', () => {
     expect(await screen.findByText('En almacén')).toBeTruthy();
     expect(screen.getByText('Enviando al almacén')).toBeTruthy();
     expect(screen.getByText('No lo aceptó: El SKU no existe')).toBeTruthy();
-    expect(screen.getByText('Almacén')).toBeTruthy();
     expect(screen.getByText('Cancelado en el almacén')).toBeTruthy();
     expect(screen.getByText('Sin envío')).toBeTruthy();
     expect(screen.getAllByText('Pagado')).toHaveLength(6);
+    expect(screen.getAllByText('1 × Gummy Pack')).toHaveLength(6);   // CP2: renglón tipo tarjeta, sin tabla
+    expect(document.querySelector('table')).toBeNull();
   });
 
   it('sitio sin tienda → no se muestra', async () => {

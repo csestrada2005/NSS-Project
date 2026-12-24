@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ClientWarehouse, cellText, columnsFor, rowsOf } from './ClientWarehouse';
+import { ClientWarehouse, cellText, columnsFor, rowCard, rowsOf } from './ClientWarehouse';
 
 // BX1: la tabla del almacén se arma con lo que mande BiuBox sin romperse si trae campos que no conocemos.
 describe('ClientWarehouse', () => {
@@ -70,5 +70,23 @@ describe('ClientWarehouse refresco por avisos', () => {
     await flush();
     expect(container.innerHTML).toBe('');
     expect(orderCalls()).toBe(0);
+  });
+});
+
+// CP2: cada fila de BiuBox como renglón tipo tarjeta, con el estado en color.
+describe('rowCard', () => {
+  it('pedido: número de título, total en grande, estado con color, lo demás en gris', () => {
+    const c = rowCard(['number', 'ordered_at', 'status', 'total', 'carrier'], { number: 'PED-1', status: 'canceled', total: { amount: 870, currency: 'MXN' }, carrier: 'Estafeta' }, 'es');
+    expect(c).toMatchObject({ title: 'PED-1', pill: { tone: 'bad', text: 'Cancelado' }, rest: ['Paquetería: Estafeta'] });
+    expect(c.figure).toMatch(/870/);
+  });
+  it('inventario: nombre, piezas y Agotado / Por acabarse / Bien', () => {
+    const cols = ['sku', 'name', 'available_quantity'];
+    expect(rowCard(cols, { sku: 'A', name: 'Gummy', available_quantity: 0 }, 'es')).toMatchObject({ title: 'Gummy', figure: '0 piezas', pill: { tone: 'bad', text: 'Agotado' }, rest: ['SKU: A'] });
+    expect(rowCard(cols, { sku: 'A', name: 'Gummy', available_quantity: 8 }, 'es').pill).toEqual({ tone: 'warn', text: 'Por acabarse' });
+    expect(rowCard(cols, { sku: 'A', name: 'Gummy', available_quantity: 140 }, 'es').pill).toEqual({ tone: 'ok', text: 'Bien' });
+  });
+  it('fila sin título conocido no se rompe', () => {
+    expect(rowCard(['action', 'who'], { action: 'x', who: 'k7' }, 'es')).toMatchObject({ title: 'action: x', figure: null, pill: null });
   });
 });

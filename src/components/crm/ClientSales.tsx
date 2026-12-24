@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { SupabaseService } from '@/services/SupabaseService';
 import { EmptyNote } from '@/components/crm/EmptyNote';
+import { StatusPill, type Tone } from '@/components/crm/StatusPill';
 
 // BX3a (2026-12-23): ventas que Wyrd cobró por el sitio (Mercado Pago). Solo leer. Aparece si la tienda tiene Mercado Pago o ya hay ventas.
 type Lang = 'en' | 'es';
@@ -14,15 +15,22 @@ const t = {
   error: { en: 'Could not load your sales.', es: 'No se pudieron cargar tus ventas.' },
   paid: { en: 'Paid', es: 'Pagado' },
   pending: { en: 'Payment pending', es: 'Pago pendiente' },
-  number: { en: 'Order', es: 'Pedido' }, date: { en: 'Date', es: 'Fecha' }, buyer: { en: 'Buyer', es: 'Comprador' },
-  products: { en: 'Products', es: 'Productos' }, total: { en: 'Total', es: 'Total' }, status: { en: 'Status', es: 'Estado' },
-  warehouse: { en: 'Warehouse', es: 'Almacén' },
   whPending: { en: 'Sending to the warehouse', es: 'Enviando al almacén' }, whSent: { en: 'In the warehouse', es: 'En almacén' },
   whCanceled: { en: 'Canceled at the warehouse', es: 'Cancelado en el almacén' },
   noShipping: { en: 'No shipping', es: 'Sin envío' },
   whRejected: { en: 'Not accepted', es: 'No lo aceptó' },
   last: { en: 'Last 50.', es: 'Últimas 50.' },
 };
+
+/** En qué va el envío de una venta; null si va al almacén y aún no hay nada que decir. */
+function shipping(o: Order, lang: Lang): { tone: Tone; text: string } | null {
+  if (!o.warehouse) return o.delivery === 'ninguno' ? { tone: 'idle', text: t.noShipping[lang] } : null;
+  const w = o.warehouse.status;
+  if (w === 'enviado') return { tone: 'ok', text: t.whSent[lang] };
+  if (w === 'pendiente') return { tone: 'idle', text: t.whPending[lang] };
+  if (w === 'cancelado') return { tone: 'bad', text: t.whCanceled[lang] };
+  return { tone: 'bad', text: `${t.whRejected[lang]}${o.warehouse.error ? `: ${o.warehouse.error}` : ''}` };
+}
 
 export function ClientSales({ groupId, lang }: { groupId: string; lang: Lang }) {
   const [data, setData] = useState<{ enabled: boolean; orders: Order[] } | null | 'error'>(null);
@@ -52,31 +60,28 @@ export function ClientSales({ groupId, lang }: { groupId: string; lang: Lang }) 
         : data.orders.length === 0 ? <EmptyNote>{t.empty[lang]}</EmptyNote>
         : (
           <>
-            <p className="text-xs text-muted-foreground">{t.last[lang]}</p>
-            <div className="overflow-x-auto border border-border rounded-xl">
-              <table className="w-full text-xs">
-                <thead><tr className="text-left text-muted-foreground border-b border-border">
-                  {(['number', 'date', 'buyer', 'products', 'total', 'status', 'warehouse'] as const).map((k) => <th key={k} className="px-3 py-2 font-medium whitespace-nowrap">{t[k][lang]}</th>)}
-                </tr></thead>
-                <tbody>
-                  {data.orders.map((o) => (
-                    <tr key={o.number} className="border-b border-border last:border-0">
-                      <td className="px-3 py-2 whitespace-nowrap">{o.number}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{new Date(o.createdAt).toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' })}</td>
-                      <td className="px-3 py-2">{[o.buyer.name, [o.buyer.city, o.buyer.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || '—'}</td>
-                      <td className="px-3 py-2">{o.items.map((i) => `${i.qty} × ${i.name}`).join(', ')}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{money(o.total)}</td>
-                      <td className={`px-3 py-2 whitespace-nowrap ${o.status === 'pagado' ? 'text-emerald-500' : 'text-amber-500'}`}>{o.status === 'pagado' ? t.paid[lang] : t.pending[lang]}</td>
-                      <td className={`px-3 py-2 ${o.warehouse?.status === 'rechazado' ? 'text-red-500' : ''}`}>{!o.warehouse ? (o.delivery === 'ninguno' ? t.noShipping[lang] : '—')
-                        : o.warehouse.status === 'enviado' ? t.whSent[lang]
-                        : o.warehouse.status === 'pendiente' ? t.whPending[lang]
-                        : o.warehouse.status === 'cancelado' ? t.whCanceled[lang]
-                        : `${t.whRejected[lang]}${o.warehouse.error ? `: ${o.warehouse.error}` : ''}`}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <p className="text-[13px] text-muted-foreground">{t.last[lang]}</p>
+            <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+              {data.orders.map((o) => {
+                const wh = shipping(o, lang);
+                return (
+                  <li key={o.number} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 py-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-base font-semibold text-foreground">{o.items.map((i) => `${i.qty} × ${i.name}`).join(', ') || '—'}</p>
+                      <p className="text-[13px] text-muted-foreground">{[o.number, new Date(o.createdAt).toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' }),
+                        o.buyer?.name, [o.buyer?.city, o.buyer?.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1.5">
+                      <span className="text-base font-semibold text-foreground">{money(o.total)}</span>
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <StatusPill tone={o.status === 'pagado' ? 'ok' : 'warn'}>{o.status === 'pagado' ? t.paid[lang] : t.pending[lang]}</StatusPill>
+                        {wh && <StatusPill tone={wh.tone}>{wh.text}</StatusPill>}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           </>
         )}
     </div>
