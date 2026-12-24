@@ -9,7 +9,7 @@ const BY_ROLE = {
   finanzas: [...OPEN, '/finanzas'],
   socio: OPEN,
   // El cliente sólo ve: Resumen, Mi proyecto, Pagos, Notificaciones y Propuesta (+ Ajustes y el estado de su proyecto).
-  cliente: ['/', '/portal', '/finance', '/notifications', '/settings', '/project', '/meetings'],
+  cliente: ['/', '/portal', '/finance', '/notifications', '/settings', '/project'],   // CP1: sin Juntas
 };
 
 // Rutas que ni siquiera los roles sin lista pueden abrir: los leads son del equipo comercial (el dev y el cliente no venden).

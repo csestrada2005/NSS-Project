@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const svc = vi.hoisted(() => ({
@@ -17,6 +17,7 @@ vi.mock('@/services/PlatformService', () => ({ platformService: plat }));
 vi.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ lang: 'es' }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'cli' }, profile: { role: 'cliente' } }) }));
 vi.mock('@/components/brand/NebuLoader', () => ({ default: () => null }));
+vi.mock('@/services/SupabaseService', () => ({ SupabaseService: { getInstance: () => ({ getAuthHeader: async () => ({ Authorization: 'Bearer t' }) }) } }));
 
 import ClientPortalPage from './ClientPortalPage';
 
@@ -36,9 +37,8 @@ beforeEach(() => {
 });
 
 describe('ClientPortalPage', () => {
-  it('muestra avances y la versión publicada en un iframe aislado (sin allow-same-origin)', async () => {
+  it('muestra la versión publicada en un iframe aislado (sin allow-same-origin)', async () => {
     render(<ClientPortalPage />);
-    expect(await screen.findByText('Portada lista')).toBeTruthy();
     const frame = await screen.findByTitle('Sitio Luna');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-modals');
     expect(frame.getAttribute('srcdoc')).toContain('hola');
@@ -77,16 +77,11 @@ describe('ClientPortalPage', () => {
     expect(svc.getTranscripts).not.toHaveBeenCalled();
   });
 
-  it('mientras llegan los avances y los cambios pedidos NO dice «vacío» (antes mentía unos segundos); al llegar, muestra lo real', async () => {
-    let releaseUpdates: (v: unknown) => void = () => undefined;
-    svc.getProjectUpdates.mockReturnValue(new Promise((r) => { releaseUpdates = r; }));
+  it('mientras llegan los cambios pedidos NO dice «vacío» (antes mentía unos segundos)', async () => {
     svc.getChangeRequests.mockReturnValue(new Promise(() => undefined));
     render(<ClientPortalPage />);
     expect(await screen.findByText('Sitio Luna')).toBeTruthy();
-    expect(screen.queryByText(/Aún no hay avances/)).toBeNull();
     expect(screen.queryByText(/Aún no has pedido cambios/)).toBeNull();
-    releaseUpdates([{ id: 'u1', group_id: 'g1', author_id: 'dev', body: 'Portada lista', created_at: '2026-11-02T10:00:00Z' }]);
-    expect(await screen.findByText('Portada lista')).toBeTruthy();
   });
 
   it('sin proyectos explica que aparecerá cuando arranque', async () => {
@@ -108,46 +103,58 @@ describe('ClientPortalPage', () => {
     await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(''));
   });
 
-  it('enlaces: sólo http(s); uno válido se guarda', async () => {
+
+
+});
+
+describe('ClientPortalPage: General y pestañas (CP1)', () => {
+  const answer = (routes: Record<string, unknown>) => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const hit = Object.entries(routes).find(([k]) => url.includes(k));
+    return hit ? { ok: true, json: async () => hit[1] } : { ok: false, json: async () => ({}) };
+  }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('solo página: sin pestañas; la tarjeta de la página y su detalle debajo; ya no hay Avances, Archivos ni Mi plan', async () => {
+    answer({});
     render(<ClientPortalPage />);
-    fireEvent.change(await screen.findByLabelText('Nombre del enlace'), { target: { value: 'Ref' } });
-    fireEvent.change(screen.getByLabelText('https://…'), { target: { value: 'javascript:alert(1)' } });
-    fireEvent.click(screen.getByText('Agregar enlace'));
-    expect(svc.addClientLink).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('https://…'), { target: { value: 'https://nebu.mx/ref' } });
-    fireEvent.click(screen.getByText('Agregar enlace'));
-    await waitFor(() => expect(svc.addClientLink).toHaveBeenCalledWith('g1', 'cli', 'Ref', 'https://nebu.mx/ref'));
+    expect(await screen.findByTestId('overview-page')).toBeTruthy();
+    expect(screen.queryByRole('tablist', { name: 'Secciones' })).toBeNull();
+    expect(screen.queryByTestId('overview-shop')).toBeNull();
+    expect(screen.queryByTestId('overview-box')).toBeNull();
+    expect(screen.getByLabelText('Describe qué te gustaría cambiar…')).toBeTruthy();
+    for (const gone of ['Avances', 'Archivos', 'Portada lista']) expect(screen.queryByText(gone)).toBeNull();
   });
 
-  it('archivos: un tipo o tamaño no permitido se rechaza sin subir; uno válido se sube', async () => {
-    render(<ClientPortalPage />);
-    const input = await screen.findByLabelText('Elegir archivo');
-    fireEvent.change(input, { target: { files: [new File(['x'], 'virus.exe', { type: 'application/x-msdownload' })] } });
-    expect(svc.uploadClientFile).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalled();
-    fireEvent.change(input, { target: { files: [new File(['x'], 'brief.pdf', { type: 'application/pdf' })] } });
-    await waitFor(() => expect(svc.uploadClientFile).toHaveBeenCalledWith('g1', 'cli', expect.any(File)));
-  });
-
-  it('muestra su plan: sólo lo que se le vendió (sin anuncios), sin bolsa de horas y sin datos internos', async () => {
-    svc.getPlan.mockResolvedValue({
-      access: 'client', start_date: '2026-11-03', month: 2, hours_month: 3, hours_bag: 8, forge_project_id: null,
-      items: [
-        { component: 'web', included: true, status: 'pendiente', detail: null, state: 'publicado' },
-        { component: 'sistema', included: true, status: 'pendiente', detail: null, state: 'en_forge' },
-        { component: 'mejoras', included: true, status: 'pendiente', detail: null, state: 'pendiente' },
-      ],
-      entries: [{ component: 'reporte', on_date: '2026-11-06' }],
+  it('con tienda y almacén: 4 pestañas; General resume ventas de la semana e inventario bajo; cada tarjeta abre su pestaña', async () => {
+    const now = new Date().toISOString();
+    answer({
+      '/shop/orders': { enabled: true, orders: [
+        { number: 'W-2', createdAt: now, status: 'pagado', total: 720, items: [{ name: 'Gummy Pack', qty: 2 }], buyer: { name: 'Ana', city: null, state: null }, warehouse: { status: 'enviado' } },
+        { number: 'W-1', createdAt: now, status: 'pendiente', total: 360, items: [{ name: 'Gummy Pack', qty: 1 }], buyer: { name: 'Beto', city: null, state: null }, warehouse: null },
+      ] },
+      '/biubox/inventory': { products: [{ sku: 'A', name: 'Gummy Pack', available_quantity: 8 }, { sku: 'B', name: 'Mix', available_quantity: 140 }] },
+      '/biubox': { linked: true, connected: true },
     });
     render(<ClientPortalPage />);
-    expect(await screen.findByText('Página web')).toBeTruthy();
-    expect(screen.getByText('Publicado')).toBeTruthy();
-    expect(screen.getByText('En Forge')).toBeTruthy();
-    expect(screen.queryByText('Anuncios')).toBeNull();
-    expect(screen.queryByText(/Horas usadas este mes/)).toBeNull();   // mejoras ya no se vende (bloque 3): su fila vieja no se muestra
-    expect(screen.queryByText('Registrar horas')).toBeNull();
-    expect(screen.queryByText(/Proveedor/)).toBeNull();
+    const shop = await screen.findByTestId('overview-shop');
+    expect(shop.textContent).toMatch(/Esta semana vendiste \$720/);
+    expect(shop.textContent).toMatch(/1 pedido pagado · 1 esperando pago/);
+    const boxCard = await screen.findByTestId('overview-box');
+    await waitFor(() => expect(boxCard.textContent).toMatch(/1 producto se está acabando.*Gummy Pack: quedan 8.*1 pedido enviado por el almacén/));
+    expect(screen.getAllByRole('tab').map((b) => b.textContent)).toEqual(['General', 'Página', 'Tienda', 'Almacén']);
+    fireEvent.click(screen.getByText('Ver mis ventas'));
+    expect(await screen.findByTestId('client-sales')).toBeTruthy();
+    expect(screen.queryByTestId('overview-shop')).toBeNull();
+  });
+
+  it('el almacén no responde: la tarjeta lo dice y el resto carga', async () => {
+    answer({ '/shop/orders': { enabled: true, orders: [] }, '/biubox/inventory': undefined, '/biubox': { linked: true, connected: true } });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/biubox/inventory') ? { ok: false, json: async () => ({ error: 'busy' }) }
+      : url.includes('/shop/orders') ? { ok: true, json: async () => ({ enabled: true, orders: [] }) }
+      : url.includes('/biubox') ? { ok: true, json: async () => ({ linked: true, connected: true }) } : { ok: false, json: async () => ({}) }));
+    render(<ClientPortalPage />);
+    expect((await screen.findByTestId('overview-shop')).textContent).toMatch(/vendiste \$0\.00/);
+    await waitFor(() => expect(screen.getByTestId('overview-box').textContent).toMatch(/El almacén no respondió/));
   });
 });
 
@@ -196,18 +203,4 @@ describe('ClientPortalPage: corregir lo que el cliente mandó', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('ya trabajó en esta petición')));
   });
 
-  it('el cliente quita su archivo con confirmación; el de otra persona no tiene botón', async () => {
-    svc.getClientFiles.mockResolvedValue([
-      { id: 'f1', group_id: 'g1', uploader_id: 'cli', kind: 'file', name: 'logo.png', path: 'g1/1-logo.png', url: null, created_at: '2026-11-03T09:00:00Z' },
-      { id: 'f2', group_id: 'g1', uploader_id: 'otro', kind: 'link', name: 'Drive', path: null, url: 'https://x.co', created_at: '2026-11-03T09:00:00Z' },
-    ]);
-    svc.deleteClientFile.mockResolvedValue(true);
-    confirm.mockResolvedValue(true);
-    render(<ClientPortalPage />);
-    await screen.findByText(/logo.png/);
-    expect(screen.queryByLabelText('Quitar Drive')).toBeNull();
-    fireEvent.click(screen.getByLabelText('Quitar logo.png'));
-    await waitFor(() => expect(svc.deleteClientFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'f1', path: 'g1/1-logo.png' })));
-    await waitFor(() => expect(screen.queryByText(/logo.png/)).toBeNull());
-  });
 });

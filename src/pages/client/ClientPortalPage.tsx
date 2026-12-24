@@ -4,22 +4,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { FilePicker } from '@/components/ui/FilePicker';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { platformService } from '@/services/PlatformService';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import {
-  getMyGroups, getProjectUpdates, getClientPreview, getChangeRequests, addChangeRequest, updateChangeRequest, deleteChangeRequest, addClientLink, uploadClientFile,
-  CLIENT_FILE_MAX_BYTES, CLIENT_FILE_TYPES, CHANGE_STATUS,
+  getMyGroups, getProjectUpdates, getClientPreview, getChangeRequests, addChangeRequest, updateChangeRequest, deleteChangeRequest,
+  CHANGE_STATUS,
   type CrmGroup, type ProjectUpdate, type ChangeRequest,
 } from '@/services/data/supabaseData';
-import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { EmptyNote } from '@/components/crm/EmptyNote';
-import { PlanPanel } from '@/components/crm/PlanPanel';
 import { ClientAnalytics } from '@/components/crm/ClientAnalytics';
 import { ClientWarehouse } from '@/components/crm/ClientWarehouse';
 import { ClientSales } from '@/components/crm/ClientSales';
+import { ClientOverview, useClientFeatures, type Tab } from '@/components/crm/ClientOverview';
 import { GoogleProjectCard, reportGoogleReturn } from '@/components/crm/GoogleProject';
 
 type Lang = 'en' | 'es';
@@ -28,8 +26,11 @@ const t = {
   title: { en: 'My project', es: 'Mi proyecto' },
   empty: { en: 'You have no projects yet. When your project starts, it will appear here.', es: 'Aún no tienes proyectos. Cuando tu proyecto arranque, aparecerá aquí.' },
   loadFail: { en: 'Could not load your projects.', es: 'No se pudieron cargar tus proyectos.' },
-  progress: { en: 'Progress', es: 'Avances' },
-  noUpdates: { en: 'No updates yet.', es: 'Aún no hay avances.' },
+  tabs: { en: 'Sections', es: 'Secciones' },
+  general: { en: 'Overview', es: 'General' },
+  tabPage: { en: 'Site', es: 'Página' },
+  tabShop: { en: 'Shop', es: 'Tienda' },
+  tabBox: { en: 'Warehouse', es: 'Almacén' },
   version: { en: 'Latest version', es: 'Última versión' },
   noVersion: { en: 'There is no version to review yet. You will see it here when the team publishes it.', es: 'Aún no hay versión para revisar. La verás aquí cuando el equipo la publique.' },
   openSite: { en: 'Open site', es: 'Abrir sitio' },
@@ -51,17 +52,6 @@ const t = {
   reqConfirm: { en: 'Cancel this request? The team will no longer see it.', es: '¿Cancelar esta petición? El equipo ya no la verá.' },
   keep: { en: 'Keep it', es: 'Conservarla' },
   noChanges: { en: 'No requests yet.', es: 'Aún no has pedido cambios.' },
-  files: { en: 'Files', es: 'Archivos' },
-  noFiles: { en: 'No files yet.', es: 'Aún no hay archivos.' },
-  upload: { en: 'Choose file', es: 'Elegir archivo' },
-  uploading: { en: 'Uploading', es: 'Subiendo' },
-  uploaded: { en: 'File uploaded.', es: 'Archivo subido.' },
-  uploadHint: { en: 'PDF, images or text, up to 10 MB.', es: 'PDF, imágenes o texto, hasta 10 MB.' },
-  linkName: { en: 'Link name', es: 'Nombre del enlace' },
-  linkUrl: { en: 'https://…', es: 'https://…' },
-  addLink: { en: 'Add link', es: 'Agregar enlace' },
-  badFile: { en: 'That file type or size is not allowed.', es: 'Ese tipo o tamaño de archivo no está permitido.' },
-  badLink: { en: 'The link must start with http:// or https://', es: 'El enlace debe empezar con http:// o https://' },
   error: { en: 'Something went wrong. Your text is still here.', es: 'Algo salió mal. Tu texto sigue aquí.' },
 };
 
@@ -96,11 +86,9 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
   const [requests, setRequests] = useCachedState<ChangeRequest[] | null>(`portal:req:${group.id}`, null);
   const [request, setRequest] = useState('');
   const [sending, setSending] = useState(false);
-  const [linkName, setLinkName] = useState('');
-  const [linkUrl, setLinkUrl] = useState('');
-  const [filesKey, setFilesKey] = useState(0);
   const [previewHost, setPreviewHost] = useState<string | null>(null);   // CL-1: el servidor dice en qué host se abre la copia
-  const [uploading, setUploading] = useState(false);
+  const [tab, setTab] = useState<Tab>('general');
+  const { shop, box } = useClientFeatures(group.id);
 
   const loadRequests = useCallback(() => { getChangeRequests(group.id).then((r) => r && setRequests(r)); }, [group.id]);
   useEffect(() => {
@@ -137,97 +125,71 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
     loadRequests();
   };
 
-  const pickFile = async (file: File | undefined) => {
-    if (!file || !user || uploading) return;
-    if (!CLIENT_FILE_TYPES.includes(file.type) || file.size > CLIENT_FILE_MAX_BYTES) return void toast.error(t.badFile[lang]);
-    setUploading(true);
-    const ok = await uploadClientFile(group.id, user.id, file);
-    setUploading(false);
-    if (!ok) return void toast.error(t.error[lang]);
-    toast.success(t.uploaded[lang]);
-    setFilesKey((k) => k + 1);
-  };
-
-  const addLink = async () => {
-    const name = linkName.trim();
-    const url = linkUrl.trim();
-    if (!name || !user) return;
-    if (!/^https?:\/\//i.test(url)) return void toast.error(t.badLink[lang]);
-    if (!(await addClientLink(group.id, user.id, name, url))) return void toast.error(t.error[lang]);
-    setLinkName(''); setLinkUrl('');
-    setFilesKey((k) => k + 1);
-  };
+  // CP1: pestañas solo de lo que el proyecto tiene; con solo página no hay pestañas.
+  const tabs: [Tab, string][] = [['general', t.general[lang]], ['page', t.tabPage[lang]]];
+  if (shop) tabs.push(['shop', t.tabShop[lang]]);
+  if (box) tabs.push(['box', t.tabBox[lang]]);
+  if (tabs.length === 2) tabs.splice(1, 1);
 
   return (
     <section className="rounded-lg border border-border bg-card p-4 space-y-6">
       <h2 className="text-lg font-semibold text-foreground">{group.name}</h2>
 
-      <GoogleProjectCard groupId={group.id} lang={lang} />
-      <PlanPanel groupId={group.id} lang={lang} mine />
-
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">{t.progress[lang]}</h3>
-        {updates === null && <Skeleton lines={2} />}
-        {updates && updates.length === 0 && <EmptyNote>{t.noUpdates[lang]}</EmptyNote>}
-        {updates?.map((u) => (
-          <div key={u.id} className="border-t border-border pt-2">
-            <p className="text-sm text-foreground whitespace-pre-wrap">{u.body}</p>
-            <p className="text-xs text-muted-foreground">{when(u.created_at, lang)}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">{t.version[lang]}</h3>
-        {preview === undefined ? <Skeleton lines={2} /> : preview === null ? (
-          <EmptyNote>{t.noVersion[lang]}</EmptyNote>
-        ) : (
-          <>
-            {preview.site_token ? (
-              <>
-                <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)}</p>
-                {previewHost ? (
-                  <div><Button asChild><a href={`https://${preview.site_token}.${previewHost}/`} target="_blank" rel="noopener noreferrer">{t.openSite[lang]}</a></Button></div>
-                ) : <EmptyNote>{t.siteUnavailable[lang]}</EmptyNote>}
-              </>
-            ) : (
-              <>
-                <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)} · {t.viewOnly[lang]}</p>
-                {/* Sin allow-same-origin: la página publicada no puede tocar la sesión ni los datos del cliente. */}
-                <iframe title={group.name} srcDoc={preview.html} sandbox="allow-scripts allow-modals" className="w-full h-[70vh] rounded-md border border-border bg-white" />
-              </>
-            )}
-          </>
-        )}
-      </div>
-
-      <ClientAnalytics groupId={group.id} lang={lang} />
-      <ClientSales groupId={group.id} lang={lang} />
-      <ClientWarehouse groupId={group.id} lang={lang} />
-
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">{t.change[lang]}</h3>
-        <textarea aria-label={t.changePh[lang]} value={request} onChange={(e) => setRequest(e.target.value)} maxLength={4000} rows={3} placeholder={t.changePh[lang]} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
-        <Button size="sm" onClick={sendRequest} loading={sending} disabled={!request.trim()}>{t.send[lang]}</Button>
-        {requests === null && <Skeleton lines={2} />}
-        {requests && requests.length === 0 && <EmptyNote>{t.noChanges[lang]}</EmptyNote>}
-        {requests?.map((r) => (
-          <RequestRow key={r.id} r={r} lang={lang} mine={r.author_id === user?.id} open={!(updates ?? []).some((u) => u.created_at > r.created_at)} onSave={saveRequest} onCancel={() => cancelRequest(r)} />
-        ))}
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">{t.files[lang]}</h3>
-        <ClientFilesList groupId={group.id} reloadKey={filesKey} empty={t.noFiles[lang]} />
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <FilePicker label={t.upload[lang]} busyLabel={t.uploading[lang]} hint={t.uploadHint[lang]} accept={CLIENT_FILE_TYPES.join(',')} busy={uploading} onPick={(fs) => pickFile(fs[0])} />
+      {tabs.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label={t.tabs[lang]}>
+          {tabs.map(([id, label]) => (
+            <Button key={id} size="sm" role="tab" aria-selected={id === tab} variant={id === tab ? 'default' : 'outline'} onClick={() => setTab(id)}>{label}</Button>
+          ))}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <input value={linkName} onChange={(e) => setLinkName(e.target.value)} placeholder={t.linkName[lang]} aria-label={t.linkName[lang]} className="rounded-md border border-border bg-background px-2 py-1 text-sm" />
-          <input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} placeholder={t.linkUrl[lang]} aria-label={t.linkUrl[lang]} className="flex-1 min-w-[12rem] rounded-md border border-border bg-background px-2 py-1 text-sm" />
-          <Button size="sm" variant="outline" onClick={addLink} disabled={!linkName.trim() || !linkUrl.trim()}>{t.addLink[lang]}</Button>
+      )}
+
+      {tab === 'general' && <ClientOverview groupId={group.id} lang={lang} shop={shop} box={box} tabs={tabs.length > 1} onTab={setTab}
+        published={preview === undefined ? undefined : Boolean(preview)} siteUrl={preview?.site_token && previewHost ? `https://${preview.site_token}.${previewHost}/` : null} />}
+
+      {/* Solo página: sin pestañas, el detalle va debajo de su tarjeta. */}
+      {(tab === 'page' || tabs.length === 1) && (
+        <div className="space-y-6">
+          <GoogleProjectCard groupId={group.id} lang={lang} />
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-foreground">{t.version[lang]}</h3>
+          {preview === undefined ? <Skeleton lines={2} /> : preview === null ? (
+            <EmptyNote>{t.noVersion[lang]}</EmptyNote>
+          ) : (
+            <>
+              {preview.site_token ? (
+                <>
+                  <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)}</p>
+                  {previewHost ? (
+                    <div><Button asChild><a href={`https://${preview.site_token}.${previewHost}/`} target="_blank" rel="noopener noreferrer">{t.openSite[lang]}</a></Button></div>
+                  ) : <EmptyNote>{t.siteUnavailable[lang]}</EmptyNote>}
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground">{t.published[lang]}: {when(preview.published_at, lang)} · {t.viewOnly[lang]}</p>
+                  {/* Sin allow-same-origin: la página publicada no puede tocar la sesión ni los datos del cliente. */}
+                  <iframe title={group.name} srcDoc={preview.html} sandbox="allow-scripts allow-modals" className="w-full h-[70vh] rounded-md border border-border bg-white" />
+                </>
+              )}
+            </>
+          )}
         </div>
-      </div>
+
+          <ClientAnalytics groupId={group.id} lang={lang} />
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-foreground">{t.change[lang]}</h3>
+          <textarea aria-label={t.changePh[lang]} value={request} onChange={(e) => setRequest(e.target.value)} maxLength={4000} rows={3} placeholder={t.changePh[lang]} className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm" />
+          <Button size="sm" onClick={sendRequest} loading={sending} disabled={!request.trim()}>{t.send[lang]}</Button>
+          {requests === null && <Skeleton lines={2} />}
+          {requests && requests.length === 0 && <EmptyNote>{t.noChanges[lang]}</EmptyNote>}
+          {requests?.map((r) => (
+            <RequestRow key={r.id} r={r} lang={lang} mine={r.author_id === user?.id} open={!(updates ?? []).some((u) => u.created_at > r.created_at)} onSave={saveRequest} onCancel={() => cancelRequest(r)} />
+          ))}
+        </div>
+
+        </div>
+      )}
+      {tab === 'shop' && <ClientSales groupId={group.id} lang={lang} />}
+      {tab === 'box' && <ClientWarehouse groupId={group.id} lang={lang} />}
     </section>
   );
 };
