@@ -56,3 +56,14 @@ test('BX3b (20240182): columnas del almacén; estado solo pendiente/enviado/rech
   assert.equal(await rejected(db, 'update public.forge_shop_orders set fulfillment_attempts = -1'), true);
   assert.equal(await rejected(db, "update public.forge_shop_orders set fulfillment_error = repeat('x', 301)"), true);
 });
+
+test('BX3b-C (20240183): max_qty 50 por defecto, solo 1–999; se puede correr dos veces', async () => {
+  const { db, p } = await world();
+  const mig3 = readFileSync(new URL('../supabase/migrations/20240183000000_forge_shop_max_qty.sql', import.meta.url), 'utf8');
+  await db.query("insert into public.forge_shop_settings (project_id, catalog, shipping_fee) values ($1, '[]', 0)", [p]);
+  await db.exec(mig3);
+  await db.exec(mig3);
+  assert.equal((await db.query('select max_qty from public.forge_shop_settings')).rows[0].max_qty, 50);
+  await db.query('update public.forge_shop_settings set max_qty = 999');
+  for (const v of [0, 1000]) assert.equal(await rejected(db, `update public.forge_shop_settings set max_qty = ${v}`), true, String(v));
+});

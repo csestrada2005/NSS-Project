@@ -13,7 +13,8 @@ import { orderValues } from '../siteMail.js';
 import { clientsOf } from './biubox.js';
 
 export const MP_API = 'https://api.mercadopago.com';
-export const SHOP_LIMITS = { lines: 30, qty: 50, products: 50, perIpHour: 10, perSiteDay: 300, confirmPerIpHour: 120, noticesPerSiteHour: 600 };
+// qty: tope por producto si la tienda no eligió otro (Ajustes, 1–maxQty).
+export const SHOP_LIMITS = { lines: 30, qty: 50, maxQty: 999, products: 50, perIpHour: 10, perSiteDay: 300, confirmPerIpHour: 120, noticesPerSiteHour: 600 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN_RE = /^(APP_USR|TEST)-[A-Za-z0-9_-]{10,300}$/;
 const cents = (n) => Math.round(Number(n) * 100);
@@ -56,7 +57,7 @@ export function parseBuyer(b) {
 }
 
 /** Carrito [{id, qty}] contra el catálogo de Ajustes → { lines, totalCents } o { error }. El precio NUNCA viene del navegador. */
-export function priceCart(raw, catalog, shippingFee) {
+export function priceCart(raw, catalog, shippingFee, maxQty = SHOP_LIMITS.qty) {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > SHOP_LIMITS.lines) return { error: 'Carrito inválido' };
   const byId = new Map(catalog.map((p) => [p.id, p]));
   const seen = new Set();
@@ -64,7 +65,8 @@ export function priceCart(raw, catalog, shippingFee) {
   for (const it of raw) {
     const id = typeof it?.id === 'string' ? it.id : null;
     const qty = it?.qty;
-    if (!id || seen.has(id) || !Number.isInteger(qty) || qty < 1 || qty > SHOP_LIMITS.qty) return { error: 'Carrito inválido' };
+    if (!id || seen.has(id) || !Number.isInteger(qty) || qty < 1) return { error: 'Carrito inválido' };
+    if (qty > maxQty) return { error: `Puedes pedir hasta ${maxQty} piezas de cada paquete` };
     const p = byId.get(id);
     if (!p) return { error: 'Algún producto ya no está disponible' };
     seen.add(id);
@@ -148,11 +150,11 @@ export function registerTiendaPublica(app, deps) {
   });
 
   async function settingsFor(projectId) {
-    const { data, error } = await db.from('forge_shop_settings').select('mp_token_enc, catalog, shipping_fee').eq('project_id', projectId).maybeSingle();
+    const { data, error } = await db.from('forge_shop_settings').select('mp_token_enc, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
     if (error) return { error };
     let token = null;
     try { token = data?.mp_token_enc ? decryptAES256(data.mp_token_enc) : null; } catch { token = null; }
-    return { token, catalog: Array.isArray(data?.catalog) ? data.catalog : [], shippingFee: Number(data?.shipping_fee ?? 0) };
+    return { token, catalog: Array.isArray(data?.catalog) ? data.catalog : [], shippingFee: Number(data?.shipping_fee ?? 0), maxQty: Number(data?.max_qty) || SHOP_LIMITS.qty };
   }
 
   app.post('/api/public/shop/:projectId/checkout', async (req, res) => {
@@ -169,7 +171,7 @@ export function registerTiendaPublica(app, deps) {
     try { sites = (await siteOrigins(projectId)).filter((o) => /^https:\/\/[^/\s]+$/.test(o)); } catch { sites = []; }
     if (!sites.length) return res.status(404).json({ error: 'Esta tienda aún no tiene dirección' });
     const origin = sites.includes(req.get('origin')) ? req.get('origin') : sites[0];
-    const cart = priceCart(req.body?.items, s.catalog, s.shippingFee);
+    const cart = priceCart(req.body?.items, s.catalog, s.shippingFee, s.maxQty);
     if (cart.error) return res.status(400).json({ error: cart.error });
     const who = parseBuyer(req.body?.buyer);
     if (who.bad) return res.status(400).json({ error: 'Revisa tus datos de envío', fields: who.bad });
@@ -259,10 +261,10 @@ export function registerTienda(app, deps) {
   const { projectFor, clientSiteFor } = makeSiteAccess(db);
   const mp = makeMp(fetchImpl, logSitio);
 
-  const read = (projectId) => db.from('forge_shop_settings').select('mp_token_enc, mp_user_id, mp_nickname, catalog, shipping_fee').eq('project_id', projectId).maybeSingle();
+  const read = (projectId) => db.from('forge_shop_settings').select('mp_token_enc, mp_user_id, mp_nickname, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
   const view = (s, projectId) => ({
     connected: Boolean(s?.mp_token_enc), nickname: s?.mp_nickname ?? null, userId: s?.mp_user_id ?? null,
-    catalog: Array.isArray(s?.catalog) ? s.catalog : [], shippingFee: Number(s?.shipping_fee ?? 0),
+    catalog: Array.isArray(s?.catalog) ? s.catalog : [], shippingFee: Number(s?.shipping_fee ?? 0), maxQty: Number(s?.max_qty) || SHOP_LIMITS.qty,
     checkoutUrl: `${appUrl().replace(/\/$/, '')}/api/public/shop/${projectId}/checkout`,
   });
   const send = async (res, projectId) => {
@@ -285,8 +287,10 @@ export function registerTienda(app, deps) {
     const { errors, catalog } = parseCatalog(req.body?.catalog);
     const fee = Number(req.body?.shippingFee);
     if (!Number.isFinite(fee) || fee < 0 || fee > 100_000 || Math.abs(cents(fee) - fee * 100) > 1e-6) errors.push('shippingFee');
+    const maxQty = req.body?.maxQty ?? SHOP_LIMITS.qty;
+    if (!Number.isInteger(maxQty) || maxQty < 1 || maxQty > SHOP_LIMITS.maxQty) errors.push('maxQty');
     if (errors.length) return res.status(400).json({ error: 'invalid', fields: errors });
-    const { error } = await db.from('forge_shop_settings').upsert({ project_id: p.id, catalog, shipping_fee: fee, updated_by: req.userId, updated_at: new Date(now()).toISOString() }, { onConflict: 'project_id' });
+    const { error } = await db.from('forge_shop_settings').upsert({ project_id: p.id, catalog, shipping_fee: fee, max_qty: maxQty, updated_by: req.userId, updated_at: new Date(now()).toISOString() }, { onConflict: 'project_id' });
     if (error) { logSitio('[tienda] ajustes no guardados:', error.message); return res.status(500).json({ error: 'Could not save shop' }); }
     await send(res, p.id);
   });

@@ -318,3 +318,18 @@ test('BX3b: Ajustes lista los rechazados por el almacén y el equipo los reenví
     assert.equal((await w.call('POST', `/api/projects/${P}/shop/orders/${j.order_id}/fulfill`, 'owner')).s, 404);
   } finally { delete globalThis.__retry; w.close(); }
 });
+
+test('BX3b-C: el máximo de piezas por producto lo elige la tienda (50 si no eligió); el mensaje dice el número', async () => {
+  assert.deepEqual(priceCart([{ id: 'gummy-pack', qty: 51 }], CATALOG, 0), { error: 'Puedes pedir hasta 50 piezas de cada paquete' });
+  assert.equal(priceCart([{ id: 'gummy-pack', qty: 505 }], CATALOG, 0, 999).totalCents, 505 * 72000);
+  const w = world({ shop: { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_fee: 0, max_qty: 10 } });
+  try {
+    assert.deepEqual((await w.checkout(cart([{ id: 'gummy-pack', qty: 11 }]))).j, { error: 'Puedes pedir hasta 10 piezas de cada paquete' });
+    assert.equal((await w.checkout(cart([{ id: 'gummy-pack', qty: 10 }]))).s, 200);
+    assert.equal((await w.call('GET', `/api/projects/${P}/shop`, 'owner')).j.maxQty, 10);
+    for (const bad of [0, 1000, 2.5, '20']) assert.deepEqual((await w.call('PUT', `/api/projects/${P}/shop`, 'owner', { catalog: CATALOG, shippingFee: 0, maxQty: bad })).j.fields, ['maxQty'], String(bad));
+    const ok = await w.call('PUT', `/api/projects/${P}/shop`, 'owner', { catalog: CATALOG, shippingFee: 0, maxQty: 999 });
+    assert.equal(ok.j.maxQty, 999);
+    assert.equal((await w.checkout(cart([{ id: 'gummy-pack', qty: 505 }]))).s, 200);
+  } finally { w.close(); }
+});

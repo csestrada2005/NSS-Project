@@ -7,7 +7,7 @@ const input = 'w-full bg-muted border border-border rounded px-2 py-1.5 text-sm 
 const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm transition-colors disabled:opacity-50';
 
 type Product = { id: string; sku: string; name: string; price: string };
-type Shop = { connected: boolean; nickname: string | null; userId: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number; rejected?: { id: string; number: string; error: string | null }[] };
+type Shop = { connected: boolean; nickname: string | null; userId: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number; maxQty?: number; rejected?: { id: string; number: string; error: string | null }[] };
 
 /** BX3a · Ajustes → Conectores: Wyrd cobra por el sitio con Mercado Pago. Los precios de aquí son los que se cobran (nunca los del navegador). */
 export function ShopSection({ projectId }: { projectId: string }) {
@@ -16,6 +16,7 @@ export function ShopSection({ projectId }: { projectId: string }) {
   const [token, setToken] = useState('');
   const [rows, setRows] = useState<Product[]>([]);
   const [fee, setFee] = useState('0');
+  const [maxQty, setMaxQty] = useState('50');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [tokenNote, setTokenNote] = useState<string | null>(null);
@@ -25,6 +26,7 @@ export function ShopSection({ projectId }: { projectId: string }) {
     setShop(s);
     setRows(s.catalog.map((p) => ({ ...p, price: String(p.price) })));
     setFee(String(s.shippingFee));
+    setMaxQty(String(s.maxQty ?? 50));
   };
 
   useEffect(() => {
@@ -54,7 +56,7 @@ export function ShopSection({ projectId }: { projectId: string }) {
   const saveCatalog = async () => {
     setBusy(true); setNote(null);
     try {
-      const r = await call('', 'PUT', { catalog: rows.map((p) => ({ ...p, price: Number(p.price) })), shippingFee: Number(fee) });
+      const r = await call('', 'PUT', { catalog: rows.map((p) => ({ ...p, price: Number(p.price) })), shippingFee: Number(fee), maxQty: Number(maxQty) });
       if (r.ok) { load(r.body); setNote(t('shop.saved')); } else setNote(t(r.body.error === 'invalid' ? 'shop.invalid' : 'shop.error'));
     } catch { setNote(t('shop.error')); }
     setBusy(false);
@@ -107,6 +109,10 @@ export function ShopSection({ projectId }: { projectId: string }) {
         <label className="block space-y-1 max-w-xs">
           <span className="text-xs font-medium text-muted-foreground">{t('shop.fee')}</span>
           <input inputMode="decimal" className={input} value={fee} onChange={(e) => setFee(e.target.value)} data-testid="shop-fee" />
+        </label>
+        <label className="block space-y-1 max-w-xs">
+          <span className="text-xs font-medium text-muted-foreground">{t('shop.maxQty')}</span>
+          <input inputMode="numeric" className={input} value={maxQty} onChange={(e) => setMaxQty(e.target.value)} data-testid="shop-max-qty" />
         </label>
         <button onClick={saveCatalog} disabled={busy} className={btn} data-testid="shop-save">{t('common.save')}</button>
         {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
