@@ -18,6 +18,7 @@ import { ClientFilesList } from '@/components/crm/ClientFilesList';
 import { EmptyNote } from '@/components/crm/EmptyNote';
 import { PlanPanel } from '@/components/crm/PlanPanel';
 import { ClientAnalytics } from '@/components/crm/ClientAnalytics';
+import { ClientWarehouse } from '@/components/crm/ClientWarehouse';
 import { GoogleProjectCard, reportGoogleReturn } from '@/components/crm/GoogleProject';
 
 type Lang = 'en' | 'es';
@@ -200,6 +201,7 @@ const Project = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
       </div>
 
       <ClientAnalytics groupId={group.id} lang={lang} />
+      <ClientWarehouse groupId={group.id} lang={lang} />
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t.change[lang]}</h3>

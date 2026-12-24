@@ -1,7 +1,7 @@
 // B7b (2026-11-27): pestaña Analíticas de los sitios importados. Lee por el servidor (no directo a la base): la ve el dueño y todo el equipo
 // (isTeamRole), un cliente no. Lighthouse corre aquí y audita SOLO la dirección publicada que dice la base (antes: función de Supabase que
 // aceptaba cualquier dirección y cualquier proyecto). Llave opcional PAGESPEED_API_KEY (sin ella, la cuota compartida de Google).
-import { isTeamRole } from '../aiGuard.js';
+import { makeSiteAccess } from '../siteAccess.js';
 import { createLimiter } from '../formInbox.js';
 import { fillVisits, overviewRange, psiScores, visitRange } from '../siteVisits.js';
 import { psiIssues } from '../../src/utils/perfAudit.js';
@@ -18,21 +18,8 @@ export function registerAnaliticas(app, deps) {
     psiWindowMs = 16 * 60_000, maxTries = 4, retryPauseMs = 15_000, minAttemptMs = 30_000, staleMs = 20 * 60_000,
     searchConsole = () => { const sa = serviceAccount(); return sa ? searchConsoleClient({ sa, fetchImpl }) : null; } } = deps;
   const lighthouseLimit = createLimiter(10);
+  const { projectFor, clientSiteFor } = makeSiteAccess(supabaseAdmin);   // BX1: compartido con BiuBox
 
-  /** Dueño o equipo → la fila del proyecto; si no, contesta el error y devuelve null. */
-  async function projectFor(req, res) {
-    const { projectId } = req.params;
-    if (!/^[0-9a-f-]{36}$/i.test(projectId)) { res.status(404).json({ error: 'Project not found' }); return null; }
-    if (!supabaseAdmin) { res.status(503).json({ error: 'Database not configured' }); return null; }
-    const [{ data: p, error }, { data: me }] = await Promise.all([
-      supabaseAdmin.from('forge_projects').select('id, user_id, kind, deployment_url, count_visits, last_deployed_at').eq('id', projectId).maybeSingle(),
-      supabaseAdmin.from('profiles').select('role').eq('id', req.userId).maybeSingle(),
-    ]);
-    if (error) { res.status(500).json({ error: 'Could not read project' }); return null; }
-    if (!p) { res.status(404).json({ error: 'Project not found' }); return null; }
-    if (p.user_id !== req.userId && !isTeamRole(me?.role)) { res.status(403).json({ error: 'Forbidden' }); return null; }
-    return p;
-  }
   const siteUrl = (p) => (p.deployment_url ? (/^https?:\/\//.test(p.deployment_url) ? p.deployment_url : `https://${p.deployment_url}`) : null);
 
   app.get('/api/projects/:projectId/visits', async (req, res) => {
@@ -154,23 +141,6 @@ export function registerAnaliticas(app, deps) {
   // ANALÍTICAS EN EL PANEL DEL CLIENTE (2026-12-12): el cliente del proyecto o su socio ven, SOLO LEYENDO, las visitas y las últimas
   // calificaciones del sitio ligado a su grupo (crm_project_links; si no, la versión publicada). Nunca miden ni cambian nada.
   // Quien no es cliente de ese grupo recibe 404 (no se revela si existe). Sin sitio ligado: { linked: false }.
-  async function clientSiteFor(req, res) {
-    const { groupId } = req.params;
-    if (!/^[0-9a-f-]{36}$/i.test(groupId)) { res.status(404).json({ error: 'Not found' }); return null; }
-    if (!supabaseAdmin) { res.status(503).json({ error: 'Database not configured' }); return null; }
-    const { data: g, error } = await supabaseAdmin.from('crm_groups').select('kind, deal_id').eq('id', groupId).maybeSingle();
-    if (error) { res.status(500).json({ error: 'Could not read project' }); return null; }
-    const { data: d } = g?.kind === 'project' && g.deal_id ? await supabaseAdmin.from('deals').select('id, client_profile_id').eq('id', g.deal_id).maybeSingle() : { data: null };
-    const isPartner = async () => Boolean((await supabaseAdmin.from('crm_deal_partners').select('profile_id').eq('deal_id', d.id).eq('profile_id', req.userId).maybeSingle()).data);
-    if (!d || (d.client_profile_id !== req.userId && !(await isPartner()))) { res.status(404).json({ error: 'Not found' }); return null; }
-    const [{ data: link }, { data: prev }] = await Promise.all([
-      supabaseAdmin.from('crm_project_links').select('forge_project_id').eq('group_id', groupId).maybeSingle(),
-      supabaseAdmin.from('crm_client_previews').select('forge_project_id').eq('group_id', groupId).maybeSingle(),
-    ]);
-    const pid = link?.forge_project_id ?? prev?.forge_project_id ?? null;
-    const { data: p } = pid ? await supabaseAdmin.from('forge_projects').select('id, deployment_url, count_visits').eq('id', pid).maybeSingle() : { data: null };
-    return { p: p ?? null };
-  }
 
   app.get('/api/client/groups/:groupId/visits', async (req, res) => {
     const range = visitRange(req.query);
