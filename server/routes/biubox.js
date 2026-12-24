@@ -120,7 +120,7 @@ export function registerBiuboxWebhook(app, express, deps) {
 }
 
 /** Cliente y socios de los grupos ligados al sitio (mismas tablas que siteAccess: el que ve la tarjeta es el que recibe el aviso). */
-async function clientsOf(db, projectId) {
+export async function clientsOf(db, projectId) {
   const [{ data: links }, { data: prevs }] = await Promise.all([
     db.from('crm_project_links').select('group_id').eq('forge_project_id', projectId),
     db.from('crm_client_previews').select('group_id').eq('forge_project_id', projectId),

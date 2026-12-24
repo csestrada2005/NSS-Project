@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { fakeDb } from './fakeDb.js';
-import { registerTienda, registerTiendaPublica, parseCatalog, parseBuyer, priceCart, paysOrder, SHOP_LIMITS } from './routes/tienda.js';
+import { makeShopPaid, registerTienda, registerTiendaPublica, parseCatalog, parseBuyer, priceCart, paysOrder, SHOP_LIMITS } from './routes/tienda.js';
 
 // BX3a: lo que importa es que el precio SIEMPRE salga de Ajustes, que «pagado» solo lo ponga una respuesta de Mercado Pago
 // (aprobado, de ese pedido, MXN, total exacto), que la llave nunca salga y que solo el dueño/equipo configure y solo el cliente vea.
@@ -57,7 +57,7 @@ function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_f
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
   const common = { supabaseAdmin: db, decryptAES256: dec, encryptAES256: enc, fetchImpl, now: () => NOW, logSitio: (...a) => logs.push(a.join(' ')) };
-  registerTiendaPublica(app, { ...common, ipPepper: 'pimienta', siteOrigins: async (pid) => (pid === P ? ['https://spic.mx', 'https://tbhyep.preview.nebustudio.app'] : []), ...(limits ? { limits } : {}) });
+  registerTiendaPublica(app, { ...common, onPaid: async (o) => globalThis.__shopPaid?.(o), ipPepper: 'pimienta', siteOrigins: async (pid) => (pid === P ? ['https://spic.mx', 'https://tbhyep.preview.nebustudio.app'] : []), ...(limits ? { limits } : {}) });
   registerTienda(app, common);
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body, headers = {}) => new Promise((resolve, reject) => {
@@ -250,4 +250,50 @@ test('panel del cliente: ve sus ventas con nombre y ciudad del comprador (sin di
     for (const leak of ['Reforma', '5512', '55 1234', 'ana@example.com', 'ip_hash']) assert.equal(r.raw.includes(leak), false, leak);
     for (const who of ['owner', 'dev1', 'nadie']) assert.equal((await w.call('GET', `/api/client/groups/${G}/shop/orders`, who)).s, 404, who);
   } finally { w.close(); }
+});
+
+test('BX3c: pagado → un solo aviso aunque lleguen el regreso y el aviso de MP; rechazado o falso → ninguno', async () => {
+  const seen = [];
+  const w = world();
+  try {
+    // el mundo registra onPaid → globalThis.__shopPaid (lo que el servidor le daría a makeShopPaid)
+    globalThis.__shopPaid = (o) => seen.push(o);
+    const { j } = await w.checkout(cart());
+    w.payments.set('41', { id: 41, status: 'rejected', external_reference: j.order_id, currency_id: 'MXN', transaction_amount: 2710 });
+    await w.call('POST', `/api/public/shop/${P}/mp`, null, { type: 'payment', data: { id: '41' } });
+    await w.call('POST', `/api/public/shop/${P}/mp`, null, { type: 'payment', data: { id: '999' } });
+    assert.equal(seen.length, 0);
+    w.payments.set('42', { id: 42, status: 'approved', external_reference: j.order_id, currency_id: 'MXN', transaction_amount: 2710 });
+    await Promise.all([
+      w.call('POST', `/api/public/shop/${P}/confirm`, null, { order_id: j.order_id }),
+      w.call('POST', `/api/public/shop/${P}/mp`, null, { type: 'payment', data: { id: '42' } }),
+    ]);
+    await w.call('POST', `/api/public/shop/${P}/mp`, null, { type: 'payment', data: { id: '42' } });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(seen.length, 1);
+    assert.deepEqual([seen[0].number, seen[0].project_id, seen[0].total, seen[0].buyer.email], [j.number, P, 2710, 'ana@example.com']);
+  } finally { delete globalThis.__shopPaid; w.close(); }
+});
+
+test('BX3c: makeShopPaid manda el correo «pedido pagado» con número, productos y envío, y avisa al cliente en la campana', async () => {
+  const db = fakeDb({
+    forge_projects: [{ id: P, name: 'S-PI-C Spicy' }], forge_form_destinations: [],
+    crm_project_links: [{ group_id: G, forge_project_id: P }], crm_client_previews: [],
+    crm_groups: [{ id: G, kind: 'project', deal_id: 'd1' }], deals: [{ id: 'd1', client_profile_id: 'cli' }], crm_deal_partners: [], notifications: [],
+  });
+  const sent = [];
+  const siteMail = { send: async (m) => { sent.push(m); return { sent: true }; } };
+  const onPaid = makeShopPaid({ db, siteMail });
+  await onPaid({ project_id: P, number: 'W-CC50487C4F', total: 870, shipping: 150, paid_at: '2026-12-24T18:00:00Z', buyer: { name: 'Ana', email: 'ana@example.com' },
+    items: [{ id: 'gummy-pack', sku: 'SPT-PACK-001', name: 'Gummy Pack', qty: 1, price: 720 }] });
+  assert.equal(sent.length, 1);
+  const m = sent[0];
+  assert.deepEqual([m.event, m.to, m.projectId, m.values.pedido, m.values.nombre, m.values.negocio], ['order_paid', 'ana@example.com', P, 'W-CC50487C4F', 'Ana', 'S-PI-C Spicy']);
+  assert.match(m.values.resumen, /1 × Gummy Pack/);
+  assert.match(m.values.resumen, /1 × Envío/);
+  assert.match(m.values.total, /870/);
+  const [n] = (await db.from('notifications').select('*')).data;
+  assert.deepEqual([n.user_id, n.type, n.title, n.payload.open, n.read], ['cli', 'shop', 'Nueva venta: W-CC50487C4F', '/portal', false]);
+  assert.match(n.body, /870.*1 × Gummy Pack/);
+  assert.equal(JSON.stringify(n).includes('ana@example.com'), false);   // el correo del comprador no va a la campana
 });

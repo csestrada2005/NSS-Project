@@ -78,7 +78,7 @@ import { registerProyectoArchivos } from './server/routes/proyectoArchivos.js';
 import { registerProyectoAcceso } from './server/routes/proyectoAcceso.js';
 import { registerAnaliticas } from './server/routes/analiticas.js';
 import { createBiuboxCache, registerBiubox, registerBiuboxWebhook } from './server/routes/biubox.js';
-import { registerTienda, registerTiendaPublica } from './server/routes/tienda.js';
+import { makeShopPaid, registerTienda, registerTiendaPublica } from './server/routes/tienda.js';
 import { isProjectMember } from './server/projectAccess.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -359,7 +359,8 @@ registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () 
     const host = c.enabled ? await sitePreviewStore.ensureHost(projectId).catch(() => null) : null;
     if (host?.token) out.push(`https://${host.token}.${c.previewHost}`);
     return out;
-  } });   // BX3a: pagar, confirmar y aviso de Mercado Pago (sin sesión)
+  },
+  onPaid: makeShopPaid({ db: supabaseAdmin, siteMail, siteGoogleFor: publico.siteGoogleFor, logSitio }) });   // BX3a: pagar, confirmar y aviso de Mercado Pago (sin sesión)
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
 // Quién pone su Google. Con grupo del CRM: los clientes del grupo (interruptor del dev prendido). Brief G: un sitio importado ('static') SIN grupo usa

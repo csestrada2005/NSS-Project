@@ -9,6 +9,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { makeSiteAccess } from '../siteAccess.js';
 import { createLimiter } from '../formInbox.js';
 import { clientIp } from '../clientIp.js';
+import { orderValues } from '../siteMail.js';
+import { clientsOf } from './biubox.js';
 
 export const MP_API = 'https://api.mercadopago.com';
 export const SHOP_LIMITS = { lines: 30, qty: 50, products: 50, perIpHour: 10, perSiteDay: 300, confirmPerIpHour: 120, noticesPerSiteHour: 600 };
@@ -97,16 +99,44 @@ function makeMp(fetchImpl, logSitio) {
 }
 
 /** Pasa el pedido a «pagado» una sola vez (solo si sigue pendiente). Devuelve true si este llamado lo cambió. */
+// Devuelve el pedido solo a quien lo pasó de pendiente a pagado (el regreso y el aviso pueden llegar juntos: avisos una sola vez).
 async function markPaid(db, order, pay, now) {
   const { data } = await db.from('forge_shop_orders').update({ status: 'pagado', paid_at: new Date(now()).toISOString(), mp_payment_id: String(pay.id ?? '') || null })
-    .eq('id', order.id).eq('status', 'pendiente').select('id');
-  return Boolean(data?.length);
+    .eq('id', order.id).eq('status', 'pendiente').select('id, project_id, number, items, shipping, total, buyer, paid_at');
+  return data?.[0] ?? null;
+}
+
+/** BX3c: al pagarse un pedido, correo «pedido pagado» al comprador (plantilla de Ajustes → Correos) y aviso en la campana del cliente. */
+export function makeShopPaid({ db, siteMail, siteGoogleFor = async () => ({ ok: false }), logSitio = () => {} }) {
+  return async (order) => {
+    const pid = order.project_id;
+    const items = Array.isArray(order.items) ? order.items : [];
+    const lines = [...items.map((l) => ({ qty: l.qty, name: l.name, cents: Math.round(Number(l.price) * Number(l.qty) * 100) })),
+      ...(Number(order.shipping) > 0 ? [{ qty: 1, name: 'Envío', cents: Math.round(Number(order.shipping) * 100) }] : [])];
+    const values = { ...orderValues({ id: order.number, total: order.total, moneda: 'MXN', items: lines, pagado_at: order.paid_at }), pedido: order.number };
+    try {
+      const [{ data: project }, { data: dest }, g] = await Promise.all([
+        db.from('forge_projects').select('name').eq('id', pid).maybeSingle(),
+        db.from('forge_form_destinations').select('email').eq('project_id', pid).maybeSingle(),
+        siteGoogleFor(pid).catch(() => ({ ok: false })),
+      ]);
+      const r = await siteMail.send({ projectId: pid, event: 'order_paid', to: order.buyer?.email, google: g, replyTo: dest?.email ?? (g?.ok ? g.ownerEmail : null),
+        values: { ...values, nombre: order.buyer?.name ?? '', negocio: project?.name } });
+      if (!r?.sent) logSitio(`[tienda] ${pid} · correo de ${order.number} no salió: ${r?.reason ?? '?'}`);
+    } catch (e) { logSitio(`[tienda] ${pid} · correo de ${order.number} falló: ${e?.message ?? e}`); }
+    try {
+      const users = await clientsOf(db, pid);
+      const body = `${values.total} · ${items.map((l) => `${l.qty} × ${l.name}`).join(', ')}`.slice(0, 300);
+      if (users.length) await db.from('notifications').insert(users.map((user_id) => ({ user_id, type: 'shop', title: `Nueva venta: ${order.number}`, body, payload: { open: '/portal', order: order.number }, read: false })));
+    } catch (e) { logSitio(`[tienda] ${pid} · aviso de venta falló: ${e?.message ?? e}`); }
+  };
 }
 
 /** Rutas PÚBLICAS: van ANTES de requireAuth (las llama la página del sitio o Mercado Pago, sin sesión). */
 export function registerTiendaPublica(app, deps) {
   const { supabaseAdmin: db, decryptAES256, logSitio = () => {}, fetchImpl = fetch, now = () => Date.now(), appUrl = () => 'https://nebustudio.app',
-    ipPepper = '', limits = SHOP_LIMITS, siteOrigins = async () => [] } = deps;
+    ipPepper = '', limits = SHOP_LIMITS, siteOrigins = async () => [], onPaid = async () => {} } = deps;
+  const paid = (order) => { if (order) onPaid(order).catch((e) => logSitio(`[tienda] aviso de pago falló: ${e?.message ?? e}`)); };
   const mp = makeMp(fetchImpl, logSitio);
   const ipLimit = createLimiter(limits.perIpHour);
   const siteLimit = createLimiter(limits.perSiteDay, 86_400_000);
@@ -195,7 +225,7 @@ export function registerTiendaPublica(app, deps) {
     const r = await mp(s.token, 'GET', `/v1/payments/search?${q}`);
     if (r.status !== 200) return res.status(502).json({ error: 'No se pudo consultar el pago' });
     const pay = (r.body?.results ?? []).find((p) => paysOrder(p, order));
-    if (pay) await markPaid(db, order, pay, now);
+    if (pay) paid(await markPaid(db, order, pay, now));
     res.json({ paid: Boolean(pay), number: order.number });
   });
 
@@ -218,7 +248,7 @@ export function registerTiendaPublica(app, deps) {
     if (!UUID.test(ref)) return res.status(200).end();
     const { data: order, error } = await db.from('forge_shop_orders').select('id, total, status').eq('id', ref).eq('project_id', projectId).maybeSingle();
     if (error) return res.status(500).end();
-    if (order && order.status === 'pendiente' && paysOrder(r.body, order)) await markPaid(db, order, r.body, now);
+    if (order && order.status === 'pendiente' && paysOrder(r.body, order)) paid(await markPaid(db, order, r.body, now));
     res.status(200).end();
   });
 }

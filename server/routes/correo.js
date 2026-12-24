@@ -379,15 +379,16 @@ export function registerCorreo(app, deps) {
     if (!siteMail.on()) return res.json({ on: false });
     try {
       const files = () => supabaseAdmin.from('forge_files').select('path', { count: 'exact', head: true }).eq('project_id', projectId);
-      const [rows, { data: project }, pay, form, booking] = await Promise.all([
+      const [rows, { data: project }, pay, form, booking, shop] = await Promise.all([
         siteMail.list(projectId),
         supabaseAdmin.from('forge_projects').select('name').eq('id', projectId).maybeSingle(),
         files().eq('path', PAY_FN_PATH),
         files().ilike('content', '%/api/public/form/%'),
         files().ilike('content', '%/api/public/site/%/booking%'),
+        supabaseAdmin.from('forge_shop_settings').select('project_id', { count: 'exact', head: true }).eq('project_id', projectId).not('mp_token_enc', 'is', null),   // BX3c: Wyrd cobra con Mercado Pago
       ]);
       // Qué usa el sitio hoy (por sus archivos): Ajustes resalta solo esos correos. Si una cuenta falla, se muestra como usado.
-      const uses = { order_paid: pay.count !== 0, form_ack: form.count !== 0, booking_confirmed: booking.count !== 0 };
+      const uses = { order_paid: pay.count !== 0 || shop.count > 0, form_ack: form.count !== 0, booking_confirmed: booking.count !== 0 };
       // Vista previa: la letra y el ícono del sitio (diseño C) y el aviso que le llega al dueño (diseño A, solo lectura).
       const look = await siteLook(projectId).catch((e) => { console.warn(`[correo-sitio] ${projectId} · estilo del sitio no legible:`, e?.message ?? e); return {}; });
       const owner = buildMail({ siteName: project?.name, logo: nebuLogoUrl(), fields: [{ label: 'Nombre', value: 'Ana' }, { label: 'Correo', value: 'ana@ejemplo.com' }, { label: 'Mensaje', value: 'Hola, quiero más información.' }] });
