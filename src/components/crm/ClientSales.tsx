@@ -5,7 +5,7 @@ import { EmptyNote } from '@/components/crm/EmptyNote';
 // BX3a (2026-12-23): ventas que Wyrd cobró por el sitio (Mercado Pago). Solo leer. Aparece si la tienda tiene Mercado Pago o ya hay ventas.
 type Lang = 'en' | 'es';
 type Order = { number: string; createdAt: string; status: 'pendiente' | 'pagado'; total: number; items: { name: string; qty: number }[]; buyer: { name: string | null; city: string | null; state: string | null };
-  warehouse?: { status: 'pendiente' | 'enviado' | 'rechazado'; error: string | null } | null };
+  warehouse?: { status: 'pendiente' | 'enviado' | 'rechazado' | 'cancelado'; error: string | null } | null };
 
 const t = {
   title: { en: 'Sales', es: 'Ventas' },
@@ -17,6 +17,7 @@ const t = {
   products: { en: 'Products', es: 'Productos' }, total: { en: 'Total', es: 'Total' }, status: { en: 'Status', es: 'Estado' },
   warehouse: { en: 'Warehouse', es: 'Almacén' },
   whPending: { en: 'Sending to the warehouse', es: 'Enviando al almacén' }, whSent: { en: 'In the warehouse', es: 'En almacén' },
+  whCanceled: { en: 'Canceled at the warehouse', es: 'Cancelado en el almacén' },
   whRejected: { en: 'Not accepted', es: 'No lo aceptó' },
   last: { en: 'Last 50.', es: 'Últimas 50.' },
 };
@@ -67,6 +68,7 @@ export function ClientSales({ groupId, lang }: { groupId: string; lang: Lang }) 
                       <td className={`px-3 py-2 ${o.warehouse?.status === 'rechazado' ? 'text-red-500' : ''}`}>{!o.warehouse ? '—'
                         : o.warehouse.status === 'enviado' ? t.whSent[lang]
                         : o.warehouse.status === 'pendiente' ? t.whPending[lang]
+                        : o.warehouse.status === 'cancelado' ? t.whCanceled[lang]
                         : `${t.whRejected[lang]}${o.warehouse.error ? `: ${o.warehouse.error}` : ''}`}</td>
                     </tr>
                   ))}

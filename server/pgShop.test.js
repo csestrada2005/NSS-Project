@@ -67,3 +67,13 @@ test('BX3b-C (20240183): max_qty 50 por defecto, solo 1–999; se puede correr d
   await db.query('update public.forge_shop_settings set max_qty = 999');
   for (const v of [0, 1000]) assert.equal(await rejected(db, `update public.forge_shop_settings set max_qty = ${v}`), true, String(v));
 });
+
+test('BX4 (20240184): canceled_at vacío en los pedidos que ya existen; se puede correr dos veces', async () => {
+  const { db, p } = await world();
+  const mig4 = readFileSync(new URL('../supabase/migrations/20240184000000_forge_shop_canceled.sql', import.meta.url), 'utf8');
+  await db.query(order, [p, 'W1', 720]);
+  await db.exec(mig4);
+  await db.exec(mig4);
+  assert.equal((await db.query('select canceled_at from public.forge_shop_orders')).rows[0].canceled_at, null);
+  await db.query('update public.forge_shop_orders set canceled_at = now()');
+});

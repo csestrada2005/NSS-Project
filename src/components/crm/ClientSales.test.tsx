@@ -14,14 +14,15 @@ describe('ClientSales', () => {
   it('muestra el estado del almacén de cada venta (o — si no va al almacén)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ enabled: true, orders: [
       order('W-1', { status: 'enviado', error: null }), order('W-2', { status: 'pendiente', error: null }),
-      order('W-3', { status: 'rechazado', error: 'El SKU no existe' }), order('W-4', null),
+      order('W-3', { status: 'rechazado', error: 'El SKU no existe' }), order('W-4', null), order('W-5', { status: 'cancelado', error: null }),
     ] }))));
     render(<ClientSales groupId="g1" lang="es" />);
     expect(await screen.findByText('En almacén')).toBeTruthy();
     expect(screen.getByText('Enviando al almacén')).toBeTruthy();
     expect(screen.getByText('No lo aceptó: El SKU no existe')).toBeTruthy();
     expect(screen.getByText('Almacén')).toBeTruthy();
-    expect(screen.getAllByText('Pagado')).toHaveLength(4);
+    expect(screen.getByText('Cancelado en el almacén')).toBeTruthy();
+    expect(screen.getAllByText('Pagado')).toHaveLength(5);
   });
 
   it('sitio sin tienda → no se muestra', async () => {

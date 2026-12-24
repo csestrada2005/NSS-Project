@@ -6,20 +6,22 @@
 // ---------------------------------------------------------------------------
 
 export const MAIL_EVENTS = ['order_paid', 'form_ack', 'booking_confirmed'];
-export const MAIL_VARS = ['nombre', 'negocio', 'pedido', 'total', 'fecha', 'resumen'];
+export const MAIL_VARS = ['nombre', 'negocio', 'pedido', 'total', 'fecha', 'resumen', 'ayuda'];
+/** BX4: {{ayuda}} solo se llena si las respuestas llegan a la tienda (hay a dónde responder); si no, queda vacío. */
+export const ORDER_HELP = '¿Necesitas cancelar o cambiar algo? Responde este correo.';
 export const MAIL_LIMITS = { subject: 120, body: 2000, logo: 300 };
 export const DEFAULT_BAND = '#111111';
 export const DEFAULT_BG = '#ffffff';
 const HEX = /^#[0-9a-f]{6}$/i;
 
 export const MAIL_DEFAULTS = {
-  order_paid: { subject: 'Recibimos tu pago · pedido {{pedido}}', body: 'Hola {{nombre}},\n\nGracias por tu compra en {{negocio}}. Tu pago de {{total}} quedó registrado el {{fecha}}.\n\nPedido {{pedido}}:\n{{resumen}}' },
+  order_paid: { subject: 'Recibimos tu pago · pedido {{pedido}}', body: 'Hola {{nombre}},\n\nGracias por tu compra en {{negocio}}. Tu pago de {{total}} quedó registrado el {{fecha}}.\n\nPedido {{pedido}}:\n{{resumen}}\n\n{{ayuda}}' },
   form_ack: { subject: 'Recibimos tu mensaje', body: 'Hola {{nombre}},\n\nGracias por escribir a {{negocio}}. Recibimos tu mensaje el {{fecha}} y te responderemos pronto.\n\nLo que nos enviaste:\n{{resumen}}' },
   booking_confirmed: { subject: 'Tu cita con {{negocio}} está agendada', body: 'Hola {{nombre}},\n\nTu cita con {{negocio}} quedó agendada para el {{fecha}}.\n\n{{resumen}}' },
 };
 
 /** Valores de muestra para la vista previa y la prueba. */
-export const SAMPLE_VALUES = { nombre: 'Ana', pedido: 'A1B2C3D4', total: '$60.00 MXN', fecha: '30 de noviembre de 2026, 12:00', resumen: '1 × Producto de ejemplo — $60.00' };
+export const SAMPLE_VALUES = { nombre: 'Ana', pedido: 'A1B2C3D4', total: '$60.00 MXN', fecha: '30 de noviembre de 2026, 12:00', resumen: '1 × Producto de ejemplo — $60.00', ayuda: ORDER_HELP };
 /** Muestra de cada correo: el acuse y la cita no hablan de un pedido. */
 export const sampleFor = (event) => ({
   ...SAMPLE_VALUES,

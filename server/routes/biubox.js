@@ -106,7 +106,9 @@ export function registerBiuboxWebhook(app, express, deps) {
       cache.forget(projectId);
       await db.from('forge_biubox_connections').update({ last_event_at: new Date(now()).toISOString(), last_event_type: ev.type.slice(0, 80) }).eq('project_id', projectId);
       await db.from('forge_biubox_events').delete().eq('project_id', projectId).lt('received_at', new Date(now() - EVENT_KEEP_MS).toISOString());
-      const msg = ev.test !== true && Object.hasOwn(BIUBOX_NOTIFY, ev.type) ? BIUBOX_NOTIFY[ev.type](d) : null;
+      const msg = ev.test === true ? null
+        : ev.type === 'order.canceled' ? await shopCanceled(db, projectId, str(d.number, 200), now)
+        : Object.hasOwn(BIUBOX_NOTIFY, ev.type) ? BIUBOX_NOTIFY[ev.type](d) : null;
       if (msg) {
         for (const userId of await clientsOf(db, projectId)) {
           const { error: nErr } = await db.from('notifications').insert({ user_id: userId, type: 'biubox', title: msg[0], body: msg[1], payload: { open: '/portal', event_id: ev.id }, read: false });
@@ -117,6 +119,21 @@ export function registerBiuboxWebhook(app, express, deps) {
       logSitio('[biubox] aviso sin terminar:', e?.message ?? e);
     }
   });
+}
+
+/**
+ * BX4: BiuBox canceló un pedido. Si vino de la tienda de Wyrd (número que BiuBox le dio, o el W-…), se marca cancelado y la
+ * campana recuerda devolver el dinero (Wyrd no toca el dinero: Samuel eligió A). Si no, aviso genérico.
+ */
+export async function shopCanceled(db, projectId, number, now = () => Date.now()) {
+  if (!number) return null;
+  const find = (col) => db.from('forge_shop_orders').select('id, number, status, total, canceled_at').eq('project_id', projectId).eq(col, number).limit(1).maybeSingle();
+  let { data: o } = await find('fulfillment_ref');
+  if (!o) ({ data: o } = await find('number'));
+  if (!o) return ['Pedido cancelado en el almacén', `Se canceló el pedido ${number} en el almacén.`];
+  if (!o.canceled_at) await db.from('forge_shop_orders').update({ canceled_at: new Date(now()).toISOString() }).eq('id', o.id);
+  const money = `$${Number(o.total).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return [`Se canceló ${o.number} en el almacén`, o.status === 'pagado' ? `Devuélvele ${money} al comprador desde Mercado Pago.` : 'No se había cobrado: no hay nada que devolver.'];
 }
 
 /** Cliente y socios de los grupos ligados al sitio (mismas tablas que siteAccess: el que ve la tarjeta es el que recibe el aviso). */

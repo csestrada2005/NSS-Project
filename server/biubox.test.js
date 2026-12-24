@@ -18,7 +18,7 @@ const NOW = Date.parse('2026-12-23T03:00:00Z');   // 22 dic en la Ciudad de Méx
 const enc = (s) => `enc:${Buffer.from(s).toString('base64')}`;
 const dec = (s) => { if (!s.startsWith('enc:')) throw new Error('bad'); return Buffer.from(s.slice(4), 'base64').toString(); };
 
-function world({ biubox = () => ({ status: 200, body: ACCOUNT }), conn = null, base, clock = () => NOW } = {}) {
+function world({ biubox = () => ({ status: 200, body: ACCOUNT }), conn = null, base, clock = () => NOW, shop = [] } = {}) {
   const db = fakeDb({
     forge_projects: [{ id: P, user_id: 'owner', kind: 'static', deployment_url: 'spic.mx', count_visits: true }],
     profiles: [{ id: 'dev1', role: 'dev' }, { id: 'cli', role: 'cliente' }, { id: 'owner', role: 'cliente' }],
@@ -27,6 +27,7 @@ function world({ biubox = () => ({ status: 200, body: ACCOUNT }), conn = null, b
     crm_deal_partners: [{ deal_id: 'd1', profile_id: 'socio' }],
     crm_project_links: [{ group_id: G, forge_project_id: P }],
     crm_client_previews: [],
+    forge_shop_orders: shop,
     forge_biubox_connections: conn ? [{ project_id: P, key_enc: enc(KEY), key_id: 'k7', account_name: 'Cliente de Prueba', expires_at: null, permissions: [], connected_at: '2026-12-23T00:00:00Z', ...conn }] : [],
   }, { unique: { forge_biubox_events: (n, rows) => rows.some((r) => r.project_id === n.project_id && r.event_id === n.event_id) } });
   const calls = [];
@@ -288,5 +289,29 @@ test('BX2 Ajustes: el dueño o el equipo pegan y quitan el secreto; nunca sale; 
     assert.equal((await w.call('DELETE', `/api/projects/${P}/biubox/webhook`, 'owner')).j.hasWebhookSecret, false);
     await w.call('DELETE', `/api/projects/${P}/biubox`, 'owner');
     assert.deepEqual((await w.call('PUT', `/api/projects/${P}/biubox/webhook`, 'owner', { secret: SECRET })).j, { error: 'not_connected' });
+  } finally { w.close(); }
+});
+
+test('BX4: BiuBox cancela un pedido de la tienda → Ventas lo marca y la campana pide devolver el dinero; otro pedido → aviso genérico', async () => {
+  const shop = [
+    { id: 'o1', project_id: P, number: 'W-CC50487C4F', status: 'pagado', total: 870, fulfillment_ref: '4512', canceled_at: null },
+    { id: 'o2', project_id: P, number: 'W-AAAA', status: 'pagado', total: 2710, fulfillment_ref: null, canceled_at: null },
+    { id: 'o3', project_id: 'otro', number: 'W-BBBB', status: 'pagado', total: 1, fulfillment_ref: '9999', canceled_at: null },
+  ];
+  const w = world({ conn: { webhook_secret_enc: enc(SECRET) }, shop });
+  try {
+    const send = async (id, number, extra = {}) => { const b = evt({ id, type: 'order.canceled', data: { object_type: 'order', number, change: 'canceled' }, ...extra }); assert.equal(await w.hook(b, { 'x-biubox-signature': sign(b) }), 204); await settle(); };
+    await send('evt_c1', '4512');      // por el número de BiuBox
+    await send('evt_c2', 'W-AAAA');    // por nuestro W-
+    await send('evt_c3', '9999');      // es de otro sitio: aquí no existe
+    await send('evt_c4', 'W-BBBB', { test: true });   // prueba del portal: nada
+    const rows = (await w.db.from('forge_shop_orders').select('*')).data;
+    assert.deepEqual(rows.map((o) => [o.id, o.canceled_at]), [['o1', '2026-12-23T03:00:00.000Z'], ['o2', '2026-12-23T03:00:00.000Z'], ['o3', null]]);
+    const n = (await notes(w)).filter((x) => x.user_id === 'cli').map((x) => [x.title, x.body]);
+    assert.deepEqual(n, [
+      ['Se canceló W-CC50487C4F en el almacén', 'Devuélvele $870.00 al comprador desde Mercado Pago.'],
+      ['Se canceló W-AAAA en el almacén', 'Devuélvele $2,710.00 al comprador desde Mercado Pago.'],
+      ['Pedido cancelado en el almacén', 'Se canceló el pedido 9999 en el almacén.'],
+    ]);
   } finally { w.close(); }
 });

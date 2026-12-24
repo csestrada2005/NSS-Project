@@ -292,7 +292,11 @@ test('BX3c: makeShopPaid manda el correo «pedido pagado» con número, producto
   assert.match(m.values.resumen, /1 × Gummy Pack/);
   assert.match(m.values.resumen, /1 × Envío/);
   assert.match(m.values.total, /870/);
-  const [n] = (await db.from('notifications').select('*')).data;
+  assert.equal(m.values.ayuda, '');   // BX4: sin a dónde responder no se invita a «responder este correo»
+  await db.from('forge_form_destinations').insert({ project_id: P, email: 'tienda@spic.mx' });
+  await onPaid({ project_id: P, number: 'W-2', total: 870, shipping: 150, paid_at: '2026-12-24T18:00:00Z', buyer: { name: 'Ana', email: 'ana@example.com' }, items: [] });
+  assert.deepEqual([sent[1].replyTo, sent[1].values.ayuda], ['tienda@spic.mx', '¿Necesitas cancelar o cambiar algo? Responde este correo.']);
+  const [n] = (await db.from('notifications').select('*')).data;   // la primera venta
   assert.deepEqual([n.user_id, n.type, n.title, n.payload.open, n.read], ['cli', 'shop', 'Nueva venta: W-CC50487C4F', '/portal', false]);
   assert.match(n.body, /870.*1 × Gummy Pack/);
   assert.equal(JSON.stringify(n).includes('ana@example.com'), false);   // el correo del comprador no va a la campana
