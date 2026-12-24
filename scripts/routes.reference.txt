@@ -17,6 +17,8 @@ POST /api/public/site/:projectId/booking
 POST /api/public/site/:projectId/upload
 POST /api/public/site/:projectId/order-paid
 POST /api/public/site/:projectId/visit
+GET /api/public/shop/tienda.js
+GET /api/public/shop/:projectId/stock
 OPTIONS /api/public/shop/:projectId/:action
 POST /api/public/shop/:projectId/checkout
 POST /api/public/shop/:projectId/confirm

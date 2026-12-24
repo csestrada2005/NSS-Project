@@ -6,11 +6,13 @@
 //   es de ese pedido, en MXN y por el total exacto. Así no hace falta otro secreto.
 // - Panel del cliente: sus ventas (solo leer).
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { makeSiteAccess } from '../siteAccess.js';
 import { createLimiter } from '../formInbox.js';
 import { clientIp } from '../clientIp.js';
 import { orderValues } from '../siteMail.js';
 import { clientsOf } from './biubox.js';
+import { LOW_STOCK } from '../shopStock.js';
 
 export const MP_API = 'https://api.mercadopago.com';
 // qty: tope por producto si la tienda no eligió otro (Ajustes, 1–maxQty).
@@ -137,7 +139,9 @@ export function makeShopPaid({ db, siteMail, siteGoogleFor = async () => ({ ok: 
 /** Rutas PÚBLICAS: van ANTES de requireAuth (las llama la página del sitio o Mercado Pago, sin sesión). */
 export function registerTiendaPublica(app, deps) {
   const { supabaseAdmin: db, decryptAES256, logSitio = () => {}, fetchImpl = fetch, now = () => Date.now(), appUrl = () => 'https://nebustudio.app',
-    ipPepper = '', limits = SHOP_LIMITS, siteOrigins = async () => [], onPaid = async () => {} } = deps;
+    ipPepper = '', limits = SHOP_LIMITS, siteOrigins = async () => [], onPaid = async () => {}, stockFor = async () => null } = deps;
+  const stockIp = createLimiter(600);
+  const shortWarn = createLimiter(1, 3_600_000);   // aviso «alguien intentó comprar…»: uno por producto por hora
   const paid = (order) => { if (order) onPaid(order).catch((e) => logSitio(`[tienda] aviso de pago falló: ${e?.message ?? e}`)); };
   const mp = makeMp(fetchImpl, logSitio);
   const ipLimit = createLimiter(limits.perIpHour);
@@ -145,6 +149,26 @@ export function registerTiendaPublica(app, deps) {
   const confirmLimit = createLimiter(limits.confirmPerIpHour);
   const noticeLimit = createLimiter(limits.noticesPerSiteHour);
   const cors = (res) => res.set('Access-Control-Allow-Origin', '*');
+  // BX5: el script general que los sitios cargan para mostrar «Agotado» / «Quedan pocas» (server/wyrdTienda.client.js).
+  const clientJs = readFileSync(new URL('../wyrdTienda.client.js', import.meta.url), 'utf8');
+  app.get('/api/public/shop/tienda.js', (req, res) => {
+    res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' }).send(clientJs);
+  });
+
+  // BX5: piezas disponibles por producto (solo números del catálogo; nada más de BiuBox). tracked=false → sin BiuBox o no contestó.
+  app.get('/api/public/shop/:projectId/stock', async (req, res) => {
+    cors(res);
+    const { projectId } = req.params;
+    if (!UUID.test(projectId)) return res.status(404).json({ error: 'Tienda no encontrada' });
+    if (!stockIp(clientIp(req))) return res.status(429).json({ error: 'Intenta en un momento' });
+    const s = await settingsFor(projectId);
+    if (s.error) return res.status(500).json({ error: 'No se pudo leer la tienda' });
+    if (!s.token || !s.catalog.length) return res.json({ enabled: false, tracked: false, low: LOW_STOCK, stock: {} });
+    const stock = await stockFor(projectId, s.catalog).catch(() => null);
+    res.set('Cache-Control', 'public, max-age=30');
+    res.json({ enabled: true, tracked: Boolean(stock), low: LOW_STOCK, stock: stock ?? {} });
+  });
+
   app.options('/api/public/shop/:projectId/:action', (req, res) => {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }).sendStatus(204);
   });
@@ -177,6 +201,19 @@ export function registerTiendaPublica(app, deps) {
     if (who.bad) return res.status(400).json({ error: 'Revisa tus datos de envío', fields: who.bad });
     const ip = clientIp(req);
     if (!ipLimit(`${projectId}|${ip}`) || !siteLimit(projectId)) return res.status(429).json({ error: 'Demasiados pedidos seguidos. Intenta más tarde.' });
+    // BX5: antes de cobrar, ¿hay piezas? Sin BiuBox o si no contesta, la venta pasa (Samuel eligió A).
+    const stock = await stockFor(projectId, s.catalog).catch(() => null);
+    const short = stock && cart.lines.find((l) => l.qty > (stock[l.id] ?? 0));
+    if (short) {
+      const left = stock[short.id] ?? 0;
+      if (shortWarn(`${projectId}|${short.id}`)) {
+        clientsOf(db, projectId).then((users) => users.length && db.from('notifications').insert(users.map((user_id) => ({ user_id, type: 'shop',
+          title: `Alguien intentó comprar ${short.qty} ${short.name}`.slice(0, 200), body: (left ? `Solo hay ${left} en el almacén.` : 'Está agotado en el almacén.') + ' No se cobró nada.',
+          payload: { open: '/portal', product: short.id }, read: false }))))
+          .catch((e) => logSitio(`[existencias] ${projectId} · aviso falló: ${e?.message ?? e}`));
+      }
+      return res.status(409).json({ error: left ? `Solo quedan ${left} de ${short.name}` : `${short.name} está agotado`, stock });
+    }
     // shortcut: los topes viven en memoria (se reinician con Render); si hay abuso, contarlos en la base como wyrd-pago.
     const okPath = safePath(req.body?.ok) ?? '/';
     const cancelPath = safePath(req.body?.cancel) ?? okPath;

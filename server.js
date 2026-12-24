@@ -80,6 +80,7 @@ import { registerAnaliticas } from './server/routes/analiticas.js';
 import { createBiuboxCache, registerBiubox, registerBiuboxWebhook } from './server/routes/biubox.js';
 import { makeShopPaid, registerTienda, registerTiendaPublica } from './server/routes/tienda.js';
 import { makeShopFulfill } from './server/shopFulfill.js';
+import { makeShopStock } from './server/shopStock.js';
 import { isProjectMember } from './server/projectAccess.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -355,6 +356,7 @@ const mcp = registerMcp(app, {
 const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a), appUrl: () => APP_URL });
 const shopFulfill = makeShopFulfill({ db: supabaseAdmin, decryptAES256, logSitio });
 registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () => APP_URL, ipPepper: ENCRYPTION_SECRET,
+  stockFor: makeShopStock({ db: supabaseAdmin, decryptAES256, cache: biuboxCache.map, logSitio }),   // BX5: inventario de BiuBox
   siteOrigins: async (projectId) => {   // publicado (o dominio propio) primero; luego la vista previa
     const out = await siteOriginsOf(projectId);
     const c = sitePreview.config();

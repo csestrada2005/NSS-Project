@@ -57,12 +57,12 @@ function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_f
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
   const common = { supabaseAdmin: db, decryptAES256: dec, encryptAES256: enc, fetchImpl, now: () => NOW, logSitio: (...a) => logs.push(a.join(' ')) };
-  registerTiendaPublica(app, { ...common, onPaid: async (o) => globalThis.__shopPaid?.(o), ipPepper: 'pimienta', siteOrigins: async (pid) => (pid === P ? ['https://spic.mx', 'https://tbhyep.preview.nebustudio.app'] : []), ...(limits ? { limits } : {}) });
+  registerTiendaPublica(app, { ...common, stockFor: async () => (globalThis.__stock === undefined ? null : globalThis.__stock), onPaid: async (o) => globalThis.__shopPaid?.(o), ipPepper: 'pimienta', siteOrigins: async (pid) => (pid === P ? ['https://spic.mx', 'https://tbhyep.preview.nebustudio.app'] : []), ...(limits ? { limits } : {}) });
   registerTienda(app, { ...common, fulfill: { retry: async (p, o) => (globalThis.__retry ? globalThis.__retry(p, o) : null) } });
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body, headers = {}) => new Promise((resolve, reject) => {
     const req = http.request({ port: server.address().port, method, path, headers: { 'x-user': user ?? '', 'content-type': 'application/json', ...headers } }, (res) => {
-      let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ s: res.statusCode, raw: b, h: res.headers, j: b ? JSON.parse(b) : null }));
+      let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ s: res.statusCode, raw: b, h: res.headers, j: (() => { try { return b ? JSON.parse(b) : null; } catch { return null; } })() }));
     });
     req.on('error', reject); req.end(body ? JSON.stringify(body) : undefined);
   });
@@ -332,4 +332,31 @@ test('BX3b-C: el máximo de piezas por producto lo elige la tienda (50 si no eli
     assert.equal(ok.j.maxQty, 999);
     assert.equal((await w.checkout(cart([{ id: 'gummy-pack', qty: 505 }]))).s, 200);
   } finally { w.close(); }
+});
+
+test('BX5: /stock da piezas por producto; checkout con más de lo que hay → 409 claro, sin pedido ni Mercado Pago, y aviso al cliente (uno por hora)', async () => {
+  const w = world({ shop: { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_fee: 0, max_qty: 999 } });
+  try {
+    globalThis.__stock = { 'gummy-pack': 499, 'fruits-gummy-pack': 0 };
+    const s = await w.call('GET', `/api/public/shop/${P}/stock`);
+    assert.deepEqual([s.s, s.h['access-control-allow-origin'], s.j], [200, '*', { enabled: true, tracked: true, low: 10, stock: { 'gummy-pack': 499, 'fruits-gummy-pack': 0 } }]);
+    const a = await w.checkout(cart([{ id: 'gummy-pack', qty: 500 }]));
+    assert.deepEqual([a.s, a.j.error], [409, 'Solo quedan 499 de Gummy Pack']);
+    assert.equal((await w.checkout(cart([{ id: 'fruits-gummy-pack', qty: 1 }]))).j.error, 'Fruits & Gummy Pack está agotado');
+    await w.checkout(cart([{ id: 'gummy-pack', qty: 600 }]));   // segundo intento del mismo producto en la hora: sin otro aviso
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual([(await w.orders()).length, w.calls.length], [0, 0]);
+    const bells = (await w.db.from('notifications').select('*')).data;
+    assert.deepEqual(bells.map((n) => [n.user_id, n.title, n.body]), [
+      ['cli', 'Alguien intentó comprar 500 Gummy Pack', 'Solo hay 499 en el almacén. No se cobró nada.'],
+      ['cli', 'Alguien intentó comprar 1 Fruits & Gummy Pack', 'Está agotado en el almacén. No se cobró nada.'],
+    ]);
+    assert.equal((await w.checkout(cart([{ id: 'gummy-pack', qty: 499 }]))).s, 200);   // justo lo que hay: pasa
+    globalThis.__stock = null;   // BiuBox no contestó: la venta pasa (A)
+    assert.equal((await w.checkout(cart([{ id: 'fruits-gummy-pack', qty: 1 }]))).s, 200);
+    assert.deepEqual((await w.call('GET', `/api/public/shop/${P}/stock`)).j.tracked, false);
+    const js = await w.call('GET', '/api/public/shop/tienda.js');
+    assert.deepEqual([js.s, js.h['content-type'], js.h['cross-origin-resource-policy']], [200, 'text/javascript; charset=utf-8', 'cross-origin']);
+    assert.match(js.raw, /data-wyrd-producto/);
+  } finally { delete globalThis.__stock; w.close(); }
 });
