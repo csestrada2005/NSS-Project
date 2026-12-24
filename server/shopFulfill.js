@@ -85,6 +85,7 @@ export function makeShopFulfill({ db, decryptAES256, fetchImpl = fetch, now = ()
 
   /** Al pagarse: solo si el sitio tiene BiuBox; si no, el pedido queda como antes (sin almacén). */
   async function start(order) {
+    if (order.delivery === 'ninguno') return null;   // TG2: sin envío, no va al almacén
     if (!(await keyFor(order.project_id))) return null;
     const { data } = await db.from('forge_shop_orders').update({ fulfillment_status: 'pendiente', fulfillment_attempts: 0, fulfillment_next_at: iso(now()), fulfillment_error: null })
       .eq('id', order.id).is('fulfillment_status', null).select('id');

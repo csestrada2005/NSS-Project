@@ -350,7 +350,7 @@ test('BX5: /stock da piezas por producto; checkout con más de lo que hay → 40
   try {
     globalThis.__stock = { 'gummy-pack': 499, 'fruits-gummy-pack': 0 };
     const s = await w.call('GET', `/api/public/shop/${P}/stock`);
-    assert.deepEqual([s.s, s.h['access-control-allow-origin'], s.j], [200, '*', { enabled: true, tracked: true, low: 10, stock: { 'gummy-pack': 499, 'fruits-gummy-pack': 0 } }]);
+    assert.deepEqual([s.s, s.h['access-control-allow-origin'], s.j], [200, '*', { enabled: true, tracked: true, low: 10, stock: { 'gummy-pack': 499, 'fruits-gummy-pack': 0 }, delivery: 'biubox' }]);
     const a = await w.checkout(cart([{ id: 'gummy-pack', qty: 500 }]));
     assert.deepEqual([a.s, a.j.error], [409, 'Solo quedan 499 de Gummy Pack']);
     assert.equal((await w.checkout(cart([{ id: 'fruits-gummy-pack', qty: 1 }]))).j.error, 'Fruits & Gummy Pack está agotado');
@@ -453,4 +453,27 @@ test('TG1: los pedidos de Mercado Pago se siguen revisando con Mercado Pago aunq
     assert.equal((await w.call('POST', `/api/public/shop/${P}/confirm`, null, { order_id: a.order_id })).j.paid, true);
     assert.equal(w.calls.filter((c) => c.path === '/v1/payments/search')[0].auth, `Bearer ${TOKEN}`);
   } finally { w.close(); }
+});
+
+test('TG2 sin envío: sin dirección se acepta, no se cobra envío, no se revisa inventario, nada va al almacén; Ajustes lo guarda y Ventas lo dice', async () => {
+  const w = world();
+  try {
+    assert.deepEqual((await w.call('PUT', `/api/projects/${P}/shop`, 'owner', { catalog: CATALOG, shippingFee: 150, delivery: 'a-domicilio' })).j.fields, ['delivery']);
+    const s = await w.call('PUT', `/api/projects/${P}/shop`, 'owner', { catalog: CATALOG, shippingFee: 150, delivery: 'ninguno' });
+    assert.deepEqual([s.j.delivery, s.j.shippingFee], ['ninguno', 150]);   // el costo guardado se queda (por si regresa a envío)
+    globalThis.__stock = { 'gummy-pack': 0 };   // aunque el almacén diga 0, sin envío no se revisa
+    const r = await w.checkout({ items: [{ id: 'gummy-pack', qty: 1 }], buyer: { name: 'Ana López', phone: '55 1234 5678', email: 'ana@example.com' }, ok: '/gracias.html' });
+    assert.equal(r.s, 200);
+    const [o] = await w.orders();
+    assert.deepEqual([o.delivery, o.shipping, o.total, o.buyer.street, o.buyer.postal_code], ['ninguno', 0, 720, '', '']);
+    const pref = w.calls.find((c) => c.path === '/checkout/preferences');
+    assert.deepEqual(pref.body.items.map((i) => i.title), ['Gummy Pack']);   // sin renglón de envío
+    assert.equal((await w.call('GET', `/api/public/shop/${P}/stock`)).j.delivery, 'ninguno');
+    w.payments.set('77', { id: 77, status: 'approved', external_reference: o.id, currency_id: 'MXN', transaction_amount: 720 });
+    assert.equal((await w.call('POST', `/api/public/shop/${P}/confirm`, null, { order_id: o.id })).j.paid, true);
+    const v = (await w.call('GET', `/api/client/groups/${G}/shop/orders`, 'cli')).j.orders[0];
+    assert.deepEqual([v.delivery, v.warehouse], ['ninguno', null]);
+    await w.call('PUT', `/api/projects/${P}/shop`, 'owner', { catalog: CATALOG, shippingFee: 150 });   // sin `delivery` → almacén
+    assert.equal((await w.checkout({ items: [{ id: 'gummy-pack', qty: 1 }], buyer: { name: 'Ana', phone: '5512345678', email: 'a@b.mx' } })).j.fields.includes('street'), true);
+  } finally { delete globalThis.__stock; w.close(); }
 });

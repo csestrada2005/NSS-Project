@@ -40,3 +40,19 @@ describe('ShopSection: Mercado Pago o Stripe', () => {
     expect([put[0], JSON.parse(String(put[1]!.body))]).toEqual(['/api/projects/p1/shop/provider', { provider: 'mercadopago' }]);
   });
 });
+
+describe('ShopSection: entrega', () => {
+  it('«Sin envío» se guarda junto con los productos', async () => {
+    const fetchMock = vi.fn(async (_u: string, o?: RequestInit) => ({ ok: true, json: async () => (o?.method === 'PUT' ? { ...SHOP, delivery: 'ninguno' } : SHOP) }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<ShopSection projectId="p1" />);
+    await screen.findByText('shop.on:{"name":"SPICY"}');
+    expect(screen.getByTestId('shop-delivery-biubox').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('shop-delivery-ninguno'));
+    expect(screen.getByText('shop.delivery.ningunoHint')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('shop-save'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, o]) => o?.method === 'PUT')).toBe(true));
+    const put = fetchMock.mock.calls.find(([, o]) => o?.method === 'PUT')!;
+    expect([put[0], JSON.parse(String(put[1]!.body)).delivery]).toEqual(['/api/projects/p1/shop', 'ninguno']);
+  });
+});

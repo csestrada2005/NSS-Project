@@ -92,3 +92,17 @@ test('TG1 (20240185): las tiendas de hoy siguen con Mercado Pago; solo mercadopa
   assert.equal(await rejected(db, "update public.forge_shop_settings set provider = 'paypal'"), true);
   assert.equal(await rejected(db, "update public.forge_shop_orders set pay_provider = 'paypal'"), true);
 });
+
+test('TG2 (20240186): las tiendas de hoy siguen con almacén; solo biubox/ninguno; se puede correr dos veces', async () => {
+  const { db, p } = await world();
+  const mig6 = readFileSync(new URL('../supabase/migrations/20240186000000_forge_shop_delivery.sql', import.meta.url), 'utf8');
+  await db.query("insert into public.forge_shop_settings (project_id, catalog, shipping_fee) values ($1, '[]', 0)", [p]);
+  await db.query(order, [p, 'W1', 720]);
+  await db.exec(mig6);
+  await db.exec(mig6);
+  assert.equal((await db.query('select delivery from public.forge_shop_settings')).rows[0].delivery, 'biubox');
+  assert.equal((await db.query('select delivery from public.forge_shop_orders')).rows[0].delivery, null);
+  await db.query("update public.forge_shop_settings set delivery = 'ninguno'");
+  await db.query("update public.forge_shop_orders set delivery = 'ninguno'");
+  assert.equal(await rejected(db, "update public.forge_shop_settings set delivery = 'dron'"), true);
+});

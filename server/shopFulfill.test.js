@@ -118,3 +118,10 @@ test('llave sin permiso (403) o BiuBox desconectado después de pagar → «rech
   await v.f.sweep();
   assert.deepEqual([(await v.row()).fulfillment_status, (await v.row()).fulfillment_error], ['rechazado', 'BiuBox ya no está conectado']);
 });
+
+test('TG2: un pedido «sin envío» no va al almacén aunque BiuBox esté conectado', async () => {
+  let calls = 0;
+  const f = makeShopFulfill({ db: { from() { throw new Error('no debe tocar la base'); } }, decryptAES256: (s) => s, fetchImpl: async () => { calls++; return { status: 201, json: async () => ({}) }; } });
+  assert.equal(await f.start({ id: 'o1', project_id: 'p', delivery: 'ninguno' }), null);
+  assert.equal(calls, 0);
+});

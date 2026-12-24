@@ -8,7 +8,8 @@ const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border bor
 
 type Product = { id: string; sku: string; name: string; price: string };
 type Provider = 'mercadopago' | 'stripe';
-type Shop = { connected: boolean; nickname: string | null; userId: string | null; provider?: Provider; stripeConnected?: boolean; stripeAccount?: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number; maxQty?: number; rejected?: { id: string; number: string; error: string | null }[] };
+type Delivery = 'biubox' | 'ninguno';
+type Shop = { delivery?: Delivery; connected: boolean; nickname: string | null; userId: string | null; provider?: Provider; stripeConnected?: boolean; stripeAccount?: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number; maxQty?: number; rejected?: { id: string; number: string; error: string | null }[] };
 
 /** BX3a/TG1 · Ajustes → Tienda: Wyrd cobra por el sitio con Mercado Pago o Stripe. Los precios de aquí son los que se cobran (nunca los del navegador). */
 export function ShopSection({ projectId }: { projectId: string }) {
@@ -19,6 +20,7 @@ export function ShopSection({ projectId }: { projectId: string }) {
   const [rows, setRows] = useState<Product[]>([]);
   const [fee, setFee] = useState('0');
   const [maxQty, setMaxQty] = useState('50');
+  const [delivery, setDelivery] = useState<Delivery>('biubox');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [tokenNote, setTokenNote] = useState<string | null>(null);
@@ -30,6 +32,7 @@ export function ShopSection({ projectId }: { projectId: string }) {
     setRows(s.catalog.map((p) => ({ ...p, price: String(p.price) })));
     setFee(String(s.shippingFee));
     setMaxQty(String(s.maxQty ?? 50));
+    setDelivery(s.delivery ?? 'biubox');
   };
 
   useEffect(() => {
@@ -68,7 +71,7 @@ export function ShopSection({ projectId }: { projectId: string }) {
   const saveCatalog = async () => {
     setBusy(true); setNote(null);
     try {
-      const r = await call('', 'PUT', { catalog: rows.map((p) => ({ ...p, price: Number(p.price) })), shippingFee: Number(fee), maxQty: Number(maxQty) });
+      const r = await call('', 'PUT', { catalog: rows.map((p) => ({ ...p, price: Number(p.price) })), shippingFee: Number(fee), maxQty: Number(maxQty), delivery });
       if (r.ok) { load(r.body); setNote(t('shop.saved')); } else setNote(t(r.body.error === 'invalid' ? 'shop.invalid' : 'shop.error'));
     } catch { setNote(t('shop.error')); }
     setBusy(false);
@@ -134,7 +137,17 @@ export function ShopSection({ projectId }: { projectId: string }) {
           </table>
         </div>
         <button className={btn} onClick={() => setRows((old) => [...old, { id: '', sku: '', name: '', price: '' }])} data-testid="shop-add">{t('shop.addRow')}</button>
-        <label className="block space-y-1 max-w-xs">
+        <div className="space-y-1" data-testid="shop-delivery">
+          <span className="text-xs font-medium text-muted-foreground">{t('shop.delivery.label')}</span>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('shop.delivery.label')}>
+            {(['biubox', 'ninguno'] as const).map((d) => (
+              <button key={d} role="radio" aria-checked={delivery === d} onClick={() => setDelivery(d)}
+                className={`${btn} ${delivery === d ? 'border-primary text-primary' : ''}`} data-testid={`shop-delivery-${d}`}>{t(`shop.delivery.${d}`)}</button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">{t(`shop.delivery.${delivery}Hint`)}</p>
+        </div>
+        <label className={`block space-y-1 max-w-xs ${delivery === 'ninguno' ? 'opacity-50' : ''}`}>
           <span className="text-xs font-medium text-muted-foreground">{t('shop.fee')}</span>
           <input inputMode="decimal" className={input} value={fee} onChange={(e) => setFee(e.target.value)} data-testid="shop-fee" />
         </label>

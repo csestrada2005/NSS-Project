@@ -17,6 +17,7 @@ import { LOW_STOCK } from '../shopStock.js';
 
 export const MP_API = 'https://api.mercadopago.com';
 // qty: tope por producto si la tienda no eligió otro (Ajustes, 1–maxQty).
+export const DELIVERY = ['biubox', 'ninguno'];   // TG2: almacén (BiuBox) o sin envío
 export const SHOP_LIMITS = { lines: 30, qty: 50, maxQty: 999, products: 50, perIpHour: 10, perSiteDay: 300, confirmPerIpHour: 120, noticesPerSiteHour: 600 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN_RE = /^(APP_USR|TEST)-[A-Za-z0-9_-]{10,300}$/;
@@ -44,16 +45,18 @@ export function parseCatalog(input) {
 }
 
 /** Datos de envío del comprador (lo que BiuBox exige: nombre, calle, ciudad, estado y CP de 5 dígitos) + teléfono y correo. */
-export function parseBuyer(b) {
+/** TG2: con `address: false` (sin envío) solo nombre, teléfono y correo. */
+export function parseBuyer(b, { address = true } = {}) {
   const o = b && typeof b === 'object' ? b : {};
   const buyer = {
     name: str(o.name, 100), street: str(o.street, 150), neighborhood: str(o.neighborhood, 100), city: str(o.city, 80),
     state: str(o.state, 60), postal_code: str(o.postal_code, 5), phone: str(o.phone, 20), email: str(o.email, 254).toLowerCase(),
   };
   const bad = [];
-  for (const [k, max] of [['name', 100], ['street', 150], ['city', 80], ['state', 60]]) if (buyer[k].length < 2 || buyer[k].length > max) bad.push(k);
+  if (!address) for (const k of ['street', 'neighborhood', 'city', 'state', 'postal_code']) buyer[k] = '';
+  for (const [k, max] of [['name', 100], ...(address ? [['street', 150], ['city', 80], ['state', 60]] : [])]) if (buyer[k].length < 2 || buyer[k].length > max) bad.push(k);
   if (buyer.neighborhood.length > 100) bad.push('neighborhood');
-  if (!/^\d{5}$/.test(buyer.postal_code)) bad.push('postal_code');
+  if (address && !/^\d{5}$/.test(buyer.postal_code)) bad.push('postal_code');
   if (!/^\+?[\d ()-]{8,20}$/.test(buyer.phone) || buyer.phone.replace(/\D/g, '').length < 10) bad.push('phone');
   if (!/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(buyer.email) || buyer.email.length > 254) bad.push('email');
   return bad.length ? { bad } : { buyer };
@@ -141,7 +144,7 @@ export function paysStripe(session, order) {
 // Devuelve el pedido solo a quien lo pasó de pendiente a pagado (el regreso y el aviso pueden llegar juntos: avisos una sola vez).
 async function markPaid(db, order, pay, now) {
   const { data } = await db.from('forge_shop_orders').update({ status: 'pagado', paid_at: new Date(now()).toISOString(), mp_payment_id: String(pay.id ?? '') || null })
-    .eq('id', order.id).eq('status', 'pendiente').select('id, project_id, number, items, shipping, total, buyer, paid_at');
+    .eq('id', order.id).eq('status', 'pendiente').select('id, project_id, number, items, shipping, total, buyer, paid_at, delivery');
   return data?.[0] ?? null;
 }
 
@@ -202,9 +205,9 @@ export function registerTiendaPublica(app, deps) {
     const s = await settingsFor(projectId);
     if (s.error) return res.status(500).json({ error: 'No se pudo leer la tienda' });
     if (!s.token || !s.catalog.length) return res.json({ enabled: false, tracked: false, low: LOW_STOCK, stock: {} });
-    const stock = await stockFor(projectId, s.catalog).catch(() => null);
+    const stock = s.delivery === 'biubox' ? await stockFor(projectId, s.catalog).catch(() => null) : null;
     res.set('Cache-Control', 'public, max-age=30');
-    res.json({ enabled: true, tracked: Boolean(stock), low: LOW_STOCK, stock: stock ?? {} });
+    res.json({ enabled: true, tracked: Boolean(stock), low: LOW_STOCK, stock: stock ?? {}, delivery: s.delivery });
   });
 
   app.options('/api/public/shop/:projectId/:action', (req, res) => {
@@ -212,14 +215,16 @@ export function registerTiendaPublica(app, deps) {
   });
 
   async function settingsFor(projectId) {
-    const { data, error } = await db.from('forge_shop_settings').select('provider, mp_token_enc, stripe_key_enc, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
+    const { data, error } = await db.from('forge_shop_settings').select('provider, delivery, mp_token_enc, stripe_key_enc, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
     if (error) return { error };
     const open = (enc) => { try { return enc ? decryptAES256(enc) : null; } catch { return null; } };
     // TG1: token = la llave con la que cobra HOY; los pedidos viejos se revisan con la llave de con lo que se cobraron.
     const provider = data?.provider === 'stripe' ? 'stripe' : 'mercadopago';
     const mpToken = open(data?.mp_token_enc);
     const stripeKey = open(data?.stripe_key_enc);
-    return { provider, mpToken, stripeKey, token: provider === 'stripe' ? stripeKey : mpToken, catalog: Array.isArray(data?.catalog) ? data.catalog : [], shippingFee: Number(data?.shipping_fee ?? 0), maxQty: Number(data?.max_qty) || SHOP_LIMITS.qty };
+    const delivery = data?.delivery === 'ninguno' ? 'ninguno' : 'biubox';
+    return { provider, delivery, mpToken, stripeKey, token: provider === 'stripe' ? stripeKey : mpToken, catalog: Array.isArray(data?.catalog) ? data.catalog : [],
+      shippingFee: delivery === 'ninguno' ? 0 : Number(data?.shipping_fee ?? 0), maxQty: Number(data?.max_qty) || SHOP_LIMITS.qty };
   }
 
   app.post('/api/public/shop/:projectId/checkout', async (req, res) => {
@@ -238,12 +243,12 @@ export function registerTiendaPublica(app, deps) {
     const origin = sites.includes(req.get('origin')) ? req.get('origin') : sites[0];
     const cart = priceCart(req.body?.items, s.catalog, s.shippingFee, s.maxQty);
     if (cart.error) return res.status(400).json({ error: cart.error });
-    const who = parseBuyer(req.body?.buyer);
+    const who = parseBuyer(req.body?.buyer, { address: s.delivery !== 'ninguno' });
     if (who.bad) return res.status(400).json({ error: 'Revisa tus datos de envío', fields: who.bad });
     const ip = clientIp(req);
     if (!ipLimit(`${projectId}|${ip}`) || !siteLimit(projectId)) return res.status(429).json({ error: 'Demasiados pedidos seguidos. Intenta más tarde.' });
     // BX5: antes de cobrar, ¿hay piezas? Sin BiuBox o si no contesta, la venta pasa (Samuel eligió A).
-    const stock = await stockFor(projectId, s.catalog).catch(() => null);
+    const stock = s.delivery === 'biubox' ? await stockFor(projectId, s.catalog).catch(() => null) : null;   // sin almacén no hay inventario que revisar
     const short = stock && cart.lines.find((l) => l.qty > (stock[l.id] ?? 0));
     if (short) {
       const left = stock[short.id] ?? 0;
@@ -262,7 +267,7 @@ export function registerTiendaPublica(app, deps) {
     const id = randomUUID();
     const order = {
       id, project_id: projectId, number: `W-${id.replace(/-/g, '').slice(0, 10).toUpperCase()}`, items: cart.lines,
-      shipping: Number(s.shippingFee.toFixed(2)), total: cart.totalCents / 100, currency: 'MXN', buyer: who.buyer, status: 'pendiente', ip_hash: ipHash, pay_provider: s.provider,
+      shipping: Number(s.shippingFee.toFixed(2)), total: cart.totalCents / 100, currency: 'MXN', buyer: who.buyer, status: 'pendiente', ip_hash: ipHash, pay_provider: s.provider, delivery: s.delivery,
     };
     const { error } = await db.from('forge_shop_orders').insert(order);
     if (error) { logSitio('[tienda] pedido no guardado:', error.message); return res.status(500).json({ error: 'No se pudo crear el pedido' }); }
@@ -380,10 +385,10 @@ export function registerTienda(app, deps) {
   const mp = makeMp(fetchImpl, logSitio);
   const stripe = makeStripe(fetchImpl, logSitio);
 
-  const read = (projectId) => db.from('forge_shop_settings').select('provider, mp_token_enc, mp_user_id, mp_nickname, stripe_key_enc, stripe_account, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
+  const read = (projectId) => db.from('forge_shop_settings').select('provider, delivery, mp_token_enc, mp_user_id, mp_nickname, stripe_key_enc, stripe_account, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
   const view = (s, projectId) => ({
     connected: Boolean(s?.mp_token_enc), nickname: s?.mp_nickname ?? null, userId: s?.mp_user_id ?? null,
-    provider: s?.provider === 'stripe' ? 'stripe' : 'mercadopago', stripeConnected: Boolean(s?.stripe_key_enc), stripeAccount: s?.stripe_account ?? null,
+    provider: s?.provider === 'stripe' ? 'stripe' : 'mercadopago', delivery: s?.delivery === 'ninguno' ? 'ninguno' : 'biubox', stripeConnected: Boolean(s?.stripe_key_enc), stripeAccount: s?.stripe_account ?? null,
     catalog: Array.isArray(s?.catalog) ? s.catalog : [], shippingFee: Number(s?.shipping_fee ?? 0), maxQty: Number(s?.max_qty) || SHOP_LIMITS.qty,
     checkoutUrl: `${appUrl().replace(/\/$/, '')}/api/public/shop/${projectId}/checkout`,
   });
@@ -409,8 +414,10 @@ export function registerTienda(app, deps) {
     if (!Number.isFinite(fee) || fee < 0 || fee > 100_000 || Math.abs(cents(fee) - fee * 100) > 1e-6) errors.push('shippingFee');
     const maxQty = req.body?.maxQty ?? SHOP_LIMITS.qty;
     if (!Number.isInteger(maxQty) || maxQty < 1 || maxQty > SHOP_LIMITS.maxQty) errors.push('maxQty');
+    const delivery = req.body?.delivery ?? 'biubox';
+    if (!DELIVERY.includes(delivery)) errors.push('delivery');
     if (errors.length) return res.status(400).json({ error: 'invalid', fields: errors });
-    const { error } = await db.from('forge_shop_settings').upsert({ project_id: p.id, catalog, shipping_fee: fee, max_qty: maxQty, updated_by: req.userId, updated_at: new Date(now()).toISOString() }, { onConflict: 'project_id' });
+    const { error } = await db.from('forge_shop_settings').upsert({ project_id: p.id, catalog, shipping_fee: fee, max_qty: maxQty, delivery, updated_by: req.userId, updated_at: new Date(now()).toISOString() }, { onConflict: 'project_id' });
     if (error) { logSitio('[tienda] ajustes no guardados:', error.message); return res.status(500).json({ error: 'Could not save shop' }); }
     await send(res, p.id);
   });
@@ -499,12 +506,13 @@ export function registerTienda(app, deps) {
     if (!site.p) return res.json({ enabled: false, orders: [] });
     const [{ data: s }, { data: rows, error }] = await Promise.all([
       db.from('forge_shop_settings').select('mp_token_enc, stripe_key_enc').eq('project_id', site.p.id).maybeSingle(),
-      db.from('forge_shop_orders').select('number, created_at, status, total, shipping, items, buyer, fulfillment_status, fulfillment_error, canceled_at').eq('project_id', site.p.id).order('created_at', { ascending: false }).limit(50),
+      db.from('forge_shop_orders').select('number, created_at, status, total, shipping, items, buyer, fulfillment_status, fulfillment_error, canceled_at, delivery').eq('project_id', site.p.id).order('created_at', { ascending: false }).limit(50),
     ]);
     if (error) return res.status(500).json({ error: 'Could not read orders' });
     const orders = (rows ?? []).map((o) => ({
       number: o.number, createdAt: o.created_at, status: o.status, total: Number(o.total), shipping: Number(o.shipping),
       items: (o.items ?? []).map((l) => ({ name: l.name, qty: l.qty })), buyer: { name: o.buyer?.name ?? null, city: o.buyer?.city ?? null, state: o.buyer?.state ?? null },
+      delivery: o.delivery ?? null,
       warehouse: o.canceled_at ? { status: 'cancelado', error: null } : o.fulfillment_status ? { status: o.fulfillment_status, error: o.fulfillment_error ?? null } : null,
     }));
     res.json({ enabled: Boolean(s?.mp_token_enc || s?.stripe_key_enc) || orders.length > 0, orders });
