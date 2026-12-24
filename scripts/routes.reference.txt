@@ -17,6 +17,10 @@ POST /api/public/site/:projectId/booking
 POST /api/public/site/:projectId/upload
 POST /api/public/site/:projectId/order-paid
 POST /api/public/site/:projectId/visit
+OPTIONS /api/public/shop/:projectId/:action
+POST /api/public/shop/:projectId/checkout
+POST /api/public/shop/:projectId/confirm
+POST /api/public/shop/:projectId/mp
 OPTIONS /api/public/site/:projectId/booking
 OPTIONS /api/public/site/:projectId/upload
 OPTIONS /api/public/site/:projectId/availability
@@ -138,6 +142,11 @@ PUT /api/projects/:projectId/biubox
 DELETE /api/projects/:projectId/biubox
 GET /api/client/groups/:groupId/biubox
 GET /api/client/groups/:groupId/biubox/:section
+GET /api/projects/:projectId/shop
+PUT /api/projects/:projectId/shop
+PUT /api/projects/:projectId/shop/token
+DELETE /api/projects/:projectId/shop/token
+GET /api/client/groups/:groupId/shop/orders
 GET /api/static-import/config
 POST /api/projects/:projectId/static-import/files
 POST /api/projects/:projectId/static-import/finish

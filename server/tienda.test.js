@@ -1,0 +1,234 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import express from 'express';
+import { fakeDb } from './fakeDb.js';
+import { registerTienda, registerTiendaPublica, parseCatalog, parseBuyer, priceCart, paysOrder, SHOP_LIMITS } from './routes/tienda.js';
+
+// BX3a: lo que importa es que el precio SIEMPRE salga de Ajustes, que «pagado» solo lo ponga una respuesta de Mercado Pago
+// (aprobado, de ese pedido, MXN, total exacto), que la llave nunca salga y que solo el dueño/equipo configure y solo el cliente vea.
+const P = '11111111-2222-3333-4444-555555555555';
+const P2 = '22222222-2222-3333-4444-555555555555';
+const G = 'aaaaaaaa-2222-3333-4444-555555555555';
+const TOKEN = 'TEST-1234567890-abcdef-prueba';
+const NOW = Date.parse('2026-12-23T18:00:00Z');
+const CATALOG = [
+  { id: 'gummy-pack', sku: 'SPT-PACK-001', name: 'Gummy Pack', price: 720 },
+  { id: 'fruits-gummy-pack', sku: 'SPT-PACK-003', name: 'Fruits & Gummy Pack', price: 1120 },
+];
+const BUYER = { name: 'Ana López', street: 'Av. Reforma 123', neighborhood: 'Juárez', city: 'Ciudad de México', state: 'CDMX', postal_code: '06600', phone: '55 1234 5678', email: 'Ana@Example.com' };
+const enc = (s) => `enc:${Buffer.from(s).toString('base64')}`;
+const dec = (s) => { if (!s.startsWith('enc:')) throw new Error('bad'); return Buffer.from(s.slice(4), 'base64').toString(); };
+
+function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_fee: 150 }, mp = {}, limits } = {}) {
+  const db = fakeDb({
+    forge_projects: [{ id: P, user_id: 'owner', kind: 'static' }, { id: P2, user_id: 'owner', kind: 'static' }],
+    profiles: [{ id: 'dev1', role: 'dev' }, { id: 'cli', role: 'cliente' }, { id: 'owner', role: 'cliente' }],
+    crm_groups: [{ id: G, kind: 'project', deal_id: 'd1' }],
+    deals: [{ id: 'd1', client_profile_id: 'cli' }],
+    crm_deal_partners: [],
+    crm_project_links: [{ group_id: G, forge_project_id: P }],
+    crm_client_previews: [],
+    forge_shop_settings: shop ? [{ project_id: P, ...shop }] : [],
+    forge_shop_orders: [],
+  });
+  const calls = [];
+  const payments = new Map();   // id → pago de Mercado Pago
+  const handlers = {
+    'GET /users/me': () => ({ status: 200, body: { id: 987654, nickname: 'SPICY_TEST', site_id: 'MLM' } }),
+    'POST /checkout/preferences': () => ({ status: 201, body: { id: 'pref-1', init_point: 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=pref-1' } }),
+    'GET /v1/payments/search': (u) => ({ status: 200, body: { results: [...payments.values()].filter((p) => p.external_reference === u.searchParams.get('external_reference')) } }),
+    'GET /v1/payments/:id': (u) => { const p = payments.get(u.pathname.split('/').pop()); return p ? { status: 200, body: p } : { status: 404, body: { message: 'not found' } }; },
+    ...mp,
+  };
+  const fetchImpl = async (url, opts) => {
+    const u = new URL(url);
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    calls.push({ method: opts.method, path: u.pathname, url: u, body, auth: opts.headers.Authorization });
+    const key = `${opts.method} ${u.pathname}`;
+    const h = handlers[key] ?? (/^\/v1\/payments\/\d+$/.test(u.pathname) && opts.method === 'GET' ? handlers['GET /v1/payments/:id'] : null);
+    if (!h) throw new Error('sin ruta: ' + key);
+    const r = await h(u, body);
+    if (r.throws) throw new Error('ECONNRESET');
+    return { status: r.status, json: async () => r.body };
+  };
+  const logs = [];
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
+  const common = { supabaseAdmin: db, decryptAES256: dec, encryptAES256: enc, fetchImpl, now: () => NOW, logSitio: (...a) => logs.push(a.join(' ')) };
+  registerTiendaPublica(app, { ...common, ipPepper: 'pimienta', ...(limits ? { limits } : {}) });
+  registerTienda(app, common);
+  const server = http.createServer(app).listen(0);
+  const call = (method, path, user, body, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ port: server.address().port, method, path, headers: { 'x-user': user ?? '', 'content-type': 'application/json', ...headers } }, (res) => {
+      let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ s: res.statusCode, raw: b, h: res.headers, j: b ? JSON.parse(b) : null }));
+    });
+    req.on('error', reject); req.end(body ? JSON.stringify(body) : undefined);
+  });
+  const site = { origin: 'https://tbhyep.preview.nebustudio.app' };
+  const checkout = (body, headers = site, pid = P) => call('POST', `/api/public/shop/${pid}/checkout`, null, body, headers);
+  const orders = () => db.from('forge_shop_orders').select('*').then((r) => r.data);
+  return { db, call, checkout, orders, payments, calls, logs, close: () => server.close() };
+}
+const cart = (items = [{ id: 'gummy-pack', qty: 2 }, { id: 'fruits-gummy-pack', qty: 1 }]) => ({ items, buyer: BUYER, ok: '/gracias.html', cancel: '/paquetes.html' });
+
+test('catálogo, comprador y carrito: las reglas', () => {
+  assert.deepEqual(parseCatalog([{ id: 'a', sku: 'spt-1', name: ' X ', price: 10.5 }]), { errors: [], catalog: [{ id: 'a', sku: 'SPT-1', name: 'X', price: 10.5 }] });
+  for (const bad of [[{ id: 'a b', sku: 'S1', name: 'x', price: 1 }], [{ id: 'a', sku: '-', name: 'x', price: 1 }], [{ id: 'a', sku: 'S1', name: '', price: 1 }],
+    [{ id: 'a', sku: 'S1', name: 'x', price: 0 }], [{ id: 'a', sku: 'S1', name: 'x', price: 1.005 }], [{ id: 'a', sku: 'S1', name: 'x', price: 1 }, { id: 'a', sku: 'S2', name: 'y', price: 1 }], 'x']) {
+    assert.ok(parseCatalog(bad).errors.length, JSON.stringify(bad));
+  }
+  assert.equal(parseBuyer(BUYER).buyer.email, 'ana@example.com');
+  assert.deepEqual(parseBuyer({ ...BUYER, postal_code: '6600', phone: '123', email: 'x', street: '' }).bad.sort(), ['email', 'phone', 'postal_code', 'street']);
+  assert.deepEqual(priceCart([{ id: 'gummy-pack', qty: 2 }], CATALOG, 150), { lines: [{ id: 'gummy-pack', sku: 'SPT-PACK-001', name: 'Gummy Pack', qty: 2, price: 720 }], totalCents: 159000 });
+  for (const bad of [[], [{ id: 'gummy-pack', qty: 0 }], [{ id: 'gummy-pack', qty: 1.5 }], [{ id: 'gummy-pack', qty: SHOP_LIMITS.qty + 1 }], [{ id: 'gummy-pack', qty: 1 }, { id: 'gummy-pack', qty: 1 }], 'x']) {
+    assert.ok(priceCart(bad, CATALOG, 0).error, JSON.stringify(bad));
+  }
+  assert.equal(priceCart([{ id: 'nope', qty: 1 }], CATALOG, 0).error, 'Algún producto ya no está disponible');
+  const o = { id: 'o1', total: 2710 };
+  assert.equal(paysOrder({ status: 'approved', external_reference: 'o1', currency_id: 'MXN', transaction_amount: 2710 }, o), true);
+  for (const p of [{ status: 'pending' }, { external_reference: 'o2' }, { currency_id: 'USD' }, { transaction_amount: 2709.99 }]) {
+    assert.equal(paysOrder({ status: 'approved', external_reference: 'o1', currency_id: 'MXN', transaction_amount: 2710, ...p }, o), false, JSON.stringify(p));
+  }
+});
+
+test('checkout: el precio sale de Ajustes (no del navegador), con envío; pedido pendiente con datos de envío; preferencia correcta', async () => {
+  const w = world();
+  try {
+    const r = await w.checkout({ ...cart([{ id: 'gummy-pack', qty: 2, price: 1 }, { id: 'fruits-gummy-pack', qty: 1, precio: 1 }]), total: 1 });
+    assert.equal(r.s, 200);
+    assert.equal(r.h['access-control-allow-origin'], '*');
+    assert.match(r.j.url, /^https:\/\/www\.mercadopago\.com\.mx\//);
+    const [o] = await w.orders();
+    assert.deepEqual([o.id, o.number, o.status, o.total, o.shipping, o.currency, o.mp_preference_id], [r.j.order_id, r.j.number, 'pendiente', 2710, 150, 'MXN', 'pref-1']);
+    assert.match(o.number, /^W-[0-9A-F]{10}$/);
+    assert.deepEqual(o.buyer, { ...BUYER, email: 'ana@example.com' });
+    assert.notEqual(o.ip_hash, undefined);
+    const pref = w.calls.find((c) => c.path === '/checkout/preferences');
+    assert.equal(pref.auth, `Bearer ${TOKEN}`);
+    assert.deepEqual(pref.body.items.map((i) => [i.id, i.title, i.quantity, i.unit_price, i.currency_id]),
+      [['SPT-PACK-001', 'Gummy Pack', 2, 720, 'MXN'], ['SPT-PACK-003', 'Fruits & Gummy Pack', 1, 1120, 'MXN'], ['envio', 'Envío', 1, 150, 'MXN']]);
+    assert.equal(pref.body.external_reference, o.id);
+    assert.equal(pref.body.notification_url, `https://nebustudio.app/api/public/shop/${P}/mp`);
+    assert.equal(pref.body.back_urls.success, `https://tbhyep.preview.nebustudio.app/gracias.html?wyrd_pedido=${o.id}`);
+    assert.equal(pref.body.back_urls.failure, `https://tbhyep.preview.nebustudio.app/paquetes.html?wyrd_pedido=${o.id}`);
+    assert.equal(r.raw.includes(TOKEN), false);
+  } finally { w.close(); }
+});
+
+test('checkout: rechazos sin pedido ni llamada a Mercado Pago', async () => {
+  const w = world();
+  try {
+    const cases = [
+      [cart([{ id: 'nope', qty: 1 }]), 400], [cart([{ id: 'gummy-pack', qty: 0 }]), 400], [{ ...cart(), buyer: { ...BUYER, postal_code: 'abc' } }, 400],
+      [{ items: [{ id: 'gummy-pack', qty: 1 }] }, 400],
+    ];
+    for (const [body, s] of cases) assert.equal((await w.checkout(body)).s, s, JSON.stringify(body).slice(0, 80));
+    assert.equal((await w.checkout(cart(), { origin: 'http://inseguro.mx' })).s, 400);
+    assert.equal((await w.checkout(cart(), {})).s, 400);
+    assert.equal((await w.checkout(cart(), { origin: 'https://x.mx' }, 'nope')).s, 404);
+    assert.equal((await w.checkout(cart(), { origin: 'https://x.mx' }, P2)).s, 404);   // sitio sin tienda
+    assert.deepEqual([(await w.orders()).length, w.calls.length], [0, 0]);
+  } finally { w.close(); }
+  const nokey = world({ shop: { mp_token_enc: null, catalog: CATALOG, shipping_fee: 0 } });
+  try { assert.deepEqual((await nokey.checkout(cart())).j, { error: 'Esta tienda aún no recibe pagos' }); } finally { nokey.close(); }
+  const down = world({ mp: { 'POST /checkout/preferences': () => ({ status: 500, body: null }) } });
+  try { assert.equal((await down.checkout(cart())).s, 502); } finally { down.close(); }
+  const capped = world({ limits: { ...SHOP_LIMITS, perIpHour: 2 } });
+  try {
+    for (let i = 0; i < 2; i++) assert.equal((await capped.checkout(cart())).s, 200);
+    assert.equal((await capped.checkout(cart())).s, 429);
+  } finally { capped.close(); }
+});
+
+test('aviso de Mercado Pago: solo un pago aprobado, de ese pedido, MXN y total exacto lo marca pagado (una vez)', async () => {
+  const w = world();
+  try {
+    const { j } = await w.checkout(cart());
+    const notice = (id, o = {}) => w.call('POST', `/api/public/shop/${P}/mp`, null, { type: 'payment', data: { id }, ...o });
+    w.payments.set('111', { id: 111, status: 'approved', external_reference: j.order_id, currency_id: 'MXN', transaction_amount: 2709 });
+    w.payments.set('222', { id: 222, status: 'rejected', external_reference: j.order_id, currency_id: 'MXN', transaction_amount: 2710 });
+    for (const id of ['111', '222', '999']) assert.equal((await notice(id)).s, 200, id);
+    assert.equal((await w.orders())[0].status, 'pendiente');
+    w.payments.set('333', { id: 333, status: 'approved', external_reference: j.order_id, currency_id: 'MXN', transaction_amount: 2710 });
+    assert.equal((await notice('333')).s, 200);
+    const [o] = await w.orders();
+    assert.deepEqual([o.status, o.mp_payment_id, o.paid_at], ['pagado', '333', '2026-12-23T18:00:00.000Z']);
+    assert.equal((await w.call('POST', `/api/public/shop/${P}/mp?type=payment&data.id=333`, null, {})).s, 200);   // repetido, por query
+    const before = w.calls.length;
+    for (const b of [{ type: 'merchant_order', data: { id: '1' } }, { type: 'payment', data: { id: 'abc' } }, {}]) assert.equal((await w.call('POST', `/api/public/shop/${P}/mp`, null, b)).s, 200);
+    assert.equal(w.calls.length, before);   // nada que revisar: ni se le pregunta a Mercado Pago
+  } finally { w.close(); }
+});
+
+test('aviso: el pago de un pedido de OTRO sitio no cambia nada; Mercado Pago caído → 500 para que reintente', async () => {
+  const w = world({ mp: { 'GET /v1/payments/:id': () => ({ status: 500, body: null }) } });
+  try {
+    await w.checkout(cart());
+    assert.equal((await w.call('POST', `/api/public/shop/${P}/mp`, null, { type: 'payment', data: { id: '5' } })).s, 500);
+  } finally { w.close(); }
+  const x = world();
+  try {
+    const { j } = await x.checkout(cart());
+    x.payments.set('7', { id: 7, status: 'approved', external_reference: j.order_id, currency_id: 'MXN', transaction_amount: 2710 });
+    assert.equal((await x.call('POST', `/api/public/shop/${P2}/mp`, null, { type: 'payment', data: { id: '7' } })).s, 200);   // P2 no tiene llave
+    assert.equal((await x.orders())[0].status, 'pendiente');
+  } finally { x.close(); }
+});
+
+test('confirmar al regresar: pagado sí/no según Mercado Pago; pedido de otro sitio o inventado → 404', async () => {
+  const w = world();
+  try {
+    const { j } = await w.checkout(cart());
+    const confirm = (order_id, pid = P) => w.call('POST', `/api/public/shop/${pid}/confirm`, null, { order_id });
+    assert.deepEqual((await confirm(j.order_id)).j, { paid: false, number: j.number });
+    w.payments.set('9', { id: 9, status: 'approved', external_reference: j.order_id, currency_id: 'MXN', transaction_amount: 2710 });
+    assert.deepEqual((await confirm(j.order_id)).j, { paid: true, number: j.number });
+    assert.equal((await w.orders())[0].status, 'pagado');
+    const n = w.calls.length;
+    assert.deepEqual((await confirm(j.order_id)).j, { paid: true, number: j.number });
+    assert.equal(w.calls.length, n);   // ya pagado: no vuelve a preguntar
+    assert.equal((await confirm(j.order_id, P2)).s, 404);
+    assert.equal((await confirm('99999999-2222-3333-4444-555555555555')).s, 404);
+    assert.equal((await confirm('nope')).s, 404);
+  } finally { w.close(); }
+});
+
+test('Ajustes: dueño o equipo ponen la llave (se prueba y va cifrada; nunca sale), productos y envío; cliente o extraño no', async () => {
+  const w = world({ shop: null });
+  try {
+    for (const who of ['cli', 'nadie']) {
+      assert.equal((await w.call('PUT', `/api/projects/${P}/shop/token`, who, { token: TOKEN })).s, 403, who);
+      assert.equal((await w.call('PUT', `/api/projects/${P}/shop`, who, { catalog: CATALOG, shippingFee: 0 })).s, 403, who);
+      assert.equal((await w.call('GET', `/api/projects/${P}/shop`, who)).s, 403, who);
+    }
+    for (const token of ['', 'sk_live_123', 'TEST-corto', 'TEST-con espacio 12345']) assert.deepEqual((await w.call('PUT', `/api/projects/${P}/shop/token`, 'owner', { token })).j, { error: 'token_invalid' });
+    const r = await w.call('PUT', `/api/projects/${P}/shop/token`, 'dev1', { token: ` ${TOKEN} ` });
+    assert.deepEqual([r.s, r.j.connected, r.j.nickname, r.j.userId, r.raw.includes(TOKEN), r.raw.includes(enc(TOKEN))], [200, true, 'SPICY_TEST', '987654', false, false]);
+    const s = await w.call('PUT', `/api/projects/${P}/shop`, 'owner', { catalog: CATALOG, shippingFee: 150 });
+    assert.deepEqual([s.j.connected, s.j.catalog, s.j.shippingFee, s.j.checkoutUrl], [true, CATALOG, 150, `https://nebustudio.app/api/public/shop/${P}/checkout`]);
+    const [row] = (await w.db.from('forge_shop_settings').select('*')).data;
+    assert.equal(row.mp_token_enc, enc(TOKEN));   // guardar productos no borra la llave
+    assert.deepEqual((await w.call('PUT', `/api/projects/${P}/shop`, 'owner', { catalog: [{ id: 'x' }], shippingFee: -1 })).j.fields.sort(), ['0.name', '0.price', '0.sku', 'shippingFee']);
+    assert.equal((await w.call('DELETE', `/api/projects/${P}/shop/token`, 'owner')).j.connected, false);
+  } finally { w.close(); }
+  const bad = world({ shop: null, mp: { 'GET /users/me': () => ({ status: 401, body: {} }) } });
+  try { assert.deepEqual((await bad.call('PUT', `/api/projects/${P}/shop/token`, 'owner', { token: TOKEN })).j, { error: 'token_invalid' }); } finally { bad.close(); }
+  const ar = world({ shop: null, mp: { 'GET /users/me': () => ({ status: 200, body: { id: 1, site_id: 'MLA' } }) } });
+  try { assert.deepEqual((await ar.call('PUT', `/api/projects/${P}/shop/token`, 'owner', { token: TOKEN })).j, { error: 'not_mexico' }); } finally { ar.close(); }
+});
+
+test('panel del cliente: ve sus ventas con nombre y ciudad del comprador (sin dirección, teléfono ni correo); otros 404', async () => {
+  const w = world();
+  try {
+    await w.checkout(cart());
+    const r = await w.call('GET', `/api/client/groups/${G}/shop/orders`, 'cli');
+    assert.equal(r.s, 200);
+    assert.equal(r.j.enabled, true);
+    assert.deepEqual(r.j.orders[0].buyer, { name: 'Ana López', city: 'Ciudad de México', state: 'CDMX' });
+    assert.deepEqual([r.j.orders[0].status, r.j.orders[0].total, r.j.orders[0].items], ['pendiente', 2710, [{ name: 'Gummy Pack', qty: 2 }, { name: 'Fruits & Gummy Pack', qty: 1 }]]);
+    for (const leak of ['Reforma', '5512', '55 1234', 'ana@example.com', 'ip_hash']) assert.equal(r.raw.includes(leak), false, leak);
+    for (const who of ['owner', 'dev1', 'nadie']) assert.equal((await w.call('GET', `/api/client/groups/${G}/shop/orders`, who)).s, 404, who);
+  } finally { w.close(); }
+});

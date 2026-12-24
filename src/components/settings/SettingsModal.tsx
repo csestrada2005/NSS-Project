@@ -25,6 +25,7 @@ import { EmailPanel } from './EmailPanel';
 import { SecurityPanel } from './SecurityPanel';
 import { GoogleConnectorPanel } from './GoogleConnectorPanel';
 import { BiuboxSection } from './BiuboxSection';
+import { ShopSection } from './ShopSection';
 import { SiteAiPanel, siteAiEnabled } from './SiteAiPanel';
 import { StaticNotesPanel } from './StaticNotesPanel';
 import { StaticDesignPanel, type DesignChange } from './StaticDesignPanel';
@@ -186,6 +187,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
             <div className="space-y-6">
               <GoogleConnectorPanel />
               {isStatic && projectId && <BiuboxSection projectId={projectId} />}
+              {isStatic && projectId && <ShopSection projectId={projectId} />}
               <div className="bg-background/50 rounded-lg p-4 border border-border">
                 <h3 className="text-lg font-semibold text-foreground mb-2 flex items-center gap-2">
                   <Github className="text-foreground" size={20} />

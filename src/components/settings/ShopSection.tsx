@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react';
+import { CreditCard, Trash2 } from 'lucide-react';
+import { useForgeLang } from '@/i18n/forge/useForgeLang';
+import { SupabaseService } from '@/services/SupabaseService';
+
+const input = 'w-full bg-muted border border-border rounded px-2 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none';
+const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm transition-colors disabled:opacity-50';
+
+type Product = { id: string; sku: string; name: string; price: string };
+type Shop = { connected: boolean; nickname: string | null; userId: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number };
+
+/** BX3a · Ajustes → Conectores: Wyrd cobra por el sitio con Mercado Pago. Los precios de aquí son los que se cobran (nunca los del navegador). */
+export function ShopSection({ projectId }: { projectId: string }) {
+  const { t } = useForgeLang();
+  const [shop, setShop] = useState<Shop | null>(null);
+  const [token, setToken] = useState('');
+  const [rows, setRows] = useState<Product[]>([]);
+  const [fee, setFee] = useState('0');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [tokenNote, setTokenNote] = useState<string | null>(null);
+  const url = `/api/projects/${projectId}/shop`;
+  const auth = async () => (await SupabaseService.getInstance().getAuthHeader()).Authorization;
+  const load = (s: Shop) => {
+    setShop(s);
+    setRows(s.catalog.map((p) => ({ ...p, price: String(p.price) })));
+    setFee(String(s.shippingFee));
+  };
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const r = await fetch(url, { headers: { Authorization: await auth() } });
+        if (r.ok && live) load(await r.json());
+      } catch { /* sin lectura: queda vacío */ }
+    })();
+    return () => { live = false; };
+  }, [url]);
+
+  const call = async (path: string, method: 'PUT' | 'DELETE', body?: unknown) => {
+    const r = await fetch(url + path, { method, headers: { 'Content-Type': 'application/json', Authorization: await auth() }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { ok: r.ok, body: await r.json().catch(() => ({})) };
+  };
+  const saveToken = async (method: 'PUT' | 'DELETE') => {
+    setBusy(true); setTokenNote(null);
+    try {
+      const r = await call('/token', method, method === 'PUT' ? { token } : undefined);
+      if (r.ok) { load(r.body); setToken(''); setTokenNote(t(method === 'PUT' ? 'shop.token.saved' : 'shop.token.removed')); }
+      else setTokenNote(t(r.body.error === 'token_invalid' ? 'shop.token.invalid' : r.body.error === 'not_mexico' ? 'shop.token.notMexico' : r.body.error === 'unreachable' ? 'shop.token.unreachable' : 'shop.error'));
+    } catch { setTokenNote(t('shop.error')); }
+    setBusy(false);
+  };
+  const saveCatalog = async () => {
+    setBusy(true); setNote(null);
+    try {
+      const r = await call('', 'PUT', { catalog: rows.map((p) => ({ ...p, price: Number(p.price) })), shippingFee: Number(fee) });
+      if (r.ok) { load(r.body); setNote(t('shop.saved')); } else setNote(t(r.body.error === 'invalid' ? 'shop.invalid' : 'shop.error'));
+    } catch { setNote(t('shop.error')); }
+    setBusy(false);
+  };
+  const edit = (i: number, k: keyof Product, v: string) => setRows((old) => old.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
+
+  return (
+    <div className="bg-background/50 rounded-lg p-4 border border-border space-y-3" data-testid="shop-section">
+      <h3 className="text-lg font-semibold text-foreground flex items-center gap-2"><CreditCard size={20} />{t('shop.title')}</h3>
+      <p className="text-sm text-muted-foreground">{t('shop.hint')}</p>
+      {shop && <p className="text-sm text-foreground" role="status" data-testid="shop-status">{shop.connected ? t('shop.on', { name: shop.nickname ?? shop.userId ?? '—' }) : t('shop.off')}</p>}
+      <label className="block space-y-1">
+        <span className="text-xs font-medium text-muted-foreground">{t('shop.token.label')}</span>
+        <input type="password" autoComplete="off" spellCheck={false} placeholder="APP_USR-… / TEST-…" className={input} value={token} onChange={(e) => setToken(e.target.value)} data-testid="shop-token" />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => saveToken('PUT')} disabled={busy || !token.trim()} className={btn} data-testid="shop-token-save">{t(shop?.connected ? 'shop.token.replace' : 'shop.token.connect')}</button>
+        {shop?.connected && <button onClick={() => saveToken('DELETE')} disabled={busy} className={btn}>{t('shop.token.remove')}</button>}
+      </div>
+      {tokenNote && <p role="status" className="text-xs text-muted-foreground">{tokenNote}</p>}
+
+      <div className="space-y-2 pt-3 border-t border-border">
+        <p className="text-sm font-medium text-foreground">{t('shop.products')}</p>
+        <p className="text-xs text-muted-foreground">{t('shop.productsHint')}</p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead><tr className="text-left text-muted-foreground"><th className="py-1 pr-2">{t('shop.col.id')}</th><th className="py-1 pr-2">SKU</th><th className="py-1 pr-2">{t('shop.col.name')}</th><th className="py-1 pr-2">{t('shop.col.price')}</th><th /></tr></thead>
+            <tbody>
+              {rows.map((p, i) => (
+                <tr key={i}>
+                  {(['id', 'sku', 'name', 'price'] as const).map((k) => (
+                    <td key={k} className="py-1 pr-2"><input aria-label={`${k} ${i + 1}`} className={input} inputMode={k === 'price' ? 'decimal' : undefined} value={p[k]} onChange={(e) => edit(i, k, e.target.value)} /></td>
+                  ))}
+                  <td className="py-1"><button aria-label={t('shop.removeRow')} className={btn} onClick={() => setRows((old) => old.filter((_, j) => j !== i))}><Trash2 size={14} /></button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <button className={btn} onClick={() => setRows((old) => [...old, { id: '', sku: '', name: '', price: '' }])} data-testid="shop-add">{t('shop.addRow')}</button>
+        <label className="block space-y-1 max-w-xs">
+          <span className="text-xs font-medium text-muted-foreground">{t('shop.fee')}</span>
+          <input inputMode="decimal" className={input} value={fee} onChange={(e) => setFee(e.target.value)} data-testid="shop-fee" />
+        </label>
+        <button onClick={saveCatalog} disabled={busy} className={btn} data-testid="shop-save">{t('common.save')}</button>
+        {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+      </div>
+    </div>
+  );
+}
