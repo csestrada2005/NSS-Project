@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { fakeDb } from './fakeDb.js';
-import { registerBiubox, mxDay, BIUBOX_DEV_BASE } from './routes/biubox.js';
+import { createHmac } from 'node:crypto';
+import { registerBiubox, registerBiuboxWebhook, createBiuboxCache, verifyBiuboxSignature, mxDay, BIUBOX_DEV_BASE } from './routes/biubox.js';
 
 // BX1: lo que importa es quién conecta (dueño o equipo), quién ve (cliente o socio del grupo), que la llave nunca salga,
 // que a BiuBox solo vayan consultas a rutas fijas y que cada error se vea como algo entendible.
@@ -17,7 +18,7 @@ const NOW = Date.parse('2026-12-23T03:00:00Z');   // 22 dic en la Ciudad de Méx
 const enc = (s) => `enc:${Buffer.from(s).toString('base64')}`;
 const dec = (s) => { if (!s.startsWith('enc:')) throw new Error('bad'); return Buffer.from(s.slice(4), 'base64').toString(); };
 
-function world({ biubox = () => ({ status: 200, body: ACCOUNT }), conn = null, base } = {}) {
+function world({ biubox = () => ({ status: 200, body: ACCOUNT }), conn = null, base, clock = () => NOW } = {}) {
   const db = fakeDb({
     forge_projects: [{ id: P, user_id: 'owner', kind: 'static', deployment_url: 'spic.mx', count_visits: true }],
     profiles: [{ id: 'dev1', role: 'dev' }, { id: 'cli', role: 'cliente' }, { id: 'owner', role: 'cliente' }],
@@ -27,7 +28,7 @@ function world({ biubox = () => ({ status: 200, body: ACCOUNT }), conn = null, b
     crm_project_links: [{ group_id: G, forge_project_id: P }],
     crm_client_previews: [],
     forge_biubox_connections: conn ? [{ project_id: P, key_enc: enc(KEY), key_id: 'k7', account_name: 'Cliente de Prueba', expires_at: null, permissions: [], connected_at: '2026-12-23T00:00:00Z', ...conn }] : [],
-  });
+  }, { unique: { forge_biubox_events: (n, rows) => rows.some((r) => r.project_id === n.project_id && r.event_id === n.event_id) } });
   const calls = [];
   const fetchImpl = async (url, opts) => {
     calls.push({ url: new URL(url), key: opts.headers['X-API-Key'], method: opts.method ?? 'GET' });
@@ -37,9 +38,11 @@ function world({ biubox = () => ({ status: 200, body: ACCOUNT }), conn = null, b
   };
   const logs = [];
   const app = express();
-  app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
-  registerBiubox(app, { supabaseAdmin: db, encryptAES256: enc, decryptAES256: dec, fetchImpl, now: () => NOW, logSitio: (...a) => logs.push(a.join(' ')), ...(base ? { apiBase: () => base } : {}) });
+  const cache = createBiuboxCache();
+  registerBiuboxWebhook(app, express, { getDb: () => db, decryptAES256: dec, cache, now: clock, logSitio: (...a) => logs.push(a.join(' ')) });
+  app.use(express.json());
+  registerBiubox(app, { cache, supabaseAdmin: db, encryptAES256: enc, decryptAES256: dec, fetchImpl, now: () => NOW, logSitio: (...a) => logs.push(a.join(' ')), ...(base ? { apiBase: () => base } : {}) });
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body) => new Promise((resolve, reject) => {
     const req = http.request({ port: server.address().port, method, path, headers: { 'x-user': user, 'content-type': 'application/json' } }, (res) => {
@@ -47,7 +50,14 @@ function world({ biubox = () => ({ status: 200, body: ACCOUNT }), conn = null, b
     });
     req.on('error', reject); req.end(body ? JSON.stringify(body) : undefined);
   });
-  return { db, call, calls, logs, close: () => server.close() };
+  /** POST crudo (como BiuBox): cuerpo tal cual y encabezados propios. */
+  const hook = (body, headers = {}, path = `/api/biubox/avisos/${P}`) => new Promise((resolve, reject) => {
+    const req = http.request({ port: server.address().port, method: 'POST', path, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
+      res.resume(); res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('error', reject); req.end(body);
+  });
+  return { db, call, hook, calls, logs, close: () => server.close() };
 }
 const rows = (w) => w.db.from('forge_biubox_connections').select('*').then((r) => r.data);
 
@@ -57,7 +67,7 @@ test('conectar: el dueño o el equipo pega la llave; se prueba con /account y se
     try {
       const r = await w.call('PUT', `/api/projects/${P}/biubox`, who, { key: `  ${KEY} ` });
       assert.equal(r.s, 200, who);
-      assert.deepEqual(r.j, { connected: true, accountName: 'Cliente de Prueba', keyId: 'k7m2pq4xw3ab', expiresAt: '2027-03-23T18:30:00Z', permissions: ['orders.create', 'invoices.read'], connectedAt: '2026-12-23T03:00:00.000Z' });
+      assert.deepEqual(r.j, { connected: true, accountName: 'Cliente de Prueba', keyId: 'k7m2pq4xw3ab', expiresAt: '2027-03-23T18:30:00Z', permissions: ['orders.create', 'invoices.read'], connectedAt: '2026-12-23T03:00:00.000Z', webhookUrl: `https://nebustudio.app/api/biubox/avisos/${P}`, hasWebhookSecret: false, lastEventAt: null, lastEventType: null });
       assert.equal(r.raw.includes(KEY), false);
       assert.deepEqual([w.calls.length, w.calls[0].url.href, w.calls[0].key, w.calls[0].method], [1, `${BIUBOX_DEV_BASE}/account`, KEY, 'GET']);
       const [row] = await rows(w);
@@ -95,9 +105,9 @@ test('conectar y desconectar: un cliente o un extraño no pueden; desconectar bo
       assert.equal((await w.call('GET', `/api/projects/${P}/biubox`, who)).s, 403, who);
     }
     assert.equal(w.calls.length, 0);
-    assert.deepEqual((await w.call('DELETE', `/api/projects/${P}/biubox`, 'owner')).j, { connected: false });
+    assert.deepEqual((await w.call('DELETE', `/api/projects/${P}/biubox`, 'owner')).j, { connected: false, webhookUrl: `https://nebustudio.app/api/biubox/avisos/${P}`, hasWebhookSecret: false, lastEventAt: null, lastEventType: null });
     assert.deepEqual(await rows(w), []);
-    assert.deepEqual((await w.call('GET', `/api/client/groups/${G}/biubox`, 'cli')).j, { linked: true, connected: false, accountName: null, permissions: [] });
+    assert.deepEqual((await w.call('GET', `/api/client/groups/${G}/biubox`, 'cli')).j, { linked: true, connected: false, accountName: null, permissions: [], lastEventAt: null });
   } finally { w.close(); }
 });
 
@@ -106,7 +116,7 @@ test('panel del cliente: el cliente y su socio ven las seis listas; otros recibe
   try {
     const want = { orders: '/orders', inventory: '/inventory', inbound: '/inbound-shipments', returns: '/returns', invoices: '/invoices', activity: '/activity' };
     for (const who of ['cli', 'socio']) {
-      assert.deepEqual((await w.call('GET', `/api/client/groups/${G}/biubox`, who)).j, { linked: true, connected: true, accountName: 'Cliente de Prueba', permissions: ['invoices.read'] });
+      assert.deepEqual((await w.call('GET', `/api/client/groups/${G}/biubox`, who)).j, { linked: true, connected: true, accountName: 'Cliente de Prueba', permissions: ['invoices.read'], lastEventAt: null });
       for (const [sec, path] of Object.entries(want)) {
         const r = await w.call('GET', `/api/client/groups/${G}/biubox/${sec}`, who);
         assert.deepEqual([r.s, r.j.from], [200, `/fulfillment/v1${path}`], `${who} ${sec}`);
@@ -158,7 +168,7 @@ test('panel del cliente: cada error de BiuBox se ve como algo entendible, sin el
 test('sin llave o sin sitio ligado: el panel lo dice y no llama a BiuBox; una dirección de API que no es https no se usa', async () => {
   const w = world();
   try {
-    assert.deepEqual((await w.call('GET', `/api/client/groups/${G}/biubox`, 'cli')).j, { linked: true, connected: false, accountName: null, permissions: [] });
+    assert.deepEqual((await w.call('GET', `/api/client/groups/${G}/biubox`, 'cli')).j, { linked: true, connected: false, accountName: null, permissions: [], lastEventAt: null });
     assert.deepEqual((await w.call('GET', `/api/client/groups/${G}/biubox/orders`, 'cli')).j, { error: 'not_connected' });
   } finally { w.close(); }
   const bad = world({ base: 'http://api.dev.biubox.io/fulfillment/v1' });
@@ -167,4 +177,116 @@ test('sin llave o sin sitio ligado: el panel lo dice y no llama a BiuBox; una di
     assert.equal(bad.calls.length, 0);
   } finally { bad.close(); }
   assert.equal(mxDay(NOW), '2026-12-22');
+});
+
+// ---------------------------------------------------------------------------
+// BX2: avisos (webhooks) de BiuBox. Firma sobre los bytes tal como llegan; un aviso se procesa una sola vez; solo lo importante notifica.
+const SECRET = 'whsec_pruebaDeBiubox_1234567890';
+const sign = (body, { secret = SECRET, t = Math.floor(NOW / 1000) } = {}) => `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+const evt = (o = {}) => JSON.stringify({ id: 'evt_k7m2pq4xw3abk7m2pq4xw3ab', type: 'order.delivered', created_at: '2026-12-23T02:59:00Z', test: false, data: { object_type: 'order', number: 'PED-1001', change: 'delivered' }, ...o });
+const settle = () => new Promise((ok) => setTimeout(ok, 30));   // lo de después del 204
+const events = (w) => w.db.from('forge_biubox_events').select('*').then((r) => r.data);
+const notes = (w) => w.db.from('notifications').select('*').then((r) => r.data ?? []);
+
+test('BX2 firma: buena, mala, vieja, sin encabezado y con dos v1 (cambio de secreto)', () => {
+  const body = Buffer.from(evt());
+  assert.equal(verifyBiuboxSignature(sign(evt()), body, SECRET, NOW), true);
+  assert.equal(verifyBiuboxSignature(sign(evt(), { secret: 'otro-secreto-cualquiera' }), body, SECRET, NOW), false);
+  assert.equal(verifyBiuboxSignature(sign(evt()), Buffer.from(evt() + ' '), SECRET, NOW), false);   // un espacio cambia la firma
+  assert.equal(verifyBiuboxSignature(sign(evt(), { t: Math.floor(NOW / 1000) - 301 }), body, SECRET, NOW), false);
+  assert.equal(verifyBiuboxSignature(sign(evt(), { t: Math.floor(NOW / 1000) + 299 }), body, SECRET, NOW), true);
+  assert.equal(verifyBiuboxSignature(undefined, body, SECRET, NOW), false);
+  assert.equal(verifyBiuboxSignature('t=abc,v1=00', body, SECRET, NOW), false);
+  assert.equal(verifyBiuboxSignature(sign(evt()), body, null, NOW), false);
+  const two = `${sign(evt(), { secret: 'secreto-viejo-de-24-horas' })},v1=${sign(evt()).split('v1=')[1]}`;
+  assert.equal(verifyBiuboxSignature(two, body, SECRET, NOW), true);
+});
+
+test('BX2 aviso: con firma buena se guarda, contesta 204, borra la memoria y notifica al cliente y su socio', async () => {
+  const w = world({ conn: { webhook_secret_enc: enc(SECRET) }, biubox: () => ({ status: 200, body: { orders: [], next_cursor: null } }) });
+  try {
+    await w.call('GET', `/api/client/groups/${G}/biubox/orders`, 'cli');   // queda en memoria
+    assert.equal(await w.hook(evt(), { 'x-biubox-signature': sign(evt()) }), 204);
+    await settle();
+    const [e] = await events(w);
+    assert.deepEqual([e.event_id, e.type, e.number, e.change, e.occurred_at], ['evt_k7m2pq4xw3abk7m2pq4xw3ab', 'order.delivered', 'PED-1001', 'delivered', '2026-12-23T02:59:00.000Z']);
+    const n = await notes(w);
+    assert.deepEqual(n.map((x) => x.user_id).sort(), ['cli', 'socio']);
+    assert.deepEqual([n[0].type, n[0].title, n[0].payload.open, n[0].payload.group_id], ['biubox', 'Pedido entregado', '/portal', undefined]);
+    assert.match(n[0].body, /PED-1001/);
+    const st = (await w.call('GET', `/api/client/groups/${G}/biubox`, 'cli')).j;
+    assert.equal(st.lastEventAt, '2026-12-23T03:00:00.000Z');
+    await w.call('GET', `/api/client/groups/${G}/biubox/orders`, 'cli');
+    assert.equal(w.calls.length, 2);   // el aviso borró la memoria: la lista se volvió a pedir
+    const adm = (await w.call('GET', `/api/projects/${P}/biubox`, 'owner')).j;
+    assert.deepEqual([adm.hasWebhookSecret, adm.lastEventType, adm.raw], [true, 'order.delivered', undefined]);
+  } finally { w.close(); }
+});
+
+test('BX2 aviso: repetido no se procesa dos veces; prueba y eventos sin importancia no notifican', async () => {
+  const w = world({ conn: { webhook_secret_enc: enc(SECRET) } });
+  try {
+    for (let i = 0; i < 2; i++) assert.equal(await w.hook(evt(), { 'x-biubox-signature': sign(evt()) }), 204);
+    await settle();
+    assert.deepEqual([(await events(w)).length, (await notes(w)).length], [1, 2]);   // una fila; una notificación por persona
+    const quiet = [
+      evt({ id: 'evt_test', type: 'test', test: true, data: { message: 'Test event from Biubox.' } }),
+      evt({ id: 'evt_ship', type: 'order.shipped' }),
+      evt({ id: 'evt_req', type: 'return.requested', data: { number: 'r1', change: 'approved', order_number: 'PED-1' } }),
+      evt({ id: 'evt_t2', type: 'order.delivered', test: true }),
+    ];
+    for (const b of quiet) assert.equal(await w.hook(b, { 'x-biubox-signature': sign(b) }), 204);
+    await settle();
+    assert.deepEqual([(await events(w)).length, (await notes(w)).length], [5, 2]);
+    const req = evt({ id: 'evt_req2', type: 'return.requested', data: { number: 'r2', change: 'pending', order_number: 'PED-7' } });
+    assert.equal(await w.hook(req, { 'x-biubox-signature': sign(req) }), 204);
+    await settle();
+    assert.match((await notes(w)).at(-1).body, /PED-7/);
+  } finally { w.close(); }
+});
+
+test('BX2 aviso: firma mala, sin secreto, sitio desconocido o cuerpo raro → no se guarda nada', async () => {
+  const w = world({ conn: { webhook_secret_enc: enc(SECRET) } });
+  try {
+    assert.equal(await w.hook(evt()), 401);
+    assert.equal(await w.hook(evt(), { 'x-biubox-signature': sign(evt(), { secret: 'adivinado-1234567890' }) }), 401);
+    assert.equal(await w.hook(evt(), { 'x-biubox-signature': sign(evt(), { t: Math.floor(NOW / 1000) - 600 }) }), 401);
+    assert.equal(await w.hook(evt(), { 'x-biubox-signature': sign(evt()) }, '/api/biubox/avisos/99999999-2222-3333-4444-555555555555'), 401);
+    assert.equal(await w.hook(evt(), { 'x-biubox-signature': sign(evt()) }, '/api/biubox/avisos/nope'), 401);
+    assert.equal(await w.hook('no-json', { 'x-biubox-signature': sign('no-json') }), 400);
+    const noId = JSON.stringify({ type: 'order.delivered' });
+    assert.equal(await w.hook(noId, { 'x-biubox-signature': sign(noId) }), 400);
+    await settle();
+    assert.deepEqual([(await events(w)).length, (await notes(w)).length], [0, 0]);
+  } finally { w.close(); }
+  const none = world({ conn: {} });   // conectado, sin secreto todavía
+  try {
+    assert.equal(await none.hook(evt(), { 'x-biubox-signature': sign(evt()) }), 401);
+  } finally { none.close(); }
+});
+
+test('BX2 aviso: se guardan solo 90 días', async () => {
+  const w = world({ conn: { webhook_secret_enc: enc(SECRET) } });
+  try {
+    await w.db.from('forge_biubox_events').insert({ project_id: P, event_id: 'viejo', type: 'order.shipped', received_at: '2026-09-01T00:00:00.000Z' });
+    assert.equal(await w.hook(evt(), { 'x-biubox-signature': sign(evt()) }), 204);
+    await settle();
+    assert.deepEqual((await events(w)).map((e) => e.event_id), ['evt_k7m2pq4xw3abk7m2pq4xw3ab']);
+  } finally { w.close(); }
+});
+
+test('BX2 Ajustes: el dueño o el equipo pegan y quitan el secreto; nunca sale; sin llave no hay dónde guardarlo', async () => {
+  const w = world({ conn: {} });
+  try {
+    for (const who of ['cli', 'socio', 'nadie']) assert.equal((await w.call('PUT', `/api/projects/${P}/biubox/webhook`, who, { secret: SECRET })).s, 403, who);
+    for (const secret of ['', 'corto', 'con espacio adentro 1234567', 7]) assert.deepEqual((await w.call('PUT', `/api/projects/${P}/biubox/webhook`, 'owner', { secret })).j, { error: 'secret_invalid' });
+    const r = await w.call('PUT', `/api/projects/${P}/biubox/webhook`, 'dev1', { secret: ` ${SECRET} ` });
+    assert.deepEqual([r.s, r.j.hasWebhookSecret, r.raw.includes(SECRET), r.raw.includes(enc(SECRET))], [200, true, false, false]);
+    assert.equal((await rows(w))[0].webhook_secret_enc, enc(SECRET));
+    await w.call('PUT', `/api/projects/${P}/biubox`, 'owner', { key: KEY });   // cambiar la llave conserva el secreto
+    assert.equal((await rows(w))[0].webhook_secret_enc, enc(SECRET));
+    assert.equal((await w.call('DELETE', `/api/projects/${P}/biubox/webhook`, 'owner')).j.hasWebhookSecret, false);
+    await w.call('DELETE', `/api/projects/${P}/biubox`, 'owner');
+    assert.deepEqual((await w.call('PUT', `/api/projects/${P}/biubox/webhook`, 'owner', { secret: SECRET })).j, { error: 'not_connected' });
+  } finally { w.close(); }
 });

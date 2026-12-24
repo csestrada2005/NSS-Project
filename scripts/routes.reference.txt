@@ -4,6 +4,7 @@ USE middleware /
 USE <anonymous> /vendor
 USE serveStatic /vendor
 POST /api/crm/stripe/webhook
+POST /api/biubox/avisos/:projectId
 USE jsonBody /
 USE <anonymous> /
 USE <anonymous> /
@@ -131,6 +132,8 @@ POST /api/projects/:projectId/search-console
 POST /api/projects/:projectId/search-console/mine
 POST /api/projects/:projectId/search-console/owner
 GET /api/projects/:projectId/biubox
+PUT /api/projects/:projectId/biubox/webhook
+DELETE /api/projects/:projectId/biubox/webhook
 PUT /api/projects/:projectId/biubox
 DELETE /api/projects/:projectId/biubox
 GET /api/client/groups/:groupId/biubox

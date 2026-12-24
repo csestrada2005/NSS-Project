@@ -7,7 +7,8 @@ import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 const input = 'w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none';
 const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm transition-colors disabled:opacity-50';
 
-type Status = { connected: false } | { connected: true; accountName: string | null; keyId: string | null; expiresAt: string | null; permissions: string[] };
+type Hook = { webhookUrl: string; hasWebhookSecret: boolean; lastEventAt: string | null; lastEventType: string | null };
+type Status = Hook & ({ connected: false } | { connected: true; accountName: string | null; keyId: string | null; expiresAt: string | null; permissions: string[] });
 
 /** BX1 · Ajustes → Conectores: la llave de BiuBox del sitio. El servidor la prueba y la guarda cifrada; aquí nunca vuelve. */
 export function BiuboxSection({ projectId }: { projectId: string }) {
@@ -16,6 +17,8 @@ export function BiuboxSection({ projectId }: { projectId: string }) {
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [secret, setSecret] = useState('');
+  const [hookNote, setHookNote] = useState<string | null>(null);
   const url = `/api/projects/${projectId}/biubox`;
   const auth = async () => (await SupabaseService.getInstance().getAuthHeader()).Authorization;
 
@@ -43,6 +46,24 @@ export function BiuboxSection({ projectId }: { projectId: string }) {
     }
     setBusy(false);
   };
+  // BX2: secreto del webhook (BiuBox lo muestra una vez). Se guarda cifrado junto a la llave.
+  const sendSecret = async (method: 'PUT' | 'DELETE') => {
+    setBusy(true);
+    setHookNote(null);
+    try {
+      const r = await fetch(`${url}/webhook`, { method, headers: { 'Content-Type': 'application/json', Authorization: await auth() }, body: method === 'PUT' ? JSON.stringify({ secret }) : undefined });
+      const body = await r.json().catch(() => ({}));
+      if (r.ok) { setStatus(body); setSecret(''); setHookNote(t(method === 'PUT' ? 'biubox.hook.saved' : 'biubox.hook.removed')); }
+      else setHookNote(t(body.error === 'secret_invalid' ? 'biubox.hook.invalid' : 'biubox.error'));
+    } catch {
+      setHookNote(t('biubox.error'));
+    }
+    setBusy(false);
+  };
+  const copyUrl = async () => {
+    try { await navigator.clipboard.writeText(status?.webhookUrl ?? ''); setHookNote(t('biubox.hook.copied')); } catch { /* el texto queda visible para copiarlo a mano */ }
+  };
+
   const disconnect = async () => {
     if (await wyrdConfirm({ message: t('biubox.confirmOff'), confirmLabel: t('biubox.disconnect'), danger: true })) await send('DELETE');
   };
@@ -68,6 +89,30 @@ export function BiuboxSection({ projectId }: { projectId: string }) {
         {status?.connected && <button onClick={disconnect} disabled={busy} className={btn} data-testid="biubox-disconnect">{t('biubox.disconnect')}</button>}
       </div>
       {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+      {status?.connected && (
+        <div className="space-y-2 pt-3 border-t border-border" data-testid="biubox-hook">
+          <p className="text-sm font-medium text-foreground">{t('biubox.hook.title')}</p>
+          <p className="text-xs text-muted-foreground">{t('biubox.hook.hint')}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="text-xs bg-muted border border-border rounded px-2 py-1 break-all" data-testid="biubox-hook-url">{status.webhookUrl}</code>
+            <button onClick={copyUrl} className={btn}>{t('biubox.hook.copy')}</button>
+          </div>
+          <p className="text-xs text-muted-foreground" role="status" data-testid="biubox-hook-status">
+            {status.hasWebhookSecret ? t('biubox.hook.on') : t('biubox.hook.off')}
+            {' · '}
+            {status.lastEventAt ? t('biubox.hook.last', { type: status.lastEventType === 'test' ? t('biubox.hook.test') : status.lastEventType ?? '—', date: new Date(status.lastEventAt).toLocaleString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : t('biubox.hook.none')}
+          </p>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">{t('biubox.hook.label')}</span>
+            <input type="password" autoComplete="off" spellCheck={false} className={input} value={secret} onChange={(e) => setSecret(e.target.value)} data-testid="biubox-hook-secret" />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => sendSecret('PUT')} disabled={busy || !secret.trim()} className={btn} data-testid="biubox-hook-save">{t('common.save')}</button>
+            {status.hasWebhookSecret && <button onClick={() => sendSecret('DELETE')} disabled={busy} className={btn}>{t('biubox.hook.remove')}</button>}
+          </div>
+          {hookNote && <p role="status" className="text-xs text-muted-foreground">{hookNote}</p>}
+        </div>
+      )}
     </div>
   );
 }

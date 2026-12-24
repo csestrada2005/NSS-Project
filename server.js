@@ -77,7 +77,7 @@ import { registerProyectoSeguridad } from './server/routes/proyectoSeguridad.js'
 import { registerProyectoArchivos } from './server/routes/proyectoArchivos.js';
 import { registerProyectoAcceso } from './server/routes/proyectoAcceso.js';
 import { registerAnaliticas } from './server/routes/analiticas.js';
-import { registerBiubox } from './server/routes/biubox.js';
+import { createBiuboxCache, registerBiubox, registerBiuboxWebhook } from './server/routes/biubox.js';
 import { isProjectMember } from './server/projectAccess.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -185,6 +185,8 @@ async function getCrmStripe() {
   return crmStripeClient;
 }
 registerCrmStripeWebhook(app, express, { getDb: () => supabaseAdmin, getStripe: getCrmStripe, getSecret: () => process.env.CRM_STRIPE_WEBHOOK_SECRET });
+const biuboxCache = createBiuboxCache();   // BX2: un aviso de BiuBox borra lo guardado de ese sitio
+registerBiuboxWebhook(app, express, { getDb: () => supabaseAdmin, decryptAES256, cache: biuboxCache, logSitio });   // sin sesión; firma sobre los bytes
 
 app.use(jsonBody); // 1 MB por defecto; las rutas de archivos llevan el suyo (server/bodyLimits.js)
 
@@ -1096,7 +1098,7 @@ registerProyectoSeguridad(app, {
 registerProyectoArchivos(app, { listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin });
 registerProyectoAcceso(app, { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwner, requireProjectOwnership, siteServicesState, supabaseAdmin });
 registerAnaliticas(app, { supabaseAdmin, logSitio, requirePlatformAdmin, ENCRYPTION_SECRET, googleClientId, googleConfigured, googleRedirectUri });   // B7b: visitas y Lighthouse (dueño o equipo); B7c: resumen de sitios (admin)
-registerBiubox(app, { supabaseAdmin, logSitio, encryptAES256, decryptAES256 });   // BX1: almacén BiuBox (llave en Ajustes; el cliente solo lee)
+registerBiubox(app, { supabaseAdmin, logSitio, encryptAES256, decryptAES256, cache: biuboxCache, appUrl: () => APP_URL });   // BX1: almacén BiuBox (llave en Ajustes; el cliente solo lee)
 
 // Reparar / terminar una base a medias (2026-10-12, 2026-10-13): completa lo
 // que falte en ESA base (llaves, contrato). Nunca crea otra ni cobra más.

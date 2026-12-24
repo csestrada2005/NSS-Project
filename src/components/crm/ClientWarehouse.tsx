@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { SupabaseService } from '@/services/SupabaseService';
@@ -8,6 +8,7 @@ import { EmptyNote } from '@/components/crm/EmptyNote';
 // Solo lee: seis listas de BiuBox por el servidor de Wyrd. Las columnas conocidas van primero; si BiuBox manda otras, se muestran igual.
 type Lang = 'en' | 'es';
 type Row = Record<string, unknown>;
+const POLL_MS = 30_000;
 const SECTIONS = ['orders', 'inventory', 'inbound', 'returns', 'invoices', 'activity'] as const;
 type Section = (typeof SECTIONS)[number];
 
@@ -110,17 +111,25 @@ export function ClientWarehouse({ groupId, lang }: { groupId: string; lang: Lang
   const [, tick] = useState(0);
   const [reload, setReload] = useState(0);
 
+  // BX2: cada 30 s (con la pestaña visible) pregunta a Wyrd —no a BiuBox— si llegó un aviso; si sí, recarga la lista abierta.
+  const lastEvent = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    void (async () => {
+    const check = async () => {
       try {
         const { Authorization } = await SupabaseService.getInstance().getAuthHeader();
         const res = await fetch(`/api/client/groups/${groupId}/biubox`, { headers: { Authorization } });
         const j = res.ok ? await res.json() : null;
-        if (live) setOn(Boolean(j?.linked && j?.connected));
-      } catch { /* sin almacén: la tarjeta no aparece */ }
-    })();
-    return () => { live = false; };
+        if (!live || !j) return;
+        setOn(Boolean(j.linked && j.connected));
+        const at = j.lastEventAt ?? null;
+        if (lastEvent.current !== undefined && at !== lastEvent.current) setReload((n) => n + 1);
+        lastEvent.current = at;
+      } catch { /* sin almacén: la tarjeta no aparece; en el siguiente intento se vuelve a preguntar */ }
+    };
+    void check();
+    const id = setInterval(() => { if (document.visibilityState === 'visible') void check(); }, POLL_MS);
+    return () => { live = false; clearInterval(id); };
   }, [groupId]);
 
   useEffect(() => {
