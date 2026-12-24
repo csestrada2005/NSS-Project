@@ -7,7 +7,7 @@ import { PIXEL_ID } from './staticRecipes/meta-pixel.js';
 
 // WN5: si un validador de la base cambia (nombres, tipos, modos, administradores), las tablas de las recetas dejan de pasar y esto falla.
 test('cada receta carga, pesa ≤ 6 KB, lleva la regla fija y sus tablas pasan por el validador real en un sitio vacío', () => {
-  assert.deepEqual([...RECIPES.keys()], ['store-cart-orders', 'whatsapp-order', 'booking', 'loyalty-stamps', 'accounts-area', 'contact-form', 'meta-pixel']);
+  assert.deepEqual([...RECIPES.keys()], ['store-cart-orders', 'wyrd-shop', 'whatsapp-order', 'booking', 'loyalty-stamps', 'accounts-area', 'contact-form', 'meta-pixel']);
   for (const [name, r] of RECIPES) {
     const text = recipeText(name);
     assert.ok(Buffer.byteLength(text, 'utf8') <= RECIPE_MAX_BYTES, `${name}: ${Buffer.byteLength(text, 'utf8')} bytes`);

@@ -35,7 +35,7 @@ export default {
   changes: [base, admin],
   text: `RECIPE store-cart-orders (a shop: products, cart, orders).
 WHEN: the owner asks for a cart, an online store, selling products, taking orders or "add to cart". Not for a single "buy" link.
-NO DATABASE: call cannot with the fixed database message (see DATABASE).
+NO DATABASE (the site has no database of its own): do not use this recipe; call recipe { name: "wyrd-shop" } (Wyrd keeps the orders).
 
 1) TABLES (exact names and columns; reuse what exists):
 - If a products table already exists (any name with a text name column and a numeric/integer price column) REUSE it: do not create "productos"; add only the missing columns with add_columns (never required).

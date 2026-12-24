@@ -1348,6 +1348,21 @@ registerStaticEdit(app, {
   // Brief G: servicios de Google del dueño (formularios, agenda, archivos, avisos): el editor los conoce con el estado real.
   services: { state: siteServicesState, appUrl: () => APP_URL },
   siteMail,   // WNN2: plantillas de correo al comprador (mail_template)
+  // TG3: tienda de Wyrd en sitios sin base (receta wyrd-shop): el editor lee el estado y guarda los productos de Ajustes → Tienda.
+  shop: {
+    on: () => Boolean(supabaseAdmin),
+    scriptUrl: () => `${APP_URL.replace(/\/$/, '')}/api/public/shop/tienda.js`,
+    read: async (projectId) => {
+      const { data, error } = await supabaseAdmin.from('forge_shop_settings').select('provider, delivery, mp_token_enc, stripe_key_enc, catalog, shipping_fee').eq('project_id', projectId).maybeSingle();
+      if (error) throw new Error(error.message);
+      const provider = data?.provider === 'stripe' ? 'stripe' : 'mercadopago';
+      return { provider, delivery: data?.delivery ?? 'biubox', connected: Boolean(provider === 'stripe' ? data?.stripe_key_enc : data?.mp_token_enc), catalog: Array.isArray(data?.catalog) ? data.catalog : [], shippingFee: Number(data?.shipping_fee ?? 0) };
+    },
+    save: async (projectId, { catalog, shippingFee }) => {
+      const { error } = await supabaseAdmin.from('forge_shop_settings').upsert({ project_id: projectId, catalog, ...(shippingFee !== undefined ? { shipping_fee: shippingFee } : {}), updated_at: new Date().toISOString() }, { onConflict: 'project_id' });
+      if (error) throw new Error(error.message);
+    },
+  },
   // WN4: WhatsApp del negocio (Ajustes → Correo). Error de lectura = el retoque se detiene (no inventar número).
   whatsapp: { get: async (projectId) => { const { data, error } = await supabaseAdmin.from('forge_projects').select('whatsapp').eq('id', projectId).maybeSingle(); if (error?.code === '42703') return null; if (error) throw new Error(error.message); return data?.whatsapp ?? null; } },   // 42703 = migración 20240167 aún sin aplicar
   busy: siteEditLocks,   // C1: «Reemplazar diseño» comparte este candado

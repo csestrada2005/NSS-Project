@@ -48,6 +48,7 @@ import { perfFixText, SCENE3D_FIX_TEXT } from './staticPerf.js';
 import { MAIL_EVENTS, MAIL_VARS, MAIL_LIMITS, validateMailTemplate } from '../src/utils/siteMailTemplate.js';
 import { normalizeDesign, defaultDesign } from '../src/utils/accountEmailDesign.js';
 import { parseAccountTemplate } from './accountEmail.js';
+import { parseCatalog } from './routes/tienda.js';
 import { mayEditProject } from './projectAccess.js';
 import { chunks, selectAll } from './selectAll.js';
 const logError = loggerFor('sitio');
@@ -66,6 +67,14 @@ MSG.aiOff = 'La IA para sitios no está activada todavía.';
 const FINE_TUNE = 'Puedes afinarla en Ajustes → IA.';
 
 // Negativas (cannot): UNA sola lista con todo lo que el editor no hace. Cada línea es [mensaje fijo | null, situación].
+/** TG3: lo que el modelo sabe de la tienda de Wyrd (sitio sin base): dirección del script, si cobra y sus productos. */
+export function shopSystemText(projectId, state, scriptUrl) {
+  const s = state ?? {};
+  const charging = s.connected ? `charging with ${s.provider === 'stripe' ? 'Stripe' : 'Mercado Pago'}` : 'NOT charging yet (no Mercado Pago or Stripe key in Ajustes → Tienda)';
+  const products = (s.catalog ?? []).length ? (s.catalog).map((p) => `${p.id} "${p.name}" $${p.price}`).join('; ') : 'none yet';
+  return `SHOP (Wyrd shop, recipe wyrd-shop; this site has no database). Script: <script src="${scriptUrl}" data-tienda="${projectId}"></script>. Status: ${state ? charging : 'unknown'}. Delivery: ${s.delivery === 'ninguno' ? 'no shipping (do not ask for an address)' : `warehouse, ask for the address; shipping $${Number(s.shippingFee ?? 0)}`}. Products in Ajustes → Tienda: ${products}. To add, remove or change products or prices call shop_catalog with the FULL list.`;
+}
+
 function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn, services }) {
   const items = [];
   items.push(['Para cambiar todo el diseño con un ZIP ve a Ajustes → Diseño → Reemplazar diseño.', 'redoing or replacing the whole design with a ZIP file, or the user offering a ZIP (the chat cannot receive ZIP files: the place is Settings → Design → Replace design)']);
@@ -74,7 +83,7 @@ function cannotSection({ hasImages, dbOn, dbReady, aiOn, mailOn, services }) {
   else {
     // Brief G: formularios, agenda, archivos y avisos existen; lo que se niega depende del estado REAL (Google conectado, correo de destino).
     items.push(...servicesCannot(services));
-    if (!dbReady) items.push([NO_BASE_MESSAGE, 'saving or showing data, orders, bookings or forms that must be stored (the site has NO database yet)']);
+    if (!dbReady) items.push([NO_BASE_MESSAGE, `saving or showing data, orders, bookings or forms that must be stored (the site has NO database yet)${services.shopOn ? '. EXCEPTION: an online shop with cart and card payment DOES work without a database (recipe wyrd-shop, shop_catalog)' : ''}`]);
     else {
       items.push(['Eso todavía se hace desde Ajustes → Base de datos.', 'deleting rows, or deleting, renaming or changing the type or access of a table or column, or changing rows of a table that holds data from visitors (inbox, user, members). Exception (B8c): removing a permission or turning protection on for something Seguridad flags is done with security_fix when that tool exists']);
       // D3b: Google siempre se puede (necesita cuentas); recuperar contraseña y confirmar el correo solo con el correo de cuentas activo.
@@ -657,10 +666,10 @@ export function createWorkspace(originals, site = { taken: [], files: 0, bytes: 
 
 // ---- Herramientas que ve el modelo ----
 // B5.1: las herramientas que leen o cambian algo llevan `doing` (lo que el usuario ve como paso del trabajo).
-export const DOING_TOOLS = new Set(['view_file', 'search_files', 'replace_in_file', 'replace_everywhere', 'create_file', 'delete_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template', 'account_email']);
+export const DOING_TOOLS = new Set(['shop_catalog', 'view_file', 'search_files', 'replace_in_file', 'replace_everywhere', 'create_file', 'delete_file', 'db_change', 'read_rows', 'update_rows', 'security_fix', 'ai_function', 'ai_function_delete', 'pay_setup', 'mail_template', 'account_email']);
 // E4: tipo de cada paso visible (el estudio le pone ícono): leer, cambiar, base, IA, revisar, guardar.
 export const STEP_KINDS = ['read', 'change', 'db', 'ai', 'check', 'save'];
-const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', replace_everywhere: 'change', create_file: 'change', delete_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', mail_template: 'save', account_email: 'save' };
+const TOOL_KIND = { view_file: 'read', search_files: 'read', replace_in_file: 'change', replace_everywhere: 'change', create_file: 'change', delete_file: 'change', db_change: 'db', read_rows: 'db', update_rows: 'db', security_fix: 'db', ai_function: 'ai', ai_function_delete: 'ai', pay_setup: 'db', shop_catalog: 'save', mail_template: 'save', account_email: 'save' };
 export const CHANGES_LIMITS = { max: 8, text: 140 };
 /** E4: renglones «dónde / qué» que declara el modelo en finish: máx. 8, cada texto recortado a 140. */
 /** UX1 (decisión de Samuel): lo que la IA le escribe al usuario va con comillas rectas, "así", nunca «así». */
@@ -676,7 +685,7 @@ const DOING_PROP = { type: 'string', description: "One short phrase in the user'
 const tool = (name, description, properties, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
 // UX3: modo Chat = solo contesta; el modelo ve únicamente herramientas que leen y answer.
 export const CHAT_TOOLS = new Set(['view_file', 'search_files', 'read_rows', 'answer']);
-export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false, chatOnly = false, perfOn = false, notesOn = false } = {}) {
+export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, aiOn = false, checksOn = false, testOn = false, payOn = false, payGuestOn = false, mailOn = false, accountMailOn = false, chatOnly = false, perfOn = false, notesOn = false, shopOn = false } = {}) {
   const tools = [
     tool('view_file', 'Read lines of a site file (current working copy, max 200 lines per call).', { path: { type: 'string' }, from_line: { type: 'integer' }, to_line: { type: 'integer' } }, ['path']),
     tool('search_files', 'Find literal text (no regular expressions, any case) in the editable files: up to 30 matches with path, line number and the line.', { query: { type: 'string' } }, ['query']),
@@ -697,6 +706,10 @@ export function buildTools({ dbOn = false, rowsOn = false, securityOn = false, a
     tools.push(tool('ai_function_delete', 'Delete an AI function of the project (when finish is accepted).', { name: { type: 'string' } }, ['name']));
   }
   if (payOn) tools.push(tool('pay_setup', 'Set up card payments (Mercado Pago or Stripe) with the fixed Wyrd payment function: which table has the products and which columns are id, name and price. Validated now; live as soon as finish passes (the owner has nothing to accept).', { provider: { type: 'string', enum: Object.keys(PAY_PROVIDERS) }, table: { type: 'string' }, id_column: { type: 'string' }, name_column: { type: 'string' }, price_column: { type: 'string' }, ...(payGuestOn ? { guest: { type: 'boolean', description: 'true = anyone can buy without an account (gives an email); false/omitted = only signed-in buyers. The owner decides.' } } : {}) }, ['provider', 'table', 'name_column', 'price_column']));
+  if (shopOn) tools.push(tool('shop_catalog', 'Save the products Wyrd charges for (Ajustes → Tienda). Prices here are the ones charged. Validated now, saved when finish is accepted.', {
+    products: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, price: { type: 'number' }, sku: { type: 'string', description: 'only if the owner gave the warehouse SKU' } }, required: ['id', 'name', 'price'] } },
+    shipping_fee: { type: 'number', description: 'fixed shipping in pesos, only if the owner said it' },
+  }, ['products']));
   if (mailOn) tools.push(tool('mail_template', 'Write the fixed e-mail Wyrd sends to buyers for ONE event (plain text with the listed variables). Validated now, saved when finish is accepted.', { event: { type: 'string', enum: MAIL_EVENTS }, subject: { type: 'string' }, body: { type: 'string' }, band: { type: 'string', description: '#rrggbb brand color from the site CSS (the link)' }, bg: { type: 'string', description: '#rrggbb e-mail background (default white)' }, enabled: { type: 'boolean', description: 'form_ack only: true = send the acknowledgment' } }, ['event']));
   if (accountMailOn) tools.push(tool('account_email', 'Restyle the account e-mail (confirm the e-mail or reset the password) with the site tone and colors. Validated now, saved when finish is accepted.', { kind: { type: 'string', enum: ['confirmation', 'recovery'] }, subject: { type: 'string' }, title: { type: 'string' }, message: { type: 'string' }, button: { type: 'string' }, note: { type: 'string' }, band: { type: 'string', description: '#rrggbb header strip' }, accent: { type: 'string', description: '#rrggbb button' } }, ['kind', 'subject', 'title', 'message', 'button', 'band', 'accent']));
   if (checksOn) tools.push(tool('set_checks', 'Declare up to 5 preview checks for what you made interactive.', { checks: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: CHECK_TYPES }, selector: { type: 'string' }, page: { type: 'string', description: 'path of the .html to open in the preview before this check (default: the page the user has open)' } }, required: ['type', 'selector'] } } }, ['checks']));
@@ -786,7 +799,7 @@ const isTimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
  *   accumulate: (intentId: string, rec: object, now: number) => void,
  *   transform: (code: string, opts: object) => Promise<unknown>, now?: () => number }} deps
  */
-export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, perfIgnore = async () => {}, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false }, whatsapp = { get: async () => null }, connections = async () => null }) {
+export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on: () => false }, callModel, accumulate, transform, now = Date.now, progressTtlMs = 60000, log = console.log, publishedUrl = async () => null, auditIssues = async () => null, perfIgnore = async () => {}, checks = () => false, testing = () => false, siteAi = { on: () => false, repo: () => null, appUrl: () => '' }, services = { state: null, appUrl: () => '' }, busy = new Set(), pay = { on: () => false }, siteMail = { on: () => false }, whatsapp = { get: async () => null }, connections = async () => null, shop = { on: () => false } }) {
   // busy: un solo retoque a la vez por proyecto (en memoria: un solo servidor). «Reemplazar diseño» comparte este mismo conjunto.
   // B5.1: pasos visibles de cada retoque, por runId (en memoria; se borran progressTtlMs después de terminar).
   const runs = new Map();   // runId → { userId, projectId, steps: string[], kinds: string[], done }
@@ -1017,7 +1030,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const aiText = aiSystemText({ on: aiOn, base: `${String(siteAi.appUrl()).replace(/\/+$/, '')}/api/public/site/${projectId}/ai`, existing: aiExisting });
       let perfTodo = [];   // PI1: lo que «Arreglar lo auditado» manda a la IA (sin ignorados, fotos ni servidor)
       const system = [
-        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email, services: { ...svc, mailOn: mailTplOn } }) },
+        { type: 'text', text: systemPrompt(withImages, { dbOn: dbOk, dbReady, aiOn, mailOn: mail.email, services: { ...svc, mailOn: mailTplOn, shopOn: !(dbOk && dbReady) && Boolean(shop.on()) } }) },
         { type: 'text', text: big
           ? `SITE MAP (the site is large: you only see this map, read what you need with view_file and search_files):\n\n${siteMap(originals, siteRows, heavy)}`
           : `SITE FILES:\n\n${fileBlock}${otherFiles(originals, siteRows, heavy)}`, cache_control: { type: 'ephemeral' } },
@@ -1087,8 +1100,15 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       // C1: fecha de hoy y lo que el proyecto tiene conectado (si no se lee el sitio, el bloque dice «unknown» y el retoque sigue).
       const site = await Promise.resolve(connections(projectId)).catch((e) => { logError('[staticEdit] conexiones no legibles:', e?.message ?? e); return null; });
       system.push({ type: 'text', text: connectionsText(todayMx(now()), { site, googleOn: svc.googleOn, hasDest: svc.hasDest, whatsapp: Boolean(waNumber), dbReady: dbOk && dbReady, accounts: Boolean(accountsOn), pay: payState?.config ?? null, buyerMails: mailExisting.map((t) => t.event), aiCount: aiExisting.length }) });
+      // TG3: tienda de Wyrd en sitios sin base propia. El modelo ve si cobra y qué productos hay (nunca llaves).
+      const shopOn = !(dbOk && dbReady) && Boolean(shop.on());
+      let shopState = null;
+      if (shopOn) {
+        shopState = await shop.read(projectId).catch((e) => { logError('[staticEdit] tienda no legible:', e?.message ?? e); return null; });
+        system.push({ type: 'text', text: shopSystemText(projectId, shopState, shop.scriptUrl()) });
+      }
       const securityOn = dbOk && dbReady && typeof db.securityFindings === 'function';
-      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn, chatOnly, perfOn: perfTodo.length > 0, notesOn: Boolean(notesText.trim()) });
+      const tools = buildTools({ dbOn: dbOk, rowsOn, securityOn, aiOn, checksOn, testOn, payOn, payGuestOn, mailOn: mailTplOn, accountMailOn, chatOnly, perfOn: perfTodo.length > 0, notesOn: Boolean(notesText.trim()), shopOn });
       if (chatOnly) system.push({ type: 'text', text: CHAT_ONLY_TEXT });
       // Sin cabecera el servidor pone su propio id: ningún retoque llama al modelo sin acumular.
       const intentId = req.headers['x-forge-intent-id'] || randomUUID();
@@ -1161,6 +1181,7 @@ export function registerStaticEdit(app, { repo, requireOwner, enabled, db = { on
       const rowIds = new Set();
       let dbDone = [];         // lo que ya quedó en la base (solo agrega: no se deshace si algo falla después)
       let result = null;
+      let shopOp = null;           // TG3: productos de la tienda ya validados (se guardan al aceptar finish)
       const mailOps = new Map();  // WNN2: plantillas de correo ya validadas (una por evento; se guardan al aceptar finish)
       const acctOps = new Map();  // WNN2b: correos de cuenta ya validados (se escriben al aceptar finish, sobre el diseño vigente)
       const perfSkips = new Map();   // PI1: id → entrada de perf_ignored (se guarda al aceptar finish)
@@ -1316,6 +1337,18 @@ ${JSON.stringify(shown)}` };
             if (c.errors.length) return bad(c.errors.join('\n'));
             setChecks = c.checks;
             return { text: 'ok' };
+          }
+          case 'shop_catalog': {
+            if (!shopOn) return bad('shop_catalog is not available.');
+            const prevSku = new Map((shopState?.catalog ?? []).map((p) => [p.id, p.sku]));
+            // SKU: el que dio el dueño, el que ya tenía ese producto (BiuBox) o uno armado del id.
+            const rows = (Array.isArray(i.products) ? i.products : []).map((p) => ({ ...p, sku: p?.sku || prevSku.get(p?.id) || `W-${String(p?.id ?? '')}`.toUpperCase().replace(/[^A-Z0-9-]/g, '-').slice(0, 32) }));
+            const { errors, catalog } = parseCatalog(rows);
+            if (!rows.length || errors.length) return bad(`shop_catalog rejected, nothing was saved: ${rows.length ? errors.join(', ') : 'products is empty'} (id: letters, digits, - or _, unique; name 1-120 characters; price > 0 in pesos with at most 2 decimals; up to 50 products).`);
+            const fee = i.shipping_fee;
+            if (fee !== undefined && !(Number.isFinite(fee) && fee >= 0 && fee <= 100_000)) return bad('shop_catalog rejected: shipping_fee must be 0-100000 pesos.');
+            shopOp = { catalog, ...(fee !== undefined ? { shippingFee: fee } : {}) };
+            return { text: `ok: ${catalog.length} products (saved when finish is accepted)` };
           }
           case 'mail_template': {
             if (!mailTplOn) return bad('mail_template is not available.');
@@ -1528,6 +1561,7 @@ ${JSON.stringify(shown)}` };
       // PI1: lo que la IA decidió no arreglar. Un fallo aquí no deshace el retoque (la próxima vez vuelve a salir en la lista).
       if (perfSkips.size) await Promise.resolve(perfIgnore(projectId, [...perfSkips.values()])).catch((e) => logError('[staticEdit] ignorados de rendimiento no guardados:', e?.message ?? e));
       // WNN2: las plantillas de correo se guardan con lo demás. Un fallo aquí no deshace el retoque (queda en el registro).
+      if (shopOp) await Promise.resolve(shop.save(projectId, shopOp)).catch((e) => logError('[staticEdit] productos de la tienda no guardados:', e?.message ?? e));
       for (const t of mailOps.values()) await siteMail.save(projectId, t).catch((e) => logError('[staticEdit] plantilla de correo no guardada:', t.event, e?.message ?? e));
       // WNN2b: sobre el diseño VIGENTE (las cuentas pudieron encenderse en este retoque): logo y pie se quedan como están.
       for (const op of acctOps.values()) {
