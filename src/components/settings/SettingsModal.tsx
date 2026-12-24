@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Sparkles, Layers, StickyNote } from 'lucide-react';
+import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Sparkles, Layers, StickyNote, ShoppingBag } from 'lucide-react';
 import { DeployManager } from '../deploy/DeployManager';
 import { gitHubService } from '../../services/GitHubService';
 import type { FileSystemTree } from '@webcontainer/api';
@@ -53,7 +53,7 @@ interface SettingsModalProps {
   onDraftInChat?: (message: string) => void;
 }
 
-export type MainTab = 'secrets' | 'github' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics' | 'ai' | 'design' | 'notes';
+export type MainTab = 'secrets' | 'github' | 'deploy' | 'security' | 'domains' | 'database' | 'email' | 'analytics' | 'ai' | 'design' | 'notes' | 'shop';
 type DbSubTab = 'overview' | 'schema' | 'sql' | 'roles' | 'secrets' | 'edge-functions' | 'logs' | 'usage' | 'users';
 
 // Panel Cloud (bucket 5, ítem 1): overview/edge-functions/logs/usage/users
@@ -164,6 +164,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
         {/* Main tabs */}
         <div className="flex gap-1 mb-6 border-b border-border pb-1 overflow-x-auto">
           {TAB_BUTTON('secrets', t('settings.tab.secrets'), Lock)}
+          {isStatic && TAB_BUTTON('shop', t('settings.tab.shop'), ShoppingBag)}
           {TAB_BUTTON('github', t('settings.tab.connectors'), Github)}
           {TAB_BUTTON('deploy', t('settings.tab.deploy'), Rocket)}
           {TAB_BUTTON('security', t('settings.tab.security'), ShieldCheck)}
@@ -182,12 +183,18 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
             <SecretsPanel projectId={projectId} />
           )}
 
+          {/* TG1: Tienda = cobro, productos y almacén (antes dentro de Conectores) */}
+          {activeTab === 'shop' && isStatic && projectId && (
+            <div className="space-y-6">
+              <ShopSection projectId={projectId} />
+              <BiuboxSection projectId={projectId} />
+            </div>
+          )}
+
           {/* GitHub tab */}
           {activeTab === 'github' && (
             <div className="space-y-6">
               <GoogleConnectorPanel />
-              {isStatic && projectId && <BiuboxSection projectId={projectId} />}
-              {isStatic && projectId && <ShopSection projectId={projectId} />}
               <div className="bg-background/50 rounded-lg p-4 border border-border">
                 <h3 className="text-lg font-semibold text-foreground mb-2 flex items-center gap-2">
                   <Github className="text-foreground" size={20} />

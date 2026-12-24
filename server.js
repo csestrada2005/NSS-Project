@@ -355,7 +355,7 @@ const mcp = registerMcp(app, {
 });
 const publico = registerPublico(app, { RESEND_API_KEY, decryptAES256, googleClientId: (...a) => googleClientId(...a), googleConfigured: (...a) => googleConfigured(...a), logSitio, siteGoogleCandidates, supabaseAdmin, siteMail, siteSql: (...a) => executeProjectSql(...a), appUrl: () => APP_URL });
 const shopFulfill = makeShopFulfill({ db: supabaseAdmin, decryptAES256, logSitio });
-registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () => APP_URL, ipPepper: ENCRYPTION_SECRET,
+const tiendaPublica = registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () => APP_URL, ipPepper: ENCRYPTION_SECRET,
   stockFor: makeShopStock({ db: supabaseAdmin, decryptAES256, cache: biuboxCache.map, logSitio }),   // BX5: inventario de BiuBox
   siteOrigins: async (projectId) => {   // publicado (o dominio propio) primero; luego la vista previa
     const out = await siteOriginsOf(projectId);
@@ -369,7 +369,8 @@ registerTiendaPublica(app, { supabaseAdmin, decryptAES256, logSitio, appUrl: () 
     return async (o) => { await Promise.all([mail(o), shopFulfill.start(o).catch((e) => logSitio(`[almacen] ${o.project_id} · inicio falló: ${e?.message ?? e}`))]); };
   })() });
 // BX3b: reintentos de pedidos que BiuBox no contestó (cada 5 min; unref para no detener el cierre del proceso)
-if (supabaseAdmin) setInterval(() => { shopFulfill.sweep().catch((e) => logSitio(`[almacen] revisión falló: ${e?.message ?? e}`)); }, 5 * 60_000).unref();   // BX3a: pagar, confirmar y aviso de Mercado Pago (sin sesión)
+if (supabaseAdmin) setInterval(() => { shopFulfill.sweep().catch((e) => logSitio(`[almacen] revisión falló: ${e?.message ?? e}`)); }, 5 * 60_000).unref();
+if (supabaseAdmin) setInterval(() => { tiendaPublica.sweepStripe().catch((e) => logSitio(`[tienda] revisión de Stripe falló: ${e?.message ?? e}`)); }, 5 * 60_000).unref();   // TG1   // BX3a: pagar, confirmar y aviso de Mercado Pago (sin sesión)
 // Conectores, bloque 4. Cuenta de Google de un sitio = el cliente del grupo al que está ligado el proyecto, con el interruptor del dev prendido.
 // El sitio no manda destino ni texto del correo: sólo datos. Sin Google conectado responde 503 y el sitio dice «aún no configurado».
 // Quién pone su Google. Con grupo del CRM: los clientes del grupo (interruptor del dev prendido). Brief G: un sitio importado ('static') SIN grupo usa

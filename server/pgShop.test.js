@@ -77,3 +77,18 @@ test('BX4 (20240184): canceled_at vacío en los pedidos que ya existen; se puede
   assert.equal((await db.query('select canceled_at from public.forge_shop_orders')).rows[0].canceled_at, null);
   await db.query('update public.forge_shop_orders set canceled_at = now()');
 });
+
+test('TG1 (20240185): las tiendas de hoy siguen con Mercado Pago; solo mercadopago/stripe; se puede correr dos veces', async () => {
+  const { db, p } = await world();
+  const mig5 = readFileSync(new URL('../supabase/migrations/20240185000000_forge_shop_stripe.sql', import.meta.url), 'utf8');
+  await db.query("insert into public.forge_shop_settings (project_id, catalog, shipping_fee) values ($1, '[]', 0)", [p]);
+  await db.query(order, [p, 'W1', 720]);
+  await db.exec(mig5);
+  await db.exec(mig5);
+  assert.equal((await db.query('select provider from public.forge_shop_settings')).rows[0].provider, 'mercadopago');
+  assert.equal((await db.query('select pay_provider from public.forge_shop_orders')).rows[0].pay_provider, null);
+  await db.query("update public.forge_shop_settings set provider = 'stripe', stripe_key_enc = 'x', stripe_account = 'S-PI-C'");
+  await db.query("update public.forge_shop_orders set pay_provider = 'stripe', stripe_session_id = 'cs_test_1'");
+  assert.equal(await rejected(db, "update public.forge_shop_settings set provider = 'paypal'"), true);
+  assert.equal(await rejected(db, "update public.forge_shop_orders set pay_provider = 'paypal'"), true);
+});

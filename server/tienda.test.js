@@ -34,19 +34,26 @@ function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_f
   });
   const calls = [];
   const payments = new Map();   // id → pago de Mercado Pago
+  const sessions = new Map();   // id → sesión de Stripe
   const handlers = {
     'GET /users/me': () => ({ status: 200, body: { id: 987654, nickname: 'SPICY_TEST', site_id: 'MLM' } }),
     'POST /checkout/preferences': () => ({ status: 201, body: { id: 'pref-1', init_point: 'https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=pref-1', sandbox_init_point: 'https://sandbox.mercadopago.com.mx/checkout/v1/redirect?pref_id=pref-1' } }),
     'GET /v1/payments/search': (u) => ({ status: 200, body: { results: [...payments.values()].filter((p) => p.external_reference === u.searchParams.get('external_reference')) } }),
     'GET /v1/payments/:id': (u) => { const p = payments.get(u.pathname.split('/').pop()); return p ? { status: 200, body: p } : { status: 404, body: { message: 'not found' } }; },
+    // TG1: Stripe (formas de su documentación: Account y Checkout Session)
+    'GET /v1/account': () => ({ status: 200, body: { id: 'acct_1Spicy', business_profile: { name: 'S-PI-C Spicy' } } }),
+    'POST /v1/checkout/sessions': (_u, b) => { const id = 'cs_test_' + b.client_reference_id.slice(0, 8); sessions.set(id, { id, payment_status: 'unpaid', client_reference_id: b.client_reference_id, currency: 'mxn', amount_total: 0 }); return { status: 200, body: { id, url: 'https://checkout.stripe.com/c/pay/' + id } }; },
+    'GET /v1/checkout/sessions/:id': (u) => { const x = sessions.get(decodeURIComponent(u.pathname.split('/').pop())); return x ? { status: 200, body: x } : { status: 404, body: {} }; },
     ...mp,
   };
   const fetchImpl = async (url, opts) => {
     const u = new URL(url);
-    const body = opts.body ? JSON.parse(opts.body) : null;
-    calls.push({ method: opts.method, path: u.pathname, url: u, body, auth: opts.headers.Authorization });
+    const form = String(opts.headers['Content-Type'] ?? '').includes('form');   // Stripe recibe formularios
+    const body = opts.body ? (form ? Object.fromEntries(new URLSearchParams(opts.body)) : JSON.parse(opts.body)) : null;
+    calls.push({ method: opts.method, path: u.pathname, url: u, body, auth: opts.headers.Authorization, idem: opts.headers['Idempotency-Key'] });
     const key = `${opts.method} ${u.pathname}`;
-    const h = handlers[key] ?? (/^\/v1\/payments\/\d+$/.test(u.pathname) && opts.method === 'GET' ? handlers['GET /v1/payments/:id'] : null);
+    const h = handlers[key] ?? (/^\/v1\/payments\/\d+$/.test(u.pathname) && opts.method === 'GET' ? handlers['GET /v1/payments/:id']
+      : /^\/v1\/checkout\/sessions\/[^/]+$/.test(u.pathname) && opts.method === 'GET' ? handlers['GET /v1/checkout/sessions/:id'] : null);
     if (!h) throw new Error('sin ruta: ' + key);
     const r = await h(u, body);
     if (r.throws) throw new Error('ECONNRESET');
@@ -57,7 +64,7 @@ function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_f
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = req.get('x-user'); next(); });
   const common = { supabaseAdmin: db, decryptAES256: dec, encryptAES256: enc, fetchImpl, now: () => NOW, logSitio: (...a) => logs.push(a.join(' ')) };
-  registerTiendaPublica(app, { ...common, stockFor: async () => (globalThis.__stock === undefined ? null : globalThis.__stock), onPaid: async (o) => globalThis.__shopPaid?.(o), ipPepper: 'pimienta', siteOrigins: async (pid) => (pid === P ? ['https://spic.mx', 'https://tbhyep.preview.nebustudio.app'] : []), ...(limits ? { limits } : {}) });
+  const pub = registerTiendaPublica(app, { ...common, stockFor: async () => (globalThis.__stock === undefined ? null : globalThis.__stock), onPaid: async (o) => globalThis.__shopPaid?.(o), ipPepper: 'pimienta', siteOrigins: async (pid) => (pid === P ? ['https://spic.mx', 'https://tbhyep.preview.nebustudio.app'] : []), ...(limits ? { limits } : {}) });
   registerTienda(app, { ...common, fulfill: { retry: async (p, o) => (globalThis.__retry ? globalThis.__retry(p, o) : null) } });
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body, headers = {}) => new Promise((resolve, reject) => {
@@ -69,7 +76,7 @@ function world({ shop = { mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_f
   const site = { origin: 'https://tbhyep.preview.nebustudio.app' };
   const checkout = (body, headers = site, pid = P) => call('POST', `/api/public/shop/${pid}/checkout`, null, body, headers);
   const orders = () => db.from('forge_shop_orders').select('*').then((r) => r.data);
-  return { db, call, checkout, orders, payments, calls, logs, close: () => server.close() };
+  return { db, call, checkout, orders, payments, sessions, calls, logs, sweep: () => pub.sweepStripe(), close: () => server.close() };
 }
 const cart = (items = [{ id: 'gummy-pack', qty: 2 }, { id: 'fruits-gummy-pack', qty: 1 }]) => ({ items, buyer: BUYER, ok: '/gracias.html', cancel: '/paquetes.html' });
 
@@ -363,4 +370,87 @@ test('BX5: /stock da piezas por producto; checkout con más de lo que hay → 40
     assert.deepEqual([js.s, js.h['content-type'], js.h['cross-origin-resource-policy']], [200, 'text/javascript; charset=utf-8', 'cross-origin']);
     assert.match(js.raw, /data-wyrd-producto/);
   } finally { delete globalThis.__stock; w.close(); }
+});
+
+const SK = 'sk_test_51SpicyPruebaDeStripe0123456789';
+
+test('TG1 Ajustes: la llave de Stripe se prueba con Stripe y va cifrada; al conectarla cobra con Stripe; con las dos se elige; quitar una deja la otra', async () => {
+  const w = world();
+  try {
+    assert.equal((await w.call('PUT', `/api/projects/${P}/shop/stripe`, 'cli', { key: SK })).s, 403);
+    for (const key of ['', 'pk_test_123456789012', TOKEN, 'sk_test_con espacio']) assert.deepEqual((await w.call('PUT', `/api/projects/${P}/shop/stripe`, 'owner', { key })).j, { error: 'token_invalid' }, key);
+    const r = await w.call('PUT', `/api/projects/${P}/shop/stripe`, 'dev1', { key: ` ${SK} ` });
+    assert.deepEqual([r.s, r.j.provider, r.j.stripeConnected, r.j.stripeAccount, r.j.connected, r.raw.includes(SK)], [200, 'stripe', true, 'S-PI-C Spicy', true, false]);
+    assert.equal(w.calls.find((c) => c.path === '/v1/account').auth, `Bearer ${SK}`);
+    const [row] = (await w.db.from('forge_shop_settings').select('*')).data;
+    assert.deepEqual([row.stripe_key_enc, row.mp_token_enc], [enc(SK), enc(TOKEN)]);   // la de Mercado Pago se queda
+    assert.equal((await w.call('PUT', `/api/projects/${P}/shop/provider`, 'owner', { provider: 'mercadopago' })).j.provider, 'mercadopago');
+    assert.equal((await w.call('PUT', `/api/projects/${P}/shop/provider`, 'owner', { provider: 'paypal' })).s, 400);
+    assert.equal((await w.call('DELETE', `/api/projects/${P}/shop/token`, 'owner')).j.provider, 'stripe');   // sin Mercado Pago sigue con Stripe
+    assert.deepEqual((await w.call('PUT', `/api/projects/${P}/shop/provider`, 'owner', { provider: 'mercadopago' })).j, { error: 'not_connected' });
+    const d = (await w.call('DELETE', `/api/projects/${P}/shop/stripe`, 'owner')).j;
+    assert.deepEqual([d.provider, d.stripeConnected, d.connected], ['mercadopago', false, false]);
+  } finally { w.close(); }
+  const bad = world({ mp: { 'GET /v1/account': () => ({ status: 401, body: { error: { message: 'Invalid API Key' } } }) } });
+  try {
+    assert.deepEqual((await bad.call('PUT', `/api/projects/${P}/shop/stripe`, 'owner', { key: SK })).j, { error: 'token_invalid' });
+    assert.equal((await bad.call('GET', `/api/projects/${P}/shop`, 'owner')).j.provider, 'mercadopago');   // una llave mala no cambia con qué cobra
+  } finally { bad.close(); }
+});
+
+test('TG1 checkout con Stripe: precios de Ajustes en centavos, envío, regreso decidido por Wyrd, una sola sesión por pedido; nada de Mercado Pago', async () => {
+  const w = world({ shop: { provider: 'stripe', stripe_key_enc: enc(SK), mp_token_enc: enc(TOKEN), catalog: CATALOG, shipping_fee: 150 } });
+  try {
+    const r = await w.checkout({ ...cart(), total: 1 });
+    assert.equal(r.s, 200);
+    assert.match(r.j.url, /^https:\/\/checkout\.stripe\.com\//);
+    const [o] = await w.orders();
+    assert.deepEqual([o.pay_provider, o.total, o.status, o.stripe_session_id, o.mp_preference_id], ['stripe', 2710, 'pendiente', 'cs_test_' + o.id.slice(0, 8), undefined]);
+    const c = w.calls.find((x) => x.path === '/v1/checkout/sessions');
+    assert.deepEqual([c.auth, c.idem, c.body.mode, c.body.client_reference_id, c.body.customer_email], [`Bearer ${SK}`, `wyrd-${o.id}`, 'payment', o.id, 'ana@example.com']);
+    const items = [0, 1, 2].map((i) => [c.body[`line_items[${i}][price_data][product_data][name]`], c.body[`line_items[${i}][price_data][unit_amount]`], c.body[`line_items[${i}][quantity]`], c.body[`line_items[${i}][price_data][currency]`]]);
+    assert.deepEqual(items, [['Gummy Pack', '72000', '2', 'mxn'], ['Fruits & Gummy Pack', '112000', '1', 'mxn'], ['Envío', '15000', '1', 'mxn']]);
+    assert.equal(c.body.success_url, `https://tbhyep.preview.nebustudio.app/gracias.html?wyrd_pedido=${o.id}`);
+    assert.equal(c.body.cancel_url, `https://tbhyep.preview.nebustudio.app/paquetes.html?wyrd_pedido=${o.id}`);
+    assert.equal(w.calls.some((x) => x.path === '/checkout/preferences'), false);
+    assert.equal(r.raw.includes(SK), false);
+  } finally { w.close(); }
+});
+
+test('TG1 pagado con Stripe: al regresar o en la revisión de 5 minutos; solo sesión pagada, del pedido, en pesos y por el total; un solo aviso', async () => {
+  const w = world({ shop: { provider: 'stripe', stripe_key_enc: enc(SK), catalog: CATALOG, shipping_fee: 150 } });
+  const avisos = [];
+  globalThis.__shopPaid = (o) => avisos.push(o.number);
+  try {
+    const a = (await w.checkout(cart())).j;
+    const b = (await w.checkout(cart([{ id: 'gummy-pack', qty: 1 }]))).j;
+    const confirm = (id) => w.call('POST', `/api/public/shop/${P}/confirm`, null, { order_id: id });
+    assert.deepEqual((await confirm(a.order_id)).j, { paid: false, number: a.number });   // todavía sin pagar
+    const ses = (id) => w.sessions.get('cs_test_' + id.slice(0, 8));
+    Object.assign(ses(a.order_id), { payment_status: 'paid', amount_total: 271000 - 1 });   // un centavo menos: no
+    assert.equal((await confirm(a.order_id)).j.paid, false);
+    Object.assign(ses(a.order_id), { amount_total: 271000, currency: 'usd' });   // otra moneda: no
+    assert.equal((await confirm(a.order_id)).j.paid, false);
+    Object.assign(ses(a.order_id), { currency: 'mxn' });
+    assert.deepEqual((await confirm(a.order_id)).j, { paid: true, number: a.number });
+    Object.assign(ses(b.order_id), { payment_status: 'paid', amount_total: 87000 });   // el comprador cerró la pestaña: lo encuentra la revisión
+    await w.sweep();
+    await w.sweep();
+    assert.deepEqual((await confirm(a.order_id)).j.paid, true);
+    await new Promise((r) => setTimeout(r, 20));
+    const rows = await w.orders();
+    assert.deepEqual(rows.map((o) => o.status), ['pagado', 'pagado']);
+    assert.deepEqual(avisos.sort(), [a.number, b.number].sort());   // uno por pedido, aunque se revisó varias veces
+  } finally { delete globalThis.__shopPaid; w.close(); }
+});
+
+test('TG1: los pedidos de Mercado Pago se siguen revisando con Mercado Pago aunque la tienda ya cobre con Stripe', async () => {
+  const w = world();
+  try {
+    const a = (await w.checkout(cart())).j;
+    await w.db.from('forge_shop_settings').update({ provider: 'stripe', stripe_key_enc: enc(SK) }).eq('project_id', P);
+    w.payments.set('555', { id: 555, status: 'approved', external_reference: a.order_id, currency_id: 'MXN', transaction_amount: 2710 });
+    assert.equal((await w.call('POST', `/api/public/shop/${P}/confirm`, null, { order_id: a.order_id })).j.paid, true);
+    assert.equal(w.calls.filter((c) => c.path === '/v1/payments/search')[0].auth, `Bearer ${TOKEN}`);
+  } finally { w.close(); }
 });

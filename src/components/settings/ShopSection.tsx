@@ -7,13 +7,15 @@ const input = 'w-full bg-muted border border-border rounded px-2 py-1.5 text-sm 
 const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm transition-colors disabled:opacity-50';
 
 type Product = { id: string; sku: string; name: string; price: string };
-type Shop = { connected: boolean; nickname: string | null; userId: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number; maxQty?: number; rejected?: { id: string; number: string; error: string | null }[] };
+type Provider = 'mercadopago' | 'stripe';
+type Shop = { connected: boolean; nickname: string | null; userId: string | null; provider?: Provider; stripeConnected?: boolean; stripeAccount?: string | null; catalog: { id: string; sku: string; name: string; price: number }[]; shippingFee: number; maxQty?: number; rejected?: { id: string; number: string; error: string | null }[] };
 
-/** BX3a · Ajustes → Conectores: Wyrd cobra por el sitio con Mercado Pago. Los precios de aquí son los que se cobran (nunca los del navegador). */
+/** BX3a/TG1 · Ajustes → Tienda: Wyrd cobra por el sitio con Mercado Pago o Stripe. Los precios de aquí son los que se cobran (nunca los del navegador). */
 export function ShopSection({ projectId }: { projectId: string }) {
   const { t } = useForgeLang();
   const [shop, setShop] = useState<Shop | null>(null);
   const [token, setToken] = useState('');
+  const [pick, setPick] = useState<Provider>('mercadopago');   // qué llave se está viendo (no cambia con qué cobra hasta conectar o elegir)
   const [rows, setRows] = useState<Product[]>([]);
   const [fee, setFee] = useState('0');
   const [maxQty, setMaxQty] = useState('50');
@@ -24,6 +26,7 @@ export function ShopSection({ projectId }: { projectId: string }) {
   const auth = async () => (await SupabaseService.getInstance().getAuthHeader()).Authorization;
   const load = (s: Shop) => {
     setShop(s);
+    setPick(s.provider ?? 'mercadopago');
     setRows(s.catalog.map((p) => ({ ...p, price: String(p.price) })));
     setFee(String(s.shippingFee));
     setMaxQty(String(s.maxQty ?? 50));
@@ -47,9 +50,18 @@ export function ShopSection({ projectId }: { projectId: string }) {
   const saveToken = async (method: 'PUT' | 'DELETE') => {
     setBusy(true); setTokenNote(null);
     try {
-      const r = await call('/token', method, method === 'PUT' ? { token } : undefined);
+      const stripe = pick === 'stripe';
+      const r = await call(stripe ? '/stripe' : '/token', method, method === 'PUT' ? (stripe ? { key: token } : { token }) : undefined);
       if (r.ok) { load(r.body); setToken(''); setTokenNote(t(method === 'PUT' ? 'shop.token.saved' : 'shop.token.removed')); }
-      else setTokenNote(t(r.body.error === 'token_invalid' ? 'shop.token.invalid' : r.body.error === 'not_mexico' ? 'shop.token.notMexico' : r.body.error === 'unreachable' ? 'shop.token.unreachable' : 'shop.error'));
+      else setTokenNote(t(r.body.error === 'token_invalid' ? (pick === 'stripe' ? 'shop.stripe.invalid' : 'shop.token.invalid') : r.body.error === 'not_mexico' ? 'shop.token.notMexico' : r.body.error === 'unreachable' ? 'shop.token.unreachable' : 'shop.error'));
+    } catch { setTokenNote(t('shop.error')); }
+    setBusy(false);
+  };
+  const usePick = async () => {
+    setBusy(true); setTokenNote(null);
+    try {
+      const r = await call('/provider', 'PUT', { provider: pick });
+      if (r.ok) { load(r.body); setTokenNote(t('shop.provider.saved')); } else setTokenNote(t('shop.error'));
     } catch { setTokenNote(t('shop.error')); }
     setBusy(false);
   };
@@ -76,15 +88,31 @@ export function ShopSection({ projectId }: { projectId: string }) {
     <div className="bg-background/50 rounded-lg p-4 border border-border space-y-3" data-testid="shop-section">
       <h3 className="text-lg font-semibold text-foreground flex items-center gap-2"><CreditCard size={20} />{t('shop.title')}</h3>
       <p className="text-sm text-muted-foreground">{t('shop.hint')}</p>
-      {shop && <p className="text-sm text-foreground" role="status" data-testid="shop-status">{shop.connected ? t('shop.on', { name: shop.nickname ?? shop.userId ?? '—' }) : t('shop.off')}</p>}
-      <label className="block space-y-1">
-        <span className="text-xs font-medium text-muted-foreground">{t('shop.token.label')}</span>
-        <input type="password" autoComplete="off" spellCheck={false} placeholder="APP_USR-… / TEST-…" className={input} value={token} onChange={(e) => setToken(e.target.value)} data-testid="shop-token" />
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <button onClick={() => saveToken('PUT')} disabled={busy || !token.trim()} className={btn} data-testid="shop-token-save">{t(shop?.connected ? 'shop.token.replace' : 'shop.token.connect')}</button>
-        {shop?.connected && <button onClick={() => saveToken('DELETE')} disabled={busy} className={btn}>{t('shop.token.remove')}</button>}
+      {shop && <p className="text-sm text-foreground" role="status" data-testid="shop-status">{shop.provider === 'stripe'
+        ? (shop.stripeConnected ? t('shop.stripe.on', { name: shop.stripeAccount ?? '—' }) : t('shop.off'))
+        : (shop.connected ? t('shop.on', { name: shop.nickname ?? shop.userId ?? '—' }) : t('shop.off'))}</p>}
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('shop.provider.label')}>
+        {(['mercadopago', 'stripe'] as const).map((p) => (
+          <button key={p} role="radio" aria-checked={pick === p} onClick={() => { setPick(p); setToken(''); setTokenNote(null); }}
+            className={`${btn} ${pick === p ? 'border-primary text-primary' : ''}`} data-testid={`shop-pick-${p}`}>{p === 'stripe' ? 'Stripe' : 'Mercado Pago'}</button>
+        ))}
       </div>
+      {(() => {
+        const has = pick === 'stripe' ? shop?.stripeConnected : shop?.connected;
+        return (
+          <>
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">{t(pick === 'stripe' ? 'shop.stripe.label' : 'shop.token.label')}</span>
+              <input type="password" autoComplete="off" spellCheck={false} placeholder={pick === 'stripe' ? 'sk_live_… / sk_test_…' : 'APP_USR-… / TEST-…'} className={input} value={token} onChange={(e) => setToken(e.target.value)} data-testid="shop-token" />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => saveToken('PUT')} disabled={busy || !token.trim()} className={btn} data-testid="shop-token-save">{t(has ? 'shop.token.replace' : 'shop.token.connect')}</button>
+              {has && shop?.provider !== pick && <button onClick={usePick} disabled={busy} className={btn} data-testid="shop-use">{t('shop.provider.use', { name: pick === 'stripe' ? 'Stripe' : 'Mercado Pago' })}</button>}
+              {has && <button onClick={() => saveToken('DELETE')} disabled={busy} className={btn}>{t('shop.token.remove')}</button>}
+            </div>
+          </>
+        );
+      })()}
       {tokenNote && <p role="status" className="text-xs text-muted-foreground">{tokenNote}</p>}
 
       <div className="space-y-2 pt-3 border-t border-border">

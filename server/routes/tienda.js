@@ -103,6 +103,40 @@ function makeMp(fetchImpl, logSitio) {
   };
 }
 
+export const STRIPE_API = 'https://api.stripe.com';
+const STRIPE_KEY_RE = /^(sk|rk)_(test|live)_[A-Za-z0-9]{10,250}$/;
+
+/** TG1: Stripe recibe formularios con corchetes (line_items[0][quantity]=2). */
+export function stripeForm(obj, prefix = '', out = new URLSearchParams()) {
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined || v === null) continue;
+    const key = prefix ? `${prefix}[${k}]` : k;
+    if (typeof v === 'object') stripeForm(v, key, out); else out.append(key, String(v));
+  }
+  return out;
+}
+
+function makeStripe(fetchImpl, logSitio) {
+  return async function stripe(key, method, path, body, idem) {
+    try {
+      const res = await fetchImpl(`${STRIPE_API}${path}`, {
+        method, signal: AbortSignal.timeout(20_000), body: body ? stripeForm(body).toString() : undefined,
+        headers: { Authorization: `Bearer ${key}`, ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}), ...(idem ? { 'Idempotency-Key': idem } : {}) },
+      });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    } catch (e) {
+      logSitio('[tienda] Stripe sin respuesta:', e?.name ?? 'error');
+      return { status: 0, body: null };
+    }
+  };
+}
+
+/** Pagado de verdad: la sesión de Stripe de ESTE pedido, en pesos y por el total exacto. */
+export function paysStripe(session, order) {
+  return session?.payment_status === 'paid' && String(session.client_reference_id ?? '') === order.id && session.currency === 'mxn'
+    && Number(session.amount_total) === cents(order.total);
+}
+
 /** Pasa el pedido a «pagado» una sola vez (solo si sigue pendiente). Devuelve true si este llamado lo cambió. */
 // Devuelve el pedido solo a quien lo pasó de pendiente a pagado (el regreso y el aviso pueden llegar juntos: avisos una sola vez).
 async function markPaid(db, order, pay, now) {
@@ -147,6 +181,7 @@ export function registerTiendaPublica(app, deps) {
   const shortWarn = createLimiter(1, 3_600_000);   // aviso «alguien intentó comprar…»: uno por producto por hora
   const paid = (order) => { if (order) onPaid(order).catch((e) => logSitio(`[tienda] aviso de pago falló: ${e?.message ?? e}`)); };
   const mp = makeMp(fetchImpl, logSitio);
+  const stripe = makeStripe(fetchImpl, logSitio);
   const ipLimit = createLimiter(limits.perIpHour);
   const siteLimit = createLimiter(limits.perSiteDay, 86_400_000);
   const confirmLimit = createLimiter(limits.confirmPerIpHour);
@@ -177,11 +212,14 @@ export function registerTiendaPublica(app, deps) {
   });
 
   async function settingsFor(projectId) {
-    const { data, error } = await db.from('forge_shop_settings').select('mp_token_enc, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
+    const { data, error } = await db.from('forge_shop_settings').select('provider, mp_token_enc, stripe_key_enc, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
     if (error) return { error };
-    let token = null;
-    try { token = data?.mp_token_enc ? decryptAES256(data.mp_token_enc) : null; } catch { token = null; }
-    return { token, catalog: Array.isArray(data?.catalog) ? data.catalog : [], shippingFee: Number(data?.shipping_fee ?? 0), maxQty: Number(data?.max_qty) || SHOP_LIMITS.qty };
+    const open = (enc) => { try { return enc ? decryptAES256(enc) : null; } catch { return null; } };
+    // TG1: token = la llave con la que cobra HOY; los pedidos viejos se revisan con la llave de con lo que se cobraron.
+    const provider = data?.provider === 'stripe' ? 'stripe' : 'mercadopago';
+    const mpToken = open(data?.mp_token_enc);
+    const stripeKey = open(data?.stripe_key_enc);
+    return { provider, mpToken, stripeKey, token: provider === 'stripe' ? stripeKey : mpToken, catalog: Array.isArray(data?.catalog) ? data.catalog : [], shippingFee: Number(data?.shipping_fee ?? 0), maxQty: Number(data?.max_qty) || SHOP_LIMITS.qty };
   }
 
   app.post('/api/public/shop/:projectId/checkout', async (req, res) => {
@@ -224,11 +262,25 @@ export function registerTiendaPublica(app, deps) {
     const id = randomUUID();
     const order = {
       id, project_id: projectId, number: `W-${id.replace(/-/g, '').slice(0, 10).toUpperCase()}`, items: cart.lines,
-      shipping: Number(s.shippingFee.toFixed(2)), total: cart.totalCents / 100, currency: 'MXN', buyer: who.buyer, status: 'pendiente', ip_hash: ipHash,
+      shipping: Number(s.shippingFee.toFixed(2)), total: cart.totalCents / 100, currency: 'MXN', buyer: who.buyer, status: 'pendiente', ip_hash: ipHash, pay_provider: s.provider,
     };
     const { error } = await db.from('forge_shop_orders').insert(order);
     if (error) { logSitio('[tienda] pedido no guardado:', error.message); return res.status(500).json({ error: 'No se pudo crear el pedido' }); }
     const back = (path) => withParam(origin + path, 'wyrd_pedido', id);
+    if (s.provider === 'stripe') {
+      const line = (name, price, qty) => ({ price_data: { currency: 'mxn', unit_amount: cents(price), product_data: { name } }, quantity: qty });
+      const ses = await stripe(s.token, 'POST', '/v1/checkout/sessions', {
+        mode: 'payment', client_reference_id: id, customer_email: who.buyer.email, metadata: { wyrd_order: id, wyrd_number: order.number },
+        line_items: [...cart.lines.map((l) => line(l.name, l.price, l.qty)), ...(order.shipping > 0 ? [line('Envío', order.shipping, 1)] : [])],
+        success_url: back(okPath), cancel_url: back(cancelPath),
+      }, `wyrd-${id}`);
+      if (ses.status !== 200 || typeof ses.body?.url !== 'string' || typeof ses.body?.id !== 'string') {
+        logSitio(`[tienda] ${projectId} sesión de Stripe ${ses.status}`);
+        return res.status(502).json({ error: 'No se pudo iniciar el pago. Intenta de nuevo.' });
+      }
+      await db.from('forge_shop_orders').update({ stripe_session_id: ses.body.id.slice(0, 200) }).eq('id', id);
+      return res.json({ url: ses.body.url, order_id: id, number: order.number });
+    }
     const pref = await mp(s.token, 'POST', '/checkout/preferences', {
       items: [
         ...cart.lines.map((l) => ({ id: l.sku, title: l.name, quantity: l.qty, unit_price: l.price, currency_id: 'MXN' })),
@@ -257,14 +309,22 @@ export function registerTiendaPublica(app, deps) {
     const orderId = req.body?.order_id;
     if (!UUID.test(projectId) || typeof orderId !== 'string' || !UUID.test(orderId)) return res.status(404).json({ error: 'Pedido no encontrado' });
     if (!confirmLimit(clientIp(req))) return res.status(429).json({ error: 'Intenta en un momento' });
-    const { data: order, error } = await db.from('forge_shop_orders').select('id, number, total, status').eq('id', orderId).eq('project_id', projectId).maybeSingle();
+    const { data: order, error } = await db.from('forge_shop_orders').select('id, number, total, status, pay_provider, stripe_session_id').eq('id', orderId).eq('project_id', projectId).maybeSingle();
     if (error) return res.status(500).json({ error: 'No se pudo consultar el pago' });
     if (!order) return res.status(404).json({ error: 'Pedido no encontrado' });
     if (order.status === 'pagado') return res.json({ paid: true, number: order.number });
     const s = await settingsFor(projectId);
-    if (!s.token) return res.json({ paid: false, number: order.number });
+    if (order.pay_provider === 'stripe') {
+      if (!s.stripeKey || !order.stripe_session_id) return res.json({ paid: false, number: order.number });
+      const r = await stripe(s.stripeKey, 'GET', `/v1/checkout/sessions/${encodeURIComponent(order.stripe_session_id)}`);
+      if (r.status !== 200) return res.status(502).json({ error: 'No se pudo consultar el pago' });
+      const ok = paysStripe(r.body, order);
+      if (ok) paid(await markPaid(db, order, { id: '' }, now));
+      return res.json({ paid: ok, number: order.number });
+    }
+    if (!s.mpToken) return res.json({ paid: false, number: order.number });
     const q = new URLSearchParams({ external_reference: order.id, sort: 'date_created', criteria: 'desc' });
-    const r = await mp(s.token, 'GET', `/v1/payments/search?${q}`);
+    const r = await mp(s.mpToken, 'GET', `/v1/payments/search?${q}`);
     if (r.status !== 200) return res.status(502).json({ error: 'No se pudo consultar el pago' });
     const pay = (r.body?.results ?? []).find((p) => paysOrder(p, order));
     if (pay) paid(await markPaid(db, order, pay, now));
@@ -282,8 +342,8 @@ export function registerTiendaPublica(app, deps) {
     if (!noticeLimit(projectId)) return res.status(429).end();
     const s = await settingsFor(projectId);
     if (s.error) return res.status(500).end();
-    if (!s.token) return res.status(200).end();
-    const r = await mp(s.token, 'GET', `/v1/payments/${payId}`);
+    if (!s.mpToken) return res.status(200).end();
+    const r = await mp(s.mpToken, 'GET', `/v1/payments/${payId}`);
     if (r.status === 404) return res.status(200).end();
     if (r.status !== 200) return res.status(500).end();   // Mercado Pago no contestó: que reintente
     const ref = String(r.body?.external_reference ?? '');
@@ -293,6 +353,24 @@ export function registerTiendaPublica(app, deps) {
     if (order && order.status === 'pendiente' && paysOrder(r.body, order)) paid(await markPaid(db, order, r.body, now));
     res.status(200).end();
   });
+
+  // TG1: Stripe no avisa solo (haría falta configurar un webhook): cada 5 minutos se preguntan los pedidos de Stripe sin pagar de las últimas 24 h.
+  // shortcut: 50 por vuelta; si una tienda vende más de eso cada 5 minutos, agregar el webhook de Stripe.
+  async function sweepStripe() {
+    const { data: rows, error } = await db.from('forge_shop_orders').select('id, project_id, number, total, status, stripe_session_id')
+      .eq('status', 'pendiente').eq('pay_provider', 'stripe').gte('created_at', new Date(now() - 86_400_000).toISOString()).limit(50);
+    if (error) { logSitio('[tienda] revisión de Stripe falló:', error.message); return; }
+    const keys = new Map();
+    for (const o of rows ?? []) {
+      if (!o.stripe_session_id) continue;
+      if (!keys.has(o.project_id)) keys.set(o.project_id, (await settingsFor(o.project_id)).stripeKey ?? null);
+      const key = keys.get(o.project_id);
+      if (!key) continue;
+      const r = await stripe(key, 'GET', `/v1/checkout/sessions/${encodeURIComponent(o.stripe_session_id)}`);
+      if (r.status === 200 && paysStripe(r.body, o)) paid(await markPaid(db, o, { id: '' }, now));
+    }
+  }
+  return { sweepStripe };
 }
 
 /** Rutas con sesión: Ajustes (dueño o equipo) y las ventas en el panel del cliente. */
@@ -300,10 +378,12 @@ export function registerTienda(app, deps) {
   const { supabaseAdmin: db, encryptAES256, logSitio = () => {}, fetchImpl = fetch, now = () => Date.now(), appUrl = () => 'https://nebustudio.app', fulfill = null } = deps;
   const { projectFor, clientSiteFor } = makeSiteAccess(db);
   const mp = makeMp(fetchImpl, logSitio);
+  const stripe = makeStripe(fetchImpl, logSitio);
 
-  const read = (projectId) => db.from('forge_shop_settings').select('mp_token_enc, mp_user_id, mp_nickname, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
+  const read = (projectId) => db.from('forge_shop_settings').select('provider, mp_token_enc, mp_user_id, mp_nickname, stripe_key_enc, stripe_account, catalog, shipping_fee, max_qty').eq('project_id', projectId).maybeSingle();
   const view = (s, projectId) => ({
     connected: Boolean(s?.mp_token_enc), nickname: s?.mp_nickname ?? null, userId: s?.mp_user_id ?? null,
+    provider: s?.provider === 'stripe' ? 'stripe' : 'mercadopago', stripeConnected: Boolean(s?.stripe_key_enc), stripeAccount: s?.stripe_account ?? null,
     catalog: Array.isArray(s?.catalog) ? s.catalog : [], shippingFee: Number(s?.shipping_fee ?? 0), maxQty: Number(s?.max_qty) || SHOP_LIMITS.qty,
     checkoutUrl: `${appUrl().replace(/\/$/, '')}/api/public/shop/${projectId}/checkout`,
   });
@@ -345,7 +425,7 @@ export function registerTienda(app, deps) {
     if (r.status !== 200 || !r.body?.id) return res.status(502).json({ error: 'unreachable' });
     if (r.body.site_id && r.body.site_id !== 'MLM') return res.status(400).json({ error: 'not_mexico' });   // cobramos en MXN
     const { error } = await db.from('forge_shop_settings').upsert({
-      project_id: p.id, mp_token_enc: encryptAES256(token), mp_user_id: String(r.body.id).slice(0, 40), mp_nickname: String(r.body.nickname ?? '').slice(0, 120) || null,
+      project_id: p.id, provider: 'mercadopago', mp_token_enc: encryptAES256(token), mp_user_id: String(r.body.id).slice(0, 40), mp_nickname: String(r.body.nickname ?? '').slice(0, 120) || null,
       updated_by: req.userId, updated_at: new Date(now()).toISOString(),
     }, { onConflict: 'project_id' });
     if (error) { logSitio('[tienda] llave no guardada:', error.message); return res.status(500).json({ error: 'Could not save token' }); }
@@ -355,8 +435,50 @@ export function registerTienda(app, deps) {
   app.delete('/api/projects/:projectId/shop/token', async (req, res) => {
     const p = await projectFor(req, res);
     if (!p) return;
-    const { error } = await db.from('forge_shop_settings').update({ mp_token_enc: null, mp_user_id: null, mp_nickname: null }).eq('project_id', p.id);
+    const { data: cur } = await read(p.id);
+    // Si también hay Stripe, la tienda sigue cobrando con Stripe en vez de quedarse sin cobro.
+    const { error } = await db.from('forge_shop_settings').update({ mp_token_enc: null, mp_user_id: null, mp_nickname: null, ...(cur?.stripe_key_enc ? { provider: 'stripe' } : {}) }).eq('project_id', p.id);
     if (error) return res.status(500).json({ error: 'Could not delete token' });
+    await send(res, p.id);
+  });
+
+  // TG1: llave secreta de Stripe (sk_… o rk_…). Se prueba con /v1/account y se guarda cifrada; al conectarla, la tienda cobra con Stripe.
+  app.put('/api/projects/:projectId/shop/stripe', async (req, res) => {
+    const p = await projectFor(req, res);
+    if (!p) return;
+    const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+    if (!STRIPE_KEY_RE.test(key)) return res.status(400).json({ error: 'token_invalid' });
+    const r = await stripe(key, 'GET', '/v1/account');
+    if (r.status === 401 || r.status === 403) return res.status(400).json({ error: 'token_invalid' });
+    if (r.status !== 200 || !r.body?.id) return res.status(502).json({ error: 'unreachable' });
+    const name = r.body.business_profile?.name || r.body.settings?.dashboard?.display_name || r.body.id;
+    const { error } = await db.from('forge_shop_settings').upsert({
+      project_id: p.id, provider: 'stripe', stripe_key_enc: encryptAES256(key), stripe_account: String(name).slice(0, 120),
+      updated_by: req.userId, updated_at: new Date(now()).toISOString(),
+    }, { onConflict: 'project_id' });
+    if (error) { logSitio('[tienda] llave de Stripe no guardada:', error.message); return res.status(500).json({ error: 'Could not save token' }); }
+    await send(res, p.id);
+  });
+
+  app.delete('/api/projects/:projectId/shop/stripe', async (req, res) => {
+    const p = await projectFor(req, res);
+    if (!p) return;
+    const { error } = await db.from('forge_shop_settings').update({ stripe_key_enc: null, stripe_account: null, provider: 'mercadopago' }).eq('project_id', p.id);
+    if (error) return res.status(500).json({ error: 'Could not delete token' });
+    await send(res, p.id);
+  });
+
+  // Con las dos llaves puestas, el dueño elige con cuál cobra.
+  app.put('/api/projects/:projectId/shop/provider', async (req, res) => {
+    const p = await projectFor(req, res);
+    if (!p) return;
+    const provider = req.body?.provider;
+    if (provider !== 'mercadopago' && provider !== 'stripe') return res.status(400).json({ error: 'invalid' });
+    const { data: cur, error: rErr } = await read(p.id);
+    if (rErr) return res.status(500).json({ error: 'Could not read shop' });
+    if (!(provider === 'stripe' ? cur?.stripe_key_enc : cur?.mp_token_enc)) return res.status(400).json({ error: 'not_connected' });
+    const { error } = await db.from('forge_shop_settings').update({ provider }).eq('project_id', p.id);
+    if (error) return res.status(500).json({ error: 'Could not save shop' });
     await send(res, p.id);
   });
 
@@ -376,7 +498,7 @@ export function registerTienda(app, deps) {
     if (!site) return;
     if (!site.p) return res.json({ enabled: false, orders: [] });
     const [{ data: s }, { data: rows, error }] = await Promise.all([
-      db.from('forge_shop_settings').select('mp_token_enc').eq('project_id', site.p.id).maybeSingle(),
+      db.from('forge_shop_settings').select('mp_token_enc, stripe_key_enc').eq('project_id', site.p.id).maybeSingle(),
       db.from('forge_shop_orders').select('number, created_at, status, total, shipping, items, buyer, fulfillment_status, fulfillment_error, canceled_at').eq('project_id', site.p.id).order('created_at', { ascending: false }).limit(50),
     ]);
     if (error) return res.status(500).json({ error: 'Could not read orders' });
@@ -385,6 +507,6 @@ export function registerTienda(app, deps) {
       items: (o.items ?? []).map((l) => ({ name: l.name, qty: l.qty })), buyer: { name: o.buyer?.name ?? null, city: o.buyer?.city ?? null, state: o.buyer?.state ?? null },
       warehouse: o.canceled_at ? { status: 'cancelado', error: null } : o.fulfillment_status ? { status: o.fulfillment_status, error: o.fulfillment_error ?? null } : null,
     }));
-    res.json({ enabled: Boolean(s?.mp_token_enc) || orders.length > 0, orders });
+    res.json({ enabled: Boolean(s?.mp_token_enc || s?.stripe_key_enc) || orders.length > 0, orders });
   });
 }

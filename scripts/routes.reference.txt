@@ -148,6 +148,9 @@ GET /api/projects/:projectId/shop
 PUT /api/projects/:projectId/shop
 PUT /api/projects/:projectId/shop/token
 DELETE /api/projects/:projectId/shop/token
+PUT /api/projects/:projectId/shop/stripe
+DELETE /api/projects/:projectId/shop/stripe
+PUT /api/projects/:projectId/shop/provider
 POST /api/projects/:projectId/shop/orders/:orderId/fulfill
 GET /api/client/groups/:groupId/shop/orders
 GET /api/static-import/config
