@@ -37,7 +37,8 @@ const LABELS: Record<string, { en: string; es: string }> = {
   quantity: { en: 'Pieces', es: 'Piezas' }, carrier: { en: 'Carrier', es: 'Paquetería' }, tracking_number: { en: 'Tracking', es: 'Guía' },
   expected_arrival_date: { en: 'Expected', es: 'Llegada esperada' }, package_count: { en: 'Packages', es: 'Bultos' }, sku: { en: 'SKU', es: 'SKU' },
   name: { en: 'Product', es: 'Producto' }, available_quantity: { en: 'Available', es: 'Disponibles' }, order_number: { en: 'Order', es: 'Pedido' },
-  type: { en: 'Type', es: 'Tipo' },
+  type: { en: 'Type', es: 'Tipo' }, occurred_at: { en: 'Date', es: 'Fecha' }, channel: { en: 'Channel', es: 'Medio' },
+  description: { en: 'What happened', es: 'Qué pasó' }, object_type: { en: 'About', es: 'Sobre' },
 };
 const COLUMNS: Record<Section, string[]> = {
   orders: ['number', 'ordered_at', 'status', 'quantity', 'total', 'carrier', 'tracking_number'],
@@ -45,8 +46,9 @@ const COLUMNS: Record<Section, string[]> = {
   inbound: ['number', 'status', 'expected_arrival_date', 'package_count', 'quantity'],
   returns: ['number', 'order_number', 'status', 'created_at'],
   invoices: ['number', 'type', 'created_at', 'total'],
-  activity: [],
+  activity: ['occurred_at', 'description', 'object_type', 'number', 'channel'],   // BX1 check: lo que BiuBox manda de verdad
 };
+const OBJECT_TYPE: Record<string, string> = { order: 'Pedido', inbound_shipment: 'Envío al almacén', return: 'Devolución', product: 'Producto', invoice: 'Factura', lot: 'Lote' };
 const STATUS: Record<string, string> = {
   pending: 'Pendiente', allocated: 'Con inventario', out_of_stock: 'Sin existencias', picked: 'Surtido', packed: 'Empacado', shipped: 'Enviado',
   in_transit: 'En camino', delivered: 'Entregado', canceled: 'Cancelado', created: 'Registrado', received: 'Recibido', closed: 'Cerrado',
@@ -74,6 +76,7 @@ export function cellText(key: string, v: unknown, lang: Lang): string {
   if (isMoney(v)) return v.amount.toLocaleString(lang === 'es' ? 'es-MX' : 'en-US', { style: 'currency', currency: v.currency });
   if (typeof v === 'string' && key.endsWith('_at') && !Number.isNaN(Date.parse(v))) return new Date(v).toLocaleDateString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
   if (key === 'status' && typeof v === 'string' && lang === 'es') return STATUS[v] ?? v;
+  if (key === 'object_type' && typeof v === 'string' && lang === 'es') return OBJECT_TYPE[v] ?? v;
   if (typeof v === 'object') return '…';
   return String(v);
 }

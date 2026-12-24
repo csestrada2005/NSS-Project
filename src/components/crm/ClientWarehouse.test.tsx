@@ -12,7 +12,9 @@ describe('ClientWarehouse', () => {
 
   it('columnas conocidas primero; si no viene ninguna, los datos simples de la primera fila', () => {
     expect(columnsFor('orders', [{ number: 'P', status: 'shipped', extra: 1 }])).toEqual(['number', 'status']);
-    expect(columnsFor('activity', [{ action: 'canceled', at: 'x', meta: { a: 1 }, who: 'k7' }])).toEqual(['action', 'at', 'who']);
+    expect(columnsFor('activity', [{ occurred_at: 'x', channel: 'api', description: 'd', object_type: 'order', number: 'P', partial: false }]))
+      .toEqual(['occurred_at', 'description', 'object_type', 'number', 'channel']);   // forma real (check BX1); «partial» no se enseña
+    expect(columnsFor('invoices', [{ action: 'canceled', at: 'x', meta: { a: 1 }, who: 'k7' }])).toEqual(['action', 'at', 'who']);
     expect(columnsFor('activity', [])).toEqual([]);
   });
 
@@ -23,6 +25,7 @@ describe('ClientWarehouse', () => {
     expect(cellText('status', 'shipped', 'en')).toBe('shipped');
     expect(cellText('ordered_at', '2026-12-09T02:18:56+00:00', 'es')).toMatch(/2026/);
     expect(cellText('carrier', null, 'es')).toBe('—');
+    expect(cellText('object_type', 'inbound_shipment', 'es')).toBe('Envío al almacén');
     expect(cellText('items', [{ a: 1 }], 'es')).toBe('…');
   });
 });
