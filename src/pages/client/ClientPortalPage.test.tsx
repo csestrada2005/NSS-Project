@@ -212,8 +212,9 @@ describe('ClientPortalPage: Bento y pestañas de negocio', () => {
     await waitFor(() => expect(calls.filter((u) => u.includes('/visits')).length).toBe(before + 1));
   });
 
-  it('con tienda y almacén: 3 pestañas limpias (Mi sitio, Ventas, Almacén); resumen rápido encima del bento y cada tarjeta abre su pestaña', async () => {
+  it('con tienda y almacén: 3 pestañas limpias (Mi sitio, Ventas, Almacén); ignora pendientes de más de 24 h y cada tarjeta abre su pestaña', async () => {
     const now = new Date().toISOString();
+    const oldPending = new Date(Date.now() - 30 * 3_600_000).toISOString();
     answer({
       '/visits': emptyVisits,
       '/scores': { linked: false, mobile: null, desktop: null },
@@ -222,6 +223,7 @@ describe('ClientPortalPage: Bento y pestañas de negocio', () => {
         orders: [
           { number: 'W-2', createdAt: now, status: 'pagado', total: 720, items: [{ name: 'Gummy Pack', qty: 2 }], buyer: { name: 'Ana', city: null, state: null }, warehouse: { status: 'enviado' } },
           { number: 'W-1', createdAt: now, status: 'pendiente', total: 360, items: [{ name: 'Gummy Pack', qty: 1 }], buyer: { name: 'Beto', city: null, state: null }, warehouse: null },
+          { number: 'W-OLD', createdAt: oldPending, status: 'pendiente', total: 999, items: [{ name: 'Abandonado', qty: 1 }], buyer: { name: 'Carlos', city: null, state: null }, warehouse: null },
         ],
       },
       '/biubox/inventory': { products: [{ sku: 'A', name: 'Gummy Pack', available_quantity: 8 }, { sku: 'B', name: 'Mix', available_quantity: 140 }] },
@@ -235,7 +237,10 @@ describe('ClientPortalPage: Bento y pestañas de negocio', () => {
     await waitFor(() => expect(boxCard.textContent).toMatch(/1 producto se está acabando.*Gummy Pack: quedan 8.*1 pedido enviado por el almacén/));
     expect(screen.getAllByRole('tab').map((b) => b.textContent)).toEqual(['Mi sitio', 'Ventas', 'Almacén']);
     fireEvent.click(screen.getByText('Ver mis ventas'));
-    expect(await screen.findByTestId('client-sales')).toBeTruthy();
+    const sales = await screen.findByTestId('client-sales');
+    expect(sales.textContent).toContain('W-2');
+    expect(sales.textContent).toContain('W-1');
+    expect(sales.textContent).not.toContain('W-OLD');
     expect(screen.queryByTestId('overview-shop')).toBeNull();
   });
 

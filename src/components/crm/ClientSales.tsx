@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { SupabaseService } from '@/services/SupabaseService';
 import { EmptyNote } from '@/components/crm/EmptyNote';
 import { StatusPill, type Tone } from '@/components/crm/StatusPill';
+import { isRecentPending } from '@/components/crm/ClientOverview';
 
 // BX3a (2026-12-23): ventas que Wyrd cobró por el sitio (Mercado Pago). Solo leer. Aparece si la tienda tiene Mercado Pago o ya hay ventas.
 type Lang = 'en' | 'es';
@@ -54,16 +55,18 @@ export function ClientSales({ groupId, lang }: { groupId: string; lang: Lang }) 
   if (data !== 'error' && !data.enabled) return null;
   const loc = lang === 'es' ? 'es-MX' : 'en-US';
   const money = (n: number) => n.toLocaleString(loc, { style: 'currency', currency: 'MXN' });
+  // Intentos sin pagar de más de 24 h son carritos abandonados: no ensucian la lista de Ventas.
+  const visibleOrders = data !== 'error' ? data.orders.filter((o) => o.status === 'pagado' || isRecentPending(o)) : [];
   return (
     <div className="space-y-3" data-testid="client-sales">
       <h3 className="text-sm font-semibold text-foreground">{t.title[lang]}</h3>
       {data === 'error' ? <EmptyNote>{t.error[lang]}</EmptyNote>
-        : data.orders.length === 0 ? <EmptyNote>{t.empty[lang]}</EmptyNote>
+        : visibleOrders.length === 0 ? <EmptyNote>{t.empty[lang]}</EmptyNote>
         : (
           <>
             <p className="text-[13px] text-muted-foreground">{t.last[lang]}</p>
             <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-              {data.orders.map((o) => {
+              {visibleOrders.map((o) => {
                 const wh = shipping(o, lang);
                 return (
                   <li key={o.number} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 py-3">

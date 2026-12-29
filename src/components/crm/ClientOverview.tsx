@@ -19,7 +19,14 @@ export type ShopOrder = {
 export type ShopData = { enabled: boolean; orders: ShopOrder[] };
 
 const WEEK = 7 * 86_400_000;
+const DAY = 86_400_000;
 const LOW_STOCK = 10;   // el mismo umbral que la tienda (server/shopStock.js)
+
+/** Un intento sin pagar solo cuenta mientras tiene menos de 24 h (después es un carrito abandonado). */
+export function isRecentPending(o: { status: string; createdAt: string }, now = Date.now()) {
+  const at = Date.parse(o.createdAt);
+  return o.status === 'pendiente' && Number.isFinite(at) && now - at <= DAY;
+}
 
 const t = {
   shop: { en: 'Your shop', es: 'Tu tienda' },
@@ -66,14 +73,14 @@ export function useClientFeatures(groupId: string) {
   return { shop, box };
 }
 
-/** Ventas de los últimos 7 días: solo pagadas y no canceladas en el almacén. */
+/** Ventas de los últimos 7 días: solo pagadas (no canceladas en el almacén) y pendientes de las últimas 24 h. */
 export function weekSales(orders: ShopOrder[], now = Date.now()) {
   const week = orders.filter((o) => now - Date.parse(o.createdAt) <= WEEK);
   const paid = week.filter((o) => o.status === 'pagado' && o.warehouse?.status !== 'cancelado');
   return {
     total: paid.reduce((s, o) => s + o.total, 0),
     paid: paid.length,
-    pending: week.filter((o) => o.status === 'pendiente').length,
+    pending: orders.filter((o) => isRecentPending(o, now)).length,
     sent: paid.filter((o) => o.warehouse?.status === 'enviado').length,
     last: orders.find((o) => o.status === 'pagado') ?? null,
   };
