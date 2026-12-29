@@ -118,57 +118,88 @@ const MesTab = () => {
   const gain = profit(income, totals) - teamOf(month);
   const cover = coverage(overview.mrr, totals.fijos);
   const monthCosts = costs.filter((c) => costAppliesTo(c, month));
-  const field = 'rounded-md border border-border bg-background px-3 py-1.5 text-sm';
+  const field = 'rounded-lg border border-border bg-background px-3 py-2 text-sm';
 
   const Card = ({ label, value, tone }: { label: string; value: number; tone?: string }) => (
-    <div className="rounded-lg border border-border bg-card p-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`text-xl font-bold ${tone ?? 'text-foreground'}`}>{money(value, lang)}</p>
+    <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className={`text-xl sm:text-2xl font-bold tracking-tight mt-1.5 tabular-nums ${tone ?? 'text-foreground'}`}>{money(value, lang)}</p>
     </div>
   );
 
+  const coverPct = cover === null ? null : Math.round(cover * 100);
+
   return (
-    <div className="space-y-8 max-w-4xl">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
-      </div>
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl text-foreground">{t.title[lang]}</h1>
+          <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+        </div>
 
-      <div className="flex items-center gap-3">
-        <Button size="sm" variant="outline" aria-label={t.prev[lang]} onClick={() => setMonth(addMonths(month, -1))}>‹</Button>
-        <p className="text-lg font-semibold text-foreground capitalize min-w-[10rem] text-center">{monthLabel(month, lang)}</p>
-        <Button size="sm" variant="outline" aria-label={t.next[lang]} onClick={() => setMonth(addMonths(month, 1))}>›</Button>
-      </div>
+        <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-card p-1">
+          <Button size="sm" variant="ghost" aria-label={t.prev[lang]} onClick={() => setMonth(addMonths(month, -1))}>‹</Button>
+          <p className="text-sm font-semibold text-foreground capitalize min-w-[9.5rem] text-center">{monthLabel(month, lang)}</p>
+          <Button size="sm" variant="ghost" aria-label={t.next[lang]} onClick={() => setMonth(addMonths(month, 1))}>›</Button>
+        </div>
+      </header>
 
-      <div className="grid gap-3 grid-cols-2 md:grid-cols-5">
+      <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         <Card label={t.collected[lang]} value={income} />
         <Card label={t.fixed[lang]} value={totals.fijos} />
         <Card label={t.variable[lang]} value={totals.variables} />
         <Card label={t.team[lang]} value={teamOf(month)} />
-        <Card label={t.profit[lang]} value={gain} tone={gain < 0 ? 'text-red-500' : 'text-emerald-500'} />
+        <Card label={t.profit[lang]} value={gain} tone={gain < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-[#4CC38A]'} />
       </div>
 
-      <p className="text-sm text-muted-foreground">
-        {t.recurring[lang]}: <b className="text-foreground">{money(overview.mrr, lang)}</b> ·{' '}
-        {cover === null ? t.noFixed[lang] : <><b className="text-foreground">{Math.round(cover * 100)}%</b> {t.coverage[lang]}</>}
-      </p>
+      {/* Cobertura MRR sobre costos fijos */}
+      <section className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+          <p className="text-muted-foreground">
+            {t.recurring[lang]}: <b className="text-foreground text-base tabular-nums">{money(overview.mrr, lang)}</b>
+          </p>
+          <p className="text-muted-foreground">
+            {coverPct === null
+              ? t.noFixed[lang]
+              : <><b className="text-foreground tabular-nums">{coverPct}%</b> {t.coverage[lang]}</>}
+          </p>
+        </div>
+        {coverPct !== null && (
+          <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${coverPct >= 100 ? 'bg-[#4CC38A]' : 'bg-primary'}`}
+              style={{ width: `${Math.min(100, Math.max(0, coverPct))}%` }}
+            />
+          </div>
+        )}
+      </section>
 
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-foreground">{t.history[lang]}</h2>
-        <div className="overflow-x-auto rounded-lg border border-border">
+      <section className="rounded-xl border border-border bg-card p-5 space-y-3">
+        <h2 className="text-base font-semibold text-foreground">{t.history[lang]}</h2>
+        <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-xs text-muted-foreground"><tr className="text-left">
-              <th className="p-2">{t.month[lang]}</th><th className="p-2">{t.collected[lang]}</th><th className="p-2">{t.fixed[lang]}</th><th className="p-2">{t.variable[lang]}</th><th className="p-2">{t.team[lang]}</th><th className="p-2">{t.profit[lang]}</th>
-            </tr></thead>
-            <tbody>
+            <thead className="text-xs text-muted-foreground">
+              <tr className="border-b border-border">
+                <th className="py-2.5 pr-3 text-left">{t.month[lang]}</th>
+                <th className="py-2.5 px-3 text-right">{t.collected[lang]}</th>
+                <th className="py-2.5 px-3 text-right">{t.fixed[lang]}</th>
+                <th className="py-2.5 px-3 text-right">{t.variable[lang]}</th>
+                <th className="py-2.5 px-3 text-right">{t.team[lang]}</th>
+                <th className="py-2.5 pl-3 text-right">{t.profit[lang]}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/70 tabular-nums">
               {months.map((m) => {
                 const mt = monthTotals(costs, m);
                 const g = profit(paidOf(m), mt) - teamOf(m);
                 return (
-                  <tr key={m} className="border-t border-border">
-                    <td className="p-2 capitalize">{monthLabel(m, lang)}</td><td className="p-2">{money(paidOf(m), lang)}</td>
-                    <td className="p-2">{money(mt.fijos, lang)}</td><td className="p-2">{money(mt.variables, lang)}</td><td className="p-2">{money(teamOf(m), lang)}</td>
-                    <td className={`p-2 font-medium ${g < 0 ? 'text-red-500' : ''}`}>{money(g, lang)}</td>
+                  <tr key={m} className={m === month ? 'bg-accent/40' : ''}>
+                    <td className="py-2.5 pr-3 capitalize font-medium text-foreground">{monthLabel(m, lang)}</td>
+                    <td className="py-2.5 px-3 text-right text-foreground">{money(paidOf(m), lang)}</td>
+                    <td className="py-2.5 px-3 text-right text-muted-foreground">{money(mt.fijos, lang)}</td>
+                    <td className="py-2.5 px-3 text-right text-muted-foreground">{money(mt.variables, lang)}</td>
+                    <td className="py-2.5 px-3 text-right text-muted-foreground">{money(teamOf(m), lang)}</td>
+                    <td className={`py-2.5 pl-3 text-right font-semibold ${g < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-[#4CC38A]'}`}>{money(g, lang)}</td>
                   </tr>
                 );
               })}
@@ -177,46 +208,59 @@ const MesTab = () => {
         </div>
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-foreground">{t.costs[lang]} · <span className="capitalize">{monthLabel(month, lang)}</span></h2>
-        <div className="flex flex-wrap gap-2">
-          <Select aria-label={t.kind[lang]} value={kind} onChange={(e) => setKind(e.target.value as 'fijo' | 'variable')} className={field}>
-            <option value="fijo">{t.fijo[lang]}</option><option value="variable">{t.variable1[lang]}</option>
-          </Select>
-          <input aria-label={t.name[lang]} placeholder={t.name[lang]} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />
-          <input aria-label={t.amount[lang]} placeholder={t.amount[lang]} type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${field} w-36`} />
-          <Button size="sm" onClick={save} disabled={saving || !name.trim() || !(Number(amount) > 0)}>{t.add[lang]}</Button>
-        </div>
-        {monthCosts.length === 0 && <p className="text-xs text-muted-foreground">{t.noCosts[lang]}</p>}
-        {monthCosts.map((c) => editing === c.id ? (
-          <InlineEdit key={c.id} lang={lang} fields={[{ key: 'name', label: t.name[lang], max: 120 }, { key: 'amount', label: t.amount[lang], type: 'number' }]} values={{ name: c.name, amount: String(c.amount) }} hint={c.kind === 'fijo' ? t.editHint[lang] : undefined} onSave={(v) => saveCost(c, v)} onCancel={() => setEditing(null)} />
-        ) : (
-          <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">{c.name}</p>
-              <p className="text-xs text-muted-foreground">{c.kind === 'fijo' ? t.fixed[lang] : t.variable[lang]}{c.source === 'tarjeta' ? ` · ${t.card[lang]}` : ''}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-foreground">{money(c.amount, lang)}</span>
-              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setEditing(c.id)}>{t.edit[lang]}</Button>
-              {c.kind === 'fijo' && c.start_month < month && <Button size="sm" variant="outline" loading={busy === 's' + c.id} disabled={busy !== null} onClick={() => run('s' + c.id, () => stop(c))}>{t.stop[lang]}</Button>}
-              <Button size="sm" variant="outline" loading={busy === 'd' + c.id} disabled={busy !== null} onClick={() => run('d' + c.id, () => remove(c))}>{t.del[lang]}</Button>
-            </div>
+      <div className="grid gap-6 lg:grid-cols-2 items-start">
+        <section className="rounded-xl border border-border bg-card p-5 space-y-4">
+          <h2 className="text-base font-semibold text-foreground">{t.costs[lang]} · <span className="capitalize">{monthLabel(month, lang)}</span></h2>
+          <div className="flex flex-wrap gap-2">
+            <Select aria-label={t.kind[lang]} value={kind} onChange={(e) => setKind(e.target.value as 'fijo' | 'variable')} className={field}>
+              <option value="fijo">{t.fijo[lang]}</option><option value="variable">{t.variable1[lang]}</option>
+            </Select>
+            <input aria-label={t.name[lang]} placeholder={t.name[lang]} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} className={`${field} flex-1 min-w-[10rem]`} />
+            <input aria-label={t.amount[lang]} placeholder={t.amount[lang]} type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${field} w-36`} />
+            <Button size="sm" onClick={save} disabled={saving || !name.trim() || !(Number(amount) > 0)}>{t.add[lang]}</Button>
           </div>
-        ))}
-      </section>
+          {monthCosts.length === 0 && <p className="text-xs text-muted-foreground py-2">{t.noCosts[lang]}</p>}
+          <div className="space-y-2">
+            {monthCosts.map((c) => editing === c.id ? (
+              <InlineEdit key={c.id} lang={lang} fields={[{ key: 'name', label: t.name[lang], max: 120 }, { key: 'amount', label: t.amount[lang], type: 'number' }]} values={{ name: c.name, amount: String(c.amount) }} hint={c.kind === 'fijo' ? t.editHint[lang] : undefined} onSave={(v) => saveCost(c, v)} onCancel={() => setEditing(null)} />
+            ) : (
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/60 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">{c.name}</p>
+                  <p className="text-xs text-muted-foreground">{c.kind === 'fijo' ? t.fixed[lang] : t.variable[lang]}{c.source === 'tarjeta' ? ` · ${t.card[lang]}` : ''}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-foreground tabular-nums">{money(c.amount, lang)}</span>
+                  <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setEditing(c.id)}>{t.edit[lang]}</Button>
+                  {c.kind === 'fijo' && c.start_month < month && <Button size="sm" variant="outline" loading={busy === 's' + c.id} disabled={busy !== null} onClick={() => run('s' + c.id, () => stop(c))}>{t.stop[lang]}</Button>}
+                  <Button size="sm" variant="outline" loading={busy === 'd' + c.id} disabled={busy !== null} onClick={() => run('d' + c.id, () => remove(c))}>{t.del[lang]}</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
 
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-foreground">{t.receivable[lang]}</h2>
-        <p className="text-sm text-muted-foreground">{t.pending[lang]}: <b className="text-foreground">{money(overview.pending_total, lang)}</b> · {t.overdue[lang]}: <b className="text-red-500">{money(overview.overdue_total, lang)}</b></p>
-        {overview.receivables.length === 0 && <p className="text-xs text-muted-foreground">{t.none[lang]}</p>}
-        {overview.receivables.map((r) => (
-          <div key={r.id} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
-            <span className="min-w-0 truncate text-foreground">{r.description || r.invoice_number || '—'}{r.due_date ? <span className="text-xs text-muted-foreground"> · {t.due[lang]} {r.due_date}</span> : null}</span>
-            <span className={r.status === 'overdue' ? 'font-semibold text-red-500' : 'font-semibold text-foreground'}>{money(r.amount, lang)}</span>
+        <section className="rounded-xl border border-border bg-card p-5 space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-semibold text-foreground">{t.receivable[lang]}</h2>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {t.pending[lang]}: <b className="text-foreground">{money(overview.pending_total, lang)}</b> · {t.overdue[lang]}: <b className="text-red-500">{money(overview.overdue_total, lang)}</b>
+            </p>
           </div>
-        ))}
-      </section>
+          {overview.receivables.length === 0 && <p className="text-xs text-muted-foreground py-2">{t.none[lang]}</p>}
+          <div className="space-y-2">
+            {overview.receivables.map((r) => (
+              <div key={r.id} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background/60 px-3.5 py-2.5 text-sm">
+                <span className="min-w-0 truncate text-foreground">
+                  {r.description || r.invoice_number || '—'}
+                  {r.due_date ? <span className="text-xs text-muted-foreground"> · {t.due[lang]} {r.due_date}</span> : null}
+                </span>
+                <span className={`shrink-0 tabular-nums font-semibold ${r.status === 'overdue' ? 'text-red-500' : 'text-foreground'}`}>{money(r.amount, lang)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 };
@@ -231,18 +275,28 @@ const FinanzasPage = () => {
     { id: 'devs', label: lang === 'es' ? 'Pagos al equipo' : 'Team payments' },
   ];
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div className="flex gap-1 border-b border-border">
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1">
         {tabs.map((x) => (
-          <button key={x.id} onClick={() => setTab(x.id)} className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${tab === x.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{x.label}</button>
+          <button
+            key={x.id}
+            onClick={() => setTab(x.id)}
+            className={`px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${
+              tab === x.id
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+            }`}
+          >
+            {x.label}
+          </button>
         ))}
       </div>
       {tab === 'mes' ? <MesTab /> : tab === 'pagos' ? <StaffFinance /> : tab === 'devs' ? <TeamPayouts manage /> : (
         <>
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+          <header>
+            <h1 className="text-2xl sm:text-3xl text-foreground">{t.title[lang]}</h1>
             <p className="text-sm text-muted-foreground mt-1">{lang === 'es' ? 'Cuánto deja cada proyecto: lo cobrado menos créditos de Forge, gastos extra y comisión.' : 'What each project leaves: collected minus Forge credits, extra costs and commission.'}</p>
-          </div>
+          </header>
           <ProyectosTab />
         </>
       )}

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Pagination from '@/components/Pagination';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
-import { Building2, Plus, RotateCcw, Hand, Handshake, Pencil, Trash2, X } from 'lucide-react';
+import { Building2, Plus, RotateCcw, Hand, Handshake, Pencil, Trash2, X, Search, Mail, Phone } from 'lucide-react';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -247,28 +247,37 @@ const LeadsPage = () => {
   const tabLabel = (k: Tab) => (k === 'pool' ? `${t.pool[lang]} (${poolData.total})` : k === 'mine' ? `${(isAdmin ? t.all : t.mine)[lang]} (${mineData.total})` : t.add[lang]);
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
-      </div>
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl text-foreground">{t.title[lang]}</h1>
+          <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+        </div>
 
-      {blocked && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">{blocked}</div>}
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1">
+          {tabs.map((k) => (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              className={`px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${
+                tab === k
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+              }`}
+            >
+              {tabLabel(k)}
+            </button>
+          ))}
+        </div>
+      </header>
 
-      <div className="flex gap-1 border-b border-border">
-        {tabs.map((k) => (
-          <button
-            key={k}
-            onClick={() => setTab(k)}
-            className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${tab === k ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-          >
-            {tabLabel(k)}
-          </button>
-        ))}
-      </div>
+      {blocked && <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">{blocked}</div>}
 
       {(tab === 'pool' || tab === 'mine') && (
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t.search[lang]} aria-label={t.search[lang]} className="max-w-md" />
+        <div className="relative max-w-md">
+          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t.search[lang]} aria-label={t.search[lang]} className="pl-9" />
+        </div>
       )}
 
       {tab === 'pool' && (
@@ -345,29 +354,31 @@ const LeadsPage = () => {
 };
 
 const Grid = ({ children, empty }: { children: React.ReactNode; empty: string | null }) =>
-  empty ? <p className="text-sm text-muted-foreground py-10 text-center">{empty}</p> : <div className="grid gap-3 md:grid-cols-2">{children}</div>;
+  empty ? <p className="text-sm text-muted-foreground py-12 text-center rounded-xl border border-dashed border-border">{empty}</p> : <div className="grid gap-4 md:grid-cols-2">{children}</div>;
 
 const LeadCard = ({ lead, lang, children }: { lead: Contact; lang: Lang; children: React.ReactNode }) => (
-  <div className="rounded-lg border border-border bg-card p-4 flex flex-col gap-3">
+  <div className="rounded-xl border border-border bg-card p-5 flex flex-col gap-3.5">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <p className="font-semibold text-foreground truncate">{lead.name}</p>
+        <p className="text-base font-semibold text-foreground truncate">{lead.name}</p>
         {lead.company && (
-          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-            <Building2 size={12} />
-            {lead.company}
+          <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5 truncate">
+            <Building2 size={12} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">{lead.company}</span>
           </p>
         )}
       </div>
-      <span className="text-xs text-muted-foreground shrink-0">{dateOf(lead.created_at, lang)}</span>
+      <span className="text-xs text-muted-foreground shrink-0 tabular-nums">{dateOf(lead.created_at, lang)}</span>
     </div>
-    <p className="text-sm text-foreground/80">{lead.project_summary || t.noSummary[lang]}</p>
-    <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
-      {lead.source && <span>{lead.source}</span>}
-      {lead.email && <span>{lead.email}</span>}
-      {lead.phone && <span>{lead.phone}</span>}
-    </div>
-    <div className="flex items-center justify-between gap-2 flex-wrap">{children}</div>
+    <p className="text-sm text-foreground/85 leading-relaxed">{lead.project_summary || t.noSummary[lang]}</p>
+    {(lead.source || lead.email || lead.phone) && (
+      <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        {lead.source && <span className="rounded-md bg-muted px-2 py-0.5 font-medium text-foreground/80">{lead.source}</span>}
+        {lead.email && <span className="inline-flex items-center gap-1"><Mail size={12} aria-hidden="true" />{lead.email}</span>}
+        {lead.phone && <span className="inline-flex items-center gap-1 tabular-nums"><Phone size={12} aria-hidden="true" />{lead.phone}</span>}
+      </div>
+    )}
+    <div className="mt-auto pt-3 border-t border-border/60 flex items-center justify-between gap-2 flex-wrap">{children}</div>
   </div>
 );
 

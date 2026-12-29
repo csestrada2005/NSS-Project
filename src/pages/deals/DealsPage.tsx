@@ -3,7 +3,7 @@ import PageLoading from '@/components/brand/PageLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { X, CalendarClock, Repeat } from 'lucide-react';
+import { X, CalendarClock, Repeat, TrendingUp, Award, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -90,6 +90,13 @@ const t = {
 const money = (n: number | null | undefined) => (n ? `$${Number(n).toLocaleString('en-US')}` : '—');
 const day = (iso: string | null | undefined, lang: Lang) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString(lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
+const STAGE_DOT: Record<Stage, string> = {
+  proposal: 'bg-muted-foreground',
+  negotiation: 'bg-amber-500',
+  closed_won: 'bg-[#4CC38A]',
+  closed_lost: 'bg-[#D62828]',
+};
+
 const DealsPage = () => {
   const { lang } = useLanguage();
   const navigate = useNavigate();
@@ -133,45 +140,65 @@ const DealsPage = () => {
   if (loading) return <PageLoading />;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">{t.title[lang]}</h1>
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <header>
+        <h1 className="text-2xl sm:text-3xl text-foreground">{t.title[lang]}</h1>
         <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
-      </div>
+      </header>
 
-      {failed && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">{t.loadFail[lang]}</div>}
+      {failed && <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">{t.loadFail[lang]}</div>}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[[t.open, stats.pipeline], [t.monthly, stats.monthly], [t.won, stats.won]].map(([label, v]) => (
-          <div key={(label as typeof t.open).en} className="rounded-lg border border-border bg-card p-4">
-            <p className="text-xs text-muted-foreground">{(label as typeof t.open)[lang]}</p>
-            <p className="text-xl font-bold text-foreground mt-1">{money(v as number) === '—' ? '$0' : money(v as number)}</p>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[
+          { label: t.open, value: stats.pipeline, icon: TrendingUp, accent: 'text-foreground' },
+          { label: t.monthly, value: stats.monthly, icon: RefreshCw, accent: 'text-emerald-600 dark:text-[#4CC38A]' },
+          { label: t.won, value: stats.won, icon: Award, accent: 'text-emerald-600 dark:text-[#4CC38A]' },
+        ].map(({ label, value, icon: Icon, accent }) => (
+          <div key={label.en} className="rounded-xl border border-border bg-card p-5 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label[lang]}</p>
+              <p className={`text-2xl sm:text-3xl font-bold tracking-tight mt-1.5 tabular-nums ${accent}`}>
+                {money(value) === '—' ? '$0' : money(value)}
+              </p>
+            </div>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Icon size={17} aria-hidden="true" />
+            </span>
           </div>
         ))}
       </div>
 
       {deals.length === 0 && !failed ? (
-        <p className="text-sm text-muted-foreground py-10 text-center">{t.empty[lang]}</p>
+        <p className="text-sm text-muted-foreground py-12 text-center rounded-xl border border-dashed border-border">{t.empty[lang]}</p>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 items-start">
           {STAGES.map((s) => {
             const inStage = deals.filter((d) => stageOf(d) === s);
+            const stageTotal = inStage.reduce((sum, d) => sum + Number(d.value || 0), 0);
             return (
-              <div key={s} className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{stageLabel[s][lang]} · {inStage.length}</p>
-                {inStage.length === 0 && <p className="text-xs text-muted-foreground/70 py-3">{t.none[lang]}</p>}
+              <div key={s} className="rounded-xl border border-border/70 bg-muted/35 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${STAGE_DOT[s]}`} aria-hidden="true" />
+                    {stageLabel[s][lang]} · {inStage.length}
+                  </p>
+                  {stageTotal > 0 && (
+                    <span className="text-xs font-semibold text-muted-foreground tabular-nums">{money(stageTotal)}</span>
+                  )}
+                </div>
+                {inStage.length === 0 && <p className="text-xs text-muted-foreground/70 py-6 text-center">{t.none[lang]}</p>}
                 {inStage.map((d) => {
                   const late = d.deadline && !['closed_won', 'closed_lost'].includes(s) && new Date(`${d.deadline}T23:59:59`) < new Date();
                   return (
-                    <button key={d.id} onClick={() => setOpenId(d.id)} className="w-full text-left rounded-lg border border-border bg-card p-3 space-y-1.5 hover:border-primary/50 transition-colors">
+                    <button key={d.id} onClick={() => setOpenId(d.id)} className="w-full text-left rounded-xl border border-border bg-card p-3.5 space-y-1.5 hover:border-primary/50 transition-colors">
                       <p className="font-semibold text-foreground text-sm truncate">{d.title}</p>
                       {d.contacts?.name && <p className="text-xs text-muted-foreground truncate">{d.contacts.name}</p>}
                       {isAdmin && <p className="text-xs text-muted-foreground truncate">{personName(team, d.user_id, lang)}</p>}
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="font-medium text-foreground">{money(d.value)}</span>
-                        {d.monthly_amount ? <span className="text-xs text-muted-foreground flex items-center gap-1"><Repeat size={11} />{money(d.monthly_amount)}/mo</span> : null}
+                      <div className="flex items-center justify-between gap-2 pt-1 text-sm">
+                        <span className="font-semibold text-foreground tabular-nums">{money(d.value)}</span>
+                        {d.monthly_amount ? <span className="text-xs text-muted-foreground flex items-center gap-1 tabular-nums"><Repeat size={11} />{money(d.monthly_amount)}/mo</span> : null}
                       </div>
-                      {d.deadline && <p className={`text-xs flex items-center gap-1 ${late ? 'text-red-500' : 'text-muted-foreground'}`}><CalendarClock size={11} />{day(d.deadline, lang)}</p>}
+                      {d.deadline && <p className={`text-xs flex items-center gap-1 tabular-nums ${late ? 'text-red-500 font-medium' : 'text-muted-foreground'}`}><CalendarClock size={11} />{day(d.deadline, lang)}</p>}
                     </button>
                   );
                 })}
