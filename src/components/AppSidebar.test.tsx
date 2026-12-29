@@ -45,7 +45,7 @@ describe('AppSidebar', () => {
     expect(navOnly.indexOf('Proyectos')).toBeLessThan(navOnly.indexOf('Finanzas'));
   });
 
-  it('para el cliente muestra su flujo directo (Resumen, Mi proyecto, Pagos, Notificaciones y Ajustes abajo) sin grupos internos', () => {
+  it('para el cliente muestra su flujo directo (Mi proyecto, Pagos, Notificaciones y Ajustes abajo) sin grupos internos', () => {
     authMock.value = {
       user: { id: 'c' },
       profile: { role: 'cliente', full_name: 'Paul' },
@@ -58,6 +58,6 @@ describe('AppSidebar', () => {
     expect(screen.queryByText('Administración')).toBeNull();
     const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim() ?? '').filter(Boolean);
     const navOnly = labels.filter((l) => l !== 'Nebu. Studio' && l !== 'Cerrar sesión');
-    expect(navOnly).toEqual(['Resumen', 'Mi proyecto', 'Pagos', 'Notificaciones', 'Ajustes']);
+    expect(navOnly).toEqual(['Mi proyecto', 'Pagos', 'Notificaciones', 'Ajustes']);
   });
 });

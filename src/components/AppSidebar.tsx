@@ -119,7 +119,8 @@ const TEAM_GROUPS: { id: NavGroupId; label: Record<"es" | "en", string>; items: 
   { id: "admin",     label: { es: "Administración", en: "Admin" },      items: ["finanzas", "pagos", "credits", "analyst", "team", "roles", "audit", "errors"] },
 ];
 
-const CLIENT_ITEMS: Page[] = ["dashboard", "portal", "pagos", "notifications"];
+// Para el cliente (2A): cae directo al tablero de su proyecto en «/» (y /portal apunta al mismo).
+const CLIENT_ITEMS: Page[] = ["portal", "pagos", "notifications"];
 
 const ROLE_LABELS: Record<string, Record<"es" | "en", string>> = {
   admin: { es: "Admin", en: "Admin" },
@@ -220,10 +221,12 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
 
   const renderItem = (id: Page) => {
     const item = NAV_BY_ID[id];
-    const path = routeMapping[id];
+    const path = isCliente && id === "portal" ? "/" : routeMapping[id];
     const active =
-      location.pathname === path ||
-      (path !== "/" && location.pathname.startsWith(path));
+      isCliente && id === "portal"
+        ? location.pathname === "/" || location.pathname.startsWith("/portal")
+        : location.pathname === path ||
+          (path !== "/" && location.pathname.startsWith(path));
     const isNotifications = id === "notifications";
     const badgeCount =
       id === "groups" ? groupsUnread

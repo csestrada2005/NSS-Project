@@ -1,13 +1,13 @@
 import { useAuth } from "@/contexts/AuthContext";
 import ResumenPage from "@/pages/resumen/ResumenPage";
-import ClientDashboard from "@/pages/dashboard/ClientDashboard";
+import ClientPortalPage from "@/pages/client/ClientPortalPage";
 import PageLoading from '../components/brand/PageLoading';
 
-/** «Resumen» (antes Dashboard): una pantalla para todos los roles; el cliente conserva su vista de proyecto y pagos. */
+/** Inicio por rol: el equipo ve «Resumen» y el cliente cae directo al tablero bento de su negocio (UI2, 2A). */
 const DashboardPage = () => {
   const { loading, isCliente } = useAuth();
   if (loading) return <PageLoading />;
-  return isCliente ? <ClientDashboard /> : <ResumenPage />;
+  return isCliente ? <ClientPortalPage /> : <ResumenPage />;
 };
 
 export default DashboardPage;

@@ -2,6 +2,7 @@ import { Menu, ChevronRight, Globe, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface TopbarProps {
@@ -48,10 +49,12 @@ export const Topbar = ({ onToggleSidebar, onRefresh }: TopbarProps) => {
   const [spinning, setSpinning] = useState(false);
   const location = useLocation();
   const { lang, setLang } = useLanguage();
+  const { isCliente } = useAuth();
 
+  const effectivePath = isCliente && location.pathname === "/" ? "/portal" : location.pathname;
   const pageName =
-    PAGE_NAMES[/^\/deals\/[^/]+\/proposal$/.test(location.pathname) ? "/proposal" : location.pathname]?.[lang] ??
-    (location.pathname.replace("/", "").replace(/-/g, " ") || "Resumen");
+    PAGE_NAMES[/^\/deals\/[^/]+\/proposal$/.test(effectivePath) ? "/proposal" : effectivePath]?.[lang] ??
+    (effectivePath.replace("/", "").replace(/-/g, " ") || "Resumen");
 
   return (
     <header className="h-14 border-b border-border bg-background/95 backdrop-blur-sm flex items-center justify-between px-4 md:px-6 sticky top-0 z-30 shrink-0">
