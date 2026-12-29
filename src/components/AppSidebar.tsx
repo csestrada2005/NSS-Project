@@ -34,6 +34,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useGroupUnread } from "@/hooks/useGroupUnread";
 import { AdminService } from "@/services/AdminService";
+import { canAccess, canUseForge } from "@/utils/roleAccess";
 
 export type Page =
   | "dashboard"
@@ -69,7 +70,7 @@ interface AppSidebarProps {
   onClose: () => void;
 }
 
-import { canAccess, canUseForge } from "@/utils/roleAccess";
+type NavGroupId = "general" | "comercial" | "operacion" | "admin";
 
 interface NavItem {
   id: Page;
@@ -78,146 +79,47 @@ interface NavItem {
   badge?: string;
 }
 
-// Pantallas que existen pero no están en el plan actual del CRM (ver CRM.md, «will be soon»): visibles, atenuadas y con etiqueta.
 const SOON: Page[] = [];
 
-const navItems: NavItem[] = [
-  {
-    id: "dashboard",
-    label: { es: "Resumen", en: "Summary" },
-    icon: LayoutDashboard,
-  },
-  {
-    id: "leads",
-    label: { es: "Leads", en: "Leads" },
-    icon: Users,
-  },
-  {
-    id: "groups",
-    label: { es: "Grupos", en: "Groups" },
-    icon: MessagesSquare,
-  },
-  {
-    id: "my-projects",
-    label: { es: "Mis proyectos", en: "My projects" },
-    icon: Code2,
-  },
-  {
-    id: "folders",
-    label: { es: "Carpetas", en: "Folders" },
-    icon: FolderOpen,
-  },
-  {
-    id: "rules",
-    label: { es: "Reglas de Wyrd", en: "Wyrd rules" },
-    icon: Code2,
-  },
-  {
-    id: "portal",
-    label: { es: "Mi proyecto", en: "My project" },
-    icon: FolderOpen,
-  },
-  {
-    id: "content",
-    label: { es: "Contenido", en: "Content" },
-    icon: Megaphone,
-  },
-  {
-    id: "finanzas",
-    label: { es: "Finanzas", en: "Finance" },
-    icon: Wallet,
-  },
-  {
-    id: "credits",
-    label: { es: "Créditos", en: "Credits" },
-    icon: Zap,
-  },
-  {
-    id: "office",
-    label: { es: "Oficina", en: "Office" },
-    icon: Building2,
-  },
-  {
-    id: "analyst",
-    label: { es: "Analista", en: "Analyst" },
-    icon: Sparkles,
-  },
-  {
-    id: "audit",
-    label: { es: "Historial", en: "History" },
-    icon: History,
-  },
-  {
-    id: "errors",
-    label: { es: "Errores", en: "Errors" },
-    icon: AlertTriangle,
-  },
-  {
-    id: "sites",
-    label: { es: "Sitios", en: "Sites" },
-    icon: Globe,
-  },
-  {
-    id: "tasks",
-    label: { es: "Pendientes", en: "Tasks" },
-    icon: ListChecks,
-  },
-  {
-    id: "meetings",
-    label: { es: "Juntas", en: "Meetings" },
-    icon: CalendarClock,
-  },
-  {
-    id: "team",
-    label: { es: "Equipo", en: "Team" },
-    icon: UsersRound,
-  },
-  {
-    id: "plans",
-    label: { es: "Plan de clientes", en: "Client plans" },
-    icon: ClipboardList,
-  },
-  {
-    id: "clients",
-    label: { es: "Clientes", en: "Clients" },
-    icon: UserCheck,
-  },
-  {
-    id: "roles",
-    label: { es: "Roles", en: "Roles" },
-    icon: ShieldCheck,
-  },
-  {
-    id: "proyectos",
-    label: { es: "Proyectos", en: "Projects" },
-    icon: FolderOpen,
-  },
-  {
-    id: "pagos",
-    label: { es: "Pagos", en: "Payments" },
-    icon: CreditCard,
-  },
-  {
-    id: "deals",
-    label: { es: "Deals", en: "Deals" },
-    icon: TrendingUp,
-  },
-  {
-    id: "forge",
-    label: { es: "Forge", en: "Forge" },
-    icon: Hammer,
-  },
-  {
-    id: "notifications",
-    label: { es: "Notificaciones", en: "Notifications" },
-    icon: Bell,
-  },
-  {
-    id: "settings",
-    label: { es: "Ajustes", en: "Settings" },
-    icon: Settings,
-  },
+const NAV_BY_ID: Record<Page, NavItem> = {
+  dashboard:     { id: "dashboard",     label: { es: "Resumen",          en: "Summary" },       icon: LayoutDashboard },
+  portal:        { id: "portal",        label: { es: "Mi proyecto",      en: "My project" },    icon: FolderOpen },
+  pagos:         { id: "pagos",         label: { es: "Pagos",            en: "Payments" },      icon: CreditCard },
+  notifications: { id: "notifications", label: { es: "Notificaciones",   en: "Notifications" }, icon: Bell },
+  tasks:         { id: "tasks",         label: { es: "Pendientes",       en: "Tasks" },         icon: ListChecks },
+  meetings:      { id: "meetings",      label: { es: "Juntas",           en: "Meetings" },      icon: CalendarClock },
+  groups:        { id: "groups",        label: { es: "Grupos",           en: "Groups" },        icon: MessagesSquare },
+  office:        { id: "office",        label: { es: "Oficina",          en: "Office" },        icon: Building2 },
+  leads:         { id: "leads",         label: { es: "Leads",            en: "Leads" },         icon: Users },
+  deals:         { id: "deals",         label: { es: "Deals",            en: "Deals" },         icon: TrendingUp },
+  clients:       { id: "clients",       label: { es: "Clientes",         en: "Clients" },       icon: UserCheck },
+  plans:         { id: "plans",         label: { es: "Plan de clientes", en: "Client plans" },  icon: ClipboardList },
+  proyectos:     { id: "proyectos",     label: { es: "Proyectos",        en: "Projects" },      icon: FolderOpen },
+  "my-projects": { id: "my-projects",   label: { es: "Mis proyectos",    en: "My projects" },   icon: Code2 },
+  content:       { id: "content",       label: { es: "Contenido",        en: "Content" },       icon: Megaphone },
+  forge:         { id: "forge",         label: { es: "Forge",            en: "Forge" },         icon: Hammer },
+  sites:         { id: "sites",         label: { es: "Sitios",           en: "Sites" },         icon: Globe },
+  folders:       { id: "folders",       label: { es: "Carpetas",         en: "Folders" },       icon: FolderOpen },
+  rules:         { id: "rules",         label: { es: "Reglas de Wyrd",   en: "Wyrd rules" },    icon: Code2 },
+  finanzas:      { id: "finanzas",      label: { es: "Finanzas",         en: "Finance" },       icon: Wallet },
+  credits:       { id: "credits",       label: { es: "Créditos",         en: "Credits" },       icon: Zap },
+  analyst:       { id: "analyst",       label: { es: "Analista",         en: "Analyst" },       icon: Sparkles },
+  team:          { id: "team",          label: { es: "Equipo",           en: "Team" },          icon: UsersRound },
+  roles:         { id: "roles",         label: { es: "Roles",            en: "Roles" },         icon: ShieldCheck },
+  audit:         { id: "audit",         label: { es: "Historial",        en: "History" },       icon: History },
+  errors:        { id: "errors",        label: { es: "Errores",          en: "Errors" },        icon: AlertTriangle },
+  settings:      { id: "settings",      label: { es: "Ajustes",          en: "Settings" },      icon: Settings },
+};
+
+// Orden lógico por área (UI1): el equipo navega por grupos; el cliente ve su flujo directo sin encabezados de relleno.
+const TEAM_GROUPS: { id: NavGroupId; label: Record<"es" | "en", string>; items: Page[] }[] = [
+  { id: "general",   label: { es: "General",        en: "General" },    items: ["dashboard", "tasks", "meetings", "groups", "office", "notifications"] },
+  { id: "comercial", label: { es: "Comercial",      en: "Sales" },      items: ["leads", "deals", "clients", "plans"] },
+  { id: "operacion", label: { es: "Operación",      en: "Operations" }, items: ["proyectos", "my-projects", "content", "forge", "sites", "folders", "rules"] },
+  { id: "admin",     label: { es: "Administración", en: "Admin" },      items: ["finanzas", "pagos", "credits", "analyst", "team", "roles", "audit", "errors"] },
 ];
+
+const CLIENT_ITEMS: Page[] = ["dashboard", "portal", "pagos", "notifications"];
 
 const ROLE_LABELS: Record<string, Record<"es" | "en", string>> = {
   admin: { es: "Admin", en: "Admin" },
@@ -284,9 +186,9 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
     fetchCount();
     const interval = setInterval(fetchCount, 30000);
     return () => clearInterval(interval);
-  }, [isAdmin, location.pathname]); // al salir de Approvals el número se refresca
+  }, [isAdmin, location.pathname]);
 
-  const sidebarWidth = collapsed ? 64 : 220;
+  const sidebarWidth = collapsed ? 64 : 236;
 
   const displayName =
     profile?.full_name ?? (lang === "es" ? "Usuario" : "User");
@@ -298,6 +200,89 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
     .join("")
     .slice(0, 2)
     .toUpperCase();
+
+  const canShow = (id: Page): boolean => {
+    if (id === "proyectos" && !isAdmin) return false;
+    if (id === "pagos" && (isAdmin || profile?.role === "finanzas")) return false;
+    if (id === "forge" && !canUseForge(profile?.role)) return false;
+    if ((id === "team" || id === "roles" || id === "clients") && !isAdmin) return false;
+    if (id === "my-projects" && profile?.role !== "dev") return false;
+    if (id === "folders" && !isAdmin) return false;
+    if (id === "rules" && !(isAdmin || profile?.role === "dev")) return false;
+    if (id === "plans" && !(isAdmin || profile?.role === "vendedor")) return false;
+    if (id === "portal" && !isCliente) return false;
+    if (id === "credits" && !isAdmin) return false;
+    if (id === "office" && isCliente) return false;
+    if ((id === "analyst" || id === "audit" || id === "errors" || id === "sites") && !isAdmin) return false;
+    if (id === "content" && !["admin", "marketing", "disenadora"].includes(profile?.role ?? "")) return false;
+    return canAccess(profile?.role, routeMapping[id]);
+  };
+
+  const renderItem = (id: Page) => {
+    const item = NAV_BY_ID[id];
+    const path = routeMapping[id];
+    const active =
+      location.pathname === path ||
+      (path !== "/" && location.pathname.startsWith(path));
+    const isNotifications = id === "notifications";
+    const badgeCount =
+      id === "groups" ? groupsUnread
+      : isNotifications ? unreadCount
+      : id === "roles" ? pendingApprovalCount
+      : 0;
+    const showBadge = badgeCount > 0;
+
+    return (
+      <button
+        key={id}
+        onClick={() => {
+          navigate(path);
+          onClose();
+        }}
+        aria-current={active ? "page" : undefined}
+        className={`relative w-full flex items-center gap-3 rounded-lg text-[13.5px] transition-colors duration-150 group ${collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2"} ${
+          active
+            ? "bg-primary/12 text-foreground font-semibold before:content-[''] before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2.5px] before:rounded-r before:bg-primary"
+            : "text-muted-foreground hover:text-foreground hover:bg-accent/70 font-medium"
+        } ${SOON.includes(id) ? "opacity-60" : ""}`}
+        title={collapsed ? item.label[lang] : undefined}
+      >
+        <div className="relative shrink-0">
+          <item.icon
+            size={17}
+            strokeWidth={active ? 2 : 1.6}
+            className={active ? "text-primary" : "text-muted-foreground group-hover:text-foreground transition-colors"}
+          />
+          {showBadge && collapsed && (
+            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" />
+          )}
+        </div>
+        {!collapsed && <span className="flex-1 text-left truncate">{item.label[lang]}</span>}
+        {!collapsed && SOON.includes(id) ? (
+          <span className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            {lang === "es" ? "Pronto" : "Soon"}
+          </span>
+        ) : (
+          !collapsed && item.badge && (
+            <span className="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary">
+              {item.badge}
+            </span>
+          )
+        )}
+        {!collapsed && showBadge && (
+          <span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center text-[11px] font-semibold rounded-full bg-primary text-primary-foreground px-1.5">
+            {badgeCount > 99 ? "99+" : badgeCount}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  const visibleGroups = TEAM_GROUPS
+    .map((g) => ({ ...g, visible: g.items.filter(canShow) }))
+    .filter((g) => g.visible.length > 0);
+  const visibleClientItems = CLIENT_ITEMS.filter(canShow);
+  const showSettings = canShow("settings");
 
   return (
     <>
@@ -312,105 +297,100 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
         style={{
           width: sidebarWidth,
           backgroundColor: "hsl(var(--sidebar-background))",
-          borderRight: "1px solid hsl(var(--border))",
+          borderRight: "1px solid hsl(var(--sidebar-border))",
         }}
       >
-        {/* Logo + collapse */}
+        {/* Brand header (estilo nebustudio.com/como-trabajamos.html#panel) */}
         <div
-          className="h-14 flex items-center justify-between px-4 shrink-0"
-          style={{ borderBottom: "1px solid hsl(var(--border))" }}
+          className="h-14 flex items-center justify-between px-3.5 shrink-0"
+          style={{ borderBottom: "1px solid hsl(var(--sidebar-border))" }}
         >
-          {!collapsed && (
-            <span className="text-lg font-bold tracking-tight text-foreground">
-              NEBU
-            </span>
-          )}
-          {collapsed && (
-            <span className="text-lg font-bold tracking-tight text-foreground mx-auto">
-              N
-            </span>
-          )}
           <button
-            onClick={() => setCollapsed(!collapsed)}
-            className="hidden lg:flex p-1 rounded-md text-muted-foreground hover:text-foreground transition-colors"
+            type="button"
+            onClick={() => { navigate("/"); onClose(); }}
+            className={`flex items-center gap-2.5 min-w-0 text-left ${collapsed ? "mx-auto" : ""}`}
+            aria-label="Nebu Studio"
           >
-            {collapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+            <span
+              aria-hidden="true"
+              className="w-6 h-6 shrink-0"
+              style={{
+                backgroundColor: "var(--nebu-owl, #D62828)",
+                WebkitMask: 'url("/logo.png") center / contain no-repeat',
+                mask: 'url("/logo.png") center / contain no-repeat',
+              }}
+            />
+            {!collapsed && (
+              <span className="text-[15px] font-semibold tracking-tight text-foreground truncate">
+                Nebu<span className="text-primary">.</span> Studio
+              </span>
+            )}
           </button>
+          {!collapsed && (
+            <button
+              onClick={() => setCollapsed(true)}
+              className="hidden lg:flex p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+              aria-label={lang === "es" ? "Contraer menú" : "Collapse sidebar"}
+            >
+              <ChevronLeft size={15} />
+            </button>
+          )}
         </div>
 
+        {collapsed && (
+          <div className="hidden lg:flex justify-center pt-2">
+            <button
+              onClick={() => setCollapsed(false)}
+              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+              aria-label={lang === "es" ? "Expandir menú" : "Expand sidebar"}
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        )}
+
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto py-4 px-2.5 space-y-1">
-          {[...navItems].sort((x, y) => (x.id === "settings" ? 1 : 0) - (y.id === "settings" ? 1 : 0) || x.label[lang].localeCompare(y.label[lang], lang)).map((item) => {   // alfabético en el idioma de la persona; Ajustes siempre al final
-            if (item.id === "proyectos" && !isAdmin) return null; // los demás ven «Mis proyectos» / «Mi proyecto»
-            if (item.id === "pagos" && (isAdmin || profile?.role === "finanzas")) return null; // para ellos Pagos vive dentro de Finanzas
-            if (item.id === "forge" && !canUseForge(profile?.role)) return null;
-            if ((item.id === "team" || item.id === "roles" || item.id === "clients") && !isAdmin) return null;
-            if (item.id === "my-projects" && profile?.role !== "dev") return null;
-            if (item.id === "folders" && !isAdmin) return null;
-            if (item.id === "rules" && !(isAdmin || profile?.role === "dev")) return null;
-            if (item.id === "plans" && !(isAdmin || profile?.role === "vendedor")) return null;
-            if (item.id === "portal" && !isCliente) return null;
-            if (item.id === "credits" && !isAdmin) return null;
-            if (item.id === "office" && isCliente) return null;
-            if ((item.id === "analyst" || item.id === "audit" || item.id === "errors" || item.id === "sites") && !isAdmin) return null;
-            if (item.id === "content" && !["admin", "marketing", "disenadora"].includes(profile?.role ?? "")) return null;
-
-            const path = routeMapping[item.id];
-            if (!canAccess(profile?.role, path)) return null;
-            const active =
-              location.pathname === path ||
-              (path !== "/" && location.pathname.startsWith(path));
-            const isNotifications = item.id === "notifications";
-            const badgeCount = item.id === "groups" ? groupsUnread : isNotifications ? unreadCount : item.id === "roles" ? pendingApprovalCount : 0;
-            const showBadge = badgeCount > 0;
-
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  navigate(path);
-                  onClose();
-                }}
-                className={`w-full flex items-center gap-3 rounded-lg text-[13px] transition-all duration-150 group ${collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2.5"} ${active ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground hover:text-primary hover:bg-primary/10"} ${SOON.includes(item.id) ? "opacity-60" : ""}`}
-                title={collapsed ? item.label[lang] : undefined}
-              >
-                <div className="relative shrink-0">
-                  <item.icon size={18} strokeWidth={active ? 2 : 1.5} />
-                  {showBadge && collapsed && (
-                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" />
-                  )}
-                </div>
-                {!collapsed && <span className="flex-1 text-left">{item.label[lang]}</span>}
-                {!collapsed && SOON.includes(item.id) ? (
-                  <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-                    {lang === "es" ? "Pronto" : "Soon"}
-                  </span>
+        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-0.5">
+          {isCliente ? (
+            <div className="space-y-0.5">
+              {visibleClientItems.map(renderItem)}
+            </div>
+          ) : (
+            visibleGroups.map((group, idx) => (
+              <div key={group.id} className={idx > 0 ? "pt-3" : ""}>
+                {!collapsed ? (
+                  <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70 select-none">
+                    {group.label[lang]}
+                  </p>
                 ) : (
-                  !collapsed && item.badge && (
-                    <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary">
-                      {item.badge}
-                    </span>
-                  )
+                  idx > 0 && <div className="mx-2 mb-2 border-t border-border/70" />
                 )}
-                {!collapsed && showBadge && (
-                  <span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center text-xs font-bold rounded-full bg-primary text-primary-foreground px-1">
-                    {badgeCount > 99 ? "99+" : badgeCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-
+                <div className="space-y-0.5">
+                  {group.visible.map(renderItem)}
+                </div>
+              </div>
+            ))
+          )}
         </nav>
+
+        {/* Settings pinned cleanly above footer */}
+        {showSettings && (
+          <div
+            className="px-2.5 py-2 shrink-0"
+            style={{ borderTop: "1px solid hsl(var(--sidebar-border))" }}
+          >
+            {renderItem("settings")}
+          </div>
+        )}
 
         {/* User footer */}
         <div
           className="px-3 py-3 shrink-0 space-y-2"
-          style={{ borderTop: "1px solid hsl(var(--border))" }}
+          style={{ borderTop: "1px solid hsl(var(--sidebar-border))" }}
         >
           {!collapsed ? (
             <>
-              <div className="flex items-center gap-3 px-1">
+              <div className="flex items-center gap-2.5 px-1">
                 {profile?.avatar_url ? (
                   <img
                     src={profile.avatar_url}
@@ -418,22 +398,22 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
                     className="w-8 h-8 rounded-full object-cover shrink-0"
                   />
                 ) : (
-                  <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold bg-primary/10 text-primary">
+                  <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold bg-primary text-primary-foreground shrink-0">
                     {initials}
                   </div>
                 )}
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium truncate text-foreground">
+                  <p className="text-[13px] font-semibold truncate text-foreground leading-tight">
                     {displayName}
                   </p>
-                  <span className="text-xs font-medium text-muted-foreground">
+                  <span className="text-[11px] font-medium text-muted-foreground">
                     {roleLabel}
                   </span>
                 </div>
               </div>
               <button
                 onClick={signOut}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
               >
                 <LogOut size={14} />
                 {lang === "es" ? "Cerrar sesión" : "Log out"}
@@ -442,7 +422,7 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
           ) : (
             <button
               onClick={signOut}
-              className="w-full flex items-center justify-center py-2 rounded-lg text-muted-foreground hover:text-primary transition-colors"
+              className="w-full flex items-center justify-center py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
               title={lang === "es" ? "Cerrar sesión" : "Log out"}
             >
               <LogOut size={16} />
@@ -450,7 +430,6 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
           )}
         </div>
       </aside>
-
     </>
   );
 };

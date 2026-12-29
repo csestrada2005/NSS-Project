@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-// Tema del CRM (Nebu Studio): claro por defecto, igual que la landing. Sólo mueve `data-theme` en <html>; los estilos
-// que lo leen cuelgan de `.nebu-crm` (ver index.css), así que Wyrd no cambia.
+// Tema del CRM y Wyrd (UI1): oscuro por defecto, igual que nebustudio.com.
+// Sólo mueve `data-theme` en <html> y recuerda la elección en `nebu-theme`.
 export type Theme = "light" | "dark";
 
 const read = (key: string, fallback: Theme): Theme => {
@@ -18,10 +18,10 @@ interface ThemeContextType {
   setTheme: (theme: Theme) => void;
 }
 
-const ThemeContext = createContext<ThemeContextType>({ theme: "light", setTheme: () => {} });
+const ThemeContext = createContext<ThemeContextType>({ theme: "dark", setTheme: () => {} });
 
-// Una sola preferencia (`nebu-theme`) para el CRM y Wyrd: si uno está en oscuro, el otro también. Claro por defecto.
-export const ThemeProvider = ({ children, storageKey = "nebu-theme", defaultTheme = "light" }: { children: ReactNode; storageKey?: string; defaultTheme?: Theme }) => {
+// Una sola preferencia (`nebu-theme`) para el CRM y Wyrd: si uno está en claro, el otro también. Oscuro por defecto.
+export const ThemeProvider = ({ children, storageKey = "nebu-theme", defaultTheme = "dark" }: { children: ReactNode; storageKey?: string; defaultTheme?: Theme }) => {
   const [theme, setTheme] = useState<Theme>(() => read(storageKey, defaultTheme));
 
   useEffect(() => {

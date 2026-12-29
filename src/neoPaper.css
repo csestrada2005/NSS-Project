@@ -1,233 +1,241 @@
 /*
- * Estilo «papel y tinta» (2026-11-02, pedido de Samuel): botones y recuadros de texto calcados del formulario de la landing
- * nebu-agentes-ai.com — borde grueso de tinta, sombra dura sin difuminar, y al pasar el mouse el botón se levanta y se invierte.
- * Vale para el CRM (.nebu-crm), Wyrd (.wyrd-root), sus ventanas (.nebu-modal) y el chat (.forge-chat). No toca tarjetas, menú lateral,
- * pestañas ni íconos, ni los casilleros, interruptores y selectores de archivo.
+ * Sistema visual limpio estilo nebustudio.com (UI1, 2026-12-29):
+ * Reemplaza los bordes gruesos de 2px y sombras duras desplazadas por superficies limpias con borde fino de 1px,
+ * esquinas suaves (8px botones/campos, 10px tarjetas), foco rojo sutil y contraste calmado en oscuro (por defecto) y claro.
  *
- * Claro: igual que la landing (papel cálido, tinta casi negra, rojo de Nebu).
- * Oscuro (2026-12-12, Samuel: A): la paleta de nebustudio.com. Bordes y sombras en un café grisáceo discreto, texto hueso y el rojo
- *   sólo en el botón principal y en el campo que se está escribiendo (antes los bordes eran rojos y cansaban la vista).
- *
- * Reglas SIN @layer, a propósito (mismo criterio que index.css): ganan sobre las utilidades de Tailwind sin usar !important.
- * Se carga DESPUÉS de index.css (main.tsx) para ganar también a .nebu-modal .nebu-cta.
+ * Aplica al CRM (.nebu-crm), Wyrd (.wyrd-root), sus ventanas (.nebu-modal), el chat (.forge-chat),
+ * las páginas de entrada (.np-auth), menús (.np-menu) y avisos (.np-toaster).
+ * Reglas SIN @layer a propósito: ganan sobre utilidades de Tailwind sin usar !important.
  */
 
 /* ── Colores ── */
 :root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu, .np-toaster) {
-  --np-paper: oklch(95.8% .007 55);
-  --np-ink: oklch(9% 0 0);
-  --np-red: oklch(58% .23 25);
-  --np-muted: oklch(84.8% .006 55);
-  --np-text: var(--np-ink);            /* texto sobre papel */
-  --np-on-red: var(--np-paper);        /* texto sobre un botón rojo */
-  --np-on-ink: var(--np-paper);        /* texto sobre un botón de tinta */
-  --np-shadow-red: var(--np-ink);      /* sombra del botón rojo */
-  --nebu-owl: var(--np-ink);           /* el búho de carga */
-  --np-soft: oklch(42% 0 0);           /* texto de apoyo */
-  --np-on-ink: var(--np-paper);        /* texto sobre una opción elegida (fondo de tinta) */
+  --np-paper: #F5F2EF;                 /* lienzo claro cálido */
+  --np-surface: #FFFFFF;               /* tarjetas y controles */
+  --np-surface-hover: #F0ECE6;         /* hover suave */
+  --np-input-bg: #FAF8F6;              /* fondo de campos */
+  --np-ink: #DDD6CE;                   /* borde fino 1px */
+  --np-ink-strong: #C2B8AC;            /* borde en hover */
+  --np-red: #D62828;                   /* rojo de marca */
+  --np-red-hover: #BF1F1F;
+  --np-muted: #EFECE7;
+  --np-text: #161313;                  /* tinta */
+  --np-on-red: #FFFFFF;
+  --np-on-ink: #FFFFFF;
+  --np-shadow-card: 0 1px 2px rgba(22, 19, 19, .04);
+  --np-shadow-pop: 0 12px 32px -8px rgba(22, 19, 19, .14), 0 2px 6px rgba(22, 19, 19, .06);
+  --nebu-owl: #161313;
+  --np-soft: #66605A;                  /* texto de apoyo */
 }
 :root:not([data-theme="light"]) :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat, .np-auth, .np-menu, .np-toaster) {
-  --np-paper: #0D0B0B;                 /* noche */
-  --np-ink: #4A4240;                   /* bordes y sombras: café grisáceo, se ve sin gritar */
-  --np-red: oklch(58% .23 25);         /* el mismo rojo que en claro */
-  --np-muted: #2A2424;                 /* línea */
+  --np-paper: #120F0F;                 /* noche cálida (nebustudio.com/como-trabajamos.html#panel) */
+  --np-surface: #1A1616;               /* tarjetas */
+  --np-surface-hover: #221D1D;         /* hover suave */
+  --np-input-bg: #110E0E;              /* fondo de campos */
+  --np-ink: #2C2525;                   /* borde fino 1px */
+  --np-ink-strong: #433938;            /* borde en hover */
+  --np-red: #D62828;                   /* rojo de marca */
+  --np-red-hover: #E53232;
+  --np-muted: #211C1C;
   --np-text: #F3EEE6;                  /* hueso */
   --np-on-red: #FFFFFF;
   --np-on-ink: #F3EEE6;
-  --np-shadow-red: var(--np-ink);
-  --nebu-owl: var(--np-red);
+  --np-shadow-card: none;
+  --np-shadow-pop: 0 18px 40px -12px rgba(0, 0, 0, .65), 0 2px 8px rgba(0, 0, 0, .35);
+  --nebu-owl: #D62828;
   --np-soft: #A39B92;                  /* humo */
 }
 
-/* ── El chat de Wyrd (la ventana): en oscuro, la paleta de nebustudio.com; en claro no cambia ── */
+/* ── El chat de Wyrd: en oscuro, paleta de nebustudio.com; texto en blanco puro (B4.1) ── */
 :root:not([data-theme="light"]) .forge-chat {
-  --negro: #0D0B0B;
+  --negro: #120F0F;
   --crema: #fff;
-  --carbon: #161313;
-  --linea: #2A2424;
-  --linea-fuerte: #4A4240;
+  --carbon: #1A1616;
+  --linea: #2C2525;
+  --linea-fuerte: #433938;
   --fc-texto: #fff;
   --fc-texto-2: #fff;
-  --fc-texto-3: #fff;   /* B4.1: el texto del chat sigue en blanco puro, sin grises */
+  --fc-texto-3: #fff;
 }
 
-/* ── Etiquetas de campo y encabezados de tabla (2026-12-12): como las etiquetas de nebustudio.com. Una etiqueta que envuelve
-   su campo (casillas, interruptores, selector de archivo) no entra. «block» pone la etiqueta ARRIBA del campo (en línea quedaba pegada al lado). ── */
+/* ── Etiquetas de campo y encabezados de tabla: discretos en mayúsculas y humo, como nebustudio.com ── */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) :is(label:not(:has(input, textarea, select, button, [role])), thead th) {
-  font-size: .7rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; line-height: 1.3; color: var(--np-soft);
+  font-size: .7rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; line-height: 1.35; color: var(--np-soft);
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) label:not(:has(input, textarea, select, button, [role])) { display: block; }
 
-/* ── Botones de los componentes (Button): CRM, Wyrd y sus ventanas ── */
+/* ── Botones de componentes (Button): limpios, esquinas 8px, sin sombras duras ── */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"], [data-variant="outline"], [data-variant="secondary"]) {
-  border: 2px solid var(--np-ink);
-  border-radius: .35rem;
-  font-weight: 700;
-  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+  border: 1px solid var(--np-ink);
+  border-radius: 8px;
+  font-weight: 600;
+  box-shadow: none;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
 }
-/* principal: rojo */
+/* principal: rojo limpio */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="default"] {
-  background: var(--np-red); color: var(--np-on-red); box-shadow: .28rem .28rem 0 var(--np-shadow-red);
+  background: var(--np-red); color: var(--np-on-red); border-color: transparent;
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
-  background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink);
+  background: var(--np-red-hover); color: var(--np-on-red);
 }
-/* secundario: papel con borde */
+/* secundario / contorno: superficie sutil con borde 1px */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]) {
-  background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink);
+  background: var(--np-surface); color: var(--np-text); border-color: var(--np-ink);
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]):hover:not(:disabled) {
-  background: var(--np-red); color: var(--np-on-red);
+  background: var(--np-surface-hover); color: var(--np-text); border-color: var(--np-ink-strong);
 }
-/* borrar: tinta */
+/* borrar: acento rojo controlado */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="destructive"] {
-  background: var(--np-ink); color: var(--np-on-ink); box-shadow: .28rem .28rem 0 var(--np-ink);
+  background: rgba(214, 40, 40, .14); color: #F87171; border-color: rgba(214, 40, 40, .35);
+}
+:root[data-theme="light"] :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="destructive"] {
+  background: rgba(214, 40, 40, .10); color: #B91C1C; border-color: rgba(214, 40, 40, .30);
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][data-variant="destructive"]:hover:not(:disabled) {
-  background: var(--np-red); color: var(--np-on-red);
+  background: var(--np-red); color: var(--np-on-red); border-color: transparent;
 }
-/* los tres: se levantan al pasar el mouse y se hunden al apretar */
-:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"], [data-variant="outline"], [data-variant="secondary"]):hover:not(:disabled) {
-  transform: translate(-2px, -2px);
+/* pestañas (role="tab"): pastillas limpias como 7 / 30 / 90 días en nebustudio.com */
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][role="tab"][aria-selected="false"] {
+  background: var(--np-surface); color: var(--np-soft); border-color: var(--np-ink);
 }
-:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"], [data-variant="outline"], [data-variant="secondary"]):active:not(:disabled) {
-  transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink);
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][role="tab"][aria-selected="false"]:hover:not(:disabled) {
+  color: var(--np-text); background: var(--np-surface-hover); border-color: var(--np-ink-strong);
+}
+:is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"][role="tab"][aria-selected="true"] {
+  background: var(--np-red); color: var(--np-on-red); border-color: transparent;
 }
 
-/* ── Botones propios de Wyrd: el CTA de las ventanas y los del chat ── */
+/* ── Botones propios de Wyrd: CTA de ventanas y chat ── */
 .nebu-modal .nebu-cta {
-  border: 2px solid var(--np-ink); border-radius: .35rem; background: var(--np-red); color: var(--np-on-red);
-  box-shadow: .28rem .28rem 0 var(--np-shadow-red);
+  border: 1px solid transparent; border-radius: 8px; background: var(--np-red); color: var(--np-on-red);
+  box-shadow: none; font-weight: 600;
 }
-.nebu-modal .nebu-cta:hover:not(:disabled) { background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink); transform: translate(-2px, -2px); }
-.nebu-modal .nebu-cta:active:not(:disabled) { transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink); }
+.nebu-modal .nebu-cta:hover:not(:disabled) { background: var(--np-red-hover); color: var(--np-on-red); }
 
-/* El chat ya tenía sombras duras propias (forgeChat.css, más específicas): se igualan con :not() para ganarles sin !important. */
 .forge-chat :is(.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar), .fc-pill-primario, .fc-enviar:not(.fc-cancelar)) {
-  border: 2px solid var(--np-ink); border-radius: .35rem; background: var(--np-red); color: var(--np-on-red); font-weight: 700;
-  box-shadow: .28rem .28rem 0 var(--np-shadow-red); transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+  border: 1px solid transparent; border-radius: 8px; background: var(--np-red); color: var(--np-on-red); font-weight: 600;
+  box-shadow: none; transition: background-color .15s ease, color .15s ease, border-color .15s ease;
 }
 .forge-chat :is(.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar), .fc-pill-primario, .fc-enviar:not(.fc-cancelar)):hover:not(:disabled) {
-  background: var(--np-paper); color: var(--np-text); border-color: var(--np-ink); box-shadow: .28rem .28rem 0 var(--np-ink); transform: translate(-2px, -2px);
-}
-.forge-chat :is(.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar), .fc-pill-primario, .fc-enviar:not(.fc-cancelar)):active:not(:disabled) {
-  transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink);
+  background: var(--np-red-hover); color: var(--np-on-red); border-color: transparent;
 }
 .forge-chat :is(.fc-accion-btn.fc-secundario, .fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar, .fc-pill:not(.fc-pill-primario)) {
-  border: 2px solid var(--np-ink); border-radius: .35rem; background: var(--np-paper); color: var(--np-text); font-weight: 700;
-  box-shadow: .2rem .2rem 0 var(--np-ink); transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+  border: 1px solid var(--np-ink); border-radius: 8px; background: var(--np-surface); color: var(--np-text); font-weight: 600;
+  box-shadow: none; transition: background-color .15s ease, color .15s ease, border-color .15s ease;
 }
-.forge-chat :is(.fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar) { color: var(--np-red); }
+.forge-chat :is(.fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar) { color: #F87171; border-color: rgba(214, 40, 40, .35); }
+:root[data-theme="light"] .forge-chat :is(.fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar) { color: #B91C1C; }
 .forge-chat :is(.fc-accion-btn.fc-secundario, .fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar, .fc-pill:not(.fc-pill-primario)):hover:not(:disabled) {
-  background: var(--np-red); color: var(--np-on-red); border-color: var(--np-ink); transform: translate(-2px, -2px);
-}
-.forge-chat :is(.fc-accion-btn.fc-secundario, .fc-accion-btn.fc-rechazar, .fc-enviar.fc-cancelar, .fc-pill:not(.fc-pill-primario)):active:not(:disabled) {
-  transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink);
+  background: var(--np-surface-hover); color: var(--np-text); border-color: var(--np-ink-strong);
 }
 
-/* ── Recuadros de texto (campos, listas y áreas) ── */
+/* ── Campos de texto, listas y áreas ── */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], .typebar *, .monaco-editor *) {
-  border: 1.5px solid var(--np-ink);
-  border-radius: .35rem;
-  background-color: var(--np-paper);
+  border: 1px solid var(--np-ink);
+  border-radius: 8px;
+  background-color: var(--np-input-bg);
   color: var(--np-text);
   outline: none;
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) :is(input, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], .typebar *, .monaco-editor *)::placeholder {
-  color: var(--np-text); opacity: .55;
+  color: var(--np-soft); opacity: .75;
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], .typebar *, .monaco-editor *):focus {
   border-color: var(--np-red);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--np-red) 30%, transparent);
+  box-shadow: 0 0 0 3px rgba(214, 40, 40, .20);
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], .typebar *, .monaco-editor *):disabled {
-  opacity: .6;
+  opacity: .55;
 }
-:is(.nebu-crm, .wyrd-root, .nebu-modal) select option { background-color: var(--np-paper); color: var(--np-text); }
+:is(.nebu-crm, .wyrd-root, .nebu-modal) select option { background-color: var(--np-surface); color: var(--np-text); }
 
 @media (prefers-reduced-motion: reduce) {
   :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"],
   .nebu-modal .nebu-cta, .forge-chat :is(.fc-accion-btn, .fc-pill) { transition: none; }
-  :is(.nebu-crm, .wyrd-root, .nebu-modal) [data-slot="button"]:hover:not(:disabled),
-  .nebu-modal .nebu-cta:hover:not(:disabled), .forge-chat :is(.fc-accion-btn, .fc-pill):hover:not(:disabled) { transform: none; }
 }
 
 /*
  * ── Páginas de entrada: login, selector de rol y aprobación pendiente (AuthFrame) ──
- * Se sienten como la landing: papel liso, Archivo Black en los títulos, Hind en el texto, etiqueta roja en mayúsculas, botones con
- * sombra dura y las opciones de rol como las «chips» del formulario. El búho es la imagen real (logo.png) teñida con el color del tema:
- * tinta en claro, rojo en oscuro. Claro por defecto, con interruptor arriba a la derecha.
+ * Oscuro por defecto como nebustudio.com: noche cálida, resplandor rojo muy sutil arriba,
+ * Archivo Black en títulos, Hind en texto, búho real de Nebu y botones limpios.
  */
-.np-auth { position: fixed; inset: 0; overflow-y: auto; background: var(--np-paper); color: var(--np-text); font-family: "Hind", system-ui, sans-serif; }
-.np-auth .np-auth-toggle { position: absolute; top: 16px; right: 16px; z-index: 5; }
+.np-auth {
+  position: fixed; inset: 0; overflow-y: auto;
+  background: radial-gradient(60% 42% at 50% 0%, rgba(214, 40, 40, .10), transparent 70%), var(--np-paper);
+  color: var(--np-text); font-family: "Hind", system-ui, sans-serif;
+}
+:root[data-theme="light"] .np-auth {
+  background: radial-gradient(60% 42% at 50% 0%, rgba(214, 40, 40, .05), transparent 70%), var(--np-paper);
+}
+.np-auth .np-auth-toggle { position: absolute; top: 18px; right: 18px; z-index: 5; }
 .np-auth .np-auth-body { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 64px 24px 48px; }
 .np-auth .np-auth-center { min-height: 100%; display: flex; align-items: center; justify-content: center; }
 .np-auth .np-toggle {
-  width: 40px; height: 40px; display: grid; place-items: center; cursor: pointer;
-  background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: .2rem .2rem 0 var(--np-ink);
-  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+  width: 38px; height: 38px; display: grid; place-items: center; cursor: pointer;
+  background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-ink); border-radius: 8px;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
-.np-auth .np-toggle:hover { background: var(--np-red); color: var(--np-on-red); transform: translate(-2px, -2px); }
-.np-auth .np-toggle:active { transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink); }
+.np-auth .np-toggle:hover { background: var(--np-surface-hover); border-color: var(--np-ink-strong); }
 
 .np-auth .np-owl {
-  flex: none; width: min(11rem, 55vw); aspect-ratio: 600 / 416; margin-bottom: 1.4rem; background: var(--nebu-owl);
+  flex: none; width: min(10rem, 50vw); aspect-ratio: 600 / 416; margin-bottom: 1.4rem; background: var(--nebu-owl);
   -webkit-mask: url("/logo.png") center / contain no-repeat; mask: url("/logo.png") center / contain no-repeat;
 }
-.np-auth .np-owl-lg { width: min(16rem, 66vw); }
+.np-auth .np-owl-lg { width: min(14.5rem, 62vw); }
 
-.np-auth .np-kicker { margin: 0 0 .6rem; font-size: .8125rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--np-red); }
-.np-auth .np-title { margin: 0; font-family: "Archivo Black", sans-serif; font-weight: 400; letter-spacing: -.02em; line-height: 1.02; color: var(--np-text); }
-.np-auth .np-title-md { font-size: clamp(1.9rem, 5vw, 2.6rem); }
-.np-auth .np-lead { margin: 1rem 0 0; max-width: 28.5rem; font-size: 1.05rem; line-height: 1.5; color: var(--np-soft); }
+.np-auth .np-kicker { margin: 0 0 .6rem; font-size: .78rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--np-red); }
+.np-auth .np-title { margin: 0; font-family: "Archivo Black", sans-serif; font-weight: 400; letter-spacing: -.025em; line-height: 1.02; color: var(--np-text); }
+.np-auth .np-title-md { font-size: clamp(1.9rem, 5vw, 2.5rem); }
+.np-auth .np-lead { margin: 1rem 0 0; max-width: 28.5rem; font-size: 1.02rem; line-height: 1.55; color: var(--np-soft); }
 
 .np-auth .np-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: .6rem; min-height: 3.5rem; padding: 0 1.75rem; cursor: pointer;
-  font: 700 .875rem "Hind", sans-serif; letter-spacing: .06em; text-transform: uppercase;
-  border: 2px solid var(--np-ink); border-radius: .35rem; transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+  display: inline-flex; align-items: center; justify-content: center; gap: .6rem; min-height: 3.1rem; padding: 0 1.65rem; cursor: pointer;
+  font: 600 .875rem "Hind", sans-serif; letter-spacing: .06em; text-transform: uppercase;
+  border: 1px solid var(--np-ink); border-radius: 8px; transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.np-auth .np-btn:hover:not(:disabled) { transform: translate(-2px, -2px); }
-.np-auth .np-btn:active:not(:disabled) { transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink); }
 .np-auth .np-btn:disabled { opacity: .5; cursor: not-allowed; }
-.np-auth .np-btn-primary { margin-top: 1.9rem; background: var(--np-red); color: var(--np-on-red); box-shadow: .28rem .28rem 0 var(--np-shadow-red); }
-.np-auth .np-btn-primary:hover:not(:disabled) { background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink); }
-.np-auth .np-btn-outline { margin-top: 1.9rem; background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink); }
-.np-auth .np-btn-outline:hover:not(:disabled) { background: var(--np-red); color: var(--np-on-red); }
-/* «Conectar con Claude» (WN6): lista de permisos en recuadro de tinta y dos botones iguales; el que tiene el cursor se pone rojo. */
-.np-auth .np-perms { width: 100%; max-width: 28.5rem; margin: 1.6rem 0 0; padding: 1.1rem 1.25rem; list-style: none; text-align: left; background: var(--np-paper); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: .28rem .28rem 0 var(--np-ink); }
-.np-auth .np-perms li { display: flex; gap: .7rem; align-items: baseline; font-size: .975rem; line-height: 1.45; color: var(--np-text); }
-.np-auth .np-perms li + li { margin-top: .7rem; padding-top: .7rem; border-top: 1px dashed var(--np-ink); }
+.np-auth .np-btn-primary { margin-top: 1.9rem; background: var(--np-red); color: var(--np-on-red); border-color: transparent; }
+.np-auth .np-btn-primary:hover:not(:disabled) { background: var(--np-red-hover); box-shadow: 0 8px 24px -8px rgba(214, 40, 40, .55); }
+.np-auth .np-btn-outline { margin-top: 1.9rem; background: var(--np-surface); color: var(--np-text); border-color: var(--np-ink); }
+.np-auth .np-btn-outline:hover:not(:disabled) { background: var(--np-surface-hover); border-color: var(--np-ink-strong); }
+
+.np-auth .np-perms { width: 100%; max-width: 28.5rem; margin: 1.6rem 0 0; padding: 1.1rem 1.25rem; list-style: none; text-align: left; background: var(--np-surface); border: 1px solid var(--np-ink); border-radius: 10px; box-shadow: var(--np-shadow-card); }
+.np-auth .np-perms li { display: flex; gap: .7rem; align-items: baseline; font-size: .95rem; line-height: 1.45; color: var(--np-text); }
+.np-auth .np-perms li + li { margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--np-ink); }
 .np-auth .np-perms li::before { content: "✓"; flex: none; font-weight: 700; color: var(--np-red); }
-.np-auth .np-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; width: 100%; max-width: 28.5rem; margin-top: 1.9rem; }
+.np-auth .np-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem; width: 100%; max-width: 28.5rem; margin-top: 1.9rem; }
 .np-auth .np-actions .np-btn { margin-top: 0; width: 100%; }
 @media (max-width: 30rem) { .np-auth .np-actions { grid-template-columns: 1fr; } }
 .np-auth .np-note { margin: 1.2rem 0 0; max-width: 28.5rem; font-size: .85rem; color: var(--np-soft); }
-.np-auth .np-textbtn { display: inline-flex; align-items: center; gap: .4rem; margin-top: 1.6rem; padding: 0 0 2px; cursor: pointer; background: none; border: 0; border-bottom: 1px solid var(--np-ink); color: var(--np-text); font: 600 .875rem "Hind", sans-serif; }
-.np-auth .np-textbtn:hover { color: var(--np-red); border-color: var(--np-red); }
+.np-auth .np-textbtn { display: inline-flex; align-items: center; gap: .4rem; margin-top: 1.6rem; padding: 0 0 2px; cursor: pointer; background: none; border: 0; border-bottom: 1px solid var(--np-ink-strong); color: var(--np-soft); font: 600 .875rem "Hind", sans-serif; transition: color .15s ease, border-color .15s ease; }
+.np-auth .np-textbtn:hover { color: var(--np-text); border-color: var(--np-red); }
 
-.np-auth .np-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; width: 100%; max-width: 48rem; margin-top: 1.6rem; }
+.np-auth .np-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .85rem; width: 100%; max-width: 48rem; margin-top: 1.6rem; }
 .np-auth .np-chip {
-  position: relative; display: flex; align-items: center; gap: .75rem; min-height: 4.6rem; padding: .6rem 2rem .6rem .75rem; text-align: left; cursor: pointer;
-  background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 3px 3px 0 var(--np-ink); font-family: "Hind", sans-serif;
-  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+  position: relative; display: flex; align-items: center; gap: .75rem; min-height: 4.5rem; padding: .7rem 2.2rem .7rem .85rem; text-align: left; cursor: pointer;
+  background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-ink); border-radius: 10px; font-family: "Hind", sans-serif;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
 }
-.np-auth .np-chip::after { content: "→"; position: absolute; right: .75rem; top: 50%; transform: translateY(-50%); color: var(--np-red); font-weight: 700; }
-.np-auth .np-chip:hover { background: var(--np-muted); }
-.np-auth .np-chip[data-on="true"] { background: var(--np-ink); color: var(--np-on-ink); box-shadow: 0 0 0 var(--np-ink); transform: translate(3px, 3px); }
-.np-auth .np-chip[data-on="true"]::after { content: "✓"; color: var(--np-on-ink); }
-.np-auth .np-chip-ico { flex: none; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; border: 2px solid currentColor; border-radius: .35rem; }
-.np-auth .np-chip-name { display: block; font-size: .95rem; font-weight: 700; }
-.np-auth .np-chip-desc { display: block; margin-top: 2px; font-size: .8125rem; line-height: 1.25; opacity: .8; }
+.np-auth .np-chip::after { content: "→"; position: absolute; right: .85rem; top: 50%; transform: translateY(-50%); color: var(--np-soft); font-weight: 700; }
+.np-auth .np-chip:hover { background: var(--np-surface-hover); border-color: var(--np-ink-strong); }
+.np-auth .np-chip[data-on="true"] { background: rgba(214, 40, 40, .10); border-color: var(--np-red); box-shadow: 0 0 0 1px var(--np-red); }
+.np-auth .np-chip[data-on="true"]::after { content: "✓"; color: var(--np-red); }
+.np-auth .np-chip-ico { flex: none; width: 2.3rem; height: 2.3rem; display: grid; place-items: center; border: 1px solid var(--np-ink-strong); border-radius: 8px; color: var(--np-text); }
+.np-auth .np-chip[data-on="true"] .np-chip-ico { border-color: var(--np-red); color: var(--np-red); }
+.np-auth .np-chip-name { display: block; font-size: .95rem; font-weight: 600; }
+.np-auth .np-chip-desc { display: block; margin-top: 2px; font-size: .8125rem; line-height: 1.3; color: var(--np-soft); }
 
-.np-auth .np-badge { display: inline-block; margin-top: 1.1rem; padding: .35rem .85rem; border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 2px 2px 0 var(--np-ink); color: var(--np-red); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.np-auth .np-clock { width: 4rem; height: 4rem; display: grid; place-items: center; margin-bottom: 1.6rem; border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 4px 4px 0 var(--np-ink); color: var(--np-red); }
+.np-auth .np-badge { display: inline-block; margin-top: 1.1rem; padding: .35rem .85rem; border: 1px solid rgba(214, 40, 40, .35); border-radius: 999px; background: rgba(214, 40, 40, .10); color: var(--np-red); font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.np-auth .np-clock { width: 3.75rem; height: 3.75rem; display: grid; place-items: center; margin-bottom: 1.4rem; border: 1px solid var(--np-ink); border-radius: 10px; background: var(--np-surface); color: var(--np-red); }
 
 @media (prefers-reduced-motion: reduce) {
   .np-auth :is(.np-btn, .np-chip, .np-toggle) { transition: none; }
-  .np-auth :is(.np-btn, .np-toggle):hover:not(:disabled) { transform: none; }
 }
 
-/* Un solo rojo de marca: menú lateral, insignias, enlaces y anillos de foco usan el mismo rojo que los botones. */
+/* Un solo rojo de marca en menú lateral, insignias, enlaces y anillos de foco. */
 :is(.nebu-crm, .wyrd-root, .nebu-modal, .forge-chat) {
   --primary: 352 90% 47%;
   --ring: 352 90% 47%;
@@ -235,96 +243,93 @@
   --sidebar-ring: 352 90% 47%;
 }
 
-/* ── Listas desplegables (Select / WyrdSelect): el botón como un campo, el menú como una tarjeta ── */
+/* ── Listas desplegables (Select / WyrdSelect): limpias con borde 1px y elevación suave ── */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) .np-select {
-  border: 1.5px solid var(--np-ink); border-radius: .35rem; background-color: var(--np-paper); color: var(--np-text);
-  box-shadow: 2px 2px 0 var(--np-ink); outline: none; min-height: 2.25rem;
-  transition: border-color .12s, box-shadow .12s;
+  border: 1px solid var(--np-ink); border-radius: 8px; background-color: var(--np-input-bg); color: var(--np-text);
+  box-shadow: none; outline: none; min-height: 2.25rem;
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
+:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-select:hover:not(:disabled) { border-color: var(--np-ink-strong); }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) .np-select:is(:focus-visible, [aria-expanded="true"]) {
-  border-color: var(--np-red); box-shadow: 2px 2px 0 var(--np-ink), 0 0 0 3px color-mix(in oklch, var(--np-red) 30%, transparent);
+  border-color: var(--np-red); box-shadow: 0 0 0 3px rgba(214, 40, 40, .20);
 }
-:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-select:disabled { opacity: .6; box-shadow: none; }
-.np-menu { background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: .28rem .28rem 0 var(--np-shadow-red); }
-.np-menu [role="option"] { color: var(--np-text); border-radius: .2rem; }
-.np-menu [role="option"].bg-accent { background: var(--np-muted); }
-.np-menu [role="option"][aria-selected="true"] { background: var(--np-ink); color: var(--np-on-ink); }
+:is(.nebu-crm, .wyrd-root, .nebu-modal) .np-select:disabled { opacity: .55; }
+.np-menu { background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-ink-strong); border-radius: 10px; box-shadow: var(--np-shadow-pop); }
+.np-menu [role="option"] { color: var(--np-text); border-radius: 6px; }
+.np-menu [role="option"].bg-accent { background: var(--np-surface-hover); }
+.np-menu [role="option"][aria-selected="true"] { background: rgba(214, 40, 40, .14); color: var(--np-text); font-weight: 600; }
 
-/* ── Tarjetas: borde de tinta y sombra dura, siempre (CRM y Wyrd). Una tarjeta dentro de otra queda plana para no apilar sombras. ── */
+/* ── Tarjetas: borde fino 1px, esquinas 10px, sin sombras duras. Tarjeta anidada con borde discreto. ── */
 :is(.nebu-crm, .wyrd-root) .bg-card:not(input, textarea, select, button, tr, td, th, [role="menu"], [role="menu"] *, [role="listbox"], [role="listbox"] *) {
-  border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 4px 4px 0 var(--np-shadow-red);
-  transition: transform .12s, box-shadow .12s;
+  border: 1px solid var(--np-ink); border-radius: 10px; box-shadow: var(--np-shadow-card);
+  transition: border-color .15s ease, background-color .15s ease;
 }
 :is(.nebu-crm, .wyrd-root) .bg-card .bg-card:not(input, textarea, select, button, tr, td, th) {
-  border-width: 1.5px; box-shadow: none;
+  border: 1px solid var(--np-ink); box-shadow: none;
 }
-:is(.nebu-crm, .wyrd-root) .bg-card:is(.cursor-pointer, [role="button"], a):hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--np-shadow-red); }
+:is(.nebu-crm, .wyrd-root) .bg-card:is(.cursor-pointer, [role="button"], a):hover {
+  border-color: var(--np-ink-strong);
+}
 
-/* ── Entrada animada de ventanas, paneles laterales y hojas («Agregar Pago», detalles, etc.). Sólo entrada: la salida
-      exigiría reescribir cada ventana para que siga montada mientras se va. El chat y los diálogos de Wyrd ya traen la suya. ── */
+/* ── Entrada animada de ventanas, paneles laterales y hojas ── */
 @keyframes np-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes np-pop { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
-@keyframes np-slide { from { opacity: 0; transform: translateX(36px); } to { opacity: 1; transform: none; } }
+@keyframes np-pop { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes np-slide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.nebu-crm, .wyrd-root) .fixed.inset-0:not(.pointer-events-none, .z-\[200\], .z-\[201\]) { animation: np-fade .2s ease-out; }
-  :is(.nebu-crm, .wyrd-root) .fixed.inset-0:not(.pointer-events-none, .z-\[200\], .z-\[201\]) > :not(.inset-0) { animation: np-pop .32s cubic-bezier(.16, 1, .3, 1); }
-  :is(.nebu-crm, .wyrd-root) .fixed.inset-0.justify-end:not(.pointer-events-none) > :not(.inset-0) { animation: np-slide .32s cubic-bezier(.16, 1, .3, 1); }
-  .np-menu { animation: np-pop .16s ease-out; }
+  :is(.nebu-crm, .wyrd-root) .fixed.inset-0:not(.pointer-events-none, .z-\[200\], .z-\[201\]) { animation: np-fade .18s ease-out; }
+  :is(.nebu-crm, .wyrd-root) .fixed.inset-0:not(.pointer-events-none, .z-\[200\], .z-\[201\]) > :not(.inset-0) { animation: np-pop .24s cubic-bezier(.16, 1, .3, 1); }
+  :is(.nebu-crm, .wyrd-root) .fixed.inset-0.justify-end:not(.pointer-events-none) > :not(.inset-0) { animation: np-slide .24s cubic-bezier(.16, 1, .3, 1); }
+  .np-menu { animation: np-pop .14s ease-out; }
 }
 
 /*
- * ── Botones sueltos (<button> con clases propias, sin el componente Button) ──
- * Se reconocen por su forma: relleno horizontal de botón con texto (px-3 o más), esquinas redondeadas y un color de fondo o borde.
- * Quedan fuera los íconos solos (relleno chico), las pestañas, las opciones de listas y el menú lateral. El rojo sólido (bg-primary,
- * bg-red-5/6xx, bg-destructive) pasa a botón principal; el resto (con borde, tenue, gris o de color suave) a botón secundario.
+ * ── Botones sueltos (<button> sin el componente Button) ──
+ * Misma piel limpia (borde fino 1px, esquinas 8px, sin sombras duras ni inversión agresiva).
  */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *) {
-  border: 2px solid var(--np-ink); border-radius: .35rem; font-weight: 700;
-  background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink);
-  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+  border: 1px solid var(--np-ink); border-radius: 8px; font-weight: 600;
+  background: var(--np-surface); color: var(--np-text); box-shadow: none;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) button[class]:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-red-500"], [class~="bg-red-600"], [class*="bg-destructive"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *) {
-  background: var(--np-red); color: var(--np-on-red); box-shadow: .28rem .28rem 0 var(--np-shadow-red);
+  background: var(--np-red); color: var(--np-on-red); border-color: transparent;
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):hover:not(:disabled) {
-  transform: translate(-2px, -2px); background: var(--np-red); color: var(--np-on-red);
+  background: var(--np-surface-hover); color: var(--np-text); border-color: var(--np-ink-strong);
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) button[class]:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-red-500"], [class~="bg-red-600"], [class*="bg-destructive"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):hover:not(:disabled) {
-  background: var(--np-paper); color: var(--np-text); box-shadow: .28rem .28rem 0 var(--np-ink);
-}
-:is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):active:not(:disabled) {
-  transform: translate(0, 0); box-shadow: 0 0 0 var(--np-ink);
+  background: var(--np-red-hover); color: var(--np-on-red); border-color: transparent;
 }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) button:is([class*="px-3"], [class*="px-4"], [class*="px-5"], [class*="px-6"], [class*="px-8"]):is([class*="rounded"]):is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-muted"], [class~="border"], [class*="bg-primary/"], [class*="bg-emerald-"], [class*="bg-red-"], [class*="bg-destructive"], [class*="bg-accent"]):not([data-slot="button"], [role="tab"], [role="radio"], [role="option"], [role="combobox"], .np-select, .nebu-cta, .text-left, aside *, .typebar *, .forge-chat *, .monaco-editor *):disabled {
-  opacity: .5; box-shadow: none;
+  opacity: .5;
 }
 
-/* ── Estados de carga: tres puntitos que parpadean en cadena (Button loading, «Redactando…», «Subiendo…») ── */
+/* ── Estados de carga: tres puntitos que parpadean en cadena ── */
 :is(.nebu-crm, .wyrd-root, .nebu-modal) .np-dots span { animation: np-dot .6s infinite alternate both; }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) .np-dots span:nth-child(2) { animation-delay: .2s; }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) .np-dots span:nth-child(3) { animation-delay: .4s; }
 @keyframes np-dot { from { opacity: .15; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { :is(.nebu-crm, .wyrd-root, .nebu-modal) .np-dots span { animation: none; } }
 
-/* ── Casillas del Plan como «chips» (4. Piezas del plan): papel con borde; elegida = tinta con ✓ ── */
+/* ── Casillas del Plan como «chips» limpias: borde 1px; elegida = acento rojo sutil con ✓ ── */
 :is(.nebu-crm, .wyrd-root) .np-check {
   position: relative; display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .5rem 2rem .5rem .75rem; cursor: pointer;
-  background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: 3px 3px 0 var(--np-ink);
-  transition: transform .12s, box-shadow .12s, background-color .15s, color .15s;
+  background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-ink); border-radius: 8px;
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
 }
 :is(.nebu-crm, .wyrd-root) .np-check input { position: absolute; opacity: 0; pointer-events: none; }
 :is(.nebu-crm, .wyrd-root) .np-check::after { content: ""; position: absolute; right: .75rem; top: 50%; transform: translateY(-50%); color: var(--np-red); font-weight: 700; }
-:is(.nebu-crm, .wyrd-root) .np-check:hover:not([data-disabled="true"]) { background: var(--np-muted); }
-:is(.nebu-crm, .wyrd-root) .np-check[data-on="true"] { background: var(--np-ink); color: var(--np-on-ink); box-shadow: 0 0 0 var(--np-ink); transform: translate(3px, 3px); }
-:is(.nebu-crm, .wyrd-root) .np-check[data-on="true"]::after { content: "✓"; color: var(--np-on-ink); }
-:is(.nebu-crm, .wyrd-root) .np-check:focus-within { outline: 3px solid color-mix(in oklch, var(--np-red) 40%, transparent); outline-offset: 2px; }
-:is(.nebu-crm, .wyrd-root) .np-check[data-disabled="true"] { opacity: .6; cursor: not-allowed; }
+:is(.nebu-crm, .wyrd-root) .np-check:hover:not([data-disabled="true"]) { background: var(--np-surface-hover); border-color: var(--np-ink-strong); }
+:is(.nebu-crm, .wyrd-root) .np-check[data-on="true"] { background: rgba(214, 40, 40, .12); color: var(--np-text); border-color: var(--np-red); }
+:is(.nebu-crm, .wyrd-root) .np-check[data-on="true"]::after { content: "✓"; color: var(--np-red); }
+:is(.nebu-crm, .wyrd-root) .np-check:focus-within { outline: 2px solid rgba(214, 40, 40, .45); outline-offset: 2px; }
+:is(.nebu-crm, .wyrd-root) .np-check[data-disabled="true"] { opacity: .55; cursor: not-allowed; }
 
-/* ── Avisos emergentes (toasts) con el estilo del sitio; el color del tipo va en el borde izquierdo ── */
+/* ── Avisos emergentes (toasts) limpios con línea de estado a la izquierda ── */
 .np-toaster [data-sonner-toast][data-styled="true"] {
-  background: var(--np-paper); color: var(--np-text); border: 2px solid var(--np-ink); border-radius: .35rem; box-shadow: .28rem .28rem 0 var(--np-ink);
+  background: var(--np-surface); color: var(--np-text); border: 1px solid var(--np-ink-strong); border-radius: 10px; box-shadow: var(--np-shadow-pop);
   font-family: inherit; font-weight: 600;
 }
 .np-toaster [data-sonner-toast][data-styled="true"] [data-description] { color: var(--np-soft, var(--np-text)); font-weight: 400; }
-.np-toaster [data-sonner-toast][data-type="success"] { border-left-width: .5rem; }
-.np-toaster [data-sonner-toast][data-type="error"] { border-color: var(--np-red); box-shadow: .28rem .28rem 0 var(--np-red); border-left-width: .5rem; }
+.np-toaster [data-sonner-toast][data-type="success"] { border-left: 3px solid #4CC38A; }
+.np-toaster [data-sonner-toast][data-type="error"] { border-color: rgba(214, 40, 40, .45); border-left: 3px solid var(--np-red); }

@@ -25,27 +25,27 @@ beforeEach(() => {
 });
 
 describe('AuthFrame (marco de las páginas de entrada)', () => {
-  it('es claro por defecto (como la landing), trae el búho como imagen con nombre y un interruptor de tema', () => {
+  it('es oscuro por defecto (como nebustudio.com), trae el búho como imagen con nombre y un interruptor de tema', () => {
     const { container } = render(<AuthFrame><p>contenido</p></AuthFrame>);
-    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(document.documentElement.dataset.theme).toBe('dark');
     expect(container.querySelector('.np-auth')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Nebu Studio' }).className).toContain('np-owl');
     expect(screen.getByText('contenido')).toBeTruthy();
-    expect(screen.getByLabelText('Cambiar a tema oscuro')).toBeTruthy();
-  });
-
-  it('el interruptor cambia a oscuro y recuerda la preferencia (la misma que usan el CRM y Wyrd)', () => {
-    render(<AuthFrame><span /></AuthFrame>);
-    fireEvent.click(screen.getByLabelText('Cambiar a tema oscuro'));
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(localStorage.getItem('nebu-theme')).toBe('dark');
     expect(screen.getByLabelText('Cambiar a tema claro')).toBeTruthy();
   });
 
-  it('respeta un tema oscuro guardado; el búho del login es el grande y el de las demás pantallas el normal', () => {
-    localStorage.setItem('nebu-theme', 'dark');
+  it('el interruptor cambia a claro y recuerda la preferencia (la misma que usan el CRM y Wyrd)', () => {
+    render(<AuthFrame><span /></AuthFrame>);
+    fireEvent.click(screen.getByLabelText('Cambiar a tema claro'));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('nebu-theme')).toBe('light');
+    expect(screen.getByLabelText('Cambiar a tema oscuro')).toBeTruthy();
+  });
+
+  it('respeta un tema claro guardado; el búho del login es el grande y el de las demás pantallas el normal', () => {
+    localStorage.setItem('nebu-theme', 'light');
     const { rerender } = render(<AuthFrame owl="lg"><span /></AuthFrame>);
-    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.dataset.theme).toBe('light');
     expect(screen.getByRole('img', { name: 'Nebu Studio' }).className).toContain('np-owl-lg');
     rerender(<AuthFrame><span /></AuthFrame>);
     expect(screen.getByRole('img', { name: 'Nebu Studio' }).className).not.toContain('np-owl-lg');
