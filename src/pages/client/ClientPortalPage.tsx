@@ -35,7 +35,6 @@ import { GoogleProjectCard, reportGoogleReturn } from '@/components/crm/GooglePr
 import {
   PendingPaymentsBanner,
   VisitsChartCard,
-  UpdatesFeedCard,
   TrafficSourcesCard,
   SiteScoreCard,
   useClientVisits,
@@ -278,15 +277,8 @@ const ProjectBento = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
           {/* Conector Google (solo si el equipo lo prendió para este proyecto) */}
           <GoogleProjectCard groupId={group.id} lang={lang} />
 
-          {/* Fila 1 del Bento: Visitas (2/3) + Avances (1/3) */}
-          <div className="grid gap-4 lg:grid-cols-3 items-stretch">
-            <div className="lg:col-span-2 flex flex-col [&>section]:flex-1">
-              <VisitsChartCard visits={visits} lang={lang} />
-            </div>
-            <div className="lg:col-span-1 flex flex-col [&>section]:flex-1">
-              <UpdatesFeedCard updates={updates} lang={lang} />
-            </div>
-          </div>
+          {/* Fila 1 del Bento: Visitas protagonista a ancho completo */}
+          <VisitsChartCard visits={visits} lang={lang} />
 
           {/* Fila 2 del Bento: De dónde llegan + Calificación del sitio + Pedir un cambio */}
           <div className="grid gap-4 md:grid-cols-3 items-stretch">

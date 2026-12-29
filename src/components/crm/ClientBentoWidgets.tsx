@@ -157,13 +157,13 @@ export function VisitsChartCard({ visits, lang }: { visits: ClientVisitsData | n
   return (
     <section data-testid="bento-visits" className="rounded-xl border border-border bg-card p-5 flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-6 sm:gap-10">
+        <div className="flex flex-wrap items-baseline gap-8 sm:gap-12">
           <div>
             <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
               <span className="inline-block h-2 w-2 rounded-full bg-[#EA0F26]" />
               {t.visits[lang]}
             </p>
-            <p className="mt-0.5 text-2xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
+            <p className="mt-0.5 text-3xl sm:text-4xl font-bold tracking-tight text-foreground tabular-nums">
               {visits.totals.visits.toLocaleString(loc)}
             </p>
           </div>
@@ -172,7 +172,7 @@ export function VisitsChartCard({ visits, lang }: { visits: ClientVisitsData | n
               <span className="inline-block h-2 w-2 rounded-full bg-[#8E867E]" />
               {t.views[lang]}
             </p>
-            <p className="mt-0.5 text-2xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
+            <p className="mt-0.5 text-3xl sm:text-4xl font-bold tracking-tight text-foreground tabular-nums">
               {visits.totals.views.toLocaleString(loc)}
             </p>
           </div>
@@ -190,7 +190,7 @@ export function VisitsChartCard({ visits, lang }: { visits: ClientVisitsData | n
         <EmptyNote>{t.emptyRange[lang]}</EmptyNote>
       ) : (
         <>
-          <div className="h-[210px] w-full">
+          <div className="h-[260px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
                 <defs>

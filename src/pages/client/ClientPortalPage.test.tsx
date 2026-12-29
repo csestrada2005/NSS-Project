@@ -162,13 +162,13 @@ describe('ClientPortalPage (UI2 Bento)', () => {
   });
 });
 
-describe('ClientPortalPage: Bento, Avances (1A) y pestañas de negocio', () => {
+describe('ClientPortalPage: Bento y pestañas de negocio', () => {
   const answer = (routes: Record<string, unknown>) => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const hit = Object.entries(routes).find(([k]) => url.includes(k));
     return hit ? { ok: true, json: async () => hit[1] } : { ok: false, json: async () => ({}) };
   }));
 
-  it('solo página: sin pestañas; enseña Visitas, Avances (1A), De dónde llegan, Calificación del sitio y Pedir un cambio; 7/30/90 días recarga visitas', async () => {
+  it('solo página: sin pestañas y sin Avances; enseña Visitas a ancho completo, De dónde llegan, Calificación del sitio y Pedir un cambio; 7/30/90 días recarga visitas', async () => {
     const calls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       calls.push(url);
@@ -197,7 +197,8 @@ describe('ClientPortalPage: Bento, Avances (1A) y pestañas de negocio', () => {
     expect(await screen.findByTestId('bento-visits')).toBeTruthy();
     expect(await screen.findByText('8,964')).toBeTruthy();
     expect(screen.getByText('22,410')).toBeTruthy();
-    expect(screen.getByTestId('bento-updates').textContent).toContain('Portada lista');
+    expect(screen.queryByTestId('bento-updates')).toBeNull();
+    expect(screen.queryByText('Portada lista')).toBeNull();
     expect(screen.getByTestId('bento-sources').textContent).toContain('Buscadores');
     await waitFor(() => expect(screen.getByTestId('bento-scores').textContent).toContain('94'));
     expect(screen.getByTestId('bento-scores').textContent).toContain('Google (SEO)');
