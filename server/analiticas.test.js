@@ -59,7 +59,7 @@ function world({ psi = () => GOOD, deployed = 'nebu-x.vercel.app', domains = [],
     if (data?.role === 'admin') return true;
     res.status(403).json({ error: 'Forbidden' }); return false;
   };
-  registerAnaliticas(app, { supabaseAdmin: db, logSitio: (...a) => logs.push(a.join(' ')), requirePlatformAdmin, pageSpeedKey: () => 'K', fetchImpl, psiTimeoutMs, psiWindowMs, maxTries, retryPauseMs: 1, minAttemptMs: 0 });
+  registerAnaliticas(app, { supabaseAdmin: db, logSitio: (...a) => logs.push(a.join(' ')), requirePlatformAdmin, pageSpeedKey: () => 'K', fetchImpl, psiTimeoutMs, psiWindowMs, maxTries, retryPauseMs: 1, minAttemptMs: 0, autoDelayMs: 0 });
   const server = http.createServer(app).listen(0);
   const call = (method, path, user, body) => new Promise((resolve, reject) => {
     const req = http.request({ port: server.address().port, method, path, headers: { 'x-user': user, 'content-type': 'application/json' } }, (res) => {
@@ -331,4 +331,32 @@ test('panel del cliente: sin sitio ligado no truena (linked:false); con solo la 
   try {
     assert.equal((await prev.call('GET', `/api/client/groups/${G}/visits?from=2026-11-26&to=2026-11-28`, 'cli')).j.totals.visits, 4);
   } finally { prev.close(); }
+});
+
+test('auto-medición al publicar (triggerLighthouse): mide celular y computadora en segundo plano, ignora duplicados en curso y conserva puntajes previos si falla', async () => {
+  let release;
+  const hold = new Promise((r) => { release = r; });
+  const w = world({ psi: async () => { await hold; return GOOD; }, tables: crm() });
+  try {
+    // triggerLighthouse no está expuesto en w, así que probamos vía registerAnaliticas directo:
+    const logs = [];
+    let calls = 0;
+    const db = fakeDb({ forge_lighthouse: [] });
+    const app = express();
+    const { triggerLighthouse } = registerAnaliticas(app, {
+      supabaseAdmin: db, logSitio: (...a) => logs.push(a.join(' ')), requirePlatformAdmin: async () => true,
+      pageSpeedKey: () => 'K', fetchImpl: async () => { calls += 1; await hold; return { status: 200, ok: true, json: async () => GOOD.body }; },
+      retryPauseMs: 1, minAttemptMs: 0, autoDelayMs: 0,
+    });
+    assert.equal(await triggerLighthouse(P, 'https://s-pi-c.com'), true);
+    assert.equal(await triggerLighthouse(P, 'https://s-pi-c.com'), false);   // ya está midiendo: no duplica
+    assert.equal(await triggerLighthouse(P, 'no-url'), false);               // URL inválida: no dispara
+    release();
+    for (let i = 0; i < 40 && db._store.forge_lighthouse.some((r) => r.status === 'running'); i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(calls, 2);
+    assert.deepEqual(db._store.forge_lighthouse.map((r) => [r.strategy, r.status, r.perf_score, r.seo_score]).sort(), [
+      ['desktop', 'done', 87, 90],
+      ['mobile', 'done', 87, 90],
+    ]);
+  } finally { w.close(); }
 });

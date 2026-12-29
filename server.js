@@ -906,7 +906,8 @@ registerUtilidades(app, { ANTHROPIC_API_KEY, CLOUDFLARE_API_KEY, GOOGLE_PSI_KEY,
 // Publicar sitios importados (servidor de sitios en Cloudflare, CF1-CF4)
 // ---------------------------------------------------------------------------
 
-const deployApi = registerDeploy(app, { appUrl: () => APP_URL, cfSites: () => sitesCf, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl });
+let triggerLighthouse = null;
+const deployApi = registerDeploy(app, { appUrl: () => APP_URL, cfSites: () => sitesCf, onDeployed: (id, url) => triggerLighthouse?.(id, url), refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl });
 registerSiteHealth(app, { db: supabaseAdmin, requireProjectOwnership, mgmtToken: SUPABASE_MANAGEMENT_TOKEN });   // WN9
 
 registerDominios(app, { CLOUDFLARE_API_KEY, cfSites: () => sitesCf, refreshPendingDomains, requireProjectOwnership, supabaseAdmin, syncAuthSiteUrl });
@@ -1123,7 +1124,7 @@ registerProyectoSeguridad(app, {
 });
 registerProyectoArchivos(app, { listFaviconRows, removeFaviconRows, requireProjectOwnership, supabaseAdmin });
 registerProyectoAcceso(app, { SUPABASE_MANAGEMENT_TOKEN, decryptAES256, logCrm, logSitio, requireProjectOwner, requireProjectOwnership, siteServicesState, supabaseAdmin });
-registerAnaliticas(app, { supabaseAdmin, logSitio, requirePlatformAdmin, ENCRYPTION_SECRET, googleClientId, googleConfigured, googleRedirectUri });   // B7b: visitas y Lighthouse (dueño o equipo); B7c: resumen de sitios (admin)
+({ triggerLighthouse } = registerAnaliticas(app, { supabaseAdmin, logSitio, requirePlatformAdmin, ENCRYPTION_SECRET, googleClientId, googleConfigured, googleRedirectUri }));   // B7b: visitas y Lighthouse (dueño o equipo); B7c: resumen de sitios (admin)
 registerBiubox(app, { supabaseAdmin, logSitio, encryptAES256, decryptAES256, cache: biuboxCache, appUrl: () => APP_URL });
 registerTienda(app, { supabaseAdmin, logSitio, encryptAES256, appUrl: () => APP_URL, fulfill: shopFulfill });   // BX3a: Ajustes de la tienda y ventas en el panel del cliente   // BX1: almacén BiuBox (llave en Ajustes; el cliente solo lee)
 

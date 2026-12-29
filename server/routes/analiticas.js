@@ -15,7 +15,7 @@ export function registerAnaliticas(app, deps) {
   // Cada intento espera hasta 8 min (Samuel: con 4 a celular se le acababa el tiempo). B9b-2: hasta 4 intentos por tipo y 16 min en total;
   // «midiendo» de más de 20 min = Render se reinició.
   const { supabaseAdmin, logSitio, requirePlatformAdmin, ENCRYPTION_SECRET, googleClientId, googleConfigured, googleRedirectUri, pageSpeedKey = () => process.env.PAGESPEED_API_KEY, fetchImpl = fetch, psiTimeoutMs = { mobile: 480_000, desktop: 480_000 },
-    psiWindowMs = 16 * 60_000, maxTries = 4, retryPauseMs = 15_000, minAttemptMs = 30_000, staleMs = 20 * 60_000,
+    psiWindowMs = 16 * 60_000, maxTries = 4, retryPauseMs = 15_000, minAttemptMs = 30_000, staleMs = 20 * 60_000, autoDelayMs = 10_000,
     searchConsole = () => { const sa = serviceAccount(); return sa ? searchConsoleClient({ sa, fetchImpl }) : null; } } = deps;
   const lighthouseLimit = createLimiter(10);
   const { projectFor, clientSiteFor } = makeSiteAccess(supabaseAdmin);   // BX1: compartido con BiuBox
@@ -263,4 +263,29 @@ export function registerAnaliticas(app, deps) {
       res.json({ ok: true, owners: o.body?.owners ?? [] });
     } catch (e) { logSitio(`[search-console] owner ${p.id}: ${e?.message ?? e}`); res.status(502).json({ error: 'GOOGLE' }); }
   });
+
+  // Auto-medición al publicar (2026-12-29, Samuel): dispara Lighthouse en segundo plano con pausa breve para que Cloudflare sirva lo nuevo.
+  // Respeta el mismo candado y tope que el botón manual; si falla, no bloquea publicar ni borra calificaciones buenas anteriores.
+  async function triggerLighthouse(projectId, url) {
+    if (!supabaseAdmin || !projectId || !url || !/^https?:\/\//.test(url)) return false;
+    if (running.has(projectId) || !lighthouseLimit(projectId)) return false;
+    running.add(projectId);
+    try {
+      const started_at = new Date().toISOString();
+      for (const strategy of STRATEGIES) {
+        const { error } = await supabaseAdmin.from('forge_lighthouse').upsert(
+          { project_id: projectId, strategy, status: 'running', error_code: null, url, started_at },
+          { onConflict: 'project_id,strategy' },
+        );
+        if (error) { logSitio('[lighthouse] auto start error:', error.message); running.delete(projectId); return false; }
+      }
+    } catch (e) { running.delete(projectId); logSitio('[lighthouse] auto start error:', e?.message ?? e); return false; }
+    void (async () => {
+      if (autoDelayMs > 0) await new Promise((ok) => setTimeout(ok, autoDelayMs));
+      await runBoth({ id: projectId }, url);
+    })().catch((e) => logSitio('[lighthouse] auto run error:', e?.message ?? e)).finally(() => running.delete(projectId));
+    return true;
+  }
+
+  return { triggerLighthouse };
 }

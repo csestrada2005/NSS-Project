@@ -8,7 +8,7 @@ import { verifyTag } from '../searchConsole.js';
 import { mapLimit } from '../mapLimit.js';
 
 export function registerDeploy(app, deps) {
-  const { appUrl, cfSites, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl } = deps;
+  const { appUrl, cfSites, onDeployed, refreshPendingDomains, requireProjectOwnership, sitePreviewStore, siteUrlFor, supabaseAdmin, supabaseStaticDbRepo, syncAuthSiteUrl } = deps;
 
   const readBytes = async (projectId, row) => {
     const src = sitePreviewStore.makeSource({ projectId, versionId: null });
@@ -77,8 +77,11 @@ export function registerDeploy(app, deps) {
     saveDeployment: async (id, url) => {
       const site = await siteUrlFor(id, url);
       if (supabaseAdmin) await supabaseAdmin.from('forge_projects').update({ deployment_url: site, last_deployed_at: new Date().toISOString() }).eq('id', id);
+      const fullUrl = /^https?:\/\//.test(site) ? site : `https://${site}`;
       // D3: el Auth del proyecto conoce la dirección publicada y su lista de direcciones permitidas (como en los generados). No bloquea ni espera.
-      void syncAuthSiteUrl(id, /^https?:\/\//.test(site) ? site : `https://${site}`);
+      void syncAuthSiteUrl(id, fullUrl);
+      // Auto-medición Lighthouse tras publicar (2026-12-29): corre en segundo plano sin frenar la publicación.
+      if (onDeployed) void Promise.resolve(onDeployed(id, fullUrl)).catch(() => {});
     },
     cf: cfSites,
     ownOriginFor: (id) => siteUrlFor(id, null),   // W5: dominio propio activo o null
