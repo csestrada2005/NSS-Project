@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { AnimatePresence } from "framer-motion";
 import LoadingSquares from "@/components/brand/LoadingSquares";
-import { Layers, Flame, Plus, Search, Trash2, LayoutDashboard, Share2, ChevronLeft } from "lucide-react";
+import { Layers, Plus, Search, Trash2, LayoutDashboard, Share2, ChevronLeft } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getGroupBrief } from "@/services/data/supabaseData";
 import { SupabaseService } from "@/services/SupabaseService";
@@ -50,6 +50,15 @@ const staticLoader = createPreviewLoader(async (projectId) => {
   const r = await platformService.staticPreview(projectId);
   return r.available && r.url ? r.url : null;
 });
+
+function deploymentHost(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url.startsWith('http') ? url : `https://${url}`).hostname.replace(/^www\./, '');
+  } catch {
+    return url.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  }
+}
 
 /** La vista previa de una tarjeta: se pide solo cuando la tarjeta está (casi) en pantalla, y de tres en tres. */
 function ProjectPreview({ project, title }: { project: ForgeProject; title: string }) {
@@ -230,12 +239,12 @@ const ForgeDashboard = () => {
   if (error) {
     return (
       <div className="nebu-modal flex flex-col h-screen bg-background items-center justify-center p-6">
-        <div className="bg-red-500/10 border border-red-500/30 text-red-300 rounded-xl px-5 py-4 text-sm max-w-md w-full text-center">
+        <div className="bg-destructive/10 border border-destructive/30 text-destructive px-5 py-4 text-sm max-w-md w-full text-center">
           <p className="font-semibold mb-1">{t('dashboard.loadFailed')}</p>
           <p>{error}</p>
           <Button
             variant="outline"
-            className="mt-4 border-red-500/30 hover:bg-red-500/10 text-red-300"
+            className="mt-4 border-destructive/30 hover:bg-destructive/10 text-destructive"
             onClick={() => {
               setError(null);
               loadProjects();
@@ -270,20 +279,27 @@ const ForgeDashboard = () => {
       </AnimatePresence>
 
       {/* Top header bar */}
-      <header className="h-14 border-b border-border bg-background flex items-center justify-between gap-2 px-4 sm:px-6 shrink-0">
-        <div className="flex items-center gap-2">
-          <Flame size={20} className="text-primary" />
-          <span className="font-bold text-foreground">Wyrd Forge</span>
+      <header className="h-14 border-b border-border bg-card flex items-center justify-between gap-2 px-4 sm:px-6 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            aria-hidden="true"
+            className="w-6 h-6 shrink-0"
+            style={{
+              backgroundColor: "var(--nebu-owl, #D62828)",
+              WebkitMask: 'url("/logo.png") center / contain no-repeat',
+              mask: 'url("/logo.png") center / contain no-repeat',
+            }}
+          />
+          <span className="text-[15px] font-semibold tracking-tight text-foreground truncate">
+            Wyrd<span className="text-primary">.</span> Forge
+          </span>
         </div>
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <span className="hidden sm:inline text-xs text-muted-foreground">
-            {tn('dashboard.projectCount', projects.length)}
-          </span>
           <div className="hidden sm:block">
             <CreditBalance />
           </div>
-          <ThemeToggle iconOnly className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-md transition-colors" />
-          <LangToggle className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-md transition-colors" />
+          <ThemeToggle iconOnly className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors" />
+          <LangToggle className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors" />
           <Button variant="ghost" size="sm" onClick={() => navigate('/')} aria-label={t('dashboard.backToNebu')}>
             <ChevronLeft size={16} />
             <span className="hidden sm:inline">{t('dashboard.backToNebu')}</span>
@@ -293,18 +309,24 @@ const ForgeDashboard = () => {
 
       {/* Main content */}
       <main className="flex-1 overflow-auto p-4 sm:p-6">
+        <div className="max-w-6xl mx-auto">
         {/* Header row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
           <div>
-            <h1 className="text-2xl font-semibold text-foreground">{t('dashboard.title')}</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
+            <h1
+              className="text-2xl sm:text-3xl font-normal tracking-tight text-foreground"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              {t('dashboard.title')}
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1 tabular-nums">
               {tn('dashboard.projectCount', filteredProjects.length)}
             </p>
           </div>
           <div className="flex items-center gap-3">
             <div className="relative flex-1 sm:flex-none">
               <Search
-                size={16}
+                size={15}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
               />
               <Input
@@ -332,7 +354,7 @@ const ForgeDashboard = () => {
         <OrphanDatabasesCard />
 
         {isPhone && (
-          <p className="mb-4 text-xs text-muted-foreground border border-border rounded-md px-3 py-2">
+          <p className="mb-4 text-xs text-muted-foreground border border-border px-3 py-2">
             {t('phone.createDisabled')}
           </p>
         )}
@@ -351,22 +373,24 @@ const ForgeDashboard = () => {
             onCta={isPhone || isDev ? undefined : () => setShowNewProjectModal(true)}
           />
         ) : filteredProjects.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-48 text-center text-muted-foreground gap-3">
-            <Layers size={32} className="text-muted-foreground/40" />
+          <div className="flex flex-col items-center justify-center h-48 text-center text-muted-foreground gap-3 border border-dashed border-border">
+            <Layers size={28} className="text-muted-foreground/40" />
             <p className="text-sm">{t('dashboard.noMatches')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredProjects.map((project, i) => (
+            {filteredProjects.map((project, i) => {
+              const host = deploymentHost(project.deployment_url);
+              return (
               <div
                 key={project.id}
-                className="nebu-card relative text-left rounded-xl border border-border bg-card overflow-hidden transition-colors duration-200 hover:border-primary group cursor-pointer"
+                className="nebu-card relative text-left border border-border bg-card overflow-hidden transition-colors duration-150 hover:border-muted-foreground/50 group cursor-pointer flex flex-col"
                 onClick={() => openProject(project)}
                 style={{ animationDelay: `${i * 60}ms` }}
               >
                 {deletingIds.has(project.id) && (
                   <div
-                    className="absolute inset-0 z-20 flex items-center justify-center gap-2 bg-background/80 backdrop-blur-sm text-sm text-foreground cursor-wait"
+                    className="absolute inset-0 z-20 flex items-center justify-center gap-2 bg-background/85 backdrop-blur-sm text-sm text-foreground cursor-wait"
                     role="status"
                     data-testid="deleting-overlay"
                     onClick={(e) => e.stopPropagation()}
@@ -378,7 +402,7 @@ const ForgeDashboard = () => {
                 {/* Delete button (solo el dueño) */}
                 {!project.shared && <button
                   onClick={(e) => deleteProject(e, project.id)}
-                  className="absolute top-3 right-3 z-10 p-1.5 rounded-md bg-background/80 text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-all"
+                  className="absolute top-2.5 right-2.5 z-10 p-1.5 border border-border bg-background/90 text-muted-foreground hover:text-destructive hover:border-destructive/50 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-all"
                   title={t('dashboard.deleteProject')}
                   aria-label={t('dashboard.deleteProject')}
                 >
@@ -388,46 +412,63 @@ const ForgeDashboard = () => {
                 {/* Miniatura: la vista previa viva del sitio importado (B6b). */}
                 <ProjectPreview project={project} title={t('dashboard.previewOf', { name: project.name })} />
 
-                <div className="p-5">
-                  <h3 className="text-sm font-semibold text-foreground truncate pr-8">{project.name}</h3>
+                <div className="p-5 flex-1 flex flex-col">
+                  <h3 className="text-[15px] font-semibold text-foreground truncate">{project.name}</h3>
+                  <div className="flex items-center gap-1.5 mt-1.5 text-xs text-muted-foreground min-w-0">
+                    {host ? (
+                      <>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#4CC38A] shrink-0" aria-hidden="true" />
+                        <span className="text-foreground/85 font-medium shrink-0">{t('hub.deployed')}</span>
+                        <span className="text-muted-foreground/50">·</span>
+                        <span className="truncate">{host}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/40 shrink-0" aria-hidden="true" />
+                        <span>{t('hub.notDeployed')}</span>
+                      </>
+                    )}
+                  </div>
                   <p className="text-xs text-muted-foreground mt-1">
                     {t('dashboard.updated', { when: formatDate(project.updated_at) })}
                   </p>
-                  {project.shared ? (
-                    <p className="h-4 mt-1 text-xs text-primary truncate">
+                  {project.shared && (
+                    <p className="mt-1 text-xs text-primary truncate">
                       {project.shared_by ? t('dashboard.sharedBy', { name: project.shared_by }) : t('dashboard.shared')}
                     </p>
-                  ) : <div className="h-4 mt-1" />}
+                  )}
 
                   {/* Action buttons */}
-                  <div className="flex gap-2 mt-4 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-2 mt-auto pt-4">
                     <button
                       onClick={(e) => { e.stopPropagation(); openProject(project); }}
-                      className="flex-1 py-1.5 text-xs font-medium bg-primary/10 text-primary hover:bg-primary/20 rounded-lg transition-colors"
+                      className="flex-1 py-1.5 px-3 text-xs font-semibold text-foreground border border-border bg-secondary/40 hover:border-primary hover:bg-primary hover:text-primary-foreground transition-colors"
                     >
                       {t('dashboard.open')}
                     </button>
                     <button
                       onClick={(e) => openHub(e, project)}
-                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-accent text-muted-foreground hover:text-foreground rounded-lg transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/60 transition-colors"
                     >
-                      <LayoutDashboard size={11} />
+                      <LayoutDashboard size={12} />
                       Hub
                     </button>
                     {!project.shared && <button
                       onClick={(e) => shareProjectFn(e, project)}
-                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-accent text-muted-foreground hover:text-foreground rounded-lg transition-colors"
+                      className="inline-flex items-center justify-center px-2.5 py-1.5 text-xs font-medium border border-border text-muted-foreground hover:text-foreground hover:border-muted-foreground/60 transition-colors"
                       title={t('dashboard.shareProject')}
                       aria-label={t('dashboard.shareProject')}
                     >
-                      <Share2 size={11} />
+                      <Share2 size={12} />
                     </button>}
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
+        </div>
       </main>
     </div>
   );

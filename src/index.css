@@ -262,7 +262,7 @@ button, [role="button"], a { cursor: pointer; }
   --fc-texto-3: #000;
 }
 :root[data-theme="light"] .forge-chat :is(.fc-adjunto, .typebar, .fc-creditos) { background: rgba(255, 255, 255, .94); }
-:root[data-theme="light"] .forge-chat .fc-historial { background: rgba(245, 242, 239, .92); }
+:root[data-theme="light"] .forge-chat .fc-historial { background: rgba(245, 242, 239, .96); }
 :root[data-theme="light"] .wf-navbar {
   --chrome: #F5F2EF;
   --chrome-line: rgba(20, 20, 20, .10);

@@ -75,7 +75,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
   // Ya abierto, "Llenar datos" del chat lo vuelve a pedir con otra pestaña.
   useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
-  const { t } = useForgeLang();
+  const { lang, t } = useForgeLang();
   // IA-1: la pestaña existe sólo en sitios importados y con la pasarela encendida (interruptor + llave propia en el servidor).
   const [aiOn, setAiOn] = useState<boolean | null>(null);   // null = todavía no se sabe: la pestaña se ve y su contenido dice «cargando»
   useEffect(() => { if (isStatic) void siteAiEnabled().then(setAiOn); }, [isStatic]);
@@ -136,15 +136,45 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   };
 
   const TAB_LOADING = <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoadingSquares size={14} />{t('common.loading')}</div>;
-  const TAB_BUTTON = (id: MainTab, label: string, Icon: React.ComponentType<any>) => (
-    <button
-      onClick={() => { if (id !== activeTab) guardedSwitch(() => setActiveTab(id)); }}
-      className={`px-3 py-2 text-sm font-medium rounded-t-lg transition-colors flex items-center gap-2 shrink-0 whitespace-nowrap ${activeTab === id ? 'bg-accent text-foreground border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'}`}
-    >
-      <Icon size={15} />
-      {label}
-    </button>
-  );
+
+  // UI4 (Opción A aprobada por Samuel): menú lateral agrupado en 3 áreas (Sitio, Negocio, Técnico)
+  // en lugar de 12 pestañas amontonadas en una sola fila horizontal.
+  type TabDef = { id: MainTab; label: string; Icon: React.ComponentType<any> };
+  const tabGroups: { id: string; label: string; items: TabDef[] }[] = [
+    {
+      id: 'site',
+      label: lang === 'es' ? 'Sitio' : 'Site',
+      items: [
+        { id: 'deploy', label: t('settings.tab.deploy'), Icon: Rocket },
+        { id: 'domains', label: t('hub.tab.domains'), Icon: Globe },
+        ...(isStatic ? [
+          { id: 'design' as MainTab, label: t('design.tab'), Icon: Layers },
+          { id: 'notes' as MainTab, label: t('notes.tab'), Icon: StickyNote },
+        ] : []),
+      ],
+    },
+    {
+      id: 'business',
+      label: lang === 'es' ? 'Negocio' : 'Business',
+      items: [
+        ...(isStatic ? [{ id: 'shop' as MainTab, label: t('settings.tab.shop'), Icon: ShoppingBag }] : []),
+        { id: 'email', label: t('hub.tab.email'), Icon: Mail },
+        { id: 'analytics', label: t('hub.tab.analytics'), Icon: BarChart3 },
+        ...(isStatic && aiOn !== false ? [{ id: 'ai' as MainTab, label: t('siteai.tab'), Icon: Sparkles }] : []),
+      ],
+    },
+    {
+      id: 'tech',
+      label: lang === 'es' ? 'Técnico' : 'Technical',
+      items: [
+        { id: 'database', label: t('hub.tab.database'), Icon: Database },
+        { id: 'security', label: t('settings.tab.security'), Icon: ShieldCheck },
+        { id: 'secrets', label: t('settings.tab.secrets'), Icon: Lock },
+        { id: 'github', label: t('settings.tab.connectors'), Icon: Github },
+      ],
+    },
+  ];
+  const activeTabLabel = tabGroups.flatMap((g) => g.items).find((item) => item.id === activeTab)?.label;
 
   // In-place dentro del área del preview (StudioEngine, navbar nuevo del
   // 2026-09-20) — antes era un modal centrado flotante (fixed inset-0 +
@@ -153,31 +183,61 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   // SettingsModal sólo se usa desde StudioEngine.tsx — no hay otro caller que
   // dependa del modo flotante.
   return (
-    <div className="nebu-modal bg-card w-full h-full p-6 flex flex-col">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-lg font-bold text-foreground">{t('hub.tab.settings')}</h2>
-        <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors" aria-label={t('common.close')}>
-          <X size={20} />
+    <div className="nebu-modal bg-background w-full h-full flex flex-col">
+      <div className="flex items-center justify-between px-5 sm:px-6 h-14 border-b border-border bg-card shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">{t('hub.tab.settings')}</h2>
+          {activeTabLabel && (
+            <>
+              <span className="text-muted-foreground/40">/</span>
+              <span className="text-sm text-muted-foreground truncate">{activeTabLabel}</span>
+            </>
+          )}
+        </div>
+        <button
+          onClick={onClose}
+          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          aria-label={t('common.close')}
+        >
+          <X size={18} />
         </button>
       </div>
 
-        {/* Main tabs */}
-        <div className="flex gap-1 mb-6 border-b border-border pb-1 overflow-x-auto">
-          {TAB_BUTTON('secrets', t('settings.tab.secrets'), Lock)}
-          {isStatic && TAB_BUTTON('shop', t('settings.tab.shop'), ShoppingBag)}
-          {TAB_BUTTON('github', t('settings.tab.connectors'), Github)}
-          {TAB_BUTTON('deploy', t('settings.tab.deploy'), Rocket)}
-          {TAB_BUTTON('security', t('settings.tab.security'), ShieldCheck)}
-          {TAB_BUTTON('domains', t('hub.tab.domains'), Globe)}
-          {TAB_BUTTON('database', t('hub.tab.database'), Database)}
-          {TAB_BUTTON('email', t('hub.tab.email'), Mail)}
-          {TAB_BUTTON('analytics', t('hub.tab.analytics'), BarChart3)}
-          {isStatic && aiOn !== false && TAB_BUTTON('ai', t('siteai.tab'), Sparkles)}
-          {isStatic && TAB_BUTTON('design', t('design.tab'), Layers)}
-          {isStatic && TAB_BUTTON('notes', t('notes.tab'), StickyNote)}
-        </div>
+      <div className="flex-1 flex flex-col md:flex-row min-h-0">
+        {/* Menú lateral agrupado (horizontal en pantallas angostas, vertical en escritorio) */}
+        <aside className="md:w-56 shrink-0 border-b md:border-b-0 md:border-r border-border bg-card/60 overflow-x-auto md:overflow-y-auto">
+          <nav className="flex md:flex-col gap-1 md:gap-5 px-3 py-2 md:py-4 md:px-2">
+            {tabGroups.map((group) => (
+              <div key={group.id} className="flex md:flex-col gap-1 md:gap-0.5 shrink-0 md:shrink">
+                <p className="hidden md:block px-3 mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">
+                  {group.label}
+                </p>
+                {group.items.map(({ id, label, Icon }) => {
+                  const isCurrent = activeTab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => { if (id !== activeTab) guardedSwitch(() => setActiveTab(id)); }}
+                      aria-current={isCurrent ? 'page' : undefined}
+                      className={`relative text-left px-3 py-2 text-[13.5px] transition-colors flex items-center gap-2.5 shrink-0 whitespace-nowrap ${
+                        isCurrent
+                          ? 'bg-accent text-foreground font-semibold border-b-2 md:border-b-0 border-primary md:before:content-[""] md:before:absolute md:before:left-0 md:before:top-0 md:before:bottom-0 md:before:w-[2px] md:before:bg-primary'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-accent/50 font-medium'
+                      }`}
+                    >
+                      <Icon size={15} strokeWidth={isCurrent ? 2 : 1.6} className={isCurrent ? 'text-primary shrink-0' : 'text-muted-foreground shrink-0'} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+        </aside>
 
-        <div className="flex-1 overflow-y-auto min-h-0 pr-2 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto min-h-0 p-5 sm:p-6 custom-scrollbar">
+          <div className="max-w-4xl">
           {/* Secrets tab */}
           {activeTab === 'secrets' && (
             <SecretsPanel projectId={projectId} />
@@ -195,9 +255,9 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {activeTab === 'github' && (
             <div className="space-y-6">
               <GoogleConnectorPanel />
-              <div className="bg-background/50 rounded-lg p-4 border border-border">
-                <h3 className="text-lg font-semibold text-foreground mb-2 flex items-center gap-2">
-                  <Github className="text-foreground" size={20} />
+              <div className="bg-card p-5 border border-border">
+                <h3 className="text-base font-semibold text-foreground mb-2 flex items-center gap-2">
+                  <Github className="text-foreground" size={18} />
                   {t('settings.github.title')}
                 </h3>
                 <p className="text-sm text-muted-foreground mb-4">
@@ -207,25 +267,25 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                   <div>
                     <label className="block text-xs font-medium text-muted-foreground mb-1">{t('settings.github.repo')}</label>
                     <input type="text" placeholder={t('settings.github.repoPlaceholder')} value={repoName} onChange={(e) => setRepoName(e.target.value)}
-                      className="w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
+                      className="w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-muted-foreground mb-1">{t('settings.github.branch')}</label>
                     <input type="text" placeholder="main" value={branch} onChange={(e) => setBranch(e.target.value)}
-                      className="w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
+                      className="w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-muted-foreground mb-1">{t('settings.github.commit')}</label>
                     <input type="text" value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)}
-                      className="w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
+                      className="w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
                   </div>
                   <button onClick={handleGitHubPush} disabled={isPushing || !repoName || !branch}
-                    className="nebu-cta w-full py-2 bg-secondary hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed text-foreground rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 border border-border">
+                    className="nebu-cta w-full py-2 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium transition-colors flex items-center justify-center gap-2">
                     {isPushing ? <LoadingSquares size={16} /> : <Github size={16} />}
                     {isPushing ? t('settings.github.pushing') : t('settings.github.push')}
                   </button>
                   {pushStatus && (
-                    <div className={`p-3 rounded border text-sm ${pushStatus.success ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
+                    <div className={`p-3 border text-sm ${pushStatus.success ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
                       {pushStatus.message}
                     </div>
                   )}
@@ -270,34 +330,34 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
           {/* Analytics tab */}
           {activeTab === 'analytics' && (
             <div>
-              <div className="flex gap-1 border-b border-border mb-2 overflow-x-auto pb-px">
+              <div className="flex gap-1 border-b border-border mb-4 overflow-x-auto pb-px">
                 {([['visits', 'visits.visits'], ['speed', 'hub.tab.performance'], ...(isStatic ? [['seo', 'seo.title'], ['gsc', 'gsc.title']] : [])] as [typeof anSub, ForgeKey][]).map(([id, label]) => (
                   <button
                     key={id}
                     onClick={() => { setAnSub(id); setAnSeen((s) => (s.has(id) ? s : new Set(s).add(id))); }}
-                    className={`px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${anSub === id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                    className={`px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${anSub === id ? 'border-primary text-foreground font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
                   >
                     {t(label)}
                   </button>
                 ))}
               </div>
               {anSeen.has('visits') && (
-                <div className={`space-y-2 ${anSub === 'visits' ? '' : 'hidden'}`}>
+                <div className={`space-y-3 ${anSub === 'visits' ? '' : 'hidden'}`}>
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="flex items-center gap-2">
                       <label className="text-xs text-muted-foreground">{t('settings.analytics.from')}</label>
                       <input type="date" value={dateRange.start} onChange={(e) => setDateRange(prev => ({ ...prev, start: e.target.value }))}
-                        className="bg-muted border border-border rounded px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
+                        className="bg-muted border border-border px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
                     </div>
                     <div className="flex items-center gap-2">
                       <label className="text-xs text-muted-foreground">{t('settings.analytics.to')}</label>
                       <input type="date" value={dateRange.end} onChange={(e) => setDateRange(prev => ({ ...prev, end: e.target.value }))}
-                        className="bg-muted border border-border rounded px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
+                        className="bg-muted border border-border px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
                     </div>
                     <div className="flex gap-1">
                       {[7, 30, 90].map(d => (
                         <button key={d} onClick={() => setQuickRange(d)}
-                          className="px-2 py-1 text-xs bg-muted hover:bg-accent border border-border text-muted-foreground rounded transition-colors">
+                          className="px-2.5 py-1 text-xs bg-card hover:bg-accent border border-border text-muted-foreground hover:text-foreground transition-colors tabular-nums">
                           {t('settings.analytics.days', { count: d })}
                         </button>
                       ))}
@@ -323,7 +383,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                   <button
                     key={tab.id}
                     onClick={() => { if (tab.id !== dbSubTab) guardedSwitch(() => setDbSubTab(tab.id)); }}
-                    className={`px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${dbSubTab === tab.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                    className={`px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${dbSubTab === tab.id ? 'border-primary text-foreground font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
                   >
                     {t(tab.label)}
                   </button>
@@ -346,7 +406,9 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
             // D1: un sitio importado primero activa su base (con diálogo de costo); con base ve las mismas subpestañas.
             return isStatic ? <StaticDatabasePanel projectId={projectId}>{dbTabs}</StaticDatabasePanel> : dbTabs;
           })()}
+          </div>
         </div>
+      </div>
     </div>
   );
 }

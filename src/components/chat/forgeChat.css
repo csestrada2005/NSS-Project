@@ -20,16 +20,16 @@
 
 .forge-chat {
   --rojo: #D62828;
-  --negro: #0D0D0D;
-  --carbon: #1A1A1A;
-  --gris: #E8E8E8;
+  --negro: #0D0B0B;
+  --carbon: #141111;
+  --gris: #F3EEE6;
   --crema: #fff;   /* texto: blanco puro (oscuro) / negro puro (claro, en index.css) — sin grises ni opacidad (B4.1) */
-  --linea: rgba(232, 232, 232, .10);
-  --linea-fuerte: rgba(232, 232, 232, .20);
+  --linea: #231E1E;
+  --linea-fuerte: #3A3231;
   --fc-texto: #fff;
   --fc-texto-2: #fff;
   --fc-texto-3: #fff;
-  --fc-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fc-sans: "Hind", system-ui, -apple-system, 'Segoe UI', sans-serif;
   --fc-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; /* 5.5: sin descarga; IBM Plex nunca se cargaba */
   position: relative;
   height: 100%;
@@ -95,15 +95,15 @@
 .fc-adjuntos { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .fc-adjunto {
   display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 6px 6px 6px 10px;
-  background: rgba(26, 26, 26, .86); backdrop-filter: blur(18px) saturate(1.2);
-  border: 2px solid var(--linea-fuerte); border-radius: 4px; font-size: 12px; color: var(--fc-texto);
+  background: rgba(20, 17, 17, .94); backdrop-filter: blur(14px);
+  border: 1px solid var(--linea-fuerte); border-radius: 0px; font-size: 12px; color: var(--fc-texto);
 }
 .fc-adjunto-error { border-color: rgba(248, 113, 113, .55); }
 .fc-adjunto-nombre { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-adjunto-nota { color: var(--fc-texto-3); white-space: nowrap; }
 .fc-adjunto-error .fc-adjunto-nota { color: #f87171; white-space: normal; }
 .fc-adjunto-quitar {
-  display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 3px;
+  display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 0px;
   background: none; color: var(--fc-texto-3); cursor: pointer;
 }
 .fc-adjunto-quitar:hover { color: var(--crema); background: rgba(245, 240, 235, .07); }
@@ -120,7 +120,7 @@
 .fc-picker-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
 .fc-picker-item {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; font: inherit; cursor: pointer;
-  padding: 6px 8px; border-radius: 4px; border: 2px solid transparent; background: none; color: var(--fc-texto-2);
+  padding: 6px 8px; border-radius: 0px; border: 1px solid transparent; background: none; color: var(--fc-texto-2);
   transition: background .18s, border-color .18s;
 }
 .fc-picker-item:hover { background: rgba(245, 240, 235, .05); }
@@ -128,7 +128,7 @@
 .fc-picker-item:focus-visible { outline: 2px solid var(--linea-fuerte); outline-offset: 1px; }
 .fc-picker-mini {
   width: 36px; height: 36px; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden;
-  border-radius: 3px; background: rgba(245, 240, 235, .05); color: var(--fc-texto-3);
+  border-radius: 0px; background: rgba(245, 240, 235, .05); color: var(--fc-texto-3);
 }
 .fc-picker-mini img { width: 100%; height: 100%; object-fit: cover; }
 .fc-picker-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -142,8 +142,8 @@
 /* ---------- typebar ---------- */
 .typebar {
   position: relative; display: flex; align-items: flex-end; gap: 8px;
-  background: rgba(26, 26, 26, .86); backdrop-filter: blur(18px) saturate(1.2);
-  border: 2px solid var(--linea-fuerte); border-radius: 4px; padding: 8px 8px 8px 12px;
+  background: rgba(20, 17, 17, .94); backdrop-filter: blur(14px);
+  border: 1px solid var(--linea-fuerte); border-radius: 0px; padding: 8px 8px 8px 12px;
   transition: border-color .35s ease, box-shadow .5s ease;
 }
 .forge-chat[data-estado="reposo"] .typebar { animation: fc-respira 6s ease-in-out infinite; }
@@ -171,9 +171,9 @@
 }
 
 .fc-icon-btn {
-  width: 32px; height: 32px; border-radius: 4px; border: 2px solid var(--linea);
+  width: 32px; height: 32px; border-radius: 0px; border: 1px solid var(--linea-fuerte);
   background: rgba(245, 240, 235, .03); color: var(--fc-texto-2); display: grid; place-items: center;
-  cursor: pointer; flex: 0 0 auto; font: inherit; transition: border-color .2s, color .2s, background .2s;
+  cursor: pointer; flex: 0 0 auto; font: inherit; transition: border-color .15s, color .15s, background .15s;
 }
 .fc-icon-btn:hover { color: var(--crema); border-color: var(--linea-fuerte); background: rgba(245, 240, 235, .07); }
 .fc-icon-btn:disabled { opacity: .4; cursor: not-allowed; }
@@ -181,26 +181,10 @@
 .fc-modo-opt:focus-visible, .fc-colapso:focus-visible {
   outline: 2px solid var(--rojo); outline-offset: 2px;
 }
-.fc-enviar { background: var(--rojo); border-color: var(--rojo); color: #fff; transition: background .25s, transform .2s; }
-.fc-enviar:hover { background: #e83535; }
+.fc-enviar { background: var(--rojo); border-color: var(--rojo); color: #fff; transition: background .15s ease; }
+.fc-enviar:hover:not(:disabled) { background: #e53232; }
 .fc-enviar.fc-cancelar { background: transparent; border-color: rgba(214, 40, 40, .6); color: var(--rojo); }
 .fc-enviar.fc-cancelar:hover { background: rgba(214, 40, 40, .12); }
-/* "Paso 4" (2026-09-23): mismo tratamiento brutalista que .nebu-cta en los
-   popups — sombra dura translúcida + desplazamiento diagonal al hover, sólo
-   en el botón de ENVIAR (no en su variante Cancelar, que es una acción de
-   detener, no la CTA principal de la pantalla). */
-.fc-enviar:not(.fc-cancelar) {
-  transition: background .25s, transform .15s ease, box-shadow .15s ease;
-  box-shadow: 3px 3px 0 rgba(214, 40, 40, .4);
-}
-.fc-enviar:not(.fc-cancelar):hover:not(:disabled) {
-  transform: translate(-2px, -2px);
-  box-shadow: 5px 5px 0 rgba(214, 40, 40, .55);
-}
-.fc-enviar:not(.fc-cancelar):active:not(:disabled) {
-  transform: translate(0, 0);
-  box-shadow: 1px 1px 0 rgba(214, 40, 40, .55);
-}
 
 /* Búho de Wyrd: desde 2026-10-13 es 3D y vive fuera de la barra, posado sobre
    ella o sobre la tarjeta de turno (WyrdOwlPerch en ChatInterface.tsx). */
@@ -209,10 +193,10 @@
 .fc-modo { position: relative; flex: 0 0 auto; }
 .fc-modo-btn {
   display: flex; align-items: center; gap: 7px; font: inherit; font-size: 12px; cursor: pointer;
-  padding: 7px 10px; border-radius: 4px; border: 2px solid var(--linea); color: var(--fc-texto-2);
-  background: rgba(245, 240, 235, .03); transition: color .2s, border-color .2s, background .2s;
+  padding: 7px 10px; border-radius: 0px; border: 1px solid var(--linea-fuerte); color: var(--fc-texto-2);
+  background: rgba(245, 240, 235, .03); transition: color .15s, border-color .15s, background .15s;
 }
-.fc-modo-btn:hover { color: var(--crema); border-color: var(--linea-fuerte); }
+.fc-modo-btn:hover { color: var(--crema); border-color: var(--linea-fuerte); background: rgba(245, 240, 235, .06); }
 .fc-modo-btn:disabled { opacity: .5; cursor: not-allowed; }
 /* width/height/position:relative en .fc-glifo en general (no sólo bajo
    .fc-modo-btn): sin esto, el ::before absoluto de abajo no tenía ancestro
@@ -230,7 +214,7 @@
 .fc-modo-btn .fc-flecha { font-size: 9px; color: var(--fc-texto-3); }
 .fc-modo-menu {
   position: absolute; bottom: calc(100% + 10px); left: 0; width: 262px; z-index: 20;
-  background: var(--carbon); border: 2px solid var(--linea-fuerte); border-radius: 4px; padding: 6px;
+  background: var(--carbon); border: 1px solid var(--linea-fuerte); border-radius: 0px; padding: 6px;
   box-shadow: 0 20px 50px -20px rgba(0, 0, 0, .9);
   opacity: 0; visibility: hidden; transform: translateY(8px) scale(.98); transform-origin: bottom left;
   transition: opacity .2s ease, transform .25s cubic-bezier(.16, 1, .3, 1), visibility .2s;
@@ -238,14 +222,14 @@
 .fc-modo-menu.fc-abierto { opacity: 1; visibility: visible; transform: none; }
 .fc-modo-opt {
   display: flex; gap: 10px; width: 100%; text-align: left; font: inherit; cursor: pointer;
-  padding: 10px 11px; border-radius: 4px; border: 0; background: none; color: var(--fc-texto-2);
-  transition: background .18s, color .18s;
+  padding: 10px 11px; border-radius: 0px; border: 0; background: none; color: var(--fc-texto-2);
+  transition: background .15s, color .15s;
 }
 .fc-modo-opt:hover { background: rgba(245, 240, 235, .05); color: var(--fc-texto); }
 .fc-modo-opt[aria-checked="true"] { background: rgba(214, 40, 40, .10); color: var(--crema); }
 /* Chat (2026-10-08): globo hueco — habla, no construye. */
 .fc-glifo.fc-chat::before {
-  content: ""; position: absolute; inset: 2px 1px 4px; border: 1.5px solid var(--rojo); border-radius: 3px;
+  content: ""; position: absolute; inset: 2px 1px 4px; border: 1.5px solid var(--rojo); border-radius: 0px;
 }
 .fc-glifo.fc-chat::after {
   content: ""; position: absolute; left: 3px; bottom: 1px; width: 4px; height: 4px;
@@ -255,14 +239,12 @@
 .fc-modo-opt strong { display: block; font-size: 12px; font-weight: 500; margin-bottom: 3px; }
 .fc-modo-opt span { display: block; font-size: 12px; color: var(--fc-texto-3); line-height: 1.45; }
 
-/* contador de créditos — píldora fija arriba del todo (2026-09-20), mismo
-   patrón que "Admin — Unlimited" en CreditBalance.tsx, con la paleta Nebu del
-   chat en vez de clases Tailwind ámbar/genéricas. */
+/* contador de créditos — etiqueta editorial 0px arriba del todo */
 .fc-creditos {
   display: inline-flex; align-items: center; gap: 6px;
   font-family: var(--fc-mono); font-size: 12px; color: var(--fc-texto-2);
-  background: rgba(26, 26, 26, .86); backdrop-filter: blur(18px);
-  border: 2px solid var(--linea-fuerte); padding: 6px 12px; border-radius: 999px;
+  background: rgba(20, 17, 17, .94); backdrop-filter: blur(14px);
+  border: 1px solid var(--linea-fuerte); padding: 6px 12px; border-radius: 0px;
 }
 .fc-creditos.fc-ilimitado {
   color: var(--rojo); border-color: rgba(214, 40, 40, .4); background: var(--carbon);
@@ -270,7 +252,7 @@
 
 /* ---------- tarjetas ---------- */
 .fc-pieza {
-  background: var(--carbon); border: 2px solid var(--linea); border-radius: 4px; padding: 16px 18px;
+  background: var(--carbon); border: 1px solid var(--linea-fuerte); border-radius: 0px; padding: 16px 18px;
   transform-origin: bottom center; animation: fc-sube .42s cubic-bezier(.16, 1, .3, 1) both;
 }
 @keyframes fc-sube { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
@@ -331,16 +313,16 @@
 .fc-resumen-texto b { color: var(--fc-texto); font-weight: 500; }
 .fc-pill {
   flex: 0 0 auto; font: inherit; font-size: 12px; color: var(--fc-texto-2); background: rgba(245, 240, 235, .04);
-  border: 2px solid var(--linea); padding: 7px 13px; border-radius: 4px; cursor: pointer;
-  transition: color .2s, border-color .2s, background .2s;
+  border: 1px solid var(--linea-fuerte); padding: 7px 13px; border-radius: 0px; cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
 }
 .fc-pill:hover { color: var(--crema); border-color: var(--linea-fuerte); background: rgba(245, 240, 235, .08); }
 .fc-sep { height: 1px; background: var(--linea); margin: 14px 0; }
 
 /* tarjeta de acción (DDL / seguridad / plan) */
 .fc-accion {
-  border-color: rgba(214, 40, 40, .4);
-  background: linear-gradient(180deg, rgba(214, 40, 40, .07), transparent 60%), var(--carbon);
+  border-color: rgba(214, 40, 40, .45);
+  background: linear-gradient(180deg, rgba(214, 40, 40, .06), transparent 60%), var(--carbon);
 }
 .fc-accion .fc-pieza-titulo { color: var(--crema); }
 .fc-accion-cuerpo { font-size: 14px; color: var(--fc-texto-2); line-height: 1.6; margin: 0 0 14px; }
@@ -348,34 +330,19 @@
 .fc-cuerpo-md, .fc-cuerpo-md .fc-markdown { color: var(--fc-texto); }
 .fc-accion code {
   font-family: var(--fc-mono); font-size: 12px; color: var(--crema); background: rgba(245, 240, 235, .06);
-  padding: 2px 6px; border-radius: 4px;
+  padding: 2px 6px; border-radius: 0px;
 }
 .fc-accion-fila { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .fc-accion-btn {
-  font: inherit; font-size: 14px; padding: 9px 16px; border-radius: 4px; cursor: pointer;
-  border: 2px solid var(--rojo); background: var(--rojo); color: #fff; font-weight: 500; transition: background .2s;
+  font: inherit; font-size: 14px; padding: 9px 16px; border-radius: 0px; cursor: pointer;
+  border: 1px solid var(--rojo); background: var(--rojo); color: #fff; font-weight: 600; transition: background .15s ease;
 }
-.fc-accion-btn:hover { background: #e83535; }
+.fc-accion-btn:hover:not(:disabled) { background: #e53232; }
 .fc-accion-btn:disabled { opacity: .5; cursor: not-allowed; }
 .fc-accion-btn.fc-secundario { background: transparent; color: var(--fc-texto-2); border-color: var(--linea-fuerte); }
 .fc-accion-btn.fc-secundario:hover { color: var(--crema); background: rgba(245, 240, 235, .06); }
 .fc-accion-btn.fc-rechazar { background: transparent; color: var(--rojo); border-color: rgba(214, 40, 40, .35); }
 .fc-accion-btn.fc-rechazar:hover { color: var(--rojo); background: rgba(214, 40, 40, .08); }
-/* "Paso 4": mismo desplazamiento diagonal + sombra dura que .fc-enviar/
-   .nebu-cta, sólo en la variante sólida (no en Secundario/Rechazar, que ya
-   son transparentes/de bajo énfasis a propósito). */
-.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar) {
-  transition: background .2s, transform .15s ease, box-shadow .15s ease;
-  box-shadow: 3px 3px 0 rgba(214, 40, 40, .4);
-}
-.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar):hover:not(:disabled) {
-  transform: translate(-2px, -2px);
-  box-shadow: 5px 5px 0 rgba(214, 40, 40, .55);
-}
-.fc-accion-btn:not(.fc-secundario):not(.fc-rechazar):active:not(:disabled) {
-  transform: translate(0, 0);
-  box-shadow: 1px 1px 0 rgba(214, 40, 40, .55);
-}
 .fc-marcador {
   display: inline-flex; align-items: center; gap: 7px; font-family: var(--fc-mono); font-size: 12px;
   color: var(--rojo); margin-bottom: 10px;
@@ -391,8 +358,8 @@
 
 /* ---------- historial ---------- */
 .fc-historial {
-  position: absolute; inset: 0; z-index: 50; background: rgba(13, 13, 13, .72);
-  backdrop-filter: blur(14px) saturate(.9); display: flex; justify-content: center;
+  position: absolute; inset: 0; z-index: 50; background: rgba(13, 11, 11, .95);
+  backdrop-filter: blur(12px); display: flex; justify-content: center;
   padding: 6vh 20px 150px; opacity: 0; visibility: hidden;
   transition: opacity .3s ease, visibility .3s;
 }
@@ -421,7 +388,7 @@
   display: flex; align-items: center; gap: 8px;
 }
 .fc-turno.fc-usuario .fc-turno-quien { color: var(--rojo); }
-.fc-turno-modo { color: var(--fc-texto-3); border: 1px solid var(--linea); padding: 1px 6px; border-radius: 999px; font-size: 12px; }
+.fc-turno-modo { color: var(--fc-texto-3); border: 1px solid var(--linea-fuerte); padding: 1px 6px; border-radius: 0px; font-size: 11px; }
 .fc-turno p { margin: 0; font-size: 14px; line-height: 1.65; color: var(--fc-texto-2); max-width: 72ch; white-space: pre-wrap; }
 .fc-turno.fc-usuario p { color: var(--fc-texto); }
 .fc-cerrar { position: absolute; top: 18px; right: 22px; z-index: 2; }
@@ -452,5 +419,5 @@
 }
 .fc-tabla td { color: var(--fc-texto-2); }
 .fc-tabla tbody tr:last-child td { border-bottom: 0; }
-.fc-inline-code { font-family: var(--fc-mono); font-size: 12px; background: rgba(245, 240, 235, .06); padding: 1px 5px; border-radius: 4px; }
+.fc-inline-code { font-family: var(--fc-mono); font-size: 12px; background: rgba(245, 240, 235, .06); padding: 1px 5px; border-radius: 0px; }
 .fc-respuesta { margin: 0 0 12px; max-height: 40vh; overflow-y: auto; }
