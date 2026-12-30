@@ -248,30 +248,30 @@ const LeadsPage = () => {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl text-foreground">{t.title[lang]}</h1>
-          <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
-        </div>
+      <header>
+        <h1 className="text-2xl sm:text-3xl text-foreground">{t.title[lang]}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{t.subtitle[lang]}</p>
+      </header>
 
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1">
+      {blocked && <div className="border-l-2 border-amber-500 bg-amber-500/8 px-4 py-3 text-sm text-foreground">{blocked}</div>}
+
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border">
+        <div className="flex gap-6">
           {tabs.map((k) => (
             <button
               key={k}
               onClick={() => setTab(k)}
-              className={`px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${
+              className={`pb-2.5 text-sm font-semibold -mb-px border-b-2 transition-colors ${
                 tab === k
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  ? 'border-primary text-foreground'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
             >
               {tabLabel(k)}
             </button>
           ))}
         </div>
-      </header>
-
-      {blocked && <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">{blocked}</div>}
+      </div>
 
       {(tab === 'pool' || tab === 'mine') && (
         <div className="relative max-w-md">
@@ -354,10 +354,10 @@ const LeadsPage = () => {
 };
 
 const Grid = ({ children, empty }: { children: React.ReactNode; empty: string | null }) =>
-  empty ? <p className="text-sm text-muted-foreground py-12 text-center rounded-xl border border-dashed border-border">{empty}</p> : <div className="grid gap-4 md:grid-cols-2">{children}</div>;
+  empty ? <p className="text-sm text-muted-foreground py-12 text-center border border-dashed border-border">{empty}</p> : <div className="grid gap-4 md:grid-cols-2">{children}</div>;
 
 const LeadCard = ({ lead, lang, children }: { lead: Contact; lang: Lang; children: React.ReactNode }) => (
-  <div className="rounded-xl border border-border bg-card p-5 flex flex-col gap-3.5">
+  <div className="border border-border bg-card p-5 flex flex-col gap-3.5">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         <p className="text-base font-semibold text-foreground truncate">{lead.name}</p>
@@ -373,12 +373,12 @@ const LeadCard = ({ lead, lang, children }: { lead: Contact; lang: Lang; childre
     <p className="text-sm text-foreground/85 leading-relaxed">{lead.project_summary || t.noSummary[lang]}</p>
     {(lead.source || lead.email || lead.phone) && (
       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        {lead.source && <span className="rounded-md bg-muted px-2 py-0.5 font-medium text-foreground/80">{lead.source}</span>}
+        {lead.source && <span className="uppercase tracking-wider text-[11px] font-semibold text-foreground/75">{lead.source}</span>}
         {lead.email && <span className="inline-flex items-center gap-1"><Mail size={12} aria-hidden="true" />{lead.email}</span>}
         {lead.phone && <span className="inline-flex items-center gap-1 tabular-nums"><Phone size={12} aria-hidden="true" />{lead.phone}</span>}
       </div>
     )}
-    <div className="mt-auto pt-3 border-t border-border/60 flex items-center justify-between gap-2 flex-wrap">{children}</div>
+    <div className="mt-auto pt-3 border-t border-border/70 flex items-center justify-between gap-2 flex-wrap">{children}</div>
   </div>
 );
 

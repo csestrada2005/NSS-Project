@@ -8,57 +8,57 @@
   --font-display: "Outfit", sans-serif;
   --color-primary: #D62828;
   --color-primary-foreground: hsl(0 0% 100%);
-  --color-background: hsl(0 9% 6.5%);
-  --color-foreground: hsl(37 38% 93%);
+  --color-background: #0D0B0B;
+  --color-foreground: #F3EEE6;
 
-  /* Tokens Tailwind v4 (--color-*) sincronizados con :root */
-  --color-card: #1A1616;
+  /* Tokens Tailwind v4 (--color-*) — Estudio Editorial NEBU (0px, bordes finos discretos) */
+  --color-card: #141111;
   --color-card-foreground: #F3EEE6;
-  --color-secondary: #211C1C;
+  --color-secondary: #1B1717;
   --color-secondary-foreground: #D9D3CA;
-  --color-muted: #1E1919;
+  --color-muted: #181414;
   --color-muted-foreground: #A39B92;
-  --color-accent: #241E1E;
+  --color-accent: #1D1818;
   --color-accent-foreground: #F3EEE6;
   --color-destructive: hsl(0 84% 60%);
   --color-destructive-foreground: hsl(0 0% 100%);
-  --color-border: #2C2525;
-  --color-input: #2C2525;
+  --color-border: #231E1E;
+  --color-input: #231E1E;
   --color-ring: #D62828;
 }
 
 @layer base {
   :root {
-    /* Oscuro (por defecto, UI1) = paleta de nebustudio.com/como-trabajamos.html#panel:
-       menú #0F0C0C, lienzo #120F0F, tarjeta #1A1616, borde #2C2525, hueso #F3EEE6, humo #A39B92. */
-    --background: 0 9% 6.5%;
+    /* Oscuro (por defecto, Estudio Editorial NEBU — nebustudio.com):
+       menú #0B0909, lienzo #0D0B0B, superficie #141111, borde fino #231E1E, hueso #F3EEE6, humo #A39B92. */
+    --background: 0 8% 4.7%;
     --foreground: 37 38% 93%;
-    --card: 0 8% 9.5%;
+    --card: 0 8% 7.3%;
     --card-foreground: 37 38% 93%;
-    --popover: 0 8% 9.5%;
+    --popover: 0 8% 7.3%;
     --popover-foreground: 37 38% 93%;
     --primary: 0 69% 48%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 8% 12%;
+    --secondary: 0 8% 10%;
     --secondary-foreground: 36 17% 82%;
-    --muted: 0 8% 11%;
+    --muted: 0 8% 9%;
     --muted-foreground: 32 8% 61%;
-    --accent: 0 9% 13.5%;
+    --accent: 0 9% 11%;
     --accent-foreground: 37 38% 93%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
-    --border: 0 8% 16%;
-    --input: 0 8% 16%;
+    --border: 0 8% 13%;
+    --input: 0 8% 13%;
     --ring: 0 69% 48%;
-    --radius: 0.625rem;
+    --radius: 0px;
 
-    --sidebar-background: 0 11% 5%;
+    --sidebar-background: 0 10% 4%;
     --sidebar-foreground: 36 17% 82%;
     --sidebar-primary: 0 69% 48%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 0 8% 11%;
+    --sidebar-accent: 0 8% 9.5%;
     --sidebar-accent-foreground: 37 38% 93%;
-    --sidebar-border: 0 8% 14%;
+    --sidebar-border: 0 8% 12%;
     --sidebar-ring: 0 69% 48%;
   }
 
@@ -95,13 +95,12 @@ button, [role="button"], a { cursor: pointer; }
 * { scrollbar-width: thin; scrollbar-color: hsl(var(--border)) transparent; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 999px; }
+::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 0px; }
 ::-webkit-scrollbar-thumb:hover { background: hsl(var(--muted-foreground)); }
 
 /*
- * Paleta oscura unificada estilo nebustudio.com (UI1):
- * Lienzo #120F0F, tarjetas #1A1616, bordes finos #2C2525, texto hueso #F3EEE6,
- * texto de apoyo humo #A39B92, rojo de marca #D62828 reservado para lo principal.
+ * Paleta oscura editorial estilo nebustudio.com (0px, bordes finos discretos):
+ * Lienzo #0D0B0B (noche), tarjetas #141111, borde fino #231E1E, hueso #F3EEE6, humo #A39B92.
  */
 .nebu-modal,
 .wyrd-root,
@@ -109,32 +108,32 @@ button, [role="button"], a { cursor: pointer; }
   --font-display: "Archivo Black", sans-serif;
   font-family: "Hind", system-ui, sans-serif;
   color: hsl(var(--foreground));
-  --color-background: #120F0F;         /* lienzo noche */
-  --color-card: #1A1616;               /* tarjeta carbón */
+  --color-background: #0D0B0B;         /* noche exacta de nebustudio.com */
+  --color-card: #141111;               /* superficie editorial */
   --color-card-foreground: #F3EEE6;    /* hueso */
   --color-foreground: #F3EEE6;
-  --color-muted: #1E1919;
+  --color-muted: #181414;
   --color-muted-foreground: #A39B92;   /* humo */
-  --color-secondary: #211C1C;
+  --color-secondary: #1B1717;
   --color-secondary-foreground: #D9D3CA;
-  --color-accent: #241E1E;             /* hover */
+  --color-accent: #1D1818;             /* hover */
   --color-accent-foreground: #F3EEE6;
-  --color-border: #2C2525;             /* línea fina */
-  --color-input: #2C2525;
+  --color-border: #231E1E;             /* línea discreta */
+  --color-input: #231E1E;
   --color-primary: #D62828;            /* rojo de marca (themeTokens.test: mismo rojo en claro y oscuro) */
   --color-primary-foreground: #FFFFFF;
   --color-ring: #D62828;
 }
 
-/* Modales de Wyrd: misma piel limpia que el panel (esquinas suaves, sin bordes pesados ni sombras duras). */
+/* Modales de Wyrd: misma geometría editorial recta (0px). */
 .nebu-modal .nebu-card {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .nebu-modal .nebu-card:hover {
-  border-color: #3F3635;
+  border-color: #3A3231;
 }
 .nebu-modal .nebu-cta {
-  border-radius: 8px;
+  border-radius: 0px;
   font-weight: 600;
   transition: background-color 0.15s ease, filter 0.15s ease;
 }
@@ -143,35 +142,29 @@ button, [role="button"], a { cursor: pointer; }
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.animate-fade-in { animation: fadeIn 200ms ease-out; }
+.animate-fade-in { animation: fadeIn 180ms ease-out; }
 *:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 
 /*
- * Sistema visual limpio estilo nebustudio.com/como-trabajamos.html#panel (UI1):
- * - Tarjetas grandes: 10px; botones/campos/elementos: 8px; esquinas chicas: 6px.
- * - Sólo el h1 de página usa Archivo Black (sin negrita sintética); h2/h3 usan Hind semibold
- *   para mantener legibilidad y jerarquía editorial limpia.
+ * Geometría editorial NEBU (2026-12-29, Samuel: Opción A con 0px):
+ * Esquinas completamente rectas (0px) en tarjetas, botones, campos y modales — igual que nebustudio.com.
+ * Sólo los elementos explícitamente circulares (rounded-full: puntos de estado, avatares) se quedan redondos.
+ * Sólo h1 usa Archivo Black (sin negrita sintética); h2/h3 usan Hind semibold.
  */
-:is(.wyrd-root, .nebu-crm) :is(.rounded, .rounded-sm) {
-  border-radius: 6px;
+:is(.wyrd-root, .nebu-crm, .nebu-modal) :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {
+  border-radius: 0px;
 }
-:is(.wyrd-root, .nebu-crm) :is(.rounded-md, .rounded-lg) {
-  border-radius: 8px;
-}
-:is(.wyrd-root, .nebu-crm) :is(.rounded-xl, .rounded-2xl) {
-  border-radius: 10px;
-}
-:is(.wyrd-root, .nebu-crm) :is(.rounded-t, .rounded-t-lg) {
-  border-top-left-radius: 10px;
-  border-top-right-radius: 10px;
+:is(.wyrd-root, .nebu-crm, .nebu-modal) :is(.rounded-t, .rounded-t-lg, .rounded-t-xl) {
+  border-top-left-radius: 0px;
+  border-top-right-radius: 0px;
 }
 :is(.wyrd-root, .nebu-crm) h1 {
   font-family: var(--font-display);
   font-weight: 400;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
 }
 :is(.wyrd-root, .nebu-crm) :is(h2, h3) {
   font-family: "Hind", system-ui, sans-serif;
@@ -181,8 +174,7 @@ button, [role="button"], a { cursor: pointer; }
 ::selection { background: hsl(var(--primary) / 0.25); color: hsl(var(--foreground)); }
 
 /*
- * Tema CLARO limpio (opcional, desde el interruptor): papel cálido #F5F2EF, tarjetas blancas limpias,
- * bordes sutiles y el mismo rojo de marca. Fuentes alojadas en /fonts para cargar sin depender de Google Fonts.
+ * Tema CLARO editorial (opcional): papel cálido #F5F2EF, tarjetas blancas rectas (0px) con línea discreta #E2DCD5.
  */
 @font-face { font-family: "Archivo Black"; font-weight: 400; font-display: swap; src: url("/fonts/archivo-black-400.woff2") format("woff2"); }
 @font-face { font-family: "Hind"; font-weight: 400; font-display: swap; src: url("/fonts/hind-400.woff2") format("woff2"); }
@@ -204,8 +196,8 @@ button, [role="button"], a { cursor: pointer; }
   --color-secondary-foreground: #161313;
   --color-accent: #ECE8E2;
   --color-accent-foreground: #161313;
-  --color-border: #DFD9D1;
-  --color-input: #DFD9D1;
+  --color-border: #E2DCD5;
+  --color-input: #E2DCD5;
   --color-primary: #D62828;
   --color-primary-foreground: #FFFFFF;
   --color-ring: #D62828;
@@ -243,8 +235,8 @@ button, [role="button"], a { cursor: pointer; }
   --muted-foreground: 30 6% 38%;
   --accent: 34 17% 91%;
   --accent-foreground: 0 7% 8%;
-  --border: 33 16% 85%;
-  --input: 33 16% 85%;
+  --border: 33 16% 86%;
+  --input: 33 16% 86%;
   --ring: 0 69% 48%;
 
   --sidebar-background: 33 20% 93%;
@@ -253,7 +245,7 @@ button, [role="button"], a { cursor: pointer; }
   --sidebar-primary-foreground: 0 0% 100%;
   --sidebar-accent: 33 15% 88%;
   --sidebar-accent-foreground: 0 7% 8%;
-  --sidebar-border: 33 14% 84%;
+  --sidebar-border: 33 14% 85%;
   --sidebar-ring: 0 69% 48%;
 }
 
@@ -289,8 +281,8 @@ button, [role="button"], a { cursor: pointer; }
 :root[data-theme="light"] .wyrd-mention { color: #1A5FB4; }
 .wyrd-mention-own { color: #D6EAFF; font-weight: 700; }
 :is(.nebu-crm, .wyrd-root, .nebu-modal) textarea.wyrd-mention-input.wyrd-mention-input { color: transparent; background-color: transparent; }
-.wyrd-mention-mirror { border: 1px solid transparent; border-radius: 8px; background-color: var(--np-input-bg, var(--background)); color: var(--np-text, var(--foreground)); }
+.wyrd-mention-mirror { border: 1px solid transparent; border-radius: 0px; background-color: var(--np-input-bg, var(--background)); color: var(--np-text, var(--foreground)); }
 
 /* UX5: miniatura de la imagen adjunta en el chat de Wyrd; el nombre abre el visor. */
-.fc-adjunto-mini { width: 18px; height: 18px; object-fit: cover; border-radius: 4px; flex-shrink: 0; }
+.fc-adjunto-mini { width: 18px; height: 18px; object-fit: cover; border-radius: 0px; flex-shrink: 0; }
 .fc-adjunto-ver { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px; color: inherit; font: inherit; }

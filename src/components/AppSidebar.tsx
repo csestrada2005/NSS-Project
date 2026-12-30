@@ -243,9 +243,9 @@ const AppSidebar = ({ open, onClose }: AppSidebarProps) => {
           onClose();
         }}
         aria-current={active ? "page" : undefined}
-        className={`relative w-full flex items-center gap-3 rounded-lg text-[13.5px] transition-colors duration-150 group ${collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2"} ${
+        className={`relative w-full flex items-center gap-3 text-[13.5px] transition-colors duration-150 group ${collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2"} ${
           active
-            ? "bg-primary/12 text-foreground font-semibold before:content-[''] before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[2.5px] before:rounded-r before:bg-primary"
+            ? "bg-primary/10 text-foreground font-semibold before:content-[''] before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[2px] before:bg-primary"
             : "text-muted-foreground hover:text-foreground hover:bg-accent/70 font-medium"
         } ${SOON.includes(id) ? "opacity-60" : ""}`}
         title={collapsed ? item.label[lang] : undefined}

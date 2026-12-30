@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
-import { CreditCard, Smartphone, Monitor } from 'lucide-react';
+import { Smartphone, Monitor } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyNote } from '@/components/crm/EmptyNote';
@@ -106,22 +106,17 @@ export function PendingPaymentsBanner({ charges, lang, onOpenFinance }: { charge
   return (
     <div
       data-testid="pending-payments-banner"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/8 px-4 py-3"
+      className="flex flex-wrap items-center justify-between gap-3 border border-border border-l-2 border-l-amber-500 bg-card px-5 py-3.5"
     >
-      <div className="flex items-center gap-3 min-w-0">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-          <CreditCard size={17} aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-foreground">
-            {t.pendingPayTitle[lang].replace('{money}', money(owed, lang))}
-          </p>
-          <p className="text-sm text-muted-foreground truncate">
-            {next.concept}
-            {next.due_date ? ` · ${t.due[lang]} ${fmtDay(next.due_date.slice(0, 10), lang, true)}` : ''}
-            {pending.length > 1 ? ` (+${pending.length - 1})` : ''}
-          </p>
-        </div>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-foreground tabular-nums">
+          {t.pendingPayTitle[lang].replace('{money}', money(owed, lang))}
+        </p>
+        <p className="text-sm text-muted-foreground truncate">
+          {next.concept}
+          {next.due_date ? ` · ${t.due[lang]} ${fmtDay(next.due_date.slice(0, 10), lang, true)}` : ''}
+          {pending.length > 1 ? ` (+${pending.length - 1})` : ''}
+        </p>
       </div>
       <Button size="sm" onClick={onOpenFinance}>{t.goPay[lang]}</Button>
     </div>
@@ -155,7 +150,7 @@ export function VisitsChartCard({ visits, lang }: { visits: ClientVisitsData | n
   const visiblePages = showAllPages ? visits.pages : visits.pages.slice(0, 4);
 
   return (
-    <section data-testid="bento-visits" className="rounded-xl border border-border bg-card p-5 flex flex-col gap-4">
+    <section data-testid="bento-visits" className="border border-border border-t-2 border-t-primary bg-card p-6 flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-8 sm:gap-12">
           <div>
@@ -204,9 +199,9 @@ export function VisitsChartCard({ visits, lang }: { visits: ClientVisitsData | n
                 <YAxis allowDecimals={false} tick={{ fill: '#8E867E', fontSize: 11 }} axisLine={false} tickLine={false} width={36} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: 'var(--np-surface, #1A1616)',
-                    border: '1px solid var(--np-ink-strong, #433938)',
-                    borderRadius: 8,
+                    backgroundColor: 'var(--np-surface, #141111)',
+                    border: '1px solid var(--np-ink-strong, #3A3231)',
+                    borderRadius: 0,
                     color: 'var(--np-text, #F3EEE6)',
                     fontSize: 13,
                   }}
@@ -316,8 +311,8 @@ export function TrafficSourcesCard({ visits, lang }: { visits: ClientVisitsData 
   const totalDev = mobile + desktop;
 
   return (
-    <section data-testid="bento-sources" className="rounded-xl border border-border bg-card p-5 flex flex-col gap-4">
-      <h2 className="text-base font-semibold text-foreground">{t.sourcesTitle[lang]}</h2>
+    <section data-testid="bento-sources" className="border border-border bg-card p-5 flex flex-col gap-4">
+      <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t.sourcesTitle[lang]}</h2>
 
       {visits === 'error' || totalSrc === 0 ? (
         <EmptyNote>{visits === 'error' ? t.visitsError[lang] : t.sourcesEmpty[lang]}</EmptyNote>
@@ -334,8 +329,8 @@ export function TrafficSourcesCard({ visits, lang }: { visits: ClientVisitsData 
                       {n.toLocaleString(loc)} · <b className="text-foreground">{pct}%</b>
                     </span>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                    <div className="h-full rounded-full bg-[#EA0F26] transition-all duration-300" style={{ width: `${pct}%` }} />
+                  <div className="h-1.5 w-full bg-muted overflow-hidden">
+                    <div className="h-full bg-[#EA0F26] transition-all duration-300" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
               );
@@ -422,17 +417,17 @@ export function SiteScoreCard({ groupId, lang }: { groupId: string; lang: Lang }
     : null;
 
   return (
-    <section data-testid="bento-scores" className="rounded-xl border border-border bg-card p-5 flex flex-col gap-4">
+    <section data-testid="bento-scores" className="border border-border bg-card p-5 flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h2 className="text-base font-semibold text-foreground">{t.scoresTitle[lang]}</h2>
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t.scoresTitle[lang]}</h2>
         {hasBoth && (
-          <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-sm">
+          <div className="inline-flex border border-border divide-x divide-border bg-background text-sm">
             {(['mobile', 'desktop'] as const).map((d) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setDevice(d)}
-                className={`px-2 py-0.5 rounded-md font-medium transition-colors ${device === d ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`px-2.5 py-0.5 font-medium transition-colors ${device === d ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 {t[d][lang]}
               </button>

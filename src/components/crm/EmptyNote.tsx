@@ -1,4 +1,4 @@
-/** Aviso corto de «vacío» o «no se pudo» en el panel del cliente: recuadro punteado en lugar de texto suelto. */
+/** Aviso corto de «vacío» o «no se pudo» en el panel del cliente: recuadro punteado recto 0px. */
 export const EmptyNote = ({ children }: { children: React.ReactNode }) => (
-  <p className="rounded-xl border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">{children}</p>
+  <p className="border border-dashed border-border px-4 py-4 text-center text-xs text-muted-foreground">{children}</p>
 );

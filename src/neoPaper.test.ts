@@ -61,18 +61,19 @@ describe('neoPaper.css', () => {
     expect(light).toMatch(/--np-red: #D62828/);
   });
 
-  it('oscuro (UI1, nebustudio.com): noche cálida, tarjetas carbón, bordes finos 1px, hueso y rojo de marca', () => {
+  it('oscuro (Estudio Editorial NEBU, 0px): noche exacta #0D0B0B, superficie #141111, borde sutil #231E1E, hueso y rojo de marca', () => {
     const dark = blocks.find((b) => b.selector.startsWith(':root:not([data-theme="light"]) :is('))!.body;
-    expect(dark).toMatch(/--np-paper: #120F0F/);
-    expect(dark).toMatch(/--np-surface: #1A1616/);
-    expect(dark).toMatch(/--np-ink: #2C2525/);
+    expect(dark).toMatch(/--np-paper: #0D0B0B/);
+    expect(dark).toMatch(/--np-surface: #141111/);
+    expect(dark).toMatch(/--np-ink: #231E1E/);
     expect(dark).toMatch(/--np-red: #D62828/);
     expect(dark).toMatch(/--np-text: #F3EEE6/);
   });
 
-  it('sin bordes gruesos ni sombras duras desplazadas en tarjetas y botones, y respeta reducir movimiento', () => {
+  it('sin bordes gruesos ni sombras duras desplazadas en tarjetas y botones, esquinas rectas 0px y respeta reducir movimiento', () => {
     expect(css).not.toMatch(/box-shadow:\s*4px 4px 0/);
     expect(css).not.toMatch(/box-shadow:\s*\.28rem \.28rem 0/);
+    expect(css).toMatch(/border-radius: 0px/);
     expect(css).toMatch(/prefers-reduced-motion: reduce/);
   });
 });

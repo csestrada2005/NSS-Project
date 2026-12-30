@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Package, ShoppingBag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SupabaseService } from '@/services/SupabaseService';
 import { StatusPill as Pill } from '@/components/crm/StatusPill';
@@ -94,15 +93,15 @@ export function lowStock(rows: Record<string, unknown>[]) {
     .sort((a, b) => a.qty - b.qty);
 }
 
-const SummaryCard = ({ icon, title, pill, headline, detail, children, testId }: { icon: ReactNode; title: string; pill: ReactNode; headline: string; detail?: string; children: ReactNode; testId: string }) => (
-  <section data-testid={testId} className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-5">
+const SummaryCard = ({ title, pill, headline, detail, children, testId }: { title: string; pill: ReactNode; headline: string; detail?: string; children: ReactNode; testId: string }) => (
+  <section data-testid={testId} className="flex flex-col gap-3 border border-border bg-card p-5">
     <div className="flex items-center justify-between gap-2">
-      <span className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">{icon}{title}</span>
+      <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{title}</span>
       {pill}
     </div>
-    <p className="text-lg font-semibold leading-snug text-foreground tabular-nums">{headline}</p>
-    {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
-    <div className="mt-auto flex flex-wrap gap-2 pt-1">{children}</div>
+    <p className="text-xl font-bold leading-snug text-foreground tabular-nums">{headline}</p>
+    {detail && <p className="text-sm text-muted-foreground leading-relaxed">{detail}</p>}
+    <div className="mt-auto flex flex-wrap gap-2 pt-2">{children}</div>
   </section>
 );
 
@@ -141,7 +140,6 @@ export function ClientOverview({ groupId, lang, shop, box, onTab }: Props) {
       {shop && sales && (
         <SummaryCard
           testId="overview-shop"
-          icon={<ShoppingBag size={16} aria-hidden="true" />}
           title={t.shop[lang]}
           pill={<Pill tone="ok">{t.selling[lang]}</Pill>}
           headline={fill(t.sold[lang], { money: money(sales.total) })}
@@ -159,7 +157,6 @@ export function ClientOverview({ groupId, lang, shop, box, onTab }: Props) {
       {box && (
         <SummaryCard
           testId="overview-box"
-          icon={<Package size={16} aria-hidden="true" />}
           title={t.box[lang]}
           pill={stock === 'error' || (stock && stock.low.length) ? <Pill tone="warn">{t.check[lang]}</Pill> : stock ? <Pill tone="ok">{t.ok[lang]}</Pill> : <Pill tone="idle">…</Pill>}
           headline={stock === 'error' ? t.boxFail[lang] : !stock ? '…' : stock.low.length === 1 ? t.low1[lang] : stock.low.length ? fill(t.low[lang], { n: stock.low.length }) : t.stockOk[lang]}

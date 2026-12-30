@@ -1,27 +1,10 @@
 import { useCachedState } from '@/utils/dataCache';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  ArrowUpRight,
-  Bell,
-  Building2,
-  Code2,
-  CreditCard,
-  FolderOpen,
-  Hammer,
-  ListChecks,
-  Megaphone,
-  ShieldCheck,
-  Sparkles,
-  TrendingUp,
-  Users,
-  Wallet,
-  Zap,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useNotifications } from '@/hooks/useNotifications';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { cardsFor, type ResumenCardDef, type Stat, type LoadCtx } from './cards';
 
@@ -33,29 +16,10 @@ const T = {
   empty: { es: 'No hay nada que mostrar para tu rol.', en: 'Nothing to show for your role.' },
 };
 
-const CARD_ICON: Record<string, React.ElementType> = {
-  mimes: TrendingUp,
-  leads: Users,
-  pipeline: TrendingUp,
-  projects: FolderOpen,
-  payments: CreditCard,
-  finanzas: Wallet,
-  credits: Zap,
-  roles: ShieldCheck,
-  analyst: Sparkles,
-  forge: Hammer,
-  myprojects: Code2,
-  content: Megaphone,
-  tasks: ListChecks,
-  office: Building2,
-  notifications: Bell,
-};
-
 function ResumenCard({ def, ctx, lang }: { def: ResumenCardDef; ctx: LoadCtx; lang: 'es' | 'en' }) {
   const navigate = useNavigate();
   const [stats, setStats] = useCachedState<Stat[] | null>(`resumen:${def.id}`, null);
   const [failed, setFailed] = useState(false);
-  const Icon = CARD_ICON[def.id] ?? FolderOpen;
 
   // Cada tarjeta carga por su cuenta: si una falla, las demás siguen.
   useEffect(() => {
@@ -67,51 +31,49 @@ function ResumenCard({ def, ctx, lang }: { def: ResumenCardDef; ctx: LoadCtx; la
 
   return (
     <section
-      className="bg-card border border-border rounded-xl p-5 flex flex-col gap-4 transition-colors hover:border-border/80"
+      className="group bg-card border border-border p-5 flex flex-col gap-5 transition-colors hover:border-muted-foreground/40"
       aria-label={def.title[lang]}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Icon size={16} aria-hidden="true" />
-          </span>
-          <h2 className="text-sm font-semibold text-foreground truncate">{def.title[lang]}</h2>
-        </div>
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground truncate">
+          {def.title[lang]}
+        </h2>
+        <button
+          type="button"
+          onClick={() => navigate(def.route)}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-primary transition-colors shrink-0"
+        >
+          {T.seeAll[lang]}
+          <ArrowRight size={13} aria-hidden="true" />
+        </button>
       </div>
 
-      <div className="flex-1 min-h-[3.75rem] flex items-center">
+      <div className="flex-1 min-h-[3.5rem] flex items-end">
         {failed && stats === null ? (
           <p className="text-xs text-muted-foreground">{T.failed[lang]}</p>
         ) : stats === null ? (
           <div className="w-full"><Skeleton lines={2} /></div>
         ) : (
           <dl
-            className="grid gap-3 w-full"
+            className="grid gap-4 w-full"
             style={{ gridTemplateColumns: `repeat(${Math.min(stats.length, 3)}, minmax(0, 1fr))` }}
           >
             {stats.map((s) => (
               <div key={s.label.es} className="min-w-0">
-                <dd className="text-2xl sm:text-[26px] font-bold tracking-tight text-foreground tabular-nums truncate">
+                <dd className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums truncate">
                   {s.value}
                 </dd>
-                <dt className="text-xs text-muted-foreground mt-0.5 leading-snug">{s.label[lang]}</dt>
+                <dt className="text-xs text-muted-foreground mt-1 leading-snug">{s.label[lang]}</dt>
               </div>
             ))}
           </dl>
         )}
       </div>
-
-      <div className="pt-1 border-t border-border/60 flex justify-end">
-        <Button size="sm" variant="outline" onClick={() => navigate(def.route)} className="gap-1.5">
-          {T.seeAll[lang]}
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </Button>
-      </div>
     </section>
   );
 }
 
-/** «Resumen»: una tarjeta por área con sus cifras clave y un botón a la pantalla completa. Lo que ve cada quien lo marca su rol. */
+/** «Resumen»: cuadrícula editorial sin adornos; cada tarjeta muestra sus cifras y abre su pantalla completa. */
 const ResumenPage = () => {
   const { lang } = useLanguage();
   const { user, profile } = useAuth();
@@ -120,7 +82,7 @@ const ResumenPage = () => {
   const ctx: LoadCtx = { userId: user?.id ?? '', unread: unreadCount, now: new Date() };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-8 max-w-6xl mx-auto">
       <header>
         <h1 className="text-2xl sm:text-3xl text-foreground">{T.title[lang]}</h1>
         <p className="text-sm text-muted-foreground mt-1">{T.subtitle[lang]}</p>

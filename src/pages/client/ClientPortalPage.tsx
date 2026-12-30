@@ -226,14 +226,14 @@ const ProjectBento = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
           )}
 
           {tab === 'site' && (
-            <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-1" role="group" aria-label="Rango de días">
+            <div className="inline-flex items-center border border-border divide-x divide-border bg-card" role="group" aria-label="Rango de días">
               {RANGES.map((n) => (
                 <button
                   key={n}
                   type="button"
                   onClick={() => setDays(n)}
                   aria-pressed={n === days}
-                  className={`px-2.5 py-1 rounded-md text-sm font-semibold transition-colors ${
+                  className={`px-3 py-1.5 text-sm font-semibold transition-colors ${
                     n === days
                       ? 'bg-primary text-primary-foreground'
                       : 'text-muted-foreground hover:text-foreground hover:bg-accent'
@@ -247,9 +247,9 @@ const ProjectBento = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
         </div>
       </header>
 
-      {/* Pestañas principales (solo si hay Tienda o Almacén) */}
+      {/* Pestañas editoriales con subrayado rojo (solo si hay Tienda o Almacén) */}
       {tabs.length > 1 && (
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label={t.tabs[lang]}>
+        <div className="flex flex-wrap gap-6 border-b border-border" role="tablist" aria-label={t.tabs[lang]}>
           {tabs.map(([id, label]) => (
             <Button
               key={id}
@@ -285,8 +285,8 @@ const ProjectBento = ({ group, lang }: { group: CrmGroup; lang: Lang }) => {
             <TrafficSourcesCard visits={visits} lang={lang} />
             <SiteScoreCard groupId={group.id} lang={lang} />
 
-            <section data-testid="bento-changes" className="rounded-xl border border-border bg-card p-5 flex flex-col gap-3">
-              <h2 className="text-base font-semibold text-foreground">{t.change[lang]}</h2>
+            <section data-testid="bento-changes" className="border border-border bg-card p-5 flex flex-col gap-3">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t.change[lang]}</h2>
               <textarea
                 aria-label={t.changePh[lang]}
                 value={request}
