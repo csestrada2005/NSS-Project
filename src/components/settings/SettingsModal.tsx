@@ -91,6 +91,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   const [anSub, setAnSub] = useState<'visits' | 'speed' | 'seo' | 'gsc'>('visits');   // UX2b: Analíticas en subpestañas
   const [anSeen, setAnSeen] = useState<Set<string>>(() => new Set(['visits']));   // subpestañas ya abiertas: se quedan montadas (volver es instantáneo)
   const [visitsKey, setVisitsKey] = useState(0);   // B7b: al mover «Contar visitas» se vuelve a leer el aviso
+  const [activeDays, setActiveDays] = useState<number | null>(30);
   const [dateRange, setDateRange] = useState(() => {
     const end = new Date().toISOString().slice(0, 10);
     const start = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -100,6 +101,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
   const setQuickRange = (days: number) => {
     const end = new Date().toISOString().slice(0, 10);
     const start = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    setActiveDays(days);
     setDateRange({ start, end });
   };
 
@@ -346,18 +348,22 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="flex items-center gap-2">
                       <label className="text-xs text-muted-foreground">{t('settings.analytics.from')}</label>
-                      <input type="date" value={dateRange.start} onChange={(e) => setDateRange(prev => ({ ...prev, start: e.target.value }))}
+                      <input type="date" value={dateRange.start} onChange={(e) => { setActiveDays(null); setDateRange(prev => ({ ...prev, start: e.target.value })); }}
                         className="bg-muted border border-border px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
                     </div>
                     <div className="flex items-center gap-2">
                       <label className="text-xs text-muted-foreground">{t('settings.analytics.to')}</label>
-                      <input type="date" value={dateRange.end} onChange={(e) => setDateRange(prev => ({ ...prev, end: e.target.value }))}
+                      <input type="date" value={dateRange.end} onChange={(e) => { setActiveDays(null); setDateRange(prev => ({ ...prev, end: e.target.value })); }}
                         className="bg-muted border border-border px-2 py-1 text-xs text-foreground focus:outline-none focus:border-primary" />
                     </div>
                     <div className="flex gap-1">
                       {[7, 30, 90].map(d => (
-                        <button key={d} onClick={() => setQuickRange(d)}
-                          className="px-2.5 py-1 text-xs bg-card hover:bg-accent border border-border text-muted-foreground hover:text-foreground transition-colors tabular-nums">
+                        <button key={d} type="button" onClick={() => setQuickRange(d)}
+                          className={`px-2.5 py-1 text-xs border transition-colors tabular-nums ${
+                            activeDays === d
+                              ? 'border-primary bg-accent text-foreground font-semibold'
+                              : 'bg-card hover:bg-accent border-border text-muted-foreground hover:text-foreground'
+                          }`}>
                           {t('settings.analytics.days', { count: d })}
                         </button>
                       ))}

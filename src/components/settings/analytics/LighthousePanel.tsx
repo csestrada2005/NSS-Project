@@ -17,10 +17,10 @@ interface LighthousePanelProps {
 }
 
 function scoreColor(score: number | null): string {
-  if (score === null) return 'rgba(255,255,255,0.3)';
-  if (score >= 90) return '#10b981';
+  if (score === null) return 'var(--color-muted-foreground)';
+  if (score >= 90) return '#4CC38A';
   if (score >= 50) return '#f59e0b';
-  return '#ef4444';
+  return '#D62828';
 }
 
 // UX2b: chico (40 px) y sin texto: el nombre de cada puntuación va arriba, en la tabla.
@@ -31,29 +31,34 @@ function ScoreGauge({ score }: { score: number | null }) {
   const color = scoreColor(score);
   return (
     <svg width="40" height="40" viewBox="0 0 48 48" className="mx-auto">
-      <circle cx="24" cy="24" r={r} fill="none" stroke="currentColor" strokeOpacity={0.12} strokeWidth="5" />
-      <circle cx="24" cy="24" r={r} fill="none" stroke={color} strokeWidth="5" strokeDasharray={circ} strokeDashoffset={circ * (1 - pct)} strokeLinecap="round" transform="rotate(-90 24 24)" />
-      <text x="24" y="28" textAnchor="middle" fontSize="13" fontWeight="bold" fill={score === null ? 'currentColor' : color}>{score !== null ? score : '--'}</text>
+      <circle cx="24" cy="24" r={r} fill="none" stroke="currentColor" strokeOpacity={0.14} strokeWidth="4.5" />
+      <circle cx="24" cy="24" r={r} fill="none" stroke={color} strokeWidth="4.5" strokeDasharray={circ} strokeDashoffset={circ * (1 - pct)} transform="rotate(-90 24 24)" />
+      <text x="24" y="28" textAnchor="middle" fontSize="13" fontWeight="bold" fill={score === null ? 'var(--color-muted-foreground)' : color}>{score !== null ? score : '--'}</text>
     </svg>
   );
 }
 
 interface CWV {
   label: string;
+  hint?: string;
   values: [number | null, number | null];
   unit: string;
   target: number;
   targetLabel: string;
 }
 
-function CWVRow({ label, values, unit, target, targetLabel }: CWV) {
+function CWVRow({ label, hint, values, unit, target, targetLabel }: CWV) {
   const { t } = useForgeLang();
   return (
-    <div className="flex items-center justify-between gap-2 py-0.5 border-b border-border last:border-0">
-      <span className="text-sm text-foreground">{label} <span className="text-xs text-muted-foreground">{t('audit.target')} &lt;{targetLabel}</span></span>
-      <div className="flex items-center gap-4">
+    <div className="flex items-center justify-between gap-2 py-2 border-b border-border last:border-0">
+      <div className="min-w-0">
+        <span className="text-sm font-medium text-foreground">{label}</span>{' '}
+        <span className="text-xs text-muted-foreground">{t('audit.target')} &lt;{targetLabel}</span>
+        {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
+      </div>
+      <div className="flex items-center gap-4 shrink-0">
         {values.map((value, i) => (
-          <span key={i} className={`w-20 text-right text-sm font-mono ${value === null ? 'text-muted-foreground' : value <= target ? 'text-emerald-500' : 'text-red-500'}`}>
+          <span key={i} className={`w-20 text-right text-sm font-mono tabular-nums ${value === null ? 'text-muted-foreground' : value <= target ? 'text-emerald-700 dark:text-[#4CC38A]' : 'text-red-700 dark:text-red-400'}`}>
             {value !== null ? `${value}${unit}` : '--'}
           </span>
         ))}
@@ -199,59 +204,58 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
   const cls = v('cls').map((c) => (c !== null ? Math.round(Number(c) * 1000) / 1000 : null)) as [number | null, number | null];
   if (!audit) return <div className="flex justify-center py-6"><Working label={t('common.loading')} /></div>;
   return (
-    <div className="space-y-2">
-      <div className="flex gap-2">
-        <input
-          type="url"
-          readOnly
+    <div className="space-y-4">
+      <div className="flex gap-2 items-center">
+        <div
           aria-label={t('audit.url')}
-          placeholder={t('audit.unpublished')}
-          value={audit?.url ?? ''}
-          className="flex-1 min-w-0 bg-muted border border-border rounded-lg px-3 py-1 text-sm text-foreground placeholder:text-muted-foreground"
-        />
+          className="flex-1 min-w-0 h-9 bg-card border border-border px-3 flex items-center text-sm font-mono truncate"
+        >
+          <span className={audit?.url ? 'text-foreground truncate' : 'text-muted-foreground font-sans'}>
+            {audit?.url ?? t('audit.unpublished')}
+          </span>
+        </div>
         <button
+          type="button"
           onClick={runAudit}
           disabled={busy || !audit?.url || !projectId}
-          className="nebu-cta px-4 py-1 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
+          className="nebu-cta h-9 px-4 disabled:opacity-50 text-sm font-semibold transition-colors inline-flex items-center gap-2 shrink-0"
         >
           {busy ? <LoadingSquares size={14} /> : null}
           {busy ? t('audit.running') : t('audit.run')}
         </button>
       </div>
 
-      {measuring && <p className="text-sm text-foreground">{t('audit.measuring')}</p>}
+      {measuring && <p className="text-sm text-muted-foreground">{t('audit.measuring')}</p>}
       {(error || audit.readFailed) && (
-        <div className="bg-red-900/20 border border-red-700/40 rounded-lg p-2 text-sm text-red-500">{error ?? t('audit.failed')}</div>
+        <div role="alert" className="bg-destructive/[0.08] border border-destructive/40 p-3 text-sm text-red-800 dark:text-red-300">{error ?? t('audit.failed')}</div>
       )}
-      {/* Sin dirección publicada no hay nada que volver a medir (antes salía junto a «Publica el sitio…»). */}
-      {stale && audit?.url && <p className="text-sm text-foreground">{t('audit.remeasure')}</p>}
+      {stale && audit?.url && <p className="text-xs text-amber-800 dark:text-amber-300">{t('audit.remeasure')}</p>}
 
-      <div className="grid gap-2 lg:grid-cols-2 items-start">
-        <div className="space-y-2">
-          <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl px-3 py-2">
+      <div className="grid gap-4 lg:grid-cols-2 items-start">
+        <div className="space-y-4">
+          <div className="bg-card border border-border p-4">
             <table className="w-full text-xs">
               <thead>
-                <tr className="text-muted-foreground">
-                  <th />
-                  {LABELS.map((l) => <th key={l} className="font-normal text-center">{l}</th>)}
+                <tr className="text-muted-foreground border-b border-border">
+                  <th className="pb-2" />
+                  {LABELS.map((l) => <th key={l} className="font-medium text-center pb-2">{l}</th>)}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-border">
                 {STRATS.map((s) => {
                   const r = audit?.[s] ?? null;
-                  // Midiendo o falló: lo que se ve es la medición buena ANTERIOR, atenuada y con su fecha.
                   const old = !!r?.measured_at && r.status !== 'done';
                   const when = r?.measured_at ? new Date(r.measured_at).toLocaleString(lang) : '';
                   const note = r?.status === 'running' ? t('audit.running') : r?.measured_at && !old ? t('audit.lastRun', { when }) : '';
                   return (
                     <tr key={s}>
-                      <td className="pr-2 align-middle">
+                      <td className="pr-2 py-2.5 align-middle">
                         <p className="text-sm font-medium text-foreground" title={note || undefined}>{t(s === 'mobile' ? 'audit.onMobile' : 'audit.onDesktop')}</p>
-                        {r?.status === 'failed' && <p className="text-[11px] text-red-500">{t(ERR[r.error_code ?? ''] ?? 'audit.failed')}</p>}
+                        {r?.status === 'failed' && <p className="text-[11px] text-red-700 dark:text-red-400">{t(ERR[r.error_code ?? ''] ?? 'audit.failed')}</p>}
                         {old && <p className="text-[11px] text-muted-foreground">{t('audit.previous', { when })}</p>}
                       </td>
                       {SCORES.map((k) => (
-                        <td key={k} className={`text-center ${old ? 'opacity-40' : ''}`}>
+                        <td key={k} className={`text-center py-2.5 ${old ? 'opacity-40' : ''}`}>
                           <ScoreGauge score={(r?.[k] as number | null | undefined) ?? null} />
                         </td>
                       ))}
@@ -262,55 +266,55 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
             </table>
           </div>
 
-          <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl px-3 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium text-foreground">Core Web Vitals</h3>
+          <div className="bg-card border border-border p-4">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+              <h3 className="text-sm font-semibold text-foreground">Core Web Vitals</h3>
               <div className="flex gap-4 text-xs text-muted-foreground">
                 <span className="w-20 text-right">{t('audit.mobile')}</span>
                 <span className="w-20 text-right">{t('audit.desktop')}</span>
               </div>
             </div>
-            <CWVRow label="LCP" values={v('lcp_ms')} unit="ms" target={2500} targetLabel="2500ms" />
+            <CWVRow label="LCP" hint={lang === 'es' ? 'Tiempo en aparecer lo principal' : 'Main content paint'} values={v('lcp_ms')} unit="ms" target={2500} targetLabel="2500ms" />
             <CWVRow label={t('audit.tbt')} values={v('tbt_ms')} unit="ms" target={200} targetLabel="200ms" />
-            <CWVRow label="CLS" values={cls} unit="" target={0.1} targetLabel="0.1" />
-            <CWVRow label="TTFB" values={v('ttfb_ms')} unit="ms" target={800} targetLabel="800ms" />
+            <CWVRow label="CLS" hint={lang === 'es' ? 'Saltos visuales al cargar' : 'Visual layout stability'} values={cls} unit="" target={0.1} targetLabel="0.1" />
+            <CWVRow label="TTFB" hint={lang === 'es' ? 'Respuesta inicial del servidor' : 'Initial server response'} values={v('ttfb_ms')} unit="ms" target={800} targetLabel="800ms" />
           </div>
         </div>
 
-        <div className="space-y-2">
+        <div className="space-y-4">
           {(issues.length > 0 || oldOnes.length > 0) && (
-            <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl px-3 py-2 space-y-1.5" data-testid="audit-issues">
-              <h3 className="text-sm font-medium text-foreground">{t('audit.flagged')}</h3>
-              <div className="max-h-28 overflow-y-auto custom-scrollbar space-y-1.5 pr-1">
+            <div className="bg-card border border-border p-4 space-y-3" data-testid="audit-issues">
+              <h3 className="text-sm font-semibold text-foreground">{t('audit.flagged')}</h3>
+              <div className="max-h-64 overflow-y-auto custom-scrollbar space-y-2.5 pr-1">
                 {oldOnes.map((o) => (
                   <div key={o.s} data-testid={`audit-old-${o.s}`}>
                     <p className="text-xs text-muted-foreground">{t('audit.oldIssues', { where: t(o.s === 'mobile' ? 'audit.onMobile' : 'audit.onDesktop'), when: o.when })}</p>
-                    <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">{o.list.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
+                    <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5 mt-1">{o.list.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
                   </div>
                 ))}
                 {forChat.length > 0 && (
-                  <ul className="list-disc pl-5 text-xs text-foreground space-y-0.5">
+                  <ul className="list-disc pl-5 text-xs text-foreground space-y-1">
                     {forChat.map((i) => <li key={i.id}>{i.title}{i.display ? <span className="text-muted-foreground"> · {i.display}</span> : null}</li>)}
                   </ul>
                 )}
                 {photos.length > 0 && (
-                  <>
-                    <p className="text-xs text-muted-foreground">{t('audit.photosByWyrd')}</p>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">{t('audit.photosByWyrd')}</p>
                     <ul className="list-disc pl-5 text-xs text-foreground space-y-0.5">
                       {photos.map((i) => <li key={i.id}>{i.title}{i.display ? <span className="text-muted-foreground"> · {i.display}</span> : null}</li>)}
                     </ul>
-                  </>
+                  </div>
                 )}
                 {serverOnly.length > 0 && (
-                  <>
-                    <p className="text-xs text-muted-foreground">{t('audit.serverOnly')}</p>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">{t('audit.serverOnly')}</p>
                     <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">{serverOnly.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
-                  </>
+                  </div>
                 )}
                 {ignored.length > 0 && (
-                  <div data-testid="audit-ignored">
+                  <div data-testid="audit-ignored" className="pt-2 border-t border-border space-y-1">
                     <p className="text-xs text-muted-foreground">{t('audit.ignored', { count: String(ignored.length) })}</p>
-                    <ul className="pl-5 text-xs text-muted-foreground space-y-0.5 list-disc">
+                    <ul className="pl-5 text-xs text-muted-foreground space-y-1 list-disc">
                       {ignored.map((i) => (
                         <li key={i.id}>
                           {i.title} — {i.ignored.reason} <span className="italic">({t(i.ignored.by === 'wyrd' ? 'audit.ignoredByWyrd' : 'audit.ignoredBy')})</span>{' '}
@@ -328,33 +332,33 @@ export function LighthousePanel({ projectId, onFixInChat, has3d }: LighthousePan
                     type="button"
                     onClick={fixAudited}
                     disabled={fixing || busy}
-                    className="nebu-cta px-3 py-1 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
+                    className="nebu-cta h-9 px-3.5 disabled:opacity-50 text-sm font-semibold transition-colors inline-flex items-center gap-2"
                   >
-                    {fixing ? <LoadingSquares size={14} /> : <Wrench size={16} />} {t('audit.fix')}
+                    {fixing ? <LoadingSquares size={14} /> : <Wrench size={14} />} {t('audit.fix')}
                   </button>
                 )
               ) : (
                 <p className="text-xs text-muted-foreground">{t('audit.openEditor')}</p>
               )}
-              {photoMsg && <p className="text-sm text-foreground">{photoMsg}</p>}
+              {photoMsg && <p className="text-xs text-emerald-700 dark:text-[#4CC38A]">{photoMsg}</p>}
             </div>
           )}
           {onFixInChat && has3d && (
-            <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl px-3 py-2 flex items-center justify-between gap-2" data-testid="audit-3d">
+            <div className="bg-card border border-border p-4 flex items-center justify-between gap-3" data-testid="audit-3d">
               <h3 className="text-sm font-medium text-foreground" title={t('audit.scene3dHint')}>{t('audit.scene3d')}</h3>
               <button
                 type="button"
                 title={t('audit.scene3dHint')}
                 onClick={() => onFixInChat(t('audit.scene3dMessage'))}
                 disabled={fixing || busy}
-                className="nebu-cta px-3 py-1 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm rounded-lg transition-colors flex items-center gap-2 shrink-0"
+                className="inline-flex items-center gap-2 h-8 px-3 bg-secondary/40 hover:bg-accent text-foreground border border-border hover:border-foreground/50 text-xs font-medium transition-colors disabled:opacity-50 shrink-0"
               >
-                <Wrench size={16} /> {t('audit.scene3dFix')}
+                <Wrench size={13} /> {t('audit.scene3dFix')}
               </button>
             </div>
           )}
           {onFixInChat && originals > 0 && (
-            <button type="button" onClick={restorePhotos} disabled={fixing} className="text-xs text-muted-foreground underline disabled:opacity-50">
+            <button type="button" onClick={restorePhotos} disabled={fixing} className="text-xs text-muted-foreground hover:text-foreground underline disabled:opacity-50 transition-colors">
               {t('audit.restorePhotos', { count: String(originals) })}
             </button>
           )}

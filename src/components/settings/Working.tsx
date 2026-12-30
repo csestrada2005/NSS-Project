@@ -6,7 +6,7 @@ import LoadingSquares from '../brand/LoadingSquares';
  */
 export function Working({ label }: { label: string }) {
   return (
-    <div role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-amber-400">
+    <div role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
       <LoadingSquares size={14} />
       <span className="animate-pulse">{label}</span>
     </div>

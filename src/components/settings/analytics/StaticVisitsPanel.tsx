@@ -21,18 +21,20 @@ const fmtDay = (d: string, lang: string, year = false) =>
 function Shares({ title, parts }: { title: string; parts: [string, number][] }) {
   const total = parts.reduce((s, [, n]) => s + n, 0);
   return (
-    <div className="border border-border rounded-xl px-3 py-2 space-y-1">
-      <h3 className="text-sm font-medium text-foreground">{title}</h3>
-      {parts.map(([label, n]) => {
-        const pct = total > 0 ? Math.round((n / total) * 100) : 0;
-        return (
-          <div key={label} className="flex items-center gap-2 text-xs text-foreground">
-            <span className="w-24 truncate">{label}</span>
-            <div className="flex-1 h-1.5 rounded bg-muted"><div className="h-1.5 rounded bg-primary" style={{ width: `${pct}%` }} /></div>
-            <span className="w-16 text-right">{n} · {pct}%</span>
-          </div>
-        );
-      })}
+    <div className="bg-card border border-border p-4 space-y-2.5">
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+      <div className="space-y-2">
+        {parts.map(([label, n]) => {
+          const pct = total > 0 ? Math.round((n / total) * 100) : 0;
+          return (
+            <div key={label} className="flex items-center gap-2.5 text-xs text-foreground">
+              <span className="w-24 truncate">{label}</span>
+              <div className="flex-1 h-1.5 bg-muted"><div className="h-1.5 bg-primary" style={{ width: `${pct}%` }} /></div>
+              <span className="w-16 text-right tabular-nums text-muted-foreground">{n} · {pct}%</span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -66,53 +68,52 @@ export function StaticVisitsPanel({ projectId, dateRange, endpoint, pendingText 
   const empty = data.totals.views === 0;
   const since = data.since ? t('visits.since', { date: fmtDay(data.since, lang, true) }) : null;
   // El panel del cliente (pendingText) usa el mismo recuadro punteado que sus otros avisos.
-  const noticeBox = notice && pendingText ? <EmptyNote>{notice}</EmptyNote> : notice && <div className="border border-border border-l-4 border-l-primary rounded-xl px-3 py-1.5 text-sm text-foreground">{notice}</div>;
+  const noticeBox = notice && pendingText ? <EmptyNote>{notice}</EmptyNote> : notice && <div className="bg-card border border-border px-4 py-3 text-sm text-foreground">{notice}</div>;
 
-  if (empty) return <div className="space-y-2 max-w-2xl">{noticeBox}{since && <p className="text-xs text-muted-foreground">{since}</p>}{data.since && <p className="text-sm text-muted-foreground">{t('visits.emptyRange')}</p>}</div>;
-  // UX2b: una pantalla: a la izquierda números, gráfica y páginas (la lista baja por dentro); a la derecha de dónde llegan y el aparato.
+  if (empty) return <div className="space-y-2.5 max-w-2xl">{noticeBox}{since && <p className="text-xs text-muted-foreground">{since}</p>}{data.since && <p className="text-sm text-muted-foreground">{t('visits.emptyRange')}</p>}</div>;
   return (
-    <div className="space-y-2">
+    <div className="space-y-4">
       {noticeBox}
-      <div className="grid gap-2 lg:grid-cols-3 items-start">
-        <div className="lg:col-span-2 space-y-2">
-          <div className="border border-border rounded-xl px-3 py-1.5">
-            <div className="flex items-baseline gap-4 flex-wrap text-xs text-muted-foreground">
-              <span><i className="inline-block w-2 h-2 rounded-full bg-[#D62828] mr-1" />{t('visits.visits')} <b className="text-base text-foreground">{data.totals.visits.toLocaleString(lang)}</b></span>
-              <span title={t('visits.viewsHint')}><i className="inline-block w-2 h-2 rounded-full bg-[#9A9A9A] mr-1" />{t('visits.views')} <b className="text-base text-foreground">{data.totals.views.toLocaleString(lang)}</b></span>
+      <div className="grid gap-4 lg:grid-cols-3 items-start">
+        <div className="lg:col-span-2 space-y-4">
+          <div className="bg-card border border-border p-4 space-y-3">
+            <div className="flex items-baseline gap-5 flex-wrap text-xs text-muted-foreground">
+              <span className="inline-flex items-baseline gap-1.5"><i className="inline-block w-2 h-2 rounded-full bg-[#D62828]" />{t('visits.visits')} <b className="text-lg font-semibold text-foreground tabular-nums">{data.totals.visits.toLocaleString(lang)}</b></span>
+              <span className="inline-flex items-baseline gap-1.5" title={t('visits.viewsHint')}><i className="inline-block w-2 h-2 rounded-full bg-muted-foreground" />{t('visits.views')} <b className="text-lg font-semibold text-foreground tabular-nums">{data.totals.views.toLocaleString(lang)}</b></span>
               {since && <span className="ml-auto">{since}</span>}
             </div>
-            <ResponsiveContainer width="100%" height={110}>
+            <ResponsiveContainer width="100%" height={180}>
               <LineChart data={data.days.map((d) => ({ ...d, label: fmtDay(d.day, lang) }))}>
-                <XAxis dataKey="label" tick={{ fill: '#9A9A9A', fontSize: 10 }} />
-                <YAxis allowDecimals={false} width={24} tick={{ fill: '#9A9A9A', fontSize: 10 }} />
-                <Tooltip contentStyle={{ background: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: 4, color: '#fff' }} />
+                <XAxis dataKey="label" tick={{ fill: 'var(--color-muted-foreground)', fontSize: 11 }} />
+                <YAxis allowDecimals={false} width={28} tick={{ fill: 'var(--color-muted-foreground)', fontSize: 11 }} />
+                <Tooltip contentStyle={{ background: 'var(--color-card)', border: '1px solid var(--color-border)', borderRadius: 0, color: 'var(--color-foreground)', fontSize: 12 }} />
                 <Line type="monotone" dataKey="visits" stroke="#D62828" strokeWidth={2} dot={false} name={t('visits.visits')} />
-                <Line type="monotone" dataKey="views" stroke="#9A9A9A" strokeWidth={2} dot={false} name={t('visits.views')} />
+                <Line type="monotone" dataKey="views" stroke="var(--color-muted-foreground)" strokeWidth={1.75} dot={false} name={t('visits.views')} />
               </LineChart>
             </ResponsiveContainer>
           </div>
-          <div className="max-h-20 overflow-y-auto custom-scrollbar border border-border rounded-xl">
+          <div className="max-h-60 overflow-y-auto custom-scrollbar bg-card border border-border">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-border text-muted-foreground">
-                  <th className="text-left px-3 py-1 font-medium">{t('pages.path')}</th>
-                  <th className="text-right px-3 py-1 font-medium">{t('visits.views')}</th>
-                  <th className="text-right px-3 py-1 font-medium">{t('visits.visits')}</th>
+                  <th className="text-left px-4 py-2 font-medium">{t('pages.path')}</th>
+                  <th className="text-right px-4 py-2 font-medium">{t('visits.views')}</th>
+                  <th className="text-right px-4 py-2 font-medium">{t('visits.visits')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {data.pages.map((p) => (
                   <tr key={p.path}>
-                    <td className="px-3 py-1 text-foreground font-mono break-all">{p.path}</td>
-                    <td className="px-3 py-1 text-right text-foreground">{p.views}</td>
-                    <td className="px-3 py-1 text-right text-muted-foreground">{p.visits}</td>
+                    <td className="px-4 py-2 text-foreground font-mono break-all">{p.path}</td>
+                    <td className="px-4 py-2 text-right text-foreground tabular-nums">{p.views}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground tabular-nums">{p.visits}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </div>
-        <div className="space-y-2">
+        <div className="space-y-4">
           <Shares title={t('visits.sources')} parts={(['direct', 'search', 'social', 'other'] as const).map((k) => [t(`visits.src.${k}` as ForgeKey), data.sources[k]])} />
           <Shares title={t('visits.devices')} parts={(['mobile', 'desktop'] as const).map((k) => [t(`visits.dev.${k}` as ForgeKey), data.devices[k]])} />
         </div>

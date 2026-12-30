@@ -10,8 +10,8 @@ import { platformService, type ProjectAsset } from '@/services/PlatformService';
 import { AssetUploadButton } from '../studio/AssetUploadButton';
 import { Working } from './Working';
 
-const input = 'w-full bg-muted border border-border rounded px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none';
-const btn = 'px-3 py-1.5 bg-secondary hover:bg-accent text-foreground border border-border rounded text-sm transition-colors disabled:opacity-50';
+const input = 'w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none';
+const btn = 'inline-flex items-center justify-center gap-1.5 h-8 px-3 bg-secondary/40 hover:bg-accent text-foreground border border-border hover:border-foreground/50 text-xs font-medium transition-colors disabled:opacity-50';
 const label = 'text-xs font-medium text-muted-foreground';
 // Para correos: PNG/JPG/WebP (el SVG no lo muestran Gmail ni Outlook).
 const LOGO_ACCEPT = 'image/jpeg,image/png,image/webp';
@@ -38,13 +38,13 @@ export function LogoField({ projectId, logo, onChange }: { projectId: string; lo
     return () => { cancelled = true; };
   }, [projectId]);
   const nebu = defaultDesign('confirmation', '', window.location.origin).logo;
-  const tile = (selected: boolean) => `w-14 h-14 rounded border overflow-hidden flex items-center justify-center ${selected ? 'border-primary ring-2 ring-primary' : 'border-border hover:border-primary/60'}`;
+  const tile = (selected: boolean) => `w-14 h-14 border overflow-hidden flex items-center justify-center ${selected ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-foreground/50'}`;
   return (
     <div className="space-y-2">
       <p className={label}>{t('email.acct.logoLabel')}</p>
       <div className="flex items-center gap-3 flex-wrap">
-        <div className="w-16 h-16 rounded border border-border bg-neutral-900 flex items-center justify-center overflow-hidden shrink-0">
-          {logo ? <img src={logo} alt="" className="max-w-full max-h-full object-contain" /> : <span className="text-[10px] text-neutral-400 text-center px-1">{t('email.acct.logoNone')}</span>}
+        <div className="w-16 h-16 border border-border bg-muted flex items-center justify-center overflow-hidden shrink-0">
+          {logo ? <img src={logo} alt="" className="max-w-full max-h-full object-contain" /> : <span className="text-[10px] text-muted-foreground text-center px-1">{t('email.acct.logoNone')}</span>}
         </div>
         <AssetUploadButton
           projectId={projectId}
@@ -57,7 +57,7 @@ export function LogoField({ projectId, logo, onChange }: { projectId: string; lo
         />
         {nebu && <button type="button" onClick={() => onChange(nebu)} className={btn}>{t('email.acct.logoNebu')}</button>}
         {logo && (
-          <button type="button" onClick={() => onChange('')} className={`${btn} flex items-center gap-1.5`}><X size={13} />{t('email.acct.logoRemove')}</button>
+          <button type="button" onClick={() => onChange('')} className={btn}><X size={13} />{t('email.acct.logoRemove')}</button>
         )}
       </div>
       {images.length > 0 && (
@@ -73,7 +73,7 @@ export function LogoField({ projectId, logo, onChange }: { projectId: string; lo
         </>
       )}
       <p className="text-xs text-muted-foreground">{t('email.acct.logoPngNote')}</p>
-      {msg && <p className="text-xs text-red-400">{msg}</p>}
+      {msg && <p className="text-xs text-red-700 dark:text-red-400">{msg}</p>}
     </div>
   );
 }
@@ -121,8 +121,8 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
   }, [projectId, pendingKey, info]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!projectId) return null;
-  if (!info) return <Working label={t('email.acct.loading')} />;
-  if (info.state === 'none') return <p className="text-sm text-muted-foreground">{t('email.acct.none')}</p>;
+  if (!info) return <div className="bg-card border border-border p-5"><Working label={t('email.acct.loading')} /></div>;
+  if (info.state === 'none') return <div className="bg-card border border-border p-5 text-sm text-muted-foreground">{t('email.acct.none')}</div>;
 
   const start = (kindOfBusy: NonNullable<typeof busy>, key: ForgeKey) => { setBusy(kindOfBusy); setWorking(t(key)); setNote(null); };
   const stop = () => { setBusy(null); setWorking(null); };
@@ -190,17 +190,20 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
   const preview = cur ? (advanced || !d ? previewAdvanced(cur.html) : previewHtml(renderDesign(d))) : '';
 
   return (
-    <div className="bg-background/50 rounded-lg p-4 border border-border border-l-4 border-l-primary space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm text-foreground">
-          {t('email.acct.label')}: {t(active ? 'email.acct.active' : info.state === 'inactive' ? 'email.acct.inactive' : 'email.acct.unknown')}
-          {active && info.domain ? ` · ${info.domain}` : ''}
+    <div className="bg-card p-5 border border-border space-y-4">
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-border">
+        <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${active ? 'bg-[#4CC38A]' : 'bg-muted-foreground/40'}`} aria-hidden="true" />
+          <span>
+            {t('email.acct.label')}: {t(active ? 'email.acct.active' : info.state === 'inactive' ? 'email.acct.inactive' : 'email.acct.unknown')}
+            {active && info.domain ? ` · ${info.domain}` : ''}
+          </span>
         </span>
-        {!active && <button onClick={setup} disabled={busy !== null} className={btn}>{t('email.acct.retry')}</button>}
+        {!active && <button type="button" onClick={setup} disabled={busy !== null} className="nebu-cta h-8 px-3 text-xs font-semibold">{t('email.acct.retry')}</button>}
       </div>
 
       {active && (
-        <div className="space-y-2">
+        <div className="space-y-2 pb-3 border-b border-border">
           <p className={label}>{t('email.acct.domain.title')}</p>
           {info.candidates.length === 0 ? (
             <p className="text-xs text-muted-foreground">{t('email.acct.domain.none')}</p>
@@ -209,12 +212,12 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
               <div key={c.domain} className="flex items-center gap-3 text-sm">
                 <span className="flex-1 font-mono text-foreground">{c.domain}{c.domain === info.domain ? ` · ${t('email.acct.domain.current')}` : ''}</span>
                 {c.state === 'pending' ? (
-                  <span className="flex items-center gap-1.5 text-xs text-amber-400"><LoadingSquares size={12} /><span className="animate-pulse">{t('email.acct.domain.state.pending')}</span></span>
+                  <span className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300"><LoadingSquares size={12} /><span>{t('email.acct.domain.state.pending')}</span></span>
                 ) : (
                   <span className="text-xs text-muted-foreground">{t(`email.acct.domain.state.${c.state}` as ForgeKey)}</span>
                 )}
                 {c.domain !== info.domain && (
-                  <button onClick={() => void domainAction(c.domain, c.state)} disabled={busy !== null} className={btn}>
+                  <button type="button" onClick={() => void domainAction(c.domain, c.state)} disabled={busy !== null} className={btn}>
                     {t(`email.acct.domain.action.${c.state}` as ForgeKey)}
                   </button>
                 )}
@@ -228,62 +231,80 @@ export function AccountEmailSection({ projectId }: { projectId: string | null })
 
       {active && cur && (
         <>
-          <p className={label}>{t('email.acct.kindLabel')}</p>
-          <div className="flex gap-2">
+          <div className="flex gap-1 border-b border-border pb-px">
             {(['confirmation', 'recovery'] as const).map((k) => (
-              <button key={k} onClick={() => pick(k)} className={`${btn} ${kind === k ? 'border-primary' : ''}`}>{t(`email.acct.kind.${k}` as ForgeKey)}</button>
+              <button
+                key={k}
+                type="button"
+                onClick={() => pick(k)}
+                className={`px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors ${
+                  kind === k ? 'border-primary text-foreground font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {t(`email.acct.kind.${k}` as ForgeKey)}
+              </button>
             ))}
           </div>
 
-          <Field text={t('email.acct.subjectLabel')}>
-            <input className={input} value={cur.subject} onChange={(e) => patchText({ subject: e.target.value })} />
-          </Field>
-
-          {advanced || !d ? (
-            <>
-              {!d && <p className="text-xs text-muted-foreground">{t('email.acct.ownHtml')}</p>}
-              <Field text={t('email.acct.bodyLabel')}>
-                <textarea className={`${input} font-mono resize-y`} rows={9} value={cur.html} onChange={(e) => patchText({ html: e.target.value })} />
+          <div className="grid gap-5 xl:grid-cols-2 items-start">
+            <div className="space-y-3 min-w-0">
+              <Field text={t('email.acct.subjectLabel')}>
+                <input className={input} value={cur.subject} onChange={(e) => patchText({ subject: e.target.value })} />
               </Field>
-              <p className="text-xs text-muted-foreground">{t('email.acct.vars')}</p>
-              <div className="flex gap-2">
-                {d && <button onClick={() => setAdvanced(false)} className={btn}>{t('email.acct.simple')}</button>}
-                {!d && <button onClick={restore} className={btn}>{t('email.acct.restore')}</button>}
-              </div>
-            </>
-          ) : (
-            <>
-              <Field text={t('email.acct.titleLabel')}><input className={input} value={d.title} onChange={(e) => patchDesign({ title: e.target.value })} /></Field>
-              <Field text={t('email.acct.messageLabel')}><textarea className={`${input} resize-y`} rows={3} value={d.message} onChange={(e) => patchDesign({ message: e.target.value })} /></Field>
-              <Field text={t('email.acct.buttonLabel')}><input className={input} value={d.button} onChange={(e) => patchDesign({ button: e.target.value })} /></Field>
-              <Field text={t('email.acct.noteLabel')}><input className={input} value={d.note} onChange={(e) => patchDesign({ note: e.target.value })} /></Field>
-              <p className="text-xs font-medium text-foreground pt-1">{t('email.acct.styleLabel')}</p>
-              <div className="grid grid-cols-2 gap-3">
-                <Field text={t('email.acct.bandLabel')}>
-                  <input type="color" className="h-9 w-full bg-muted border border-border rounded" value={d.band} onChange={(e) => patchTheme({ band: e.target.value })} />
-                </Field>
-                <Field text={t('email.acct.accentLabel')}>
-                  <input type="color" className="h-9 w-full bg-muted border border-border rounded" value={d.accent} onChange={(e) => patchTheme({ accent: e.target.value })} />
-                </Field>
-              </div>
-              <LogoField projectId={projectId} logo={d.logo} onChange={(url) => patchTheme({ logo: url })} />
-              <Field text={t('email.acct.footerLabel')}><input className={input} value={d.footer} onChange={(e) => patchTheme({ footer: e.target.value })} /></Field>
-              <p className="text-xs text-muted-foreground">{t('email.acct.varCorreo')}</p>
-              <button onClick={() => setAdvanced(true)} className={btn}>{t('email.acct.advanced')}</button>
-            </>
-          )}
 
-          <p className={label}>{t('email.acct.previewLabel')}</p>
-          <iframe title={t('email.acct.previewLabel')} sandbox="" srcDoc={preview} className="w-full h-[460px] rounded border border-border bg-white" />
+              {advanced || !d ? (
+                <>
+                  {!d && <p className="text-xs text-muted-foreground">{t('email.acct.ownHtml')}</p>}
+                  <Field text={t('email.acct.bodyLabel')}>
+                    <textarea className={`${input} font-mono resize-y`} rows={9} value={cur.html} onChange={(e) => patchText({ html: e.target.value })} />
+                  </Field>
+                  <p className="text-xs text-muted-foreground">{t('email.acct.vars')}</p>
+                  <div className="flex gap-2">
+                    {d && <button type="button" onClick={() => setAdvanced(false)} className={btn}>{t('email.acct.simple')}</button>}
+                    {!d && <button type="button" onClick={restore} className={btn}>{t('email.acct.restore')}</button>}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Field text={t('email.acct.titleLabel')}><input className={input} value={d.title} onChange={(e) => patchDesign({ title: e.target.value })} /></Field>
+                  <Field text={t('email.acct.messageLabel')}><textarea className={`${input} resize-y`} rows={3} value={d.message} onChange={(e) => patchDesign({ message: e.target.value })} /></Field>
+                  <Field text={t('email.acct.buttonLabel')}><input className={input} value={d.button} onChange={(e) => patchDesign({ button: e.target.value })} /></Field>
+                  <Field text={t('email.acct.noteLabel')}><input className={input} value={d.note} onChange={(e) => patchDesign({ note: e.target.value })} /></Field>
+                  <div className="pt-2 border-t border-border space-y-3">
+                    <p className="text-xs font-semibold text-foreground">{t('email.acct.styleLabel')}</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field text={t('email.acct.bandLabel')}>
+                        <input type="color" className="h-9 w-full bg-muted border border-border" value={d.band} onChange={(e) => patchTheme({ band: e.target.value })} />
+                      </Field>
+                      <Field text={t('email.acct.accentLabel')}>
+                        <input type="color" className="h-9 w-full bg-muted border border-border" value={d.accent} onChange={(e) => patchTheme({ accent: e.target.value })} />
+                      </Field>
+                    </div>
+                    <LogoField projectId={projectId} logo={d.logo} onChange={(url) => patchTheme({ logo: url })} />
+                    <Field text={t('email.acct.footerLabel')}><input className={input} value={d.footer} onChange={(e) => patchTheme({ footer: e.target.value })} /></Field>
+                    <p className="text-xs text-muted-foreground">{t('email.acct.varCorreo')}</p>
+                    <button type="button" onClick={() => setAdvanced(true)} className={btn}>{t('email.acct.advanced')}</button>
+                  </div>
+                </>
+              )}
 
-          <div className="flex gap-2">
-            <button onClick={save} disabled={busy !== null} className={btn}>{t('common.save')}</button>
-            <button onClick={test} disabled={busy !== null} className={btn}>{t('email.acct.sendTest')}</button>
+              <div className="flex items-center gap-2.5 flex-wrap pt-2">
+                <button type="button" onClick={save} disabled={busy !== null} className="nebu-cta h-9 px-4 text-sm font-semibold disabled:opacity-50">{t('common.save')}</button>
+                <button type="button" onClick={test} disabled={busy !== null} className="inline-flex items-center h-9 px-3.5 text-sm font-medium bg-secondary/40 hover:bg-accent text-foreground border border-border hover:border-foreground/50 transition-colors disabled:opacity-50">{t('email.acct.sendTest')}</button>
+              </div>
+              {working && <Working label={working} />}
+              {note && !working && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+            </div>
+
+            <div className="space-y-1.5 min-w-0 xl:sticky xl:top-0">
+              <p className={label}>{t('email.acct.previewLabel')}</p>
+              <iframe title={t('email.acct.previewLabel')} sandbox="" srcDoc={preview} className="w-full h-[460px] border border-border bg-white" />
+            </div>
           </div>
         </>
       )}
-      {working && <Working label={working} />}
-      {note && !working && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+      {!cur && working && <Working label={working} />}
+      {!cur && note && !working && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
     </div>
   );
 }
