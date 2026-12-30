@@ -93,13 +93,12 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
 
   if (!isLoading && overview && !overview.provisioned) {
     return (
-      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 flex items-center gap-2">
-        <Database size={16} className="text-muted-foreground shrink-0" />
-        <div className="flex-1 min-w-0">
-          <p className="text-sm text-muted-foreground">
+      <div className="bg-card border border-border p-5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex-1 min-w-[12rem] space-y-1">
+          <p className="text-sm text-foreground">
             {creating ? t('dbOverview.creating') : t('dbOverview.noDatabase')}
           </p>
-          {!creating && <p className="text-xs text-muted-foreground/70">{t('dbOverview.createCost')}</p>}
+          {!creating && <p className="text-xs text-muted-foreground">{t('dbOverview.createCost')}</p>}
         </div>
         <Button size="sm" onClick={createDatabase} disabled={creating || !projectId}>
           {creating ? <LoadingSquares size={14} /> : t('dbOverview.create')}
@@ -110,20 +109,17 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
 
   const live = overview && overview.provisioned ? overview : null;
   const kpis: KPI[] = [
-    { label: t('dbOverview.tables'), value: live?.tables ?? '--', icon: <Database size={16} className="text-muted-foreground" /> },
-    { label: t('dbOverview.activeUsers'), value: live?.users ?? '--', icon: <Activity size={16} className="text-muted-foreground" /> },
-    { label: t('dbOverview.snapshots'), value: snapshotCount ?? '--', icon: <Database size={16} className="text-muted-foreground" /> },
+    { label: t('dbOverview.tables'), value: live?.tables ?? '--', icon: <Database size={15} className="text-muted-foreground" /> },
+    { label: t('dbOverview.activeUsers'), value: live?.users ?? '--', icon: <Activity size={15} className="text-muted-foreground" /> },
+    { label: t('dbOverview.snapshots'), value: snapshotCount ?? '--', icon: <Database size={15} className="text-muted-foreground" /> },
   ];
 
   return (
     <div className="space-y-4">
       {/* Connection Card */}
-      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Database size={16} className="text-muted-foreground" />
-          <h3 className="text-sm font-medium text-foreground">{t('dbOverview.connection')}</h3>
-        </div>
-        <div className="flex items-center justify-between">
+      <div className="bg-card border border-border p-5 space-y-3">
+        <h3 className="text-sm font-semibold text-foreground">{t('dbOverview.connection')}</h3>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <span className="text-xs text-muted-foreground">{t('dbOverview.status')}</span>
           {isLoading ? (
             <LoadingSquares size={14} />
@@ -133,17 +129,15 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
               <span className="text-xs text-muted-foreground">{t('dbOverview.preparing')}</span>
             </div>
           ) : live?.connected ? (
-            <div className="flex items-center gap-1.5">
-              <CheckCircle size={14} className="text-emerald-500" />
-              <span className="text-xs text-emerald-500">{t('dbOverview.connected')} · {live.latencyMs}ms</span>
+            <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-[#4CC38A]">
+              <CheckCircle size={14} />
+              <span className="tabular-nums">{t('dbOverview.connected')} · {live.latencyMs}ms</span>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5">
-                <XCircle size={14} className="text-red-400" />
-                <span className="text-xs text-red-400">
-                  {creating ? t('dbOverview.repairing') : t('dbOverview.unreachable')}
-                </span>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-400">
+                <XCircle size={14} />
+                <span>{creating ? t('dbOverview.repairing') : t('dbOverview.unreachable')}</span>
               </div>
               {live && (
                 <Button size="sm" variant="outline" onClick={repairDatabase} disabled={creating || !projectId}>
@@ -155,18 +149,18 @@ export function DatabaseOverview({ projectId }: DatabaseOverviewProps) {
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-3 gap-3">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 border border-border divide-y sm:divide-y-0 sm:divide-x divide-border bg-card">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4">
+          <div key={kpi.label} className="p-4">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-muted-foreground">{kpi.label}</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{kpi.label}</span>
               {kpi.icon}
             </div>
             {isLoading ? (
               <LoadingSquares size={16} />
             ) : (
-              <p className="text-lg font-bold text-foreground">{kpi.value}</p>
+              <p className="text-2xl font-semibold text-foreground tabular-nums">{kpi.value}</p>
             )}
           </div>
         ))}

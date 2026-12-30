@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Lock, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Sparkles, Layers, StickyNote, ShoppingBag } from 'lucide-react';
+import { X, Lock, Plug, Github, Rocket, Database, Globe, Mail, BarChart3, ShieldCheck, Sparkles, Layers, StickyNote, ShoppingBag } from 'lucide-react';
 import { DeployManager } from '../deploy/DeployManager';
 import { gitHubService } from '../../services/GitHubService';
 import type { FileSystemTree } from '@webcontainer/api';
@@ -64,8 +64,7 @@ const DB_SUB_TABS: { id: DbSubTab; label: ForgeKey }[] = [
   { id: 'overview', label: 'hub.tab.overview' },
   { id: 'schema', label: 'hub.db.schema' },
   { id: 'sql', label: 'hub.db.sql' },
-  // Roles (RolesPanel) oculta desde W1b: era de los generados; los importados usan «Usuarios» (static-auth).
-  { id: 'secrets', label: 'settings.tab.secrets' },
+  // Roles (RolesPanel) oculta desde W1b; Secretos ya tiene su propia pestaña en Técnico (sin duplicar).
   { id: 'edge-functions', label: 'settings.db.edgeFunctions' },
   { id: 'logs', label: 'settings.db.logs' },
   { id: 'usage', label: 'settings.db.usage' },
@@ -172,7 +171,7 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
         { id: 'database', label: t('hub.tab.database'), Icon: Database },
         { id: 'security', label: t('settings.tab.security'), Icon: ShieldCheck },
         { id: 'secrets', label: t('settings.tab.secrets'), Icon: Lock },
-        { id: 'github', label: t('settings.tab.connectors'), Icon: Github },
+        { id: 'github', label: t('settings.tab.connectors'), Icon: Plug },
       ],
     },
   ];
@@ -255,39 +254,56 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
 
           {/* GitHub tab */}
           {activeTab === 'github' && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               <GoogleConnectorPanel />
-              <div className="bg-card p-5 border border-border">
-                <h3 className="text-base font-semibold text-foreground mb-2 flex items-center gap-2">
-                  <Github className="text-foreground" size={18} />
-                  {t('settings.github.title')}
-                </h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  {t('settings.github.intro')} {t('settings.github.requires')} <code>GITHUB_TOKEN</code>.
-                </p>
-                <div className="space-y-4">
+              <div className="bg-card p-5 border border-border space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Github className="text-muted-foreground" size={16} />
+                    {t('settings.github.title')}
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t('settings.github.intro')} {t('settings.github.requires')} <code className="font-mono text-foreground">GITHUB_TOKEN</code>.{' '}
+                    <button
+                      type="button"
+                      onClick={() => guardedSwitch(() => setActiveTab('secrets'))}
+                      className="text-foreground underline hover:text-primary transition-colors"
+                    >
+                      {lang === 'es' ? 'Configurar en Secretos' : 'Set up in Secrets'}
+                    </button>
+                  </p>
+                </div>
+                <div className="space-y-3">
                   <div>
                     <label className="block text-xs font-medium text-muted-foreground mb-1">{t('settings.github.repo')}</label>
                     <input type="text" placeholder={t('settings.github.repoPlaceholder')} value={repoName} onChange={(e) => setRepoName(e.target.value)}
                       className="w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-muted-foreground mb-1">{t('settings.github.branch')}</label>
-                    <input type="text" placeholder="main" value={branch} onChange={(e) => setBranch(e.target.value)}
-                      className="w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">{t('settings.github.branch')}</label>
+                      <input type="text" placeholder="main" value={branch} onChange={(e) => setBranch(e.target.value)}
+                        className="w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-muted-foreground mb-1">{t('settings.github.commit')}</label>
+                      <input type="text" value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)}
+                        className="w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-muted-foreground mb-1">{t('settings.github.commit')}</label>
-                    <input type="text" value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)}
-                      className="w-full bg-muted border border-border px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none" />
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={handleGitHubPush}
+                      disabled={isPushing || !repoName || !branch}
+                      className="inline-flex items-center gap-2 h-9 px-4 bg-secondary/40 hover:bg-accent text-foreground border border-border hover:border-foreground/50 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium transition-colors"
+                    >
+                      {isPushing ? <LoadingSquares size={14} /> : <Github size={14} />}
+                      {isPushing ? t('settings.github.pushing') : t('settings.github.push')}
+                    </button>
                   </div>
-                  <button onClick={handleGitHubPush} disabled={isPushing || !repoName || !branch}
-                    className="nebu-cta w-full py-2 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium transition-colors flex items-center justify-center gap-2">
-                    {isPushing ? <LoadingSquares size={16} /> : <Github size={16} />}
-                    {isPushing ? t('settings.github.pushing') : t('settings.github.push')}
-                  </button>
                   {pushStatus && (
-                    <div className={`p-3 border text-sm ${pushStatus.success ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
+                    <div className={`p-3 border text-sm ${pushStatus.success ? 'bg-emerald-600/[0.08] dark:bg-[#4CC38A]/[0.08] border-emerald-600/35 dark:border-[#4CC38A]/35 text-emerald-800 dark:text-[#4CC38A]' : 'bg-destructive/[0.08] border-destructive/40 text-red-800 dark:text-red-300'}`}>
                       {pushStatus.message}
                     </div>
                   )}
@@ -388,10 +404,11 @@ export function SettingsModal({ onClose, fileTree, files, projectId: propProject
                 {[...DB_SUB_TABS, ...(isStatic ? [{ id: 'users' as DbSubTab, label: 'staticDb.users' as ForgeKey }] : [])].map((tab) => (
                   <button
                     key={tab.id}
+                    type="button"
                     onClick={() => { if (tab.id !== dbSubTab) guardedSwitch(() => setDbSubTab(tab.id)); }}
                     className={`px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${dbSubTab === tab.id ? 'border-primary text-foreground font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
                   >
-                    {t(tab.label)}
+                    {isStatic && tab.id === 'schema' ? (lang === 'es' ? 'Tablas' : 'Tables') : t(tab.label)}
                   </button>
                 ))}
               </div>

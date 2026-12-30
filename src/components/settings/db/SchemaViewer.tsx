@@ -108,7 +108,7 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
 
   if (error) {
     return (
-      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 text-sm text-foreground">
+      <div className="bg-destructive/[0.08] border border-destructive/40 p-4 text-sm text-red-800 dark:text-red-300">
         {error}
       </div>
     );
@@ -124,12 +124,13 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
         className="w-full"
       />
 
-      <div className="space-y-1">
+      <div className="space-y-2">
         {filtered.map((table) => (
-          <div key={table.name} className="border border-border rounded-lg overflow-hidden">
+          <div key={table.name} className="border border-border bg-card overflow-hidden">
             <button
+              type="button"
               onClick={() => setExpanded(prev => ({ ...prev, [table.name]: !prev[table.name] }))}
-              className="w-full flex items-center justify-between px-4 py-2.5 bg-background/50 hover:bg-accent text-left transition-colors"
+              className="w-full flex items-center justify-between px-4 py-3 hover:bg-accent/60 text-left transition-colors"
               aria-expanded={!!expanded[table.name]}
             >
               <div className="flex items-center gap-2">
@@ -139,56 +140,59 @@ export function SchemaViewer({ projectId }: SchemaViewerProps = {}) {
                 />
                 <span className="text-sm font-medium text-foreground font-mono">{table.name}</span>
               </div>
-              <span className="text-xs bg-accent text-muted-foreground px-2 py-0.5 rounded-full">
+              <span className="text-[11px] border border-border bg-muted/60 text-muted-foreground px-2 py-0.5 tabular-nums">
                 {t('schema.cols', { count: table.columns.length })}
               </span>
             </button>
 
             {expanded[table.name] && (
-              <div className="px-4 py-2 space-y-1.5 bg-background/30 border-t border-border">
-                {table.columns.map((col) => (
-                  <div key={col.column_name} className="flex items-center gap-3">
-                    <div
-                      className={`w-2 h-2 rounded-full shrink-0 ${col.is_nullable === 'YES' ? 'bg-emerald-500' : 'bg-muted-foreground/50'}`}
-                      title={col.is_nullable === 'YES' ? t('schema.nullable') : t('schema.notNull')}
-                    />
-                    <span className="text-sm text-foreground font-mono">{col.column_name}</span>
-                    <span className="text-xs text-muted-foreground ml-auto">{col.data_type}</span>
-                  </div>
-                ))}
-                {resolvedProjectId && (
-                  <button
-                    onClick={() => toggleRows(table.name)}
-                    className="mt-2 text-xs text-primary hover:underline"
-                  >
-                    {rowsOf[table.name] ? t('schema.hideRows') : t('schema.viewRows')}
-                  </button>
-                )}
+              <div className="border-t border-border">
+                <div className="px-4 py-3 space-y-1.5">
+                  {table.columns.map((col) => (
+                    <div key={col.column_name} className="flex items-center gap-3">
+                      <div
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${col.is_nullable === 'YES' ? 'bg-[#4CC38A]' : 'bg-muted-foreground/50'}`}
+                        title={col.is_nullable === 'YES' ? t('schema.nullable') : t('schema.notNull')}
+                      />
+                      <span className="text-sm text-foreground font-mono">{col.column_name}</span>
+                      <span className="text-xs text-muted-foreground ml-auto font-mono">{col.data_type}</span>
+                    </div>
+                  ))}
+                  {resolvedProjectId && (
+                    <button
+                      type="button"
+                      onClick={() => toggleRows(table.name)}
+                      className="pt-2 text-xs text-primary hover:underline"
+                    >
+                      {rowsOf[table.name] ? t('schema.hideRows') : t('schema.viewRows')}
+                    </button>
+                  )}
+                </div>
                 {rowsOf[table.name] && (() => {
                   const st = rowsOf[table.name]!;
-                  if (st.loading) return <p className="text-xs text-muted-foreground pt-1">{t('schema.rowsLoading')}</p>;
-                  if (st.error) return <p role="alert" className="text-xs text-amber-500 pt-1">{t('schema.rowsError')}</p>;
-                  if (!st.rows || st.rows.length === 0) return <p className="text-xs text-muted-foreground pt-1">{t('schema.rowsEmpty')}</p>;
+                  if (st.loading) return <p className="px-4 pb-3 text-xs text-muted-foreground">{t('schema.rowsLoading')}</p>;
+                  if (st.error) return <p role="alert" className="px-4 pb-3 text-xs text-amber-700 dark:text-amber-300">{t('schema.rowsError')}</p>;
+                  if (!st.rows || st.rows.length === 0) return <p className="px-4 pb-3 text-xs text-muted-foreground">{t('schema.rowsEmpty')}</p>;
                   const cols = table.columns.map(c => c.column_name);
                   return (
-                    <div className="pt-1">
-                      <div className="overflow-x-auto border border-border rounded-lg">
+                    <div className="border-t border-border">
+                      <div className="overflow-x-auto">
                         <table className="text-xs font-mono text-foreground w-full">
                           <thead>
-                            <tr className="bg-accent text-muted-foreground">
-                              {cols.map(c => <th key={c} className="text-left px-2 py-1 font-medium whitespace-nowrap">{c}</th>)}
+                            <tr className="bg-muted/60 text-muted-foreground">
+                              {cols.map(c => <th key={c} className="text-left px-3 py-2 font-medium whitespace-nowrap">{c}</th>)}
                             </tr>
                           </thead>
                           <tbody>
                             {st.rows.map((r, i) => (
                               <tr key={i} className="border-t border-border">
-                                {cols.map(c => <td key={c} className="px-2 py-1 whitespace-nowrap">{cell(r[c])}</td>)}
+                                {cols.map(c => <td key={c} className="px-3 py-1.5 whitespace-nowrap">{cell(r[c])}</td>)}
                               </tr>
                             ))}
                           </tbody>
                         </table>
                       </div>
-                      {st.truncated && <p className="text-xs text-muted-foreground pt-1">{t('schema.rowsMore', { count: st.rows.length })}</p>}
+                      {st.truncated && <p className="px-4 py-2 border-t border-border text-xs text-muted-foreground">{t('schema.rowsMore', { count: st.rows.length })}</p>}
                     </div>
                   );
                 })()}

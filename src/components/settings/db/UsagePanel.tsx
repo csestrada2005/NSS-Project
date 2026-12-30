@@ -56,33 +56,34 @@ export function UsagePanel({ projectId }: UsagePanelProps) {
   ];
 
   if (!projectId) {
-    return <div className="text-center text-muted-foreground text-sm py-8">{t('usage.needProject')}</div>;
+    return <div className="bg-card border border-border p-6 text-center text-muted-foreground text-sm">{t('usage.needProject')}</div>;
+  }
+
+  if (!isLoading && !snapshot && error) {
+    return (
+      <div className="bg-card border border-border p-5 text-sm text-muted-foreground">
+        {error}
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-4">
-      {error && !isLoading && (
-        <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-3 text-sm text-foreground">
-          {error}
-        </div>
-      )}
-      <div className="grid grid-cols-2 gap-4">
-        {kpis.map((kpi) => (
-          <div key={kpi.label} className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs text-muted-foreground">{kpi.label}</span>
-              {kpi.icon}
-            </div>
-            {isLoading ? (
-              <LoadingSquares size={16} />
-            ) : (
-              <p className="text-2xl font-bold text-foreground">
-                {kpi.value !== undefined && kpi.value !== null ? kpi.value.toLocaleString(lang) : '--'}
-              </p>
-            )}
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-border divide-y sm:divide-y-0 sm:divide-x divide-border bg-card">
+      {kpis.map((kpi) => (
+        <div key={kpi.label} className="p-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{kpi.label}</span>
+            {kpi.icon}
           </div>
-        ))}
-      </div>
+          {isLoading ? (
+            <LoadingSquares size={16} />
+          ) : (
+            <p className="text-2xl font-semibold text-foreground tabular-nums">
+              {kpi.value !== undefined && kpi.value !== null ? kpi.value.toLocaleString(lang) : '--'}
+            </p>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

@@ -91,35 +91,37 @@ export function EdgeFunctionsPanel({ projectId, files }: EdgeFunctionsPanelProps
   const remoteBySlug = new Map(remote.map((fn) => [fn.slug, fn]));
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {remoteError && (
-        <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-3 text-xs text-foreground">
+        <div role="alert" className="bg-destructive/[0.08] border border-destructive/40 p-3 text-xs text-red-800 dark:text-red-300">
           {t('edge.remoteError', { error: remoteError })}
         </div>
       )}
-      {localFunctions.map((fn) => {
-        const remoteInfo = remoteBySlug.get(fn.slug);
-        const state = deployState[fn.slug] ?? 'idle';
-        const status = remoteInfo?.status ?? (state === 'deployed' ? 'ACTIVE' : 'NOT DEPLOYED');
-        const isActive = status === 'ACTIVE';
-        // El estado remoto llega en inglés desde Supabase; sólo se traducen los dos conocidos.
-        const statusLabel = status === 'ACTIVE' ? t('edge.active') : status === 'NOT DEPLOYED' ? t('edge.notDeployed') : status;
-        return (
-          <div key={fn.slug} className="flex items-center justify-between p-3 bg-background/50 border border-border rounded-lg">
-            <div className="flex items-center gap-3">
-              <Zap size={14} className="text-muted-foreground" />
-              <span className="text-sm text-foreground font-mono">{fn.slug}</span>
-              <span className={`text-xs px-1.5 py-0.5 rounded border font-medium ${isActive ? 'bg-emerald-600/15 text-emerald-600 border-emerald-600/30' : 'bg-accent text-muted-foreground border-border'}`}>
-                {statusLabel}
-              </span>
+      <div className="bg-card border border-border divide-y divide-border">
+        {localFunctions.map((fn) => {
+          const remoteInfo = remoteBySlug.get(fn.slug);
+          const state = deployState[fn.slug] ?? 'idle';
+          const status = remoteInfo?.status ?? (state === 'deployed' ? 'ACTIVE' : 'NOT DEPLOYED');
+          const isActive = status === 'ACTIVE';
+          const statusLabel = status === 'ACTIVE' ? t('edge.active') : status === 'NOT DEPLOYED' ? t('edge.notDeployed') : status;
+          return (
+            <div key={fn.slug} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="flex items-center gap-3 min-w-0 flex-wrap">
+                <Zap size={14} className="text-muted-foreground shrink-0" />
+                <span className="text-sm text-foreground font-mono truncate">{fn.slug}</span>
+                <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${isActive ? 'text-emerald-700 dark:text-[#4CC38A]' : 'text-muted-foreground'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-[#4CC38A]' : 'bg-muted-foreground/40'}`} aria-hidden="true" />
+                  {statusLabel}
+                </span>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => handleDeploy(fn)} disabled={state === 'deploying'}>
+                <RefreshCw size={11} className={state === 'deploying' ? 'animate-spin' : ''} />
+                {state === 'error' ? t('common.retry') : t('settings.tab.deploy')}
+              </Button>
             </div>
-            <Button size="sm" variant="outline" onClick={() => handleDeploy(fn)} disabled={state === 'deploying'}>
-              <RefreshCw size={11} className={state === 'deploying' ? 'animate-spin' : ''} />
-              {state === 'error' ? t('common.retry') : t('settings.tab.deploy')}
-            </Button>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }

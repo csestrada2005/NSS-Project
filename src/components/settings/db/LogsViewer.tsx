@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { SupabaseService } from '@/services/SupabaseService';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
-import { Button } from '@/components/ui/button';
 
 type LogSource = 'postgres' | 'auth' | 'edge-functions';
 
@@ -63,34 +63,51 @@ export function LogsViewer({ projectId }: LogsViewerProps) {
     logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [logs]);
 
-  const LEVEL_COLORS = { INFO: 'text-muted-foreground', WARN: 'text-amber-500', ERROR: 'text-red-500' };
+  const LEVEL_COLORS = { INFO: 'text-muted-foreground', WARN: 'text-amber-700 dark:text-amber-400', ERROR: 'text-red-700 dark:text-red-400' };
 
   if (!projectId) {
-    return <div className="text-center text-muted-foreground text-sm py-8">{t('logs.needProject')}</div>;
+    return <div className="bg-card border border-border p-6 text-center text-muted-foreground text-sm">{t('logs.needProject')}</div>;
   }
 
   return (
     <div className="space-y-3">
       {/* Source tabs */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3 flex-wrap border-b border-border pb-px">
         <div className="flex gap-1">
           {(['postgres', 'auth', 'edge-functions'] as LogSource[]).map((s) => (
-            <Button key={s} size="sm" variant={source === s ? 'default' : 'outline'} aria-pressed={source === s} onClick={() => setSource(s)}>
+            <button
+              key={s}
+              type="button"
+              aria-pressed={source === s}
+              onClick={() => setSource(s)}
+              className={`px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors ${
+                source === s ? 'border-primary text-foreground font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'
+              }`}
+            >
               {s === 'edge-functions' ? t('logs.edge') : s === 'auth' ? t('logs.auth') : 'Postgres'}
-            </Button>
+            </button>
           ))}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pb-1.5">
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
             <input
               type="checkbox"
               checked={autoRefresh}
               onChange={(e) => setAutoRefresh(e.target.checked)}
-              className="rounded"
             />
             {t('logs.autoRefresh')}
           </label>
           <button
+            type="button"
+            onClick={() => void fetchLogs()}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={12} className={isLoading ? 'animate-spin' : ''} />
+            <span>{lang === 'es' ? 'Actualizar' : 'Refresh'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setLogs([])}
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
@@ -100,24 +117,24 @@ export function LogsViewer({ projectId }: LogsViewerProps) {
       </div>
 
       {/* Terminal */}
-      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl font-mono text-xs h-64 overflow-y-auto p-4 space-y-1 relative">
+      <div className="bg-card border border-border font-mono text-xs h-72 overflow-y-auto p-4 space-y-1.5 relative">
         {isLoading && (
-          <div className="absolute top-2 right-2">
+          <div className="absolute top-2.5 right-2.5">
             <LoadingSquares size={12} />
           </div>
         )}
         {logs.map((log, i) => (
           <div key={i} className="flex gap-2">
-            <span className="text-muted-foreground shrink-0">{new Date(log.timestamp).toLocaleTimeString(lang)}</span>
-            <span className={`shrink-0 font-bold ${LEVEL_COLORS[log.level] ?? 'text-muted-foreground'}`}>[{log.level}]</span>
+            <span className="text-muted-foreground shrink-0 tabular-nums">{new Date(log.timestamp).toLocaleTimeString(lang)}</span>
+            <span className={`shrink-0 font-semibold ${LEVEL_COLORS[log.level] ?? 'text-muted-foreground'}`}>[{log.level}]</span>
             <span className="text-foreground break-all">{log.message}</span>
           </div>
         ))}
         {logs.length === 0 && !isLoading && !error && (
-          <span className="text-muted-foreground">{t('logs.empty')}</span>
+          <span className="text-muted-foreground font-sans">{t('logs.empty')}</span>
         )}
         {error && !isLoading && (
-          <span className="text-amber-500">{error}</span>
+          <span className="text-amber-700 dark:text-amber-300 font-sans">{error}</span>
         )}
         <div ref={logsEndRef} />
       </div>

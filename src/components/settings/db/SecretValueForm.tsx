@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { KeyRound, Pencil } from 'lucide-react';
+import { KeyRound, Plus } from 'lucide-react';
 import LoadingSquares from '../../brand/LoadingSquares';
 import { useForgeLang } from '@/i18n/forge/useForgeLang';
 import { wyrdConfirm } from '@/components/ui/wyrdDialog';
@@ -63,13 +63,14 @@ export function SecretValueForm({
   };
 
   const size = compact ? 'py-1.5 text-xs' : 'py-2 text-sm';
-  const button = `flex items-center gap-1.5 rounded font-medium disabled:opacity-50 ${compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'}`;
+  const button = `inline-flex items-center justify-center gap-1.5 font-medium transition-colors disabled:opacity-50 ${compact ? 'h-8 px-3 text-xs' : 'h-9 px-4 text-sm'}`;
 
   return (
     <form
       className="flex items-center gap-2 flex-1 min-w-[12rem]"
       onSubmit={(e) => { e.preventDefault(); void submit(); }}
     >
+      {showMask && <span className="w-1.5 h-1.5 rounded-full bg-[#4CC38A] shrink-0" aria-hidden="true" />}
       <input
         ref={inputRef}
         type="password"
@@ -81,24 +82,25 @@ export function SecretValueForm({
         readOnly={showMask}
         disabled={disabled || busy}
         onChange={(e) => setValue(e.target.value)}
-        className={`flex-1 min-w-0 bg-muted border border-border rounded px-3 ${size} text-foreground font-mono focus:border-primary focus:outline-none ${showMask ? 'placeholder:text-foreground/70 cursor-default' : ''}`}
+        className={`flex-1 min-w-0 bg-muted border border-border px-3 ${size} text-foreground font-mono focus:border-primary focus:outline-none ${showMask ? 'placeholder:text-muted-foreground opacity-80 cursor-default' : ''}`}
       />
       {showMask ? (
         <button
           type="button"
           onClick={startReplace}
           disabled={disabled}
-          className={`${button} bg-primary hover:bg-primary/90 text-white`}
+          title={t('secrets.replace')}
+          aria-label={t('secrets.replace')}
+          className={`${button} bg-secondary/40 hover:bg-accent text-foreground border border-border hover:border-foreground/50`}
         >
-          <Pencil size={compact ? 12 : 14} />
-          {t('secrets.replace')}
+          <Plus size={14} />
         </button>
       ) : (
         <>
           <button
             type="submit"
             disabled={disabled || busy || !value.trim()}
-            className={`${button} bg-primary hover:bg-primary/90 text-white`}
+            className={`${button} nebu-cta font-semibold`}
           >
             {busy ? <LoadingSquares size={12} /> : <KeyRound size={compact ? 12 : 14} />}
             {submitLabel ?? t('secrets.setValue')}
@@ -108,7 +110,7 @@ export function SecretValueForm({
               type="button"
               onClick={() => { setEditing(false); setValue(''); }}
               disabled={busy}
-              className={`${button} bg-muted hover:bg-accent text-muted-foreground hover:text-foreground border border-border`}
+              className={`${button} bg-secondary/40 hover:bg-accent text-muted-foreground hover:text-foreground border border-border`}
             >
               {t('secrets.cancel')}
             </button>

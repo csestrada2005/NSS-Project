@@ -154,39 +154,44 @@ export function SecurityPanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="bg-background/50 p-4 rounded-lg border border-border border-l-4 border-l-primary">
-        <h3 className="text-lg font-semibold text-foreground mb-2 flex items-center gap-2">
-          <ShieldCheck className="text-primary" size={20} />
-          {t('security.title')}
-        </h3>
-        <div className="flex items-center gap-3 flex-wrap">
-          <button
-            type="button"
-            onClick={run}
-            disabled={!projectId || busy}
-            className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
-          >
-            {state === 'checking' ? <LoadingSquares size={16} /> : result ? <RefreshCw size={16} /> : <ShieldCheck size={16} />}
-            {state === 'checking' ? t('security.checking') : result ? t('security.recheck') : t('security.check')}
-          </button>
+      <div className="bg-card p-5 border border-border space-y-3">
+        {!result && (
+          <p className="text-sm text-muted-foreground">
+            {lang === 'es'
+              ? 'Revisa las páginas y los permisos de la base de datos en busca de claves expuestas o accesos abiertos.'
+              : 'Checks your pages and database permissions for exposed keys or open access.'}
+          </p>
+        )}
+        <div className="flex items-center gap-2.5 flex-wrap">
           {chatFix && (
             <button
               type="button"
               onClick={() => onFixInChat?.(chatFix)}
               disabled={busy}
-              className="px-4 py-2 border border-border hover:bg-accent disabled:opacity-50 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+              className="nebu-cta h-9 px-4 disabled:opacity-50 text-sm font-semibold transition-colors inline-flex items-center gap-2"
             >
-              <Wrench size={16} /> {t('security.chatFix.button')}
+              <Wrench size={14} /> {t('security.chatFix.button')}
             </button>
           )}
+          <button
+            type="button"
+            onClick={run}
+            disabled={!projectId || busy}
+            className={chatFix
+              ? 'inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium text-foreground border border-border bg-secondary/40 hover:border-foreground/50 hover:bg-accent disabled:opacity-50 transition-colors'
+              : 'nebu-cta h-9 px-4 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold transition-colors inline-flex items-center gap-2'}
+          >
+            {state === 'checking' ? <LoadingSquares size={15} /> : result ? <RefreshCw size={15} /> : <ShieldCheck size={15} />}
+            {state === 'checking' ? t('security.checking') : result ? t('security.recheck') : t('security.check')}
+          </button>
         </div>
-        {chatFix && <p className="mt-2 text-xs text-muted-foreground">{t('security.chatFix.hint')}</p>}
+        {chatFix && <p className="text-xs text-muted-foreground">{t('security.chatFix.hint')}</p>}
       </div>
 
       {aiNote && <p className="text-xs text-muted-foreground flex items-center gap-2" data-testid="security-ai-note"><EyeOff size={12} /> {aiNote}</p>}
 
       {state === 'error' && error && (
-        <div className="p-3 bg-red-950/60 border border-red-800/40 rounded-lg text-sm text-red-300">
+        <div role="alert" className="p-3.5 bg-destructive/[0.08] border border-destructive/40 text-sm text-red-800 dark:text-red-300">
           {error}
         </div>
       )}
@@ -194,7 +199,7 @@ export function SecurityPanel({
       {result && (
         <div className="flex flex-col gap-3">
           {stale && (
-            <p className="text-xs text-amber-300 flex items-center gap-2">
+            <p className="text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
               <AlertTriangle size={12} /> {t('security.stale')}
             </p>
           )}
@@ -204,15 +209,15 @@ export function SecurityPanel({
             </p>
           )}
           {result.findings.length === 0 ? (
-            <div className="p-3 bg-emerald-950/60 border border-emerald-800/40 rounded-lg text-sm text-emerald-300 flex items-center gap-2">
-              <ShieldCheck size={16} /> {t('security.clean')}
+            <div className="p-3.5 bg-emerald-600/[0.08] dark:bg-[#4CC38A]/[0.08] border border-emerald-600/35 dark:border-[#4CC38A]/35 text-sm text-emerald-800 dark:text-[#4CC38A] flex items-center gap-2">
+              <ShieldCheck size={15} /> {t('security.clean')}
             </div>
           ) : (
             <>
-              <p className="text-sm text-foreground">
+              <p className="text-sm font-medium text-foreground">
                 {t('security.summary', { graves: graves.length, avisos: avisos.length })}
               </p>
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col gap-2.5">
                 {[...graves, ...avisos].map((f) => {
                   const key = findingKey(f);
                   return (
@@ -226,22 +231,22 @@ export function SecurityPanel({
             </>
           )}
           {(result.ignored?.length ?? 0) > 0 && (
-            <details className="rounded-lg border border-border p-3 text-sm">
-              <summary className="cursor-pointer text-muted-foreground flex items-center gap-2">
+            <details className="bg-card border border-border p-4 text-sm">
+              <summary className="cursor-pointer text-muted-foreground hover:text-foreground flex items-center gap-2 select-none">
                 <EyeOff size={14} /> {t('security.ignored.title', { count: result.ignored!.length })}
               </summary>
-              <ul className="mt-2 flex flex-col gap-2">
+              <ul className="mt-3 pt-3 border-t border-border divide-y divide-border">
                 {result.ignored!.map((i) => (
-                  <li key={i.key} className="flex flex-wrap items-start gap-2 text-xs">
-                    <div className="mr-auto min-w-0">
+                  <li key={i.key} className="flex flex-wrap items-start gap-2 py-2.5 first:pt-0 last:pb-0 text-xs">
+                    <div className="mr-auto min-w-0 space-y-0.5">
                       <p className="text-foreground">{t(`security.kind.${i.kind}` as ForgeKey, findingParams(i))}</p>
                       <p className="text-muted-foreground">{i.reason}</p>
-                      <p className="text-muted-foreground/70">
+                      <p className="text-muted-foreground/75">
                         {t(i.by === 'ai' ? 'security.ignored.byAi' : 'security.ignored.byUser')} · {new Date(i.at).toLocaleDateString(lang)}
                       </p>
                     </div>
                     <button type="button" disabled={busy} onClick={() => void unignore(i.key)}
-                      className="px-2 py-1 border border-border hover:bg-accent disabled:opacity-50 rounded-md">
+                      className="h-7 px-2.5 text-xs border border-border bg-secondary/40 hover:bg-accent text-foreground disabled:opacity-50 transition-colors">
                       {t('security.ignored.undo')}
                     </button>
                   </li>
@@ -284,25 +289,25 @@ function FindingRow({ finding, t, busy, suggestion, onKeep, onDismiss }: {
   const [note, setNote] = useState('');
   const canIgnore = !NEVER_IGNORE.includes(finding.kind);
   return (
-    <li className={`p-3 rounded-lg border text-sm ${grave ? 'bg-red-950/40 border-red-800/40' : 'bg-amber-950/30 border-amber-800/30'}`}>
-      <div className={`flex items-center gap-2 font-medium ${grave ? 'text-red-300' : 'text-amber-300'}`}>
-        {grave ? <ShieldAlert size={14} /> : <AlertTriangle size={14} />}
-        {t(grave ? 'security.grave' : 'security.aviso')} · {t(key, params)}
+    <li className={`p-4 bg-card border border-border border-l-2 text-sm ${grave ? 'border-l-destructive' : 'border-l-amber-500'}`}>
+      <div className={`flex items-center gap-2 font-medium ${grave ? 'text-red-700 dark:text-red-400' : 'text-amber-800 dark:text-amber-300'}`}>
+        {grave ? <ShieldAlert size={14} className="shrink-0" /> : <AlertTriangle size={14} className="shrink-0" />}
+        <span>{t(grave ? 'security.grave' : 'security.aviso')} · {t(key, params)}</span>
       </div>
-      <p className="mt-1 text-muted-foreground text-xs">{t(`${key}.why` as ForgeKey, params)}</p>
+      <p className="mt-1.5 text-muted-foreground text-xs leading-relaxed">{t(`${key}.why` as ForgeKey, params)}</p>
       <p className="mt-1 font-mono text-xs text-muted-foreground">
         {finding.path ?? (finding.policy ? `${finding.table} · "${finding.policy}"` : finding.table)}
       </p>
       {canIgnore && suggestion && (
-        <div className="mt-2 p-2 rounded-md border border-border bg-background/60 text-xs space-y-2" data-testid="security-suggestion">
-          <p className="text-foreground"><span className="font-medium">{t('security.ask.title')}</span> {suggestion}</p>
+        <div className="mt-3 pt-2.5 border-t border-border text-xs space-y-2" data-testid="security-suggestion">
+          <p className="text-foreground"><span className="font-semibold">{t('security.ask.title')}</span> {suggestion}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => onKeep(suggestion)}
-              className="px-3 py-1.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded-md font-medium">
+              className="h-8 px-3 border border-border bg-secondary/40 hover:border-foreground/50 hover:bg-accent disabled:opacity-50 text-foreground font-medium transition-colors">
               {t('security.ask.keep')}
             </button>
             <button type="button" disabled={busy} onClick={onDismiss}
-              className="px-3 py-1.5 border border-border hover:bg-accent disabled:opacity-50 rounded-md font-medium">
+              className="h-8 px-3 border border-border text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 font-medium transition-colors">
               {t('security.ask.fix')}
             </button>
           </div>
@@ -310,22 +315,22 @@ function FindingRow({ finding, t, busy, suggestion, onKeep, onDismiss }: {
       )}
       {canIgnore && !suggestion && !writing && (
         <button type="button" disabled={busy} onClick={() => setWriting(true)}
-          className="mt-2 px-2 py-1 border border-border hover:bg-accent disabled:opacity-50 rounded-md text-xs">
+          className="mt-2.5 h-7 px-2.5 border border-border bg-secondary/40 hover:bg-accent text-muted-foreground hover:text-foreground disabled:opacity-50 text-xs transition-colors">
           {t('security.onPurpose')}
         </button>
       )}
       {canIgnore && !suggestion && writing && (
-        <div className="mt-2 flex flex-col gap-2">
+        <div className="mt-3 pt-2.5 border-t border-border flex flex-col gap-2">
           <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={600} rows={2}
             aria-label={t('security.onPurpose')} placeholder={t('security.onPurpose.placeholder')}
-            className="w-full rounded-md border border-border bg-background p-2 text-xs text-foreground" />
+            className="w-full border border-border bg-muted px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none" />
           <div className="flex gap-2">
             <button type="button" disabled={busy || !note.trim()} onClick={() => onKeep(note.trim())}
-              className="px-3 py-1.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-white rounded-md text-xs font-medium">
+              className="nebu-cta h-8 px-3 disabled:opacity-50 text-xs font-semibold">
               {t('security.onPurpose.save')}
             </button>
             <button type="button" disabled={busy} onClick={() => { setWriting(false); setNote(''); }}
-              className="px-3 py-1.5 border border-border hover:bg-accent disabled:opacity-50 rounded-md text-xs">
+              className="h-8 px-3 border border-border bg-secondary/40 hover:bg-accent text-foreground disabled:opacity-50 text-xs transition-colors">
               {t('common.cancel')}
             </button>
           </div>

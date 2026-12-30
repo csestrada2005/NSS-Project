@@ -63,10 +63,10 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
     await connect();
   };
 
-  if (status === undefined) return <div className="py-6 flex justify-center"><LoadingSquares size={16} /></div>;
+  if (status === undefined) return <div className="bg-card border border-border p-5 flex justify-center"><LoadingSquares size={16} /></div>;
   if (status === null) {
     return (
-      <div className="flex items-center gap-3">
+      <div className="bg-card border border-border p-5 flex items-center justify-between gap-3 flex-wrap">
         <p className="text-sm text-muted-foreground">{t('staticDb.unknown')}</p>
         <Button size="sm" variant="outline" onClick={() => { setStatus(undefined); void refresh(); }}>{t('common.retry')}</Button>
       </div>
@@ -76,10 +76,10 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
   if (status.state !== 'ready' || (!status.connected && working)) {
     const creating = status.state === 'preparing' || working;
     return (
-      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-3">
+      <div className="bg-card border border-border p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Database size={16} className="text-muted-foreground shrink-0" />
-          <h3 className="text-sm font-medium text-foreground">{t('staticDb.title')}</h3>
+          <h3 className="text-sm font-semibold text-foreground">{t('staticDb.title')}</h3>
         </div>
         {creating ? (
           <div className="flex items-center gap-2">
@@ -87,9 +87,7 @@ export function StaticDatabasePanel({ projectId, children }: { projectId: string
             <p className="text-sm text-muted-foreground">{status.state === 'ready' ? t('staticDb.connecting') : t('staticDb.creating')}</p>
           </div>
         ) : (
-          <>
-            <Button size="sm" onClick={activate} disabled={!projectId}>{t('staticDb.activate')}</Button>
-          </>
+          <Button size="sm" onClick={activate} disabled={!projectId}>{t('staticDb.activate')}</Button>
         )}
       </div>
     );

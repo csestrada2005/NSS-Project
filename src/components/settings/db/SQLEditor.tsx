@@ -132,10 +132,11 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
           {showHistory && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setShowHistory(false)} />
-              <div className="absolute top-6 left-0 z-20 w-80 bg-card border border-border rounded-lg shadow-xl overflow-hidden">
+              <div className="absolute top-6 left-0 z-20 w-80 bg-card border border-border divide-y divide-border overflow-hidden">
                 {history.map((q, i) => (
                   <button
                     key={i}
+                    type="button"
                     onClick={() => { setQuery(q); setShowHistory(false); }}
                     className="w-full text-left px-3 py-2 text-xs text-foreground hover:bg-accent font-mono truncate transition-colors"
                   >
@@ -149,9 +150,9 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
       )}
 
       {/* Editor */}
-      <div ref={frameRef} className="border border-border focus-within:border-primary rounded-lg overflow-hidden transition-colors">
+      <div ref={frameRef} className="border border-border focus-within:border-primary overflow-hidden transition-colors">
         <Editor
-          height="240px"
+          height="220px"
           language="sql"
           theme={WYRD_MONACO_THEME}
           beforeMount={(monaco) => { monacoRef.current = monaco; applyWyrdTheme(monaco, frameRef.current); }}
@@ -167,9 +168,21 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
         />
       </div>
 
+      {/* Actions (justo debajo del editor, antes de los resultados) */}
+      <div className="flex gap-2">
+        <Button onClick={runQuery} disabled={isRunning || !query.trim()}>
+          {isRunning ? <LoadingSquares size={14} /> : <Play size={14} />}
+          {isRunning ? t('sql.running') : t('sql.run')}
+        </Button>
+        <Button variant="outline" onClick={() => { setResults(null); setError(null); setRowCount(null); }}>
+          <Trash2 size={14} />
+          {t('logs.clear')}
+        </Button>
+      </div>
+
       {/* Error */}
       {error && (
-        <div className="bg-red-500/10 border border-red-500/40 rounded-lg p-3 text-sm text-red-500 whitespace-pre-wrap">
+        <div role="alert" className="bg-destructive/[0.08] border border-destructive/40 p-3 text-sm text-red-800 dark:text-red-300 whitespace-pre-wrap">
           {error}
         </div>
       )}
@@ -177,12 +190,12 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
       {/* Results */}
       {results && (
         <div className="space-y-2">
-          <div className="text-xs text-muted-foreground">{tn('sql.rows', rowCount ?? 0)}</div>
+          <div className="text-xs text-muted-foreground tabular-nums">{tn('sql.rows', rowCount ?? 0)}</div>
           {results.length > 0 ? (
-            <div className="overflow-x-auto border border-border rounded-lg">
+            <div className="overflow-x-auto bg-card border border-border">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-accent text-muted-foreground border-b border-border">
+                  <tr className="bg-muted/60 text-muted-foreground border-b border-border">
                     {columns.map(col => (
                       <th key={col} className="text-left px-3 py-2 font-medium whitespace-nowrap">{col}</th>
                     ))}
@@ -202,22 +215,10 @@ export function SQLEditor({ projectId }: SQLEditorProps = {}) {
               </table>
             </div>
           ) : (
-            <p className="text-muted-foreground text-sm py-4 text-center">{t('sql.noRows')}</p>
+            <p className="text-muted-foreground text-sm py-4 text-center border border-dashed border-border">{t('sql.noRows')}</p>
           )}
         </div>
       )}
-
-      {/* Actions */}
-      <div className="flex gap-2">
-        <Button onClick={runQuery} disabled={isRunning || !query.trim()}>
-          {isRunning ? <LoadingSquares size={14} /> : <Play size={14} />}
-          {isRunning ? t('sql.running') : t('sql.run')}
-        </Button>
-        <Button variant="outline" onClick={() => { setResults(null); setError(null); setRowCount(null); }}>
-          <Trash2 size={14} />
-          {t('logs.clear')}
-        </Button>
-      </div>
     </div>
   );
 }

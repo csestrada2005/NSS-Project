@@ -87,11 +87,11 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
     else toast.error(t(r.code === 'WEAK_PASSWORD' ? 'staticAuth.passwordWeak' : r.code === 'BAD_PASSWORD' ? 'staticAuth.passwordShort' : 'staticAuth.passwordFailed'));
   };
 
-  if (status === undefined) return <div className="py-6 flex justify-center"><LoadingSquares size={16} /></div>;
-  if (status === null) return <p className="text-sm text-muted-foreground">{t('staticAuth.unknown')}</p>;
+  if (status === undefined) return <div className="bg-card border border-border p-5 flex justify-center"><LoadingSquares size={16} /></div>;
+  if (status === null) return <div className="bg-card border border-border p-5 text-sm text-muted-foreground">{t('staticAuth.unknown')}</div>;
   if (!status.enabled) {
     return (
-      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 flex items-center gap-2">
+      <div className="bg-card border border-border p-5 flex items-center gap-2.5">
         <Users size={16} className="text-muted-foreground shrink-0" />
         <p className="text-sm text-muted-foreground">{t('staticAuth.off')}</p>
       </div>
@@ -102,41 +102,47 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
   const last = Math.max(1, Math.ceil(total / (data?.perPage ?? 50)));
   return (
     <div className="space-y-4">
-      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Users size={16} className="text-muted-foreground" />
-            <h3 className="text-sm font-medium text-foreground">{t('staticAuth.total', { count: total })}</h3>
+      <div data-card="users" className="bg-card border border-border overflow-hidden">
+        <div className="p-5 space-y-2">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Users size={15} className="text-muted-foreground" />
+              <h3 className="text-sm font-semibold text-foreground tabular-nums">{t('staticAuth.total', { count: total })}</h3>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+              <Switch checked={status.signupOpen} onCheckedChange={() => void toggle()} disabled={busy} aria-label={t('staticAuth.signup')} />
+              {t('staticAuth.signup')}
+            </label>
           </div>
-          <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
-            <Switch checked={status.signupOpen} onCheckedChange={() => void toggle()} disabled={busy} aria-label={t('staticAuth.signup')} />
-            {t('staticAuth.signup')}
-          </label>
+          <p className="text-xs text-muted-foreground">{t('staticAuth.signupHint')}</p>
+          {data && data.users.length === 0 && <p className="text-sm text-muted-foreground pt-1">{t('staticAuth.empty')}</p>}
         </div>
-        <p className="text-xs text-muted-foreground">{t('staticAuth.signupHint')}</p>
-        {data && data.users.length === 0 && <p className="text-sm text-muted-foreground">{t('staticAuth.empty')}</p>}
         {data && data.users.length > 0 && (
           <>
-            <div className="overflow-x-auto border border-border rounded-lg">
+            <div className="overflow-x-auto border-t border-border">
               <table className="text-xs text-foreground w-full">
                 <thead>
-                  <tr className="bg-accent text-muted-foreground">
-                    <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colEmail')}</th>
-                    <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colCreated')}</th>
-                    <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colLast')}</th>
-                    <th className="text-left px-2 py-1 font-medium">{t('staticAuth.colAdmin')}</th>
+                  <tr className="bg-muted/60 text-muted-foreground">
+                    <th className="text-left px-4 py-2 font-medium">{t('staticAuth.colEmail')}</th>
+                    <th className="text-left px-4 py-2 font-medium">{t('staticAuth.colCreated')}</th>
+                    <th className="text-left px-4 py-2 font-medium">{t('staticAuth.colLast')}</th>
+                    <th className="text-left px-4 py-2 font-medium">{t('staticAuth.colAdmin')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.users.map((u, i) => (
                     <tr key={`${u.email}-${i}`} className="border-t border-border">
-                      <td className="px-2 py-1 font-mono">{u.email ?? '—'}</td>
-                      <td className="px-2 py-1 whitespace-nowrap">{day(u.created_at, lang) ?? '—'}</td>
-                      <td className="px-2 py-1 whitespace-nowrap">{day(u.last_sign_in_at, lang) ?? t('staticAuth.never')}</td>
-                      <td className="px-2 py-1">
-                        <div className="flex items-center gap-2">
+                      <td className="px-4 py-2 font-mono">{u.email ?? '—'}</td>
+                      <td className="px-4 py-2 whitespace-nowrap tabular-nums">{day(u.created_at, lang) ?? '—'}</td>
+                      <td className="px-4 py-2 whitespace-nowrap tabular-nums">{day(u.last_sign_in_at, lang) ?? t('staticAuth.never')}</td>
+                      <td className="px-4 py-2">
+                        <div className="flex items-center gap-2.5">
                           <Switch checked={Boolean(u.admin)} onCheckedChange={() => void setAdmin(u)} disabled={busy || !u.id} aria-label={`${t('staticAuth.colAdmin')} ${u.email ?? ''}`} />
-                          {u.admin && <Button size="sm" variant="outline" disabled={busy} onClick={() => void setPassword(u)} aria-label={`${t('staticAuth.setPassword')} ${u.email ?? ''}`}>{t('staticAuth.setPassword')}</Button>}
+                          {u.admin && (
+                            <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={busy} onClick={() => void setPassword(u)} aria-label={`${t('staticAuth.setPassword')} ${u.email ?? ''}`}>
+                              {t('staticAuth.setPassword')}
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -145,9 +151,9 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
               </table>
             </div>
             {last > 1 && (
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between px-4 py-3 border-t border-border">
                 <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>{t('staticAuth.prev')}</Button>
-                <span className="text-xs text-muted-foreground">{t('staticAuth.page', { page })} / {last}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{t('staticAuth.page', { page })} / {last}</span>
                 <Button size="sm" variant="outline" disabled={page >= last} onClick={() => setPage((n) => n + 1)}>{t('staticAuth.next')}</Button>
               </div>
             )}
@@ -155,10 +161,13 @@ export function StaticUsersPanel({ projectId }: { projectId: string | null }) {
         )}
       </div>
 
-      <div className="bg-background/50 border border-border border-l-4 border-l-primary rounded-xl p-4 space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-sm font-medium text-foreground">{t(status.email.active ? 'staticAuth.mailOn' : 'staticAuth.mailOff')}</h3>
-          <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+      <div data-card="mail" className="bg-card border border-border p-5 space-y-2">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${status.email.active ? 'bg-[#4CC38A]' : 'bg-muted-foreground/40'}`} aria-hidden="true" />
+            {t(status.email.active ? 'staticAuth.mailOn' : 'staticAuth.mailOff')}
+          </h3>
+          <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
             <Switch checked={status.confirmEmail} onCheckedChange={() => void toggleConfirm()} disabled={busy || !status.email.active} aria-label={t('staticAuth.confirm')} />
             {t('staticAuth.confirm')}
           </label>

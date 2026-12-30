@@ -135,40 +135,44 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
         const cols = tb.columns.filter((c) => !HIDDEN.has(c.name));
         const editable = tb.access !== 'inbox' && tb.access !== 'user';   // un buzón y las filas de cada usuario se ven, no se editan
         return (
-          <div key={tb.name} className="border border-border rounded-lg overflow-hidden">
-            <button onClick={() => toggle(tb.name)} aria-expanded={!!open[tb.name]} className="w-full flex items-center justify-between px-4 py-2.5 bg-background/50 hover:bg-accent text-left transition-colors">
+          <div key={tb.name} className="border border-border bg-card overflow-hidden">
+            <button type="button" onClick={() => toggle(tb.name)} aria-expanded={!!open[tb.name]} className="w-full flex items-center justify-between px-4 py-3 hover:bg-accent/60 text-left transition-colors">
               <span className="flex items-center gap-2">
                 <ChevronRight size={14} className={`text-muted-foreground transition-transform ${open[tb.name] ? 'rotate-90' : ''}`} />
                 <span className="text-sm font-medium text-foreground font-mono">{tb.name}</span>
               </span>
-              <span className="text-xs border border-border text-foreground px-2 py-0.5 rounded-full" title={t(`schema.accessHint.${tb.access}`)}>{t(`schema.access.${tb.access}`)}</span>
+              <span className="text-[11px] border border-border bg-muted/60 text-muted-foreground px-2 py-0.5" title={t(`schema.accessHint.${tb.access}`)}>{t(`schema.access.${tb.access}`)}</span>
             </button>
             {open[tb.name] && (
-              <div className="px-4 py-3 border-t border-border bg-background/30 space-y-2">
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {t('staticDb.adminLabel')}
-                  <select value={tb.admin} onChange={(e) => void setAdminLevel(tb, e.target.value as AdminLevel)} aria-label={`${t('staticDb.adminLabel')} ${tb.name}`} className="bg-background border border-border rounded px-1 py-0.5 text-xs text-foreground">
-                    {LEVELS.map((l) => <option key={l} value={l}>{t(`staticDb.admin.${l}`)}</option>)}
-                  </select>
-                </label>
-                {st?.loading && <p className="text-xs text-muted-foreground">{t('schema.rowsLoading')}</p>}
-                {st?.error && <p role="alert" className="text-xs text-amber-500">{t('schema.rowsError')}</p>}
-                {st?.rows && st.rows.length === 0 && <p className="text-xs text-muted-foreground">{t('schema.rowsEmpty')}</p>}
+              <div className="border-t border-border">
+                <div className="px-4 py-3 space-y-2">
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {t('staticDb.adminLabel')}
+                    <select value={tb.admin} onChange={(e) => void setAdminLevel(tb, e.target.value as AdminLevel)} aria-label={`${t('staticDb.adminLabel')} ${tb.name}`} className="bg-muted border border-border px-2 py-1 text-xs text-foreground">
+                      {LEVELS.map((l) => <option key={l} value={l}>{t(`staticDb.admin.${l}`)}</option>)}
+                    </select>
+                  </label>
+                  {st?.loading && <p className="text-xs text-muted-foreground">{t('schema.rowsLoading')}</p>}
+                  {st?.error && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{t('schema.rowsError')}</p>}
+                  {st?.rows && st.rows.length === 0 && <p className="text-xs text-muted-foreground">{t('schema.rowsEmpty')}</p>}
+                  {st?.rows && st.rows.length > 0 && (
+                    <p className="text-xs text-muted-foreground">{editable ? t('staticDb.editHint') : tb.access === 'user' ? t('staticDb.userReadOnly') : t('staticDb.inboxReadOnly')}</p>
+                  )}
+                </div>
                 {st?.rows && st.rows.length > 0 && (
                   <>
-                    <p className="text-xs text-muted-foreground">{editable ? t('staticDb.editHint') : tb.access === 'user' ? t('staticDb.userReadOnly') : t('staticDb.inboxReadOnly')}</p>
-                    <div className="overflow-x-auto border border-border rounded-lg">
+                    <div className="overflow-x-auto border-t border-border">
                       <table className="text-xs font-mono text-foreground w-full">
                         <thead>
-                          <tr className="bg-accent text-muted-foreground">
-                            {cols.map((c) => <th key={c.name} className="text-left px-2 py-1 font-medium whitespace-nowrap">{c.name === 'user_id' ? t('staticDb.rowOwner') : c.name}</th>)}
+                          <tr className="bg-muted/60 text-muted-foreground">
+                            {cols.map((c) => <th key={c.name} className="text-left px-3 py-2 font-medium whitespace-nowrap">{c.name === 'user_id' ? t('staticDb.rowOwner') : c.name}</th>)}
                           </tr>
                         </thead>
                         <tbody>
                           {st.rows.map((row) => (
                             <tr key={String(row.id)} className="border-t border-border">
                               {cols.map((c) => (
-                                <td key={c.name} className="px-2 py-1 whitespace-nowrap max-w-[260px]">
+                                <td key={c.name} className="px-3 py-1.5 whitespace-nowrap max-w-[260px]">
                                   <Cell value={c.name === 'user_id' && typeof row[c.name] === 'string' ? (emails[row[c.name] as string] ?? row[c.name]) : row[c.name]} col={c} editable={editable && EDITABLE.has(c.type)} onSave={(v) => save(tb, row, c, v)} />
                                 </td>
                               ))}
@@ -177,7 +181,7 @@ export function StaticTablesView({ projectId }: { projectId: string | null }) {
                         </tbody>
                       </table>
                     </div>
-                    {st.truncated && <p className="text-xs text-muted-foreground">{t('schema.rowsMore', { count: st.rows.length })}</p>}
+                    {st.truncated && <p className="px-4 py-2 border-t border-border text-xs text-muted-foreground">{t('schema.rowsMore', { count: st.rows.length })}</p>}
                   </>
                 )}
               </div>
