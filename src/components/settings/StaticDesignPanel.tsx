@@ -117,10 +117,10 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
   if (!projectId) return null;
 
   if (step.name === 'uploading') {
-    return <Working text={t('design.uploading', { done: String(step.done), total: String(step.total) })} />;
+    return <Working text={t('design.uploading', { done: String(step.done), total: String(step.total) })} done={step.done} total={step.total} />;
   }
   if (step.name === 'applying' || step.name === 'restoring') {
-    return <Working text={t(step.name === 'applying' ? 'design.applying' : 'design.restoring', { done: String(step.done), total: String(step.total) })} />;
+    return <Working text={t(step.name === 'applying' ? 'design.applying' : 'design.restoring', { done: String(step.done), total: String(step.total) })} done={step.done} total={step.total} />;
   }
 
   if (step.name === 'report') {
@@ -128,12 +128,15 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
     const k = report.kept;
     const list = (a: string[]) => a.join(', ');
     return (
-      <div className="space-y-5 text-foreground" data-testid="design-report">
-        <h3 className="text-lg font-semibold">{t('design.reportTitle')}</h3>
+      <div className="bg-card border border-border p-5 space-y-5 text-foreground" data-testid="design-report">
+        <h3 className="text-base font-semibold">{t('design.reportTitle')}</h3>
 
-        <section>
-          <h4 className="font-semibold mb-1">{t('design.keep.title')}</h4>
-          <ul className="list-disc pl-5 text-sm space-y-0.5">
+        <section className="space-y-1.5">
+          <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-[#4CC38A]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#4CC38A]" aria-hidden="true" />
+            {t('design.keep.title')}
+          </h4>
+          <ul className="list-disc pl-5 text-sm space-y-0.5 text-foreground">
             {k.db && <li>{t('design.keep.db')}</li>}
             {k.tables.length > 0 && <li>{t('design.keep.tables', { names: list(k.tables) })}</li>}
             {k.db && <li>{t('design.keep.accounts')}</li>}
@@ -145,28 +148,31 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
           </ul>
         </section>
 
-        <section>
-          <h4 className="font-semibold mb-1">{t('design.lose.title')}</h4>
-          <ul className="list-disc pl-5 text-sm space-y-0.5">
+        <section className="p-3.5 bg-destructive/[0.06] border border-destructive/35 space-y-1.5">
+          <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-red-700 dark:text-red-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-destructive" aria-hidden="true" />
+            {t('design.lose.title')}
+          </h4>
+          <ul className="list-disc pl-5 text-sm space-y-0.5 text-foreground">
             <li>{t('design.lose.chat')}</li>
             {report.lost.map((l) => <li key={l.key}>{t('design.lose.item', { label: l.label, n: String(l.filesNow) })}</li>)}
           </ul>
-          {report.lost.length === 0 && <p className="text-sm mt-1">{t('design.lose.none')}</p>}
+          {report.lost.length === 0 && <p className="text-sm text-muted-foreground pt-0.5">{t('design.lose.none')}</p>}
         </section>
 
-        <section>
-          <h4 className="font-semibold mb-1">{t('design.pages.title')}</h4>
+        <section className="pt-3 border-t border-border space-y-1.5">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('design.pages.title')}</h4>
           <ul className="list-disc pl-5 text-sm space-y-0.5">
             {report.pages.removed.length > 0 && <li>{t('design.pages.removed', { names: list(report.pages.removed) })}</li>}
             {report.pages.added.length > 0 && <li>{t('design.pages.added', { names: list(report.pages.added) })}</li>}
             {report.pages.removed.length === 0 && report.pages.added.length === 0 && <li>{t('design.pages.same')}</li>}
           </ul>
-          {plan.discarded.length > 0 && <p className="text-sm mt-1">{t('design.discarded', { n: String(plan.discarded.length) })}</p>}
+          {plan.discarded.length > 0 && <p className="text-xs text-muted-foreground pt-1">{t('design.discarded', { n: String(plan.discarded.length) })}</p>}
         </section>
 
-        <p className="text-sm">{t('design.published')}</p>
+        <p className="text-xs text-muted-foreground">{t('design.published')}</p>
 
-        <div className="flex gap-2">
+        <div className="flex gap-2.5 pt-1">
           <Button onClick={() => void apply()}>{t('design.replace')}</Button>
           <Button variant="outline" onClick={() => void cancel()}>{t('design.cancel')}</Button>
         </div>
@@ -175,26 +181,58 @@ export function StaticDesignPanel({ projectId, onChanged }: { projectId: string 
   }
 
   return (
-    <div className="space-y-4 text-foreground">
-      <h3 className="text-lg font-semibold">{t('design.title')}</h3>
-      <input ref={fileRef} type="file" accept=".zip,application/zip" className="hidden" data-testid="design-zip"
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f); }} />
-      <div className="flex flex-wrap items-center gap-3">
-        <DownloadSiteButton projectId={projectId} />
-        <Button onClick={() => fileRef.current?.click()}>{t('design.replace')}</Button>
-        {backup && <Button variant="outline" onClick={() => void restore()}>{t('design.restore')}</Button>}
+    <div className="space-y-5 text-foreground">
+      <div className="bg-card border border-border p-5 space-y-4">
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold text-foreground">{t('design.replace')}</h3>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {lang === 'es'
+              ? 'Sube un archivo .zip con el nuevo diseño. Antes de aplicarlo verás un resumen; tu dominio, base de datos y cuentas se conservan.'
+              : 'Upload a .zip file with the new design. You will see a summary before applying; your domain, database, and accounts stay intact.'}
+          </p>
+        </div>
+        <input ref={fileRef} type="file" accept=".zip,application/zip" className="hidden" data-testid="design-zip"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f); }} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button onClick={() => fileRef.current?.click()}>{t('design.replace')}</Button>
+          <DownloadSiteButton projectId={projectId} variant="outline" />
+        </div>
       </div>
-      {backup && <p className="text-sm">{t('design.restoreDate', { date: new Date(backup.created_at).toLocaleString(lang) })}</p>}
-      {backup?.pending && <p className="text-sm text-destructive" data-testid="design-pending">{t('design.pending')}</p>}
+
+      {backup && (
+        <div className="bg-card border border-border p-5 space-y-3">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-foreground">{lang === 'es' ? 'Respaldo anterior' : 'Previous backup'}</h3>
+            <p className="text-xs text-muted-foreground">{t('design.restoreDate', { date: new Date(backup.created_at).toLocaleString(lang) })}</p>
+          </div>
+          {backup.pending && (
+            <p className="p-3 bg-destructive/[0.08] border border-destructive/40 text-xs text-red-800 dark:text-red-300" data-testid="design-pending">
+              {t('design.pending')}
+            </p>
+          )}
+          <Button variant="outline" onClick={() => void restore()}>{t('design.restore')}</Button>
+        </div>
+      )}
     </div>
   );
 }
 
-function Working({ text }: { text: string }) {
+function Working({ text, done = 0, total = 0 }: { text: string; done?: number; total?: number }) {
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   return (
-    <div className="flex items-center gap-3 text-foreground" role="status" data-testid="design-working">
-      <LoadingSquares size={18} />
-      <span className="text-sm">{text}</span>
+    <div className="bg-card border border-border p-5 space-y-3 text-foreground" role="status" data-testid="design-working">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <LoadingSquares size={16} />
+          <span className="text-sm">{text}</span>
+        </div>
+        {total > 0 && <span className="text-xs text-muted-foreground tabular-nums">{pct}%</span>}
+      </div>
+      {total > 0 && (
+        <div className="h-1 w-full bg-muted overflow-hidden">
+          <div className="h-full bg-primary transition-all duration-200" style={{ width: `${pct}%` }} />
+        </div>
+      )}
     </div>
   );
 }

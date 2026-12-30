@@ -12,7 +12,7 @@ const CODE = /\.(html?|css|m?js|json|xml|webmanifest)$/i;
 const iconFor = (p: string) => (IMG.test(p) ? ImageIcon : CODE.test(p) ? FileCode2 : FileText);
 
 /** «Descargar sitio actual» (WN7): el mismo botón en el panel Código y en Ajustes → Diseño. */
-export function DownloadSiteButton({ projectId, name = '' }: { projectId: string; name?: string }) {
+export function DownloadSiteButton({ projectId, name = '', variant = 'default' }: { projectId: string; name?: string; variant?: 'default' | 'outline' | 'secondary' }) {
   const { t } = useForgeLang();
   const [working, setWorking] = useState(false);
   const run = async () => {
@@ -20,7 +20,7 @@ export function DownloadSiteButton({ projectId, name = '' }: { projectId: string
     try { await downloadStaticSite(projectId, name); } catch (e) { toast.error(e instanceof Error && e.message ? e.message : t('code.exportFailed')); } finally { setWorking(false); }
   };
   return (
-    <Button onClick={() => void run()} disabled={working} data-testid="download-site">
+    <Button variant={variant} onClick={() => void run()} disabled={working} data-testid="download-site">
       {working ? <LoadingSquares size={14} /> : <Download size={14} />}
       <span className="ml-1.5">{working ? t('code.exporting') : t('code.downloadSite')}</span>
     </Button>

@@ -55,10 +55,10 @@ export function SiteIconPicker({ projectId }: { projectId: string }) {
     : icon.missing ? t('siteIcon.missing', { path: icon.path }) : t('siteIcon.fromSite', { path: icon.path });
 
   return (
-    <div className="bg-background/50 p-4 rounded-lg border border-border">
+    <div className="bg-card p-5 border border-border">
       <p className="text-sm font-semibold text-foreground mb-3">{t('favicon.title')}</p>
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="w-12 h-12 rounded border border-border bg-muted flex items-center justify-center overflow-hidden shrink-0">
+      <div className="flex items-center gap-3.5 flex-wrap">
+        <div className="w-12 h-12 border border-border bg-muted flex items-center justify-center overflow-hidden shrink-0">
           {icon === undefined ? <LoadingSquares size={14} /> : src && <img src={src} alt="" className="max-w-full max-h-full object-contain" />}
         </div>
         <div className="flex-1 min-w-[12rem] text-xs text-muted-foreground space-y-1">
@@ -67,18 +67,18 @@ export function SiteIconPicker({ projectId }: { projectId: string }) {
         </div>
       </div>
       <input ref={inputRef} type="file" accept={ACCEPT} hidden onChange={(e) => void upload(e.target.files?.[0])} />
-      <div className="flex items-center gap-2 mt-3 flex-wrap">
+      <div className="flex items-center gap-3 mt-4 flex-wrap">
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={busy || icon === undefined}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-xs rounded disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 h-8 px-3 border border-border bg-secondary/40 hover:border-foreground/50 hover:bg-accent text-foreground text-xs font-medium transition-colors disabled:opacity-50"
         >
           {busy ? <LoadingSquares size={13} /> : <Upload size={13} />}
           {busy ? t('favicon.uploading') : t('favicon.change')}
         </button>
-        {done !== null && !error && <p className="text-xs text-foreground">{done === 1 ? t('siteIcon.doneOne') : t('siteIcon.done', { pages: done })}</p>}
-        {error && <p className="text-xs text-red-500">{error}</p>}
+        {done !== null && !error && <p className="text-xs text-emerald-700 dark:text-[#4CC38A]">{done === 1 ? t('siteIcon.doneOne') : t('siteIcon.done', { pages: done })}</p>}
+        {error && <p className="text-xs text-red-700 dark:text-red-400">{error}</p>}
       </div>
     </div>
   );

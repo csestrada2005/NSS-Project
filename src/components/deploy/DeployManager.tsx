@@ -210,16 +210,64 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
   const isBusy = stage === 'packaging' || stage === 'uploading' || stage === 'building';
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="bg-background/50 p-4 rounded-lg border border-border border-l-4 border-l-primary">
-        <h3 className="text-lg font-semibold text-foreground mb-2 flex items-center gap-2">
-          <Rocket className="text-primary" size={20} />
-          {t('deploy.title')}
-        </h3>
+    <div className="flex flex-col gap-5">
+      <div className="bg-card p-5 border border-border space-y-4">
+        {/* Estado y dirección publicada */}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-border">
+          <div className="min-w-0 space-y-1">
+            {deploymentUrl ? (
+              <>
+                <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-[#4CC38A]">
+                  <span className="w-2 h-2 rounded-full bg-[#4CC38A] shrink-0" aria-hidden="true" />
+                  <span>{t('hub.deployed')}</span>
+                  {lastDeployedAt && (
+                    <span className="text-muted-foreground font-normal">
+                      · {t('deploy.lastDeployed', { when: formatRelativeDate(lastDeployedAt, lang) })}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm font-mono text-foreground break-all">{deploymentUrl}</p>
+                {connecting && (
+                  <p role="status" className="pt-1 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+                    <LoadingSquares size={12} />
+                    {t('deploy.connectingDomain', { domain: connecting })}
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="w-2 h-2 rounded-full bg-muted-foreground/40 shrink-0" aria-hidden="true" />
+                <span>{statusKnown ? t('hub.notDeployed') : t('deploy.checking')}</span>
+              </div>
+            )}
+          </div>
+
+          {deploymentUrl && (
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={deploymentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-foreground border border-border bg-secondary/40 hover:border-foreground/50 hover:bg-accent transition-colors"
+              >
+                <ExternalLink size={13} />
+                {t('deploy.openSite')}
+              </a>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-muted-foreground hover:text-foreground border border-border bg-secondary/40 hover:border-foreground/50 hover:bg-accent transition-colors"
+              >
+                {copied ? <CheckCircle size={13} className="text-emerald-700 dark:text-[#4CC38A]" /> : <Copy size={13} />}
+                {copied ? t('deploy.copied') : t('deploy.copyUrl')}
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Progress indicator */}
         {isBusy && (
-          <div className="mb-4 flex items-center gap-3 p-3 bg-muted border border-border rounded-lg">
+          <div className="flex items-center gap-3 p-3 bg-muted border border-border">
             <LoadingSquares size={16} />
             <span className="text-sm text-foreground">
               {stageMessage}
@@ -234,12 +282,12 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
             onDraftInChat={onDraftInChat}
           />
         )}
-        {auditFailed && !isBusy && <p className="mb-4 text-sm text-red-400">{t('siteCheck.failed')}</p>}
+        {auditFailed && !isBusy && <p className="text-sm text-red-700 dark:text-red-400">{t('siteCheck.failed')}</p>}
 
         {prePublish && !isBusy && (
-          <div className="mb-4 p-3 bg-amber-950/40 border border-amber-700/40 rounded-lg text-sm text-amber-200 space-y-2">
+          <div className="p-3.5 bg-amber-500/[0.08] border border-amber-600/40 dark:border-amber-500/35 text-sm text-amber-900 dark:text-amber-200 space-y-2">
             <p className="flex items-start gap-2">
-              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-400" />
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
               <span>
                 {prePublish.kind === 'examples'
                   ? t('deploy.examples', { samples: prePublish.samples.join(', ') })
@@ -254,13 +302,13 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
               </span>
             </p>
             {prePublish.kind === 'pending' && prePublish.fields.includes('country') && (
-              <p className="text-xs text-amber-200/80">{t('deploy.countryHint')}</p>
+              <p className="text-xs opacity-85">{t('deploy.countryHint')}</p>
             )}
             {prePublish.kind === 'pending' && prePublish.fields.includes('waCode') && (
-              <p className="text-xs text-amber-200/80">{t('deploy.waCodeHint')}</p>
+              <p className="text-xs opacity-85">{t('deploy.waCodeHint')}</p>
             )}
             {prePublish.kind === 'pending' && prePublish.fields.length > 0 && (
-              <p className="text-xs text-amber-200/80">{t('deploy.pendingHint')}</p>
+              <p className="text-xs opacity-85">{t('deploy.pendingHint')}</p>
             )}
             {prePublish.kind === 'pending' && prePublish.privacyMissing && (
               <p data-testid="privacy-block">{t('deploy.privacyMissing')}</p>
@@ -271,12 +319,12 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
             {prePublish.kind === 'pending' && prePublish.claims.length > 0 && (
               <p>{t('deploy.claims', { list: prePublish.claims.map((c) => `"${c}"`).join(', ') })}</p>
             )}
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap pt-1">
               {!(prePublish.kind === 'pending' && prePublish.privacyMissing) && (
               <button
                 type="button"
                 onClick={() => { void handleDeploy(true); }}
-                className="inline-flex items-center gap-2 px-3 py-1.5 bg-muted hover:bg-accent text-foreground rounded text-xs font-medium border border-border"
+                className="inline-flex items-center gap-2 h-8 px-3 bg-card hover:bg-accent text-foreground text-xs font-medium border border-border transition-colors"
               >
                 <Rocket size={12} />
                 {t('deploy.publishAnyway')}
@@ -286,7 +334,7 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
                 <button
                   type="button"
                   onClick={() => setPrePublish(null)}
-                  className="px-3 py-1.5 text-muted-foreground hover:text-foreground text-xs font-medium"
+                  className="h-8 px-3 text-muted-foreground hover:text-foreground text-xs font-medium transition-colors"
                 >
                   {t('common.cancel')}
                 </button>
@@ -296,14 +344,14 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
         )}
 
         {stage === 'live' && deploymentUrl && (
-          <div className="mb-4 flex items-center gap-3 p-3 bg-emerald-950/60 border border-emerald-800/40 rounded-lg">
-            <CheckCircle size={16} className="text-emerald-400 shrink-0" />
-            <span className="text-sm text-emerald-300">{t('deploy.success')}</span>
+          <div className="flex items-center gap-2.5 p-3 bg-emerald-600/[0.08] dark:bg-[#4CC38A]/[0.08] border border-emerald-600/35 dark:border-[#4CC38A]/35">
+            <CheckCircle size={15} className="text-emerald-700 dark:text-[#4CC38A] shrink-0" />
+            <span className="text-sm text-emerald-800 dark:text-[#4CC38A]">{t('deploy.success')}</span>
           </div>
         )}
 
         {stage === 'error' && errorMessage && (
-          <div className="mb-4 p-3 bg-red-950/60 border border-red-800/40 rounded-lg text-sm text-red-300 space-y-2">
+          <div className="p-3.5 bg-destructive/[0.08] border border-destructive/40 text-sm text-red-800 dark:text-red-300 space-y-2">
             <p>{errorMessage}</p>
             {securityBlock.length > 0 && (
               <>
@@ -321,7 +369,7 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
                   <button
                     type="button"
                     onClick={onOpenSecurity}
-                    className="nebu-cta inline-flex items-center gap-2 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium"
+                    className="nebu-cta inline-flex items-center gap-2 h-8 px-3 text-xs font-medium"
                   >
                     <ShieldAlert size={12} />
                     {t('deploy.goToSecurity')}
@@ -333,11 +381,11 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
         )}
 
         {needsDomain && !isBusy && (
-          <div data-testid="needs-domain" className="mb-4 p-3 bg-amber-950/40 border border-amber-700/40 rounded-lg text-sm text-amber-200 space-y-2">
-            <p className="flex items-start gap-2"><Globe size={16} className="shrink-0 mt-0.5 text-amber-400" />{t('deploy.needsDomain')}</p>
-            {connecting && <p className="text-xs">{t('deploy.connectingDomain', { domain: connecting })}</p>}
+          <div data-testid="needs-domain" className="p-3.5 bg-amber-500/[0.08] border border-amber-600/40 dark:border-amber-500/35 text-sm text-amber-900 dark:text-amber-200 space-y-2.5">
+            <p className="flex items-start gap-2"><Globe size={16} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />{t('deploy.needsDomain')}</p>
+            {connecting && <p className="text-xs opacity-85">{t('deploy.connectingDomain', { domain: connecting })}</p>}
             {onOpenDomains && (
-              <button type="button" onClick={onOpenDomains} className="nebu-cta inline-flex items-center gap-2 px-3 py-1.5 bg-primary hover:bg-primary/90 text-white rounded text-xs font-medium">
+              <button type="button" onClick={onOpenDomains} className="nebu-cta inline-flex items-center gap-2 h-8 px-3 text-xs font-medium">
                 <Globe size={12} />
                 {t('deploy.goToDomain')}
               </button>
@@ -345,18 +393,18 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
           </div>
         )}
 
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 flex-wrap">
           {!needsDomain && (
           <button
             onClick={() => { void handleDeploy(); }}
             disabled={isBusy || !statusKnown || auditing}
-            className="nebu-cta px-4 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+            className="nebu-cta h-9 px-4 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold transition-colors inline-flex items-center gap-2"
           >
             {isBusy || !statusKnown
-              ? <LoadingSquares size={16} />
+              ? <LoadingSquares size={15} />
               : stage === 'error'
-              ? <RefreshCw size={16} />
-              : <Rocket size={16} />}
+              ? <RefreshCw size={15} />
+              : <Rocket size={15} />}
             {isBusy
               ? stageMessage
               : !statusKnown
@@ -374,53 +422,14 @@ export function DeployManager({ files, projectId: propProjectId, onOpenSecurity,
               type="button"
               onClick={() => { void handleReview(); }}
               disabled={isBusy || auditing}
-              className="flex items-center gap-2 text-foreground hover:text-primary disabled:opacity-50 text-sm font-medium bg-muted px-3 py-1 rounded border border-border transition-colors"
+              className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium text-foreground border border-border bg-secondary/40 hover:border-foreground/50 hover:bg-accent disabled:opacity-50 transition-colors"
             >
-              {auditing ? <LoadingSquares size={14} /> : <AlertTriangle size={14} />}
+              {auditing ? <LoadingSquares size={14} /> : <AlertTriangle size={14} className="text-muted-foreground" />}
               {auditing ? t('siteCheck.reviewing') : t('siteCheck.review')}
             </button>
           )}
-
-          {deploymentUrl && (
-            <>
-              <a
-                href={deploymentUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-2 text-foreground hover:text-primary text-sm font-medium bg-muted px-3 py-1 rounded border border-border transition-colors"
-              >
-                <ExternalLink size={14} />
-                {t('deploy.openSite')}
-              </a>
-              <button
-                onClick={handleCopy}
-                className="flex items-center gap-2 text-muted-foreground hover:text-foreground text-sm bg-muted hover:bg-accent px-3 py-1 rounded border border-border transition-colors"
-              >
-                {copied ? <CheckCircle size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                {copied ? t('deploy.copied') : t('deploy.copyUrl')}
-              </button>
-            </>
-          )}
         </div>
       </div>
-
-      {deploymentUrl && (
-        <div className="bg-background/50 rounded-lg border border-border border-l-4 border-l-primary p-3">
-          <p className="text-xs text-muted-foreground mb-1">{t('deploy.url')}</p>
-          <p className="text-sm font-mono text-foreground break-all">{deploymentUrl}</p>
-          {connecting && (
-            <p role="status" className="mt-2 flex items-center gap-2 text-xs text-amber-400">
-              <LoadingSquares size={12} />
-              {t('deploy.connectingDomain', { domain: connecting })}
-            </p>
-          )}
-          {lastDeployedAt && (
-            <p className="text-xs text-muted-foreground mt-2">
-              {t('deploy.lastDeployed', { when: formatRelativeDate(lastDeployedAt, lang) })}
-            </p>
-          )}
-        </div>
-      )}
 
       {projectId && isStatic && lastDeployedAt && <SiteHealthPanel projectId={projectId} />}
 
